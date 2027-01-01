@@ -97,7 +97,7 @@ A schedule with a `job` starts a task each time, and its `words` are what the ta
 - **Only looks that lead nowhere are held back.** There is no limit on how many follow-ups there are, how soon or for how long. When the last three found the same within a day, the next one waits twice as long as the one before, an hour at most, and there is one of them. Anything new ends that, and a number is something new, a time on the clock isn't. What a bot had repeat by the minute waits in the same way, and what the person set keeps its times. Rounds of tasks that bring nothing new end as `loops.ts` says.
 - **It can stay quiet.** With `tell` other than always, a run may end with `nothing`. Then it stays in its history, read, without a notice, and its bot doesn't act on it. With once, the first run that ends as done ends the schedule. One that did only part of its work, or was only tried, doesn't.
 - **It knows its last report.** A run's first message holds what the one before had said, at most 4,000 letters, as a model may read it by then, without what was said there later. If that had an outside mark, so has the run.
-- **Three failures in a row pause it,** and the third says so in Inbox. A change, a pause or a good run begins the count anew. A tried one doesn't count.
+- **Failures in a row pause it,** after three unless the person sets another number or never (Eric, 2027-01-01), and the last one says so in Inbox. The number is the person's, for all of their scheduled tasks. A change, a pause or a good run begins the count anew. A tried one doesn't count.
 - **Runs are work like any other** (Eric, 2027-01-01). They take all the places for tasks that a person has set, in the order in which they came, and all of a limit on a shared model. Nothing is kept aside for what the person starts themselves.
 - **A change or a pause** lets a run end under its old terms, and a cancel stops it. `act` is dropped in each case.
 - **A plan, Claude's or ChatGPT's, is only used if it was picked for that schedule, or for all of its bot's tasks.** A bot that sets one on a plan always proposes it, and the person picks the plan by agreeing. If the bot changes to a plan later, the run waits and says so. Anthropic's and OpenAI's pages, read on 2026-12-30, say nothing about scheduled runs in an app like this. OpenAI recommends a key for work by program.
@@ -109,6 +109,8 @@ A schedule with a `job` starts a task each time, and its `words` are what the ta
 | `job` in `POST` and `PATCH /v1/schedules` | `title`, `to`: inbox, chat, bot-chat or history, `act`, `tell`, `model`. A reminder never becomes a scheduled task, or the other way round |
 | `POST /v1/schedules/:schedule/turn` | `what`: also `try`, which does it once now and moves none of its times |
 | `GET /v1/schedules/:schedule` | Also `used`, about how many tokens its runs of the last 30 days took, without those that were deleted and without what followed from them |
+| `GET /v1/schedules` | Also `fails`, after how many failures in a row one is paused, or null for never |
+| `PUT /v1/schedules/fails` | `fails`: from 1 on, or null |
 | `GET /v1/inbox` | `before`. The runs, those that nobody has read first, each with its chat and the first of its bot's last words, `said`, which are read from the chat. Reading, answering and deleting one go through the routes of chats |
 
 The tool `reminder` has `task` for it, and is at most 430 tokens.

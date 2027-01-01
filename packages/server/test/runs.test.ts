@@ -189,6 +189,24 @@ describe("a scheduled task under way", { tags: ["schedule.run"] }, () => {
     assert.equal((await one(id)).schedule.state, "on", "they are counted anew")
   })
 
+  test("after how many failures is the person's to say, and it can be never", async (t) => {
+    const { a, ana, clock, set, run, one, fenir } = await setup(t), id = await set("fail"), other = a.person("Ben", "member")
+    const fails = async (d = ana) => (await a.ok(d, "GET", "/v1/schedules")).fails
+    assert.equal(await fails(), 3)
+    assert.equal((await a.ok(ana, "PUT", "/v1/schedules/fails", { fails: null })).fails, null)
+    for (let i = 0; i < 5; i++) { clock.now = first + i * day; await run(id, clock.now, "failed") }
+    assert.equal((await one(id)).schedule.state, "on")
+    await a.ok(ana, "POST", `/v1/schedules/${id}/turn`, { what: "pause" })
+    await a.ok(ana, "POST", `/v1/schedules/${id}/turn`, { what: "resume" })
+    await a.ok(ana, "PUT", "/v1/schedules/fails", { fails: 1 })
+    clock.now += day
+    const last = await run(id, clock.now, "failed")
+    assert.equal((await one(id)).schedule.state, "paused")
+    assert.match((await fenir(last)).at(-1)!.text, /^It failed, so it is paused/)
+    for (const no of [{}, { fails: 0 }, { fails: "many" }]) assert.equal((await a.call(ana, "PUT", "/v1/schedules/fails", no)).status, 400)
+    assert.deepEqual([await fails(), await fails(other)], [1, 3])
+  })
+
   test("the person can have it done now, which moves none of its times", async (t) => {
     const { a, ana, clock, set, run, one, calls } = await setup(t), id = await set("use note 1 now // say Tried"), at = clock.now
     const { schedule } = await a.ok(ana, "POST", `/v1/schedules/${id}/turn`, { what: "try" })

@@ -16,8 +16,6 @@ import { clockIn, dateIn, lastBy, momentInWords, nextAfter } from "./times.ts"
 
 /** So many of one person's can be on, so that a bot that goes wrong can't set them without an end. */
 const longest = 500
-/** So many runs in a row that fail pause what they are of. */
-const mostFails = 3
 /** One that comes later than that was missed. */
 export const lateMs = 120_000
 /** It looks at the time at least so often, since a computer can sleep and its clock be set. */
@@ -34,6 +32,8 @@ type By = { bot?: boolean; onResult?: boolean; version?: number | undefined }
 export const ownZone = (db: Db): string | null => db.prepare("SELECT own FROM clock").get()!.own as string | null
 export const hereZone = (db: Db): string | null => db.prepare("SELECT here FROM clock").get()!.here as string | null
 const valuesOf = (r: Row): Planned => ({ words: r.words, at: r.at, zone: r.zone, repeat: r.repeat === null ? null : JSON.parse(r.repeat), missed: r.missed, job: r.job === null ? null : JSON.parse(r.job) })
+/** So many runs in a row that fail pause what they are of, as the person wants it. null: none do. */
+const mostFails = (db: Db): number | null => (db.prepare("SELECT fails FROM clock").get()!.fails as number) || null
 /** A plan is there for its owner's own use, so a schedule uses one only if the person picked it for that. */
 export const isPlan = (account: string): boolean => account === "claude" || account === "chatgpt"
 /** A run's ID is made of its person, schedule and time, so the same one can't begin twice, and no two people's are the same though their apps chose the same ID. */
@@ -220,12 +220,12 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     if (counts && good) db.prepare("UPDATE schedules SET fails = 0 WHERE id = ?").run(c.schedule)
     if (nothing) { readTo(db, chat); slow(db, c.schedule, at); showAgain(db, c.schedule); return true }
     // Something that goes wrong each time would go on using tokens for nothing.
-    const fails = counts && state === "failed" ? c.fails + 1 : 0, stops = fails >= mostFails && db.prepare("SELECT 1 FROM schedules WHERE id = ? AND next IS NOT NULL").get(c.schedule) !== undefined
+    const fails = counts && state === "failed" ? c.fails + 1 : 0, most = mostFails(db), stops = most !== null && fails >= most && db.prepare("SELECT 1 FROM schedules WHERE id = ? AND next IS NOT NULL").get(c.schedule) !== undefined
     if (fails) db.prepare("UPDATE schedules SET fails = ? WHERE id = ?").run(fails, c.schedule)
     if (stops) db.prepare("UPDATE schedules SET state = 'paused', next = NULL, again = NULL, fails = 0, was = NULL, version = version + 1 WHERE id = ?").run(c.schedule)
     // Part of it may have been what they wait for, so only all of it ends it.
     if (counts && c.tell === "once" && state === "done") db.prepare("UPDATE schedules SET state = 'over', next = NULL, again = NULL, was = NULL, wants = NULL, version = version + 1 WHERE id = ?").run(c.schedule)
-    if (!good || c.reaches === "inbox") here(stops ? `It failed ${mostFails} times in a row, so it is paused. Look at what went wrong above, and turn it on again under Coming up.` : undefined)
+    if (!good || c.reaches === "inbox") here(stops ? `${fails === 1 ? "It failed" : `It failed ${fails} times in a row`}, so it is paused. Look at what went wrong above, and turn it on again under Coming up.` : undefined)
     const to = c.reaches === "chat" ? c.chat ?? botChat(db, c.bot) : botChat(db, c.bot), acts = good && c.act !== null && !isHidden(db, c.schedule)
     if (acts) set("acted = ?").run(fenirSays(db, botChat(db, c.bot), { kind: "result", schedule: c.schedule, for: c.bot, act: c.act, ...came }, { now: at, text, wakes: true, outside: 2 }).id, chat) // whoever wrote what is in it, it is never the person
     if ((c.reaches === "chat" || c.reaches === "bot-chat") && !(acts && to === botChat(db, c.bot))) { const { id } = fenirSays(db, to, { kind: "task", ...came }, { now: at, text, outside }); if (good) note(db, id, "done", at) }
@@ -405,6 +405,9 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
       const now_ = now(), same = own !== null && here !== null && Array.from({ length: 13 }, (_, i) => now_ + i * 30 * 86_400_000).every((t) => clockIn(t, own) === clockIn(t, here)) // all year
       return { own, here: here === own || here === not_own || same ? null : here }
     },
+    /** After how many failures in a row one is paused. null: never. What failed until now counts. */
+    fails: (a: Access): number | null => mostFails(chats.open(a)),
+    setFails(a: Access, n: number | null): number | null { chats.open(a).prepare("UPDATE clock SET fails = ?").run(n ?? 0); o.tell?.(a.person); return this.fails(a) },
     /** The person's own zone. What goes by it moves with it. */
     setZone(a: Access, zone: string): Zones {
       const db = chats.open(a)

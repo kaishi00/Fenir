@@ -1,5 +1,5 @@
 // Reminders, and the person's time zone. What is asked here is the person's own doing, so it counts at once.
-import { bad, id, integer, object, oneOf, parseAt, parseJob, parseRepeat, text, type Planned } from "@fenir/protocol"
+import { bad, id, integer, object, oneOf, parseAt, parseFails, parseJob, parseRepeat, text, type Planned } from "@fenir/protocol"
 import { route, type Context } from "../http.ts"
 
 /** All of it is the asking person's own. */
@@ -14,12 +14,14 @@ function given(b: ReturnType<typeof object>): Partial<Planned> {
 const version = (b: ReturnType<typeof object>) => (b.version === undefined ? {} : { version: integer(b.version, "version") })
 
 /** `all`: also those that are over. */
-route("schedules", "GET", "/v1/schedules", (c) => { const a = account(c); return { schedules: c.schedules.list(a, c.query.get("all") === "true"), zone: c.schedules.zones(a) } })
+route("schedules", "GET", "/v1/schedules", (c) => { const a = account(c); return { schedules: c.schedules.list(a, c.query.get("all") === "true"), zone: c.schedules.zones(a), fails: c.schedules.fails(a) } })
 /** The app makes its ID. Asked again, there is still one. Without a `chat` it comes in the Bot Chat. `zone`: null for the person's own. */
 route("schedule-set", "POST", "/v1/schedules", (c) => {
   const a = account(c), b = object(c.body, "body"), p = given(b)
   return { schedule: c.schedules.set(a, id(b.id), { words: p.words ?? bad("words"), at: p.at ?? bad("at"), zone: p.zone ?? null, repeat: p.repeat ?? null, missed: p.missed ?? (p.repeat?.unit === "minute" ? "skip" : "once"), job: p.job ?? null, bot: id(b.bot, "bot"), ...(b.chat === undefined ? {} : { chat: id(b.chat, "chat") }) }) }
 })
+/** `fails`: after how many failures in a row one is paused, or null for never. */
+route("schedule-fails", "PUT", "/v1/schedules/fails", (c) => { const b = object(c.body, "body"); return { fails: c.schedules.setFails(account(c), b.fails === undefined ? bad("fails") : parseFails(b.fails)) } })
 /** What came of scheduled tasks. */
 route("inbox", "GET", "/v1/inbox", (c) => c.schedules.inbox(account(c), c.query.get("before") ?? undefined))
 /** One, and the times that it came. */

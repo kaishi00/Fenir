@@ -13,6 +13,7 @@ import { line } from "./connection.ts"
 import { useBots } from "./lists.tsx"
 import { ModelMenu } from "./model.tsx"
 import { accountOf, app, askMine, nameOf, Over, same } from "./state.ts"
+import { say } from "../words.ts"
 import { comingDay, momentIn, timeIn, timeOf, zoneHere, zoneName } from "./when.ts"
 
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], places = ["first", "second", "third", "fourth"], longest = 24 * 3_600_000
@@ -152,6 +153,7 @@ export function ComingUp() {
     {others.length > 0 && <section data-glide="paused"><h2 className="label">Paused</h2><ul>{others.map(row)}</ul></section>}
     {!schedules.length && !adds && <p className="muted">Nothing is coming up.</p>}
     {zone.own && <Own zone={zone.own} />}
+    {schedules.some((s) => s.job) && <Fails now={all.fails} />}
   </div>
 }
 
@@ -232,6 +234,18 @@ function Form({ of: s, work = !!s?.job, bots, own, onClose, onSaved }: { of?: Sc
 }
 
 const zoned = async (body: object) => { const { zone } = object(await askMine("PUT", "/v1/zone", body), "answer"), z = object(zone, "zone"); put("schedules", (all) => ({ ...all, zone: { own: z.own as string | null, here: z.here as string | null } })); refresh("schedules") }
+/** When one that keeps failing is paused. What was chosen shows at once. */
+function Fails({ now }: { now: number | null }) {
+  const { problem, run } = useDoing(), id = useId(), all = [...new Set([1, 2, 3, 5, 10, ...(now === null ? [] : [now])])].sort((x, y) => x - y)
+  const choose = (fails: number | null) => {
+    put("schedules", (all) => ({ ...all, fails }))
+    void run("save", async () => { await askMine("PUT", "/v1/schedules/fails", { fails }) }).then((ok) => { if (!ok) put("schedules", (all) => ({ ...all, fails: now })); refresh("schedules") })
+  }
+  return <section data-glide="fails"><h2 className="label">{say("When a scheduled task keeps failing")}</h2>
+    <div className="field"><label htmlFor={id}>{say("It is paused, and you are told")}</label><select id={id} className="input" value={now ?? ""} onChange={(e) => choose(e.target.value === "" ? null : Number(e.target.value))}>{all.map((n) => <option key={n} value={n}>{say("{n, plural, one {After a failure} other {After # failures in a row}}", { n })}</option>)}<option value="">{say("Never, it goes on trying")}</option></select></div>
+    <p className="problem small" role="alert">{problem}</p>
+  </section>
+}
 /** Nothing moves because a device is somewhere else. It is asked once. */
 function Moved({ own, here }: { own: string; here: string }) {
   const { doing, problem, run } = useDoing()

@@ -807,4 +807,6 @@ ALTER TABLE schedules ADD COLUMN agreed TEXT;
 ALTER TABLE schedules ADD COLUMN ended INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX schedules_parent ON schedules (parent) WHERE parent IS NOT NULL;
 ` },
+  // After how many failures in a row the person wants a scheduled task paused. 0: never.
+  { name: "schedule-fails", sql: "ALTER TABLE clock ADD COLUMN fails INTEGER NOT NULL DEFAULT 3;" },
 ]
