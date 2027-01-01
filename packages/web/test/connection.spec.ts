@@ -32,8 +32,8 @@ test("a message is in the chat at once, waits without a connection, and arrives 
   await expect(answers(page)).toHaveCount(1)
   server.slowMs = 1500
   await write(page, "And again?")
-  await expect(chat(page).getByText("Sending")).toBeVisible({ timeout: 500 })
-  await expect(chat(page).getByText("And again?").first()).toBeVisible()
+  await expect(chat(page).getByText("And again?").first()).toBeVisible({ timeout: 500 })
+  await expect(chat(page).getByText("Sending")).toBeVisible({ timeout: 1200 }) // it says so after 400 ms, and the answer takes 1500
   await expect(answers(page)).toHaveCount(2)
   expect(server.asked.filter((a) => a === "POST /v1/chats/chat-2/messages")).toHaveLength(1)
   expect(server.zones).toEqual([await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)]) // so the model knows which day it is there
