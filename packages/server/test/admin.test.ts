@@ -15,6 +15,7 @@ import { folder, until, windows } from "../../runner/test/helpers.ts"
 import { openPairing } from "../src/pairing.ts"
 import { openLog, type Log } from "../src/log.ts"
 import type { Role } from "../src/storage.ts"
+import type { Tool } from "../src/answers.ts"
 import { app, type Device } from "./app.ts"
 
 /** Someone's Fenir, and a bot that has the switch on unless `on` is false. `real`: a runner runs its commands. */
@@ -217,6 +218,14 @@ test("a bot's browser doesn't open Fenir, also with the switch on", { tags: ["ad
   await h.a.call(h.ana, "PUT", `/v1/chats/${h.chat}/browser/turn`, { turn: "person" })
   await until("the browser", () => told.some((x) => x.reach))
   assert.deepEqual([...new Set(told.filter((x) => x.reach).map((x) => x.reach.administer))], [false])
+})
+
+test("whoever may only look, can't set anything", { tags: ["admin.allow"] }, async (t) => {
+  let own: Tool[] = []
+  await app(t, { memory: true, tools: (_, __, all) => { own = all; return [] } })
+  const { reads, input } = own.find((x) => x.name === "fenir")!, all = (input as any).properties.do.enum as string[]
+  assert.ok(typeof reads === "function")
+  assert.deepEqual(all.filter((x) => !reads({ do: x })), ["set"])
 })
 
 describe("the key of a command", { tags: ["admin.allow"] }, () => {
