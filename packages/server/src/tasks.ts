@@ -264,23 +264,27 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       WHERE me.chat = ?1 AND t.state IN ${ends} AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = ?1 AND sender = 'fenir' AND card ->> 'kind' = 'task' AND card ->> 'task' = t.chat
         AND rowid > coalesce((SELECT max(rowid) FROM messages WHERE chat = mine.parent AND sender = 'fenir' AND card ->> 'kind' = 'task' AND card ->> 'task' = t.chat AND card ->> 'state' IN ${ends}), 0)) ORDER BY t.nr`).all({ 1: chat }) as { task: string; state: Task["state"] }[]
     if (!all.length) return created
-    const last = Number(db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND created < ?").get(chat, created)!.at ?? 0), later = Math.max(0, last + all.length + 1 - created)
-    if (later) { // no two have the same time, so they take a way around
-      db.prepare("UPDATE messages SET created = -created - ?2, n = ?4 WHERE chat = ?1 AND created >= ?3").run({ 1: chat, 2: later, 3: created, 4: nextN(db) })
-      db.prepare("UPDATE messages SET created = -created WHERE chat = ? AND created < 0").run(chat)
-      db.prepare("UPDATE tasks SET began = began + ? WHERE chat = ? AND began >= ?").run(later, chat, created)
-    }
-    for (const [i, { task, state }] of all.entries()) db.prepare("UPDATE messages SET created = ? WHERE id = ?").run(created + later - all.length + i, hearsOf(db, chat, task, state).id)
+    return putBefore(db, chat, created, all.map(({ task, state }) => () => hearsOf(db, chat, task, state).id))
+  }
+  /** Has what Fenir says stand before what was written at `created`, so that this is still the last that there is to answer. Gives when that is from here on. */
+  function putBefore(db: Db, chat: string, created: number, says: (() => string)[]): number {
+    const last = Number(db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND created < ?").get(chat, created)!.at ?? 0), later = Math.max(0, last + says.length + 1 - created)
+    // No two have the same time, so the last one moves first. Each is a change of its own, or an app that gets a few changes at a time misses some.
+    if (later) for (const { id } of db.prepare("SELECT id FROM messages WHERE chat = ? AND created >= ? ORDER BY created DESC").all(chat, created) as { id: string }[]) db.prepare("UPDATE messages SET created = created + ?, n = ? WHERE id = ?").run(later, nextN(db), id)
+    if (later) db.prepare("UPDATE tasks SET began = began + ? WHERE chat = ? AND began >= ?").run(later, chat, created)
+    for (const [i, say] of says.entries()) db.prepare("UPDATE messages SET created = ? WHERE id = ?").run(created + later - says.length + i, say())
     return created + later
   }
   /** Puts what came of the others into a task that waited for them. Gives what it needs and doesn't have. */
   function hearsOfOthers(db: Db, chat: string): string[] {
-    const short: string[] = []
-    for (const { task, anyway, came } of beforeIt(db, chat)) {
-      if (came === null) continue
+    const short: string[] = [], hears = beforeIt(db, chat).flatMap(({ task, anyway, came }) => (came === null ? [] : [() => {
       const card = hearsOf(db, chat, task, came)
       if (came !== "done" && !anyway) short.push(came === "deleted" ? "A task that it needed was deleted." : `It needed "${titleFor(db, task, card.title)}", which ${cameTo(card)}.`)
-    }
+      return card.id
+    }]))
+    // What somebody wrote to it while it waited stays the last that it reads.
+    const wrote = db.prepare("SELECT min(created) AS at FROM messages WHERE chat = ?1 AND (sender = 'person' OR card ->> 'kind' = 'told') AND created > (SELECT min(created) FROM messages WHERE chat = ?1)").get({ 1: chat })!.at as number | null
+    if (wrote === null) for (const say of hears) say(); else putBefore(db, chat, wrote, hears)
     return short
   }
   /** Lets those begin that waited for others, or ends them if something that they need isn't done. That can end the next ones in turn. */
