@@ -125,6 +125,12 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
     <p className="small muted">{card.kind === "question" ? say("It asks this task:") : card.kind === "answer" ? say("It answers this task:") : card.task === m.chat ? say("It says that its finished work is wrong:") : say("It found something:")}</p>
     <Markdown text={m.text} live="" />
   </article>
+  if (card?.kind === "event") return <article className="reply">
+    <p className="reply-name"><b>{card.what}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
+    <p className="small muted">{card.how === "came" ? say("This has happened.") : card.how === "late" ? say("This didn’t happen in time.") : card.how === "gone" ? say("Nothing comes from there any more.") : say("You didn’t want to wait for this.")}</p>
+    {m.text && <Markdown text={m.text} live="" />}
+    {card.whole && <p><a className="button small" href={`/v1/chats/${m.chat}/commands/${card.whole.id}/output`} download="output.txt" aria-label={say("Download all of it: {what}", { what: card.what })}>{say("Download all of it")}</a></p>}
+  </article>
   if (card?.kind === "back") return <p className="remembered small muted"><Icon name="globe" size={16} /><span>{say("You gave the browser back")}</span></p>
   if (card?.kind === "long") return <article className="reply"><p className="reply-name"><b>{say("A check takes long")}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><p>{m.text}</p><a className="text-button" {...linkTo({ id: "soon", schedule: card.schedule })}>{say("Look at it")}</a></article>
   if (card?.kind === "reminder") return <Came of={card} text={m.text} at={m.created} />

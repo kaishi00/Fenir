@@ -8,6 +8,7 @@ import type { Places } from "./code/adding.ts"
 import { titleFor, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { codeOf } from "./context.ts"
+import { waitsIn } from "./events/waits.ts"
 import { codeOf as longCode } from "./long/store.ts"
 import { readable } from "./memory/readable.ts"
 import { named, othersTool } from "./between.ts"
@@ -36,6 +37,8 @@ export const workTools = (chats: Chats, tasks: Tasks, code?: { beforeEnd(a: Acce
     if (how === "partly" && (typeof left !== "string" || !left.trim() || left.length > 500)) throw new Refused('With partly, say in "left" what is missing, in one line.')
     if (Number(db.prepare("SELECT count(*) AS n FROM parts WHERE message = ?1 AND call IS NOT NULL AND nr > (SELECT max(nr) FROM parts WHERE message = ?1 AND call IS NULL)").get({ 1: id })!.n) > 1) throw new Refused("Call it alone, after you have seen what the others gave.")
     if (how === "done" && tasks.helped(db, chat)) throw new Refused("Your helpers aren't all done, or you haven't read what came of them. Write a message without a tool, and you go on once they are.")
+    const waits = how === "done" ? waitsIn(db, chat) : []
+    if (waits.length) throw new Refused(`You still wait for "${waits[0]!.what}". Write a message without a tool, and you go on once it happened. If you don't need it any more, call wait_for with "stop" first.`)
     const runs = how === "person" ? undefined : db.prepare("SELECT id FROM commands WHERE chat = ? AND state <> 'settled' LIMIT 1").get(chat)
     if (runs) return { text: `A command of yours hasn't ended: ${longCode(runs.id as string)}. Wait for it, or stop it, before you end the task.`, failed: true, waits: true }
     if (tasks.notYet(db, chat)) return { text: "The task isn't over yet. Go through what comes next first, and do what is left of it.", failed: true, waits: true }
@@ -156,7 +159,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
       input: { type: "object", properties: { code: words("Such as t-1a2b3c4d. Several to tell"), do: { type: "string", enum: ["look", "tell", "stop"], description: "look: what it did and said. tell: pass on what they want. A stopped one goes on with it and keeps what it did. stop: only if they ask" }, text: words("Else their last words") } },
       async run(a, chat, input) {
         const db = chats.open(a), code = text(input, "code"), now = writing(db, chat)
-        const line = (t: { id: string; title: string; task?: Task }) => `${codeOf(t.id)} ${t.task!.state}${t.task!.why === "person" ? " for the person" : t.task!.why === "others" ? " for other tasks" : ""}: ${titleFor(db, t.id, t.title)}`
+        const line = (t: { id: string; title: string; task?: Task }) => `${codeOf(t.id)} ${t.task!.state}${t.task!.why === "person" ? " for the person" : t.task!.why === "others" ? " for other tasks" : t.task!.why === "event" ? " for something outside" : ""}: ${titleFor(db, t.id, t.title)}`
         if (!code) {
           const { tasks: all } = tasks.list(a, { for: chats.get(a, chat).bot, helpers: false })
           return { text: all.length ? all.slice(0, listed).map(line).join("\n") : "There are no tasks." }

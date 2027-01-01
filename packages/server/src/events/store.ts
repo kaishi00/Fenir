@@ -1,0 +1,257 @@
+// What comes from outside and who waits for it. Whatever brings an event, a service that sends it here, a mailbox or
+// Fenir itself, hands it to `receive` as it was sent. There it is checked, saved once and matched, without a model.
+import { randomUUID } from "node:crypto"
+import { saying, type EventSource } from "@fenir/protocol"
+import type { Chats } from "../chats.ts"
+import { Refused } from "../commands.ts"
+import { longestEvent } from "../context.ts"
+import { whatFailed } from "../log.ts"
+import type { Long } from "../long/store.ts"
+import { fingerprint, newSecret, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
+import type { Tasks } from "../tasks.ts"
+import { isSigned, readGitHub, type Happened } from "./github.ts"
+import { addWait, endWait, openWaits, waitsIn, waitWith, type Wait, type Wanted } from "./waits.ts"
+
+/** One delivery. `body`: the very bytes that were sent, which its signature is about. */
+export type Delivery = { address: string; header(name: string): string | undefined; body: Buffer }
+/** It doesn't come from whoever has the secret. */
+export class NotSigned extends Error {}
+/**
+ * Finds out how something stands, for what an event alone doesn't tell. `over`: what was waited for has happened.
+ * It is asked when a wait begins, after an event, after a start and at the end of the time, so a lost event does no harm.
+ */
+export type Look = { can(kind: string): boolean; now(a: Access, kind: string, about: string, signal: AbortSignal): Promise<{ over: boolean; text: string }> }
+
+const keptFor = 30 * 24 * 3600_000, minute = 60_000, longestSaid = 100_000, longestName = 60
+/** Without an ID of its own, the same bytes count as sent again for so long. */
+const sameFor = 10 * minute
+type Source = { id: string; person: string; name: string; kind: EventSource["kind"]; signed: number; sealed: string; address: string; created: number }
+/** Of what came with an event, the part that the chat shows: a text of many megabytes has no place there. All of it is saved beside that. */
+const cut = (text: string): string => (text.length > longestSaid ? `${text.slice(0, longestSaid * 0.75)}\n[… ${text.length - longestSaid} characters are left out here …]\n${text.slice(-longestSaid * 0.25)}` : text)
+type Whole = { id: string; size: number }
+
+export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "next">, long: Pick<Long, "save">, o: { now?: () => number; look?: Look | undefined; lookTriesMs?: number[]; changed?: (person: string) => void } = {}) {
+  const { now = Date.now, look, lookTriesMs = [minute, 5 * minute, 15 * minute, 60 * minute] } = o, house = server.db
+  const timers = new Map<string, NodeJS.Timeout>(), looking = new Map<string, Promise<void>>(), stop = new AbortController()
+  const about = (s: Pick<Source, "id" | "person">, what: string) => `event-source/${s.person}/${s.id}/${what}`
+  const sourcesOf = (a: Access) => house.prepare("SELECT * FROM event_sources WHERE person = ? ORDER BY created, id").all(a.person) as Source[]
+  const shown = (s: Source): EventSource => ({ id: s.id, name: s.name, kind: s.kind, address: server.secrets.unseal(s.address, about(s, "address")), secret: server.secrets.unseal(s.sealed, about(s, "secret")), signed: s.signed === 1, created: s.created })
+  const looksAt = (w: Pick<Wait, "kind" | "about">): boolean => w.about !== null && (look?.can(w.kind) ?? false)
+  /** Something is saved that a chat has to hear of. */
+  function tell(a: Access): void { chats.saved(a.space); tasks.next(a) }
+
+  /** Saves all of a text of which a model gets only a part, before the wait for it is over. So whoever hears of it can open it. Undefined if it is short, or its chat is gone. */
+  async function keep(a: Access, w: Wait, text: string): Promise<Whole | undefined> {
+    if (text.length <= longestEvent) return undefined
+    for (;;) {
+      try {
+        const { id } = await long.save(a, { kind: "output", event: true, bot: chats.get(a, w.chat).bot, chat: w.chat, name: w.what, texts: [{ text }] }, stop.signal)
+        return { id, size: text.length }
+      } catch (e) {
+        if (e instanceof NotFound) return undefined
+        if (!(e instanceof Refused)) throw e // something was forgotten meanwhile, so it is saved anew
+      }
+    }
+  }
+  const unkept = (db: Db, whole: Whole | undefined): void => { if (whole) db.prepare("DELETE FROM long WHERE id = ?").run(whole.id) }
+  /** What was waited for has happened, or not in time. False if the wait was over before. */
+  async function over(a: Access, w: Wait, how: "came" | "late", text: string | undefined): Promise<boolean> {
+    const db = chats.open(a), whole = text === undefined ? undefined : await keep(a, w, text)
+    if (stop.signal.aborted) return false
+    const did = transaction(db, () => endWait(db, w.id, how, { now: now(), ...(text === undefined ? {} : { text: cut(text), whole }) }))
+    if (did) tell(a)
+    else unkept(db, whole)
+    return did
+  }
+
+  function matches(w: Wait, source: string, e: Happened | undefined, text: string): boolean {
+    if (w.source !== source) return false
+    if (e) return w.kind === e.kind && w.about === e.about
+    const all = text.toLowerCase()
+    return w.kind === "message" && w.words.every((x) => all.includes(x))
+  }
+
+  /** Looks how it stands, as often as something says that it is time to. Only one look for a wait goes on at a time. */
+  function lookAt(a: Access, id: string): Promise<void> {
+    const there = looking.get(id)
+    if (there) return there
+    const one = (async () => {
+      const db = chats.open(a)
+      for (let w = waitWith(db, id); w && !stop.signal.aborted; w = waitWith(db, id)) {
+        let came: { over: boolean; text: string } | undefined
+        try { came = await look!.now(a, w.kind, w.about!, AbortSignal.any([stop.signal, AbortSignal.timeout(minute)])) } catch { /* tried again below */ }
+        if (stop.signal.aborted) return
+        const late = w.until <= now()
+        if (came?.over || late) {
+          await over(a, w, came?.over ? "came" : "late", came?.text)
+          return
+        }
+        if (!came) { db.prepare("UPDATE event_waits SET tries = tries + 1, again = ? WHERE id = ?").run(now() + (lookTriesMs[w.tries] ?? lookTriesMs.at(-1)!), id); return }
+        // An event that came during the look can say more than the look saw.
+        db.prepare("UPDATE event_waits SET looks = looks - ?, tries = 0, again = NULL WHERE id = ?").run(w.looks, id)
+        if (!db.prepare("SELECT looks FROM event_waits WHERE id = ?").get(id)?.looks) return
+      }
+    })().then(() => { looking.delete(id); wind(a) }).catch((e) => {
+      looking.delete(id)
+      if (stop.signal.aborted) return
+      console.error(`A look at what a bot waits for failed: ${whatFailed(e)}`)
+      later(a, minute)
+    })
+    looking.set(id, one)
+    return one
+  }
+  /** Ends what is over its time, and looks again at the next one. */
+  function wind(a: Access): void {
+    clearTimeout(timers.get(a.space))
+    timers.delete(a.space)
+    if (stop.signal.aborted) return
+    const db = chats.open(a), due = openWaits(db).filter((w) => !looking.has(w.id)).map((w) => ({ w, at: Math.min(w.until, looksAt(w) ? w.again ?? Infinity : Infinity) })), past = due.filter((d) => d.at <= now())
+    const late = past.filter((d) => !looksAt(d.w))
+    if (late.length) { transaction(db, () => { for (const { w } of late) endWait(db, w.id, "late", { now: now() }) }); tell(a) }
+    for (const { w } of past) if (looksAt(w)) void lookAt(a, w.id)
+    const at = Math.min(...due.filter((d) => d.at > now()).map((d) => d.at))
+    if (at < Infinity) later(a, at - now())
+  }
+  function later(a: Access, ms: number): void {
+    clearTimeout(timers.get(a.space))
+    timers.set(a.space, setTimeout(() => {
+      try { wind(a) } catch (e) { if (!stop.signal.aborted) { console.error(`What bots wait for couldn't go on: ${whatFailed(e)}`); later(a, minute) } }
+    }, Math.min(60 * minute, Math.max(1, ms))).unref())
+  }
+
+  return {
+    sources: (a: Access): EventSource[] => sourcesOf(a).map(shown),
+    /** The app makes its ID. Asked again, there is still one. */
+    addSource(a: Access, id: string, name: string, kind: EventSource["kind"], signed: boolean): EventSource {
+      const plain = name.trim()
+      if (!plain || plain.length > longestName || /\p{Cc}/u.test(plain)) throw new Refused(saying("Give it a name of at most {n} characters.", { n: longestName }))
+      const s = { id, person: a.person }, address = newSecret()
+      const there = transaction(house, () => {
+        const has = house.prepare("SELECT * FROM event_sources WHERE person = ? AND id = ?").get(a.person, id) as Source | undefined
+        if (has) return has
+        if (sourcesOf(a).some((x) => x.name.toLowerCase() === plain.toLowerCase())) throw new Refused(saying("There is one called “{name}” already.", { name: plain }))
+        house.prepare("INSERT INTO event_sources (id, person, name, kind, signed, sealed, address, fingerprint, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, a.person, plain, kind, Number(signed || kind === "github"), server.secrets.seal(newSecret(), about(s, "secret")), server.secrets.seal(address, about(s, "address")), fingerprint(address), now())
+        return house.prepare("SELECT * FROM event_sources WHERE person = ? AND id = ?").get(a.person, id) as Source
+      })
+      o.changed?.(a.person)
+      return shown(there)
+    },
+    /** From here on nothing comes from there. Whoever waits for that hears so. */
+    removeSource(a: Access, id: string): void {
+      if (!house.prepare("DELETE FROM event_sources WHERE person = ? AND id = ?").run(a.person, id).changes) throw new NotFound()
+      this.withoutSource(a)
+      o.changed?.(a.person)
+    },
+    /** Also what a crash left after a source was removed. */
+    withoutSource(a: Access): void {
+      const db = chats.open(a), has = new Set(sourcesOf(a).map((s) => s.id)), gone = openWaits(db).filter((w) => !has.has(w.source))
+      if (!gone.length) return
+      transaction(db, () => { for (const w of gone) endWait(db, w.id, "gone", { now: now() }) })
+      tell(a)
+    },
+
+    /**
+     * Takes what was sent, and gives whether that was new. Once it returns, it is saved, and whoever waited for it will hear of it, also after a crash.
+     * It throws `NotFound` for an address that nobody has, and `NotSigned` for what someone else sent there. Nothing is saved of those.
+     */
+    async receive(d: Delivery): Promise<"new" | "had"> {
+      const s = house.prepare("SELECT * FROM event_sources WHERE fingerprint = ?").get(fingerprint(d.address)) as Source | undefined
+      if (!s) throw new NotFound()
+      const signature = d.header("x-hub-signature-256"), known = s.kind === "github"
+      if ((s.signed || signature !== undefined) && !isSigned(d.body, server.secrets.unseal(s.sealed, about(s, "secret")), signature)) throw new NotSigned("This isn't signed with the secret of this address")
+      const a = server.access(s.person, server.personalSpace(s.person)), db = chats.open(a), text = d.body.toString("utf8")
+      let happened: Happened | undefined
+      if (known) try { happened = readGitHub(d.header("x-github-event") ?? "", JSON.parse(text)) } catch { /* not for us */ }
+      const at = now(), given = d.header("x-github-delivery") ?? d.header("webhook-id"), id = given ? `id ${given.slice(0, 200)}` : `same ${fingerprint(text)}`, toLook: string[] = []
+      const said = happened?.text ?? text, kept = new Map<string, Whole | undefined>(), heard = () => (happened || !known ? openWaits(db).filter((w) => matches(w, s.id, happened, text)) : [])
+      // Nothing comes between the last look here and the step that ends the waits.
+      if (said.length > longestEvent && !db.prepare("SELECT 1 FROM events WHERE source = ? AND event = ? AND (?3 OR at >= ?4)").get(s.id, id, Number(given !== undefined), at - sameFor)) for (let w; (w = heard().find((w) => !looksAt(w) && !kept.has(w.id)));) kept.set(w.id, await keep(a, w, said))
+      const fresh = transaction(db, () => {
+        db.prepare("DELETE FROM events WHERE at < ?").run(at - keptFor)
+        if (!given) db.prepare("DELETE FROM events WHERE source = ? AND event = ? AND at < ?").run(s.id, id, at - sameFor)
+        if (!db.prepare("INSERT INTO events (source, event, kind, about, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING").run(s.id, id, happened?.kind ?? (known ? null : "message"), happened?.about ?? null, at).changes) return false
+        let woke = 0
+        for (const w of heard()) {
+          if (looksAt(w)) { db.prepare("UPDATE event_waits SET looks = looks + 1 WHERE id = ?").run(w.id); toLook.push(w.id) }
+          else if (endWait(db, w.id, "came", { now: at, text: cut(said), whole: kept.get(w.id) })) { woke++; kept.delete(w.id) }
+        }
+        if (woke) db.prepare("UPDATE events SET woke = ? WHERE source = ? AND event = ?").run(woke, s.id, id)
+        return true
+      })
+      for (const whole of kept.values()) unkept(db, whole) // the same came at the same time, or the wait was over
+      if (!fresh) return "had"
+      for (const w of toLook) void lookAt(a, w)
+      tell(a)
+      return "new"
+    },
+
+    /**
+     * A chat waits from here on. `message`: the answer that ends with that. `over`: it has happened already, and the chat hears of it as of any other.
+     * `came`: how often something like it came before it began to wait, since this work began or since it last waited for the same. Nobody read that, so
+     * the answer goes on, to look whether it was that. Asked for the same once more, it waits.
+     */
+    async wait(a: Access, chat: string, message: string, w: Wanted, since: number, signal: AbortSignal): Promise<{ over: boolean; came: number }> {
+      const db = chats.open(a), looks = looksAt(w)
+      const { id, came } = transaction(db, () => {
+        const same = waitsIn(db, chat).find((x) => x.source === w.source && x.kind === w.kind && x.about === w.about && x.words.join("\n") === w.words.join("\n"))
+        const from = Math.max(since, Number(db.prepare("SELECT max(since) AS at FROM event_waits WHERE chat = ? AND source = ? AND kind = ? AND about IS ? AND words = ?").get(chat, w.source, w.kind, w.about, JSON.stringify(w.words))!.at ?? 0))
+        const came = same || looks ? 0 : Number(db.prepare("SELECT count(*) AS n FROM events WHERE source = ? AND kind = ? AND about IS ? AND woke = 0 AND at >= ?").get(w.source, w.kind, w.about, from)!.n)
+        if (!same) { const id = randomUUID(); addWait(db, id, chat, came ? null : message, w, now()); return { id, came } }
+        db.prepare("UPDATE event_waits SET message = ?, until = ? WHERE id = ?").run(message, w.until, same.id)
+        return { id: same.id, came }
+      })
+      chats.saved(a.space)
+      wind(a)
+      if (!looks) return { over: false, came }
+      // Saved first, so what happens during this look isn't missed.
+      try {
+        const is = await look!.now(a, w.kind, w.about!, AbortSignal.any([stop.signal, signal, AbortSignal.timeout(minute)]))
+        const mine = waitWith(db, id)
+        if (is.over && mine && await over(a, mine, "came", is.text)) return { over: true, came }
+      } catch (e) {
+        if (stop.signal.aborted) throw e
+        db.prepare("UPDATE event_waits SET tries = 1, again = ? WHERE id = ? AND over IS NULL").run(now() + lookTriesMs[0]!, id)
+        wind(a)
+      }
+      return { over: false, came }
+    },
+    /** It waits for nothing any more, as its bot wants. Gives for how many things it did. */
+    waitsNoMore(a: Access, chat: string): number {
+      const db = chats.open(a), all = waitsIn(db, chat)
+      transaction(db, () => { for (const w of all) endWait(db, w.id, "without", { now: now(), silent: true }) })
+      chats.saved(a.space)
+      wind(a)
+      return all.length
+    },
+    looksAt,
+    /** What is waited for, and what came lately, without what was in it. */
+    list(a: Access): { waits: { id: string; chat: string; what: string; since: number; until: number }[]; events: { source: string; kind: string | null; about: string | null; at: number; woke: number }[] } {
+      const db = chats.open(a)
+      return { waits: openWaits(db).map(({ id, chat, what, since, until }) => ({ id, chat, what, since, until })), events: db.prepare("SELECT source, kind, about, at, woke FROM events ORDER BY at DESC, rowid DESC LIMIT 100").all().map((e) => ({ ...e })) as never }
+    },
+    /** The person doesn't want it to wait any more. It goes on without that. */
+    without(a: Access, id: string): void {
+      const db = chats.open(a)
+      if (!waitWith(db, id)) throw new NotFound()
+      transaction(db, () => endWait(db, id, "without", { now: now() }))
+      tell(a)
+      wind(a)
+    },
+
+    /** Events can have been lost while the server was off, so it looks at everything that is still waited for. */
+    async resume(): Promise<void> {
+      for (const p of house.prepare("SELECT id, space FROM people").all()) {
+        if (stop.signal.aborted) return
+        try {
+          const a = server.access(p.id as string, p.space as string)
+          this.withoutSource(a)
+          for (const w of openWaits(chats.open(a))) if (looksAt(w)) void lookAt(a, w.id)
+          wind(a)
+        } catch (e) { if (!stop.signal.aborted) console.error(`What bots wait for couldn't go on: ${whatFailed(e)}`) }
+        await new Promise((r) => setImmediate(r))
+      }
+    },
+    close(): void { stop.abort(); for (const t of timers.values()) clearTimeout(t) },
+  }
+}
+export type Events = ReturnType<typeof openEvents>
