@@ -3,8 +3,8 @@
 import fs from "node:fs"
 import { pathToFileURL } from "node:url"
 
-/** `decoder`: FFmpeg for WebAssembly, its two files. `to`: gets the sound, 16,000 numbers of two bytes for each second, or the stills, one JPEG after the other. */
-export type Opens = { decoder: { code: string; program: string }; from: string; to: string } & ({ /** From here on, and no more than so much. */ start: number; seconds: number } | { stills: { /** The longer side of one. */ side: number; /** How many points all of them have together. */ points: number } })
+/** `decoder`: FFmpeg for WebAssembly, its two files. `to`: gets the sound, 16,000 numbers of two bytes for each second, or the stills, one JPEG after the other. `noRoom`: what it ends with when the disk is full. */
+export type Opens = { noRoom: number; decoder: { code: string; program: string }; from: string; to: string } & ({ /** From here on, and no more than so much. */ start: number; seconds: number } | { stills: { /** The longer side of one. */ side: number; /** How many points all of them have together. */ points: number } })
 /** One of them. `at`: in seconds. `size`: its bytes. */
 export type Still = { at: number; wide: number; high: number; size: number }
 
@@ -28,6 +28,13 @@ function works(): void {
   told = Date.now()
   try { fs.writeSync(1, '{"works":true}\n') } catch { /* then the next time */ }
 }
+/** A full disk isn't the recording's fault, and the decoder wouldn't say which of the two it was. */
+function write(file: number, from: Uint8Array, at = 0, length = from.length, to: number | null = null): number {
+  try { return fs.writeSync(file, from, at, length, to) } catch (e) {
+    if (["ENOSPC", "EDQUOT"].includes((e as NodeJS.ErrnoException).code ?? "")) process.exit(o.noRoom)
+    throw e
+  }
+}
 /** A file of this computer as one of the decoder's. It is read and written as it goes, so a large one takes no memory. */
 function lend(name: string, file: number): void {
   const n = decoder.FS.createFile("/", name, {}, true, true), size = () => fs.fstatSync(file).size
@@ -35,7 +42,7 @@ function lend(name: string, file: number): void {
   n.stream_ops = {
     ...n.stream_ops,
     read: (_: Place, into: Uint8Array, at: number, length: number, from: number) => { works(); return fs.readSync(file, into, at, length, from) },
-    write: (_: Place, from: Uint8Array, at: number, length: number, to: number) => { works(); return fs.writeSync(file, from, at, length, to) },
+    write: (_: Place, from: Uint8Array, at: number, length: number, to: number) => { works(); return write(file, from, at, length, to) },
     llseek: (s: Place, by: number, whence: number) => (whence === 1 ? s.position : whence === 2 ? size() : 0) + by,
   }
 }
@@ -66,7 +73,7 @@ function stills({ side, points }: { side: number; points: number }): void {
     const data = decoder.FS.readFile("/still")
     decoder.FS.unlink("/still")
     if (!data.length) return false
-    fs.writeSync(out, data)
+    write(out, data)
     return { at, wide: size[0], high: size[1], size: data.length }
   }
   let long: number | undefined

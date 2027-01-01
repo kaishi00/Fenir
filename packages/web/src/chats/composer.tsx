@@ -69,6 +69,7 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
     text.current!.value = draft(where)
     fit()
     setProblem("")
+    unread.current = "" // Send says it again
     if (!onPhone() && !touch.matches && !text.current!.closest(".page:not([data-on])") && (place.id === "chat" || place.id === "new")) text.current!.focus({ preventScroll: true })
   }, [where])
   // The same box goes along to the next page, and only its size changes.

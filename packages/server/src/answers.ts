@@ -202,6 +202,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   const roomFor = (db: Db, message: string, fit: Fit) => ({ spare: fit.spare - aside, taken: takenIn(db, message) })
   /** The person sees it at the answer, whatever the bot makes of it. */
   const says = (db: Db, message: string, left: number) => { if (left) addDid(db, message, { kind: "left-out", id: String(left) }) }
+  /** Puts what models get of the files at the messages before this answer, where that isn't there yet. */
+  const told = (db: Db, a: Access, chat: string, ref: ModelRef, answer: string) => tell(db, chat, { before: answer, reads: by(a, chat, ref).tools!.some((t) => t.name === "read"), room: models.known(a, ref).context ?? null })
   /** Saves an answer that is still empty, and the request for it unless that waits for what is remembered. Then a message that is too long is refused all the same. */
   function begin(db: Db, a: Access, chat: string, zone = zoneNow(db)): Begun {
     const ref = chats.modelOf(a, chat)!, message = randomUUID()
@@ -209,7 +211,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     // It is there first, since its request says when it began. After a clock was set back, `created` keeps the order and `written` has the time.
     const at = now(), created = laterThan(db, chat, at)
     db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, zone, written) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'writing', ?, ?)").run(message, chat, nextN(db), created, ref.account, ref.model, zone, created - at < 60_000 ? null : at)
-    tell(db, chat, { reads: by(a, chat, ref).tools!.some((t) => t.name === "read"), room: models.known(a, ref).context ?? null })
+    told(db, a, chat, ref, message)
     const asked = tasks.is(db, chat) ? undefined : askedIn(db, chat, message), memories = asked && memory?.before(a, chat, asked.text, asked.before), near = asked && skills?.before(a, chat, asked.text)
     const looking = memories || near ? async (): Promise<Found> => { const [m, s] = await Promise.all([memories?.(), near?.()]); return { memories: m, skills: s ?? [] } } : undefined
     const { fit, request, left } = looking ? { ...wouldBe(db, () => next(db, a, chat, ref, message)), left: 0 } : withMemory(db, a, chat, ref, undefined, message), forgot = changesIn(db, chat)
@@ -229,6 +231,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   /** Saves the next request of the same answer, which has what the tools gave. */
   function goOn(db: Db, a: Access, chat: string, b: Begun): void {
     if (changesIn(db, chat) !== b.forgot) looks.drop(b.message) // one can show it, and the numbers of what tools gave begin anew
+    told(db, a, chat, b.ref, b.message) // a recording that was heard again meanwhile
     const context = models.known(a, b.ref).context ?? roomUnknown, most = Math.min(4000, Math.floor(context / 10)), last = inParts(db, chat) || !by(a, chat, b.ref).tools!.length /* then it gets none of its steps */ ? undefined : lastRound(db, b.message)
     const begins = (got: ReturnType<typeof next>, shortens?: number) => {
       db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(got.fit.since ?? null, b.message)
@@ -683,6 +686,12 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       const db = chats.open(a)
       heard(db, a, chat)
       if (closed || running.has(key(a.space, chat)) || !waiting(db, chat)) return // whoever answers it looks again at the end
+      if (!chats.modelOf(a, chat)) { // it waits for the person to choose one
+        if (!tasks.is(db, chat)) return
+        transaction(db, () => tasks.hold(db, chat, "It has no model anymore. Choose one for its bot, and write to it to go on."))
+        chats.saved(a.space)
+        return tasks.next(a) // its place is free
+      }
       let first: Begun
       try { first = transaction(db, () => begin(db, a, chat)) } catch (e) { if (!(e instanceof Refused)) throw e; refuse(db, a, chat, e.message); return }
       void answerAll(db, a, chat, first)

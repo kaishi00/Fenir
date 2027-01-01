@@ -7,12 +7,12 @@ import { hasPublicName } from "@fenir/home"
 import { object, parseChanges, parseHanded, parsePatch, text, type Changes, type Did, type Handed, type Handing, type Repository } from "@fenir/protocol"
 import { closing as shutting } from "../approvals.ts"
 import { addDid, touch, type Chats } from "../chats.ts"
-import type { Level } from "../command-tool.ts"
+import { reachOf, type Level } from "../command-tool.ts"
 import { Refused, type Commands } from "../commands.ts"
 import { reach, type RunnerAsks } from "../runner-asks.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import type { Tasks } from "../tasks.ts"
-import { writingIn } from "../web/pages.ts"
+import { mayUseWeb, writingIn } from "../web/pages.ts"
 
 /** Where the languages that people use most get their packages from. A repository begins with these, and its person can change them. */
 export const usualSites = ["registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org", "crates.io", "index.crates.io", "static.crates.io", "proxy.golang.org", "sum.golang.org", "rubygems.org", "index.rubygems.org", "repo.maven.apache.org"]
@@ -85,8 +85,8 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     one.then(done, done)
     return one
   }
-  /** As long as a command of theirs may run at most. */
-  const most = (a: Access) => { const { hours } = commands.portion(); return isOwner(a) || hours === null ? 7 * day : hours * 3600_000 }
+  /** As long as a command of theirs may run, and no longer than the owner's. A runner takes at most 24 days. */
+  const most = (a: Access) => { const { hours } = commands.portion(); return isOwner(a) || hours === null ? 7 * day : Math.min(7 * day, hours * 3600_000) }
   async function make(a: Access, chat: string): Promise<void> {
     let { db, c, r } = mine(a, chat)
     if (c.state === "there") {
@@ -118,7 +118,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     if (!c.setup) { told(); return again }
     if (!db.prepare("SELECT 1 FROM commands WHERE id = ?").get(c.setup)) {
       const message = writingIn(db, chat), boxed = o.levelOf(a, chat) !== "trusted" // it runs what is in the repository, which the bot can have changed, and nobody is asked
-      commands.queue(a, undefined, { job: chat, command: r.setup, shell: commands.platform(a) === "win32" ? "powershell" : "bash", level: boxed ? "contained" : "trusted", hosts: boxed ? r.sites : [], timeoutMs: most(a) }, chat, { id: c.setup, message, part: -1 })
+      commands.queue(a, undefined, { job: chat, command: r.setup, shell: commands.platform(a) === "win32" ? "powershell" : "bash", level: boxed ? "contained" : "trusted", ...reachOf(mayUseWeb(db, chat), boxed ? "contained" : "trusted", r.sites), timeoutMs: most(a) }, chat, { id: c.setup, message, part: -1 })
       addDid(db, message, { kind: "command", id: c.setup })
       chats.saved(a.space)
     }

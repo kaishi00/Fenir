@@ -24,8 +24,9 @@ export function Plays({ of: f }: { of: Extract<AddedFile, { id: string }> }) {
   }
   return <li className="plays" ref={box} data-state={lost ? "failed" : "ready"}>
     {video ? <video ref={player} playsInline {...props} /> : <audio ref={player} {...props} onLoadedMetadata={measure} />}
+    {/* As large as the player was, so that nothing moves away from under somebody's finger. */}
+    {lost && <div className="small lost" data-video={video || undefined}><p role="status">{on ? rich("This browser couldn’t play it. You can download it, or <again>try again</again>.", { again: (inside: ReactNode) => <button type="button" className="text-button" aria-label={say("Try again to play {name}", { name: f.name })} onClick={again}>{inside}</button> }) : say("It can’t be played without a connection.")}</p></div>}
     <div className="under small muted"><p className="cut">{rich("<file>{name}</file>, {size}", { name: f.name, size: sizeOf(f.size), file: (inside: ReactNode) => <a href={contentOf(f.id)} download={f.name} title={say("Download {name}", { name: f.name })}>{inside}</a> })}</p><Language of={f} /></div>
-    {lost && <p className="small" role="status">{on ? rich("This browser couldn’t play it. You can download it, or <again>try again</again>.", { again: (inside: ReactNode) => <button type="button" className="text-button" aria-label={say("Try again to play {name}", { name: f.name })} onClick={again}>{inside}</button> }) : say("It can’t be played without a connection.")}</p>}
     <Heard of={f} />
   </li>
 }

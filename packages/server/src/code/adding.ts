@@ -41,12 +41,13 @@ export function namesPlace(text: string, place: string): boolean {
 
 export type Places = {
   /** Those that there are. Undefined: its bot runs no commands, so it can't work in any. */
-  all(a: Access, chat: string): Repository[] | undefined
+  /** `doer`: for work that this chat's bot hands to that one. */
+  all(a: Access, chat: string, doer?: string): Repository[] | undefined
   /** By its name, folder or address. One that isn't there yet is added, and the person asked if they have to be. */
-  get(a: Access, chat: string, message: string, what: string, signal: AbortSignal): Promise<Repository>
+  get(a: Access, chat: string, message: string, what: string, signal: AbortSignal, doer?: string): Promise<Repository>
 }
-export function openPlaces(chats: Chats, work: Pick<Work, "list" | "look" | "add" | "ownsFolders">, levelOf: (a: Access, chat: string) => Level, ask: AskPerson): Places {
-  const all: Places["all"] = (a, chat) => (levelOf(a, chat) === "off" ? undefined : work.list(a))
+export function openPlaces(chats: Chats, work: Pick<Work, "list" | "look" | "add" | "ownsFolders">, levelOf: (a: Access, chat: string, doer?: string) => Level, ask: AskPerson): Places {
+  const all: Places["all"] = (a, chat, doer) => (levelOf(a, chat, doer) === "off" ? undefined : work.list(a))
   /** What the person wrote in this chat, as far as it isn't forgotten. */
   function named(a: Access, chat: string, place: string): boolean {
     const db = chats.open(a), read = readable(db)
@@ -54,9 +55,10 @@ export function openPlaces(chats: Chats, work: Pick<Work, "list" | "look" | "add
   }
   return {
     all,
-    async get(a, chat, message, what, signal) {
-      const there = all(a, chat), known = () => work.list(a).find((r) => r.name === what) ?? work.list(a).find((r) => r.name.toLowerCase() === what.toLowerCase() || same(what, r.folder) || same(what, r.address) || same(what, r.remote))
-      if (!there) throw new Refused("You can't work in repositories.")
+    async get(a, chat, message, what, signal, doer) {
+      const no = doer === undefined ? "You can't work in repositories." : `${chats.bot(a, doer).name} can't work in repositories for you: that takes commands, and it may do only what both of you may.`
+      const there = all(a, chat, doer), known = () => work.list(a).find((r) => r.name === what) ?? work.list(a).find((r) => r.name.toLowerCase() === what.toLowerCase() || same(what, r.folder) || same(what, r.address) || same(what, r.remote))
+      if (!there) throw new Refused(no)
       const has = known()
       if (has) return has
       const folder = isFolder(what)
@@ -64,15 +66,15 @@ export function openPlaces(chats: Chats, work: Pick<Work, "list" | "look" | "add
       if (folder && !work.ownsFolders(a)) throw new Refused("Only Fenir's owner can add a folder of this computer. Use the repository's address.")
       // Another way to write one that is there, such as ~, a link or a folder in it.
       const looks = async () => { const at = await work.look(a, folder ? { folder: what } : { address: what }); return { at, had: work.list(a).find((r) => (at.folder ? r.folder === at.folder : same(at.address!, r.address))) } }
-      if (levelOf(a, chat) !== "trusted" && !named(a, chat, what)) {
+      if (levelOf(a, chat, doer) !== "trusted" && !named(a, chat, what)) {
         // For a folder that shows without asking, and what is wrong with any other one is only said after a yes.
         const had = folder ? (await looks().catch(() => undefined))?.had : undefined
         signal.throwIfAborted()
         if (had) return had
-        const said = await ask(a, chat, message, { of: "repository", value: what, title: `${chats.bot(a, chats.get(a, chat).bot).name} wants to add a repository and work in it.`, may: ["once"] }, signal)
+        const said = await ask(a, chat, message, { of: "repository", value: what, title: `${chats.bot(a, chats.get(a, chat).bot).name} wants to add a repository and ${doer === undefined ? "work" : `have ${chats.bot(a, doer).name} work`} in it.`, may: ["once"] }, signal)
         if (said === "declined") throw new Refused("The person said no, so this repository wasn't added. Don't get at it in another way.")
         if (said === "withdrawn") throw new Refused("Nobody allowed this, so the repository wasn't added.")
-        if (!all(a, chat)) throw new Refused("You can't work in repositories.") // turned off meanwhile
+        if (!all(a, chat, doer)) throw new Refused(no) // turned off meanwhile
       }
       const { at, had } = await looks()
       signal.throwIfAborted()

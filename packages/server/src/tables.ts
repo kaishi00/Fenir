@@ -903,6 +903,27 @@ CREATE TABLE copies (
 CREATE INDEX copies_repository ON copies (repository);
 CREATE TABLE handing (chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, what TEXT NOT NULL, now TEXT NOT NULL, PRIMARY KEY (chat, what, now)) STRICT, WITHOUT ROWID;
 ` },
+  // `giver`: the bot that a task works for, if that isn't its own. It goes with the chat it belongs to. `exceptions`: what the person let one bot do for
+  // another, which may not do that itself, and `back`: when they took that back. `handed`: what a chat may read although it is another bot's, and `handed_files`: the files of it, also those that nobody can read.
+  // `giver` in `allowed`: only in what that bot hands over.
+  { name: "handing", sql: `
+ALTER TABLE tasks ADD COLUMN giver TEXT REFERENCES bots ON DELETE SET NULL;
+CREATE TABLE exceptions (
+  id TEXT PRIMARY KEY, giver TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, doer TEXT NOT NULL REFERENCES bots ON DELETE CASCADE,
+  of TEXT NOT NULL CHECK (of IN ('web', 'browser', 'commands')), at INTEGER NOT NULL, back INTEGER
+) STRICT;
+CREATE UNIQUE INDEX exceptions_open ON exceptions (giver, doer, of) WHERE back IS NULL;
+CREATE TABLE exceptions_used (chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, exception TEXT NOT NULL REFERENCES exceptions ON DELETE CASCADE, PRIMARY KEY (chat, exception)) STRICT;
+ALTER TABLE allowed ADD COLUMN giver TEXT REFERENCES bots ON DELETE CASCADE;
+DROP INDEX allowed_once;
+CREATE UNIQUE INDEX allowed_once ON allowed (bot, of, value, coalesce(chat, ''), coalesce(giver, ''));
+CREATE TABLE handed (chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, long TEXT NOT NULL REFERENCES long ON DELETE CASCADE, PRIMARY KEY (chat, long)) STRICT;
+CREATE INDEX handed_long ON handed (long);
+CREATE TABLE handed_files (chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, PRIMARY KEY (chat, file)) STRICT;
+CREATE INDEX handed_files_file ON handed_files (file);
+` },
+  // From here on a command can have `web`, and then its `hosts` are only what it may reach besides every public site. An older Fenir would show that it reached none.
+  { name: "commands-web", sql: "" },
   // Which skills went where in a chat, never their text: that is read when a request is made. `skill` of a part: what a tool gave
   // of them, as JSON. A picked one that isn't available any more is null. `skill_lists`: those that a chat's requests name since its last
   // summary, as JSON. `chats.skills` goes up whenever one that the chat has read changes. `skill_meanings`: as `meanings`. `waiting.skills`: those that

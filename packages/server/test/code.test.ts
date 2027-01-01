@@ -172,7 +172,7 @@ describe("a task in a repository", { skip }, () => {
       await h.add()
       const task = await h.task({ name: "read_file", input: { path: "tea.txt" } })
       await h.ended(task)
-      assert.deepEqual(h.a.db(h.ana).prepare("SELECT command ->> 'level' AS level FROM commands WHERE chat = ?").all(task).map((c) => c.level), [is])
+      assert.deepEqual(h.a.db(h.ana).prepare("SELECT command ->> 'level' AS level, command ->> 'web' AS web FROM commands WHERE chat = ?").all(task).map((c) => [c.level, c.web]), [[is, level === "ask" ? 1 : null]]) // the web as for the bot's other commands
       assert.deepEqual(await h.cards("approval", task), [])
     }
   })
@@ -181,14 +181,14 @@ describe("a task in a repository", { skip }, () => {
     const h = await home(t, { role: "member", folders: true }), { ana, a } = h, hour = 3600_000, began: unknown[] = []
     a.person("Olga", "owner")
     a.db(ana).prepare("INSERT INTO repositories (id, name, folder, base, setup, sites, files, created) VALUES (?, 'kitchen', ?, 'main', 'echo ready', '[]', '[]', 1)").run(h.repository, h.dir) // a member has only addresses, and there is none here to get one from
-    for (const hours of [1, 9, null]) {
+    for (const hours of [1, 9, 8760, null]) {
       a.server.changeSetting("portion", JSON.stringify({ hours }))
       const task = await h.task({ name: "run", input: { command: "echo x" } })
       await h.ended(task)
       const c = a.db(ana).prepare("SELECT command, outcome FROM commands WHERE chat = ? AND part = -1").get(task)
       began.push(c && (JSON.parse(c.command as string) as { timeoutMs: number }).timeoutMs)
     }
-    assert.deepEqual(began, [hour, 9 * hour, 7 * day])
+    assert.deepEqual(began, [hour, 9 * hour, 7 * day, 7 * day])
   })
 
   test("all its changes can be saved, however many and in whatever they are written", { tags: ["code.good"] }, async (t) => {
@@ -327,7 +327,7 @@ describe("a bot that wants to bring its changes in", () => {
     await h.more(task, write("a.txt", "b\n"), merge)
     await h.say(await h.open(task), "declined")
     await until("the answer", () => h.results(task).some((r) => /said no/.test(r)))
-    assert.equal(fs.readFileSync(path.join(h.dir, "a.txt"), "utf8"), "a\n")
+    assert.equal(fs.readFileSync(path.join(h.dir, "a.txt"), "utf8").replace("\r", ""), "a\n")
   })
 
   test("the question outlives a restart, and the yes is for what was asked", { tags: ["code.ask"] }, async (t) => {

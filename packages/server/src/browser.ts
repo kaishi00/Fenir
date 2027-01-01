@@ -8,7 +8,7 @@ import { integer, largestFile, list, object, oneOf, text } from "@fenir/protocol
 import type { Act, Done, Given, Input, Picture, Shot } from "@fenir/browser"
 import type { Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
-import type { RunnerAsks } from "./runner-asks.ts"
+import { OutcomeUnknown, type RunnerAsks } from "./runner-asks.ts"
 import type { openReaches } from "./browser-reach.ts"
 import { NotFound, type Access } from "./storage.ts"
 
@@ -67,8 +67,12 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
   }
   /** Whether Fenir's own computer has browsers for this person. */
   const isHere = (a: Access) => commands.platform(a) === "linux"
+  /** Who watches a bot's browser, by space and bot. They go on where it is now once it moved. */
+  const watched = new Map<string, Set<AbortController>>()
+  const moves = (key: string) => { for (const moved of watched.get(key) ?? []) moved.abort() }
   function bring(a: Access, bot: string, app: string): void {
     inApp.set(keyOf(a, bot), app)
+    moves(keyOf(a, bot))
     void cleanApp(a, app).catch(() => {})
   }
   const toApp = (a: Access, app: string, what: object, how: Parameters<RunnerAsks["ask"]>[4] = {}) => appAsks!.ask(a, app, "browser", { ...what, home: home() }, how)
@@ -96,14 +100,27 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
   }
   const known = (a: Access, bot: string) => chats.open(a).prepare("UPDATE bots SET browsed = 1 WHERE browsed = 0 AND id = ?").run(bot)
   const busy = (a: Access, bot: string) => doing.getOrInsertComputed(keyOf(a, bot), () => ({ now: 0, last: 0 }))
+  /** Where the person has the browser of a chat whose bot stopped for them, by space and chat: an app, or Fenir's own computer. */
+  const theirs = new Map<string, string>(), here = "here"
+  /** They still have it after it moved. Otherwise the bot would go on although nobody gave it back. */
+  async function keeps(a: Access, what: What & { bot: string }, place: string, to: (what: What) => Promise<unknown>): Promise<void> {
+    if (typeof what.chat !== "string") return
+    const key = `${a.space} ${what.chat}`, was = theirs.get(key)
+    if (was === undefined || was === place) return
+    if (!chats.open(a).prepare("SELECT 1 FROM chats WHERE id = ? AND waits = 1").get(what.chat)) { theirs.delete(key); return }
+    await to({ do: "takeOver", bot: what.bot, chat: what.chat })
+    theirs.set(key, place)
+  }
   async function ask(a: Access, what: What & { bot: string }, how: Parameters<RunnerAsks["ask"]>[4] = {}): Promise<unknown> {
+    const inIt = async (app: string) => { await keeps(a, what, app, (x) => toApp(a, app, x)); return toApp(a, app, what, how) }
     const app = appOf(a, what.bot)
-    if (app !== undefined) return toApp(a, app, what, how)
+    if (app !== undefined) return inIt(app)
     const runner = await reach(a, how.signal)
     await tidy(a, runner)
     const later = appOf(a, what.bot)
-    if (later !== undefined) return toApp(a, later, what, how) // it moved while that computer started
+    if (later !== undefined) return inIt(later) // it moved while that computer started
     used.add(a.space)
+    await keeps(a, what, here, (x) => send(a, runner, x, {}))
     return send(a, runner, what, how)
   }
 
@@ -136,7 +153,11 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
     act: async (a: Access, chat: string, act: Act, signal?: AbortSignal, queued?: (is: boolean) => void): Promise<Done> => {
       const bot = uses(a, chat), d = busy(a, bot)
       d.now++
-      try { return parseDone(await ask(a, { do: "act", bot, chat, act }, { signal, part: (p) => queued?.(object(p, "part").queued === true), most: act.do === "look" ? mostPicture : mostText })) } finally { d.now--; d.last = now() }
+      try {
+        const done = parseDone(await ask(a, { do: "act", bot, chat, act }, { signal, part: (p) => queued?.(object(p, "part").queued === true), most: act.do === "look" ? mostPicture : mostText }))
+        if (done.waits) theirs.set(`${a.space} ${chat}`, appOf(a, bot) ?? here)
+        return done
+      } finally { d.now--; d.last = now() }
     },
     /** Brings a bot's browser into the app that this person has open at `app`. False if the bot is in the middle of something, which a move would break: then it stays where it is, and the app can ask again. */
     async into(a: Access, bot: string, app: string): Promise<boolean> {
@@ -145,11 +166,23 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
       const key = keyOf(a, bot), was = appOf(a, bot), d = doing.get(key)
       if (was === app) return true
       if (d && (d.now > 0 || now() - d.last < thinksMs)) return false
+      const waits = chats.open(a).prepare("SELECT id FROM chats WHERE bot = ? AND waits = 1").all(bot).map((c) => c.id as string)
+      for (const chat of waits) theirs.getOrInsertComputed(`${a.space} ${chat}`, () => was ?? here)
       bring(a, bot, app)
       known(a, bot) // the person can sign in there without Fenir hearing of it
       // Where it was it ends, so that there is never more than one.
-      if (was !== undefined) await toApp(a, was, { do: "rest", bot }).catch(() => {})
-      else if (used.has(a.space)) await reach(a).then((runner) => send(a, runner, { do: "rest", bot }, {})).catch(() => {})
+      try {
+        if (was !== undefined) await toApp(a, was, { do: "rest", bot })
+        else if (used.has(a.space)) await reach(a).then((runner) => send(a, runner, { do: "rest", bot }, {}))
+      } catch (e) {
+        // It may still run there, so it stays there, and the app asks again. Any other reason says that nothing runs there.
+        if (e instanceof OutcomeUnknown) {
+          if (inApp.get(key) === app) { if (was === undefined) inApp.delete(key); else inApp.set(key, was); moves(key) }
+          return false
+        }
+      }
+      // The app shows who has it without asking here.
+      for (const chat of waits) await ask(a, { do: "turn", bot, chat })
       return true
     },
     /** One that a page offered, whole. It is gone from there afterwards. `secrets`: what the bot must not read, which can be in it too. */
@@ -181,7 +214,15 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
     /** False if it didn't count, because the person doesn't have the browser. */
     input: async (a: Access, chat: string, input: Input): Promise<boolean> => await ask(a, { do: "input", bot: botOf(a, chat), chat, input }) === true,
     /** Until `signal`. The next picture comes when `send` is done with one. */
-    watch: async (a: Access, chat: string, send: (p: Picture) => Promise<void> | void, signal: AbortSignal): Promise<void> => { await ask(a, { do: "watch", bot: botOf(a, chat), chat }, { signal, part: (p) => send(parsePicture(p)) }) },
+    watch: async (a: Access, chat: string, send: (p: Picture) => Promise<void> | void, signal: AbortSignal): Promise<void> => {
+      const bot = botOf(a, chat), all = watched.getOrInsertComputed(keyOf(a, bot), () => new Set())
+      for (let goes = true; goes;) {
+        const moved = new AbortController()
+        all.add(moved)
+        try { await ask(a, { do: "watch", bot, chat }, { signal: AbortSignal.any([signal, moved.signal]), part: (p) => { if (!moved.signal.aborted) return send(parsePicture(p)) } }) } catch (e) { if (signal.aborted || !moved.signal.aborted) throw e } finally { all.delete(moved) }
+        goes = moved.signal.aborted && !signal.aborted
+      }
+    },
     /** Whether this person's bots can have a browser now, here or in the app that they have open. */
     there: (a: Access): boolean => isHere(a) || !!appAsks?.of(a.space).length,
     gone,

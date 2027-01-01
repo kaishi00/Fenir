@@ -8,9 +8,10 @@ import { setTimeout as pause } from "node:timers/promises"
 import { clipboard, type BrowserWindow, type IpcMainInvokeEvent, type Rectangle, type Session, type WebContents } from "electron"
 import type { Input, Stand } from "@fenir/browser/pages"
 import { openHome, openWayOut } from "@fenir/home"
-import { isId, list, object, text } from "@fenir/protocol"
+import { id, isId, list, object, text } from "@fenir/protocol"
 import { openAsks, type Doing } from "../../runner/src/asks.ts"
 import { doInBrowser } from "../../runner/src/browser-asks.ts"
+import { openKept } from "./kept.ts"
 import { openPages, type Pages } from "./pages.ts"
 
 /** What Fenir's page can ask for. `show`: the browser of this chat's bot is to be seen at this place, if it is free to come here. */
@@ -24,6 +25,9 @@ export type Ask =
 export type Told = { chat: string } & ({ stand: Stand } | { away: true } | { problem: string })
 
 type Shown = { bot: string; chat: string; space: string; pages: Pages; at: Rectangle | null; stand: Stand | undefined; on: { target: string; contents: WebContents } | undefined; /** The page in which the person chooses files themselves. */ chooses: string | undefined; over: AbortController }
+
+/** A browser that was given back, which its Fenir hasn't heard yet. `space`: whose it is, since someone else can sign in here. */
+type Back = { at: string; space: string; chat: string }
 
 /** `fenir`: the address of the person's Fenir, and `own`: where they are signed in to it. */
 export function openBotBrowser(o: { folder: string; own: Session; fenir: () => string | undefined; window: () => BrowserWindow | undefined }) {
@@ -60,20 +64,33 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
   /** Fenir can ask from now on, for as long as the person is signed in. */
   function connect(anew = false): void {
     const at = o.fenir()
-    if (!at || (asks?.at === at && !anew)) return
+    if (!at) return
+    for (const b of backs()) void given(b)
+    if (asks?.at === at && !anew) return
     void asks?.close()
     const fetch = ((to: URL, how: RequestInit) => o.own.fetch(String(to), { ...how, headers: { ...how.headers as Record<string, string>, origin: at } })) as typeof globalThis.fetch
     const a = openAsks({ address: at, at: "/v1/app", fetch, can: { browser: doing } })
     asks = { at, close: a.close }
   }
 
-  /** Fenir hears that the bot has its browser back. Without a connection it is said again in a while. It takes the browser from nobody who has it again by then. When the bot goes on by itself this isn't needed: that is only while its own call waits here, which goes on then. */
-  async function given(chat: string): Promise<void> {
-    for (let tries = 0; tries < 8; tries++) {
-      const r = await call("PUT", `/v1/chats/${chat}/browser/turn`, { turn: "bot", given: true }).catch(() => undefined)
-      if (r && r.status < 500) return
-      await pause(500 * 2 ** tries)
-    }
+  const keptBacks = openKept<{ backs?: Back[] }>(o.folder, "given-back.json"), backs = () => keptBacks.get().backs ?? [], going = new Set<Back>(), closing = new AbortController()
+  const forget = (which: (b: Back) => boolean) => { if (backs().some(which)) keptBacks.set({ backs: backs().filter((b) => !which(b)) }) }
+  /** Fenir hears that the bot has its browser back. It is said until Fenir answers, later each time, also after the app was closed: a task can be waiting for it. It takes the browser from nobody who has it again by then. When the bot goes on by itself this isn't needed: that is only while its own call waits here, which goes on then. */
+  async function given(b: Back): Promise<void> {
+    if (going.has(b)) return
+    going.add(b)
+    try {
+      // For another Fenir or another person it stays until theirs is open here again.
+      for (let tries = 0; backs().includes(b) && b.at === o.fenir() && !closing.signal.aborted; tries++) {
+        const me = await call("GET", "/v1/me").catch(() => undefined)
+        if (me?.ok) {
+          if ((await me.json().catch(() => ({})) as { space?: unknown }).space !== b.space) return
+          const r = await call("PUT", `/v1/chats/${b.chat}/browser/turn`, { turn: "bot", given: true }).catch(() => undefined)
+          if (r?.ok || r?.status === 404 /* the chat is gone */) return forget((x) => x === b)
+        }
+        await pause(Math.min(500 * 2 ** tries, 30_000), undefined, { signal: closing.signal }).catch(() => {})
+      }
+    } finally { going.delete(b) }
   }
 
   const tell = (t: Told) => { const w = o.window(); if (w && !w.isDestroyed()) w.webContents.send("browser", t) }
@@ -113,7 +130,7 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
     try {
       const me = await call("GET", "/v1/me")
       if (!me.ok) throw new Error("You aren’t signed in.")
-      const space = text((await me.json() as { space?: unknown }).space, "space")
+      const space = id((await me.json() as { space?: unknown }).space, "space") // a folder is named after it
       for (let tries = 0; still(); tries++) {
         const r = await call("PUT", `/v1/bots/${bot}/browser/here`), said = await r.json().catch(() => ({})) as { here?: boolean; error?: string }
         if (!still()) return
@@ -157,10 +174,15 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
         }
         case "turn": {
           if (!shown) return false
-          const { pages: { browsers: b }, bot, chat } = shown
+          const { pages: { browsers: b }, bot, chat, space } = shown, at = o.fenir()
           await (a.turn === "person" ? b.takeOver(bot, chat) : b.handBack(bot, chat))
           // Work that stopped to wait for this goes on there.
-          if (a.turn === "bot") void given(chat)
+          forget((x) => x.chat === chat)
+          if (a.turn === "bot" && at) {
+            const back = { at, space, chat }
+            keptBacks.set({ backs: [...backs(), back] })
+            void given(back)
+          }
           return true
         }
         case "input": {
@@ -177,13 +199,15 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
     paste(): boolean {
       const s = shown, c = s?.on?.contents
       if (!s || !c?.isFocused()) return false
-      void Promise.resolve(clipboard.readText()).then((text) => s.pages.browsers.touch(s.bot, s.chat, { text })).catch(() => {}).then(() => { if (!c.isDestroyed()) c.paste() }).catch(() => {})
+      // Only once what comes is known as the person's. If it can't be read here, what the fields have afterwards counts as that.
+      void clipboard.readText().then((text) => ({ text }), () => ({ key: "Unidentified" })).then((how) => s.pages.browsers.touch(s.bot, s.chat, how)).then(() => { if (!c.isDestroyed()) c.paste() }).catch(() => {})
       return true
     },
     /** The window came, went or changed its page. */
     lay, hide,
     async close(): Promise<void> {
       hide()
+      closing.abort()
       await asks?.close()
       for (const s of spaces.values()) await s.then((x) => x.close(), () => {})
     },

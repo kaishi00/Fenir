@@ -230,6 +230,9 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot's one Bot Chat and its sessions all answer as that bot, and each keeps to its own history.",
     joined: true,
   },
+  "bot.hand-over": {
+    promise: "A bot can hand work to another of the same person's bots, which may then do only what both may, unless the person allowed more. It gets what the first one named and nothing else of it.",
+  },
   "bot.picture": {
     promise: "A person gives a bot a picture of their own: a photo, a GIF or a part of a video. It shows wherever the bot's face does, on all their devices, and never holds up a chat.",
     joined: true,
@@ -416,7 +419,7 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "commands.box": {
-    promise: "In its box a bot's command changes only the folder of its chat and reaches only sites that the person allowed. The bots of everyone but the owner have no other way.",
+    promise: "In its box a bot's command changes only the folder of its chat and reaches public sites only while the person lets the bot use the web, and any other only once they allowed it. The bots of everyone but the owner have no other way.",
   },
   "commands.doubt": {
     promise: "When nobody knows how a bot's command ended and it could have done anything, the person says whether it happened, and it runs again only if they want that.",

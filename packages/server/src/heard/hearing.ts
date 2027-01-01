@@ -23,7 +23,7 @@ export type Said = { language?: string; lines: Line[] }
 export type Hears = { languages: string[]; needs(languages: string[]): File[]; hear(dir: string, sound: string, languages: string[], signal: AbortSignal, done: (part: number) => void): Promise<Said> }
 /** Gets the sound of a file, an hour of it from `start` on, in seconds. False: it has none. A number: how long all of it is, in seconds, if that is known. `look`: gets stills of a video, one JPEG after the other in `to`. */
 export type Opening = { needs: File[]; open(dir: string, from: string, to: string, signal: AbortSignal, start: number): Promise<boolean | number>; look(dir: string, from: string, to: string, signal: AbortSignal): Promise<Still[]> }
-/** `first`: whether it is on until the owner says otherwise. The rest: others than the real ones, for tests. `againMs`: until a download that failed is tried again, then twice as long each time. `free`: how much memory there is, in bytes. */
+/** `first`: whether it is on until the owner says otherwise. The rest: others than the real ones, for tests. `againMs`: until what failed is tried again, then twice as long each time. `free`: how much memory there is, in bytes. */
 export type Options = { first?: boolean; opens?: Opening; hears?: Hears; againMs?: number; free?: () => number }
 
 /** A recording is heard an hour at a time, however long it is: loose, an hour of sound takes 115 MB. In seconds, and in bytes for each second. */
@@ -34,8 +34,19 @@ const stills = { side: 768, points: 8000 * 750 }
 const threads = Math.min(4, Math.max(1, os.availableParallelism() - 1))
 /** Of each person one recording is heard in any case, and more as long as this much memory is free. One takes about 400 MB, which shows only after a while. */
 const roomy = 1e9, showsMs = 5000
+/** A program that fails so often at the same part, each time with enough memory, will always fail there: it is the recording. */
+const broken = 3
 /** A program that says nothing for so long hangs. */
 const stillMs = 5 * 60_000
+
+/** What opens a recording ends with this when the disk is full. */
+const noRoom = 75
+/** What SQLite says when there is no room for what it writes. */
+const fullDb = 13
+/** What can't be because of the recording. It is tried again until it works. */
+class Passes extends Error {}
+class NotHere extends Passes {}
+const passes = (e: unknown): boolean => e instanceof Passes || (e as { errcode?: number }).errcode === fullDb || ["ENOSPC", "EDQUOT", "ENOMEM", "EMFILE", "ENFILE", "EAGAIN", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "")
 
 /** Runs one of the programs beside this file. `reads`, `writes`: all that it can reach. `take`: gets each line that it gives. */
 async function run(name: string, asked: Opens | Listens, reads: string[], writes: string[], signal: AbortSignal, take: (line: unknown) => void): Promise<void> {
@@ -53,18 +64,19 @@ async function run(name: string, asked: Opens | Listens, reads: string[], writes
     try { for (const l of lines) take(JSON.parse(l)) } catch (e) { end(e) }
   })
   child.on("error", (e) => { why ??= e })
-  child.on("close", (status) => {
+  child.on("close", (status, killed) => {
     clearTimeout(still)
     signal.removeEventListener("abort", stop)
     if (why === undefined && status === 0) resolve()
-    else reject(why ?? new Error(`${name} ended with ${status}`))
+    else if (why === undefined && (status === noRoom || killed === "SIGKILL" || killed === "SIGTERM")) reject(new Passes(status === noRoom ? "The disk is full" : `${name} was ended by ${killed}`)) // as the system does when memory runs out
+    else reject(why ?? new Error(`${name} ended with ${killed ?? status}`)) // one that crashes at a recording will again
   })
   return promise
 }
 
 function opened(dir: string, from: string, to: string, what: { start: number; seconds: number } | { stills: typeof stills }, signal: AbortSignal, take: (line: unknown) => void): Promise<void> {
   const decoder = { code: path.join(dir, "ffmpeg-core.js"), program: path.join(dir, "ffmpeg-core.wasm") }
-  return run("./open.ts", { decoder, from, to, ...what }, [decoder.code, decoder.program, from, to], [to], signal, take)
+  return run("./open.ts", { decoder, from, to, noRoom, ...what }, [decoder.code, decoder.program, from, to], [to], signal, take)
 }
 const opens: Opening = {
   needs: opening,
@@ -98,16 +110,17 @@ const hears: Hears = {
 }
 
 type Job = {
-  person: string; from: string; languages: string[]; first: boolean; signal: AbortSignal; done: (part: number) => void; end: PromiseWithResolvers<Said>
+  person: string; from: string; languages: string[]; first: boolean; signal: AbortSignal; done: (part: number) => void; later: (why: string | null) => void; end: PromiseWithResolvers<Said>
   /** Where stills go, if it is a video that has none yet, and what is done with them. */
   look?: { to: string; took: (all: Still[]) => void } | undefined
-  /** How far it is, in seconds, and what was heard until there. */
-  start: number; said: Said
-  /** How often what it needs couldn't be downloaded, and when that is tried again. */
-  tries: number; after: number
+  /** How far it is, in seconds, and what was heard until there. `over`: that is all, and only has to be saved. */
+  start: number; said: Said; over: boolean
+  save: (said: Said) => Promise<void>
+  /** How often this part of it failed, how often of these it may be because of the recording, and when it is tried again. */
+  tries: number; bad: number; after: number
+  /** What it needs couldn't be downloaded. */
+  missing: boolean
 }
-/** What can pass: it is tried again. */
-class NotHere extends Error {}
 /** `changed`: called when its state is another, apart from how far a download is. */
 export function openHearing(server: Server, o: Options = {}, changed: () => void = () => {}) {
   const by = o.hears ?? hears, opener = o.opens ?? opens, dir = path.join(server.dir, "hearing"), stop = new AbortController()
@@ -116,6 +129,8 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   let off = new AbortController(), jobs: Job[] = [], timer: NodeJS.Timeout | undefined, more = -Infinity, gets: Promise<unknown> = Promise.resolve(), fetching: { size: number; got: number } | undefined, problem: string | undefined
 
   const mine = (person: string): string[] => { const r = server.db.prepare("SELECT languages FROM speaks WHERE person = ?").get(person); return r ? (JSON.parse(r.languages as string) as string[]).filter((l) => by.languages.includes(l)) : [] }
+  /** Saving how far it is can fail too, when the disk is full. Nothing else depends on it. */
+  const shown = (f: () => void): void => { try { f() } catch (e) { console.error(`How far a recording is couldn't be saved: ${(e as Error).message}`) } }
   /** What of these isn't here yet. */
   const get = async (all: File[], signal: AbortSignal): Promise<void> => {
     fs.mkdirSync(dir, { recursive: true })
@@ -133,26 +148,30 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
     try { for (const f of missing) await fetchInto(dir, f, signal, (n) => { now.got += n }) } catch (e) {
       signal.throwIfAborted()
       console.error(`What hearing needs couldn't be downloaded: ${(e as Error).message}`)
-      problem = "What Fenir needs to hear recordings couldn't be downloaded. It tries again by itself."
-      throw new NotHere()
+      throw new NotHere(problem = "What Fenir needs to hear recordings couldn't be downloaded. It tries again by itself.")
     } finally { fetching = undefined; changed() }
-    for (const j of jobs) j.after = 0 // what was missing may be here now
+    for (const j of jobs) if (!j.bad) j.after = 0 // what was missing may be here now
   }
+  /** Whether a part of it failed because of the recording. Else it is tried again. */
+  const isBroken = (job: Job, e: unknown): boolean => !passes(e) && (o.free ?? freeMemory)() >= roomy && ++job.bad >= broken
   /** The next hour of it. True: that was the end. */
   async function part(job: Job, all: AbortSignal): Promise<boolean> {
     const { languages, done, look, start, said } = job, at = fs.realpathSync(job.from), sound = `${at}.sound`, needs = [...opener.needs, ...by.needs(languages)]
-    await get(look ? opener.needs : needs, all) // a video can be seen without the rest
+    const have = async (some: File[]) => { await get(some, all); if (job.missing) { job.missing = false; job.later(null) } }
+    await have(look ? opener.needs : needs) // a video can be seen without the rest
     if (look) try { look.took(await opener.look(fs.realpathSync(dir), at, path.join(path.dirname(at), path.basename(look.to)), all)) } catch (e) {
       all.throwIfAborted()
+      if (!isBroken(job, e)) throw new Passes(`No stills of a video: ${(e as Error).message}`)
       console.error(`No stills of a video: ${(e as Error).message}`) // what is said in it still counts
     }
+    if (look) job.bad = 0 // the sound has its own tries
     job.look = undefined
     try {
       const long = await opener.open(fs.realpathSync(dir), at, sound, all, start)
       if (long === false) return true
       const size = fs.statSync(sound, { throwIfNoEntry: false })?.size ?? 0
       if (start && !size) return true
-      await get(needs, all)
+      await have(needs)
       const total = long === true ? (size < (hour - 1) * second ? start + size / second : undefined) : Math.max(long, start + size / second) // of some nobody knows before their end
       const heard = await by.hear(fs.realpathSync(dir), sound, said.language === undefined ? languages : [said.language], all, (n) => { if (total) done(Math.min(1, (start + n * (size / second)) / total)) })
       if (heard.language !== undefined) said.language ??= heard.language
@@ -165,11 +184,18 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
     const all = AbortSignal.any([job.signal, off.signal, stop.signal])
     try {
       all.throwIfAborted()
-      const over = await part(job, all)
+      job.over ||= await part(job, all)
       all.throwIfAborted()
-      if (over) job.end.resolve(job.said); else jobs.push(job) // behind the others, so that a long one holds nobody up
+      if (job.over) await job.save(job.said)
+      else if (job.tries) job.later(null)
+      job.tries = job.bad = 0
+      if (job.over) job.end.resolve(job.said); else jobs.push(job) // behind the others, so that a long one holds nobody up
     } catch (e) {
-      if (!(e instanceof NotHere) || all.aborted) return job.end.reject(all.aborted ? all.reason : e)
+      if (all.aborted || e instanceof Refused) return job.end.reject(all.aborted ? all.reason : e)
+      if (isBroken(job, e)) return job.end.reject(e)
+      job.missing = e instanceof NotHere
+      if (!job.missing) console.error(`A recording couldn't be heard now: ${(e as Error).name} ${(e as Error).message}`)
+      job.later(job.missing ? (e as Error).message : "It couldn't be written out just now. Fenir tries again by itself.")
       job.after = Date.now() + Math.min((o.againMs ?? 30_000) * 2 ** job.tries++, hour * 1000)
       jobs.push(job)
     }
@@ -194,12 +220,12 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   return {
     on,
     /** `languages`: all that there are. `mine`: those that this person speaks, none until they said so. */
-    state: (person: string): HearingState => ({ on: on(), languages: by.languages, mine: mine(person), ...(fetching ? { fetching: { size: fetching.size, got: Math.min(fetching.got, fetching.size) } } : {}), ...(problem === undefined || (!busy.size && !jobs.length) ? {} : { problem }) }),
-    /** What is said in a file. `first`: somebody waits for it. */
-    hear(person: string, from: string, h: { language?: string | undefined; first: boolean; signal: AbortSignal; done: (part: number) => void; look?: Job["look"] }): Promise<Said> {
+    state: (person: string): HearingState => ({ on: on(), languages: by.languages, mine: mine(person), ...(fetching ? { fetching: { size: fetching.size, got: Math.min(fetching.got, fetching.size) } } : {}), ...(problem === undefined || ![...busy.keys(), ...jobs].some((j) => j.missing) ? {} : { problem }) }),
+    /** What is said in a file. `first`: somebody waits for it. `later`: hears why it takes longer, and null once it goes on. `save`: keeps what was said, and is tried again like the rest. */
+    hear(person: string, from: string, h: { language?: string | undefined; first: boolean; signal: AbortSignal; done: (part: number) => void; later: Job["later"]; look?: Job["look"]; save?: Job["save"] }): Promise<Said> {
       if (!on()) return Promise.reject(new Refused("Hearing was turned off."))
       const own = mine(person), end = Promise.withResolvers<Said>()
-      const job: Job = { person, from, languages: h.language === undefined ? (own.length ? own : [by.languages.find((l) => l === "en") ?? by.languages[0]!]) : [h.language], first: h.first, signal: h.signal, done: h.done, look: h.look, end, start: 0, said: { lines: [] }, tries: 0, after: 0 }
+      const job: Job = { person, from, languages: h.language === undefined ? (own.length ? own : [by.languages.find((l) => l === "en") ?? by.languages[0]!]) : [h.language], first: h.first, signal: h.signal, done: (n) => shown(() => h.done(n)), later: (why) => shown(() => h.later(why)), save: h.save ?? (async () => {}), over: false, look: h.look, end, start: 0, said: { lines: [] }, tries: 0, bad: 0, after: 0, missing: false }
       jobs.push(job)
       h.signal.addEventListener("abort", () => { if (jobs.includes(job)) { jobs = jobs.filter((j) => j !== job); end.reject(h.signal.reason) } }, { once: true })
       next()
