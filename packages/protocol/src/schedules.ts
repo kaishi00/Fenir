@@ -6,8 +6,6 @@ const units = ["minute", "day", "week", "month", "year"] as const, missings = ["
 const scheduleStates = ["proposed", "on", "paused", "over", "canceled", "declined"] as const, wanted = ["change", "cancel", "pause", "resume"] as const, cameStates = ["came", "skipped"] as const
 export const longestReminder = 500, longestJob = 8000
 const tells = ["always", "news", "once"] as const, ends = ["done", "partly", "failed", "stopped", "nothing", "same"] as const
-/** So long a check can take, in minutes, since timers here count no further than 24 days. How long a command of someone may take is said where commands are. */
-export const longestCheck = 34_560
 const places = ["inbox", "chat", "bot-chat", "history"] as const
 /**
  * With it a schedule starts a task each time, called a run, and `words` say what it is to do. `to`: where what came of it goes: Inbox, the chat it was
@@ -17,8 +15,8 @@ const places = ["inbox", "chat", "bot-chat", "history"] as const
  * the bot does what `words` say. Without `words` it is only told, and no model is asked. "news" is then also only what isn't as it was the last time.
  */
 export type Job = { title: string; to: (typeof places)[number]; act: string | null; tell: (typeof tells)[number]; model: Choice | null; check?: Check }
-/** `sites`: what it may reach, where it runs in a box. */
-export type Check = { command: string; sites: string[]; minutes: number }
+/** `sites`: what it may reach, where it runs in a box. `minutes`: after so many it is stopped. Null: never, it takes as long as it needs. */
+export type Check = { command: string; sites: string[]; minutes: number | null }
 
 /**
  * How often. `every`: 2 with "week" is every other week. `days`: on which days of the week, 1 for Monday, with "week". `nth`: with "month", the
@@ -27,8 +25,10 @@ export type Check = { command: string; sites: string[]; minutes: number }
 export type Repeat = { unit: (typeof units)[number]; every: number; days?: number[]; nth?: number; until?: string }
 /** What a person or a bot sets. `at`: as a clock there shows it, such as 2027-01-08T15:00. `zone`: such as Europe/Lisbon. Null: the person's own, wherever that is by then. `missed`: what happens if Fenir was off. */
 export type Planned = { words: string; at: string; zone: string | null; repeat: Repeat | null; missed: (typeof missings)[number]; /** Null for a reminder. */ job: Job | null }
-/** One run. `task`: its chat, null once that is deleted. `inbox`: it is there. `delivered`: when what came of it went where it goes. `acted`: Fenir's message that asked the bot to act on it. `how`: how it came out, null until then. "nothing": there was nothing to tell. "same": a check found the same as before. `checking`: its check still runs, or waits for the computer. `used`: about how many tokens it took. `old`: the schedule was changed while it ran, which it still did as before. `tried`: the person had it done then, beside its times. */
-export type Run = { task: string | null; to: Job["to"]; inbox: boolean; delivered: number | null; acted: string | null; how: (typeof ends)[number] | null; used: number; old: boolean; tried: boolean; checking: boolean }
+/** One run. `task`: its chat, null once that is deleted. `inbox`: it is there. `delivered`: when what came of it went where it goes. `acted`: Fenir's message that asked the bot to act on it. `how`: how it came out, null until then. "nothing": there was nothing to tell. "same": a check found the same as before. `checking`: its check isn't over, see Checking. `asked`: when it began to wait for its turn. `began`: when its check's command started. `took`: how many milliseconds that ran. `used`: about how many tokens it took. `old`: the schedule was changed while it ran, which it still did as before. `tried`: the person had it done then, beside its times. */
+export type Run = { task: string | null; to: Job["to"]; inbox: boolean; delivered: number | null; acted: string | null; how: (typeof ends)[number] | null; used: number; old: boolean; tried: boolean; checking: Checking | null; asked: number; began: number | null; took: number | null }
+/** A check that runs, or waits for its computer. `away`: why nobody can say how it is, such as a computer that is out of reach. `late`: since when it takes much longer than it used to, which ends nothing. `stopping`: the person asked for that. */
+export type Checking = { away: string | null; late: number | null; stopping: boolean }
 /**
  * `chat`: where it comes. `zone`: by which `at` goes now, and `own`: whether that is the person's own. `next`: when it comes next, also after it was put off. `version`: goes up with each change.
  * `state`: "proposed": it counts once the person agrees. `wants`: what a bot would like to do with it, which counts only then too, as in `set` for a change.
@@ -36,10 +36,10 @@ export type Run = { task: string | null; to: Job["to"]; inbox: boolean; delivere
  */
 export type Schedule = Omit<Planned, "zone"> & {
   id: string; bot: string; chat: string; zone: string; own: boolean; state: (typeof scheduleStates)[number]; version: number; next: number | null; undo: boolean
-  wants: { what: (typeof wanted)[number]; set?: Planned } | null; last: Coming | null
+  wants: { what: (typeof wanted)[number]; set?: Planned } | null; last: Coming | null; /** The one that isn't over yet. */ now: Coming | null
 }
-/** One time that it came. `due`: when it was meant for. `more`: how many times before it were left out, since Fenir was off. `done`: when the person marked it so. */
-export type Coming = { due: number; state: (typeof cameStates)[number]; more: number; done: number | null; run: Run | null }
+/** One time that it came. `due`: when it was meant for. `more`: how many times before it were left out, since Fenir was off. `busy`: it was left out, with those, because the one before wasn't over. `done`: when the person marked it so. */
+export type Coming = { due: number; state: (typeof cameStates)[number]; more: number; busy: boolean; done: number | null; run: Run | null }
 /** `own`: the person's time zone. `here`: that of the device they wrote from last, if it is another one and they haven't said yet that theirs stays. Null: not known. */
 export type Zones = { own: string | null; here: string | null }
 
@@ -61,7 +61,7 @@ export function parseJob(x: unknown): Job | null {
 }
 function parseCheck(x: unknown): Check {
   const c = object(x, "check"), sites = c.sites === undefined ? [] : list(c.sites, "sites", (s) => text(s, "sites"))
-  return { command: text(c.command, "command"), sites, minutes: integer(c.minutes ?? 10, "minutes", 1, longestCheck) }
+  return { command: text(c.command, "command"), sites, minutes: or(c.minutes, (m) => integer(m, "minutes", 1, Math.floor(Number.MAX_SAFE_INTEGER / 60_000))) }
 }
 export function parsePlanned(x: unknown): Planned {
   const s = object(x, "set")
@@ -70,14 +70,14 @@ export function parsePlanned(x: unknown): Planned {
 const or = <T>(x: unknown, f: (x: unknown) => T): T | null => (x === null || x === undefined ? null : f(x))
 export function parseComing(x: unknown): Coming {
   const c = object(x, "coming")
-  return { due: integer(c.due, "due"), state: oneOf(c.state, "state", cameStates), more: integer(c.more, "more"), done: or(c.done, (d) => integer(d, "done")),
-    run: or(c.run, (y) => { const r = object(y, "run"); return { task: or(r.task, (t) => id(t, "task")), to: oneOf(r.to, "to", places), inbox: r.inbox === true, delivered: or(r.delivered, (d) => integer(d, "delivered")), acted: or(r.acted, (m) => id(m, "acted")), how: or(r.how, (h) => oneOf(h, "how", ends)), used: integer(r.used, "used"), old: r.old === true, tried: r.tried === true, checking: r.checking === true } }) }
+  return { due: integer(c.due, "due"), state: oneOf(c.state, "state", cameStates), more: integer(c.more, "more"), busy: c.busy === true, done: or(c.done, (d) => integer(d, "done")),
+    run: or(c.run, (y) => { const r = object(y, "run"); return { task: or(r.task, (t) => id(t, "task")), to: oneOf(r.to, "to", places), inbox: r.inbox === true, delivered: or(r.delivered, (d) => integer(d, "delivered")), acted: or(r.acted, (m) => id(m, "acted")), how: or(r.how, (h) => oneOf(h, "how", ends)), used: integer(r.used, "used"), old: r.old === true, tried: r.tried === true, checking: or(r.checking, (k) => { const o = object(k, "checking"); return { away: or(o.away, (w) => text(w, "away")), late: or(o.late, (n) => integer(n, "late")), stopping: o.stopping === true } }), asked: integer(r.asked, "asked"), began: or(r.began, (b) => integer(b, "began")), took: or(r.took, (n) => integer(n, "took")) } }) }
 }
 export function parseSchedule(x: unknown): Schedule {
   const s = object(x, "schedule")
   return {
     ...parsePlanned(s), zone: text(s.zone, "zone"), id: id(s.id), bot: id(s.bot, "bot"), chat: id(s.chat, "chat"), own: s.own === true, state: oneOf(s.state, "state", scheduleStates), version: integer(s.version, "version"),
-    next: or(s.next, (n) => integer(n, "next")), undo: s.undo === true, last: or(s.last, parseComing),
+    next: or(s.next, (n) => integer(n, "next")), undo: s.undo === true, last: or(s.last, parseComing), now: or(s.now, parseComing),
     wants: or(s.wants, (w) => { const o = object(w, "wants"); return { what: oneOf(o.what, "what", wanted), ...(o.set === undefined ? {} : { set: parsePlanned(o.set) }) } }),
   }
 }

@@ -18,9 +18,9 @@ import { carrier } from "./carrier.ts"
 const day = 24 * 3600_000, first = Date.parse("2027-01-05T07:00:00Z"), pause = (seconds: number) => (windows ? `Start-Sleep ${seconds}` : `sleep ${seconds}`)
 
 /** Monday evening, on a computer that runs commands. A check comes daily at 7, first on Tuesday. */
-async function setup(t: TestContext, level: "ask" | "trusted" | "contained" = "trusted") {
+async function setup(t: TestContext, level: "ask" | "trusted" | "contained" = "trusted", more: object = {}) {
   const post = carrier(), clock = { now: Date.parse("2027-01-04T18:00:00Z") }, dir = folder(t), saw = path.join(dir, "saw")
-  const a = await app(t, { memory: true, now: () => clock.now, clockEveryMs: 20, settleMs: 50, transports: [post], jobsAgainMs: 200 }), ana = a.person("Ana", "owner"), chat = await a.chat(ana), bot = (await a.bots(ana))[0]!
+  const a = await app(t, { memory: true, now: () => clock.now, clockEveryMs: 20, settleMs: 50, transports: [post], jobsAgainMs: 200, ...more }), ana = a.person("Ana", "owner"), chat = await a.chat(ana), bot = (await a.bots(ana))[0]!
   const secret = openPairing(a.server).handOver("local"), records = openRecords(path.join(dir, "records")), jobs = openJobs({ dir, records }), closing = new AbortController()
   openPairing(a.server).local(ana.person, "home", process.platform, "local")
   const loops: Promise<unknown>[] = [], asks: { close(): Promise<void> }[] = []
@@ -146,7 +146,7 @@ describe("a check without a model", { tags: ["schedule.check"] }, () => {
       await h.a.send(h.ana, h.chat, "Check the disk space every morning")
       await h.a.answered(h.ana, h.chat)
       const { schedules } = await h.a.ok(h.ana, "GET", "/v1/schedules"), s = parseSchedule(schedules[0])
-      assert.deepEqual([s.state, s.job!.check, s.job!.tell, s.words], [level === "ask" ? "proposed" : "on", { command: "echo full", sites: [], minutes: 10 }, "news", ""])
+      assert.deepEqual([s.state, s.job!.check, s.job!.tell, s.words], [level === "ask" ? "proposed" : "on", { command: "echo full", sites: [], minutes: null }, "news", ""])
       if (level === "trusted") continue
       await h.a.ok(h.ana, "POST", `/v1/schedules/${s.id}/answer`, { answer: "done", version: s.version })
       h.runner()
@@ -316,5 +316,98 @@ describe("a check without a model", { tags: ["schedule.check"] }, () => {
     db.exec("UPDATE commands SET whole = 'lost'")
     const run = await h.came(id)
     assert.match((await h.a.messages(h.ana, run.task!)).at(-1)!.text, /The rest wasn't kept\.$/)
+  })
+
+  const startedAt = (h: Awaited<ReturnType<typeof setup>>) => until("it to run", async () => lines(h.saw).length === 1 && h.a.db(h.ana).prepare("SELECT 1 FROM comings WHERE checking > 0 AND began IS NOT NULL").get() !== undefined)
+  const turn = (h: Awaited<ReturnType<typeof setup>>, id: string, what: string) => h.a.call(h.ana, "POST", `/v1/schedules/${id}/turn`, { what })
+
+  test("takes as long as it needs: one that takes long is said once, goes on, and can be stopped, which is no failure", async (t) => {
+    const h = await setup(t), id = await h.set(`${tally(h.saw)}; ${pause(60)}`), db = h.a.db(h.ana), long = () => db.prepare("SELECT text FROM messages WHERE card ->> 'kind' = 'long'").all().map((m) => m.text as string)
+    h.runner()
+    h.clock.now = first
+    await startedAt(h)
+    assert.equal(JSON.parse(db.prepare("SELECT command FROM commands").get()!.command as string).timeoutMs, undefined, "nothing ends it")
+    const { now } = (await h.one(id)).schedule
+    assert.deepEqual([now!.due, now!.run!.began, now!.run!.checking!.late, now!.run!.checking!.stopping], [first, first, null, false])
+    h.clock.now += 59 * 60_000
+    await new Promise((r) => setTimeout(r, 200))
+    assert.deepEqual(long(), [])
+    h.clock.now += 60_000
+    await until("the word about it", () => long().length === 1)
+    assert.match(long()[0]!, /^“Disk space” has been running for 60 minutes\./)
+    h.clock.now += 1000
+    await until("the notice", () => h.post.sent.length === 1)
+    for (const n of [1, 2, 3]) { h.clock.now = first + n * day; await until("the next to be left out", async () => (await h.one(id)).comings[0]!.due === first + n * day) }
+    const { schedule: s, comings } = await h.one(id)
+    assert.deepEqual(comings.map((c) => [c.due, c.state, c.busy, c.more]), [[first + 3 * day, "skipped", true, 2], [first, "came", false, 0]], "the days it was left out are one line")
+    assert.deepEqual([long().length, h.post.sent.length, s.now!.due, s.now!.run!.checking!.late !== null, h.asked()], [1, 1, first, true, 0])
+    assert.equal((await turn(h, id, "stop")).status, 200)
+    assert.equal((await h.came(id)).how, "stopped")
+    const after = (await h.one(id)).schedule
+    assert.deepEqual([after.state, after.now, await h.inbox(), db.prepare("SELECT fails FROM schedules").get()!.fails], ["on", null, [], 0])
+    assert.equal((await turn(h, id, "stop")).status, 409)
+  })
+
+  test("much longer than before is said sooner, and not for one that is always slow", async (t) => {
+    for (const [took, after, said] of [[1000, 10, 1], [3600_000, 60, 0]] as const) {
+      const h = await setup(t), id = await h.set(`${tally(h.saw)}; ${pause(60)}`), db = h.a.db(h.ana)
+      db.prepare("INSERT INTO comings (schedule, due, state, more, at, reaches, how, began, took) VALUES (?, 1, 'came', 0, 1, 'inbox', 'nothing', 1, ?)").run(id, took)
+      h.runner()
+      h.clock.now = first
+      await startedAt(h)
+      h.clock.now += after * 60_000
+      await new Promise((r) => setTimeout(r, 300))
+      assert.equal(db.prepare("SELECT count(*) AS n FROM messages WHERE card ->> 'kind' = 'long'").get()!.n, said)
+      await turn(h, id, "stop")
+      await h.came(id)
+    }
+  })
+
+  test("one that can't start is said too, and runs once its computer is there", async (t) => {
+    const h = await setup(t), id = await h.set(tally(h.saw)), db = h.a.db(h.ana)
+    h.clock.now = first
+    await until("it to wait", async () => (await h.one(id)).schedule.now?.run?.checking?.away != null)
+    h.clock.now += 3600_000
+    await until("the word about it", () => db.prepare("SELECT 1 FROM messages WHERE text LIKE '%hasn''t started for 60 minutes%'").get() !== undefined)
+    h.runner()
+    assert.deepEqual([(await h.came(id)).how, lines(h.saw).length], ["nothing", 1])
+  })
+
+  test("the limit that someone set ends it and says so, with none too long", async (t) => {
+    const h = await setup(t), id = await h.set(`${tally(h.saw)}; ${pause(60)}`, "", { check: { command: `${tally(h.saw)}; ${pause(60)}`, minutes: 100_000 } }), db = h.a.db(h.ana)
+    h.runner()
+    h.clock.now = first
+    await startedAt(h)
+    assert.equal(JSON.parse(db.prepare("SELECT command FROM commands").get()!.command as string).timeoutMs, 6_000_000_000)
+    await new Promise((r) => setTimeout(r, 300))
+    assert.equal((await h.one(id)).schedule.now!.due, first)
+    await turn(h, id, "stop")
+    await h.came(id)
+  })
+
+  test("a member's without a limit has the one that the owner gives everyone", async (t) => {
+    const h = await setup(t, "contained"), ben = h.a.person("Ben"), chat = await h.a.chat(ben), bot = (await h.a.bots(ben))[0]!
+    h.a.db(ben).prepare("UPDATE bots SET commands = 'contained'").run()
+    openPairing(h.a.server).local(h.ana.person, "home", process.platform, "household")
+    const sent = async (hours: number | null) => {
+      setPortion(h.a.server, h.ana.person, { memory: null, processes: null, disk: null, hours })
+      const id = randomUUID(), last = () => h.a.db(ben).prepare("SELECT command FROM commands WHERE command ->> 'job' = ?").get(id)
+      await h.a.ok(ben, "POST", "/v1/schedules", { id, bot: bot.id, chat, words: "", at: "2027-01-05T07:00", zone: "UTC", job: { title: "Disk", check: { command: "echo" } } })
+      await h.a.ok(ben, "POST", `/v1/schedules/${id}/turn`, { what: "try" })
+      await until("it to wait", () => last() !== undefined)
+      return JSON.parse(last()!.command as string).timeoutMs
+    }
+    assert.deepEqual([await sent(null), await sent(4)], [undefined, 4 * 3600_000])
+  })
+
+  test("a long output that never comes holds nothing up", async (t) => {
+    const h = await setup(t, "trusted", { sendsMs: 300 }), id = await h.set(shows(h.saw)), db = h.a.db(h.ana)
+    fs.writeFileSync(h.saw, "a line of it\n".repeat(20_000))
+    db.exec("CREATE TEMP TRIGGER no BEFORE INSERT ON long BEGIN SELECT RAISE(ABORT, 'not now'); END")
+    h.runner()
+    h.clock.now = first
+    const run = await h.came(id)
+    assert.equal(run.how, "done")
+    assert.match((await h.a.messages(h.ana, run.task!)).at(-1)!.text, /This is only a part of it/)
   })
 })

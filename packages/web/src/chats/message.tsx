@@ -123,6 +123,7 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
     <Markdown text={m.text} live="" />
   </article>
   if (card?.kind === "back") return <p className="remembered small muted"><Icon name="globe" size={16} /><span>You gave the browser back</span></p>
+  if (card?.kind === "long") return <article className="reply"><p className="reply-name"><b>{say("A check takes long")}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><p>{m.text}</p><a className="text-button" {...linkTo({ id: "soon", schedule: card.schedule })}>{say("Look at it")}</a></article>
   if (card?.kind === "reminder") return <Came of={card} text={m.text} at={m.created} />
   if (card?.kind !== "task" && card?.kind !== "result") return null
   return <article className="reply">

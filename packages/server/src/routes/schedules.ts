@@ -34,7 +34,8 @@ route("schedule-change", "PATCH", "/v1/schedules/:schedule", (c) => {
   if (s.job && s.words !== words) c.kept.giveSaid(a, s.bot, s.words, words) // what was there before can be a bot's
   return { schedule: s }
 })
-route("schedule-turn", "POST", "/v1/schedules/:schedule/turn", (c) => { const b = object(c.body, "body"), what = oneOf(b.what, "what", ["cancel", "pause", "resume", "try"]); return { schedule: what === "try" ? c.schedules.tryNow(account(c), c.params.schedule!, version(b).version) : c.schedules.turn(account(c), c.params.schedule!, what, version(b)) } })
+/** "stop" ends the run that is under way, whatever was changed since. */
+route("schedule-turn", "POST", "/v1/schedules/:schedule/turn", (c) => { const b = object(c.body, "body"), what = oneOf(b.what, "what", ["cancel", "pause", "resume", "try", "stop"]); return { schedule: what === "stop" ? c.schedules.stop(account(c), c.params.schedule!) : what === "try" ? c.schedules.tryNow(account(c), c.params.schedule!, version(b).version) : c.schedules.turn(account(c), c.params.schedule!, what, version(b)) } })
 /** To what a bot would like to do. */
 route("schedule-answer", "POST", "/v1/schedules/:schedule/answer", (c) => { const b = object(c.body, "body"); return { schedule: c.schedules.answer(account(c), c.params.schedule!, oneOf(b.answer, "answer", ["done", "declined"]) === "done", version(b).version) } })
 /** Takes back what a bot changed. */

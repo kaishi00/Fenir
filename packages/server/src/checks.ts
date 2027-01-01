@@ -17,7 +17,7 @@ import { carriesIn } from "./web/carries.ts"
 export type Check = { id: string; bot: string; schedule: string; /** The person said yes to it with this command and these sites before their eyes, so it is allowed here, and only here. */ agreed?: Agreed | null } & What
 /** How far a yes goes: what was agreed to in a box never runs without one by it. */
 export type Agreed = "contained" | "ask"
-export type What = { command: string; sites?: string[]; minutes?: number }
+export type What = { command: string; sites?: string[]; minutes?: number | null }
 /** `printed` is from outside, whoever wrote the command. `whole`: whether that is all of it. Otherwise it says where something is missing. By `code` the bot can read the rest, if it was kept. `same`: is another for another output, none if nobody can tell. "person": it needs something of them, and didn't run. */
 export type Checked =
   | { kind: "ended"; exitCode: number; printed: string; whole: boolean; code?: string; same?: string }
@@ -25,9 +25,9 @@ export type Checked =
   | { kind: "refused" | "person"; why: string }
   | { kind: "unknown"; why: Extract<Outcome, { kind: "unknown" }>["why"] }
 
-const usual = 10, everyMs = 3600_000, sendMs = 2_000
+const everyMs = 3600_000, sendMs = 2_000, sendsMs = 600_000
 
-export function openChecks(server: Server, chats: Chats, commands: Commands, own: Pick<Pairing, "handed">, approvals: Pick<Approvals, "allowed">, o: { lookMs?: number } = {}) {
+export function openChecks(server: Server, chats: Chats, commands: Commands, own: Pick<Pairing, "handed">, approvals: Pick<Approvals, "allowed">, o: { lookMs?: number; sendsMs?: number } = {}) {
   const isThere = (a: Access, id: string) => server.space(a).prepare("SELECT 1 FROM commands WHERE id = ?").get(id) !== undefined
   const levelOf = (a: Access, bot: string) => levelFor(server, own, a, chats.bot(a, bot).commands)
   const reach = (a: Access, bot: string, c: What) => reachOf(chats.bot(a, bot).web, levelOf(a, bot), c.sites ?? [])
@@ -42,9 +42,11 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
   }
   /** What a yes of the person's that is given now covers. */
   const agrees = (a: Access, bot: string): Agreed | null => { const level = levelOf(a, bot); return level === "off" ? null : level === "contained" ? "contained" : "ask" }
-  const levelIn = (level: string) => (level === "contained" ? "contained" as const : "trusted" as const), timeOf = (c: What) => (c.minutes ?? usual) * 60_000
+  const levelIn = (level: string) => (level === "contained" ? "contained" as const : "trusted" as const), hoursOf = (a: Access): number | null => (server.db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role === "owner" ? null : commands.portion().hours)
+  /** As long as it needs, unless someone said otherwise: whoever set it, or the owner for everyone's commands. */
+  const timeOf = (a: Access, c: What): { timeoutMs?: number } => { const hours = hoursOf(a), ms = c.minutes ? c.minutes * 60_000 : hours === null ? undefined : hours * 3600_000; return ms === undefined ? {} : { timeoutMs: ms } }
   /** Why nobody can let it run here, if so. */
-  function refuses(a: Access, bot: string, c: What): string | undefined { const level = levelOf(a, bot); return commands.refuses(a, { level: levelIn(level), hosts: reach(a, bot, c).hosts, timeoutMs: timeOf(c) }) }
+  function refuses(a: Access, bot: string, c: What): string | undefined { const level = levelOf(a, bot); return commands.refuses(a, { level: levelIn(level), hosts: reach(a, bot, c).hosts, ...timeOf(a, c) }) }
   /** What tells one output from another. All of it counts, also the middle that isn't shown. */
   function sameBy(a: Access, id: string, whole: Whole | undefined, printed: string): string | undefined {
     if (whole === "shown") return printed.trim()
@@ -64,7 +66,7 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
     if (why) return { kind: "person", why }
     commands.queue(a, undefined, {
       job: c.schedule, command: c.command, shell: commands.platform(a) === "win32" ? "powershell" : "bash",
-      level: levelIn(level), ...reach(a, c.bot, c), timeoutMs: timeOf(c),
+      level: levelIn(level), ...reach(a, c.bot, c), ...timeOf(a, c),
     }, chatOf(a, c.bot), { id: c.id })
     return undefined
   }
@@ -76,23 +78,35 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
     begun: isThere,
     /** Whether a bot's schedules can have one now. */
     can: (a: Access, bot: string): boolean => commands.platform(a) !== undefined && levelOf(a, bot) !== "off",
-    /** What came of it, once it has ended. `signal`: nobody waits any more. Then it goes on, and the same call hears of its end later. Throws NotFound once its bot is deleted. */
-    async run(a: Access, c: Check, signal: AbortSignal): Promise<Checked> {
+    /** What its computer does meanwhile. `away`: why that can't be said now. */
+    now(a: Access, id: string): { away: string | null } | undefined { if (!isThere(a, id)) return undefined; const v = commands.view(a, id); return { away: v.waiting ?? null } },
+    /** What came of it, once it has ended. `began`: it runs now. `signal`: nobody waits any more. Then it goes on, and the same call hears of its end later. Throws NotFound once its bot is deleted. */
+    async run(a: Access, c: Check, signal: AbortSignal, began: () => void = () => {}): Promise<Checked> {
       signal.throwIfAborted()
       if (!isThere(a, c.id)) try {
         const why = start(a, c)
         if (why) return why
       } catch (e) { if (e instanceof Refused) return { kind: "refused", why: e.message }; throw e }
-      for (let sends = false; ; ) {
+      for (let runs = false; !runs; ) {
+        const { state } = await commands.wait(a, c.id, (v) => v.state === "running" || v.state === "settled", o.lookMs ?? everyMs, [signal])
+        signal.throwIfAborted()
+        runs = state === "running" || state === "settled"
+        if (state === "running") began()
+      }
+      for (let sends = false, until = Infinity; ; ) {
         signal.throwIfAborted()
         const { outcome: end, output, whole } = await commands.wait(a, c.id, (v) => v.state === "settled" && !(sends && v.whole === "coming"), sends ? sendMs : o.lookMs ?? everyMs, [signal])
         if (!end) continue
-        if (end.kind === "ended" && whole === "coming") { sends = true; continue } // its computer sends the whole right after. Nobody is told when it is given up on
+        if (end.kind === "ended" && whole === "coming") { // its computer sends the whole right after. Nobody is told when it is given up on
+          if (!sends) until = Date.now() + (o.sendsMs ?? sendsMs)
+          sends = true
+          if (Date.now() < until) continue
+        }
         if (end.kind !== "ended") return end.kind === "stopped" ? { kind: "stopped", by: end.by } : end.kind === "refused" ? { kind: "refused", why: end.why } : { kind: "unknown", why: end.why }
         const { head, tail, bytes } = output ?? { head: "", tail: "", bytes: -1 }, left = bytes - Buffer.byteLength(head + tail)
         const gap = tail !== "" && left !== 0 // what is kept whole has no tail, and bytes that are no text count as more than they were
         const lost = whole === "lost" && bytes !== 0, same = sameBy(a, c.id, whole, head + tail)
-        return { kind: "ended", exitCode: end.exitCode, ...(lost ? {} : { code: codeOf(c.id) }), ...(same === undefined ? {} : { same }), printed: gap ? `${head}\n[… ${left > 0 ? left.toLocaleString("en-US") : "some"} bytes aren't shown here …]\n${tail}` : head + tail, whole: !lost && !gap }
+        return { kind: "ended", exitCode: end.exitCode, ...(lost ? {} : { code: codeOf(c.id) }), ...(same === undefined ? {} : { same }), printed: gap ? `${head}\n[… ${left > 0 ? left.toLocaleString("en-US") : "some"} bytes aren't shown here …]\n${tail}` : head + tail, whole: !lost && !gap && whole !== "coming" }
       }
     },
     /** Stops it, if it still runs. */

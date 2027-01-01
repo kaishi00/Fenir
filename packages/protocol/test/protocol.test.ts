@@ -40,6 +40,6 @@ test("anything else is refused", () => {
     report({ id: "../../etc", state: "running" }),
   ]
   for (const x of bad) assert.throws(() => parseSyncRequest(x), JSON.stringify(x))
-  for (const change of [{ id: "a/b" }, { shell: "zsh" }, { level: "all" }, { hosts: [1] }, { timeoutMs: 0 }, { timeoutMs: 2 ** 31 }, { command: 5 }, { space: ".." }])
+  for (const change of [{ id: "a/b" }, { shell: "zsh" }, { level: "all" }, { hosts: [1] }, { timeoutMs: 0 }, { timeoutMs: 1.5 }, { command: 5 }, { space: ".." }])
     assert.throws(() => parseSyncResponse({ run: [{ ...command, ...change }], stop: [], settled: [], send: [], notFound: [] }), JSON.stringify(change))
 })
