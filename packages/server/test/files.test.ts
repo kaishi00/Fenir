@@ -1002,6 +1002,13 @@ describe("sound and video", { tags: ["file.play"] }, () => {
     // One that broke off has nothing that says how to play it.
     assert.match((await h.get(await h.add("half.mp4", media("clip.mp4").subarray(0, 60)))).problem!, /isn't whole/)
   })
+  test("another bot that it was given to says that it can't hear or watch it, and not that it isn't there", async (t) => {
+    const h = await home(t), moss = h.a.bot(h.ana, "Moss").id, others = await h.open(h.ana, moss)
+    await h.get(await h.add("garden.webm", media("clip.webm")))
+    const look = async (text: string) => { h.a.ai.next.push({ name: "read", input: { what: "garden.webm" } }); await h.a.send(h.ana, others, text); return (await h.a.answered(h.ana, others)).text }
+    assert.match(await look("What is there?"), /nothing here/)
+    assert.match(await look("What is in garden.webm?"), /This is a video, and you can't hear or watch it/)
+  })
   test("the kinds that begin alike are told apart, and text that begins like one stays text", async (t) => {
     const h = await home(t), kind = async (bytes: Buffer | string) => { const f = await h.get(await h.add("x", Buffer.from(bytes as string))); return [f.type, f.state] }
     assert.deepEqual(await kind("ID3 is how the names in old music files are kept."), ["text/plain", "ready"])

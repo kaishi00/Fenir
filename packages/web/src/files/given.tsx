@@ -1,5 +1,5 @@
 // Which of a person's bots can read a file of theirs. One tap gives it to another.
-import type { KeptFile } from "@fenir/protocol"
+import { isMedia, type KeptFile } from "@fenir/protocol"
 import { useId, useRef, useState } from "react"
 import { useBots } from "../chats/lists.tsx"
 import { Over } from "../chats/state.ts"
@@ -22,7 +22,7 @@ export function Given({ of: f }: { of: KeptFile }) {
     } finally { wanted.current.delete(bot); setTurns(({ [bot]: _, ...t }) => t) }
   }
   return <>
-    <p className="muted">{say("A bot with this file can read it in all of its chats. What it remembers stays its own.")}</p>
+    <p className="muted">{isMedia(f.type) ? say("A bot with this file can use it in all of its chats, but can’t hear or watch it yet.") : say("A bot with this file can read it in all of its chats. What it remembers stays its own.")}</p>
     <ul className="given">{bots.map((b) => {
       const has = f.bots.find((x) => x.id === b.id), own = has !== undefined && !has.given, on = turns[b.id] ?? has !== undefined
       return <li key={b.id}><div><b id={`${under}${b.id}`}>{b.name}</b>{own && <p className="small muted" id={`${under}${b.id}why`}>{say("Has it from a chat, or made it")}</p>}</div>
