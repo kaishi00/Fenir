@@ -204,6 +204,19 @@ describe("what goes wrong for a while", () => {
     await p.connection!.closed()
   })
 
+  test("also if another choice was made just before, and the next way takes long to open", { tags: ["away.reach"] }, async (t) => {
+    let slow = false
+    const r = relays(), bind: Bind = async (o) => { if (slow) await new Promise((f) => setTimeout(f, 1200)); return r.bind(o) }
+    const s = await app(t, { away: { bind } }), ana = s.person("Ana", "owner")
+    await where(s, ana)
+    await s.ok(ana, "PUT", "/v1/away", { way: "relay", relay: "https://relay.example.org" }) // what was open before this goes half a second later
+    const p = await phone(t, await where(s, ana))
+    await p.connect()
+    slow = true
+    assert.deepEqual((({ status, body }) => [status, body.way])(await p.call("PUT", "/v1/away", { secret: ana.secret, body: { way: "address", address: "https://fenir.example.org" } })), [200, "address"])
+    await until("the relay to be left", () => r.open.length === 0)
+  })
+
   test("a phone that nobody signed in on has four requests at a time, and the others wait", { tags: ["away.keys"] }, async (t) => {
     const { to } = await home(t), p = await phone(t, await to()), c = await p.connect()
     const held = await Promise.all(Array.from({ length: 4 }, async () => { const s = await c.openBi(); await s.send.writeAll(Buffer.from("GET /v1/house HTTP/1.1\r\n")); return s }))

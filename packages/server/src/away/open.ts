@@ -102,10 +102,10 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
   }
 
   const leaving = new Set<End>()
-  async function leave(): Promise<void> { const gone = [...leaving]; leaving.clear(); await Promise.all(gone.map((e) => e.close())) }
+  async function leave(which = [...leaving]): Promise<void> { await Promise.all(which.filter((e) => leaving.delete(e)).map((e) => e.close())) }
   async function look(): Promise<void> {
-    const want = running ? wanted(set()) : [] // by then the database may be closed
-    for (const [relay, end] of ends) if (!want.includes(relay)) { ends.delete(relay); leaving.add(end) }
+    const gone: End[] = [], want = running ? wanted(set()) : [] // by then the database may be closed
+    for (const [relay, end] of ends) if (!want.includes(relay)) { ends.delete(relay); leaving.add(end); gone.push(end) }
     if (!running) await leave()
     for (const [i, relay] of want.entries()) {
       if (!running) return
@@ -121,7 +121,7 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
       }
     }
     // The answer to whoever changed it goes that way only now.
-    if (leaving.size) setTimeout(() => void leave(), goodbyeMs).unref()
+    if (gone.length) setTimeout(() => void leave(gone), goodbyeMs).unref()
     // The same one after a restart, so that a phone without a relay still finds it.
     const port = want.length ? portOf(ends.get(want[0]!)?.at() ?? []) : null
     if (port && port !== set().port) save({ port })
