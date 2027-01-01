@@ -1,0 +1,431 @@
+// The repositories that bots work on, on Fenir's own computer. Three places for each:
+// where it is from (the person's own folder, or an address), one bare repository of Fenir's
+// that holds what tasks finished (here "store"), and for each task a full copy that it works
+// in, inside its box. What a task makes comes out of the box as one file of commits. The
+// person's folder is read when a task begins, and changed only when someone said so.
+import { randomBytes } from "node:crypto"
+import { once } from "node:events"
+import fs from "node:fs"
+import type net from "node:net"
+import os from "node:os"
+import path from "node:path"
+import { openHome, openWayOut } from "@fenir/home"
+import { isId, list, object, parsePortion, text, usualPortion, type Fields } from "@fenir/protocol"
+import { CantDo, type Doing } from "./asks.ts"
+import { openDesks } from "./desks.ts"
+import { Failed, gh, git, maybe, withoutSecrets } from "./git.ts"
+import { forgetGrants } from "./containment.ts"
+import { jobOf } from "./holder.ts"
+import { openUp } from "./jobs.ts"
+import { writeDurable } from "./records.ts"
+
+/** `folder` or `address`: where it is from. `base`: the branch that work begins from, and goes back to. `files`: those that aren't in Git, and are copied too. */
+type Repository = { id: string; folder?: string; address?: string; base: string; files: string[] }
+type Signal = { signal: AbortSignal }
+const mostFiles = 1000, longestPatch = 400_000
+const nobody = ["user.name=Fenir", "user.email=fenir@localhost"]
+
+/** `https://` or SSH, and nothing that Git would run or read here. */
+export function addressOf(x: string): "https" | "ssh" {
+  if (/^https:\/\/[^\s-][^\s]*$/.test(x) && URL.canParse(x)) return "https"
+  if (/^ssh:\/\/[^\s-][^\s]*$/.test(x) || /^[\w.-]+@[A-Za-z0-9][\w.-]*:[^\s:-][^\s]*$/.test(x) && !x.startsWith("-")) return "ssh"
+  throw new CantDo("An address starts with https://, or looks like git@github.com:someone/something.git")
+}
+const branchOf = (x: unknown): string => { const b = text(x, "branch"); return /^[\w][\w./+-]{0,199}$/.test(b) && !/\.\.|\/\/|\.lock$|\/$|\.$/.test(b) ? b : text(undefined, "branch") }
+const commitOf = (x: unknown): string => { const c = text(x, "commit"); return /^[0-9a-f]{40,64}$/.test(c) ? c : text(undefined, "commit") }
+/** On GitHub: whose it is and its name. */
+export const onGithub = (address: string | null | undefined): string | undefined => /^(?:https:\/\/(?:[^/@]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(address ?? "")?.[1]
+
+/** A file that came out of a box, and nothing that only looks like one. */
+export function take(from: string, to: string, most = Infinity): void {
+  const fd = fs.openSync(from, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0))
+  try {
+    const s = fs.fstatSync(fd)
+    if (!s.isFile() || s.size > most || !fs.lstatSync(from).isFile()) throw new CantDo("The changes are too large to take over")
+    const out = fs.openSync(to, "wx", 0o600), part = Buffer.alloc(1 << 20)
+    // A command of theirs can still add to it, so no more than what was there is taken.
+    try { for (let left = s.size, n; (n = fs.readSync(fd, part, 0, Math.min(left, part.length), null)) > 0; left -= n) fs.writeSync(out, part, 0, n) } finally { fs.closeSync(out) }
+  } finally { fs.closeSync(fd) }
+}
+
+/** `dir`: the runner's folder. `shared`: people who aren't its owner use this computer too. They have no folders here, and what they reach is the internet alone. */
+export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) {
+  const desks = openDesks({ ...o, portion: () => portion }), closing = new AbortController(), locks = new Map<string, Promise<unknown>>()
+  /** How much one of them may fill here at once. Fenir's owner has the whole disk. */
+  const most = () => (o.shared && portion.disk !== null ? portion.disk * 1e9 : Infinity)
+  let running = 0
+  /** What else is home, as Fenir's owner says. It comes with whatever the server asks. */
+  let home: string[] = []
+  /** What one person may take here, which comes with it too. */
+  let portion = usualPortion
+
+  /** One after the other for what `key` stands for. */
+  async function alone<T>(key: string, f: () => Promise<T>): Promise<T> {
+    const mine = (locks.get(key) ?? Promise.resolve()).catch(() => {}).then(f)
+    locks.set(key, mine)
+    try { return await mine } finally { if (locks.get(key) === mine) locks.delete(key) }
+  }
+
+  /** Git at an address on the network. */
+  async function far(args: string[], address: string, how: Signal & { cwd?: string; ms?: number; idle?: number }): Promise<string> {
+    const kind = addressOf(address)
+    // One without a time of its own goes on for as long as something comes.
+    if (how.ms === undefined) { args = args.map((x) => (x === "-q" ? "--progress" : x)); how = { ...how, idle: 30 * 60_000 } }
+    if (!o.shared) return git(args, { ...how, reach: [kind], own: true })
+    if (kind !== "https") throw new CantDo("Only an address that starts with https:// works here")
+    const filter = openWayOut(openHome({ networks: () => home }))
+    filter.listen(0, "127.0.0.1")
+    await once(filter, "listening")
+    try { return await git(args, { ...how, reach: ["https"], set: [`http.proxy=http://127.0.0.1:${(filter.address() as net.AddressInfo).port}`, "http.followRedirects=true"] }) } finally { filter.close(); filter.closeAllConnections() }
+  }
+  const near = (folder: string, args: string[], how: Signal & { input?: string }) => git(["-C", folder, ...args], { ...how, reach: ["file"], own: true })
+
+  function folderOf(x: unknown): string {
+    if (o.shared) throw new CantDo("Only Fenir's owner has folders on this computer. Use an address instead")
+    const said = text(x, "folder").trim(), at = said === "~" || /^~[/\\]/.test(said) ? path.join(os.homedir(), said.slice(1)) : said
+    if (!path.isAbsolute(at)) throw new CantDo("Give the whole path of the folder, such as ~/code/kitchen")
+    let real: string
+    try { real = fs.realpathSync.native(at) } catch { throw new CantDo("There is no such folder on Fenir's computer") }
+    const own = fs.realpathSync.native(o.dir)
+    if (real === own || real.startsWith(own + path.sep)) throw new CantDo("That folder is Fenir's own")
+    return real
+  }
+  const remoteOf = async (folder: string, how: Signal, push = false) => (await maybe(near(folder, ["remote", "get-url", ...(push ? ["--push"] : []), "origin"], how))) || undefined
+  /** Where it would be pushed to. */
+  const pushesTo = async (r: Repository, how: Signal) => r.address ?? await remoteOf(folderOf(r.folder), how, true)
+
+  /** What there is at a folder or an address, before it is added. */
+  async function look(w: Fields, how: Signal): Promise<object> {
+    if (w.folder !== undefined) {
+      const folder = folderOf(w.folder), top = await maybe(near(folder, ["rev-parse", "--show-toplevel"], how)) || (await maybe(near(folder, ["rev-parse", "--is-bare-repository"], how)) === "true" ? folder : undefined)
+      if (!top) throw new CantDo("There is no Git repository in that folder")
+      const base = w.base ? branchOf(w.base) : await maybe(near(top, ["symbolic-ref", "--short", "HEAD"], how))
+      if (!base || await maybe(near(top, ["rev-parse", "-q", "--verify", `refs/heads/${base}^{commit}`], how)) === undefined) throw new CantDo(base ? `It has no branch "${base}" with something in it` : "No branch is checked out there. Say which one work is to begin from")
+      const remote = await remoteOf(top, how)
+      return { folder: fs.realpathSync.native(top), base, name: path.basename(top), remote: remote ? withoutSecrets(remote) : null }
+    }
+    const address = text(w.address, "address").trim()
+    addressOf(address)
+    const heads = await far(["ls-remote", "--symref", "--", address, "HEAD", "refs/heads/*"], address, { ...how, ms: 60_000 }).catch((e) => { throw e instanceof Failed ? new CantDo(`It can't be reached from here: ${e.message}`) : e })
+    const base = w.base ? branchOf(w.base) : /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(heads)?.[1]
+    if (!base || !heads.split("\n").some((l) => l.endsWith(`\trefs/heads/${base}`))) throw new CantDo(base ? `It has no branch "${base}"` : "There is nothing in it yet")
+    return { address, base, name: path.posix.basename(address.replace(/[:]/g, "/").replace(/\/+$/, "")).replace(/\.git$/, ""), remote: withoutSecrets(address) }
+  }
+
+  const storeOf = (space: string, r: { id: string }) => path.join(o.dir, "code", space, `${r.id}.git`)
+  async function store(space: string, r: Repository, how: Signal): Promise<string> {
+    const at = storeOf(space, r)
+    // Two tasks can be the first here at the same time. It gets its name once it is whole.
+    if (!fs.existsSync(at)) await alone(at, async () => {
+      if (fs.existsSync(at)) return
+      const begun = `${at}.new`
+      fs.rmSync(begun, { recursive: true, force: true, maxRetries: 5 })
+      fs.mkdirSync(path.dirname(at), { recursive: true, mode: 0o700 })
+      await git(["init", "-q", "--bare", "--template=", begun], how)
+      fs.renameSync(begun, at)
+    })
+    return at
+  }
+  /** Takes in the newest state of the branch that work begins from. In someone's folder it can be older than where that folder is from. */
+  async function refresh(at: string, r: Repository, how: Signal): Promise<string> {
+    const ref = `refs/base/${r.base}`, wrong = (e: unknown): never => { throw e instanceof Failed ? new CantDo(`The newest state of ${r.base} can't be read: ${e.message}`) : e }
+    if (r.address) await far(["-C", at, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--", r.address, `+refs/heads/${r.base}:${ref}`], r.address, how).catch(wrong)
+    else {
+      const folder = folderOf(r.folder), remote = await remoteOf(folder, how)
+      await git(["-C", at, "fetch", "-q", "--no-tags", "--update-shallow", "--no-write-fetch-head", "--", folder, `+refs/heads/${r.base}:${ref}`], { ...how, reach: ["file"], own: true }).catch(wrong)
+      if (remote) try {
+        await far(["-C", at, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--", remote, `+refs/heads/${r.base}:refs/far/${r.base}`], remote, { ...how, ms: 60_000 })
+        if (await inside(at, ref, `refs/far/${r.base}`, how)) await git(["-C", at, "update-ref", ref, `refs/far/${r.base}`], how)
+      } catch (e) { if (how.signal.aborted) throw e } // out of reach now, so what the folder has counts
+    }
+    return (await git(["-C", at, "rev-parse", ref], how)).trim()
+  }
+  /** Whether all of `a` is in `b`. */
+  const inside = async (at: string, a: string, b: string, how: Signal) => (await maybe(git(["-C", at, "merge-base", "--is-ancestor", a, b], how))) !== undefined
+  const has = (at: string, what: string, how: Signal) => maybe(git(["-C", at, "rev-parse", "-q", "--verify", `${what}^{commit}`], how))
+
+  const copyOf = (space: string, chat: string) => { const job = jobOf(o.dir, space, chat); return { job, work: path.join(job, "work"), note: path.join(job, "copy.json") } }
+  /** Which copy is there, by its number. Nothing in a box can write this file. */
+  function there(space: string, chat: string): { nr: number; branch: string; head: string } | undefined {
+    const { note, work } = copyOf(space, chat)
+    return fs.existsSync(note) && fs.existsSync(work) ? JSON.parse(fs.readFileSync(note, "utf8")) : undefined
+  }
+
+  /** The copy with this number, made once. `begin`: from what the task had saved, or "new" from the newest state. */
+  async function make(space: string, r: Repository, chat: string, w: Fields, how: Signal): Promise<object> {
+    const nr = Number(w.nr), branch = branchOf(w.branch), { job, work, note } = copyOf(space, chat), before = there(space, chat)
+    if (before?.nr === nr) return before
+    const at = await store(space, r, how), tip = await alone(at, () => refresh(at, r, how)), saved = `refs/tasks/${chat}`
+    let head = tip, now = tip
+    if (w.begin === "saved") {
+      const was = { head: await has(at, `${saved}/head`, how), now: await has(at, `${saved}/now`, how) }
+      // If all of it came in meanwhile, it goes on from there.
+      if (was.head && was.now && !await inside(at, was.now, tip, how)) { head = was.head; now = was.now }
+    }
+    // An own folder isn't the bot's to look around in, so the files come as someone named them.
+    const extra = r.folder ? r.files.flatMap((f) => {
+      const top = folderOf(r.folder), from = path.resolve(top, f)
+      if (!from.startsWith(top + path.sep) || !fs.existsSync(from)) return []
+      const real = fs.realpathSync.native(from)
+      return real.startsWith(top + path.sep) && fs.statSync(real).isFile() ? [{ from: real, to: path.relative(top, from) }] : []
+    }) : []
+    await desks.end(space, chat)
+    fs.mkdirSync(job, { recursive: true, mode: 0o700 })
+    for (const old of fs.readdirSync(job)) if (/^new-/.test(old)) fs.rmSync(path.join(job, old), { recursive: true, force: true })
+    fs.rmSync(note, { force: true })
+    fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 })
+    const fresh = path.join(job, `new-${randomBytes(6).toString("hex")}`)
+    // Everything, and no file is shared with the store: what is changed in a copy stays in it.
+    await git(["init", "-q", "--template=", "--", fresh], how)
+    await git(["-C", fresh, "fetch", "-q", "--no-tags", "--no-write-fetch-head", at, "+refs/base/*:refs/remotes/origin/*", `+${now}:refs/fenir/now`, `+${head}:refs/fenir/head`], { ...how, reach: ["file"], set: ["uploadpack.allowAnySHA1InWant=true"] })
+    const name = r.folder ? await maybe(near(folderOf(r.folder), ["config", "user.name"], how)) : await maybe(git(["config", "--global", "user.name"], { ...how, own: true }))
+    const email = r.folder ? await maybe(near(folderOf(r.folder), ["config", "user.email"], how)) : await maybe(git(["config", "--global", "user.email"], { ...how, own: true }))
+    const to = await pushesTo(r, how), set = async (k: string, v: string) => { await git(["-C", fresh, "config", k, v], how) }
+    await set("user.name", !o.shared && name || "Fenir")
+    await set("user.email", !o.shared && email || "fenir@localhost")
+    if (to) await git(["-C", fresh, "remote", "add", "origin", withoutSecrets(to)], how)
+    fs.mkdirSync(path.join(fresh, ".git", "info"), { recursive: true })
+    fs.writeFileSync(path.join(fresh, ".git", "info", "exclude"), extra.map((x) => `/${x.to.split(path.sep).join("/")}\n`).join(""))
+    fs.renameSync(fresh, work)
+    // Its files are only written in the box, so nothing that Git does for them happens out here.
+    await desks.ask(space, chat, { do: "begin", branch, head, now }, how.signal)
+    for (const x of extra) await desks.ask(space, chat, { do: "put", path: x.to, bytes: fs.readFileSync(x.from).toString("base64") }, how.signal)
+    const made = { nr, branch, head }
+    writeDurable(note, JSON.stringify(made))
+    return made
+  }
+
+  /** Takes over all that a task has, committed or not. Without a copy, what was taken before counts. */
+  async function save(space: string, r: Repository, chat: string, how: Signal): Promise<{ head: string; now: string } | undefined> {
+    const at = await store(space, r, how), mine = `refs/tasks/${chat}`
+    if (!there(space, chat)) {
+      const [head, now] = [await has(at, `${mine}/head`, how), await has(at, `${mine}/now`, how)]
+      return head && now ? { head, now } : undefined
+    }
+    return alone(`${space}/${chat}`, async () => {
+      const file = `out-${randomBytes(6).toString("hex")}`, known = (await git(["-C", at, "for-each-ref", "--format=%(objectname)", "refs/base", mine], how)).split("\n").filter(Boolean)
+      const said = object(await desks.ask(space, chat, { do: "save", file, known, words: "What wasn't committed yet" }, how.signal), "saved"), head = commitOf(said.head), now = commitOf(said.now)
+      if (said.file) {
+        const from = path.join(jobOf(o.dir, space, chat), "tmp", file), taken = path.join(path.dirname(at), file)
+        try {
+          take(from, taken, most())
+          await alone(at, () => git(["-C", at, "fetch", "-q", "--no-tags", "--no-write-fetch-head", taken, `+refs/fenir/*:refs/in/${chat}/*`], { ...how, reach: ["file"], set: ["transfer.fsckObjects=true"] }))
+        } catch (e) { throw e instanceof Failed ? new CantDo(`Git doesn't take what is in the copy: ${e.message}`) : e } finally { fs.rmSync(taken, { force: true }); fs.rmSync(from, { force: true }) }
+      }
+      // What it says is a word from inside the box. It counts if there are such commits.
+      for (const c of [head, now]) if (!await has(at, c, how)) throw new CantDo("What is in the copy couldn't be taken over")
+      await git(["-C", at, "update-ref", "--stdin"], { ...how, input: `update ${mine}/head ${head}\nupdate ${mine}/now ${now}\n` })
+      return { head, now }
+    })
+  }
+
+  /** Where the task's work parts from the branch it goes back to. */
+  const from = async (at: string, r: Repository, now: string, how: Signal) => (await maybe(git(["-C", at, "merge-base", `refs/base/${r.base}`, now], how))) ?? (await git(["-C", at, "hash-object", "-t", "tree", "--stdin"], { ...how, input: "" })).trim()
+  const diff = ["-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-textconv", "--find-renames", "--no-color"]
+
+  async function changes(space: string, r: Repository, chat: string, how: Signal): Promise<object> {
+    const s = await save(space, r, chat, how), at = await store(space, r, how)
+    if (!s) return { now: null, files: [], commits: [], more: 0, loose: false }
+    const start = await from(at, r, s.now, how), raw = (await git(["-C", at, ...diff, "--raw", "--numstat", "-z", start, s.now], how)).split("\0")
+    const files = new Map<string, { path: string; was?: string; how: string; added: number | null; removed: number | null }>()
+    for (let i = 0; i < raw.length - 1; i++) {
+      const word = raw[i]!
+      if (word.startsWith(":")) {
+        const kind = word.split(" ")[4]![0]!, one = raw[++i]!, two = kind === "R" || kind === "C" ? raw[++i]! : undefined, p = two ?? one
+        files.set(p, { path: p, ...(two === undefined ? {} : { was: one }), how: ({ A: "added", C: "added", D: "deleted", R: "renamed" } as Record<string, string>)[kind] ?? "changed", added: null, removed: null })
+      } else {
+        const [added, removed, ...rest] = word.split("\t") as [string, string, ...string[]], p = rest.join("\t"), name = p || (i += 2, raw[i]!), f = files.get(name)
+        if (f && added !== "-") { f.added = Number(added); f.removed = Number(removed) }
+      }
+    }
+    const all = [...files.values()], commits = (await git(["-C", at, "log", "--format=%H%x00%s", "-50", s.head, `^${start}`].filter((x) => x !== `^${start}` || s.head !== start), how).catch(() => "")).split("\n").filter(Boolean).map((l) => { const [id, words] = l.split("\0") as [string, string]; return { id, words } })
+    return { now: s.now, files: all.slice(0, mostFiles), more: Math.max(0, all.length - mostFiles), commits: s.head === start ? [] : commits, loose: s.now !== s.head }
+  }
+  /** Of one file, to look at. Of all of them, as `part`s of its bytes, however large it is and whatever its files are written in. */
+  async function patch(space: string, r: Repository, w: Fields, how: Signal, part: Parameters<Doing>[2]["part"]): Promise<object> {
+    const at = await store(space, r, how), now = commitOf(w.now), start = await from(at, r, now, how), files = w.path === undefined ? [] : [w.path, ...(w.was === undefined ? [] : [w.was])].map((p) => `:(literal)${text(p, "path")}`)
+    if (!files.length) { await git(["-C", at, ...diff, "--binary", start, now], { ...how, to: (bytes) => part(bytes.toString("base64")) }); return {} }
+    const all = await git(["-C", at, ...diff, start, now, "--", ...files], { ...how, cut: 4 * longestPatch })
+    return { patch: all.slice(0, longestPatch), cut: all.length > longestPatch }
+  }
+
+  /** What `now` would be on top of the newest state. Throws if both changed the same lines. */
+  async function joined(at: string, r: Repository, now: string, title: string, how: Signal): Promise<{ to: string; done: boolean }> {
+    const tip = await alone(at, () => refresh(at, r, how))
+    if (await inside(at, now, tip, how)) return { to: tip, done: true }
+    if (await inside(at, tip, now, how)) return { to: now, done: false }
+    const tree = await git(["-C", at, "merge-tree", "--write-tree", "--name-only", "--no-messages", tip, now], how).catch((e) => {
+      if (e instanceof Failed && e.code === 1) throw new CantDo(`${r.base} was changed meanwhile in the same places. The task has to take in its newest state first`)
+      throw e
+    })
+    return { to: (await git(["-C", at, "commit-tree", tree.trim().split("\n")[0]!, "-p", tip, "-p", now, "-m", title], { ...how, set: nobody })).trim(), done: false }
+  }
+
+  /** Into the branch it began from, in the person's folder. Asked again, it finds that it is there. */
+  async function bring(space: string, r: Repository, w: Fields, how: Signal): Promise<object> {
+    if (!r.folder) throw new CantDo("This repository has no folder on Fenir's computer. Push it instead")
+    const at = await store(space, r, how), folder = folderOf(r.folder), now = commitOf(w.now), branch = branchOf(w.branch), out = `refs/out/${branch}`
+    const own = (await maybe(near(folder, ["config", "--get-regexp", "^filter\\..*\\.(smudge|process)$"], how)) ?? "").split("\n").filter((l) => l && !/^\S+ git-lfs /.test(l))
+    const checked = (await maybe(near(folder, ["symbolic-ref", "--short", "HEAD"], how))) === r.base && (await maybe(near(folder, ["rev-parse", "--is-bare-repository"], how))) !== "true"
+    const fetch = (ref: string) => near(folder, ["fetch", "-q", "--no-tags", "--no-write-fetch-head", "--", at, ref], how)
+    if (checked && own.length) {
+      // What they did on that branch themselves stays.
+      const tip = await maybe(near(folder, ["rev-parse", "-q", "--verify", `refs/heads/${branch}^{commit}`], how)), last = await has(at, out, how)
+      if (tip && tip !== last && !(await has(at, tip, how) && await inside(at, tip, now, how))) throw new CantDo(`The branch ${branch} in your folder has commits that the task doesn't have. Give it another name there first`)
+      // A program of theirs would run on what the task wrote, before they looked at it there.
+      const going = `refs/going/${branch}`
+      await git(["-C", at, "update-ref", going, now], how)
+      await fetch(`+${going}:refs/heads/${branch}`).catch((e) => { throw e instanceof Failed ? new CantDo(e.message) : e })
+      await git(["-C", at, "update-ref", out, now], how) // only now is it what was put there
+      return { into: branch, why: "This repository runs programs of its own on files that Git writes, so only the branch is there. Merge it yourself." }
+    }
+    const { to, done } = await joined(at, r, now, text(w.title, "title"), how)
+    if (done && await maybe(near(folder, ["merge-base", "--is-ancestor", now, `refs/heads/${r.base}`], how)) !== undefined) return { into: r.base }
+    await git(["-C", at, "update-ref", out, to], how)
+    try {
+      if (!checked) await fetch(`${out}:refs/heads/${r.base}`)
+      else {
+        await fetch(`+${out}:refs/fenir/in`)
+        await near(folder, ["merge", "-q", "--ff-only", "--no-stat", "--no-autostash", "refs/fenir/in"], how)
+      }
+    } catch (e) {
+      if (!(e instanceof Failed)) throw e
+      throw new CantDo(/would be overwritten|not possible|unmerged|index/i.test(e.said) ? "Some of these files were changed in the folder and aren't committed there. Commit or put aside those changes first" : `The folder doesn't take it: ${e.message}`)
+    }
+    return { into: r.base }
+  }
+
+  /** Looks first, so that asking again after an unknown end pushes nothing twice. */
+  async function push(space: string, r: Repository, w: Fields, how: Signal): Promise<{ to: string; branch: string }> {
+    if (o.shared) throw new CantDo("Only Fenir's owner can push from here")
+    const at = await store(space, r, how), to = await pushesTo(r, how), now = commitOf(w.now), branch = branchOf(w.branch), ref = `refs/heads/${branch}`, mark = `refs/pushed/${branch}`
+    if (!to) throw new CantDo("This repository has no address to push to")
+    if (w.to !== undefined && w.to !== withoutSecrets(to)) throw new CantDo(`This repository is pushed to ${withoutSecrets(to)} now, which isn't what was asked about`)
+    if (branch === r.base) throw new CantDo("A task pushes its own branch only")
+    const is = async () => (await far(["ls-remote", "--", to, ref], to, { ...how, ms: 60_000 })).split("\t")[0]!.trim()
+    const wrong = (e: unknown): never => { throw e instanceof Failed ? new CantDo(`${withoutSecrets(to)} didn't take it: ${e.message}`) : e }
+    const there = await is().catch(wrong), done = { to: withoutSecrets(to), branch }
+    if (there !== now) {
+      // Someone else's commits in this branch are never overwritten.
+      const last = await has(at, mark, how) ?? ""
+      if (there && there !== last && !(await has(at, there, how) && await inside(at, there, now, how))) throw new CantDo("Someone else changed this branch meanwhile, so it isn't overwritten")
+      try { await far(["-C", at, "push", "-q", "--no-verify", `--force-with-lease=${ref}:${there}`, "--", to, `${now}:${ref}`], to, how) } catch (e) {
+        if (!(e instanceof Failed)) throw e
+        const after = await is().catch(() => undefined)
+        if (after === undefined) throw new Error("unknown", { cause: e }) // perhaps it was taken
+        if (after !== now) wrong(e)
+      }
+    }
+    await git(["-C", at, "update-ref", mark, now], how)
+    return done
+  }
+  type Pull = { url: string; number: number; state: string; headRefOid: string }
+  const cwd = () => o.dir
+  async function pulls(slug: string, branch: string, how: Signal): Promise<Pull | undefined> {
+    const all = JSON.parse(await gh(["pr", "list", "--repo", slug, "--head", branch, "--state", "all", "--limit", "10", "--json", "url,number,state,headRefOid"], { ...how, cwd: cwd(), ms: 60_000 })) as Pull[]
+    return all.find((p) => p.state === "OPEN") ?? all.find((p) => p.state === "MERGED")
+  }
+  async function pull(space: string, r: Repository, w: Fields, how: Signal): Promise<object> {
+    const { to, branch } = await push(space, r, w, how), slug = onGithub(to)
+    if (!slug) return { to, branch, url: null }
+    const by = `https://github.com/${slug}/compare/${r.base}...${branch}?expand=1`
+    let there: Pull | undefined
+    try { there = await pulls(slug, branch, how) } catch (e) { if (e instanceof CantDo || e instanceof Failed) return { to, branch, url: null, by, why: e.message }; throw e }
+    if (there?.state === "OPEN") return { to, branch, url: there.url, number: there.number }
+    try { await gh(["pr", "create", "--repo", slug, "--head", branch, "--base", r.base, "--title", text(w.title, "title"), "--body-file", "-"], { ...how, cwd: cwd(), input: text(w.body, "body"), ms: 120_000 }) } catch (e) {
+      if (!(e instanceof Failed)) throw e
+      const after = await pulls(slug, branch, how) // if this fails too, nobody knows
+      if (after?.state !== "OPEN") return { to, branch, url: null, by, why: e.message }
+    }
+    const made = await pulls(slug, branch, how)
+    return { to, branch, url: made?.url ?? null, ...(made ? { number: made.number } : { by }) }
+  }
+  /** The pull request of this branch, if what was looked at is still all that is in it. */
+  async function merge(space: string, r: Repository, w: Fields, how: Signal): Promise<object> {
+    if (o.shared) throw new CantDo("Only Fenir's owner can merge from here")
+    const to = await pushesTo(r, how), slug = onGithub(to), branch = branchOf(w.branch), now = commitOf(w.now)
+    if (!slug) throw new CantDo("It isn't on GitHub, so there is no pull request to merge")
+    const there = await pulls(slug, branch, how)
+    if (!there) throw new CantDo("There is no pull request for this branch yet")
+    if (there.headRefOid !== now) throw new CantDo("The pull request doesn't have the newest changes. Push them first")
+    for (const kind of there.state === "MERGED" ? [] : ["--squash", "--merge", "--rebase"]) try {
+      await gh(["pr", "merge", String(there.number), "--repo", slug, kind, "--match-head-commit", now], { ...how, cwd: cwd(), ms: 120_000 })
+      break
+    } catch (e) {
+      if (!(e instanceof Failed)) throw e
+      if ((await pulls(slug, branch, how))?.state === "MERGED") break
+      if (kind === "--rebase" || !/not allowed|not enabled/i.test(e.said)) throw new CantDo(`GitHub doesn't merge it: ${e.message}`)
+    }
+    return { url: there.url, number: there.number, into: r.base }
+  }
+
+  /** Hands a copy the newest state of the branch that it began from. */
+  async function update(space: string, r: Repository, chat: string, how: Signal): Promise<object> {
+    const at = await store(space, r, how), file = `in-${randomBytes(6).toString("hex")}`
+    await alone(at, () => refresh(at, r, how))
+    // Written in the box as well, so that a name planted there leads nowhere.
+    const bundle = path.join(path.dirname(at), file)
+    try {
+      const known = there(space, chat)?.head
+      const size = await git(["-C", at, "bundle", "create", "-q", bundle, `refs/base/${r.base}`, ...(known ? ["--not", known] : [])], how).then(() => fs.statSync(bundle).size, () => 0)
+      if (!size) return { behind: 0 }
+      const fd = fs.openSync(bundle, "r"), part = Buffer.alloc(1 << 20)
+      try { for (let n; (n = fs.readSync(fd, part, 0, part.length, null)) > 0;) await desks.ask(space, chat, { do: "add", file, bytes: part.subarray(0, n).toString("base64") }, how.signal) } finally { fs.closeSync(fd) }
+      return await desks.ask(space, chat, { do: "update", file, base: r.base }, how.signal) as object
+    } finally { fs.rmSync(bundle, { force: true }) }
+  }
+
+  const clear = (space: string, chat: string) => alone(`${space}/${chat}`, async () => {
+    await desks.end(space, chat)
+    const folder = jobOf(o.dir, space, chat)
+    if (!fs.existsSync(folder)) return
+    await forgetGrants(folder)
+    await openUp(folder)
+    await fs.promises.rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  })
+  /** Removes what is left of tasks and repositories that are gone. `all`: those that there are. */
+  async function tidy(space: string, all: { id: string; chats: string[] }[], how: Signal): Promise<object> {
+    const names = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []), stores = path.join(o.dir, "code", space), chats = new Set(all.flatMap((r) => r.chats))
+    for (const job of names(path.join(o.dir, "jobs", space))) if (!chats.has(job) && fs.existsSync(copyOf(space, job).note)) await clear(space, job)
+    for (const name of names(stores)) {
+      const at = path.join(stores, name), r = all.find((x) => `${x.id}.git` === name)
+      if (!r) { if (name.endsWith(".git")) await alone(at, async () => fs.rmSync(at, { recursive: true, force: true, maxRetries: 5 })); continue }
+      for (const ref of (await git(["-C", at, "for-each-ref", "--format=%(refname)", "refs/tasks", "refs/in"], how)).split("\n").filter(Boolean)) if (!r.chats.includes(ref.split("/")[2]!)) await git(["-C", at, "update-ref", "-d", ref], how)
+    }
+    return {}
+  }
+
+  const doing: Doing = async (space, what, { signal, part }) => {
+    const w = object(what, "what"), how = { signal: AbortSignal.any([signal, closing.signal]) }
+    running++
+    home = list(w.home ?? [], "home", (n) => text(n, "network"))
+    portion = w.portion === undefined ? usualPortion : parsePortion(w.portion)
+    try {
+      if (w.do === "tidy") return await tidy(space, list(w.repositories, "repositories", (x) => { const r = object(x, "repository"); return { id: isId(r.id) ? r.id : text(undefined, "id"), chats: list(r.chats, "chats", (c) => text(c, "chat")) } }), how)
+      if (w.do === "look") return await look(w, how)
+      const r0 = object(w.repository, "repository"), r: Repository = { id: isId(r0.id) ? r0.id : text(undefined, "id"), base: branchOf(r0.base), files: list(r0.files ?? [], "files", (f) => text(f, "file")), ...(r0.folder ? { folder: text(r0.folder, "folder") } : { address: text(r0.address, "address") }) }
+      if (w.do === "patch") return await patch(space, r, w, how, part)
+      if (w.do === "where") { const to = await pushesTo(r, how); return { to: to ? withoutSecrets(to) : null } }
+      if (w.do === "bring") return await bring(space, r, w, how)
+      if (w.do === "push") return await push(space, r, w, how)
+      if (w.do === "pull") return await pull(space, r, w, how)
+      if (w.do === "merge") return await merge(space, r, w, how)
+      const chat = isId(w.chat) ? w.chat : text(undefined, "chat")
+      switch (w.do) {
+        case "make": return await alone(`${space}/${chat}`, () => make(space, r, chat, w, how))
+        case "save": return await save(space, r, chat, how) ?? null
+        case "changes": return await changes(space, r, chat, how)
+        case "update": return await update(space, r, chat, how)
+        case "file": {
+          const x = object(w.file, "file")
+          if (!["read", "write", "edit", "search"].includes(x.do as string)) throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")
+          return await desks.ask(space, chat, x, how.signal)
+        }
+        // Only after all of it was taken over, which the server sees to.
+        case "clear": await clear(space, chat); return {}
+        default: throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")
+      }
+    } finally { running-- }
+  }
+  return { doing, clear, busy: () => running > 0 || desks.busy(), async close(): Promise<void> { closing.abort(); await desks.close() } }
+}

@@ -75,6 +75,7 @@
 .unfolds { display: grid; gap: 16px; max-width: 420px; }
 .unfolds .option { gap: 6px 12px; }
 .unfolds form { display: grid; gap: 16px; }
+.input.several { height: auto; padding: 10px 15px; font: 0.9375rem/1.5 ui-monospace, "Cascadia Mono", Menlo, monospace; resize: none; field-sizing: content; max-height: 40vh; }
 .unfolds h3 { font-weight: 600; }
 .lines .link.unfolds { gap: 20px; padding: 8px 0 14px; max-width: none; }
 .link.unfolds > * { max-width: 420px; }

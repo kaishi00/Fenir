@@ -29,6 +29,7 @@ const drawings = {
   bars: "M5 19v-6M10 19V9M15 19v-8M20 19V5",
   get: "M12 4v11M7.500 10.500L12 15l4.500-4.500M5 19.500h14",
   leave: "M13 4.500H5v15h8M10 12h10M16.500 8.500L20 12l-3.500 3.500",
+  code: "M9 7l-5 5 5 5M15 7l5 5-5 5",
   out: "M13 5h6v6M19 5l-8 8M10 6H5v13h13v-5",
   split: "M4 5h16v14H4zM12 5v14",
   beside: "M4 5h16v14H4zM14.5 5v14",

@@ -42,8 +42,9 @@ route("chat-remove", "DELETE", "/v1/chats/:chat", async (c) => {
   const a = account(c), chat = c.params.chat!, keep = c.query.get("files") === "keep", all = [chat, ...c.chats.tasksOf(a, chat)], gone = () => {
     for (const x of all) c.answers.drop(a, x)
     c.browser.gone(a)
+    if (coded) c.work.gone(a)
     c.tasks.next(a) // it can be one that others waited for
-  }
+  }, coded = all.some((x) => c.work.of(a, x))
   if (c.query.get("forget") === "true") {
     const problem = await c.memory.removeWith(a, chat, gone, keep)
     return problem === undefined ? undefined : { problem }
@@ -63,7 +64,7 @@ route("chat-command-stop", "POST", "/v1/chats/:chat/commands/:id/stop", (c) => {
   return {}
 })
 /** What its commands made or changed in their own folder goes. The chat stays. */
-route("chat-command-files", "DELETE", "/v1/chats/:chat/commands/files", async (c) => { const a = account(c); await c.jobs.empty(a, c.chats.get(a, c.params.chat!).id) })
+route("chat-command-files", "DELETE", "/v1/chats/:chat/commands/files", async (c) => { const a = account(c), { id } = c.chats.get(a, c.params.chat!); await c.work.away(a, id, () => c.jobs.empty(a, id)) })
 /** All that it printed, to save it. */
 route("chat-command-output", "GET", "/v1/chats/:chat/commands/:id/output", (c) => {
   const text = c.long.printed(account(c), c.params.chat!, c.params.id!)

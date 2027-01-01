@@ -4,7 +4,8 @@
 import { randomUUID } from "node:crypto"
 import type { ServerResponse } from "node:http"
 import { askAliveMs, type AskAnswer, type AskLine } from "@fenir/protocol"
-import { Refused } from "./commands.ts"
+import { setTimeout as pause } from "node:timers/promises"
+import { Refused, type Commands } from "./commands.ts"
 import { NotFound, type Access, type Server } from "./storage.ts"
 
 /** With this many bytes waiting for a runner, it isn't reading along anymore. */
@@ -94,3 +95,14 @@ export function openRunnerAsks(server: Server, o: { aliveMs?: number; who?: { sp
 export const openAppAsks = (server: Server, people: { personOf(session: string): string | undefined }, o: { aliveMs?: number } = {}) =>
   openRunnerAsks(server, { ...o, who: { spaces: (session) => { const person = people.personOf(session); return person === undefined ? [] : [server.personalSpace(person)] } } })
 export type RunnerAsks = ReturnType<typeof openRunnerAsks>
+
+const startMs = 60_000
+/** The runner on Fenir's own computer that works for this person, once it can be asked something. */
+export async function reach(commands: Pick<Commands, "ready">, asks: Pick<RunnerAsks, "connected">, a: Access, signal?: AbortSignal): Promise<string> {
+  const runner = commands.ready(a)
+  for (const end = Date.now() + startMs; !asks.connected(runner); await pause(100)) {
+    if (signal?.aborted) throw new Refused("This was stopped")
+    if (Date.now() > end) throw new Refused("The part of Fenir that works on this computer didn't start")
+  }
+  return runner
+}

@@ -421,6 +421,38 @@ export const behaviors: Record<string, Behavior> = {
   "commands.doubt": {
     promise: "When nobody knows how a bot's command ended and it could have done anything, the person says whether it happened, and it runs again only if they want that.",
   },
+  "code.repository": {
+    promise: "A person adds a repository once, by its folder on Fenir's computer or by its address, and says how a fresh copy is made ready. From then on they and their bots can start tasks in it.",
+    joined: true,
+  },
+  "code.add": {
+    promise: "A bot that is to work in a repository which isn't there yet adds it itself if the person wrote its folder or address in the chat. Any other needs their yes first, unless they let the bot do everything without asking.",
+  },
+  "code.copy": {
+    promise: "Each task works in a full copy on a branch of its own, several at once. The repository's own folder isn't touched meanwhile, and only bots in such a task have the tools for it.",
+    joined: true,
+  },
+  "code.files": {
+    promise: "In its copy a bot reads, searches and changes files without a question, and never one outside it, also not through a link that leads there.",
+  },
+  "code.rebuilt": {
+    promise: "A copy that nobody used for two weeks, or as long as its person chose, is cleared after all changes to the code were saved, and the next message brings all of them back. What was brought in meanwhile is there too.",
+  },
+  "code.planted": {
+    promise: "Something planted in a copy, such as a hook, a setting or a program, never runs outside the box.",
+  },
+  "code.good": {
+    promise: "A person sees what a task changed file by file, and \"Looks good\" brings exactly that into their repository, once, without losing what they had there. Whoever may not do that can download it.",
+    joined: true,
+  },
+  "code.push": {
+    promise: "A branch is pushed and a pull request opened and merged with the owner's own sign-in, only as it was looked at, and never twice.",
+    open: "Tested with a stand-in for GitHub. It hasn't been tried with the real one yet.",
+    real: ["Server"],
+  },
+  "code.ask": {
+    promise: "A bot asks before its first push to a repository, and each time before it brings changes in, unless the person lets it do everything without asking. Nothing written is a yes.",
+  },
   "browser.box": {
     promise: "A bot's browser reaches the web only through Fenir's filter, never the home, another person's or bot's profile, or the computer's files. Where that can't be kept, there is no browser.",
     real: ["Linux", "Mac", "Windows"],

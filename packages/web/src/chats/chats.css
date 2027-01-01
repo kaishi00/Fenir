@@ -562,3 +562,20 @@
 .rows.inbox .unread b { font-weight: 700; }
 .runs { display: grid; gap: 10px; }
 .runs li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+
+/* What a task changed in a repository. */
+.branch { font-size: 0.875rem; overflow-wrap: anywhere; }
+.changes-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.changed .added, .changed .removed { white-space: nowrap; }
+.files { display: grid; gap: 2px; margin: 0 -10px; }
+.files > li { min-width: 0; }
+.files > li > .pick { width: 100%; gap: 8px; color: var(--ink); }
+.files > li > .pick .words { flex: 1; min-width: 0; font-weight: 400; text-align: left; }
+.files b { font-weight: 600; }
+.files > li .pick .end-of { opacity: 1; }
+.files .words .small { color: var(--muted); }
+.files .code { margin: 2px 10px 10px; }
+.files .code pre { max-height: 70vh; }
+.file-how { padding: 0 14px 8px 34px; overflow-wrap: anywhere; }
+.code > .file-how { padding: 12px 14px; }
+.in-repository { position: relative; display: flex; align-items: center; gap: 4px 10px; }

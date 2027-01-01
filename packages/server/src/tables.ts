@@ -888,4 +888,19 @@ CREATE INDEX read_before_bot ON read_before (bot);
 CREATE TRIGGER read_before_kept AFTER DELETE ON long WHEN OLD.file IS NOT NULL AND EXISTS (SELECT 1 FROM files WHERE id = OLD.file) AND EXISTS (SELECT 1 FROM bots WHERE id = OLD.bot)
   BEGIN INSERT OR IGNORE INTO read_before (id, file, bot) VALUES (OLD.id, OLD.file, OLD.bot); END;
 ` },
+  // Repositories, and for each task that works in one its copy. `keeps`: for how many days a copy stays that nobody uses, null for as long as its task.
+  // `handing`: what the person allowed for exactly one state of the changes.
+  { name: "code", sql: `
+CREATE TABLE repositories (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, folder TEXT, address TEXT, base TEXT NOT NULL, remote TEXT,
+  setup TEXT NOT NULL, sites TEXT NOT NULL, files TEXT NOT NULL, keeps INTEGER, created INTEGER NOT NULL, CHECK ((folder IS NULL) <> (address IS NULL))
+) STRICT;
+CREATE TABLE copies (
+  chat TEXT PRIMARY KEY REFERENCES chats ON DELETE CASCADE, repository TEXT REFERENCES repositories ON DELETE SET NULL, name TEXT NOT NULL, branch TEXT NOT NULL,
+  nr INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT 'new' CHECK (state IN ('new', 'there')), saved INTEGER NOT NULL DEFAULT 0,
+  setup TEXT, told INTEGER NOT NULL DEFAULT 0, url TEXT, now TEXT, ended TEXT CHECK (ended IN ('brought', 'merged'))
+) STRICT;
+CREATE INDEX copies_repository ON copies (repository);
+CREATE TABLE handing (chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, what TEXT NOT NULL, now TEXT NOT NULL, PRIMARY KEY (chat, what, now)) STRICT, WITHOUT ROWID;
+` },
 ]

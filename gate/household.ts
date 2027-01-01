@@ -34,6 +34,7 @@ import * as browser from "./cases/browser.ts"
 import * as chats from "./cases/chats.ts"
 import * as chatgpt from "./cases/chatgpt.ts"
 import * as claude from "./cases/claude.ts"
+import * as code from "./cases/code.ts"
 import * as commands from "./cases/commands.ts"
 import * as follows from "./cases/follows.ts"
 import * as files from "./cases/files.ts"
@@ -73,6 +74,8 @@ export type Person = {
   file: string; arriving: string
   /** Something that bot knows how to do, in two versions. */
   skill: string
+  /** A repository that their tasks can work in. */
+  repository: string
   /** What Claude Code saved for them. Gia has nothing. */
   claude?: string
 }
@@ -80,7 +83,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, newer, people, commands, chats, tasks, schedules, follows, files, bots, browser, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, newer, people, commands, chats, tasks, code, schedules, follows, files, bots, browser, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -253,6 +256,9 @@ export async function household(t: TestContext) {
     await ok(p.key, "PATCH", `/v1/bots/${p.bot}`, { model: p.name === "gia" ? standinModel : { account: "chatgpt", model: "gpt-5.4" } })
     await ok(p.key, "POST", "/v1/chats", { id: p.chat, bot: p.bot, title: mark(p.name, "chat's title") })
     p.memory = (await ok(p.key, "POST", `/v1/bots/${p.bot}/memory`, { id: randomUUID(), text: `Marker: ${mark(p.name, "memory")}` })).memory.id
+    p.repository = randomUUID()
+    mine.open(a).prepare("INSERT INTO repositories (id, name, address, base, remote, setup, sites, files, created) VALUES (?, ?, ?, 'main', ?, ?, '[]', ?, 1)")
+      .run(p.repository, mark(p.name, "repository's name"), `https://example.org/${mark(p.name, "repository's address")}`, `https://example.org/${mark(p.name, "where a repository is from")}`, `echo ${mark(p.name, "set-up command")}`, JSON.stringify([mark(p.name, "file to copy")]))
     p.skill = randomUUID()
     const skill = () => [["SKILL.md", `---\nname: ${named}\ndescription: ${mark(p.name, "skill's description")}\n---\n${mark(p.name, "skill's text")}`], ["notes.md", mark(p.name, "skill's file")]].map(([path, text]) => ({ path, data: Buffer.from(text!).toString("base64") })), named = mark(p.name, "skill's name")
     await ok(p.key, "POST", "/v1/skills", { id: p.skill, bots: [p.bot], files: skill() })

@@ -433,7 +433,7 @@ describe("what one asks another", { tags: ["task.ask"] }, () => {
     let own: Tool[] = []
     const { a, ana } = await setup(t, { memory: false, tools: (_, __, all) => { own = all; return [] } })
     const chats = openChats(a.server), all = [...own, ...workTools(chats, openTasks(a.server, chats))].filter((x) => x.work)
-    assert.deepEqual(all.map((x) => x.name).toSorted(), ["browser", "end_task", "make_file", "others", "read", "run", "search_web", "start_helper"])
+    assert.deepEqual(all.map((x) => x.name).toSorted(), ["browser", "edit_file", "end_task", "make_file", "others", "read", "read_file", "repository", "run", "search_files", "search_web", "start_helper", "write_file"])
     for (const x of all) assert.notEqual(x.reads, undefined, `${x.name} doesn't say in "reads" whether it only reads`)
     // What was saved can be read. An address would be opened, whoever gave it.
     const { reads } = all.find((x) => x.name === "read")!
