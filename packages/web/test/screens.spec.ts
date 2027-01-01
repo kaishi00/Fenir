@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test"
 import * as drawn from "./drawn.ts"
 import { browser } from "./notify-browser.ts"
 import { painted } from "../../../e2e/paint.ts"
-import { blind, button, expect, invite, password, secret, settings, signIn, taken, test } from "./app.ts"
+import { blind, button, expect, invite, password, secret, settings, signIn, taken, test, tab, signOut } from "./app.ts"
 import { switched, watched, type Open } from "./browsing.ts"
 
 const inside = { after: "PUT /v1/me/password", signedIn: true }
@@ -16,7 +16,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "whether bots may search the web": async (page, open) => { await open("set-up"); await page.getByLabel("Set-up code").fill("code-1"); await button(page, "Continue").click(); await page.getByLabel("Name").fill("Ana"); await secret(page, "Choose a password").fill(password); await button(page, "Continue").click(); await button(page, "Later").click(); await page.getByText(/^Parallel gets/).waitFor() },
   "signing in": async (page, open) => { await open("sign-in"); await button(page, "Forgot your password?").click() },
   "a code": async (page, open) => { await open("sign-in"); await button(page, "Forgot your password?").click(); await button(page, "I have a code").click() },
-  "who is here": async (page, open) => { await open("sign-in", inside); await settings(page).click(); await button(page, "Sign out").click() },
+  "who is here": async (page, open) => { await open("sign-in", inside); await settings(page).click(); await signOut(page) },
   "an invitation": (_, open) => open("invite-and-join", { after: "DELETE /v1/sign-in", path: "/join#code-1" }),
   "a dead link": (_, open) => open("invite-and-join", { after: "DELETE /v1/sign-in", path: "/join#code-3" }),
   "Home": (_, open) => open("sign-in", inside),
@@ -73,6 +73,13 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "tasks beside a chat": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-2" }); await page.getByRole("button", { name: /^Tasks/ }).click(); await button(page, "New task").click(); await page.getByRole("link", { name: /Compare boilers/ }).last().waitFor() },
   "a task that needs an answer": (_, open) => open("tasks", { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-5" }),
   "about a task": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-3" }); await button(page, "Profile").click(); await button(page, "Delete this task").click() },
+  "Home where two bots ask": async (page, open) => {
+    const server = await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2" })
+    await expect(page.getByRole("heading", { name: "New", exact: true })).toBeVisible()
+    for (const [i, c] of (await page.evaluate(async () => (await (await fetch("/v1/chats")).json()).chats as { kind: string; id: string }[])).filter((c) => c.kind === "bot-chat").entries())
+      server.tell({ kind: "message", message: { id: `message-9${i}`, chat: c.id, n: 9100 + i, created: 1767604500000, text: "", from: "model", model: { account: "account-1", model: "stand-in" }, state: "writing", did: [{ kind: "approval", id: `approval-${i}`, of: "command", value: "git push origin a-branch-with-a-long-name", title: "Sends the fix to GitHub.", may: ["once", "chat", "always"], answer: "open" }] } } as never, { kind: "chat", chat: { ...c, n: 9200 + i, doing: "asks" } } as never)
+    await expect(page.getByRole("article")).toHaveCount(2)
+  },
   "Home with tasks": (_, open) => open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }),
   "messages that wait": async (page, open) => {
     const server = await open("while-working", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/chat/chat-2" })
@@ -85,8 +92,8 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "all chats": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chats" }),
   "Account": (_, open) => open("sign-in", { ...inside, path: "/settings/account" }),
   "Account with a new password": async (page, open) => { await open("sign-in", { signedIn: true, after: "POST /v1/sign-in #7", path: "/settings/account" }); await button(page, "Change your password").click() },
-  "notifications that are on": async (page, open) => { await browser(page); await open("sign-in", { ...inside, path: "/settings/account" }); await page.getByRole("switch", { name: "Tell me on this device" }).click(); await expect(button(page, "Send a test")).toBeVisible() },
-  "notifications on an iPhone": async (page, open) => { await browser(page, { without: "push", agent: "iPhone" }); await open("sign-in", { ...inside, path: "/settings/account" }); await expect(page.getByText("Add to Home Screen")).toBeVisible() },
+  "notifications that are on": async (page, open) => { await browser(page); await open("sign-in", { ...inside, path: "/settings/notify" }); await page.getByRole("switch", { name: "Tell me on this device" }).click(); await expect(button(page, "Send a test")).toBeVisible() },
+  "notifications on an iPhone": async (page, open) => { await browser(page, { without: "push", agent: "iPhone" }); await open("sign-in", { ...inside, path: "/settings/notify" }); await expect(page.getByText("Add to Home Screen")).toBeVisible() },
   "a summary of a long chat": async (page, open) => { await open("chat-summary", { signedIn: true, after: "POST /v1/chats/chat-2/messages #10", path: "/chat/chat-2" }); await button(page, "Fenir reads a summary of what is above").click(); await page.getByText("The story has eight parts.").waitFor() },
   "Models": (_, open) => open("key-pending", { signedIn: true, after: "PUT /v1/accounts/account-1", path: "/settings/models" }),
   "Models while search by meaning is downloaded": async (page, open) => { await page.route("**/v1/meaning", (r) => r.fulfill({ json: { on: true, ready: false, size: 173_325_567, got: 12_000_000 } })); await open("key-pending", { signedIn: true, after: "PUT /v1/accounts/account-1", path: "/settings/models" }); await expect(page.getByText(/Downloading/)).toBeVisible() },
@@ -150,7 +157,7 @@ test("everything works by keyboard alone, and one always sees where one is", asy
   await open("sign-in", { after: "PUT /v1/me/password", signedIn: true })
   await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
   /** Goes on with Tab until it is there. */
-  async function to(role: "link" | "button" | "tab" | "radio", name: RegExp) {
+  async function to(role: "link" | "button" | "radio", name: RegExp) {
     for (let i = 0; i < 20; i++) {
       await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab") // Safari goes to links only so
       // After the last one the browser itself has it, and then it starts over.
@@ -164,9 +171,8 @@ test("everything works by keyboard alone, and one always sees where one is", asy
   }
   await to("link", /Settings$/)
   await page.keyboard.press("Enter")
-  await to("tab", /Account/)
-  await page.keyboard.press("ArrowLeft") // around to the last one
-  await expect(page.getByRole("tab", { name: "Look" })).toBeFocused()
+  await to("link", /^Appearance/)
+  await page.keyboard.press("Enter")
   await expect(page.getByRole("radio", { name: "Fenir" })).toBeChecked()
   await to("radio", /^Fenir$/)
   await page.keyboard.press("ArrowRight")
@@ -280,6 +286,28 @@ test("a list that folded for a panel opens when one wants it, and is back as it 
   await expect.poll(list).toBe(220)
 })
 
+test("a list that gets wider beside a panel stays open, also where it would have folded", async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "there is one thing at a time")
+  await page.setViewportSize({ width: 860, height: 800 })
+  await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" })
+  const list = async () => (await page.locator("nav.list").boundingBox())!.width, edge = page.getByRole("separator", { name: "Width of the list" })
+  await button(page, "Profile").click()
+  await expect.poll(list).toBe(220)
+  await edge.focus()
+  for (const width of [244, 268, 292]) { await page.keyboard.press("ArrowRight"); await expect.poll(list).toBe(width) }
+  await button(page, "Profile").click()
+  await edge.dblclick()
+  await button(page, "Profile").click()
+  await expect.poll(list).toBe(220)
+  // One move that goes far enough, and let go there.
+  const at = (await edge.boundingBox())!
+  await page.mouse.move(at.x + 6, 300)
+  await page.mouse.down()
+  await page.mouse.move(at.x + 76, 300)
+  await page.mouse.up()
+  await expect.poll(list).toBe(290)
+})
+
 test("a panel that is dragged shut opens as wide as it was, and the focus goes to what opens it", async ({ page, open }, { project }) => {
   test.skip(project.name === "phone", "it has no edge there")
   await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" })
@@ -315,13 +343,32 @@ test("in a narrow chat beside a panel, what its header says stays clear of its b
   }
 })
 
-test("back goes back", async ({ page, open }) => {
+test("where only the list or one of the settings fits, the focus goes along, and only what is there is the chosen one", async ({ page, open }, { project }) => {
+  await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/settings" })
+  if (project.name === "computer") {
+    await expect(tab(page, "About you")).toHaveAttribute("aria-current", "page")
+    await page.setViewportSize({ width: 840, height: 800 }) // the list beside it leaves less than both need
+  }
+  await expect(page.getByRole("heading", { level: 1, name: "About you" })).toBeHidden()
+  await expect(tab(page, "About you")).not.toHaveAttribute("aria-current")
+  await tab(page, "Appearance").focus()
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("link", { name: "Back to the settings" })).toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect(tab(page, "Appearance")).toBeFocused()
+  if (project.name === "phone") return
+  await page.setViewportSize({ width: 700, height: 800 }) // without that list there is room for both
+  await expect(page.getByRole("heading", { level: 1, name: "About you" })).toBeVisible()
+  await expect(tab(page, "About you")).toHaveAttribute("aria-current", "page")
+})
+
+test("back goes back", async ({ page, open }, { project }) => {
   await open("sign-in", inside)
   await settings(page).click()
-  await page.getByRole("tab", { name: "Look" }).click()
+  await tab(page, "Appearance").click()
   expect(new URL(page.url()).pathname).toBe("/settings/look")
   await page.goBack()
-  await expect(page.getByRole("tab", { name: "Account" })).toHaveAttribute("aria-selected", "true")
+  if (project.name === "phone") await expect(tab(page, "Appearance")).toBeVisible(); else await expect(tab(page, "About you")).toHaveAttribute("aria-current", "page")
   await page.goBack()
   await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
 })
@@ -342,7 +389,7 @@ test("everyone has their own colors, there from the first picture, and gone when
   const server = await open("invite-and-join")
   await signIn(page)
   await settings(page).click()
-  await page.getByRole("tab", { name: "Look" }).click()
+  await tab(page, "Appearance").click()
   await page.getByRole("radio", { name: "Ember" }).click()
   const turn = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--turn").trim())
   const ember = await turn()
@@ -354,8 +401,7 @@ test("everyone has their own colors, there from the first picture, and gone when
   await page.unroute("**/assets/*.js")
   await page.reload()
 
-  await page.getByRole("tab", { name: "Account" }).click()
-  await button(page, "Sign out").click()
+    await signOut(page)
   await expect(page.getByRole("heading", { name: "Who’s here?" })).toBeVisible()
   expect(await turn()).not.toBe(ember)
   await page.goto(`${server.url}/join#code-1`)

@@ -18,6 +18,8 @@ const ways = (): Record<Way, { name: string; what: string }> => ({
   address: { name: say("Tailscale or an address of your own"), what: say("You take care of the way here. With Tailscale, a private network, every device needs its app.") },
   home: { name: say("Only at home"), what: say("Phones reach Fenir only in your own network.") },
 })
+/** For the list of the settings. */
+export const shortly = (a: Away): string => ({ fenir: say("Automatic", "how phones reach Fenir"), relay: say("Your relay"), straight: say("Without a relay"), address: say("Your address", "how phones reach Fenir"), home: say("Only at home") })[a.way ?? "home"]
 /** What has to be typed for a way. */
 const typed = () => ({
   relay: { label: say("The relay’s address"), placeholder: "https://relay.example.com", done: say("The relay’s address is saved.") },

@@ -10,6 +10,8 @@ export const calm = () => still.matches
 /** The same, for what has to change when the person turns it on or off. */
 export const useCalm = () => useSyncExternalStore((f) => { still.addEventListener("change", f); return () => still.removeEventListener("change", f) }, calm)
 const phone = matchMedia("(max-width: 760px)")
+/** Writing is done on the screen there, where Enter begins a line. */
+export const touch = matchMedia("(pointer: coarse)")
 export const onPhone = () => phone.matches
 export const usePhone = () => useSyncExternalStore((f) => { phone.addEventListener("change", f); return () => phone.removeEventListener("change", f) }, onPhone)
 

@@ -63,7 +63,7 @@ test("a relay that can't be reached is said, and Fenir's own can't be chosen bef
 
 test("someone who isn't the owner reads how it is, and changes nothing", async ({ page, open }) => {
   await open("invite-and-join", { signedIn: true, after: "POST /v1/join #2", path: "/settings/away" })
-  await expect(page.getByText("Only at home")).toBeVisible()
+  await expect(page.locator("b", { hasText: "Only at home" })).toBeVisible()
   await expect(page.getByRole("radio")).toHaveCount(0)
 })
 
