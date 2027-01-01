@@ -8,6 +8,8 @@ import type { Tool } from "../answers.ts"
 import { handFiles, handText } from "../handing.ts"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
+import { headOf, pathOf } from "../kept/archive.ts"
+import { isArchive } from "../kept/look.ts"
 import type { Kept } from "../kept/store.ts"
 import { forgotIn } from "../memory/readable.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
@@ -38,7 +40,7 @@ const given = "NOT EXISTS (SELECT 1 FROM file_bots WHERE file = l.file AND bot =
 /** Of `long l`: whether a chat was handed it, or its file, whose text can come or be written anew later. */
 const handedIn = (chat: string) => `(l.id IN (SELECT long FROM handed WHERE chat = ${chat}) OR l.file IN (SELECT file FROM handed_files WHERE chat = ${chat}))`
 type Kind = "page" | "search" | "file" | "output"
-type Row = { id: string; kind: Kind; file?: string | null; name: string; address: string | null; tokens: number; pieces: number; gap: string | null }
+type Row = { id: string; kind: Kind; file?: string | null; /** What kind of file it is. */ type: string | null; name: string; address: string | null; tokens: number; pieces: number; gap: string | null }
 /** `texts`: all of it, in order, each from one page if it has pages. They are taken as they are saved. `chat`: none for a file, which `file` is the ID of. `links`: the addresses it leads to. `id`: if its code was already given to somebody. `gap`: what isn't there of it. */
 export type NewLong = { kind: Kind; id?: string; bot: string; chat?: string; file?: string; name: string; address?: string; texts: Iterable<{ text: string; page?: number }>; links?: string[]; gap?: Gap; pictures?: Picture[] }
 export type Saved = { id: string; code: string; tokens: number; pieces: number }
@@ -68,7 +70,8 @@ export const plain = (text: string): string => text.replace(/<(?=\s*\/?\s*(?:out
 const clip = (text: string, bytes: number): string => (Buffer.byteLength(text) <= bytes ? text : `${text.slice(0, fits(text, bytes - 3))}…`)
 export const short = (text: string, bytes = 100): string => clip(plain(text).replace(/\s+/g, " ").trim(), bytes)
 const kinds: Record<Kind, string> = { page: "a web page", search: "a web search", file: "a file", output: "what a command printed" }
-const where = (p: { at: number; page: number | null; heading: string | null }, of: number) => `piece ${p.at} of ${of}${p.page === null ? "" : `, page ${p.page}`}${p.heading === null ? "" : `, under "${short(p.heading)}"`}`
+/** `inside`: the path of the file in an archive that it is from. */
+const where = (p: { at: number; page: number | null; heading: string | null }, of: number, inside?: string) => `piece ${p.at} of ${of}${inside !== undefined ? `, in "${short(inside, 400)}"` : p.page === null ? "" : `, page ${p.page}`}${p.heading === null || p.heading === inside ? "" : `, under "${short(p.heading)}"`}`
 
 /** What isn't there of it, as a line, or nothing. */
 const missing = (r: Row): string => (r.gap === null ? "" : `${notKept(JSON.parse(r.gap) as Gap)}\n`)
@@ -86,7 +89,7 @@ function shown(r: Row, what: string, text: string, tokens: number, rest = "Cut h
 }
 
 /** `leftIn`: the tokens that the answer that is being written in a chat can still take in. `open`: opens the page at an address and saves it here, and gives its ID. `files`: waits for those that are being saved for a bot, and gives a picture that it has. */
-export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat: string) => number, now: () => number = Date.now, open?: (a: Access, chat: string, address: string, signal: AbortSignal, given: boolean) => Promise<string>, files?: () => Pick<Kept, "ready" | "pictureFor">) {
+export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat: string) => number, now: () => number = Date.now, open?: (a: Access, chat: string, address: string, signal: AbortSignal, given: boolean) => Promise<string>, files?: () => Pick<Kept, "ready" | "pictureFor" | "inside">) {
   const threads = openThreads<Asked | Shorten, Found[] | string | null>(new URL("./worker.ts", import.meta.url))
   chats.onOpen((db) => { db.prepare("DELETE FROM long WHERE whole = 0").run() }) // the server stopped while it was saved
 
@@ -143,12 +146,12 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
   /** What a code or an address stands for in this chat. Any other gives the same as one that doesn't exist. */
   function find(db: Db, bot: string, chat: string, what: string): Row {
     const start = idOf(what), [by, value] = start === undefined ? ["l.address = :value", what.trim()] : ["(l.id >= :value AND l.id < :value || '~' OR (l.file IS NOT NULL AND (substr(l.file, 1, 8) = :value OR EXISTS (SELECT 1 FROM long o WHERE o.file = l.file AND substr(o.id, 1, 8) = :value))))", start]
-    const rows = db.prepare(`SELECT l.id, l.kind, l.file, l.name, l.address, l.tokens, l.gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l
+    const rows = db.prepare(`SELECT l.id, l.kind, l.file, (SELECT type FROM files WHERE id = l.file) AS type, l.name, l.address, l.tokens, l.gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l
       WHERE ${by} AND ${mayRead} ORDER BY l.created DESC, l.rowid DESC LIMIT 2`).all({ value: value!, chat, near: JSON.stringify(near(db, chat)) }) as Row[]
     // Two bots can each have a text of one file, and it is the same.
     if (rows.length === 1 || (rows.length && (start === undefined || (rows[0]!.file !== null && rows[0]!.file === rows[1]!.file)))) return rows[0]!
     // A file is known by its name too, since the message that it came with can be in another chat.
-    const files = db.prepare(`SELECT id, kind, name, address, tokens, gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l WHERE (bot = ?1 OR ${handedIn("?2")}) AND kind = 'file' AND whole = 1 AND ${given} ORDER BY created DESC, rowid DESC`).all({ 1: bot, 2: chat }) as Row[], low = (x: string) => short(x, 1000).toLowerCase()
+    const files = db.prepare(`SELECT id, kind, (SELECT type FROM files WHERE id = l.file) AS type, name, address, tokens, gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l WHERE (bot = ?1 OR ${handedIn("?2")}) AND kind = 'file' AND whole = 1 AND ${given} ORDER BY created DESC, rowid DESC`).all({ 1: bot, 2: chat }) as Row[], low = (x: string) => short(x, 1000).toLowerCase()
     const same = files.find((f) => low(f.name) === low(what)), like = same ? [same] : files.filter((f) => low(what) && low(f.name).includes(low(what)))
     if (like.length === 1) return like[0]!
     const some = (like.length ? like : files).slice(0, mostNamed)
@@ -188,6 +191,38 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
     return text !== null && there() ? text : undefined // it can have been forgotten meanwhile
   }
 
+  /** Where a file in an archive begins, if its text is here. */
+  const beginsAt = (db: Db, long: string, path: string) => db.prepare("SELECT at FROM pieces p WHERE long = ?1 AND page IS NOT NULL AND instr(text, ?2) = 1 AND NOT EXISTS (SELECT 1 FROM pieces WHERE long = ?1 AND at = p.at - 1 AND page = p.page) ORDER BY at LIMIT 1").get({ 1: long, 2: headOf(path) })?.at as number | undefined
+  const adding = new Map<string, Promise<unknown>>()
+  /** Puts what is read of an archive later behind the rest of it. Gives where that begins. */
+  async function append(a: Access, long: string, path: string, texts: { text: string; page?: number }[]): Promise<number> {
+    const before = adding.get(long), mine = (async () => {
+      await before?.catch(() => {})
+      const db = chats.open(a), there = beginsAt(db, long, path), all: { heading: string | null; text: string; page: number }[] = []
+      if (there !== undefined) return there
+      let under: string | null = null, end = performance.now() + stretchMs
+      for (const { text, page = 0 } of texts) {
+        const some = cut(text.toWellFormed().normalize("NFC"), under)
+        let next = some.next()
+        for (; !next.done; next = some.next()) {
+          all.push({ ...next.value, page })
+          if (performance.now() > end) { await new Promise((r) => setImmediate(r)); end = performance.now() + stretchMs }
+        }
+        under = next.value
+      }
+      if (!db.isOpen) throw new Error("The server stopped")
+      return transaction(db, () => { // all of it at once, since its beginning says that it is here
+        if (!db.prepare("SELECT 1 FROM long WHERE id = ? AND whole = 1").get(long)) throw new NotFound()
+        const last = db.prepare("SELECT max(at) AS at, max(page) AS page FROM pieces WHERE long = ?").get(long) as { at: number; page: number | null }, put = db.prepare("INSERT INTO pieces (long, at, heading, page, text) VALUES (?, ?, ?, ?, ?)")
+        for (const [i, p] of all.entries()) put.run(long, last.at + 1 + i, p.heading, (last.page ?? 0) + 1 + p.page, p.text)
+        db.prepare("UPDATE long SET tokens = tokens + ? WHERE id = ?").run(all.reduce((n, p) => n + estimate(p.text), 0), long)
+        return last.at + 1
+      })
+    })()
+    adding.set(long, mine)
+    try { return await mine } finally { if (adding.get(long) === mine) adding.delete(long) }
+  }
+
   const tool: Tool = {
     name: "read", outside: true, work: "too", looks: true, watches: ({ what }) => /^https?:/i.test(String(what).trim()), // a page can change, such as that of a build
     reads: ({ what }) => typeof what === "string" && tidy(what) === undefined, // an address would be opened
@@ -198,9 +233,27 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
     },
     async run(a, chat, { what, words, piece }, signal, _news, sees) {
       if (typeof what !== "string" || (words !== undefined && typeof words !== "string") || (piece !== undefined && !Number.isSafeInteger(piece))) throw new Refused("`what` and `words` are texts, and `piece` is a number.")
-      const db = chats.open(a), { bot } = chats.get(a, chat), given = open && known(db, chat, what), address = given ?? (open && tidy(what)), held = given === undefined && address !== undefined && whyHeld(db, chat, address)
+      const db = chats.open(a), { bot } = chats.get(a, chat), within = /^\[?(f-[A-Za-z0-9][A-Za-z0-9-]{7})\]?\/(.+)$/s.exec(what.trim()), given = open && known(db, chat, what), address = given ?? (open && tidy(what)), held = given === undefined && address !== undefined && whyHeld(db, chat, address)
       if (held) throw new Refused(held)
-      if (address === undefined) {
+      let only: number | undefined // a file in an archive, and all that is shown
+      if (within) {
+        await files?.().ready(a, bot, signal)
+        what = within[1]!
+        const r = find(db, bot, chat, what as string), path = pathOf(within[2]!)
+        if (!isArchive(r.type)) throw new Refused("There are no files in this one. `read` with its code alone gives what is in it.")
+        room(a, chat)
+        only = beginsAt(db, r.id, path)
+        if (only === undefined) {
+          const got = await files!().inside(a, bot, chat, codeOf(r.id), path, signal)
+          if ("picture" in got) {
+            if (sees === false) throw new Refused("This is a picture, and you can't see pictures.")
+            return { text: `<outside>${pictureTop}${got.code}, "${short(r.name)}", "${short(path, 400)}" in it. You have it only for this answer, so note what matters.\n</outside>`, picture: got.picture }
+          }
+          only = await append(a, r.id, path, got.texts)
+        }
+        if (piece === undefined && !(words as string | undefined)?.trim()) piece = only
+        else only = undefined
+      } else if (address === undefined) {
         await files?.().ready(a, bot, signal)
         const picture = await files?.().pictureFor(a, bot, what, chat)
         if (picture && sees === false) throw new Refused("This is a picture, and you can't see pictures.")
@@ -210,21 +263,22 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
       room(a, chat)
       // A page is opened once in an answer, so reading it again there isn't waiting for it to change.
       const again = address !== undefined && pageIn(db, writingIn(db, chat), address) !== undefined
-      const r = find(db, bot, chat, address === undefined ? what : codeOf(await open!(a, chat, address, signal, given !== undefined))), tokens = left(a, chat), did = address === undefined ? {} : { ...didOnWeb(db, writingIn(db, chat)), ...(again ? { kept: true as const } : {}) }
+      const r = find(db, bot, chat, address === undefined ? what as string : codeOf(await open!(a, chat, address, signal, given !== undefined))), tokens = left(a, chat), did = address === undefined ? {} : { ...didOnWeb(db, writingIn(db, chat)), ...(again ? { kept: true as const } : {}) }
       const get = db.prepare("SELECT at, heading, page, text FROM pieces WHERE long = ? AND at = ?"), one = (at: number) => get.get(r.id, at) as Found | undefined
+      const inside = (p: Found) => (isArchive(r.type) && p.page !== null ? /^# (.*)/.exec(db.prepare("SELECT text FROM pieces WHERE long = ? AND page = ? ORDER BY at LIMIT 1").get(r.id, p.page)?.text as string)?.[1] : undefined), place = (p: Found) => where(p, r.pieces, inside(p))
       if (piece !== undefined) {
         const p = one(piece as number)
         if (!p) throw new Refused(`It has ${r.pieces} pieces.`)
         // Those of a file with pages can be short, and each call takes a round.
-        const some = [p], as = (p: Found) => `[${where(p, r.pieces)}]\n${p.text}`
-        for (let next = one(p.at + 1), size = Buffer.byteLength(as(p)); next && (size += Buffer.byteLength(as(next)) + 2) <= tokens * 4 - 500; next = one(next.at + 1)) some.push(next)
-        return { text: some.length === 1 ? shown(r, where(p, r.pieces), p.text, tokens) : shown(r, `pieces ${p.at} to ${some.at(-1)!.at} of ${r.pieces}`, some.map(as).join("\n\n"), tokens), ...did }
+        const some = [p], as = (p: Found) => `[${place(p)}]\n${p.text}`
+        for (let next = one(p.at + 1), size = Buffer.byteLength(as(p)); next && (only === undefined || next.page === p.page) && (size += Buffer.byteLength(as(next)) + 2) <= tokens * 4 - 500; next = one(next.at + 1)) some.push(next)
+        return { text: some.length === 1 ? shown(r, place(p), p.text, tokens) : shown(r, `pieces ${p.at} to ${some.at(-1)!.at} of ${r.pieces}`, some.map(as).join("\n\n"), tokens), ...did }
       }
       if (words?.trim()) {
         const forgot = forgotIn(db, chat), found = await threads.ask(server.fileOf(a), { long: r.id, words, bytes: tokens * 4 - 500 }) as Found[]
         if (forgotIn(chats.open(a), chat) !== forgot) throw new Refused("Something was forgotten in the meantime. Try it again.") // that text may be gone
         if (!found.length) return { text: `None of its ${r.pieces} pieces has these words.${r.gap !== null ? ` ${missing(r)}So this doesn't show that they never appeared.` : r.kind === "output" ? " The whole output was searched." : ""}`, ...did }
-        return { text: shown(r, `the best of ${r.pieces} pieces for these words${r.gap === null ? "" : ". There may be more in what is missing"}`, found.map((p) => `[${where(p, r.pieces)}]\n${p.text}`).join("\n\n"), tokens), ...did }
+        return { text: shown(r, `the best of ${r.pieces} pieces for these words${r.gap === null ? "" : ". There may be more in what is missing"}`, found.map((p) => `[${place(p)}]\n${p.text}`).join("\n\n"), tokens), ...did }
       }
       const first = one(1)
       if (!first) throw new Refused("There is no text in it.")

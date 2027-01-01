@@ -39,18 +39,20 @@ function drop(id: string): void {
   void saves.dropFile(id).catch(() => {})
 }
 /** Of a picture, both have to arrive. */
-const copyLeft = (u: Upload | undefined) => !!u?.copy && u.copy.has < u.copy.size
+const copyLeft = (u: Upload | undefined) => !!u?.copy && (u.copy.has < u.copy.size || (!u.copy.size && !begun.has(u.copy.id)))
 /** How much of it there is to send, and how much of that is there. */
-export const wayOf = (u: Upload): number => (u.has + (u.copy?.has ?? 0)) / (u.size + (u.copy?.size ?? 0))
+export const wayOf = (u: Upload): number => (u.has + (u.copy?.has ?? 0)) / (u.size + (u.copy?.size ?? 0) || 1)
 /** What the server says of it. */
 function took(f: KeptFile): void {
   // A copy only goes once the picture is whole. So the server had let go of both, and both go again.
   const copy = f.has < f.size && upload(f.id)?.copy
-  if (copy && copy.has) { begun.delete(copy.id); set(f.id, { copy: { ...copy, has: 0 } }) }
+  if (copy && (copy.has || (!copy.size && begun.has(copy.id)))) { begun.delete(copy.id); set(f.id, { copy: { ...copy, has: 0 } }) }
   if (f.heard) set(f.id, { heard: f.heard })
   if (upload(f.id)?.write && upload(f.id)!.where !== null && f.words !== undefined) return written(f.id, f.words)
   if (f.state === "failed") set(f.id, { state: "refused", why: f.problem ?? "It couldn’t be read." })
-  else if (upload(f.id)?.elsewhere) set(f.id, { state: f.state === "ready" ? "read" : "there" })
+  if (f.state === "ready" && upload(f.id)?.problem !== f.problem) set(f.id, { problem: f.problem })
+  if (f.state === "failed") return
+  if (upload(f.id)?.elsewhere) set(f.id, { state: f.state === "ready" ? "read" : "there" })
   else set(f.id, { has: f.has, state: f.state === "ready" ? "read" : copyLeft(upload(f.id)) || f.has < f.size ? "going" : "there" })
 }
 
@@ -61,7 +63,7 @@ function written(id: string, words: string): void {
   addWords(where!, words)
 }
 
-/** Whether it is a picture, and its copy if it is. One that this browser can't open is refused here, and nothing of it is sent. */
+/** Whether it is a picture, and its copy if it is. Of one that this browser can't open, the server hears that there is none: a copy of no bytes. */
 const looking = new Map<string, Promise<void>>()
 function look(u: Attached): Promise<void> {
   const p = looking.get(u.id) ?? looks(u.id).finally(() => looking.delete(u.id))
@@ -80,7 +82,7 @@ async function looks(id: string): Promise<void> {
     const copy = made ? { id: newId(), size: made.blob.size, has: 0 } : null
     if (made) { keepPicture(id, made); bytes.set(copy!.id, made.blob) }
     set(id, { copy, ...(media ? { plays: true, ...(isVideo(media) && !upload(id)!.voice ? { film: true } : {}) } : {}) })
-  } catch (e) { set(id, { state: "refused", why: e instanceof Unreadable ? `This browser can’t open this picture, so nothing of it was sent. Save it as a JPEG and add that.` : gone }) }
+  } catch (e) { set(id, e instanceof Unreadable ? { copy: { id: newId(), size: 0, has: 0 } } : { state: "refused", why: gone }) }
 }
 const gone = "This device can’t read it any more. Add it again."
 async function bytesOf(id: string): Promise<Blob> {
@@ -98,8 +100,7 @@ export function add(where: string, files: File[], spoken?: { write: boolean }): 
   let room = mostFiles - inBox(where).length
   for (const f of files) {
     const name = f.name || "File"
-    if (!f.size) problems.push(`“${name}” is empty.`)
-    else if (room-- <= 0) { problems.push(`A message can have up to ${mostFiles} files.`); break }
+    if (room-- <= 0) { problems.push(`A message can have up to ${mostFiles} files.`); break }
     else fit.push({ f, u: { id: newId(), name, size: f.size, where, created: Date.now(), has: 0, state: "going", ...(spoken ? { voice: true, ...(spoken.write ? { write: true } : {}) } : {}) } })
   }
   change((a) => ({ ...a, uploads: [...a.uploads, ...fit.map((x) => x.u)] }))
@@ -230,9 +231,9 @@ async function step(u: Upload): Promise<void> {
     return
   }
   const { copy } = u
-  if (!copy || copy.has >= copy.size) return set(u.id, { state: "there" })
+  if (!copyLeft(u) || !copy) return set(u.id, { state: "there" })
   // The server says how much of it is there, also of one that it knows already.
-  const known = begun.has(copy.id), small = bytes.get(copy.id) ?? (await saves.pictureOf(u.id).catch(() => undefined))?.blob
+  const known = begun.has(copy.id), small = copy.size ? bytes.get(copy.id) ?? (await saves.pictureOf(u.id).catch(() => undefined))?.blob : new Blob()
   if (!small) return set(u.id, { copy: undefined }) // this device couldn't keep it, so it is made again
   const f = known ? await send(copy.id, copy.has, async () => small) : parseFile(object(await askMine("POST", "/v1/files", { id: copy.id, name: u.name, size: copy.size, smallOf: u.id }), "answer").file)
   if (!upload(u.id)) return

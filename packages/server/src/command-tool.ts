@@ -85,7 +85,7 @@ export const levelsIn = (server: Server, chats: Chats, own: Own) => (a: Access, 
 export const narrowest = (all: Level[]): Level => (["off", "contained", "ask", "trusted"] as const).find((l) => all.includes(l)) ?? "off"
 
 /** `work`: the repository that a task works in, whose copy has to be there first. */
-export function commandTool(server: Server, chats: Chats, commands: Commands, levels: (a: Access, chat: string) => Level[], approvals: Approvals, tasks: Tasks, long: () => Pick<Long, "shortened">, work: () => Pick<Work, "of" | "ready" | "sites">, o: { atFirstMs?: number; files?: { fetch: Jobs["fetch"]; got: Kept["got"] } } = {}): Tool {
+export function commandTool(server: Server, chats: Chats, commands: Commands, levels: (a: Access, chat: string) => Level[], approvals: Approvals, tasks: Tasks, long: () => Pick<Long, "shortened">, work: () => Pick<Work, "of" | "ready" | "sites">, o: { atFirstMs?: number; files?: { fetch: Jobs["fetch"]; got: Kept["got"]; take: Jobs["take"]; forFolder: Kept["forFolder"] } } = {}): Tool {
   const levelOf = (a: Access, chat: string) => narrowest(levels(a, chat))
   /** Whether each command needs a yes. Also in the box, if that is what one of two bots may use and the other one has to ask. */
   const mustAsk = (a: Access, chat: string): boolean => levels(a, chat).includes("ask")
@@ -216,6 +216,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
         minutes: { type: "integer", description: `How long it may run, ${usual} if you don't say. With a code: how long to wait, ${again} if you don't say` },
         code: { type: "string", description: "In place of a command: one that you started. Waits until it ends" },
         stop: { type: "boolean", description: "With a code: stops it" },
+        take: { type: "array", items: { type: "string" }, description: "Codes or names of files that the person gave you, of any kind. They are put into that folder before the command runs" },
         give: { type: "array", items: { type: "string" }, description: "Files from there that the person gets to see, play or save. Also without a command" },
       },
     },
@@ -225,6 +226,9 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
       if (minutes !== undefined && (!Number.isSafeInteger(minutes) || (minutes as number) < 1 || (minutes as number) > 10_080)) throw new Refused('"minutes" is a number from 1 to 10080.')
       const files = (input.give ?? []) as unknown[]
       if (!Array.isArray(files) || files.some((f) => typeof f !== "string" || !f.trim() || f.length > 1000)) throw new Refused("`give` is a list of file names.")
+      const theirs = (input.take ?? []) as unknown[]
+      if (!Array.isArray(theirs) || theirs.some((f) => typeof f !== "string" || !f.trim())) throw new Refused("`take` is a list of codes or names of files.")
+      if (theirs.length && !input.command) throw new Refused("`take` goes with a command.")
       if (files.length && !input.command && !input.code) return await giveFiles(a, chat, files as string[], signal)
       let id: string, note = "", longest = o.atFirstMs ?? atFirst * minute
       if (typeof input.code === "string" && input.code) {
@@ -239,11 +243,15 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
         if (typeof command !== "string" || !command.trim() || command.length > longestCommand || command.includes("\0")) throw new Refused(`"command" is what to run, in at most ${longestCommand} characters. Put a longer script in a file first.`)
         if (input.sites !== undefined && input.sites !== null && !Array.isArray(input.sites)) throw new Refused('"sites" is a list of names.')
         const level = levelOf(a, chat), bot = chats.bot(a, chats.get(a, chat).bot), boxed = level === "contained", own = boxed ? work().sites(a, chat) : []
-        const to = reachOf(mayUseWeb(db, chat), level, [...(input.sites ?? []) as unknown[], ...own], boxed && carriesIn(db, chat, command)), wants = to.hosts
-        const x: Order = { id: randomUUID(), level, command, ...to, minutes: Number(minutes ?? usual) }, never = commands.refuses(a, sent(a, chat, x))
         if (level === "off") throw new Refused("This bot may not run commands.")
+        const to = reachOf(mayUseWeb(db, chat), level, [...(input.sites ?? []) as unknown[], ...own], boxed && carriesIn(db, chat, command, theirs.length > 0)), wants = to.hosts
+        const x: Order = { id: randomUUID(), level, command, ...to, minutes: Number(minutes ?? usual) }, never = commands.refuses(a, sent(a, chat, x))
         if (never) throw new Refused(never)
         if (work().of(a, chat)) note = await work().ready(a, chat, signal)
+        const took: string[] = []
+        for (const f of theirs.map((what) => o.files!.forFolder(a, chat, what as string))) { const as = await o.files!.take(a, chat, f, signal); if (as !== f.name) took.push(`${JSON.stringify(f.name)} is called ${JSON.stringify(as)} in the folder.`) }
+        if (theirs.length && work().of(a, chat)) took.push("Git leaves out what was put there. Copy it if it has to be in the repository.")
+        note = [note, ...took].filter(Boolean).join("\n")
         const later: Later = { part, what: x, command, ...(boxed ? { boxed } : {}) }, open = wants.filter((h) => !own.includes(h) && !approvals.allowed(a, chat, "site", h))
         x.asked = open
         const may: Question["may"] = ["once", "chat", "always"], giver = worksFor(db, chat)?.giver, whose = giver ? `For ${chats.bot(a, giver).name}, ${bot.name}` : bot.name // "always" is for these two then

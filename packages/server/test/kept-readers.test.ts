@@ -155,7 +155,7 @@ But this
     assert.equal(came, 0)
   })
   test("other files that are zip files too are told apart, and a damaged one says so", async () => {
-    for (const other of [zipped([{ path: "a.txt", data: Buffer.from("a") }]), office("ppt/p.xml", { "ppt/p.xml": "<p:presentation/>" }), office("xl/workbook.bin", { "xl/workbook.bin": "\0" })]) assert.deepEqual(await read(other), { texts: [] })
+    for (const other of [zipped([{ path: "a.txt", data: Buffer.from("a") }]), office("ppt/p.xml", { "ppt/p.xml": "<p:presentation/>" }), office("xl/workbook.bin", { "xl/workbook.bin": "\0" })]) assert.match(await text(other), /^An archive with /)
     assert.match(await why(docx(p("x")).subarray(0, 200)), /damaged/)
     for (const odd of ["<w:p", "<w:p a='", "<w:p><w:t>x", "</w:p></w:tc></w:tbl>", "<!--", "<w:tc></w:tr></w:tbl>"]) await why(docx(odd)) // it ends, whatever comes of it
   })

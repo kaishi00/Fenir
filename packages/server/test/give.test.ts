@@ -169,3 +169,51 @@ describe("a file from a bot's folder", { tags: ["file.give"] }, () => {
     assert.equal(fs.readdirSync(files).filter((f) => !f.includes(".")).length, 15)
   })
 })
+
+describe("a file of the person in the bot's folder", { tags: ["file.take"] }, () => {
+  async function adds(h: Awaited<ReturnType<typeof home>>, name: string, bytes: Buffer, as = h.ana): Promise<string> {
+    const id = randomUUID()
+    await h.a.ok(as, "POST", "/v1/files", { id, name, size: bytes.length })
+    for (let at = 0; at < bytes.length; at += 2 ** 20) await fetch(`${h.a.base}/v1/files/${id}/bytes?at=${at}`, { method: "PUT", headers: { connection: "close", authorization: `Bearer ${as.secret}` }, body: bytes.subarray(at, at + 2 ** 20) as unknown as string })
+    await until("the file", async () => (await h.a.ok(as, "GET", `/v1/files/${id}`)).file.state === "ready")
+    return id
+  }
+  const list = windows ? "Get-ChildItem -Name" : "ls", sends = (h: Awaited<ReturnType<typeof home>>, files: string[]) => h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text: "Use these", files }).then(() => h.a.answered(h.ana, h.chat))
+
+  test("it is there before the command runs, whole, whatever kind it is, and never in place of another", async (t) => {
+    const h = await home(t), data = Buffer.alloc(1_300_000, Buffer.from([0, 1, 2, 250, 7])), odd = await adds(h, "odd: 1/2.bin", data), empty = await adds(h, "empty.dat", Buffer.alloc(0))
+    await sends(h, [odd, empty])
+    const first = await h.run({ command: list, take: [codeOf(odd), "empty.dat"] })
+    assert.match(first, /^"odd: 1\/2\.bin" is called "odd_ 1_2\.bin" in the folder\.\n\nexit 0/)
+    assert.deepEqual(fs.readdirSync(h.work).sort(), ["empty.dat", "odd_ 1_2.bin"])
+    assert.deepEqual(fs.readFileSync(path.join(h.work, "odd_ 1_2.bin")), data)
+    // The same again is the same one. Another under its name gets its own.
+    await h.run({ command: list, take: [codeOf(odd)] })
+    fs.writeFileSync(path.join(h.work, "empty.dat"), "the bot's own")
+    assert.match(await h.run({ command: list, take: ["empty.dat"] }), /is called "empty \(2\)\.dat"/)
+    assert.deepEqual([fs.readdirSync(h.work).sort(), fs.readFileSync(path.join(h.work, "empty.dat"), "utf8")], [["empty (2).dat", "empty.dat", "odd_ 1_2.bin"], "the bot's own"])
+    assert.deepEqual(fs.readdirSync(path.join(h.work, "..", "tmp")).filter((n) => /^[0-9a-f-]{36}$/.test(n)), []) // the box has files of its own there
+  })
+
+  test("none that the bot wasn't given, and nothing runs then", { tags: ["household.isolation"] }, async (t) => {
+    const h = await home(t), ben = h.a.person("Ben", "member"), theirs = await adds(h, "theirs.txt", Buffer.from("Ben's"), ben), own = await adds(h, "own.txt", Buffer.from("Ana's"))
+    for (const what of [codeOf(theirs), "theirs.txt", codeOf(own), "own.txt", "../own.txt"]) assert.match(await h.run({ command: list, take: [what] }), /You have no file with the code or name/, what)
+    assert.equal(fs.existsSync(h.work), false)
+    await sends(h, [own])
+    const moss = await h.a.chat(h.ana, h.a.bot(h.ana, "Moss").id)
+    h.a.db(h.ana).prepare("UPDATE bots SET commands = 'trusted'").run()
+    assert.match(await h.run({ command: list, take: [codeOf(own)] }, moss), /You have no file/)
+    assert.match(await h.run({ take: [codeOf(own)] }), /goes with a command/)
+    assert.match(await h.run({ command: list, take: [codeOf(own)] }), /own\.txt/)
+  })
+
+  test("it goes with the chat", async (t) => {
+    const h = await home(t), id = await adds(h, "a.txt", Buffer.from("A"))
+    await sends(h, [id])
+    await h.run({ command: list, take: [codeOf(id)] })
+    assert.ok(fs.existsSync(h.work))
+    h.a.db(h.ana).prepare("DELETE FROM commands").run() // as if it had never begun
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${h.chat}`)
+    await until("its folder to go", () => !fs.existsSync(h.work))
+  })
+})

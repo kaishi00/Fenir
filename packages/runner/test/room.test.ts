@@ -40,6 +40,28 @@ test("where nothing can run in a box, a file is handed over without one, but nev
   await assert.rejects(give("x.txt"), /can't contain/)
 })
 
+test("a file of the person comes into the folder of its chat and nowhere else, and never in place of another", { tags: ["file.take", "household.isolation"], timeout: 60_000 }, async (t) => {
+  for (const boxes of [true, false]) {
+    const c = computer(t), desks = boxes ? openDesks({ dir: c.runner, idleMs: 50 }) : { ask: async () => { throw new NoBox("This computer can't contain commands") }, keep: () => () => {}, close: () => {} }, { doing } = openJobs({ dir: c.runner, records: c.records, desks }), work = path.join(c.runner, "jobs", "s-ana", "j1", "work")
+    t.after(() => desks.close())
+    const take = (name: string, parts: string[], more: object = {}) => parts.reduce<Promise<unknown>>(async (before, x, i) => { await before; return doing("s-ana", { do: "take", job: "j1", file: "f1", name, size: parts.join("").length, from: parts.slice(0, i).join("").length, bytes: Buffer.from(x).toString("base64"), ...more }, how) }, Promise.resolve())
+    try { await take("a.txt", ["two ", "cups"]) } catch (e) { if (boxes && e instanceof NoBox) continue; throw e } // a computer without boxes
+    assert.equal(fs.readFileSync(path.join(work, "a.txt"), "utf8"), "two cups")
+    assert.deepEqual(await take("a.txt", ["two cups"]), { name: "a.txt", had: true })
+    assert.deepEqual(await take("a.txt", ["six cups"]), { name: "a (2).txt", had: false })
+    for (const name of ["../b.txt", "..", ".", "", "/b.txt", "x\\b.txt"]) await assert.rejects(take(name, ["x"]), name)
+    for (const job of ["../../s-ben/jobs", "..", ""]) await assert.rejects(take("b.txt", ["x"], { job }), job)
+    await assert.rejects(take("b.txt", ["x"], { file: "../b" }))
+    // A repository leaves it out of what it commits.
+    fs.mkdirSync(path.join(work, ".git", "info"), { recursive: true })
+    await take("b [1].txt", ["x"])
+    assert.match(fs.readFileSync(path.join(work, ".git", "info", "exclude"), "utf8"), /^\/b\\ \\\[1\\\]\.txt$/m)
+    assert.deepEqual([fs.readdirSync(work).sort(), fs.existsSync(path.join(c.runner, "jobs", "s-ben"))], [[".git", "a (2).txt", "a.txt", "b [1].txt"], false])
+    await doing("s-ana", { do: "drop", job: "j1" }, how)
+    await assert.rejects(take("a.txt", ["x"]), /deleted/)
+  }
+})
+
 test("a file goes on after a pause that is longer than what reads it stays without work", { tags: ["file.give"], timeout: 60_000 }, async (t) => {
   const c = computer(t), desks = openDesks({ dir: c.runner, idleMs: 50 }), { doing } = openJobs({ dir: c.runner, records: c.records, desks }), data = Buffer.alloc(2_500_000, "cups"), got: Buffer[] = []
   t.after(() => desks.close())

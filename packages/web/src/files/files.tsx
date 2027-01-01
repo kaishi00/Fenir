@@ -39,13 +39,14 @@ export function InBox({ where, onEmpty }: { where: string; onEmpty: () => void }
   return all.length ? <ul className="files in-box" ref={list} aria-label="Files that go with it">{all.map((u) => <li key={u.id} className="file" data-glide={u.id}>
     <Small of={u} /><div><p className="cut">{u.name}</p>
       <p className={u.state === "refused" ? "small broken" : "small muted"} role={u.state === "refused" ? "alert" : undefined}>{u.state === "refused" ? u.why : u.state === "going" ? goes(u, told) : about(u)}</p>
+      {u.state === "read" && u.problem && <p className="small muted" role="status">{say("{problem} You can send it all the same.", { problem: u.problem })}</p>}
       {u.state === "going" && <Way of={u} />}</div>
     <button type="button" className="tool" aria-label={`Take out ${u.name}`} title="Take it out" onClick={() => out(u)}><Icon name="close" size={16} /></button>
   </li>)}</ul> : null
 }
 
 function Small({ of: u }: { of: Upload }) {
-  const p = usePicture(u.copy || u.picture ? u.id : null, true)
+  const p = usePicture((u.copy ? u.copy.size > 0 : u.picture && u.elsewhere) ? u.id : null, true) // a copy of no bytes: there is none
   return p ? <img className="small-picture" src={p.url} alt="" /> : <Icon name="file" />
 }
 
@@ -75,6 +76,7 @@ export function One({ of: f }: { of: AddedFile | Attached }) {
   return <li className="file" data-state={state}><Icon name="file" /><div>
     <p className="cut">{here && f.id !== null ? <a href={contentOf(f.id)} download={f.name} title={`Download ${f.name}`}>{f.name}</a> : f.name}</p>
     <p className={state === "failed" ? "small broken" : "small muted"}>{words}</p>
+    {state === "ready" && "problem" in f && f.problem && <p className="small muted">{f.problem}</p>}
     {part && part.tokens < part.of && <p className="small muted">The model got only its beginning, about {number(part.tokens)} of {number(part.of)} tokens. It can’t read on by itself.</p>}
     {going && <Way of={up} />}</div></li>
 }

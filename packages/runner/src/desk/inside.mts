@@ -76,6 +76,16 @@ function save(at: string, text: string): void {
 type Asked = Record<string, unknown>
 /** Files that are being handed over, by the number they were opened with. */
 const handing = new Map<number, { fd: number; size: number }>()
+/** Whether two files of the same size hold the same. */
+function sameIn(one: string, other: string): boolean {
+  const open: number[] = []
+  try {
+    for (const f of [one, other]) open.push(fs.openSync(f, "r"))
+    const [a, b] = [Buffer.alloc(1 << 20), Buffer.alloc(1 << 20)]
+    for (let n; (n = fs.readSync(open[0]!, a));) if (fs.readSync(open[1]!, b, 0, n, null) !== n || !a.subarray(0, n).equals(b.subarray(0, n))) return false
+    return true
+  } catch { return false } finally { for (const f of open) fs.closeSync(f) }
+}
 /** What came in as a file of commits. */
 async function fetched(name: unknown): Promise<void> {
   const file = path.join(temporary, String(name))
@@ -138,6 +148,29 @@ const does: Record<string, (x: Asked) => unknown> = {
     return { bytes: part.toString("base64", 0, fs.readSync(f.fd, part, 0, part.length, Number(x.from))) }
   },
   handed(x) { const f = handing.get(Number(x.id)); handing.delete(Number(x.id)); if (f) fs.closeSync(f.fd); return {} },
+  /** One part of a file that its person gave the bot. With the last one it gets its place, never that of another file. Gives how it is called here, and whether it was here already. */
+  bring(x) {
+    const from = path.join(temporary, String(x.file)), name = String(x.name)
+    if (x.end === true) { fs.rmSync(from, { force: true }); return {} }
+    fs.writeFileSync(from, Buffer.from(String(x.bytes), "base64"), { flag: x.from === 0 ? "wx" : "a" })
+    const size = fs.statSync(from).size
+    if (size !== x.size) return { size }
+    try {
+      const { name: first, ext } = path.parse(name)
+      for (let i = 1; ; i++) {
+        const as = i === 1 ? name : `${first} (${i})${ext}`, at = path.join(work, as), there = fs.lstatSync(at, { throwIfNoEntry: false })
+        if (there) { if (there.isFile() && there.size === size && sameIn(from, at)) return { name: as, had: true }; continue }
+        // It isn't the bot's work. In a repository it must not be sent along with that.
+        const info = path.join(work, ".git", "info")
+        if (fs.existsSync(info) && fs.realpathSync(info) === path.join(fs.realpathSync(work), ".git", "info")) {
+          const list = fs.openSync(path.join(info, "exclude"), fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | (fs.constants.O_NOFOLLOW ?? 0))
+          try { fs.writeSync(list, `\n/${as.replace(/[\\*?[\] ]/g, "\\$&")}\n`) } finally { fs.closeSync(list) }
+        }
+        fs.copyFileSync(from, at, fs.constants.COPYFILE_EXCL)
+        return { name: as, had: false }
+      }
+    } finally { fs.rmSync(from, { force: true }) }
+  },
   async search(x) {
     const files = typeof x.files === "string" && x.files ? [`:(glob)${x.files.includes("/") ? x.files : `**/${x.files}`}`] : []
     if (typeof x.text !== "string" || !x.text) {

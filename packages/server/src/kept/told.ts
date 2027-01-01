@@ -8,6 +8,7 @@ import { fits } from "../long/pieces.ts"
 import { isMedia, isVideo } from "@fenir/protocol"
 import { botsOf } from "./rows.ts"
 import type { Db } from "../storage.ts"
+import { isArchive } from "./look.ts"
 import { withText } from "./types.ts"
 
 const between = (text: string) => `<from-file>\n${text}\n</from-file>`
@@ -49,10 +50,10 @@ export function handOn(db: Db, chat: string, from: string[], to: string, all = f
 
 /** What the files of one message take at once at most, of the model's room. */
 const partOfRoom = 0.25
-type Row = { message: string; nr: number; name: string; file: string | null; type: string | null; state: string | null; problem: string | null; heard: string | null; long: string | null; tokens: number; copied: number }
+type Row = { message: string; nr: number; name: string; file: string | null; type: string | null; state: string | null; problem: string | null; size: number | null; heard: string | null; long: string | null; tokens: number; copied: number }
 /** Saves it for each file in the chat that no model has got yet, as far as it came before the answer `before`. A recording whose new text is still being saved waits for the next time. `reads`: the model can read on by itself. `room`: how many tokens it has room for, if that is known. In the caller's transaction. */
 export function tell(db: Db, chat: string, { before, reads, room }: { before: string; reads: boolean; room: number | null }): void {
-  const rows = db.prepare(`SELECT x.message, x.nr, x.name, x.file, f.type, f.state, f.problem, f.heard, EXISTS (SELECT 1 FROM files c WHERE c.small_of = f.id AND c.state = 'ready') AS copied, l.id AS long, coalesce(l.tokens, 0) AS tokens FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
+  const rows = db.prepare(`SELECT x.message, x.nr, x.name, x.file, f.type, f.state, f.problem, f.size, f.heard, EXISTS (SELECT 1 FROM files c WHERE c.small_of = f.id AND c.state = 'ready') AS copied, l.id AS long, coalesce(l.tokens, 0) AS tokens FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
     LEFT JOIN files f ON f.id = x.file LEFT JOIN long l ON l.id = (SELECT id FROM long WHERE file = f.id AND bot IN ${botsOf} AND whole = 1 ORDER BY bot <> c.bot LIMIT 1) WHERE m.chat = ? AND x.told IS NULL AND m.created < (SELECT created FROM messages WHERE id = ?) ORDER BY x.message, x.nr`).all(chat, before) as Row[]
   const save = db.prepare("UPDATE message_files SET told = ?, went = ?, whole = ? WHERE message = ? AND nr = ?"), pieces = db.prepare("SELECT page, text FROM pieces WHERE long = ? ORDER BY at")
   const most = Math.floor(partOfRoom * (room ?? roomUnknown)), around = (r: Row) => 80 + Math.ceil(Buffer.byteLength(nameOf(r.name)) / 4) // tokens of what is said beside the text
@@ -80,10 +81,11 @@ export function tell(db: Db, chat: string, { before, reads, room }: { before: st
         put(`${name}: ${r.file === null ? "the person deleted it before you got it." : r.state === "failed" ? `you didn't get it. ${r.problem}` : "it hadn't arrived when they wanted an answer."}`)
         continue
       }
+      if (r.state === "ready" && r.problem !== null) { put(`${name}, ${codeOf(r.long)}, ${r.size} bytes. It came whole, but you can't read what is in it. ${r.problem} If they ask what is in it, say that.`); continue }
       const code = codeOf(r.long), bytes = Math.max(0, got[i]! - around(r)) * 4
       let text = "", size = 0, page: unknown = null, all = true
       for (const p of pieces.iterate(r.long)) {
-        const more = `${p.page === page ? "" : `[page ${page = p.page}]\n`}${p.text}`, larger = size + Buffer.byteLength(more)
+        const more = `${p.page === page || isArchive(r.type) ? "" : `[page ${page = p.page}]\n`}${p.text}`, larger = size + Buffer.byteLength(more)
         if (larger > bytes) all = false
         if (!all && reads && text) break // a model that can read on gets whole pieces
         text += more; size = larger

@@ -167,7 +167,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
       // What held after the last change, or what comes next if the app asks sooner than the recorded one did.
       const next = steps.findIndex((s, i) => i > at && changes(s)), until = next < 0 ? steps.length : next
       const found = (steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === key && s.status !== 401) ?? all.find((s) => what(s) === key && s.status !== 401))
-      if (found) return found
+      if (found) return { ...found, answer: given(found.answer) }
       if (key === "GET /v1/devices") { // most recordings never ask
         const me = steps.filter(isAsked).findLast((s) => what(s) === "GET /v1/me" && s.status === 200)?.answer as { session: string } | undefined
         return { status: 200, answer: { devices: me ? [{ id: me.session, device: "Browser", created: 0, seen: 0 }] : [] } }

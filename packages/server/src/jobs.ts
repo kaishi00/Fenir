@@ -1,14 +1,26 @@
 // The files that a chat's commands left on the computers that ran them. A bot
-// can give its person one of them. They go with the chat. What is still to be removed is saved when the chat is deleted,
+// can give its person one of them, and have one that the person gave it put there. They go with the chat. What is still to be removed is saved when the chat is deleted,
 // and that computer is told until it has done it.
+import { randomUUID } from "node:crypto"
 import { setTimeout as pause } from "node:timers/promises"
 import { integer, object, text } from "@fenir/protocol"
 import { Refused, type Commands } from "./commands.ts"
 import type { Chats } from "./chats.ts"
-import type { RunnerAsks } from "./runner-asks.ts"
-import type { Access, Server } from "./storage.ts"
+import { devices } from "./zip.ts"
+import { reach, type RunnerAsks } from "./runner-asks.ts"
+import { NotFound, type Access, type Server } from "./storage.ts"
 
+/** Bytes that go to a computer at once. */
+const pieceBytes = 1 << 19
 const againMs = 60_000, longestMs = 3_600_000, startsMs = 20_000
+
+/** A file's name as every system can have it. */
+export function onDisk(name: string): string {
+  const clean = name.normalize("NFC").replace(/[\p{Cc}/\\:<>"|?*]/gu, "_").replace(/[. ]+$/, "").replace(/^ +/, "") || "file", end = /\.[\p{L}\p{N}]{1,16}$/u.exec(clean)?.[0] ?? "", whole = devices.test(clean) ? `_${clean}` : clean
+  let first = whole.slice(0, whole.length - end.length)
+  while (Buffer.byteLength(first + end) > 200) first = [...first].slice(0, -1).join("")
+  return first + end
+}
 
 export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, commands: Pick<Commands, "ready" | "gone">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, o: { jobsAgainMs?: number } = {}) {
   const isHousehold = (runner: string) => server.db.prepare("SELECT 1 FROM runners WHERE id = ? AND kind = 'household'").get(runner) !== undefined
@@ -41,7 +53,7 @@ export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, command
     const open = db.prepare(`${jobs} SELECT id FROM commands WHERE state <> 'settled' AND command ->> 'job' IN its`).all((of.bot ?? of.chat)!).map((r) => r.id as string)
     const its = db.prepare(`${jobs}
       INSERT OR IGNORE INTO gone_jobs (job, runner) SELECT DISTINCT command ->> 'job', runner FROM commands
-      WHERE state <> 'queued' AND command ->> 'job' IN its RETURNING runner`).all((of.bot ?? of.chat)!)
+      WHERE state <> 'queued' AND command ->> 'job' IN its UNION SELECT chat, runner FROM taken WHERE chat IN its RETURNING runner`).all((of.bot ?? of.chat)!)
     return () => {
       commands.gone(open)
       for (const runner of new Set(its.map((r) => r.runner as string))) {
@@ -57,6 +69,7 @@ export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, command
   const where = (a: Access, chat: string): string[] => {
     const all = server.space(a).prepare(`SELECT runner FROM commands WHERE state <> 'queued' AND command ->> 'job' = ?
       AND (state = 'settled' AND output IS NULL AND whole IS NULL AND outcome ->> 'kind' IN ('refused', 'stopped')) IS NOT TRUE GROUP BY runner ORDER BY max(created) DESC`).all(chat).map((r) => r.runner as string)
+    for (const { runner } of server.space(a).prepare("SELECT DISTINCT runner FROM taken WHERE chat = ?").all(chat)) if (!all.includes(runner as string)) all.push(runner as string)
     return all.filter((r) => server.runnerSpaces(r).includes(a.space))
   }
   /** Fenir's own computer runs only when it is needed, as now. Whether it is there then. */
@@ -97,6 +110,24 @@ export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, command
       }
       throw !away ? none! : new Refused(none ? `${none.message} This chat also has one on a computer that isn't connected.` : "The computer that has this chat's folder isn't connected.")
     },
+    /** Puts a file of the person into this chat's folder on Fenir's own computer, where its next command runs. Gives how it is called there, which is another name if something else has its own. */
+    async take(a: Access, chat: string, f: { id: string; name: string; size: number; read(from: number, size: number): Promise<Buffer> }, signal: AbortSignal): Promise<string> {
+      const runner = await reach(commands, runnerAsks, a, signal), db = server.space(a), what = { do: "take", job: chat, file: randomUUID(), name: onDisk(f.name), size: f.size }, said = JSON.stringify(f.name.slice(0, 200))
+      if (!db.prepare("SELECT 1 FROM chats WHERE id = ?").get(chat)) throw new NotFound()
+      db.prepare("INSERT OR IGNORE INTO taken (chat, file, runner) VALUES (?, ?, ?)").run(chat, f.id, runner) // before any of it is there
+      try {
+        for (let from = 0; ;) {
+          const piece = await f.read(from, Math.min(pieceBytes, f.size - from)), got = object(await runnerAsks.ask(a, runner, "jobs", { ...what, from, bytes: piece.toString("base64") }, { signal }), "file")
+          from += piece.length
+          if (got.name !== undefined) return text(got.name, "name")
+          if (got.size !== from || !piece.length) throw new Refused(`${said} changed on its way`)
+        }
+      } catch (e) {
+        void runnerAsks.ask(a, runner, "jobs", { ...what, from: 0, end: true }).catch(() => {}) // what came of it
+        signal.throwIfAborted()
+        throw new Refused(`${said} couldn't be put into the folder, so nothing ran. ${e instanceof Refused ? `${e.message.replace(/\.$/, "")}.` : "Try it again."}`)
+      }
+    },
     /** Whether there can be files of its commands. */
     ran: (a: Access, chat: string): boolean => where(a, chat).length > 0,
     /** Removes the files of its commands, and nothing else. Done when it answers: nothing is removed later, when the chat may have new ones. */
@@ -110,6 +141,7 @@ export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, command
       }
       for (const runner of all) try {
         await runnerAsks.ask(a, runner, "jobs", { do: "clear", job: chat })
+        server.space(a).prepare("DELETE FROM taken WHERE chat = ? AND runner = ?").run(chat, runner)
         some = true
       } catch (e) { throw some && e instanceof Refused ? new Refused(`${e.message}. What another computer had of this chat is cleared`) : e }
     },

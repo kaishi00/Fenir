@@ -19,7 +19,7 @@ The rules for every part in [stage-2.md](stage-2.md) hold here too: own files, e
 
 In `tables.ts` each part adds its own steps at the end. B and C both add a kind to A4's store and otherwise share nothing.
 
-**Not here:** running programs, slides, charts, exact layouts, changing a person's own Office file in place, sound, video, archives, reading scans, sign-ins to sites, schedules, projects, how old results are trimmed. Leave no stubs.
+**Not here:** running programs, slides, charts, exact layouts, changing a person's own Office file in place, sound, video, reading scans, sign-ins to sites, schedules, projects, how old results are trimmed. Leave no stubs.
 
 ## What it may cost
 
@@ -351,7 +351,9 @@ Each is read in A5's separate process.
 - A picture's tokens are in the estimate, and what the provider counts corrects it.
 
 - [x] A chat with a picture goes on with a model that can't see, and back.
-- [ ] A HEIC photo from an iPhone. If the browser can't read it, the person is told, and nothing is sent.
+- [ ] A HEIC photo from an iPhone. If the browser can't read it, the person is told, and it goes all the same, without a copy that a model can see.
+
+**Any file, since 2027-01-01** (Eric: "i shouldn't be blocked from sending anything to my own agent"). No file is refused for its kind, because it is empty or because it can't be read. The bot hears its name, its size and why it can't read it, and can put it into the folder of its commands with `run`'s `take`. Of a zip, a tar or a gz it gets the list and the text of what is in it, and reads one file with `f-code/path/in/it`. 7z and rar aren't read yet.
 
 **Behaviors:** `file.add`: "A person can add a file to a message, and it arrives whole after a lost connection." `file.read`: "A bot can read a file it was given in all of that bot's chats. The person's other bots can't until the person gives it to them or names it to them, and nobody else's ever can." Both joined.
 

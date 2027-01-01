@@ -14,10 +14,11 @@ const added = (page: Page) => page.getByRole("list", { name: "Files that go with
 const sent = (page: Page) => chat(page).getByRole("list", { name: /^Its files?$/ })
 const files = (asked: string[]) => asked.filter((a) => a.includes("/files") && !a.startsWith("GET")).map((a) => a.replace(/files\/[0-9a-f-]{36}/, "files/ID"))
 /** Lets files go over the page, or puts them in from what was copied. */
-const give = (page: Page, how: "drop" | "paste", names: string[], also: { text?: string; size?: number } = {}) => page.evaluate(([how, names, also]) => {
+const give = (page: Page, how: "drop" | "paste", names: string[], also: { text?: string; html?: string; size?: number } = {}) => page.evaluate(([how, names, also]) => {
   const data = new DataTransfer(), box = document.querySelector("#message")!
   for (const n of names) data.items.add(new File([new Uint8Array(also.size ?? 5).fill(97)], n))
   if (also.text) data.setData("text/plain", also.text)
+  if (also.html) data.setData("text/html", also.html)
   if (how === "drop") { for (const e of ["dragover", "drop"]) document.querySelector("main")!.dispatchEvent(new DragEvent(e, { dataTransfer: data, bubbles: true, cancelable: true })) } else box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))
 }, [how, names, also] as const)
 test("a file goes while one still writes, and its message shows at once", { tag: "@file.add" }, async ({ page, open }) => {
@@ -44,18 +45,15 @@ test("a message can be only a file", async ({ page, open }) => {
   await expect(sent(page).last()).toContainText("Shopping list for the weekend")
 })
 
-test("a file that can’t be read says so before it is sent, and can be taken out", async ({ page, open }) => {
-  const server = await open("files", { ...inChat, after: "POST /v1/chats/chat-2/messages #1" })
-  await page.route("**/v1/files/*", (r) => (r.request().method() === "DELETE" ? r.fulfill({ json: {} }) : r.fallback()))
+test("a file that can’t be read says so before it is sent, and goes all the same", { tag: "@file.any" }, async ({ page, open }) => {
+  const server = await open("any-file", inChat)
   await add(page, program)
-  await expect(added(page).getByRole("alert")).toContainText("Fenir can't read this kind of file.")
-  await write(page, "What is this?")
-  await expect(problem(page).filter({ hasText: "Take out “setup.exe” first" })).toBeVisible()
-  await expect(box(page)).toHaveValue("What is this?")
-  await button(page, "Take out setup.exe").click()
+  await expect(added(page).getByRole("status")).toHaveText("Fenir can't read this kind of file. You can send it all the same.")
+  await write(page, "say I can’t read it.")
   await expect(added(page)).toHaveCount(0)
-  await expect(box(page)).toBeFocused()
-  expect(server.asked.filter((a) => a.includes("/messages") && a.startsWith("POST"))).toEqual([])
+  await expect(answers(page)).toHaveCount(1)
+  await expect(sent(page)).toContainText(/setup\.exe\s*15 bytes\s*Fenir can't read this kind of file\./)
+  await expect.poll(() => server.asked.filter((a) => a.includes("/messages") && a.startsWith("POST")).length).toBe(1)
 })
 
 test("files are dropped and pasted, and what doesn’t fit is said", async ({ page, open }) => {
@@ -69,13 +67,14 @@ test("files are dropped and pasted, and what doesn’t fit is said", async ({ pa
   await give(page, "paste", ["three.png"])
   await expect(added(page).getByRole("listitem")).toHaveCount(3)
   // A table that is copied from an office program comes with a picture of itself, and the text is what one wants.
-  await give(page, "paste", ["table.png"], { text: "Beans" })
+  await give(page, "paste", ["table.png"], { text: "Beans", html: "<table></table>" })
   await expect(added(page).getByRole("listitem")).toHaveCount(3)
-  await give(page, "drop", ["empty.txt"], { size: 0 })
-  await expect(problem(page).filter({ hasText: "“empty.txt” is empty." })).toBeVisible()
+  // A file that is copied on a computer comes with its name as text. One with nothing in it goes too.
+  await give(page, "paste", ["empty.txt"], { text: "empty.txt", size: 0 })
+  await expect(added(page).getByRole("listitem")).toHaveCount(4)
   await give(page, "drop", ["film.mov"], { size: 25 * 2 ** 20 + 1 })
   await expect(added(page).getByRole("alert")).toHaveText("It is too large. Only sound and video can have more than 25 MB.")
-  await give(page, "drop", Array.from({ length: 9 }, (_, i) => `more ${i}.txt`))
+  await give(page, "drop", Array.from({ length: 8 }, (_, i) => `more ${i}.txt`))
   await expect(added(page).getByRole("listitem")).toHaveCount(10)
   await expect(problem(page).filter({ hasText: "A message can have up to 10 files." })).toBeVisible()
   // Each page has its own, as with what one writes.
@@ -251,13 +250,18 @@ test("a picture that was sent elsewhere is loaded once, and then shows without a
   expect(server.asked.filter((a) => a.endsWith("/picture"))).toHaveLength(1)
 })
 
-test("a picture that the browser can’t open says so, and nothing of it is sent", { tag: "@file.add" }, async ({ page, open }) => {
-  const server = await open("pictures", inChat)
+test("a picture that the browser can’t open goes all the same, and the server hears that it has no copy", { tag: "@file.any" }, async ({ page, open }) => {
+  await open("any-file", { ...inChat, after: "POST /v1/chats/chat-2/messages" })
+  const begun: { id: string; size: number; smallOf?: string }[] = []
+  page.on("request", (q) => { if (q.method() === "POST" && q.url().endsWith("/v1/files")) begun.push(q.postDataJSON()) })
   await add(page, { name: "IMG_1.HEIC", mimeType: "image/heic", buffer: Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypheic"), Buffer.alloc(3000)]) })
-  await expect(added(page).getByRole("alert")).toContainText("This browser can’t open this picture, so nothing of it was sent. Save it as a JPEG and add that.")
-  await write(page, "What is this?")
-  await expect(problem(page).filter({ hasText: "Take out “IMG_1.HEIC” first" })).toBeVisible()
-  expect(files(server.asked)).toEqual([])
+  await expect(added(page)).toContainText("3 KB")
+  await expect(added(page).getByRole("alert")).toHaveCount(0)
+  await expect.poll(() => begun.map((b) => [b.size, b.smallOf])).toEqual([[3012, undefined], [0, begun[0]?.id]])
+  await write(page, "say I can’t see it.")
+  await expect(added(page)).toHaveCount(0)
+  await expect(answers(page)).toHaveCount(2)
+  await expect(sent(page).last()).toContainText("This picture couldn't be opened, so your bot can't see it.")
 })
 
 test("whoever adds a picture reads before sending that the model can’t see it", { tag: "@file.add" }, async ({ page, open }) => {

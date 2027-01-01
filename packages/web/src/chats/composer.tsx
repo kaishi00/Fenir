@@ -90,7 +90,7 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
   function paste(e: React.ClipboardEvent) {
     // A table or a text that is copied from an office program comes with a picture of itself.
     const files = [...e.clipboardData.files]
-    if (!files.length || e.clipboardData.types.includes("text/plain")) return
+    if (!files.length || (["text/plain", "text/html"] as const).every((t) => e.clipboardData.types.includes(t))) return // files that are copied on a computer come with their names as text
     e.preventDefault()
     attach(files)
   }

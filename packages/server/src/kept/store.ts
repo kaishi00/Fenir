@@ -16,6 +16,7 @@ import { addDid, nextN, showAgain as didAgain, titleOf, touch, type Chats } from
 import { Refused } from "../commands.ts"
 import { openSecrets } from "@fenir/browser/secrets"
 import { linesOf, readInto, type Limits } from "../long/apart.ts"
+import { isArchive, unknown } from "./look.ts"
 import { codeOf, idOf, pictureTop, short, type Long } from "../long/store.ts"
 import type { Hearing, Line, Said } from "../heard/hearing.ts"
 import { kindOf } from "../made/build.ts"
@@ -30,7 +31,8 @@ import { forgetMade } from "./forget.ts"
 import { chatsToLookAt, heardOf, madeNow, newest, stallsAfter, stateOf } from "./rows.ts"
 import { typedOf, withSaid, type Lost } from "./spoken.ts"
 import { deleted, isEmptied } from "./told.ts"
-import { bare, enoughToTell, harmless, isPicture, played, readers, sizeIn, typeOf, withText, works } from "./types.ts"
+import { readArchive, readOne } from "./unpack.ts"
+import { bare, enoughToTell, harmless, isPicture, played, readers, sizeIn, typeOf, unreadable, withText } from "./types.ts"
 
 const day = 24 * 3600_000, page = 50, longestName = 200
 /** How many are read at once. Of one person it is one. */
@@ -129,7 +131,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   /** What was read from it, beside it. */
   const textAt = (a: Access, disk: string) => `${at(a, disk)}.text`
   function wipe(a: Access, disks: string[]): void {
-    for (const d of disks) for (const file of [at(a, d), textAt(a, d), `${at(a, d)}.sound`, `${at(a, d)}.stills`, `${at(a, d)}.glance`]) {
+    for (const d of disks) for (const file of [at(a, d), textAt(a, d), `${at(a, d)}.sound`, `${at(a, d)}.stills`, `${at(a, d)}.glance`, `${at(a, d)}.inside`]) {
       try { fs.rmSync(file, { force: true, maxRetries: 3, retryDelay: 50 }) } catch (e) { console.error(`A file couldn't be deleted yet: ${(e as NodeJS.ErrnoException).code ?? ""}`) } // the next start does
     }
   }
@@ -217,7 +219,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     if (!f || (disk !== undefined && f.disk !== disk)) return
     wipe(a, [f.disk, ...transaction(db, () => { db.prepare("UPDATE files SET state = 'failed', problem = ? WHERE id = ?").run(problem, id); return dropCopies(db, id) })])
     changed(a, id)
-    if (f.small_of !== null) failWith(a, f.small_of)
+    if (f.small_of !== null) goWithout(a, f.small_of)
   }
 
   // Reading: one file of each person at a time, so that nobody's twenty hold up another's one.
@@ -236,11 +238,28 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   }
   /** Those of a file that isn't a picture, or won't come to anything. */
   const dropCopies = (db: Db, id: string): string[] => db.prepare("DELETE FROM files WHERE small_of = ? RETURNING disk").all(id).map((r) => r.disk as string)
-  const noCopy = "This picture couldn't be read. Add it again."
-  /** A picture whose copy is none fails with it. What isn't known to be a picture stays: its own bytes say what it is. */
-  function failWith(a: Access, id: string): void {
+  const noCopy = "This picture couldn't be opened, so your bot can't see it."
+  /** A picture that nobody could make a copy of is there without one. */
+  function goWithout(a: Access, id: string): void {
     const db = chats.open(a), f = any(db, id)
-    if (f?.state === "arriving" && isPicture(f.type ?? "") && db.prepare("SELECT 1 FROM files WHERE small_of = ? AND state = 'failed'").get(id)) fail(a, id, noCopy, f.disk)
+    if (f?.state !== "arriving" || !isPicture(f.type ?? "") || !db.prepare("SELECT 1 FROM files WHERE small_of = ? AND state = 'failed'").get(id)) return
+    db.prepare("UPDATE files SET state = 'ready', problem = ? WHERE id = ?").run(noCopy, id)
+    changed(a, id)
+  }
+  /** Puts the text of a file where `linesOf` finds it. `left`: why there is none. Its bot hears that, and can still do other things with the file. */
+  async function textOf(a: Access, f: Pick<Row, "disk" | "name">, looks: string, bytes: Buffer, stopped: AbortSignal, why = unreadable(looks)): Promise<{ type: string; left?: string }> {
+    const to = textAt(a, f.disk), reader = readers[looks]
+    try {
+      if (!bytes.length) throw new Refused("This file is empty.")
+      if (!reader) throw new Refused(why)
+      const { texts, type = looks } = isArchive(looks) ? await readArchive(to, bytes, { name: f.name, type: looks, most: largestFile }, stopped, reading) : await readInto(to, reader, bytes, {}, stopped, reading)
+      if (!texts) throw new Refused("There is no text in this file.")
+      return { type }
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e
+      await fs.promises.writeFile(to, `{}\n${JSON.stringify({ text: `[${e.message}]` })}\n`, { mode: 0o600, flush: true })
+      return { type: looks, left: e.message }
+    }
   }
   /** The copy of a picture is here. Only the picture itself stays in it. */
   async function copied(a: Access, f: Row, of: string, bytes: Buffer | undefined): Promise<void> {
@@ -250,7 +269,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     await fs.promises.writeFile(aside, good.bytes, { mode: 0o600 })
     await fs.promises.rename(aside, at(a, disk))
     if (!db.isOpen || !still(db, f)) return
-    transaction(db, () => { db.prepare("UPDATE files SET state = 'ready', type = 'image/jpeg', wide = ?, high = ? WHERE id = ?").run(good.wide, good.high, id); settle(db, of) })
+    transaction(db, () => { db.prepare("UPDATE files SET state = 'ready', type = 'image/jpeg', wide = ?, high = ? WHERE id = ?").run(good.wide, good.high, id); settle(db, of); db.prepare("UPDATE files SET problem = NULL WHERE id = ? AND state = 'ready'").run(of) })
     changed(a, of)
   }
   /** By file: those whose text couldn't be saved for a bot, and when that is tried again. */
@@ -264,8 +283,9 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       f = any(db, id)
       if (f?.state === "reading") {
         const media = f.small_of === null ? mediaOf(await headOf(at(a, f.disk))) : undefined
-        if (media) { // it can be large, and has no text
-          const type = await played(at(a, f.disk), media)
+        let broken: string | undefined
+        const type = media && await played(at(a, f.disk), media).catch((e) => { if (e instanceof Refused && !f!.voice) return void (broken = e.message); throw e }) // one that isn't whole is there as any other file
+        if (type) { // it can be large, and has no text
           if (!still(db, f)) return
           if (f.voice && !isSound(type)) throw new Refused("This isn't a voice message.")
           wipe(a, transaction(db, () => { db.prepare("UPDATE files SET state = 'ready', type = ?, heard = ? WHERE id = ?").run(type, hearing?.on() ? "waits" : null, id); return dropCopies(db, id) }))
@@ -273,18 +293,16 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
           return void listen(a, id)
         }
         if (f.voice) throw new Refused("This isn't a voice message.")
-        const bytes = await fs.promises.readFile(at(a, f.disk)), looks = typeOf(bytes)
+        const bytes = media && f.size > largestFile ? await headOf(at(a, f.disk)) : await fs.promises.readFile(at(a, f.disk)), looks = media ? unknown : typeOf(bytes)
         if (f.small_of !== null) return await copied(a, f, f.small_of, looks === "image/jpeg" ? bytes : undefined)
         if (isPicture(looks)) {
           if (!still(db, f)) return
           transaction(db, () => { db.prepare("UPDATE files SET state = 'arriving', type = ?, last = ? WHERE id = ?").run(looks, now(), id); settle(db, id) })
           changed(a, id)
-          return failWith(a, id)
+          return goWithout(a, id)
         }
-        const { texts, type = looks } = await readInto(textAt(a, f.disk), readers[looks]!, bytes, {}, signal, reading)
-        if (type === "application/zip") throw new Refused(works)
-        if (!texts) throw new Refused("There is no text in this file.")
-        const { disk } = f, copies = transaction(db, () => (db.prepare("UPDATE files SET state = 'ready', type = ? WHERE id = ? AND disk = ?").run(type, id, disk).changes ? dropCopies(db, id) : undefined))
+        const { type: is, left } = await textOf(a, f, looks, bytes, signal, broken)
+        const { disk } = f, copies = transaction(db, () => (db.prepare("UPDATE files SET state = 'ready', type = ?, problem = ? WHERE id = ? AND disk = ?").run(is, left ?? null, id, disk).changes ? dropCopies(db, id) : undefined))
         if (copies) { wipe(a, copies); changed(a, id) }
       }
       const without = db.prepare(`SELECT b.bot FROM file_bots b JOIN files f ON f.id = b.file WHERE f.id = ? AND f.state = 'ready' AND ${withText} AND NOT EXISTS (SELECT 1 FROM long WHERE file = b.file AND bot = b.bot AND whole = 1) LIMIT 1`)
@@ -509,20 +527,19 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     /** Goes on with what the last stop left. */
     start: () => everyoneBut("Files couldn't be looked through", (a) => {
       const db = chats.open(a), known = new Set(db.prepare("SELECT disk FROM files WHERE state <> 'failed'").all().map((r) => r.disk as string)), there = fs.existsSync(folder(a)) ? fs.readdirSync(folder(a)) : []
-      wipe(a, [...new Set(there.map((n) => n.replace(/\.(?:text|sound|stills|glance)$/, "")))].filter((n) => !known.has(n)))
+      wipe(a, [...new Set(there.map((n) => n.replace(/\.(?:text|sound|stills|glance|inside)$/, "")))].filter((n) => !known.has(n)))
       sweep(a)
       db.exec("UPDATE files SET through = NULL, unheard = NULL WHERE heard = 'waits' AND (through IS NOT NULL OR unheard IS NOT NULL)") // it begins anew
       for (const f of db.prepare("SELECT id FROM files WHERE heard = 'waits'").all()) void listen(a, f.id as string)
       for (const f of db.prepare(`SELECT id FROM files f WHERE state = 'reading' OR (state = 'ready' AND ${withText} AND EXISTS (SELECT 1 FROM file_bots b WHERE b.file = f.id AND NOT EXISTS (SELECT 1 FROM long WHERE file = f.id AND bot = b.bot AND whole = 1)))`).all()) read(a, f.id as string)
       for (const c of chatsToLookAt(db)) look(a, c)
     }),
-    /** The app makes the ID, so that asking again begins nothing new. `smallOf`: the picture that this is the copy of. */
+    /** The app makes the ID, so that asking again begins nothing new. `smallOf`: the picture that this is the copy of. Without any bytes it says that there is none, since the app can't open the picture. */
     begin(a: Access, id: string, name: string, size: number, smallOf: string | null = null, voice = false): KeptFile {
       const db = chats.open(a), of = smallOf === null ? undefined : get(db, smallOf), as = of?.name ?? named(name)
-      if (size < 1) throw new Refused("This file is empty.")
       const most = largest().bytes
       if (most !== null && size > Math.max(most, largestFile)) throw tooLarge()
-      const old: string[] = []
+      const old: string[] = [], disk = randomUUID()
       const made = transaction(db, () => {
         const known = any(db, id)
         if (known) {
@@ -538,10 +555,14 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         }
         const limit = of ? null : limitOf(a.person)
         if (limit !== null && usedBy(db) + size > limit) throw new Refused("There is no room for this file. Delete some of your files, or ask the owner of this Fenir for more room.")
-        db.prepare("INSERT INTO files (id, disk, name, size, last, created, small_of, voice, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'arriving')").run(id, randomUUID(), as, size, now(), now(), smallOf, Number(voice))
+        db.prepare("INSERT INTO files (id, disk, name, size, last, created, small_of, voice, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, disk, as, size, now(), now(), smallOf, Number(voice), size ? "arriving" : of ? "failed" : "reading")
         return true
       })
       wipe(a, old)
+      if (made && !size) { // nothing of it comes any more
+        if (of) goWithout(a, of.id)
+        else { fs.mkdirSync(folder(a), { recursive: true, mode: 0o700 }); fs.writeFileSync(at(a, disk), "", { mode: 0o600 }); read(a, id) }
+      }
       if (made && !of) tell(a.person)
       return shown(db)(any(db, id)!)
     },
@@ -554,7 +575,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const more = bytes.subarray(f.has - from)
       if (!more.length) return shown(db)(f)
       if (!f.has && f.size > largestFile && more.length < enoughToTell) throw new Refused("The first piece of a large file has to say what kind it is.")
-      if (!f.has && (more.length >= enoughToTell || more.length === f.size)) try { if (!isMedia(typeOf(more, more.length === f.size)) && f.size > largestFile) throw tooLarge() } catch (e) { fail(a, id, (e as Refused).message); throw e }
+      if (!f.has && f.size > largestFile && !mediaOf(more)) { const e = tooLarge(); fail(a, id, e.message); throw e }
       const file = at(a, f.disk)
       try {
         fs.mkdirSync(folder(a), { recursive: true, mode: 0o700 })
@@ -700,9 +721,9 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
             const data = await fs.promises.readFile(at(a, disk))
             type = typeOf(data)
             if (isPicture(type)) return void (looks = sizeIn(data, type))
-            const head = await readInto(textAt(a, disk), readers[type]!, data, {}, end, reading)
-            type = head.type ?? type
-            reads = !!head.texts && type !== "application/zip"
+            const got = await textOf(a, { disk, name: as }, type, data, end)
+            type = got.type
+            reads = got.left === undefined
             if (reads && secrets.length) await without(textAt(a, disk), secrets, end)
           }
         } catch (e) { if (!(e instanceof Refused)) throw e }
@@ -725,6 +746,16 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         id: f.id, name: f.name, type: f.type ?? "application/octet-stream", size: f.size, named: theirs.some((m) => sent.get(m.id, f.id) || names(read(m.id, m.text), only ? f.name : "", [codeOf(f.id), ...texts])),
         data: () => fs.promises.readFile(at(a, f.disk)),
       }
+    },
+    /** One that this chat's bot has, by its code or its name, a part at a time. */
+    forFolder(a: Access, chat: string, what: string): { id: string; name: string; size: number; read(from: number, size: number): Promise<Buffer> } {
+      const db = chats.open(a), all = filesOf(db, chats.get(a, chat).bot, what, chat), f = all.find((x) => x.name === what) ?? all[0]
+      if (!f) throw new Refused(`You have no file with the code or name ${JSON.stringify(what.slice(0, 200))}.`)
+      if (f.state === "failed" || f.state === "arriving") throw new Refused(`${JSON.stringify(f.name)} isn't here.`)
+      return { id: f.id, name: f.name, size: f.size, async read(from, size) {
+        const file = await fs.promises.open(at(a, f.disk))
+        try { const b = Buffer.alloc(size); return b.subarray(0, (await file.read(b, 0, size, from)).bytesRead) } finally { await file.close() }
+      } }
     },
     /** Lets one more of the person's bots read a file of theirs. Twice does no harm. */
     give(a: Access, id: string, bot: string): KeptFile {
@@ -763,6 +794,26 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (!f || !isPicture(f.type ?? "")) return undefined
       const small = db.prepare("SELECT disk, wide, high FROM files WHERE small_of = ? AND state = 'ready'").get(f.id) as { disk: string; wide: number; high: number } | undefined
       return small && { name: f.name, code: codeOf(f.id), jpeg: (await fs.promises.readFile(at(a, small.disk))).toString("base64"), width: small.wide, height: small.high }
+    },
+    /** One file in an archive that this bot has, by its path there. A picture comes as a model gets one. `page`: one after the other, where it is an archive itself. */
+    async inside(a: Access, bot: string, chat: string, code: string, only: string, stopped: AbortSignal): Promise<{ texts: { text: string; page?: number }[] } | { picture: { jpeg: string; width: number; height: number }; code: string }> {
+      const db = chats.open(a), f = filesOf(db, bot, code, chat)[0], end = AbortSignal.any([stopped, signal])
+      if (f?.state !== "ready" || !isArchive(f.type)) throw new Refused("This file isn't here.")
+      const { type, texts } = await readOne(await fs.promises.readFile(at(a, f.disk)), { name: f.name, type: f.type!, most: largestFile, only }, end, reading)
+      if (!isPicture(type ?? "")) return { texts }
+      const bytes = Buffer.from(texts[0]!.text, "base64"), small = type === "image/jpeg" ? bare(bytes) : undefined
+      if (small && Math.max(small.wide, small.high) <= longestSide && small.bytes.length <= largestCopy) return { picture: { jpeg: small.bytes.toString("base64"), width: small.wide, height: small.high }, code: codeOf(f.id) }
+      const no = () => new Refused("This is a picture that Fenir couldn't open from in here. If the person adds it by itself, you may see it.")
+      if (!hearing?.on()) throw no()
+      const from = `${at(a, f.disk)}.inside`, to = `${at(a, f.disk)}.glance`
+      return await inTurn(`${a.space}/glancing`, async () => {
+        try {
+          await fs.promises.writeFile(from, bytes, { mode: 0o600 })
+          const [got] = await hearing.glance(from, to, [0], end).catch((e) => { if (end.aborted) throw e; if (!(e instanceof Refused)) console.error(`A picture couldn't be looked at: ${whatFailed(e)}`); throw no() })
+          if (!got) throw no()
+          return { picture: { jpeg: (await fs.promises.readFile(to)).toString("base64"), width: got.wide, height: got.high }, code: codeOf(f.id) }
+        } finally { for (const x of [from, to]) fs.rmSync(x, { force: true, maxRetries: 3, retryDelay: 50 }) }
+      })
     },
     /** Waits until all that this bot was given can be read by it, if that is under way. */
     async ready(a: Access, bot: string, stopped: AbortSignal): Promise<void> {

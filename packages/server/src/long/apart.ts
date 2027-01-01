@@ -11,15 +11,17 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { Refused } from "../commands.ts"
 
 /** `address`: where it is from, for links that are written without the whole address. `charset`: what the site says it is. `library`: the address of the folder that it may load from. */
-export type About = { address?: string; charset?: string; library?: string }
+export type About = { address?: string; charset?: string; library?: string; /** From which page or file on, and after how much it may stop and say where it goes on. */ page?: number; parts?: { ms: number; letters: number }; archive?: Archive }
+/** For an archive. `most`: how many bytes what is read of it may have, unpacked. Null: any number. `only`: the path of the one file in it that is asked for. `failed`: those that took too much, by their place, and why. */
+export type Archive = { name: string; type: string; most: number | null; only?: string; failed?: Record<number, string> }
 /** One on a page: where it is, and what the page says it shows. In the text stands `[picture 1: …]` for the first. */
 export type Picture = { address: string; words: string }
 /** `links`: the addresses it leads to. `problem`: why it can't be read, for the person. `type`: what kind of file it turned out to be, where only its reader can tell. */
-export type Read = { type?: string; title?: string; problem?: string; texts: { text: string; page?: number }[]; links?: string[]; pictures?: Picture[] }
+export type Read = { type?: string; title?: string; problem?: string; texts: { text: string; page?: number }[]; links?: string[]; pictures?: Picture[]; /** Where another go has to begin, if this one stopped before the end. */ next?: number }
 /** What a reader's file exports as `read`. */
 export type Reader = (bytes: Uint8Array<ArrayBuffer>, about: About) => Read | Promise<Read>
-/** The file that has `read`. `with`: another one that it loads. `library`: the folder of a library that it may load from. */
-export type Source = URL | { file: URL; with?: URL; library?: string }
+/** The file that has `read`. `with`: others that it loads. `library`: the folder of a library that it may load from. */
+export type Source = URL | { file: URL; with?: URL | URL[]; library?: string }
 export type Limits = { ms: number; megabytes: number; output: number }
 
 const limits: Limits = { ms: 60_000, megabytes: 512, output: 32 * 2 ** 20 }
@@ -32,6 +34,11 @@ export const html = new URL("./html.ts", import.meta.url)
 type Head = Omit<Read, "texts"> & { texts: number }
 function asked(h: Head): Head { if (h.problem !== undefined) throw new Refused(h.problem); return h }
 
+/** It is a good file, as far as anybody knows, and only needs more than reading it may take. */
+export type TooMuch = Refused & { of: keyof typeof reasons }
+export const reasons = { time: "it takes too long", memory: "it takes too much memory", text: "there is too much text in it" }
+const needsMore = (of: TooMuch["of"]): TooMuch => Object.assign(new Refused(`It couldn't be read: ${reasons[of]}.`), { of })
+export const isTooMuch = (e: unknown): e is TooMuch => e instanceof Refused && "of" in e
 const damaged = "It couldn't be read. It may be damaged."
 /** A line that a reader gave. One that isn't what it should be is the reader's fault. */
 function parsed(line: string): unknown { try { return JSON.parse(line) } catch { throw new Refused(damaged) } }
@@ -82,13 +89,13 @@ function run(from: Source, bytes: Uint8Array, about: About, signal: AbortSignal,
   const { promise, resolve, reject } = Promise.withResolvers<void>()
   if (signal.aborted) return Promise.reject(signal.reason)
   const code = fileURLToPath(inside), { file: reader, with: other, library }: Exclude<Source, URL> = from instanceof URL ? { file: from } : from
-  const child = spawn(process.execPath, ["--permission", "--allow-worker", ...[code, fileURLToPath(reader), ...(other ? [fileURLToPath(other)] : []), ...(library === undefined ? [] : [library])].map((f) => `--allow-fs-read=${f}`), "--disallow-code-generation-from-strings", code], { env: {}, stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
+  const child = spawn(process.execPath, ["--permission", "--allow-worker", ...[code, fileURLToPath(reader), ...[other ?? []].flat().map((f) => fileURLToPath(f)), ...(library === undefined ? [] : [library])].map((f) => `--allow-fs-read=${f}`), "--disallow-code-generation-from-strings", code], { env: {}, stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
   let size = 0, why: Error | undefined
   const end = (e: Error) => { why ??= e; child.kill("SIGKILL") }
-  const stop = () => end(signal.reason), late = setTimeout(() => end(new Refused("It couldn't be read: it takes too long.")), ms)
+  const stop = () => end(signal.reason), late = setTimeout(() => end(needsMore("time")), ms)
   signal.addEventListener("abort", stop, { once: true })
   child.stdout.on("data", (c: Buffer) => {
-    if ((size += c.length) > output) end(new Refused("It couldn't be read: there is too much text in it."))
+    if ((size += c.length) > output) end(needsMore("text"))
     else {
       const taken = take(c)
       if (taken instanceof Promise) { child.stdout.pause(); void taken.then(() => child.stdout.resume()) }
@@ -99,7 +106,7 @@ function run(from: Source, bytes: Uint8Array, about: About, signal: AbortSignal,
     clearTimeout(late)
     signal.removeEventListener("abort", stop)
     if (why) return reject(why)
-    if (status === tooMuch) return reject(new Refused("It couldn't be read: it takes too much memory."))
+    if (status === tooMuch) return reject(needsMore("memory"))
     if (status !== 0) return reject(new Refused(damaged))
     resolve()
   })
