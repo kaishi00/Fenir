@@ -184,10 +184,16 @@ describe("what one found", { tags: ["task.tell"] }, () => {
     const all = await plans({ Books: [note("b"), "say All three are reserved"], Waits: ["say Done"] })
     await until("its turn", async () => await state(all.Books!) === "running")
     await is(all.Waits!, "queued")
-    await a.send(ana, all.Waits!, "And now?")
+    for (const text of ["And now?", "And then?"]) await a.send(ana, all.Waits!, text)
+    // Right after the goal, so both have to move.
+    const db = a.db(ana) as Db, [goal, ...two] = await a.messages(ana, all.Waits!)
+    for (const [i, m] of two.entries()) db.prepare("UPDATE messages SET created = ? WHERE id = ?").run(goal!.created + i + 1, m.id)
+    db.prepare("UPDATE tasks SET began = ? WHERE chat = ?").run(goal!.created + 2, all.Waits!)
     await go("b")
     await come(all.Waits!)
-    assert.deepEqual((await a.messages(ana, all.Waits!)).map((m) => (m.from === "fenir" ? m.card!.kind : m.from)), ["goal", "task", "person", "model"])
+    const there = await a.messages(ana, all.Waits!)
+    assert.deepEqual(there.map((m) => (m.from === "fenir" ? m.card!.kind : m.from === "person" ? m.text : m.from)), ["goal", "task", "And now?", "And then?", "model"])
+    assert.equal(new Set(there.map((m) => m.n)).size, there.length, "an app that catches up gets a few at a time, from one number on")
     assert.match(sent("Waits"), /All three are reserved/)
   })
 

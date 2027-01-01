@@ -136,6 +136,8 @@ describe("tasks that begin after others", { tags: ["task.order", "task.together"
     await go("f")
     await come(all.get("Second")!)
     assert.ok(a.ai.asked.some((r) => r.system.includes("say Two") && r.messages.some((m) => m.from === "person" && m.text === "Only in blue")))
+    // What the others did stands before it, so that their words are what there is to answer.
+    assert.deepEqual((await a.messages(ana, all.get("Second")!)).map((m) => (m.from === "fenir" ? m.card!.kind : m.from)), ["goal", "task", "task", "person", "model"])
     const { waits } = await a.ok(ana, "GET", `/v1/tasks/${all.get("Third")}/history`)
     assert.deepEqual(waits.map((w: any) => w.came), [null])
   })
