@@ -235,7 +235,11 @@ importers:
 
   packages/home: {}
 
-  packages/protocol: {}
+  packages/protocol:
+    dependencies:
+      intl-messageformat:
+        specifier: 13.1.0
+        version: 13.1.0
 
   packages/runner:
     dependencies:
@@ -307,6 +311,9 @@ importers:
       '@fontsource-variable/red-hat-text':
         specifier: 6.0.0
         version: 6.0.0
+      '@formatjs/icu-messageformat-parser':
+        specifier: 3.5.24
+        version: 3.5.24
       '@playwright/test':
         specifier: 1.63.0
         version: 1.63.0
@@ -460,6 +467,15 @@ packages:
 
   '@fontsource-variable/red-hat-text@6.0.0':
     resolution: {integrity: sha512-lApmXzijI55m6rD+oix22ikyaFFFInsc3JF00NZIaHpb1riLNQn/iCIB6U3jCTQZUzxpc+MoNx++5aItfm/HPw==}
+
+  '@formatjs/fast-memoize@3.1.8':
+    resolution: {integrity: sha512-Y9YFFfeBDkAWmLWD3LVNHbHlyELsP2lYRNoY6+QhtPh1/ujCiX5QYBzAqe0cWdkCxKVezHLt0qjWz1veEUV7UA==}
+
+  '@formatjs/icu-messageformat-parser@3.5.24':
+    resolution: {integrity: sha512-1gjHwcQ+lAWoWcUbMYT8CMq+IRLJUsrHduWgeHrLpySeY5EugD5yIEIcwgysPM3rvnC1OL2Vbxg5Al03igGidg==}
+
+  '@formatjs/icu-skeleton-parser@2.2.0':
+    resolution: {integrity: sha512-aFO/ICKVRpulG8b4dIh5cIGwmV1WoYcWyQPWaf4NNg5THV6dt1audtbXiN7P18sviOBy5hOj9J024gwWZ+O0gQ==}
 
   '@google/genai@3.6.1':
     resolution: {integrity: sha512-DQIkZkl+VoZc+RUSaJ41vRuywjQDpP0t/oUf5/ddQhNW6JsPjVULW2EgHmuJ1mrr6ACtrmUdPlqtNXF1yfKySg==}
@@ -1198,6 +1214,9 @@ packages:
     resolution: {integrity: sha512-ag87y7cJJ9/3+GxFr8Oy4O5faDsGRGnBGsJj/YjOSsSx/5eadKLYTMPlzuR6obgoCDDm0abAAZitXXQkMOPSpA==}
     engines: {node: '>= 20'}
 
+  intl-messageformat@13.1.0:
+    resolution: {integrity: sha512-vAhf1xI1ySo58j4X7V/rAMK/cjG5+wGWOp1UApHPEW9hFx2lZSFRmg0BGBca4QBNZrSphYR3sUM1PN0L3ekyJg==}
+
   json-bigint@1.0.0:
     resolution: {integrity: sha512-SiPv/8VpZuWbvLSMtTDU8hEfrZWg/mH/nV/b4o0CYbSxu1UIQPLdwKOCIyLQX+VIPO5vrLX3i8qtqFyhdPSUSQ==}
 
@@ -1802,6 +1821,14 @@ snapshots:
 
   '@fontsource-variable/red-hat-text@6.0.0': {}
 
+  '@formatjs/fast-memoize@3.1.8': {}
+
+  '@formatjs/icu-messageformat-parser@3.5.24':
+    dependencies:
+      '@formatjs/icu-skeleton-parser': 2.2.0
+
+  '@formatjs/icu-skeleton-parser@2.2.0': {}
+
   '@google/genai@3.6.1':
     dependencies:
       google-auth-library: 10.9.1
@@ -2338,6 +2365,11 @@ snapshots:
     transitivePeerDependencies:
       - kerberos
       - supports-color
+
+  intl-messageformat@13.1.0:
+    dependencies:
+      '@formatjs/fast-memoize': 3.1.8
+      '@formatjs/icu-messageformat-parser': 3.5.24
 
   json-bigint@1.0.0:
     dependencies:

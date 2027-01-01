@@ -41,6 +41,29 @@ what it is for.
 - **One file knows the model library.** Only the engine's adapter imports
   `pi-ai`.
 
+## Texts that people read
+
+They have to work in other languages, also in ones with longer words, more
+plurals, or read from the right. `pnpm test` fails on a text or a style that
+can't.
+
+- **Whole sentences, where they are used:** `say("{n, plural, one {# file} other
+  {# files}}", { n })` from `packages/web/src/words.ts`, `rich` for one with bold
+  parts or links, `number(n)`, and `chats/when.ts` for dates. Never put a
+  sentence together from pieces. The format is ICU's.
+- **A text of one word says what it is:** `say("Open", "a task's state")`. On a
+  button it is another text, with a translation of its own.
+- **On the server** a text for a person is a plain string, or `saying("… {name}",
+  { name })` with values. It is translated only where a request is answered, so
+  models always get the English one and their requests stay the same.
+- **A shown text is never a value.** Nothing compares, saves or sends one.
+- **Styles go by start and end,** and what moves sideways by `--way` or
+  `forward()`.
+- Files that can't do this yet are listed in `packages/web/words-not-yet.txt`.
+  New ones don't go there.
+- **A new language:** `pnpm words de` writes its files with every text that is
+  missing. Fill them in, and add it to `languages` in `words.ts`.
+
 ## Behaviors
 
 `contract/behaviors.ts` lists what Fenir promises: an id and one sentence for

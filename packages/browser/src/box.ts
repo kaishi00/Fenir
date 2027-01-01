@@ -18,6 +18,10 @@ export type { BrowserContext, CDPSession, Dialog, Download, Frame, Locator, Page
 /** How a picture's covered places are found. It runs beside the page's own scripts, which can't see or change it. */
 let placed: Promise<void> | undefined
 const places = () => placed ??= selectors.register("fenir-at", placesIn, { contentScript: true })
+const names = new WeakMap<BrowserContext, string>()
+let joined = 0
+/** What finds them there. Playwright tells pages that it joined only what is registered after that, and takes each name once. */
+export const placesOf = (context: BrowserContext): string => names.get(context) ?? "fenir-at"
 /** Only inside the box, where nothing else is. */
 const port = 3128
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`
@@ -50,8 +54,10 @@ export async function checkBox(program: string): Promise<string | undefined> {
 export async function joinPages(over: ConnectOverCDPTransport, downloads: string): Promise<BrowserContext> {
   // They are a person's real pages, so nothing about them is pretended.
   const browser = await chromium.connectOverCDP(over, { artifactsDir: downloads, isLocal: true, noDefaults: true }), [context] = browser.contexts()
-  await places() // only known to those that are there by then
   if (!context) throw new NoBrowser("The app's browser didn't start.")
+  const name = `fenir-at-${++joined}`
+  await selectors.register(name, placesIn, { contentScript: true })
+  names.set(context, name)
   return context
 }
 

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
-import { startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page } from "./box.ts"
+import { placesOf, startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page } from "./box.ts"
 import { openKept, type Kept as KeptTabs } from "./kept.ts"
 import { NoBrowser, type Place } from "./place.ts"
 import { openSecrets, valuesIn, wordsIn, type Secrets } from "./secrets.ts"
@@ -512,10 +512,10 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   async function covers(b: Browser, page: Page): Promise<{ over: Locator[]; same: string } | undefined> {
     const s = secretsOf(b.bot)
     if (!await gather(b, page)) return
-    const over: Locator[] = [], same: unknown[] = []
+    const over: Locator[] = [], same: unknown[] = [], finds = placesOf(page.context())
     for (const f of page.frames()) {
       // The page tells what it has, and never hears what is looked for.
-      const found = await Promise.race([f.locator("fenir-at=all").evaluateAll(wordsIn).catch(() => f.isDetached() ? [] : undefined), pause(1500)])
+      const found = await Promise.race([f.locator(`${finds}=all`).evaluateAll(wordsIn).catch(() => f.isDetached() ? [] : undefined), pause(1500)])
       if (!found) return
       const hides = (text: string) => text !== "" && s.hide(text) !== text, has = found.map(([text]) => hides(text)), also: number[] = []
       // In a long text, one can stand in several elements next to each other.
@@ -542,7 +542,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const shaped = (i: number): number => (i >= 0 && found[i]![3] ? shaped(found[i]![1]) : i)
       const outer = new Set(found.flatMap(([, parent], i) => (has[i] && parent >= 0 ? [parent] : []))), at = [...new Set([...[...has.keys()].filter((i) => has[i] && (!outer.has(i) || hides(found[i]![2]))), ...also].map(shaped))].filter((i) => i >= 0)
       // All of a frame at once: what is painted over the first ones stands in the page too, and would move the places of the others.
-      if (at.length) over.push(f.locator(`fenir-at=${at.join()}`))
+      if (at.length) over.push(f.locator(`${finds}=${at.join()}`))
       same.push(at.map((i) => [i, found[i]![0]]))
     }
     return { over, same: JSON.stringify(same) }

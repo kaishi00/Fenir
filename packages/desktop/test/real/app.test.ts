@@ -130,9 +130,9 @@ test("a bot's browser is a real page beside the chat: both use it, and the bot g
   // The page lies where its frame is.
   const view = () => app.evaluate(({ BrowserWindow }) => { const v = BrowserWindow.getAllWindows()[0]!.contentView.children.find((c) => "webContents" in c) as Electron.WebContentsView | undefined; return v && { url: v.webContents.getURL(), ...v.getBounds() } })
   await until("the page in the window", async () => (await view())?.url === "https://shop.test/")
-  const box = (await panel.locator(".real-page").boundingBox())!, at = (await view())!
-  for (const k of ["x", "y", "width", "height"] as const) assert.ok(Math.abs(at[k] - box[k]) < 2, `${k}: ${at[k]} and ${box[k]}`)
-  assert.ok(at.width > 500 && at.height > 400, JSON.stringify(at))
+  let at = await view(), box = await panel.locator(".real-page").boundingBox()
+  await until("the page in its frame", async () => { at = await view(); box = await panel.locator(".real-page").boundingBox(); return at && box && (["x", "y", "width", "height"] as const).every((k) => Math.abs(at![k] - box![k]) < 2) }, 5000)
+  assert.ok(at!.width > 500 && at!.height > 400, JSON.stringify(at))
 
   const session = (f.server.db.prepare("SELECT id FROM sessions ORDER BY rowid DESC").get() as { id: string }).id
   assert.equal(await b.into(a, bot, session), true)
