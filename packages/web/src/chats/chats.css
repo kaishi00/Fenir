@@ -261,7 +261,7 @@
 .blind { padding: 6px 14px 0; }
 .blind:empty { display: none; }
 /* Pictures in an answer. Those that follow each other stand side by side. */
-.pictures { display: inline-flex; flex-wrap: wrap; gap: 6px; max-width: 100%; margin: 0 6px 6px 0; vertical-align: top; }
+.pictures { display: inline-flex; flex-wrap: wrap; gap: 6px; max-width: 100%; margin-block-end: 6px; margin-inline-end: 6px; vertical-align: top; }
 .shows.from-page { height: 220px; max-width: 100%; display: inline-grid; vertical-align: top; }
 .viewer { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: inherit; }
 .viewer[open] { display: flex; flex-direction: column; }

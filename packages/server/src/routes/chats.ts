@@ -73,7 +73,7 @@ route("chat-command-output", "GET", "/v1/chats/:chat/commands/:id/output", (c) =
 })
 /** A picture of a page that this chat read. `code`: the page's, as its bot has it. */
 route("page-picture", "GET", "/v1/chats/:chat/pictures/:code/:nr", async (c) => {
-  const nr = /^\d{1,3}$/.test(c.params.nr!) ? Number(c.params.nr) : bad("The number has to be a number"), { type, bytes } = await c.pages.picture(account(c), c.params.chat!, c.params.code!, nr)
+  const nr = /^\d{1,6}$/.test(c.params.nr!) ? Number(c.params.nr) : bad("The number has to be a number"), { type, bytes } = await c.pages.picture(account(c), c.params.chat!, c.params.code!, nr)
   return new Stream((res) => { res.writeHead(200, { "content-type": type, "content-length": bytes.length, "content-disposition": "attachment", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "cross-origin-resource-policy": "same-origin" }).end(bytes) })
 })
 route("chat-stop", "POST", "/v1/chats/:chat/stop", (c) => ({ message: c.answers.stop(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
