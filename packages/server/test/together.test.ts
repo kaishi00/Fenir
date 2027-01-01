@@ -293,6 +293,7 @@ describe("a group at rest", { tags: ["task.together"] }, () => {
     const m = await rest(3)
     assert.deepEqual((await told()).map((x) => x.came), [{ One: "partly" }, { One: "done" }])
     assert.deepEqual(m.flatMap((x) => (x.from === "fenir" && x.card?.kind === "task" ? [x.text] : [])).at(-1), "The other half")
+    assert.ok(a.ai.asked.some((r) => r.messages.some((x) => x.from === "person" && x.text.includes("passes this on:\n\nsay The other half"))), "its own idea doesn't count like the person's words")
     assert.equal((await all()).size, 1)
   })
 
