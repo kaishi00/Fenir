@@ -10,6 +10,7 @@ import { useStore } from "../store.ts"
 import { forward, say } from "../words.ts"
 import { Sign, useSteady, type Doing, type State } from "../status.tsx"
 import { Icon } from "../icon.tsx"
+import { administered } from "./administers.tsx"
 import { Approval } from "./approval.tsx"
 import { Asks } from "./asks.tsx"
 import { Ran } from "./ran.tsx"
@@ -169,6 +170,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task, open 
     {m.did?.some((d) => d.kind === "command") && <Ran chat={m.chat} all={m.did.filter((d) => d.kind === "command")} />}
     {m.did?.map((d) => d.kind === "asks" ? !writing /* what it still does goes by what holds now */ && <Asks key={d.id} of={d} bot={bot} /> : d.kind === "approval" ? <Approval key={d.id} of={d} bot={bot} chat={m.chat} here={task ? "task" : "chat"} /> : d.kind === "browsed" ? <p key="browsed" className="remembered small muted"><Icon name="globe" size={16} /><span>{writing ? "Uses its browser" : "Used its browser"}</span>{bot?.browser && last && <button type="button" className="text-button" onClick={() => openBrowser(m.chat)}>{writing ? "Watch" : "See the page"}</button>}</p> : d.kind === "edited" ? <Edited key="edited" of={d} writing={writing} task={task ? m.chat : undefined} /> : d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "skill-card" ? <SkillCard key={d.id} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
     {m.did?.map((d) => d.kind === "left-out" && bot && <p key="left-out" className="small muted">{d.count === 1 ? "One important restriction" : `${d.count} important restrictions`} of yours didn’t fit beside this message, so {bot.name} may not have kept to {d.count === 1 ? "it" : "them"}. <a className="text-button" {...linkTo({ id: "memory", bot: bot.id })}>See what it remembers</a></p>)}
+    {m.did?.map((d) => d.kind === "administered" && <p key={d.id} className="small muted">{administered(d)}</p>)}
     {m.did?.some((d) => d.kind === "skill") && <SkillsIn did={m.did} />}
     {/* One answer can do two things with the same one. They only ever come at the end. */}
     {m.did?.map((d, i) => d.kind === "schedule" && <SetBy key={i} of={d.schedule} bot={bot} />)}
