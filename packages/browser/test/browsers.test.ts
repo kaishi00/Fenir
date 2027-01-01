@@ -184,6 +184,13 @@ test("a text that doesn't fit into its field isn't sent cut off, and the bot hea
   assert.deepEqual([d.done, /Has \d+/.exec(d.page!.text)?.[0]], ["yes", "Has 2900"])
 })
 
+test("a long text arrives whole also when the page is busy for a while with its beginning", { ...real, tags: ["browser.use"] }, async (t) => {
+  const { browsers: b } = await person(t, { "/": `<textarea aria-label=Long oninput="if (!this.busy) setTimeout(() => { for (const end = Date.now() + 6000; Date.now() < end;); }); this.busy = true; document.title = 'Has ' + this.value.length"></textarea>` })
+  let d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+  d = await b.act("nova", "c1", { do: "type", ref: ref(d.page!.text, /Long/), text: "ab ".repeat(1500), page: d.page!.number })
+  assert.deepEqual([d.done, /Has \d+/.exec(d.page!.text)?.[0]], ["yes", "Has 4500"], d.why)
+})
+
 describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
   test("a click that waits never lands, and the bot sees the new page first", async (t) => {
     const p = await person(t, { "/": `<h1>One</h1><button onclick="fetch('/clicked')">Go</button>`, "/two": `<h1>Two</h1><button onclick="fetch('/clicked')">Pay</button>` }), b = p.browsers

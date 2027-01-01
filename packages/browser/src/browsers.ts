@@ -700,15 +700,15 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
           case "type": {
             // A field has one sign for the end of a line, so that is what its room is for.
             const field = page.locator(`aria-ref=${a.ref}`), text = a.text.replace(/\r\n?/g, "\n")
-            // Cut between characters, never inside one.
-            const first = text.match(inPieces)?.[0] ?? "", rest = text.slice(first.length)
-            await field.fill(first, options)
-            if (rest) { acted = true; await typeRest(page, field, rest, signal) }
+            // A long one comes after the field is empty and ready, which is quick, so that one that takes long is never said not to be there.
+            const long = (text.match(inPieces)?.length ?? 0) > 1
+            await field.fill(long ? "" : text, options)
+            if (long) { acted = true; await typeLong(page, field, text, signal) }
             fits = await field.evaluate((e, text) => {
               if (!(e instanceof HTMLTextAreaElement || e instanceof HTMLInputElement) || e.maxLength < 0) return undefined
               const n = e.value.length
               return n >= e.maxLength - 1 && n < text.length ? n : undefined
-            }, text, options)
+            }, text, { timeout: loadMs, signal })
             if (fits !== undefined) return
             if (a.enter) { acted = true; await field.press("Enter", options) }
             return
@@ -741,19 +741,19 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     } catch (e) { return wentWrong(e, acted) }
   }
 
-  /** The rest of a long text. A field takes it at once, since Chromium needs longer for each line that is there already. An editor gets it in pieces. */
-  async function typeRest(page: Page, field: Locator, rest: string, signal: AbortSignal): Promise<void> {
+  /** A long text, into a field that is empty. A field takes it at once, since Chromium needs longer for each line that is there already. An editor gets it in pieces. Part of it can be there already, so a page that is busy gets longer. */
+  async function typeLong(page: Page, field: Locator, text: string, signal: AbortSignal): Promise<void> {
     const taken = await field.evaluate((e, more) => {
       if (!(e instanceof HTMLTextAreaElement || e instanceof HTMLInputElement) || e.selectionEnd === null) return false
       const room = e.maxLength < 0 ? more.length : Math.max(0, e.maxLength - e.value.length), some = more.slice(0, room).replace(room < more.length ? /[\ud800-\udbff]$/ : "", "") // never half a character
       e.setRangeText(some, e.value.length, e.value.length, "end")
       e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: some }))
       return true
-    }, rest, { timeout: actMs, signal })
+    }, text, { timeout: loadMs, signal })
     if (taken) return
-    for (const piece of rest.match(inPieces)!) {
+    for (const piece of text.match(inPieces)!) {
       signal.throwIfAborted()
-      if (!await field.evaluate((e) => { const at = (e.getRootNode() as Document | ShadowRoot).activeElement; return !!at && (e.contains(at) || at.contains(e)) }, undefined, { timeout: actMs, signal })) throw new Error("The page took the cursor away in the middle of the text.")
+      if (!await field.evaluate((e) => { const at = (e.getRootNode() as Document | ShadowRoot).activeElement; return !!at && (e.contains(at) || at.contains(e)) }, undefined, { timeout: loadMs, signal })) throw new Error("The page took the cursor away in the middle of the text.")
       await page.keyboard.insertText(piece)
     }
   }
