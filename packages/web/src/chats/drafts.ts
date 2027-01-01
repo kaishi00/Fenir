@@ -9,6 +9,8 @@ const read = (): Record<string, string> => {
   if (here) return here
   try { const x = JSON.parse(kept.get("fenir.drafts")!); return x.person === me()?.person ? { ...x.drafts } : {} } catch { return {} }
 }
+/** Whether some are only on this page. */
+export const onlyHere = (): boolean => !!here && Object.keys(here).length > 0
 export const draft = (where: string): string => { const x = read()[where]; return typeof x === "string" ? x : "" }
 export function keep(where: string, text: string): void {
   const { [where]: _, ...rest } = read(), all = text ? { ...rest, [where]: text } : rest

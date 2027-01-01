@@ -14,5 +14,5 @@ export function Old() {
     setBusy(true)
     void getNew()
   }
-  return <div role="status">{old && <p className="told small muted" ref={line}>{asks ? say("What you’re writing on this page would be lost.") : say("Fenir was updated, and this page is still the old version.")} <button type="button" className="text-button" aria-disabled={busy} onClick={press}>{busy ? say("Loading the new version") : asks ? say("Load it anyway") : say("Load the new version")}</button></p>}</div>
+  return <div role="status">{old && <p className="told small muted" ref={line}>{asks ? say("What you haven’t finished on this page would be lost.") : say("Fenir was updated, and this page is still the old version.")} <button type="button" className="text-button" aria-disabled={busy} onClick={press}>{busy ? say("Loading the new version") : asks ? say("Load it anyway") : say("Load the new version")}</button></p>}</div>
 }

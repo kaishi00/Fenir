@@ -78,7 +78,7 @@ export function Gate({ now }: { now: Getting }) {
   }, [])
   useEffect(() => {
     if (screen.at === "new" || screen.at === "yourself") typed.set({ ...setUp, on: screen.at === "yourself" })
-    else if (screen.at !== "waiting") typed.drop()
+    else if (screen.at === "first" || screen.at === "web") typed.drop() // not where who is here isn't known yet
   }, [screen, setUp])
   // Between two steps nothing is half written, so a new version of the app can come in. What was wrong has to stay to be read.
   useEffect(() => {
@@ -122,6 +122,7 @@ export function Gate({ now }: { now: Getting }) {
     flushSync(() => {
       if (codeInLink()) history.replaceState(null, "", "/")
       go({ id: "home" })
+      typed.drop()
       enter(m)
     })
     land()
@@ -143,7 +144,7 @@ export function Gate({ now }: { now: Getting }) {
           : screen.at === "join" ? <Join {...shared} invited={screen.invited} />
           : screen.at === "dead" ? <Dead show={show} now={now} />
           : screen.at === "new" ? <NewServer {...shared} code={setUp.code} onCode={(code) => setSetUp({ ...setUp, code })} />
-          : screen.at === "first" ? <First {...shared} onDone={() => show({ at: "web", me: screen.me })} />
+          : screen.at === "first" ? <First {...shared} onAdded={() => firstStep.set(screen.me, "web")} onDone={() => show({ at: "web", me: screen.me })} />
           : screen.at === "web" ? <Web {...shared} me={screen.me} onDone={() => goIn(screen.me)} />
           : <Yourself {...shared} code={setUp.code} name={setUp.name} onName={(name) => setSetUp({ ...setUp, name })} />}
       </div></div>
@@ -295,14 +296,15 @@ function Yourself({ busy, problem, check, show, code, name, onName }: Shared & {
   </form>
 }
 
-function First({ onDone }: Shared & { onDone: () => void }) {
+/** `onAdded`: a model is saved, so this step isn't shown again. */
+function First({ onAdded, onDone }: Shared & { onAdded: () => void; onDone: () => void }) {
   const [waits, setWaits] = useState(""), here = useRef(true)
   // Coming back from another page mustn't end this step (me.ts).
   useEffect(() => { waiting.on = true; here.current = true; return () => { waiting.on = false; here.current = false } }, [])
   return <div className="first-model">
     <Title>{say("What should answer?")}</Title>
     <p className="muted">{say("Fenir needs a model. Add the first one now, or later in the settings.")}</p>
-    {waits ? <p role="status">{waits}</p> : <Adder owner plans={{ chatgpt: "free", claude: "off" }} onAdded={(a) => { if (!here.current) return; if (typeof a !== "string" && a.pending) setWaits(say("{name} can’t be reached right now. Your key is saved, and Fenir keeps trying it. You can go on already.", { name: a.name })); else onDone() }} />}
+    {waits ? <p role="status">{waits}</p> : <Adder owner plans={{ chatgpt: "free", claude: "off" }} onAdded={(a) => { if (!here.current) return; onAdded(); if (typeof a !== "string" && a.pending) setWaits(say("{name} can’t be reached right now. Your key is saved, and Fenir keeps trying it. You can go on already.", { name: a.name })); else onDone() }} />}
     {!waits && <p className="small muted">{say("Do you have a Claude plan? You can turn that on later, in Settings under Model accounts.")}</p>}
     <div className="submit"><button type="button" className={waits ? "button first" : "button"} onClick={onDone}>{waits ? say("Go on") : say("Later", "a button that leaves this for another time")}</button><Step n={3} /></div>
   </div>

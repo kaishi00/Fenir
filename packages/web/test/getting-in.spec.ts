@@ -73,6 +73,31 @@ test("loading the page again during the set-up goes on at the same step, with wh
   expect(server.asked.filter((a) => a === "POST /v1/set-up")).toHaveLength(2)
 })
 
+test("a name from before doesn’t cost what was typed, and a session that ended leads to signing in", { tag: "@account.end-session" }, async ({ page, open }) => {
+  const server = await open("set-up")
+  await page.getByLabel("Set-up code").fill("WRONG-CODE")
+  await button(page, "Continue").click()
+  await page.getByLabel("Name").fill("Ana")
+  await page.evaluate(() => localStorage.setItem("fenir.names", '["Ben"]'))
+  server.slowMs = 400 // until it answers, this looks like a Fenir that is set up
+  await page.reload()
+  await expect(page.getByText("Who’s here?")).toBeVisible()
+  await expect(page.getByLabel("Name")).toHaveValue("Ana")
+  server.slowMs = 0
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click()
+  await page.getByLabel("Set-up code").fill("code-1")
+  await button(page, "Continue").click()
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click()
+  await expect(page.getByRole("heading", { name: "What should answer?" })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole("heading", { name: "What should answer?" })).toBeVisible()
+  server.end()
+  await button(page, "Later").click()
+  await expect(page.getByText("This device was signed out. Your chats are safe in Fenir.")).toBeVisible()
+})
+
 test("a server that can’t say who gets the words doesn’t hold up the last step", { tag: "@web.search" }, async ({ page, open }) => {
   let asked = 0
   await page.route("**/v1/web", (r) => { asked++; return r.fulfill({ status: 404, json: { error: "There is nothing here." } }) })

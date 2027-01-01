@@ -70,7 +70,7 @@ function here(setUp: boolean): void {
 }
 
 /** The server is the only one that ends a session. A lost connection doesn't. */
-signedOut.tell = () => { if (me()) leave(true) }
+signedOut.tell = () => { if (me()) leave(true); else if (getting.get().at === "begins") getting.set({ at: "out", setUp: true, ended: true }) }
 export async function signOut(): Promise<void> {
   // First of all, and without a connection too: from here on nothing of theirs comes up on this device.
   const told = telling.get() !== undefined
