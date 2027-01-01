@@ -43,6 +43,7 @@ export const mayLet = isOwner
 export const onlyOwners = "Only the bots of Fenir's owner can administer Fenir."
 
 const off = "This bot may not administer Fenir. Fenir's owner can change that in the bot's settings."
+const onlyBots = '"bot" is only for model, task_model and what begins with bot_.'
 const aboutKey = "command-key", day = 86_400_000
 
 const number = (x: unknown, what: string, usual: number, most = Number.MAX_SAFE_INTEGER, least = 1): number => {
@@ -205,6 +206,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
       says: "The settings that `set` changes, as they are now, and what only the person can change", takes: { name: "Only this one of those that `set` changes, with all of its text", bot: "With name: that of another bot, by its name" },
       run({ a, bot: own }, input) {
         const only = adminSettings.find((n) => n === input.name), other = maybe(input.bot, "bot"), bot = other === undefined ? own : botCalled(a, other).id
+        if (only && other !== undefined && !settings[only].of) throw new Refused(onlyBots)
         if (only) return { name: only, value: settings[only].is(a, bot), about: settings[only].says }
         if (input.name || other !== undefined) throw new Refused(`"name" is one of ${adminSettings.join(", ")}.`)
         const brief = (name: Setting) => { const all = settings[name].is(a, bot); return settings[name].long && all.length > 200 ? `${all.slice(0, 200)}… (${all.length} characters. Ask with name for all of it)` : all }
@@ -223,7 +225,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
         const name = adminSettings.find((n) => n === input.name), other = maybe(input.bot, "bot")
         if (message === undefined) throw new Refused("A scheduled check only looks. The person sees each change under an answer, so its bot makes it there, once the check wakes it.")
         if (!name) throw new Refused(`"name" is one of ${adminSettings.join(", ")}. Everything else is the person's to change, in the app.`)
-        if (other !== undefined && !settings[name].of) throw new Refused('"bot" is only for model, task_model and what begins with bot_.')
+        if (other !== undefined && !settings[name].of) throw new Refused(onlyBots)
         const bot = other === undefined ? own : botCalled(a, other).id, was = settings[name].is(a, bot)
         await settings[name].to(a, bot, input, until)
         const is = settings[name].is(a, bot)

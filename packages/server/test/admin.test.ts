@@ -99,6 +99,7 @@ describe("a bot that may administer Fenir", () => {
     assert.match((await read({ do: "settings" })).can_change.find((s: any) => s.name === "bot_instructions").value, /^Be kind\. .{1,300}Ask with name for all of it\)$/)
     assert.equal((await read({ do: "settings", name: "bot_instructions" })).value, long)
     assert.match(await h.fenir({ do: "settings", name: "commands" }), /"name" is one of/)
+    assert.match(await h.fenir({ do: "settings", name: "tasks_at_once", bot: h.bot.name }), /only for model/)
     assert.match(await h.fenir({ do: "logs" }), /keeps no log/)
     assert.match(await h.fenir({ do: "status", lines: 3 }), /doesn't take "lines"/)
     assert.match(await h.fenir({ do: "toString" }), /"do" is one of/)
