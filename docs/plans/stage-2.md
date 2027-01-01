@@ -358,7 +358,7 @@ A quarter of the model's room, at most 8,192 tokens, stays free for the answer. 
 
 ## B4: Token counts
 
-`GET /v1/chats/:chat/requests`, the last one first and a page at a time, and `GET /v1/tokens?since=&zone=`, a person's own totals by day in their time zone, account and purpose. Without `since` it is the last 30 days. A request that is still running is in no total yet, and a deleted chat's requests stay in them:
+`GET /v1/chats/:chat/requests`, the last one first and a page at a time, and `GET /v1/tokens?since=&zone=`, a person's own totals by day in their time zone, account and purpose. Without `since` it is the last 30 days, and with `by=month` whole months, for a look back to the first request. A request that is still running is in no total yet, and a deleted chat's requests stay in them:
 
 ```typescript
 export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: number; input: number } }

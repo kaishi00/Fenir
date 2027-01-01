@@ -284,7 +284,7 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "tokens.every-request": {
-    promise: "Every request to a model is counted: with the provider's own number, as an estimate, or as not known. The three are never added up, and none is ever shown as zero.",
+    promise: "Every request to a model is counted: with the provider's own number, as an estimate, or as not known. The three are never added up, and none is ever shown as zero. They can be looked at back to the first one.",
     real: ["Server"],
     joined: true,
   },
@@ -429,6 +429,12 @@ export const behaviors: Record<string, Behavior> = {
   },
   "commands.doubt": {
     promise: "When nobody knows how a bot's command ended and it could have done anything, the person says whether it happened, and it runs again only if they want that.",
+  },
+  "admin.allow": {
+    promise: "Only Fenir's owner lets a bot administer Fenir, for each bot by itself, and it counts from its next step on, both ways. Nothing a bot does or reads turns that on, and it never asks for a yes each time.",
+  },
+  "admin.do": {
+    promise: "A bot that may administer Fenir sees how it is, what went wrong and its log, and changes its settings, in a chat or with a documented command. The person sees each change. What bots may do, home networks, people, sign-ins and keys stay the person's.",
   },
   "code.repository": {
     promise: "A person adds a repository once, by its folder on Fenir's computer or by its address, and says how a fresh copy is made ready. From then on they and their bots can start tasks in it.",

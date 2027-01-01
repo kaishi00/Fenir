@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url"
 import { usualKeeps, type HearingState } from "@fenir/protocol"
 import { Refused } from "../commands.ts"
 import { fetchInto, type File } from "../fetched.ts"
+import { whatFailed } from "../log.ts"
 import type { Server } from "../storage.ts"
 import { hearing, opening, packsOfSpeech, type Pack } from "./files.ts"
 import type { Heard, Listens } from "./listen.ts"
@@ -131,7 +132,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
 
   const mine = (person: string): string[] => { const r = server.db.prepare("SELECT languages FROM speaks WHERE person = ?").get(person); return r ? (JSON.parse(r.languages as string) as string[]).filter((l) => by.languages.includes(l)) : [] }
   /** Saving how far it is can fail too, when the disk is full. Nothing else depends on it. */
-  const shown = (f: () => void): void => { try { f() } catch (e) { console.error(`How far a recording is couldn't be saved: ${(e as Error).message}`) } }
+  const shown = (f: () => void): void => { try { f() } catch (e) { console.error(`How far a recording is couldn't be saved: ${whatFailed(e)}`) } }
   /** What of these isn't here yet. */
   const get = async (all: File[], signal: AbortSignal): Promise<void> => {
     fs.mkdirSync(dir, { recursive: true })
@@ -156,7 +157,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   /** Whether a part of it failed because of the recording. Else it is tried again. */
   const isBroken = (job: Job, e: unknown): boolean => !passes(e) && (o.free ?? freeMemory)() >= roomy && ++job.bad >= broken
   /** What was made of a recording is kept until it is saved. That it couldn't be says nothing about the recording. */
-  const unsaved = (e: unknown): unknown => e instanceof Refused ? e : new Passes(`What was made of it isn't saved: ${(e as Error).message}`)
+  const unsaved = (e: unknown): unknown => e instanceof Refused ? e : new Passes(`What was made of it isn't saved: ${whatFailed(e)}`)
   const saves = (f: () => void): void => { try { f() } catch (e) { throw unsaved(e) } }
   /** The next hour of it. True: that was the end. */
   async function part(job: Job, all: AbortSignal): Promise<boolean> {
@@ -165,8 +166,8 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
     await have(look ? opener.needs : needs) // a video can be seen without the rest
     if (look) try { look.stills ??= await opener.look(fs.realpathSync(dir), at, path.join(path.dirname(at), path.basename(look.to)), all) } catch (e) {
       all.throwIfAborted()
-      if (!isBroken(job, e)) throw new Passes(`No stills of a video: ${(e as Error).message}`)
-      console.error(`No stills of a video: ${(e as Error).message}`) // what is said in it still counts
+      if (!isBroken(job, e)) throw new Passes(`No stills of a video: ${whatFailed(e)}`)
+      console.error(`No stills of a video: ${whatFailed(e)}`) // what is said in it still counts
     }
     if (look?.stills) saves(() => look.took(look.stills!))
     if (look) job.bad = 0 // the sound has its own tries
@@ -199,7 +200,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       if (all.aborted || e instanceof Refused) return job.end.reject(all.aborted ? all.reason : e)
       if (isBroken(job, e)) return job.end.reject(e)
       job.missing = e instanceof NotHere
-      if (!job.missing) console.error(`A recording couldn't be heard now: ${(e as Error).name} ${(e as Error).message}`)
+      if (!job.missing) console.error(`A recording couldn't be heard now: ${e instanceof Passes ? e.message : whatFailed(e)}`)
       job.later(job.missing ? (e as Error).message : "It couldn't be written out just now. Fenir tries again by itself.")
       job.after = Date.now() + Math.min((o.againMs ?? 30_000) * 2 ** job.tries++, hour * 1000)
       jobs.push(job)
