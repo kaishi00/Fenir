@@ -12,7 +12,7 @@ import { readable } from "../memory/readable.ts"
 import { vouches } from "../memory/tools.ts"
 import { askedBefore, askedByPerson, markOf } from "../outside.ts"
 import type { Access, Db } from "../storage.ts"
-import { aimOf, covers, familyOf, mayLead } from "./follow.ts"
+import { aimsOf, closest, covers, familyOf, mayLead, stands } from "./follow.ts"
 import { hereZone, isHidden, isPlan, ownZone, type Change, type Schedules } from "./store.ts"
 import { clockIn, momentInWords, repeatInWords } from "./times.ts"
 
@@ -104,7 +104,13 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
       const waits = "Not done yet: the person sees a card for it now, and it counts once they agree. So don't say that it's done.", told = (s: Schedule) => `${line(db, s)}. It is ${momentInWords(now(), s.zone)} now.`
       const quiet = reaches(a.person) ? "" : " None of their devices has notifications on, so it only shows up in Fenir. Tell them so."
       // What came of a scheduled task woke it. Then it goes by what the person agreed to for that, and nothing else needs or gets a card.
-      const aim = aimOf(db, chat, answer.created), family = aim && familyOf(db, aim)
+      const woke = aimsOf(db, chat, answer.created), aims = woke.filter((x) => stands(db, x)), onResult = aims.length > 0
+      if (woke.length && !onResult) throw new Refused("Not done, and the person sees nothing of it: they ended this scheduled task or changed what follows from it, so nothing is planned for it any more.")
+      // Several results can have come at once. What is there already belongs to one of them, and what is new to the one that says the most of it.
+      const raw = input.task as { title?: unknown } | null | undefined, code = text(input, "code"), one = what === "set" ? undefined : find(a, chat, code)
+      const aim = (one && aims.find((x) => familyOf(db, x).includes(one.id))) ?? closest(db, aims, one ? `${one.job?.title ?? ""}\n${one.words}` : `${typeof raw?.title === "string" ? raw.title : ""}\n${text(input, "text") ?? ""}`) ?? aims[0], family = aim && familyOf(db, aim)
+      /** Another one that is set for the same and comes at the same moment, whatever it is called and in which time zone. */
+      const twin = (p: Planned, next: number, but?: string, already = (_: Schedule) => false) => schedules.list(a, true).find((s) => s.id !== but && family!.includes(s.id) && ((s.state === "on" && s.next === next) || ((s.state === "on" || s.state === "over") && already(s))) && !s.job === !p.job && JSON.stringify(s.repeat) === JSON.stringify(p.repeat) && (isLike(s.words, p.words) || (s.job !== null && isLike(s.job.title, p.job!.title))))
       const within = (about: string[], least?: string[]): boolean => {
         if (!aim) return asked(about[0]!)
         if (covers(db, aim, about, least)) return true
@@ -113,7 +119,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
       /** What else is set for the same, so that the bot sees what it doesn't need any more. */
       const besides = (id: string): string => { const all = schedules.list(a).filter((s) => s.id !== id && family!.includes(s.id)); return all.length ? `\n\nAlso set for this, which you can change or cancel:\n${all.slice(0, 5).map((s) => line(db, s)).join("\n")}${all.length > 5 ? `\nAnd ${all.length - 5} more, which list shows.` : ""}` : "" }
       if (what === "set") {
-        const from = aim && schedules.get(a, aim.schedule), c = given(db, input, undefined, from?.job), uses: Choice | null = c.job && !c.job.model ? schedules.usual(a, bot, chat) : null, plan = uses !== null && isPlan(uses.account)
+        const from = aim && schedules.get(a, aim.schedule), c = given(db, input, undefined, from?.job), where = from?.chat ?? chat, uses: Choice | null = c.job && !c.job.model ? schedules.usual(a, bot, where) : null, plan = uses !== null && isPlan(uses.account)
         if (c.job && plan) c.job = { ...c.job, model: uses } // the person picks it by agreeing to the card, which names it
         if (c.words === undefined) throw new Refused('Say in "text" what it is about.')
         if (c.at === undefined) throw new Refused('Say in "at" or "in_minutes" when.')
@@ -122,17 +128,17 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         // "In 20 minutes" is a later time by then, so what counts is when it was set, if that was for these same words of the person.
         const minutes = input.in_minutes, begun = aim ? aim.since : db.prepare("SELECT min(created) AS at FROM messages WHERE id IN (SELECT value FROM json_each(?))").get(JSON.stringify(askedBefore(db, chat, answer.created)))!.at as number | null
         const already = (s: Schedule): boolean => { const set = db.prepare("SELECT created FROM schedules WHERE id = ?").get(s.id)!.created as number; return typeof minutes === "number" && begun !== null && set >= begun && s.at === clockIn(minuteFrom(set, minutes), s.zone) }
-        const same = schedules.list(a).find((s) => s.bot === bot && (s.state === "on" || s.state === "proposed") && s.missed === p.missed && s.words === p.words && (s.at === p.at || already(s)) && s.own === (p.repeat !== null && !often && p.zone === null) && (p.zone === null || s.zone === p.zone) && JSON.stringify(s.repeat) === JSON.stringify(p.repeat) && JSON.stringify(s.job) === JSON.stringify(p.job))
-          ?? schedules.list(a).find((s) => family?.includes(s.id) && s.state === "on" && !s.job === !p.job && (s.at === p.at || already(s)) && s.zone === (p.zone ?? ownZone(db)) && JSON.stringify(s.repeat) === JSON.stringify(p.repeat) && (isLike(s.words, p.words) || (s.job !== null && isLike(s.job.title, p.job!.title)))) // another result says the same in other words
-        if (same?.state === "on") return { text: `It is set already: ${told(same)}`, did: { kind: "schedule", id: same.id } }
+        const same = schedules.list(a, true).find((s) => s.bot === bot && (s.state === "on" || (s.state === "over" && already(s)) || (s.state === "proposed" && (!family || family.includes(s.id)))) && s.missed === p.missed && s.words === p.words && (s.at === p.at || already(s)) && s.own === (p.repeat !== null && !often && p.zone === null) && (p.zone === null || s.zone === p.zone) && JSON.stringify(s.repeat) === JSON.stringify(p.repeat) && JSON.stringify(s.job) === JSON.stringify(p.job))
+          ?? (aim && twin(p, schedules.nextOf(a, p).next, undefined, already)) // another result says the same in other words
+        if (same && same.state !== "proposed") return { text: `It is set already: ${told(same)}`, did: { kind: "schedule", id: same.id } }
         const names = p.job ? `${p.job.title}\n${p.words}` : p.words, may = within([names, ...(p.job?.act && p.job.act !== from?.job?.act ? [p.job.act] : [])], [p.words]), ok = !plan && may
         if (!ok && !aim) mayAsk(names)
         if (aim) { const { next, zone } = schedules.nextOf(a, p); mayLead(db, aim, p.job, next, now(), zone, true) }
-        const s = same ? (ok ? schedules.answer(a, same.id, true) : same) : schedules.set(a, randomUUID(), { ...p, bot, chat, proposed: !ok, outside: markOf(db, answer.id) > 0, parent: aim?.schedule }), here = hereZone(db)
+        const s = same ? (ok ? schedules.answer(a, same.id, true) : same) : schedules.set(a, randomUUID(), { ...p, bot, chat: where, proposed: !ok, outside: markOf(db, answer.id) > 0, parent: aim?.schedule }), here = hereZone(db)
         const other = s.own && here !== null && here !== s.zone ? ` It goes by the person's own time zone, though their device says ${here} now.` : ""
         return { text: ok ? `Set. ${told(s)}${other}${quiet}${family ? besides(s.id) : ""}` : `${waits} ${told(s)}`, did: { kind: "schedule", id: s.id } }
       }
-      const about = (x: Schedule) => `${x.job?.title ?? ""}\n${x.words}`, s = find(a, chat, text(input, "code")), did = { kind: "schedule" as const, id: s.id }
+      const about = (x: Schedule) => `${x.job?.title ?? ""}\n${x.words}`, s = one!, did = { kind: "schedule" as const, id: s.id }
       if (what === "change") {
         const c = given(db, input, s)
         if (!Object.keys(c).length) throw new Refused("Say what to change.")
@@ -141,14 +147,20 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
           const v = { words: s.words, at: s.at, zone: s.own ? null : s.zone, repeat: s.repeat, missed: s.missed, job: s.job, ...c }
           if (v.words !== s.words || v.job?.title !== s.job?.title) within([`${v.job?.title ?? ""}\n${v.words}`], [v.words])
           if (v.job?.act && v.job.act !== s.job?.act) within([v.job.act])
-          if (v.at !== s.at || v.zone !== (s.own ? null : s.zone) || JSON.stringify(v.repeat) !== JSON.stringify(s.repeat)) { const { next, zone } = schedules.nextOf(a, v); mayLead(db, aim, v.job, next, now(), zone, false) }
+          if (v.at !== s.at || v.zone !== (s.own ? null : s.zone) || JSON.stringify(v.repeat) !== JSON.stringify(s.repeat)) {
+            const { next, zone } = schedules.nextOf(a, v), other = twin(v, next, s.id)
+            if (other) throw new Refused(`Not changed: ${line(db, other)} is set for the same already. Cancel the one that isn't needed.`)
+            mayLead(db, aim, v.job, next, now(), zone, false)
+          }
         } else if (s.state !== "proposed" && !asked(`${about(s)}\n${c.words ?? ""}`)) { mayAsk(c.words ?? about(s)); schedules.propose(a, s.id, "change", c); return { text: waits, did } }
-        return { text: `${s.state === "proposed" ? `${waits} ` : "Changed. "}${told(schedules.change(a, s.id, c, { bot: true }))}`, did }
+        return { text: `${s.state === "proposed" ? `${waits} ` : "Changed. "}${told(schedules.change(a, s.id, c, { bot: true, onResult }))}`, did }
       }
       if (what !== "cancel" && what !== "pause" && what !== "resume") throw new Refused('"do" has to be set, change, cancel, pause, resume or list.')
+      if (aim && !family!.includes(s.id)) within([about(s)])
       if (s.state === "proposed" && what === "cancel") return { text: `Taken back. ${line(db, schedules.turn(a, s.id, "cancel"))}`, did }
-      if (aim ? !family!.includes(s.id) && !within([about(s)]) : !asked(about(s))) { mayAsk(about(s)); schedules.propose(a, s.id, what); return { text: waits, did } }
-      return { text: `Done. ${line(db, schedules.turn(a, s.id, what, { bot: true }))}`, did }
+      if (!aim && !asked(about(s))) { mayAsk(about(s)); schedules.propose(a, s.id, what); return { text: waits, did } }
+      if (aim && what === "resume" && s.state === "paused") { const { next, zone } = schedules.nextOf(a, { ...s, zone: s.own ? null : s.zone }); mayLead(db, aim, s.job, next, now(), zone, true) }
+      return { text: `Done. ${line(db, schedules.turn(a, s.id, what, { bot: true, onResult }))}`, did }
     },
   }
 }

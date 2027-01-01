@@ -254,8 +254,8 @@ describe("a bot that acts on a result", { tags: ["schedule.act"] }, () => {
   })
 
   /** A daily look at whether something is out, on whose result the bot acts. `acts`: has the next run come to this, and the bot do that in its answer. Gives what it was told. */
-  async function release(t: TestContext) {
-    const h = await setup(t), { a, ana, home, clock, run, set, one } = h
+  async function release(t: TestContext, o: Parameters<typeof setup>[1] = {}) {
+    const h = await setup(t, o), { a, ana, home, clock, run, set, one } = h
     const id = await set("say Release 5 is postponed to Friday", { title: "Release 5", act: "Tell me when release 5 is out" })
     const all = async () => parseSchedules(await a.ok(ana, "GET", "/v1/schedules")).schedules
     const acts = async (due: number, does: object | object[], of = id): Promise<string> => {
@@ -326,7 +326,7 @@ describe("a bot that acts on a result", { tags: ["schedule.act"] }, () => {
   })
 
   test("looks that keep finding the same wait longer in between, and go on", async (t) => {
-    const { acts, others, id } = await release(t), look = (i: number, minutes = 1) => ({ do: "set", in_minutes: minutes, text: `say Release 5 is not out. It is ${i} now`, task: { title: `Release 5, look ${i} and ${minutes}` } })
+    const { acts, others, id } = await release(t), look = (i: number, minutes = 1) => ({ do: "set", in_minutes: minutes, text: `say Release 5 is not out. It is 10:0${i} now`, task: { title: `Release 5, look ${i} and ${minutes}` } })
     let due = first, of = id
     for (let i = 1; i <= 3; i++) {
       assert.match(await acts(due, look(i), of), /Set\. r-/)
@@ -352,6 +352,117 @@ describe("a bot that acts on a result", { tags: ["schedule.act"] }, () => {
     h.a.ai.next.push([1, 2, 3].map((n) => ({ name: "reminder", input: { do: "set", at: `2027-02-0${n}T09:00`, text: `Look at release 5, part ${n}`, task: { title: `Release 5, part ${n}` } } })))
     await h.run(of!, due)
     await until("all three", async () => (await others()).length === 3)
+  })
+
+  test("another number is something new, and a time on the clock isn't", async (t) => {
+    const { acts, others } = await release(t)
+    let due = first, of: string | undefined
+    for (let i = 1; i <= 5; i++) {
+      assert.match(await acts(due, { do: "set", in_minutes: 1, text: `say Release 5 has ${i} notes`, task: { title: `Release 5, look ${i}` } }, of), /Set\. r-/)
+      const s = (await others()).find((s) => s.job!.title.endsWith(` ${i}`))!
+      of = s.id
+      due = s.next!
+    }
+  })
+
+  test("what a bot has repeat by the minute waits longer in between while it finds the same, and what the person set doesn't", async (t) => {
+    const { acts, others, one, set, run, clock } = await release(t), own = await set("say Same", {}, { at: "2027-01-05T07:00", repeat: { unit: "minute", every: 1 }, missed: "skip" })
+    await acts(first, { do: "set", in_minutes: 1, repeat: { unit: "minute", every: 1 }, text: "say Release 5 is not out", task: { title: "Release 5, each minute" } })
+    const s = (await others()).find((s) => s.id !== own)!
+    let due = s.next!
+    const gaps: number[] = []
+    for (let i = 0; i < 4; i++) {
+      await acts(due, [], s.id)
+      const { next } = (await one(s.id)).schedule
+      gaps.push((next! - due) / minute)
+      due = next!
+    }
+    assert.deepEqual(gaps, [1, 1, 2, 4])
+    clock.now = due
+    await run(own, due)
+    assert.equal((await one(own)).schedule.next, due + minute)
+  })
+
+  test("nothing follows once the person ended it, paused it or had nothing follow from it, also while the bot is at its answer", async (t) => {
+    let open = Promise.withResolvers<void>()
+    const { a, ana, home, clock, run, id, others, calls } = await release(t, { wait: () => open.promise }), job = { title: "Release 5", act: "Tell me when release 5 is out" }
+    const ends = [
+      () => a.ok(ana, "PATCH", `/v1/schedules/${id}`, { job: { ...job, act: null } }),
+      () => a.ok(ana, "POST", `/v1/schedules/${id}/turn`, { what: "pause" }),
+      () => a.ok(ana, "POST", `/v1/schedules/${id}/turn`, { what: "cancel" }),
+    ]
+    for (const [i, end] of ends.entries()) {
+      open = Promise.withResolvers<void>()
+      if (i === 1) await a.ok(ana, "PATCH", `/v1/schedules/${id}`, { job })
+      if (i === 2) await a.ok(ana, "POST", `/v1/schedules/${id}/turn`, { what: "resume" })
+      a.ai.next.push([{ name: "note", input: { text: "wait" } }], [{ name: "reminder", input: friday }])
+      clock.now = first + i * day
+      await run(id, clock.now)
+      await until("the bot to be at it", () => calls.length === i + 1)
+      await end()
+      open.resolve()
+      await until("its answer", async () => (await a.messages(ana, home)).filter((m) => m.from === "model" && m.state === "done").length === i + 1)
+      assert.match(JSON.stringify(a.ai.asked.at(-1)!.messages.at(-1)), /they ended this scheduled task or changed/)
+    }
+    assert.deepEqual(await others(), [])
+  })
+
+  test("one that came already while the answer went on isn't set once more", async (t) => {
+    const open = Promise.withResolvers<void>(), { a, run, id, others, calls, clock, one } = await release(t, { wait: () => open.promise }), soon = { name: "reminder", input: { do: "set", in_minutes: 1, text: "say Release 5 is not out", task: { title: "Release 5, in a minute" } } }
+    a.ai.next.push([soon], [{ name: "note", input: { text: "wait" } }], [soon])
+    clock.now = first
+    await run(id)
+    await until("the bot to be at it", () => calls.length === 1)
+    const [s] = await others()
+    clock.now = s!.next!
+    await run(s!.id, clock.now)
+    open.resolve()
+    await until("its answer", () => a.ai.asked.some((r) => JSON.stringify(r.messages).includes("It is set already")))
+    assert.deepEqual([(await one(s!.id)).schedule.state, await others()], ["over", []])
+  })
+
+  test("its own changes don't widen what the person agreed to", async (t) => {
+    const { acts, all, id } = await release(t), code = `r-${id.slice(0, 8)}`
+    assert.match(await acts(first, { do: "change", code, text: "say Release 5 moved to the garden", task: { title: "Release 5 garden" } }), /Changed/)
+    assert.match(await acts(first + day, { do: "change", code, text: "say The garden needs walnuts", task: { title: "Garden walnuts" } }), /isn't what they agreed to/)
+    assert.equal((await all())[0]!.words, "say Release 5 moved to the garden")
+  })
+
+  test("a proposal for something else stays the person's to answer", async (t) => {
+    const { acts, a, all, chat, ana } = await release(t)
+    a.ai.next.push([{ name: "reminder", input: { do: "set", at: "2027-01-20T09:00", text: "Water the walnuts" } }])
+    await a.send(ana, chat, "say Hello")
+    await a.answered(ana, chat)
+    const s = (await all()).find((s) => s.state === "proposed")!
+    assert.match(await acts(first, { do: "cancel", code: `r-${s.id.slice(0, 8)}` }), /isn't what they agreed to/)
+    assert.equal((await all()).find((x) => x.id === s.id)!.state, "proposed")
+  })
+
+  test("a moved one never doubles another, whatever the time zone, and a resumed one counts too", async (t) => {
+    const { acts, others } = await release(t)
+    await acts(first, [friday, { ...friday, at: "2027-01-09T09:00" }])
+    assert.match(await acts(first + day, { ...friday, at: "2027-01-08T10:00", zone: "Europe/Paris" }), /It is set already/)
+    const late = (await others()).find((s) => s.at === "2027-01-09T09:00")!
+    assert.match(await acts(first + 2 * day, { do: "change", code: `r-${late.id.slice(0, 8)}`, at: "2027-01-08T09:00" }), /is set for the same already/)
+    assert.equal((await others()).length, 2)
+  })
+
+  test("goes where the first one goes, and each of several results leads to its own", async (t) => {
+    const open = Promise.withResolvers<void>(), { a, ana, chat, home, clock, set, run, calls, fenir } = await setup(t, { wait: () => open.promise })
+    const one = await set("say Nothing yet", { title: "Release 5", act: "Tell me when release 5 is out", to: "chat" }, { chat }), two = await set("say Nothing yet", { title: "Garden walnuts", act: "Tell me when the walnuts are ripe" })
+    a.ai.next.push([{ name: "note", input: { text: "wait" } }], [], [friday, { do: "set", at: "2027-01-08T09:00", text: "Look whether the walnuts are ripe", task: { title: "Garden walnuts on Friday" } }].map((input) => ({ name: "reminder", input })))
+    await a.send(ana, home, "say Hello")
+    await until("the bot to be at it", () => calls.length === 1)
+    clock.now = first
+    await run(one)
+    await run(two)
+    await until("both are there before it answers", async () => (await fenir(home)).length === 2)
+    open.resolve()
+    await until("both", async () => parseSchedules(await a.ok(ana, "GET", "/v1/schedules")).schedules.length === 4)
+    const all = parseSchedules(await a.ok(ana, "GET", "/v1/schedules")).schedules, parent = (title: string) => a.db(ana).prepare("SELECT parent FROM schedules WHERE job ->> 'title' = ?").get(title)!.parent
+    assert.deepEqual([parent("Release 5 on Friday"), parent("Garden walnuts on Friday")], [one, two])
+    const s = all.find((s) => s.job!.title === "Release 5 on Friday")!
+    assert.deepEqual([s.job!.to, s.chat], ["chat", chat])
   })
 
   test("can start tasks for it, and rounds of them that bring nothing new end by themselves", async (t) => {

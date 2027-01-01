@@ -11,6 +11,7 @@ import { NotFound, transaction, type Access, type Db, type Server } from "../sto
 import type { Outcome, Tasks } from "../tasks.ts"
 import { isMarked } from "../outside.ts"
 import { usedIn } from "../tokens.ts"
+import { slower } from "./follow.ts"
 import { clockIn, dateIn, lastBy, momentInWords, nextAfter } from "./times.ts"
 
 /** So many of one person's can be on, so that a bot that goes wrong can't set them without an end. */
@@ -22,10 +23,12 @@ export const lateMs = 120_000
 /** It looks at the time at least so often, since a computer can sleep and its clock be set. */
 const everyMs = 30_000
 
-type Row = Omit<Planned, "repeat" | "job"> & { job: string | null; id: string; bot: string; chat: string | null; repeat: string | null; state: Schedule["state"]; version: number; next: number | null; again: number | null; last: string | null; was: string | null; wants: string | null; outside: number; created: number }
+type Row = Omit<Planned, "repeat" | "job"> & { job: string | null; id: string; bot: string; chat: string | null; repeat: string | null; state: Schedule["state"]; version: number; next: number | null; again: number | null; last: string | null; was: string | null; wants: string | null; outside: number; created: number; parent: string | null; agreed: string | null }
 type Was = Planned & { state: Schedule["state"]; again: number | null; last: string | null }
 type Wants = { what: "change" | "cancel" | "pause" | "resume"; set?: Planned }
 export type Change = Partial<Planned>
+/** Who does it. `onResult`: a bot, for what came of a scheduled task. `version`: what it was when they looked at it. */
+type By = { bot?: boolean; onResult?: boolean; version?: number | undefined }
 
 export const ownZone = (db: Db): string | null => db.prepare("SELECT own FROM clock").get()!.own as string | null
 export const hereZone = (db: Db): string | null => db.prepare("SELECT here FROM clock").get()!.here as string | null
@@ -110,8 +113,10 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     const { values, next } = check(db, v), state = r.state === "over" ? "on" : r.state
     return { values, state, next: state === "on" ? next : null, last: null, again: null }
   }
-  function change(db: Db, r: Row, c: Change, byBot: boolean): void { const { values, state, ...at } = changed(db, r, c); put(db, r.id, values, state, at, wasOf(r, byBot)); if (!byBot) db.prepare("UPDATE schedules SET parent = NULL WHERE id = ?").run(r.id) }
-  function turn(db: Db, r: Row, what: "cancel" | "pause" | "resume", byBot: boolean): void {
+  /** `onResult`: a bot did it for what came of it, so what the person agreed to stays what it was. */
+  function change(db: Db, r: Row, c: Change, byBot: boolean, onResult = false): void { const { values, state, ...at } = changed(db, r, c); put(db, r.id, values, state, at, wasOf(r, byBot)); if (!byBot) db.prepare("UPDATE schedules SET parent = NULL WHERE id = ?").run(r.id); db.prepare("UPDATE schedules SET agreed = ? WHERE id = ?").run(onResult ? r.agreed ?? JSON.stringify(valuesOf(r)) : null, r.id) }
+  function turn(db: Db, r: Row, what: "cancel" | "pause" | "resume", byBot: boolean, onResult = false): void {
+    db.prepare("UPDATE schedules SET ended = ? WHERE id = ?").run(Number(what !== "resume" && !onResult), r.id)
     if (what === "cancel") { if (r.state !== "canceled") put(db, r.id, valuesOf(r), "canceled", { next: null, last: r.last }, wasOf(r, byBot)); return }
     if (r.state !== "on" && r.state !== "paused") throw new Refused("This reminder doesn't come any more.")
     if ((what === "pause") === (r.state === "paused") && (what === "resume" || r.again === null)) return
@@ -177,6 +182,14 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     showAgain(db, r.id)
   }
 
+  /** What a bot set for a result to repeat by the minute waits longer in between while it finds the same. What the person set keeps its times. */
+  function slow(db: Db, id: string, at: number): void {
+    const r = rowOf(db, id), repeat = valuesOf(r).repeat
+    if (r.parent === null || r.state !== "on" || r.next === null || repeat?.unit !== "minute") return
+    const from = slower(db, id, at), next = from === undefined || from <= r.next ? undefined : nextAfter({ at: r.at, zone: zoneOf(db, r), repeat }, from - 1)
+    if (next !== undefined) db.prepare("UPDATE schedules SET next = ? WHERE id = ?").run(next, id)
+  }
+
   /** Where a run came to something that the person's apps haven't heard of. */
   const told = new WeakSet<Db>()
   /** What came of a run goes where its schedule wanted it, once. What the person has it do later in its own chat stays there. In the transaction in which it ended. */
@@ -193,7 +206,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     set("delivered = ?, how = ?").run(nextTime(db, chat, at), nothing ? "nothing" : state, chat) // so that its last words are from before that, also when the clock was set back
     told.add(db)
     if (counts && good) db.prepare("UPDATE schedules SET fails = 0 WHERE id = ?").run(c.schedule)
-    if (nothing) { readTo(db, chat); showAgain(db, c.schedule); return true }
+    if (nothing) { readTo(db, chat); slow(db, c.schedule, at); showAgain(db, c.schedule); return true }
     // Something that goes wrong each time would go on using tokens for nothing.
     const fails = counts && state === "failed" ? c.fails + 1 : 0, stops = fails >= mostFails && db.prepare("SELECT 1 FROM schedules WHERE id = ? AND next IS NOT NULL").get(c.schedule) !== undefined
     if (fails) db.prepare("UPDATE schedules SET fails = ? WHERE id = ?").run(fails, c.schedule)
@@ -205,6 +218,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     if (acts) set("acted = ?").run(fenirSays(db, botChat(db, c.bot), { kind: "result", schedule: c.schedule, for: c.bot, act: c.act, ...came }, { now: at, text, wakes: true, outside: 2 }).id, chat) // whoever wrote what is in it, it is never the person
     if ((c.reaches === "chat" || c.reaches === "bot-chat") && !(acts && to === botChat(db, c.bot))) { const { id } = fenirSays(db, to, { kind: "task", ...came }, { now: at, text, outside }); if (good) note(db, id, "done", at) }
     if (good && c.reaches === "history") readTo(db, chat)
+    slow(db, c.schedule, at)
     showAgain(db, c.schedule)
     return true
   }, (a) => { if (told.delete(chats.open(a))) o.tell?.(a.person) })
@@ -279,9 +293,9 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
       if (made) saved(a)
       return shown(db, rowOf(db, id))
     },
-    change: (a: Access, id: string, c: Change, by: { bot?: boolean; version?: number | undefined } = {}): Schedule => edit(a, id, (db, r) => change(db, r, c, by.bot ?? false), by.version),
-    turn(a: Access, id: string, what: "cancel" | "pause" | "resume", by: { bot?: boolean; version?: number | undefined } = {}): Schedule {
-      const s = edit(a, id, (db, r) => turn(db, r, what, by.bot ?? false), by.version)
+    change: (a: Access, id: string, c: Change, by: By = {}): Schedule => edit(a, id, (db, r) => change(db, r, c, by.bot ?? false, by.onResult), by.version),
+    turn(a: Access, id: string, what: "cancel" | "pause" | "resume", by: By = {}): Schedule {
+      const s = edit(a, id, (db, r) => turn(db, r, what, by.bot ?? false, by.onResult), by.version)
       if (s.state === "canceled") stopRun(a, id)
       return s
     },
@@ -333,6 +347,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
       const next = state === "on" ? nextAfter({ at: v.at, zone: zoneOf(db, v), repeat: v.repeat }, now(), last) ?? null : null, again = put_off !== null && put_off > now() ? put_off : null
       if (state === "on" && next === null && again === null) throw new Refused(`That time has passed. It is ${momentInWords(now(), zoneOf(db, v))} now.`)
       put(db, id, v, state, { next, last, again }, null)
+      db.prepare("UPDATE schedules SET ended = 0 WHERE id = ?").run(id)
     }),
     usual,
     /** When it would come first, or next after a change. Refuses what can't be. */
