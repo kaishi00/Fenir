@@ -200,9 +200,14 @@ export type MadeSheet = { name: string | null; head: boolean; more: number; rows
 /** What "/text" gives of one that a bot made: what the bot wrote for it, and for a table how that looks. */
 export type MadeText = { source: Writing; text: string; sheets?: MadeSheet[] }
 /** `made`: only of one that a bot made. `type`: such as "text/plain", told by what is in it. Null until that is here. `has`: how many of its bytes are. `problem`: why it failed. `chats`: those it is in. */
-export type KeptFile = { id: string; name: string; type: string | null; size: number; has: number; created: number; state: (typeof fileStates)[number]; problem?: string; chats: string[]; /** Who can read it. `given`: the person gave it to this bot by itself, so that can be taken back. */ bots: { id: string; given: boolean }[]; made?: MadeFile }
+export type KeptFile = { id: string; name: string; type: string | null; size: number; has: number; created: number; state: (typeof fileStates)[number]; problem?: string; chats: string[]; /** Who can read it. `given`: the person gave it to this bot by itself, so that can be taken back. */ bots: { id: string; given: boolean }[]; made?: MadeFile; words?: string } & Hearable
+/** What is said in a recording. `through`: how much of it is written out, of 100. `language`: what it was heard as. */
+export type HeardState = { state: (typeof heardStates)[number]; through?: number; language?: string; problem?: string }
+export const heardStates = ["waits", "done", "none", "failed"] as const
+/** `voice`: the person spoke it into Fenir, so what is said in it is their own words. */
+export type Hearable = { voice?: true; heard?: HeardState }
 /** A file as its message shows it. "gone": it was deleted, and only its name is left. `wide`, `high`: of a picture, as "/picture" gives it. `part`: how many tokens of it went to a model that can't read on by itself, if not all did. */
-export type AddedFile = { id: string; name: string; type: string | null; size: number; state: (typeof fileStates)[number]; problem?: string; part?: { tokens: number; of: number }; wide?: number; high?: number } | { id: null; name: string; state: "gone" }
+export type AddedFile = { id: string; name: string; type: string | null; size: number; state: (typeof fileStates)[number]; problem?: string; part?: { tokens: number; of: number }; wide?: number; high?: number } & Hearable | { id: null; name: string; state: "gone" }
 /** How many files fit into a message, how large each can be, sound and video apart, and how much of it goes in one piece at most, in bytes. */
 export const mostFiles = 10, largestFile = 25 * 2 ** 20, firstLargest = 500_000_000, largestPiece = 2 ** 20
 /** For models, the app makes a copy of a picture: a JPEG with at most so many pixels a side, and at most so many bytes. It is sent as a file of its own, with the ID of the picture as `smallOf`. The picture is ready once both are there. */
@@ -440,7 +445,7 @@ const about = (f: Record<string, unknown>) => ({
 })
 export function parseFile(x: unknown): KeptFile {
   const f = object(x, "file")
-  return { id: id(f.id), ...about(f), has: integer(f.has, "has"), created: integer(f.created, "created"), chats: list(f.chats, "chats", (c) => id(c, "chat")), bots: f.bots === undefined ? [] : list(f.bots, "bots", (x) => { const b = object(x, "bot"); return { id: id(b.id, "bot"), given: b.given === true } }), ...(f.made === undefined ? {} : { made: parseMade(f.made) }) }
+  return { id: id(f.id), ...about(f), has: integer(f.has, "has"), created: integer(f.created, "created"), chats: list(f.chats, "chats", (c) => id(c, "chat")), bots: f.bots === undefined ? [] : list(f.bots, "bots", (x) => { const b = object(x, "bot"); return { id: id(b.id, "bot"), given: b.given === true } }), ...(f.made === undefined ? {} : { made: parseMade(f.made) }), ...(f.words === undefined ? {} : { words: text(f.words, "words") }), ...hearable(f) }
 }
 function parseMade(x: unknown): MadeFile {
   const m = object(x, "made")
@@ -456,6 +461,11 @@ export const parseSpaces = (x: unknown): Space[] => list(object(x, "answer").peo
   const p = object(y, "person")
   return { person: id(p.person, "person"), name: text(p.name, "name"), used: integer(p.used, "used"), limit: p.limit === null ? null : integer(p.limit, "limit") }
 })
+/** One that only a newer server knows is left out. */
+function hearable(f: Record<string, unknown>): Hearable {
+  const h = f.heard === undefined ? undefined : object(f.heard, "heard"), state = heardStates.find((x) => x === h?.state)
+  return { ...(f.voice === true ? { voice: true } : {}), ...(h && state ? { heard: { state, ...(h.through === undefined ? {} : { through: integer(h.through, "through") }), ...(h.language === undefined ? {} : { language: text(h.language, "language") }), ...(h.problem === undefined ? {} : { problem: text(h.problem, "problem") }) } } : {}) }
+}
 /** How large sound or a video can be, in bytes, as the owner says. Null: as large as there is room for. */
 export type Largest = { bytes: number | null }
 export const parseLargest = (x: unknown): Largest => { const { bytes } = object(x, "answer"); return { bytes: bytes === null ? null : integer(bytes, "bytes") } }
@@ -463,7 +473,7 @@ function parseAdded(x: unknown): AddedFile {
   const f = object(x, "file")
   if (f.id === null) return { id: null, name: text(f.name, "name"), state: "gone" }
   const part = f.part === undefined ? undefined : object(f.part, "part")
-  return { id: id(f.id), ...about(f), ...(part ? { part: { tokens: integer(part.tokens, "tokens"), of: integer(part.of, "of") } } : {}), ...(f.wide === undefined ? {} : { wide: integer(f.wide, "wide"), high: integer(f.high, "high") }) }
+  return { id: id(f.id), ...about(f), ...(part ? { part: { tokens: integer(part.tokens, "tokens"), of: integer(part.of, "of") } } : {}), ...(f.wide === undefined ? {} : { wide: integer(f.wide, "wide"), high: integer(f.high, "high") }), ...hearable(f) }
 }
 
 export function parseMessage(x: unknown): Message {
@@ -607,6 +617,14 @@ export type MeaningState = { on: boolean; ready: boolean; size: number; got: num
 export function parseMeaning(x: unknown): MeaningState {
   const m = object(x, "meaning")
   return { on: m.on === true, ready: m.ready === true, size: integer(m.size, "size"), got: integer(m.got, "got"), ...(m.problem === undefined ? {} : { problem: text(m.problem, "problem") }) }
+}
+/** One recording takes about 400 MB, and Fenir needs some too. */
+export const usualKeeps = 1000
+/** Hearing recordings on Fenir's computer. `languages`: codes of all that it knows. `mine`: what this person speaks, none until they said so. `fetching`: how far its download is, in bytes. `keeps`: how many MB of memory have to be free before a person's further recording begins, null for no limit. */
+export type HearingState = { on: boolean; languages: string[]; mine: string[]; keeps: number | null; fetching?: { size: number; got: number }; problem?: string }
+export function parseHearing(x: unknown): HearingState {
+  const h = object(x, "hearing"), f = h.fetching === undefined ? undefined : object(h.fetching, "fetching"), codes = (y: unknown, name: string) => list(y, name, (c) => text(c, "language"))
+  return { on: h.on === true, languages: codes(h.languages, "languages"), mine: codes(h.mine, "mine"), keeps: h.keeps === undefined ? usualKeeps : h.keeps === null ? null : integer(h.keeps, "keeps", 1), ...(f ? { fetching: { size: integer(f.size, "size"), got: integer(f.got, "got") } } : {}), ...(h.problem === undefined ? {} : { problem: text(h.problem, "problem") }) }
 }
 /** Which Fenir is installed, null if it runs from its source. `owner`: what only the owner gets, and only of a release. */
 export type NewerState = { version: string | null; owner: null | {

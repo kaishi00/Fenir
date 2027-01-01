@@ -647,7 +647,7 @@ describe("a picture", { tags: ["file.read"] }, () => {
     // As it is when the person had it answered before the picture was there.
     db.prepare("UPDATE message_files SET seen = 0, told = 'it had not arrived' WHERE message = ?").run(from)
     handOn(db, chat, [from], begins)
-    tell(db, task, { reads: true, room: null })
+    tell(db, task, { before: db.prepare("SELECT id FROM messages WHERE chat = ? ORDER BY created DESC").get(task)!.id as string, reads: true, room: null })
     assert.equal(picturesWith(db)(begins).length, 1)
     assert.match(db.prepare("SELECT told FROM message_files WHERE message = ?").get(begins)!.told as string, /"cat\.jpg": a picture\./)
   })
@@ -762,7 +762,7 @@ describe("a picture", { tags: ["file.read"] }, () => {
       await h.a.answered(h.ana, chat)
     }
     assert.equal(h.sees().length, 44)
-    assert.deepEqual(h.a.ai.notes.at(-1)!.flatMap((n) => /You can't see .*?pictures/.exec(n) ?? []), ["You can't see the pictures", "You can't see the first of the pictures"])
+    assert.deepEqual(h.a.ai.notes.at(-1)!.flatMap((n) => /You can't see .*?pictures/.exec(n) ?? []), ["You can't see the pictures", "You can't see the first 1 of the 9 pictures"])
   })
   test("large ones stay out before a provider refuses them all, and the newest always goes", async (t) => {
     const h = await gallery(t), chat = await h.open(), ids: string[] = [], large = jpeg(1600, 1200, "", "x".repeat(2.9 * 2 ** 20))
@@ -1012,6 +1012,7 @@ describe("sound and video", { tags: ["file.play"] }, () => {
   test("the kinds that begin alike are told apart, and text that begins like one stays text", async (t) => {
     const h = await home(t), kind = async (bytes: Buffer | string) => { const f = await h.get(await h.add("x", Buffer.from(bytes as string))); return [f.type, f.state] }
     assert.deepEqual(await kind("ID3 is how the names in old music files are kept."), ["text/plain", "ready"])
+    assert.deepEqual(await kind("The ftypisom box comes first in such a file."), ["text/plain", "ready"])
     assert.deepEqual(await kind(Buffer.concat([Buffer.from("ID3\x04\0\0\0\0\0\0", "latin1"), media("voice.mp3")])), ["audio/mpeg", "ready"])
     for (const second of [0xf0, 0xf1, 0xf8, 0xf9]) assert.deepEqual(await kind(Buffer.from([0xff, second, 0x50, 0x80, 0, 0, 0, 0, 0, 0, 0, 0])), ["audio/aac", "ready"])
     const ogg = (first: string) => Buffer.concat([media("voice.ogg").subarray(0, 28), Buffer.from(first, "latin1")])
@@ -1020,7 +1021,7 @@ describe("sound and video", { tags: ["file.play"] }, () => {
     assert.deepEqual([await kind(other("clip.webm")), await kind(other("voice.webm"))], [["video/x-matroska", "ready"], ["audio/x-matroska", "ready"]])
     // A long recording has long tables, and its picture can come after them.
     const box = (name: string, ...of: Buffer[]) => { const b = Buffer.concat([Buffer.alloc(8), ...of]); b.writeUInt32BE(b.length); b.write(name, 4, "latin1"); return b }
-    const track = (of: string) => box("trak", box("mdia", box("hdlr", Buffer.alloc(8), Buffer.from(of), Buffer.alloc(12)), box("stbl", Buffer.alloc(5 * 2 ** 20))))
+    const track = (of: string) => box("trak", box("edts", Buffer.alloc(100_000)), box("mdia", box("hdlr", Buffer.alloc(8), Buffer.from(of), Buffer.alloc(12)), box("stbl", Buffer.alloc(5 * 2 ** 20))))
     const film = (...of: string[]) => Buffer.concat([box("ftyp", Buffer.from("isom\0\0\0\0")), box("moov", ...of.map(track))])
     assert.deepEqual([await kind(film("soun", "vide")), await kind(film("soun"))], [["video/mp4", "ready"], ["audio/mp4", "ready"]])
   })

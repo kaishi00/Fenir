@@ -347,6 +347,15 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person can send sound and video, up to a size that the owner sets or takes away, and play them in the chat before all of it has loaded.",
     joined: true,
   },
+  "file.heard": {
+    promise: "What is said in a recording is written out on Fenir's own computer, and its bot gets it as text with times. The message shows how far that is, and nothing else waits for it. A wrong language can be corrected, and one can go on without.",
+  },
+  "file.seen": {
+    promise: "A bot whose model can see gets pictures out of a video with their moments, one a second or spread over a longer one, beside what is said in it.",
+  },
+  "chat.voice": {
+    promise: "What a person speaks into Fenir is in the chat at once, and its words appear with it. They count as the person's own, like typed ones.",
+  },
   "memory.remember": {
     promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",
     joined: true,
