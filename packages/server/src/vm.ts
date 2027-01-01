@@ -15,10 +15,10 @@ import { openWeb } from "./web/settings.ts"
 
 const lookMs = 500, idleMs = 600_000, longestWaitMs = 60_000, haltMs = 120_000, makeAgainMs = 300_000, endMs = 10_000
 
-export function openVm(server: Server, pairing: Pairing, o: { idleMs?: number; own?: () => string[] } = {}) {
+export function openVm(server: Server, pairing: Pairing, o: { idleMs?: number } = {}) {
   const file = path.join(server.dir, "household.json"), wanted = path.join(server.dir, householdWanted), there = fs.existsSync(file)
   let child: ChildProcess | undefined, looking: NodeJS.Timeout | undefined, closed = false, failed = false, waitMs = 1000, notBefore = 0
-  const web = openWeb(server), wayOut = openWayOut(openHome({ networks: () => [...web.home(), ...o.own?.() ?? []] }))
+  const wayOut = openWayOut(openHome({ networks: openWeb(server).home }))
 
   const words = (x: unknown) => list(x, "a program", (w) => text(w, "a word")), listeners: ((what?: string) => void)[] = [], say = (what?: string) => {
     try { for (const f of listeners) f(what) } catch (e) { console.error(`Why the household waits can't be saved: ${(e as Error).message}`) }

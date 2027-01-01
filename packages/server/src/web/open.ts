@@ -47,7 +47,7 @@ export function openOutside(home: Home, o: { names?: () => string[]; also?: { ad
     if (o.names?.().includes(name.replace(/\.$/, "").toLowerCase())) throw new Refused("That is Fenir's own address, which isn't opened.")
     const ips = net.isIP(name) ? [{ address: name, family: net.isIP(name) }] : await resolve(name).catch(() => [])
     if (!ips.length) throw new Refused("There is no site at this address.")
-    const inside = await Promise.all(ips.map((ip) => (ip.address === o.also?.address && port === o.also.port ? false : home.has(ip.address, name, port)))), may = ips.filter((_, i) => !inside[i])
+    const inside = await Promise.all(ips.map((ip) => (ip.address === o.also?.address && port === o.also.port ? false : home.has(ip.address)))), may = ips.filter((_, i) => !inside[i])
     if (!may.length) throw new Refused("This address is inside the home, or Fenir can't tell that it isn't. It isn't opened.")
     return may
   }

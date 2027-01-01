@@ -39,7 +39,7 @@ test("a Swift package builds", { skip: process.platform !== "darwin" || spawnSyn
   assert.deepEqual(outcome, { kind: "ended", exitCode: 0 }, printed.slice(-6000))
 })
 
-const records: Record<string, { command: string; hosts?: string[]; web?: true }> = windows ? {
+const records: Record<string, { command: string; hosts?: string[] }> = windows ? {
   "git clone": { command: "git clone --depth 1 https://github.com/octocat/Hello-World.git", hosts: ["github.com"] },
   "curl.exe": { command: "curl.exe -sS -o NUL -w '%{http_code}' https://registry.npmjs.org/-/ping", hosts: ["registry.npmjs.org"] },
   "cargo build": { command: "cargo init --name try . ; cargo add itoa ; cargo build", hosts: ["index.crates.io", "static.crates.io", "crates.io"] },
@@ -47,14 +47,13 @@ const records: Record<string, { command: string; hosts?: string[]; web?: true }>
 } : {
   "git clone": { command: "git clone --depth 1 https://github.com/octocat/Hello-World.git", hosts: ["github.com"] },
   curl: { command: "curl -fsS https://registry.npmjs.org/-/ping", hosts: ["registry.npmjs.org"] },
-  "curl with the web": { command: "curl -fsS https://registry.npmjs.org/-/ping", web: true },
   ...(process.platform === "darwin" ? {
     "pnpm 12": { command: "echo '{\"dependencies\":{\"typescript\":\"7.1.2\"}}' > package.json && pnpm install", hosts: ["registry.npmjs.org"] },
     // Apple's build tool goes by neither TMPDIR nor the name that Apple's libraries use, only by the folder all programs share.
     xcodebuild: { command: "xcodebuild build-for-testing -scheme Try -destination 'generic/platform=iOS Simulator' -derivedDataPath build", hosts: [] },
   } : {}),
 }
-for (const [name, { command, hosts = [], web }] of Object.entries(records))
+for (const [name, { command, hosts = [] }] of Object.entries(records))
   test(`records: ${name}`, async (t) => {
     const tool = command.split(" ")[0]!
     const { status, error } = spawnSync(windows ? "where" : "which", [tool])
@@ -62,6 +61,6 @@ for (const [name, { command, hosts = [], web }] of Object.entries(records))
     if (status !== 0) return t.diagnostic(`${name}: {"kind":"missing"}`)
     const c = computer(t)
     if (name === "xcodebuild") fs.cpSync(fixture("ios"), c.work("j1"), { recursive: true })
-    const { outcome, printed } = await c.end(c.start(command, { hosts, ...(web ? { web } : {}), timeoutMs: 180_000 }), 240_000)
+    const { outcome, printed } = await c.end(c.start(command, { hosts, timeoutMs: 180_000 }), 240_000)
     t.diagnostic(`${name}: ${JSON.stringify(outcome)}\n${printed.length > 6000 ? `${printed.slice(0, 4500)}\n…\n${printed.slice(-1500)}` : printed}`)
   })

@@ -94,23 +94,6 @@ describe("room for each person", { skip: process.platform !== "linux", tags: ["w
     assert.deepEqual(both.outcome, { kind: "stopped", by: "disk" })
     await c.end(talks)
   })
-  test("one that ends right after a look is looked at again, also when others made room meanwhile", async (t) => {
-    const dir = folder(t), over = new AbortController()
-    let left = 1e11
-    const room = await openRoom({ folder: dir, outputs: () => [], most: mb, free: () => left += 50 * mb })
-    if (!("watch" in room)) return assert.fail(room.why)
-    const watching = room.watch(over.signal).catch(() => undefined)
-    await new Promise((r) => setTimeout(r, 30))
-    fs.writeFileSync(path.join(dir, "big"), Buffer.alloc(20 * mb, 1))
-    assert.match((await room.after?.()) ?? "", /Files from commands take/)
-    over.abort()
-    await watching
-  })
-  test("the owner can give more, or take the limit away", async (t) => {
-    const c = computer(t), portion = (disk: number | null) => ({ portion: { memory: 50, processes: 1024, disk, hours: null } })
-    fs.writeFileSync(path.join(c.runner, "identity.json"), JSON.stringify({ containedOnly: true }))
-    for (const disk of [1, null]) assert.deepEqual((await c.end(c.start("head -c 5M /dev/zero > a; echo fine", portion(disk)))).outcome, { kind: "ended", exitCode: 0 })
-  })
   test("nothing more starts with twice as much, or with the disk full", async (t) => {
     const c = shared(t)
     fs.writeFileSync(path.join(c.work("j2"), "big"), Buffer.alloc(70 * mb, 1))

@@ -76,9 +76,6 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
       notes.push(r.messages.flatMap((m, i) => (m.from === "person" && m.notes ? [`${i} ${m.notes}`] : [])))
       r = { ...r, messages: r.messages.map((m) => (m.from === "person" ? { from: m.from, text: m.text } : m)) }
       asked.push(r)
-      // A task can't end while a command of it runs. Asked again and again without a pause, nothing else here would get a turn, so that command would never end.
-      const last = r.messages.at(-1)
-      if (last?.from === "tool" && last.name === "end_task") await pause(20)
       const way: Way = { how: "done" }, thought = o.thinks?.(r, asked.length)
       if (thought !== undefined) for (const piece of ["", ...thought.match(/[^]{1,9}/g) ?? []]) r.think?.(piece)
       return ending(r, await answer(r, way), way)

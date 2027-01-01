@@ -12,14 +12,12 @@ test("a runner has a part of its own only where the system gave it one", () => {
 })
 
 // The files are ordinary ones here. That the system obeys them is checked where it is installed (scripts/stage4/own-account.ts).
-test("a person gets half of what everyone has together, or what the owner says", (t) => {
+test("a person gets half of what everyone has together", (t) => {
   const part = folder(t)
-  assert.equal(takeShare("ben", undefined, 42, undefined), false)
-  assert.equal(takeShare("ben", undefined, 42, part), false)
+  assert.equal(takeShare("ben", 42, undefined), false)
+  assert.equal(takeShare("ben", 42, part), false)
   fs.writeFileSync(path.join(part, "memory.max"), "8000\n")
-  assert.equal(takeShare("ben", undefined, 42, part), true)
+  assert.equal(takeShare("ben", 42, part), true)
   const read = (name: string) => fs.readFileSync(path.join(part, "person-ben", name), "utf8")
   assert.deepEqual([read("memory.max"), read("pids.max"), read("cgroup.procs")], ["4000", "1024", "42"])
-  takeShare("ben", { memory: 25, processes: null }, 42, part)
-  assert.deepEqual([read("memory.max"), read("pids.max")], ["2000", "max"])
 })

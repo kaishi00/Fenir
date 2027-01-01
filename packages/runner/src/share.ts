@@ -4,7 +4,8 @@
 // with an older systemd, only the limit for everyone together holds.
 import fs from "node:fs"
 import path from "node:path"
-import { usualPortion, type Portion } from "@fenir/protocol"
+
+const mostProcesses = 1024
 
 /** `lines`: /proc/self/cgroup. The part that belongs to the runner, or undefined if it has none of its own. */
 export function ownPart(lines: string, root = "/sys/fs/cgroup"): string | undefined {
@@ -13,14 +14,14 @@ export function ownPart(lines: string, root = "/sys/fs/cgroup"): string | undefi
 }
 
 /** Puts a process, and what it starts from then on, into this person's share. Says whether it could. */
-export function takeShare(space: string, { memory, processes }: Pick<Portion, "memory" | "processes"> = usualPortion, pid = process.pid, part = process.platform === "linux" ? ownPart(fs.readFileSync("/proc/self/cgroup", "utf8")) : undefined): boolean {
+export function takeShare(space: string, pid = process.pid, part = process.platform === "linux" ? ownPart(fs.readFileSync("/proc/self/cgroup", "utf8")) : undefined): boolean {
   if (!part) return false
   try {
     const mine = path.join(part, `person-${space}`), all = fs.readFileSync(path.join(part, "memory.max"), "utf8").trim()
     fs.writeFileSync(path.join(part, "cgroup.subtree_control"), "+memory +pids")
     fs.mkdirSync(mine, { recursive: true })
-    if (all !== "max") fs.writeFileSync(path.join(mine, "memory.max"), memory === null ? "max" : String(Math.floor(Number(all) * memory / 100)))
-    fs.writeFileSync(path.join(mine, "pids.max"), processes === null ? "max" : String(processes))
+    if (all !== "max") fs.writeFileSync(path.join(mine, "memory.max"), String(Math.floor(Number(all) / 2)))
+    fs.writeFileSync(path.join(mine, "pids.max"), String(mostProcesses))
     fs.writeFileSync(path.join(mine, "cgroup.procs"), String(pid))
     return true
   } catch { return false }

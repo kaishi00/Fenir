@@ -192,7 +192,7 @@ CREATE TABLE pieces (
   4. Networks that the owner adds to a list in the settings.
 
   If any of this can't be read, the address is refused. It also counts for the address where Firecrawl says that it ended. All of it is in one small module, `packages/server/src/home.ts` (`openHome().has(ip)`), that knows nothing of web pages: the filter for commands and browsers in stage 4 uses it too.
-- **What the server can't see,** so the settings say it beside that list: the home's own public IPv4 address, through which a router may lead back inside, if neither the router says it (NAT-PMP) nor a public name of Fenir's leads there (`packages/server/src/web/own.ts`; where it is known, only its ports 80 and 443 open); networks with public addresses that aren't in its /48 and are reached through the same router; and in a container, the home's network around it, since it sees only the container's.
+- **What the server can't see,** so the settings say it beside that list: the home's own public IPv4 address, through which a router may lead back inside; networks with public addresses that aren't in its /48 and are reached through the same router; and in a container, the home's network around it, since it sees only the container's.
 - `http` and `https`, on any port (Eric, 2027-01-01), no name or password in the address. At most 5 redirects.
 - A name can lead to several addresses. Only those that aren't inside the home are connected to.
 - No cookies, no sign-in, no referrer. The program's name is `Fenir`, without a version or anything about the household.
