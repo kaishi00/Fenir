@@ -82,12 +82,11 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
     if (going.has(b)) return
     going.add(b)
     try {
-      // For another Fenir or another person it stays until theirs is open here again.
+      // For another Fenir it stays until that is open here again, and for another person until they are signed in.
       for (let tries = 0; backs().includes(b) && b.at === o.fenir() && !closing.signal.aborted; tries++) {
         const me = await call("GET", "/v1/me").catch(() => undefined)
         if (me?.ok) {
-          if ((await me.json().catch(() => ({})) as { space?: unknown }).space !== b.space) return
-          const r = await call("PUT", `/v1/chats/${b.chat}/browser/turn`, { turn: "bot", given: true }).catch(() => undefined)
+          const its = (await me.json().catch(() => ({})) as { space?: unknown }).space === b.space, r = its ? await call("PUT", `/v1/chats/${b.chat}/browser/turn`, { turn: "bot", given: true }).catch(() => undefined) : undefined
           if (r?.ok || r?.status === 404 /* the chat is gone */) return forget((x) => x === b)
         }
         await pause(Math.min(500 * 2 ** tries, 30_000), undefined, { signal: closing.signal }).catch(() => {})
