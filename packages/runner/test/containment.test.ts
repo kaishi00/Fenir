@@ -5,11 +5,13 @@ import fs from "node:fs"
 import http from "node:http"
 import { randomBytes } from "node:crypto"
 import { once } from "node:events"
+import dns from "node:dns/promises"
 import os from "node:os"
 import path from "node:path"
 import type { AddressInfo } from "node:net"
 import { describe, test, type TestContext } from "node:test"
 import { promisify } from "node:util"
+import { hasPublicName } from "@fenir/home"
 import { askToStop } from "../src/holder.ts"
 import { checkContainment, ownFolders, permissionTurn, windowsPorts } from "../src/containment.ts"
 import { computer } from "./contained.ts"
@@ -115,6 +117,14 @@ describe("escapes", { concurrency: 3, tags: ["work.contain"] }, () => {
     const c = computer(t), s = await site(t), other = await site(t), named = `${lan()}:${s.port}`
     const { printed } = await c.end(c.start([named, `${lan()}:${other.port}`].map((h) => `curl${windows ? ".exe" : ""} -s -m 10 http://${h}/`).join("; "), { web: true, hosts: [named] }))
     assert.deepEqual([s.reached(), other.reached()], [1, 0], printed)
+  })
+
+  test("a name in the home that the owner named is reached, with the web and without, and by nobody else", { skip: (!lan() || !os.hostname() || hasPublicName(os.hostname())) && "this computer has no name at home" }, async (t) => {
+    const c = computer(t), s = await site(t), name = os.hostname(), ips = (await dns.lookup(name, { all: true }).catch(() => [])).map((x) => x.address)
+    if (!ips.length) return t.skip("nobody here knows this computer's name")
+    const ask = async (o: object) => (await c.end(c.start(`curl${windows ? ".exe" : ""} -s -m 10 http://${name}:${s.port}/`, o))).printed
+    for (const web of [{}, { web: true }]) assert.match(await ask({ ...web, hosts: [name] }), /reached/)
+    assert.doesNotMatch(await ask({ web: true }), /reached/)
   })
 
   test("reading what another person's command left", async (t) => {

@@ -216,8 +216,9 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
   const links: string[] = [], name = `fenir-${id}`
   // The sandbox hands every connection that it allows on to this, which looks for itself where that goes. Only this computer's own names it would open directly.
   const outside = openHome({ networks: () => l.networks }), named = new Set(l.hosts.map((h) => h.toLowerCase()))
-  // An address in the home that its person named stays open to the owner's. Nothing else there does.
-  const filter = (l.homeClosed || l.web) && !l.out ? openWayOut({ has: async (ip, name, port) => !(!l.homeClosed && name === ip && (named.has(ip) || named.has(`${ip}:${port}`))) && outside.has(ip, name, port) }) : undefined
+  // What is in the home and its person named stays open to the owner's. Nothing else there does. The sandbox itself opens no name that leads there.
+  const isNamed = (name: string, port: number) => !hasPublicName(name) && [name, `${name}:${port}`].some((n) => named.has(n.toLowerCase())), atHome = [...named].some((h) => h !== "*" && !hasPublicName(h) && !net.isIP(h.replace(/:\d+$/, "")))
+  const filter = (l.homeClosed || l.web || atHome) && !l.out ? openWayOut({ has: async (ip, name, port) => !(!l.homeClosed && isNamed(name, port)) && outside.has(ip, name, port) }) : undefined
   const close = async () => {
     filter?.close()
     filter?.closeAllConnections()

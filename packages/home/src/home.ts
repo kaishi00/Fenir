@@ -23,10 +23,12 @@ const outside = { ipv4: ["198.41.0.4", "192.5.5.241", "193.0.14.129"], ipv6: ["2
 type Interfaces = ReturnType<typeof os.networkInterfaces>
 const kindOf = (ip: string) => (net.isIPv6(ip) ? "ipv6" : "ipv4")
 
-/** A site by its name. The rest is a way to this computer or into the home: an address, however it is written, or a name without a dot. */
+/** What names end in that only a home or an office knows (RFC 6762 and 8375, and what ICANN gives nobody), and what some routers use. */
+const homeNames = /\.(localhost|local|internal|home\.arpa|home|lan|localdomain)$/
+/** A site by its name. The rest is a way to this computer or into the home: an address, however it is written, a name without a dot, or one that only the home knows. */
 export function hasPublicName(host: string): boolean {
   const name = host.toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "")
-  return /^(\*\.)?([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+([a-z]{2,63}|xn--[a-z0-9-]+)$/.test(name) && !name.endsWith(".localhost")
+  return /^(\*\.)?([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+([a-z]{2,63}|xn--[a-z0-9-]+)$/.test(name) && !homeNames.test(name)
 }
 
 /** A network as `192.0.2.0/24` or a single address, in one form. Undefined if it is neither. */

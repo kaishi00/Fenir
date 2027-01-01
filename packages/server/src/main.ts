@@ -14,7 +14,7 @@ import { openCommands } from "./commands.ts"
 import { openLocal } from "./local.ts"
 import { openVm } from "./vm.ts"
 import { openNames } from "./web/names.ts"
-import { openOwn } from "./web/own.ts"
+import { openOwn, type Found } from "./web/own.ts"
 import { openPairing } from "./pairing.ts"
 import { openPeople, plain, type People, type Person } from "./people.ts"
 import { serve } from "./routes.ts"
@@ -101,7 +101,7 @@ if (action === "reset-password") {
   if (!values["push-at"].every((x) => URL.canParse(x))) throw new Error("--push-at takes an address")
   if (!values["relay-at"].every((x) => URL.canParse(x))) throw new Error("--relay-at takes an address")
   const server = openServer(values.dir), people = openPeople(server)
-  const pairing = openPairing(server), local = openLocal(server, pairing), own = openOwn({ names: () => openNames(server).all(), saved: { get: () => JSON.parse(server.setting("own-address", () => "[]")) as string[], set: (all) => server.changeSetting("own-address", JSON.stringify(all)) } }), vm = openVm(server, pairing, { own })
+  const pairing = openPairing(server), local = openLocal(server, pairing), own = openOwn({ names: () => openNames(server).all(), saved: { get: () => JSON.parse(server.setting("own-address", () => "{}")) as Found, set: (all) => server.changeSetting("own-address", JSON.stringify(all)) } }), vm = openVm(server, pairing, { own })
   const web = serve(server, { people, vm, own, goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], relayAt: values["relay-at"], settleMs, meaning: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
   // It is asked here, on this computer, whatever other addresses the server has.
   const here = ({ "0.0.0.0": "127.0.0.1", "::": "[::1]", "::1": "[::1]" } as Record<string, string>)[values.host] ?? values.host

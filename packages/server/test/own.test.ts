@@ -4,7 +4,7 @@ import dgram from "node:dgram"
 import { once } from "node:events"
 import { test, type TestContext } from "node:test"
 import { openHome, openReach } from "@fenir/home"
-import { addressOutside, openOwn, routerIn } from "../src/web/own.ts"
+import { addressOutside, type Found, openOwn, routerIn } from "../src/web/own.ts"
 import { openOutside } from "../src/web/open.ts"
 
 const tags = ["web.read"], ours = "93.184.216.34", except = "except 80,443"
@@ -37,20 +37,22 @@ test("a router says its address outside, also if a question is lost, and one tha
 })
 
 test("what the router and Fenir's names say is home, without the websites there, and it is asked again when it may have changed", { tags }, async () => {
-  let now = 0, outside: string | undefined = ours
-  const names = ["fenir.example.com", "gone.example.com"], asked: string[] = [], own = openOwn({ now: () => now, router: async () => "192.168.1.1", outside: async (ip) => { asked.push(ip); return outside }, names: () => names, resolve: async (name) => name.startsWith("gone") ? Promise.reject(new Error("ENOTFOUND")) : [{ address: "93.184.216.40" }, { address: "192.168.1.5" }] })
+  let now = 0, down = false, outside: string | undefined = ours
+  const names = ["fenir.example.com", "gone.example.com"], asked: string[] = [], own = openOwn({ now: () => now, router: async () => "192.168.1.1", outside: async (ip) => { asked.push(ip); return outside }, names: () => names, resolve: async (name) => name.startsWith("gone") || down ? Promise.reject(new Error("ENOTFOUND")) : [{ address: "93.184.216.40" }, { address: "192.168.1.5" }] })
   assert.deepEqual(own(), names)
   await own.known()
   assert.deepEqual(own(), [`${ours} ${except}`, `93.184.216.40 ${except}`, ...names])
+  // Neither answers now. That takes nothing back.
   outside = undefined
+  down = true
   now = 600_000
   own()
   await own.known()
-  assert.deepEqual([own(), asked], [[`93.184.216.40 ${except}`, ...names], ["192.168.1.1", "192.168.1.1"]])
+  assert.deepEqual([own(), asked], [[`${ours} ${except}`, `93.184.216.40 ${except}`, ...names], ["192.168.1.1", "192.168.1.1"]])
 })
 
 test("what was found is there from the next start on, and a new name of Fenir's is looked up at once", { tags }, async () => {
-  let kept: string[] = [], names: string[] = []
+  let kept: Found = {}, names: string[] = []
   const open = (outside: string | undefined) => openOwn({ now: () => 0, saved: { get: () => kept, set: (all) => { kept = all } }, router: async () => "192.168.1.1", outside: async () => outside, names: () => names, resolve: async () => [{ address: "93.184.216.40" }] })
   await open(ours).known()
   const own = open(ours)
@@ -59,7 +61,7 @@ test("what was found is there from the next start on, and a new name of Fenir's 
   names = ["fenir.example.com"]
   own()
   await own.known()
-  assert.deepEqual([own(), kept], [[`${ours} ${except}`, `93.184.216.40 ${except}`, ...names], [ours, "93.184.216.40"]])
+  assert.deepEqual([own(), kept], [[`${ours} ${except}`, `93.184.216.40 ${except}`, ...names], { "": [ours], "fenir.example.com": ["93.184.216.40"] }])
 })
 
 test("a router with a public address isn't the home's, and is never asked", { tags }, async () => {

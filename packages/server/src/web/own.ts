@@ -42,24 +42,28 @@ export async function addressOutside(router: string, port = 5351): Promise<strin
   return promise.finally(() => { for (const t of timers) clearTimeout(t); socket.close() })
 }
 
+/** Addresses, by the name of Fenir's that leads there. What the router said is under "". */
+export type Found = Record<string, string[]>
+
 /** `names`: what Fenir itself goes by. `saved`: where what it found is kept, so that a start doesn't have to wait for it. The rest is for tests. */
-export function openOwn(o: { names: () => string[]; saved?: { get(): string[]; set(all: string[]): void }; router?: () => Promise<string | undefined>; outside?: typeof addressOutside; resolve?: (name: string) => Promise<{ address: string }[]>; now?: () => number }) {
+export function openOwn(o: { names: () => string[]; saved?: { get(): Found; set(all: Found): void }; router?: () => Promise<string | undefined>; outside?: typeof addressOutside; resolve?: (name: string) => Promise<{ address: string }[]>; now?: () => number }) {
   const now = o.now ?? Date.now, resolve = o.resolve ?? ((name) => dns.lookup(name, { all: true }))
-  let all = o.saved?.get() ?? [], looked = -Infinity, by = "", looking: Promise<void> = Promise.resolve()
+  let found = o.saved?.get() ?? {}, looked = -Infinity, by = "", looking: Promise<void> = Promise.resolve()
 
   async function look(): Promise<void> {
     const at = await (o.router ?? router)().catch(() => undefined)
     // One with a public address is a provider's, as where Fenir runs on a rented computer.
     const its = at === undefined || isPublic(at) ? undefined : await (o.outside ?? addressOutside)(at)
-    const behind = await Promise.all(o.names().map((name) => resolve(name).catch(() => [])))
-    all = [...new Set([...(its ? [its] : []), ...behind.flat().map((x) => x.address)])].filter(isPublic)
-    o.saved?.set(all)
+    // Who doesn't answer now hasn't taken back what it said before.
+    const behind = await Promise.all(o.names().map(async (name) => [name, await resolve(name).then((all) => all.map((x) => x.address), () => found[name] ?? [])] as const))
+    found = { "": its ? [its] : found[""] ?? [], ...Object.fromEntries(behind) }
+    o.saved?.set(found)
   }
   /** Networks that are home, and Fenir's own names, as for `openHome`. It looks again now and then, since a provider can change it, and when Fenir has a new name. */
   function own(): string[] {
     const names = o.names().filter(hasPublicName)
     if (now() - looked >= everyMs || names.join() !== by) { looked = now(); by = names.join(); looking = look().catch((e) => console.error(`The home's own address can't be found: ${(e as Error).message}`)) }
-    return [...all.map((ip) => `${ip} except ${websites.join(",")}`), ...names]
+    return [...[...new Set(Object.values(found).flat())].filter(isPublic).map((ip) => `${ip} except ${websites.join(",")}`), ...names]
   }
   own()
   return Object.assign(own, { /** Until what it looks for now is known. */ known: () => looking })

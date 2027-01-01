@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import net from "node:net"
 import os from "node:os"
 import { test } from "node:test"
-import { networkOf, openHome } from "../src/home.ts"
+import { hasPublicName, networkOf, openHome } from "../src/home.ts"
 
 type Interfaces = ReturnType<typeof os.networkInterfaces>
 const at = (address: string, bits: number, cidr: string | null = `${address}/${bits}`) => ({ address, cidr, netmask: "", mac: "", internal: false, family: net.isIPv6(address) ? "IPv6" : "IPv4", ...(net.isIPv6(address) ? { scopeid: 0 } : {}) }) as os.NetworkInterfaceInfo
@@ -85,6 +85,11 @@ test("a network that leaves some ports open is home at all others, and where the
 test("a name of the list is home wherever it leads, and another for the same address isn't", { tags: ["web.read"] }, async () => {
   const home = openHome({ ...computer(usual(), everywhere), networks: () => ["93.184.216.34 except 80,443", "fenir.example.com"] }), to = (name: string) => home.has("93.184.216.34", name, 443)
   assert.deepEqual(await Promise.all(["fenir.example.com", "Fenir.Example.com.", "blog.example.com"].map(to)), [true, true, false])
+})
+
+test("a name that only a home knows is no public one", () => {
+  const names = ["example.com", "nas.example.com", "local.example.com", "home.net", "nas", "nas.lan", "nas.local.", "nas.home.arpa", "nas.internal:8080", "x.localhost", "192.168.1.5"]
+  assert.deepEqual(names.filter(hasPublicName), names.slice(0, 4))
 })
 
 test("networks are taken in one form, or not at all", () => {
