@@ -14,6 +14,14 @@ test("what came of a task stands in the chat it came from, and leads to the task
   expect(server.unknown).toEqual([])
 })
 
+test("a finished task is saved as a workflow with one press, which asks its bot in the task", { tag: "@skill.save" }, async ({ page, open }) => {
+  const server = await open("task", { signedIn: true, after: "PUT /v1/chats/chat-2/read", path: "/chat/chat-2" })
+  await button(page, "Save as workflow: Compare boilers").click()
+  await expect(page).toHaveURL(onPhone(page) ? /\/chat\/chat-3$/ : /\/chat\/chat-2$/) // beside the chat, where there is room
+  await expect(page.getByRole("article").last()).toContainText("/learn") // the stand-in says what it was asked
+  expect(server.unknown).toEqual([])
+})
+
 test("a task whose answer was cut off says how it goes on, and offers nothing that the server refuses", { tag: "@task.steer" }, async ({ page, open }) => {
   // As it was recorded, but with an end that a stand-in for a model gives only when it is told to.
   const said = JSON.parse(JSON.stringify(recording("task")), (_, x) => (x?.from === "model" && x.chat === "chat-3" && x.state === "done" ? { ...x, state: "failed", problem: "The connection broke." } : x)) as ReturnType<typeof recording>
@@ -48,6 +56,14 @@ test("a bot's tasks are two presses away from its chat, those that need the pers
   await expect.poll(() => server.asked.filter((a) => a.includes("POST /v1/chats/chat-3/messages")).length).toBe(1)
   expect(server.asked.filter((a) => a.includes("POST /v1/chats/chat-2/messages"))).toEqual([])
   server.unknown.length = 0 // what it answers isn't recorded
+})
+
+test("what a bot handed to another one is with its own tasks, and says who does it", { tag: ["@task.find", "@bot.hand-over"] }, async ({ page, open }) => {
+  const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.id === "chat-3" && x.task ? { ...x, bot: "nova", task: { ...x.task, giver: x.bot, allowed: [] } } : x?.bots ? { ...x, bots: [...x.bots, { ...x.bots[0], id: "nova", name: "Nova", chat: "novas" }] } : x)) as ReturnType<typeof recording>
+  await open(said, beside)
+  await theTasks(page).click()
+  await expect(panel(page).getByRole("link", { name: /Compare boilers/ })).toContainText("Nova")
+  await expect(panel(page).getByRole("link", { name: /Read the lease/ })).not.toContainText("Nova")
 })
 
 test("a search looks at what is here at once, and then at everything that was said in them", { tag: "@task.find" }, async ({ page, open }) => {

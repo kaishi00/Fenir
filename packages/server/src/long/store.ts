@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto"
 import { notKept, type Gap } from "@fenir/protocol"
 import type { Tool } from "../answers.ts"
+import { handFiles, handText } from "../handing.ts"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import type { Kept } from "../kept/store.ts"
@@ -34,17 +35,32 @@ const stretchMs = 8
 
 /** Of `long l`: no file that only waits with a message for this bot, since the person can still take that back. */
 const given = "NOT EXISTS (SELECT 1 FROM file_bots WHERE file = l.file AND bot = l.bot AND given = 0)"
+/** Of `long l`: whether a chat was handed it, or its file, whose text can come or be written anew later. */
+const handedIn = (chat: string) => `(l.id IN (SELECT long FROM handed WHERE chat = ${chat}) OR l.file IN (SELECT file FROM handed_files WHERE chat = ${chat}))`
 type Kind = "page" | "search" | "file" | "output"
-type Row = { id: string; kind: Kind; name: string; address: string | null; tokens: number; pieces: number; gap: string | null }
+type Row = { id: string; kind: Kind; file?: string | null; name: string; address: string | null; tokens: number; pieces: number; gap: string | null }
 /** `texts`: all of it, in order, each from one page if it has pages. They are taken as they are saved. `chat`: none for a file, which `file` is the ID of. `links`: the addresses it leads to. `id`: if its code was already given to somebody. `gap`: what isn't there of it. */
 export type NewLong = { kind: Kind; id?: string; bot: string; chat?: string; file?: string; name: string; address?: string; texts: Iterable<{ text: string; page?: number }>; links?: string[]; gap?: Gap; pictures?: Picture[] }
 export type Saved = { id: string; code: string; tokens: number; pieces: number }
 
 export const codeOf = (id: string): string => `f-${id.slice(0, 8)}`
 const nothing = "There is nothing here with this code or name. A web page needs its whole address, with https:// at its beginning."
+/** What a chat may read of all that is saved: files of its bot, texts of the chats around it, and what another bot's chat named to it. */
+export const mayRead = `((l.bot = (SELECT bot FROM chats WHERE id = :chat) AND (l.kind = 'file' OR l.chat IN (SELECT value FROM json_each(:near)))) OR ${handedIn(":chat")}) AND l.whole = 1 AND ${given}`
+/** What the codes in a text stand for, for a chat that may read them. `id`: undefined if it can't, or there is nothing. `file`: one that it can use, also if nobody can read it, such as a picture. */
+function coded(db: Db, chat: string, text: string): { code: string; id: string | undefined; file: string | undefined }[] {
+  const all = [...text.matchAll(/(?<![\w-])f-([0-9a-f]{8})(?![\w-])/g)], around = all.length ? JSON.stringify(near(db, chat)) : ""
+  const file = db.prepare(`SELECT id FROM files WHERE id >= ?1 AND id < ?1 || '~' AND small_of IS NULL AND (id IN (SELECT file FROM file_bots WHERE given = 1 AND bot = (SELECT bot FROM chats WHERE id = ?2)) OR id IN (SELECT file FROM handed_files WHERE chat = ?2))`)
+  return all.map(([code, start]) => ({ code, file: file.get(start!, chat)?.id as string | undefined, id: db.prepare(`SELECT l.id FROM long l WHERE l.id >= :start AND l.id < :start || '~' AND ${mayRead}`).get({ start: start!, chat, near: around })?.id as string | undefined }))
+}
 /** The first code in what a task says to another that it can't read itself. */
-export const unreadable = (db: Db, chat: string, text: string): string | undefined => [...text.matchAll(/(?<![\w-])f-([0-9a-f]{8})(?![\w-])/g)].find(([, start]) => !db.prepare(`SELECT 1 FROM long l WHERE l.id >= ?1 AND l.id < ?1 || '~' AND l.bot = (SELECT bot FROM chats WHERE id = ?2)
-  AND (l.kind = 'file' OR l.chat IN (SELECT value FROM json_each(?3))) AND l.whole = 1 AND ${given}`).get({ 1: start!, 2: chat, 3: JSON.stringify(near(db, chat)) }))?.[0]
+export const unreadable = (db: Db, chat: string, text: string): string | undefined => coded(db, chat, text).find((c) => !c.id && !c.file)?.code
+/** What one chat names in a text to one of another bot, that one may read from then on: only that, and only there. */
+export function nameTo(db: Db, from: string, to: string, text: string): void {
+  const named = coded(db, from, text)
+  handText(db, to, named.flatMap((c) => c.id ?? []))
+  handFiles(db, to, named.flatMap((c) => c.file ?? []))
+}
 export const idOf = (code: string): string | undefined => /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(code.trim())?.[1]
 
 /** Without the tags that say where it begins and ends, or that Fenir's own words are in. Never longer than before. */
@@ -76,7 +92,7 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
 
   /** Saves all of one, a little at a time, so that nobody waits for it. */
   async function save(a: Access, { kind, id = randomUUID(), bot, chat, file, name, address, texts, links = [], gap, pictures = [] }: NewLong, signal?: AbortSignal): Promise<Saved> {
-    const db = chats.open(a), forgot = () => Number(db.prepare("SELECT forgot FROM bots WHERE id = ?").get(bot)?.forgot), before = forgot()
+    const db = chats.open(a), forgot = () => (chat === undefined ? Number(db.prepare("SELECT forgot FROM bots WHERE id = ?").get(bot)?.forgot) : forgotIn(db, chat)), before = forgot()
     chats.bot(a, bot)
     if (chat !== undefined && chats.get(a, chat).bot !== bot) throw new NotFound()
     db.prepare("INSERT INTO long (id, kind, bot, chat, file, name, address, created, gap) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, kind, bot, chat ?? null, file ?? null, name.toWellFormed(), address ?? null, now(), gap ? JSON.stringify(gap) : null)
@@ -126,12 +142,13 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
 
   /** What a code or an address stands for in this chat. Any other gives the same as one that doesn't exist. */
   function find(db: Db, bot: string, chat: string, what: string): Row {
-    const start = idOf(what), [by, value] = start === undefined ? ["l.address = ?1", what.trim()] : ["(l.id >= ?1 AND l.id < ?1 || '~' OR (l.file IS NOT NULL AND (substr(l.file, 1, 8) = ?1 OR EXISTS (SELECT 1 FROM long o WHERE o.file = l.file AND substr(o.id, 1, 8) = ?1))))", start]
-    const rows = db.prepare(`SELECT l.id, l.kind, l.name, l.address, l.tokens, l.gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l
-      WHERE ${by} AND l.bot = ?2 AND (l.kind = 'file' OR l.chat IN (SELECT value FROM json_each(?3))) AND l.whole = 1 AND ${given} ORDER BY l.created DESC, l.rowid DESC LIMIT 2`).all({ 1: value!, 2: bot, 3: JSON.stringify(near(db, chat)) }) as Row[]
-    if (rows.length === 1 || (rows.length && start === undefined)) return rows[0]!
+    const start = idOf(what), [by, value] = start === undefined ? ["l.address = :value", what.trim()] : ["(l.id >= :value AND l.id < :value || '~' OR (l.file IS NOT NULL AND (substr(l.file, 1, 8) = :value OR EXISTS (SELECT 1 FROM long o WHERE o.file = l.file AND substr(o.id, 1, 8) = :value))))", start]
+    const rows = db.prepare(`SELECT l.id, l.kind, l.file, l.name, l.address, l.tokens, l.gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l
+      WHERE ${by} AND ${mayRead} ORDER BY l.created DESC, l.rowid DESC LIMIT 2`).all({ value: value!, chat, near: JSON.stringify(near(db, chat)) }) as Row[]
+    // Two bots can each have a text of one file, and it is the same.
+    if (rows.length === 1 || (rows.length && (start === undefined || (rows[0]!.file !== null && rows[0]!.file === rows[1]!.file)))) return rows[0]!
     // A file is known by its name too, since the message that it came with can be in another chat.
-    const files = db.prepare(`SELECT id, kind, name, address, tokens, gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l WHERE bot = ? AND kind = 'file' AND whole = 1 AND ${given} ORDER BY created DESC, rowid DESC`).all(bot) as Row[], low = (x: string) => short(x, 1000).toLowerCase()
+    const files = db.prepare(`SELECT id, kind, name, address, tokens, gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l WHERE (bot = ?1 OR ${handedIn("?2")}) AND kind = 'file' AND whole = 1 AND ${given} ORDER BY created DESC, rowid DESC`).all({ 1: bot, 2: chat }) as Row[], low = (x: string) => short(x, 1000).toLowerCase()
     const same = files.find((f) => low(f.name) === low(what)), like = same ? [same] : files.filter((f) => low(what) && low(f.name).includes(low(what)))
     if (like.length === 1) return like[0]!
     const some = (like.length ? like : files).slice(0, mostNamed)
@@ -143,7 +160,7 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
   /** How much one more result may hold. Throws if that is next to nothing. */
   function room(a: Access, chat: string): number {
     const n = left(a, chat)
-    if (n < least) throw new Refused("There is no more room in this answer. Answer with what you have, and say what you didn't get to.")
+    if (n < least) throw new Refused("There is no room for more right now. If your older steps are put in short before your next one, read on then. Otherwise answer with what you have, and say what you didn't get to.")
     return n
   }
   /** What a model gets first of something that was just saved. `text`: makes it, in about so many bytes. */
@@ -185,7 +202,7 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
       if (held) throw new Refused(held)
       if (address === undefined) {
         await files?.().ready(a, bot, signal)
-        const picture = await files?.().pictureFor(a, bot, what)
+        const picture = await files?.().pictureFor(a, bot, what, chat)
         if (picture && sees === false) throw new Refused("This is a picture, and you can't see pictures.")
         if (picture) { const { name, code, ...it } = picture; return { text: `<outside>${pictureTop}${code}, "${short(name)}". You have it only for this answer, so note what matters.\n</outside>`, picture: it } }
         find(db, bot, chat, what)

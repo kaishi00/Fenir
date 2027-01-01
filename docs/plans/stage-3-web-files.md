@@ -27,7 +27,7 @@ In `tables.ts` each part adds its own steps at the end. B and C both add a kind 
 | --- | --- |
 | The definitions of `search_web`, `read` and `make_file` | 350 tokens. So the row "Tools" in stage-3.md goes from 500 to 850 |
 | One result of any of them | 2,000 tokens |
-| All of their results in one answer | As much as the model has room for: two thirds of it, with all else that the answer's tools gave. Until 2027-01-01 it was 12,000, and 10 pages (Eric took both out) |
+| All of their results in one answer | As much as it needs. When an answer's steps fill two thirds of what its model can read at once, the older ones are put in short and it reads on. Until 2027-01-01 it was 12,000, and 10 pages (Eric took both out) |
 | Requests that nobody asked for | None |
 
 `search_web` is only there if search is on and the bot may use the web. `read` is always there, for files and for what the chat has read, but opens no address if the bot may not use the web. What was sent to a model isn't changed later, so that providers can reuse it. The one exception is a forget.

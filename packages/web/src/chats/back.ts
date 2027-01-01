@@ -2,6 +2,7 @@
 import { go, pathOf, type Place } from "../places.ts"
 import { draft, giveBack, keep } from "./drafts.ts"
 import { takeBack } from "./send.ts"
+import { keepPicked, pickAgain, pickedFor } from "./skills.tsx"
 import { app } from "./state.ts"
 import { inBox, putInto } from "../files/uploads.ts"
 
@@ -10,6 +11,7 @@ export function bringBack(id: string): boolean {
   const u = takeBack(id)
   if (!u) return false
   const chat = pathOf({ id: "chat", chat: u.chat })
+  pickAgain(chat, u.skills ?? [])
   putInto(chat, u.files?.map((f) => f.id) ?? [])
   // Without it, a session that it would have started isn't there at all.
   if (u.make && !app.get().unsent.some((x) => x.chat === u.chat)) return toNew(u.make.bot, giveBack(chat, u.text), chat)
@@ -29,6 +31,8 @@ export function intoBox(chat: string, text: string): void {
 export function toNew(bot: string | undefined, text: string, from: string): true {
   const to: Place = bot ? { id: "new", bot } : { id: "new" }
   keep(from, "")
+  keepPicked(pathOf(to), pickedFor(from))
+  keepPicked(from, [])
   giveBack(pathOf(to), text)
   putInto(pathOf(to), inBox(from).map((f) => f.id))
   go(to)

@@ -42,6 +42,8 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
     listMs: 0,
     /** What a request takes, and how much of that it had read before. Without it, every answer says 20 and 5, and every call 20. */
     reads: undefined as ((r: Asked) => Read) | undefined,
+    /** How many results it wants before it answers a message that has it use a tool. */
+    rounds: 1,
     /** How long it thinks before it calls a tool. */
     callMs: 0,
     /** Answers every request with an error 503. */
@@ -86,7 +88,7 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
     if (p.down) return no(503, "Down for repairs")
     if (wrongKey) return no(401, `Incorrect API key provided: ${key}`)
     const read = p.reads?.(it), { input, cached } = read ?? { input: 20, cached: 5 }
-    const uses = /^use (\S+) ([^]*)$/.exec(text)
+    const uses = /^(?:\/learn )?use (\S+) ([^]*)$/.exec(text)
     if (uses && p.callMs) await pause(p.callMs)
     if (uses) return tool(uses[1]!, uses[2]!, turns.slice(at))
     if (text.startsWith("no tools") && body.tools?.length) return no(400, `${body.model} does not support tools`)
@@ -109,7 +111,7 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
     function tool(name: string, args: string, turns: any[]): void {
       const results = turns.flatMap((m: any): string[] => (m.role === "tool" ? [said(m)] : m.type === "function_call_output" ? [typeof m.output === "string" ? m.output : said({ content: m.output })]
         : (Array.isArray(m.content) ? m.content : m.parts ?? []).flatMap((c: any) => (c.type === "tool_result" ? [typeof c.content === "string" ? c.content : said(c)] : c.functionResponse ? [c.functionResponse.response.output ?? c.functionResponse.response.error] : []))))
-      const id = `answer-${p.asked.length}`, given = args.startsWith("{") ? JSON.parse(args) : { text: args }, json = JSON.stringify(given), found = results.length ? `It gave: ${results.join(", ")}` : undefined
+      const id = `answer-${p.asked.length}`, given = args.startsWith("{") ? JSON.parse(args) : { text: args }, json = JSON.stringify(given), found = results.length >= p.rounds ? `It gave: ${results.join(", ")}` : undefined
       const lines = (...events: any[]) => { res.writeHead(200, { "content-type": "text/event-stream" }); for (const e of events) res.write(`${style === "anthropic" ? `event: ${e.type}\n` : ""}data: ${JSON.stringify(e)}\n\n`) }
       if (style === "openai") {
         const chunk = (delta: object, finish_reason: string | null = null) => ({ id, object: "chat.completion.chunk", model: body.model, choices: [{ index: 0, delta, finish_reason }] })

@@ -45,7 +45,7 @@ async function run(chat: string): Promise<void> {
           change((a) => ({ ...a, older: { [chat]: null, ...a.older }, unsent: a.unsent.map(({ make, ...x }) => (x.chat === chat ? x : { ...x, ...(make ? { make } : {}) })) }))
         }
         if (u.files) await known(u.files) // their bytes can come later
-        const sent = await askMine("POST", `/v1/chats/${chat}/messages`, { id: u.id, text: u.text, ...(u.files ? { files: u.files.map((f) => f.id) } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...u.way }) as { message: unknown } | { chat: unknown }
+        const sent = await askMine("POST", `/v1/chats/${chat}/messages`, { id: u.id, text: u.text, ...(u.files ? { files: u.files.map((f) => f.id) } : {}), ...(u.skills ? { skills: u.skills.map((s) => s.id) } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...u.way }) as { message: unknown } | { chat: unknown }
         // Both take it out of the unsent ones. Without a message, it waits on the server, for the bot to be done or for its files.
         if ("message" in sent) putMessage(parseMessage(sent.message))
         else { putChat(parseChat(sent.chat)); letGo(u.id) }
@@ -70,15 +70,15 @@ function put(u: Unsent): void {
 }
 const withFiles = (from: string): { files?: Attached[] } => { const files = inside(from); return files.length ? { files } : {} }
 /** `from`: the message box that it was written in, whose files go with it. */
-export function send(chat: string, text: string, from: string, way?: Way): string {
+export function send(chat: string, text: string, from: string, way?: Way, skills: NonNullable<Unsent["skills"]> = []): string {
   const id = newId()
-  put({ id, chat, text, ...withFiles(from), created: Date.now(), how: "waiting", ...(way ? { way } : {}) })
+  put({ id, chat, text, ...withFiles(from), created: Date.now(), how: "waiting", ...(way ? { way } : {}), ...(skills.length ? { skills } : {}) })
   return id
 }
 /** Starts a session with this message, and gives its chat. */
-export function startWith(bot: string, model: Choice | null, text: string, from: string): { chat: string; message: string } {
+export function startWith(bot: string, model: Choice | null, text: string, from: string, skills: NonNullable<Unsent["skills"]> = []): { chat: string; message: string } {
   const chat = newId(), message = newId()
-  put({ id: message, chat, text, ...withFiles(from), created: Date.now(), how: "waiting", make: { bot, ...(model ? { model } : {}) } })
+  put({ id: message, chat, text, ...withFiles(from), created: Date.now(), how: "waiting", make: { bot, ...(model ? { model } : {}) }, ...(skills.length ? { skills } : {}) })
   return { chat, message }
 }
 export function tryAgain(id: string): void {

@@ -102,6 +102,15 @@ for (const style of styles) describe(`an address in ${style}'s format`, { tags: 
     assert.equal(p.asked[0]!.key, undefined)
   })
 
+  test("a certificate that isn't trusted won't be by itself, and one that couldn't be reached can be", async (t) => {
+    let code = ""
+    t.mock.method(globalThis, "fetch", async () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error("No"), { code }) }) })
+    for (const [c, passes] of [["ERR_TLS_CERT_ALTNAME_INVALID", false], ["DEPTH_ZERO_SELF_SIGNED_CERT", false], ["CERT_HAS_EXPIRED", false], ["ECONNREFUSED", true], ["EAI_AGAIN", true]] as const) {
+      code = c
+      await assert.rejects(openEndpoint(at("http://127.0.0.1:9/v1")).ask(request("say Hi")), (e) => because("refused")(e) && (e as EngineError).passes === passes, c)
+    }
+  })
+
   test("a count that never came is null", async (t) => {
     const said = await openEndpoint(at((await models(t)).address)).ask(request("no count Hello"))
     assert.ok(!("wait" in said))
@@ -277,7 +286,7 @@ describe("accounts", { tags: ["models.custom"] }, () => {
     const a = await app(t), logs: string[] = []
     for (const kind of ["log", "error", "warn"] as const) t.mock.method(console, kind, (...x: unknown[]) => { logs.push(x.join(" ")) })
     const ana = a.person("Ana", "owner"), p = await models(t), { id } = await add(a, ana, { address: p.address, key }), c = await chat(a, ana, id)
-    for (const text of ["fail", "refuse", "say Fine"]) { await a.send(ana, c, text); await a.answered(ana, c) }
+    for (const text of ["fail", "refuse", "say Fine"]) { await a.send(ana, c, text); await a.troubled(ana, c) }
     const seen = JSON.stringify([await a.messages(ana, c), await accounts(a, ana), await list(a, ana), logs])
     assert.ok(!seen.includes(key), seen)
     assert.equal(p.asked.length, 3)
