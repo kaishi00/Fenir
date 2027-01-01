@@ -35,6 +35,17 @@ test("a bot searches, opens what it found, and the person sees both", { tags: ["
   assert.deepEqual([(await h.get(h.ana)).today, (await h.get(h.ben)).today], [1, 0])
 })
 
+test("a link in the text of a result opens as the result itself does, and never leads into the home", { tags: ["web.read"] }, async (t) => {
+  const h = await home(t), chat = await h.a.chat(h.ana), other = await h.a.chat(h.ana), bens = await h.a.chat(h.ben)
+  await h.set({ on: true })
+  h.s.parallel = (r, res) => json(res, 200, result(r.body.id, [{ url: "https://beans.example/", title: "Beans", publish_date: null, excerpts: [`Sow in May, see [the table](${h.s.base}/table) or http://192.168.1.1/admin.`] }]))
+  await h.search(h.ana, chat)
+  const read = async (d: Device, where: string, what: string) => { h.a.ai.next.push({ name: "read", input: { what } }); return (await h.say(d, where)).text }
+  assert.match(await read(h.ana, chat, `${h.s.base}/table`), /error 404/) // it was asked for
+  assert.match(await read(h.ana, chat, "http://192.168.1.1/admin"), /home|network/i)
+  for (const [d, where, what] of [[h.ana, chat, `${h.s.base}/table?q=secret`], [h.ana, chat, `${h.s.base}/tables`], [h.ana, other, `${h.s.base}/table`], [h.ben, bens, `${h.s.base}/table`]] as const) assert.match(await read(d, where, what), /only opened if the person wrote it/, what)
+})
+
 test("a skill that searches the web is ready while the owner lets bots search", async (t) => {
   const h = await home(t), fits = async () => (await h.a.ok(h.ben, "GET", "/v1/skills")).skills[0].fits
   await h.a.ok(h.ben, "POST", "/v1/skills", { id: randomUUID(), bots: [], text: "---\nname: news\ndescription: Look for news\nallowed-tools: WebSearch\n---\nLook" })

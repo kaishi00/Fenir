@@ -6,6 +6,7 @@ import { Refused } from "../commands.ts"
 import { fits } from "../long/pieces.ts"
 import type { Long } from "../long/store.ts"
 import { transaction } from "../storage.ts"
+import { linksIn } from "./addresses.ts"
 import { didOnWeb, mayUseWeb, writingIn } from "./pages.ts"
 import type { Hit } from "./search.ts"
 import type { WebSettings } from "./settings.ts"
@@ -56,7 +57,7 @@ export function searchTool(chats: Chats, long: Long, web: WebSettings, now: () =
           db.prepare("UPDATE web SET done = 1 WHERE nr = ?").run(nr!)
           return { text: "This search found nothing.", ...didOnWeb(db, message) }
         }
-        const { id } = await long.save(a, { kind: "search", bot, chat, name: words[0]!, texts: hits.map((h) => ({ text: `## ${h.title}\n\n${from(h)}\n\n${h.text}` })), links: hits.map((h) => h.address) }, signal)
+        const { id } = await long.save(a, { kind: "search", bot, chat, name: words[0]!, texts: hits.map((h) => ({ text: `## ${h.title}\n\n${from(h)}\n\n${h.text}` })), links: [...hits.map((h) => h.address), ...hits.flatMap((h) => linksIn(h.text))] }, signal)
         db.prepare("UPDATE web SET long = ?, done = 1 WHERE nr = ?").run(id, nr!)
         const size = (x: string) => Buffer.byteLength(x), all = hits.slice(0, mostShown).map((h, i) => ({ text: h.text, top: `${i + 1}. ${h.title.slice(0, 200).toWellFormed()}\n${from(h)}\n` }))
         return {

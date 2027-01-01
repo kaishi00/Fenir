@@ -6,6 +6,7 @@ import { calm, move, rise } from "../motion.ts"
 import { go, pathOf } from "../places.ts"
 import { useStore } from "../store.ts"
 import { toNew } from "./back.ts"
+import { InChat } from "./codes.tsx"
 import { details, messages as load, missing, older, target } from "./load.ts"
 import { plain } from "./split.ts"
 import { Recap } from "./recap.tsx"
@@ -77,7 +78,7 @@ export function Chat({ id }: { id: string }) {
   const read = all.findLast((m) => m.from === "model" && (m.text || (m.count && m.count.kind !== "unknown"))), since = read?.from === "model" ? read.since : undefined
   // The first one that the model gets word for word, after its summary.
   const upto = chat?.summary?.upto, onward = upto === undefined ? undefined : shownRows.find((m, i) => m.created > upto && (from + i === 0 || all[from + i - 1]!.created <= upto))?.id
-  return <div className="flow" ref={flow}>
+  return <InChat value={id}><div className="flow" ref={flow}>
     <h2 className="unseen">Messages</h2>
     {up && <button className="text-button earlier" aria-disabled={wants} onClick={more}>{wants ? "Loading earlier messages" : "Earlier messages"}</button>}
     {since && !shownRows.some((m) => m.id === since) && <p className="note small muted">This chat is longer than the model can read. {bot?.name ?? "Fenir"} answers from a message further up, and you still see everything.</p>}
@@ -98,7 +99,7 @@ export function Chat({ id }: { id: string }) {
     {said?.from === "person" && !mine.length && chat?.doing === "nothing" && chat.kind !== "task" && chat.n > said.n && (waits ? <p className="small muted waits" role="status">{said.files?.some((f) => f.state === "failed" || f.state === "gone") ? `Not all of its files came. Once ${waits === 1 ? "the last one is" : "the others are"} there, you can have it answered without what is missing.` : `${bot?.name ?? "Fenir"} answers once ${waits === 1 ? "the file is" : "the files are"} there.`}</p> : <Unanswered of={said} />)}
     <Finished of={all.findLast((m) => m.from === "model")} name={bot?.name ?? "Fenir"} here={next !== undefined} />
     {button}
-  </div>
+  </div></InChat>
 }
 
 function Gone({ id, unsent, bot }: { id: string; unsent: Unsent[]; bot: string | undefined }) {
