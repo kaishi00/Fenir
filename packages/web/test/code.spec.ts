@@ -1,6 +1,6 @@
 // What a task changed in a repository, and what the person does with it.
 import type { Page } from "@playwright/test"
-import { button, expect, problem, test } from "./app.ts"
+import { button, expect, problem, test, toTask } from "./app.ts"
 import { coding, kitchen, now } from "./coding.ts"
 
 const onPhone = (page: Page) => page.viewportSize()!.width <= 760
@@ -79,7 +79,7 @@ test("an answer says which files it changed, and a push waits for a yes that say
 test("in the panel beside a chat, what a task changed takes the task's place, and leads back to it", { tag: "@code.good" }, async ({ page, open }) => {
   test.skip(onPhone(page), "a phone shows it as a page")
   const s = await coding(page, open, { path: "/chat/chat-2" }), side = page.getByRole("complementary", { name: "Task" })
-  await page.getByRole("link", { name: "Open the task" }).first().click()
+  await toTask(page).click()
   await button(side, "Changes").click()
   await expect(s.panel.getByRole("button", { name: /^tea\.ts/ })).toBeVisible()
   await expect(page).toHaveURL(/\/chat\/chat-2$/)
@@ -90,9 +90,9 @@ test("in the panel beside a chat, what a task changed takes the task's place, an
   await button(side, "Changes").press("Enter")
   await button(s.panel, "Close the changes").click()
   await expect(s.panel).toHaveCount(0)
-  await expect(page.getByRole("link", { name: "Open the task" }).first()).toBeFocused()
+  await expect(toTask(page)).toBeFocused()
   // It stays beside the chat while another page is open, and beside the task once that is the page.
-  await page.getByRole("link", { name: "Open the task" }).first().click()
+  await toTask(page).click()
   await button(side, "Changes").click()
   await expect(back).toBeVisible()
   await page.reload()
