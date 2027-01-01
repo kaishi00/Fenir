@@ -483,13 +483,15 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         await fs.promises.writeFile(at(a, disk), data, { mode: 0o600, flush: true })
         try {
           const media = mediaOf(data)
-          if (media) return void (type = await played(at(a, disk), media))
-          type = typeOf(data)
-          if (isPicture(type)) return
-          const head = await readInto(textAt(a, disk), readers[type]!, data, {}, end, reading)
-          type = head.type ?? type
-          reads = !!head.texts && type !== "application/zip"
-          if (reads && secrets.length) await without(textAt(a, disk), secrets, end)
+          if (media) type = await played(at(a, disk), media)
+          else {
+            type = typeOf(data)
+            if (isPicture(type)) return
+            const head = await readInto(textAt(a, disk), readers[type]!, data, {}, end, reading)
+            type = head.type ?? type
+            reads = !!head.texts && type !== "application/zip"
+            if (reads && secrets.length) await without(textAt(a, disk), secrets, end)
+          }
         } catch (e) { if (!(e instanceof Refused)) throw e }
         if (!reads) await fs.promises.writeFile(textAt(a, disk), `{}\n${JSON.stringify({ text: "Fenir can't read what is in this file." })}\n`, { mode: 0o600, flush: true })
       }))
