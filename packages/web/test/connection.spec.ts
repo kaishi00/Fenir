@@ -249,6 +249,17 @@ test("what an older version left out also comes back in a chat that is opened on
   await expect(its.first()).toBeVisible()
 })
 
+/** A new version, until the browser has changed to it, which it does in its own time. */
+async function comes(page: import("@playwright/test").Page, server: { newer?: boolean }): Promise<void> {
+  test.setTimeout(45_000)
+  server.newer = true
+  await page.evaluate(async () => {
+    navigator.serviceWorker.addEventListener("controllerchange", () => { (window as any).came = true })
+    await (await navigator.serviceWorker.getRegistration())!.update()
+  })
+  await page.waitForFunction(() => (window as any).came, null, { timeout: 25_000 })
+}
+
 test.describe("with the app kept on the device", () => {
   test.use({ serviceWorkers: "allow" })
   test("Fenir opens at once when the server takes 3 seconds for everything, and without one", { tag: "@app.saved-copy" }, async ({ page, open }) => {
@@ -376,8 +387,7 @@ test.describe("with the app kept on the device", () => {
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
     await page.evaluate(() => { (window as any).old = true })
     await expect(page.getByText("Fenir was updated")).toHaveCount(0)
-    server.newer = true
-    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update() })
+    await comes(page, server)
     await button(page, "Load the new version").click()
     await expect(page.getByText("What you haven’t finished on this page would be lost.")).toBeVisible()
     await expect(page.getByLabel("What to remind you of")).toHaveValue("Water the")
@@ -401,8 +411,7 @@ test.describe("with the app kept on the device", () => {
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
     await page.evaluate(() => { (window as any).old = true })
     await button(page, "Turn it on").click()
-    server.newer = true
-    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update() })
+    await comes(page, server)
     await button(page, "Load the new version").click()
     await expect(button(page, "Loading the new version")).toBeVisible()
     await page.waitForTimeout(300)
