@@ -136,11 +136,17 @@ summary links the PR's run that has it. To run one behavior's tests:
 
 ## Pull requests
 
-- Branch from main and open a PR. Main takes squash merges only.
+- Branch from main and open a PR. It is squashed when it merges, except PRs stacked on
+  each other: those go in one after another, each with a merge commit.
 - `CI Gate` must pass. A new CI job goes in `.github/workflows/ci.yml` and in
   the gate's `needs`, which makes it required.
-- The Mac jobs start once the Linux tests passed, because GitHub gives the whole
-  account five Macs. Main skips its own run if a PR passed with exactly its files.
+- GitHub gives the whole account five Macs. The Mac jobs start at once when one is
+  free, and otherwise once the Linux tests passed. Main skips its own run if a PR
+  passed with exactly its files.
+- A PR tries one update of an installed Fenir. The refused, broken and cut off ones
+  run too if it changes something about updates or installing. CI does all of it on
+  main every day, and a release needs such a run of its commit, started by hand if
+  there is none.
 - A browser test that measures how long something takes has the tag `@speed`, so
   that CI runs it alone. A test whose commands run in a box, or that closes a
   folder, works in `homeFolder`, since CI keeps other temporary files on another
@@ -203,6 +209,15 @@ GLM-5.3-Flash when neither can. A model whose key isn't set is skipped. The
 second reviewer runs only when the first finds no blockers. A PR that only
 touches docs and config gets the first reviewer alone. The workflow runs main's
 copy, so a change to it is first exercised by the review after it merges.
+
+Only what really matters holds up a merge (Eric, 2027-01-01): lost data,
+security or household isolation, a crash, or a feature that fails in normal use.
+So does a broken rule from the top of this page, and a test that fails by
+chance. The reviewers mark these "blocks the merge". Everything smaller, rare
+cases included, goes into a GitHub issue that links the review's comment and
+says what is needed, and the PR merges without another push. Optional polish and
+a point that an answer settles need no issue. Issues are fixed later, several in
+one PR. What a PR still needs a push for can bring its small fixes along.
 
 Editing a PR's description starts no review. After adding the link to Eric's
 approval of a restriction, someone who can push here runs the workflow by hand
