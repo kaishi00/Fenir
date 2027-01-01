@@ -24,7 +24,8 @@ cd / # the other accounts may not open the folder that this was started in
 [ -d "$from/node_modules" ] || fail "Run pnpm install first."
 if [ "$system" = Linux ]; then
   [ -d /run/systemd/system ] || fail "This needs systemd, which starts Fenir with the computer."
-  sh "$from/scripts/setup/linux.sh" # with what Node itself needs, so before it is used
+  # With what Node itself needs, so before it is used. On the way back it is there already, and the way back needs no connection.
+  [ -n "${FENIR_BACK:-}" ] || sh "$from/scripts/setup/linux.sh"
 fi
 "$node" -e 'const [a, b, c] = process.versions.node.split(".").map(Number); process.exit(a > 26 || (a === 26 && (b > 15 || (b === 15 && c >= 1))) ? 0 : 1)' || fail "Fenir needs Node 26.15.1 or later."
 
@@ -69,7 +70,9 @@ chmod -R u=rwX,go=rX "$app.new"
 
 # The browser of bots, for everyone here. Chats and commands work without it, so an installation doesn't fail for it.
 browsers=/opt/fenir-browsers
-if [ "$system" = Linux ]; then
+if [ "$system" = Linux ] && [ -n "${FENIR_BACK:-}" ]; then
+  if [ -f "$from/browser-ready" ]; then touch "$app.new/browser-ready"; fi
+elif [ "$system" = Linux ]; then
   echo "Getting the browser that bots use, which can take a minute."
   # get <the program's folder> [more]
   get() { in=$1; shift; PLAYWRIGHT_BROWSERS_PATH=$browsers "$in/node" "$(ls -d "$in/packages/browser/node_modules/playwright-core/cli.js" "$in/node_modules/playwright-core/cli.js" 2>/dev/null | head -n 1)" install --no-shell "$@" chromium >/dev/null; }
@@ -82,16 +85,110 @@ if [ "$system" = Linux ]; then
   if [ -d "$browsers" ]; then chmod -R u=rwX,go=rX "$browsers"; fi
 fi
 
+end_job() {
+  launchctl bootout "system/dev.fenir.$1" 2>/dev/null || true
+  while launchctl print "system/dev.fenir.$1" >/dev/null 2>&1; do sleep 1; done
+}
 # What the runner has started goes on meanwhile, and the new one finds it.
-if [ "$system" = Linux ]; then systemctl stop fenir-household.path fenir-household fenir-runner fenir 2>/dev/null || true
-else
-  for name in runner server; do
-    launchctl bootout "system/dev.fenir.$name" 2>/dev/null || true
-    while launchctl print "system/dev.fenir.$name" >/dev/null 2>&1; do sleep 1; done
+stop() {
+  if [ "$system" = Linux ]; then systemctl stop fenir-household.path fenir-household fenir-runner fenir 2>/dev/null || true
+  else
+    for name in runner server; do end_job "$name"; done
+  fi
+}
+start_again() {
+  if [ "$system" = Linux ]; then systemctl start fenir fenir-runner fenir-household.path
+  else for name in server runner; do launchctl bootstrap system "/Library/LaunchDaemons/dev.fenir.$name.plist"; done
+  fi
+}
+server_pid() {
+  if [ "$system" = Linux ]; then systemctl show -p MainPID --value fenir 2>/dev/null
+  else launchctl print system/dev.fenir.server 2>/dev/null | sed -n 's/^[[:space:]]*pid = //p' | head -n 1
+  fi
+}
+# Ends with 0 if it answers, 2 if it answers with an error and 1 if it doesn't. Says what its databases look like now.
+look_at_it() {
+  "$app/node" --input-type=module -e 'import fs from "node:fs"
+const [at, data] = process.argv.slice(1), is = await fetch(`${at}/v1/house`, { signal: AbortSignal.timeout(5000) }).then((r) => (r.ok ? 0 : 2), () => 1)
+console.log(fs.globSync("{server.db*,spaces/*/space.db*}", { cwd: data }).sort().map((f) => { const s = fs.statSync(`${data}/${f}`, { throwIfNoEntry: false }); return `${f} ${s?.size} ${s?.mtimeMs}` }).join("\n"))
+process.exit(is)' "$at" "$data"
+}
+# Whether it starts. It has a minute, and longer while the same program goes on, as when it changes large databases before it answers.
+# One that doesn't start ends and is started again, or answers with an error, or saves nothing for five minutes.
+answers() {
+  began=$(date +%s) since=$began moved=$began pid='' did=''
+  while true; do
+    code=0
+    is=$(look_at_it) || code=$?
+    if [ "$code" = 0 ]; then return 0; fi
+    now=$(date +%s)
+    if [ "$is" != "$did" ]; then did=$is moved=$now; fi
+    is=$(server_pid || true)
+    if [ "$is" != "$pid" ]; then pid=$is since=$now; fi
+    if [ $((now - began)) -ge 60 ] && { [ "$code" = 2 ] || [ "${pid:-0}" = 0 ] || [ $((now - since)) -lt 20 ]; }; then return 1; fi
+    if [ $((now - moved)) -ge 300 ]; then return 1; fi
+    sleep 1
   done
+}
+change=packages/server/src/newer/change.ts copy=
+# put_back <the copy>
+put_back() {
+  stop
+  sudo -H -u "$account" "$app.before/node" "$app.before/$change" back "$data" "$1" || fail "Everyone's data couldn't be put back. The copy is in $data/copies/$1, and the version before in $app.before."
+}
+# An update that was cut off, as by a power cut, before it was seen that the new version runs. If it doesn't, there is the one before again.
+if [ -z "${FENIR_BACK:-}" ] && [ -f "$app.before/trying" ]; then
+  tried=$data/copies/$(cat "$app.before/trying")
+  start_again || true
+  # `ran`: it started since, so nothing that came then is taken back. Without the copy there is no way back.
+  if [ -f "$tried/ran" ] || [ ! -f "$tried/copy.json" ] || answers; then rm -f "$app.before/trying"
+  else
+    echo "An update was cut off and its version doesn't start, so the one before is put back first, with everyone's data as it was." >&2
+    put_back "$(cat "$app.before/trying")"
+    rm "$app.before/trying"
+    rm -rf "$app"
+    mv "$app.before" "$app"
+    start_again || true # it may have to wait with the update
+  fi
 fi
+# Before anything is ended, and below once more.
+if [ -n "${FENIR_IDLE:-}" ] && [ -z "${FENIR_BACK:-}" ] && [ -f "$app/$change" ] && [ -f "$data/server.db" ] && ! sudo -H -u "$account" "$app/node" "$app/$change" may "$data"; then
+  rm -rf "$app.new"
+  echo "Something is at work or comes soon, or the hours for it are over, so Fenir wasn't updated." >&2
+  exit 3
+fi
+stop
 "$app.new/node" -e 'require("node:net").connect(8420, "127.0.0.1").on("connect", () => process.exit(1)).on("error", () => process.exit(0))' || fail "Another program already answers at $at. End it, then run this again."
-rm -rf "$app"
+
+# An update that doesn't start goes back to the version before, with everyone's data as that one left it. FENIR_BACK is for that way back.
+# It ends with 4 then. With FENIR_IDLE it ends with 3, and nothing changed, if it may not start now.
+if [ -z "${FENIR_BACK:-}" ] && [ -f "$app/$change" ] && [ -f "$data/server.db" ]; then
+  code=0
+  copy=$(sudo -H -u "$account" "$app/node" "$app/$change" before "$data" ${FENIR_IDLE:+idle}) || code=$?
+  if [ "$code" -ne 0 ]; then
+    rm -rf "$app.new"
+    start_again
+    if [ "$code" -eq 3 ]; then echo "Something has begun, so Fenir wasn't updated." >&2; exit 3; fi
+    fail "Everyone's data couldn't be copied, so Fenir wasn't updated."
+  fi
+fi
+go_back() {
+  trap - EXIT
+  trap '' HUP INT TERM
+  echo "The new version didn't start, so the one before comes back, with everyone's data as it was." >&2
+  put_back "$copy"
+  FENIR_BACK=1 sh "$app.before/scripts/setup/server.sh" "$app.before/node" >&2 || fail "The version before didn't start either. It is in $app.before."
+  rm -rf "$app.before"
+  exit 4
+}
+if [ -n "$copy" ]; then
+  rm -rf "$app.before"
+  echo "$copy" > "$app/trying"
+  mv "$app" "$app.before"
+  trap go_back EXIT
+  trap 'exit 1' HUP INT TERM # as when the connection to this computer ends
+else rm -rf "$app"
+fi
 mv "$app.new" "$app"
 chmod 755 "$app/scripts/setup/fenir.sh"
 command=/usr/local/bin/fenir
@@ -125,6 +222,8 @@ Wants=network-online.target
 User=$account
 Group=$account
 UMask=0077
+# As root: ends an update that was cut off between its two renames.
+ExecStartPre=+/bin/sh -c '[ -e $app ] || mv $app.before $app'
 ExecStart=$app/node $app/packages/server/src/main.ts serve --dir $data${web:+ --web $web}
 Restart=always
 RestartSec=2
@@ -194,11 +293,32 @@ InaccessiblePaths="-$home"
 PrivateTmp=yes
 ReadWritePaths=$others
 UNIT
+  # Installs what the server asks for, if Fenir signed it. An update makes these anew, and the one that runs goes on.
+  cat > /etc/systemd/system/fenir-update.path <<UNIT
+[Unit]
+Description=Starts an update of Fenir
+
+[Path]
+PathExists=$data/update/wanted.json
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  cat > /etc/systemd/system/fenir-update.service <<UNIT
+[Unit]
+Description=Updates Fenir
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+Environment=SUDO_USER=$owner
+ExecStart=$app/node $app/packages/server/src/newer/apply.ts $data
+UNIT
   systemctl daemon-reload
-  systemctl enable --now fenir fenir-runner fenir-household.path
+  systemctl enable --now fenir fenir-runner fenir-household.path fenir-update.path
   log() { journalctl -o cat "_SYSTEMD_INVOCATION_ID=$(systemctl show -P InvocationID fenir)"; }
 else
-  # job <name> <account> <file for what it says> <program and arguments, as XML>
+  # job <name> <account> <file for what it says> <program and arguments, as XML> [when it runs, as XML]
   job() {
     cat > "/Library/LaunchDaemons/dev.fenir.$1.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -208,7 +328,8 @@ else
 <key>UserName</key><string>$2</string>
 <key>ProgramArguments</key><array>$4</array>
 <key>RunAtLoad</key><true/>
-<key>KeepAlive</key><true/>
+<key>KeepAlive</key>${5:-<true/>}
+<key>EnvironmentVariables</key><dict><key>SUDO_USER</key><string>$owner</string></dict>
 <key>ThrottleInterval</key><integer>2</integer>
 <key>AbandonProcessGroup</key><true/>
 <key>Umask</key><integer>63</integer>
@@ -217,7 +338,8 @@ else
 </dict></plist>
 PLIST
     chmod 644 "/Library/LaunchDaemons/dev.fenir.$1.plist"
-    launchctl bootstrap system "/Library/LaunchDaemons/dev.fenir.$1.plist"
+    # An update doesn't end the job that it is.
+    if [ "$1" != update ] || [ -z "${FENIR_UPDATE:-}" ]; then launchctl bootstrap system "/Library/LaunchDaemons/dev.fenir.$1.plist"; fi
   }
   said="$data/server.log"
   install -o "$account" -g "$account" -m 600 /dev/null "$said"
@@ -225,11 +347,16 @@ PLIST
   if [ -n "$web" ]; then set -- --web "$web"; else set --; fi
   job server "$account" "$said" "$(s "$app/node" "$app/packages/server/src/main.ts" serve --dir "$data" "$@")"
   job runner "$owner" /dev/null "$(s /bin/zsh -lc "$run")"
+  # Installs what the server asks for, if Fenir signed it. At each start it also ends an update that was cut off between its two renames.
+  if [ -z "${FENIR_UPDATE:-}" ]; then end_job update; fi
+  job update root /dev/null "$(s /bin/sh -c "[ -e $app ] || mv $app.before $app; exec $app/node $app/packages/server/src/newer/apply.ts \"\$1\"" sh "$data")" \
+    "<dict><key>PathState</key><dict><key>$data/update/wanted.json</key><true/></dict></dict>"
   log() { cat "$said"; }
 fi
 
-"$app/node" --input-type=module -e 'const at = process.argv[1], end = Date.now() + 60_000
-while (!await fetch(`${at}/v1/house`).then((r) => r.ok, () => false)) { if (Date.now() > end) process.exit(1); await new Promise((r) => setTimeout(r, 500)) }' "$at" || { log | tail -n 20 >&2; fail "Fenir didn't start."; }
+answers || { log | tail -n 20 >&2; fail "Fenir didn't start."; }
+trap - EXIT HUP INT TERM
+rm -f "$app.before/trying"
 if [ -n "${got:-}" ]; then
   unset PLAYWRIGHT_SKIP_BROWSER_GC
   get "$app" || true # it is there, so this only takes the older ones away
