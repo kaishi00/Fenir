@@ -327,7 +327,7 @@ describe("a bot that wants to bring its changes in", () => {
     await h.more(task, write("a.txt", "b\n"), merge)
     await h.say(await h.open(task), "declined")
     await until("the answer", () => h.results(task).some((r) => /said no/.test(r)))
-    assert.equal(fs.readFileSync(path.join(h.dir, "a.txt"), "utf8"), "a\n")
+    assert.equal(fs.readFileSync(path.join(h.dir, "a.txt"), "utf8").replace("\r", ""), "a\n")
   })
 
   test("the question outlives a restart, and the yes is for what was asked", { tags: ["code.ask"] }, async (t) => {
