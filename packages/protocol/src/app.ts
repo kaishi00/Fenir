@@ -620,7 +620,7 @@ export function parseMeaning(x: unknown): MeaningState {
 }
 /** One recording takes about 400 MB, and Fenir needs some too. */
 export const usualKeeps = 1000
-/** Hearing recordings on Fenir's computer. `languages`: codes of all that it knows. `mine`: what this person speaks, none until they said so. `fetching`: how far its download is, in bytes. `keeps`: how many MB of memory stay free when a person's further recording begins, null for no limit. */
+/** Hearing recordings on Fenir's computer. `languages`: codes of all that it knows. `mine`: what this person speaks, none until they said so. `fetching`: how far its download is, in bytes. `keeps`: how many MB of memory have to be free before a person's further recording begins, null for no limit. */
 export type HearingState = { on: boolean; languages: string[]; mine: string[]; keeps: number | null; fetching?: { size: number; got: number }; problem?: string }
 export function parseHearing(x: unknown): HearingState {
   const h = object(x, "hearing"), f = h.fetching === undefined ? undefined : object(h.fetching, "fetching"), codes = (y: unknown, name: string) => list(y, name, (c) => text(c, "language"))

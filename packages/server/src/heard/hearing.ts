@@ -205,7 +205,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       jobs.push(job)
     }
   }
-  /** What somebody just spoke and waits for begins at once, and so does one recording of each person. The others begin as there is memory, as much as the owner wants to stay free. */
+  /** What somebody just spoke and waits for begins at once, and so does one recording of each person. The others begin as there is memory, as much as the owner says. */
   function next(): void {
     clearTimeout(timer)
     if (stop.signal.aborted) return // its database is closed

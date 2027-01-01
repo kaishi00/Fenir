@@ -31,7 +31,7 @@ export function Hearing() {
     {h.on && <Keeps now={h.keeps} />}
   </section>
 }
-/** How much memory stays free when a person's further recording begins. Empty is no limit. */
+/** How much memory has to be free before a person's further recording begins. Empty is no limit. */
 function Keeps({ now }: { now: number | null }) {
   const [open, setOpen] = useState(false), [said, setSaid] = useState(""), opener = useRef<HTMLButtonElement>(null)
   const done = (words: string) => { flushSync(() => { setOpen(false); setSaid(words) }); requestAnimationFrame(() => opener.current?.focus()) }
@@ -44,7 +44,7 @@ function KeepsForm({ now, onDone }: { now: number | null; onDone: (words: string
   const { busy, problem, setProblem, send } = useSend(async () => { const next = parseHearing(await askMine("PUT", "/v1/hearing", { keeps: shown.trim() ? Number(shown) : null })); put("hearing", () => next) }, () => onDone(say("Saved. It counts from now on.")))
   return <form className="unfolds" ref={unfolds} onSubmit={(e) => { if (fits) return send(e); e.preventDefault(); setProblem(say("This is a whole number from 1 on, or empty for no limit.")); field.current?.focus() }}>
     <p className="small muted" id={more}>{say("One recording of each person is always written out, and so is what somebody just spoke. Each takes about 400 MB of memory. Further ones wait until this much is free. Leave it empty and none waits, but then the computer can run out of memory.")}</p>
-    <Field label={say("MB of memory that stay free")} ref={field} value={shown} onChange={setTyped} inputMode="numeric" autoComplete="off" aria-describedby={more} />
+    <Field label={say("MB that must be free for one more")} ref={field} value={shown} onChange={setTyped} inputMode="numeric" autoComplete="off" aria-describedby={more} />
     <p className="problem" role="alert">{problem}</p>
     <Submit busy={busy ? say("Saving", "what was typed in") : undefined} beside={!busy && <button type="button" className="text-button" onClick={() => onDone("")}>{say("Cancel", "a button that changes nothing")}</button>}>{say("Save this limit")}</Submit>
   </form>
