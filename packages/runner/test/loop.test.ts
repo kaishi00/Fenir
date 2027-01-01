@@ -1,6 +1,8 @@
 // The runner's side of the conversation, against a stand-in for the server.
 import assert from "node:assert/strict"
+import fs from "node:fs"
 import http from "node:http"
+import path from "node:path"
 import { once } from "node:events"
 import type { AddressInfo } from "node:net"
 import { test } from "node:test"
@@ -12,14 +14,17 @@ import { until, windows } from "./helpers.ts"
 test("contained commands of two people both run, on Windows one after the other", async (t) => {
   const c = computer(t)
   const queue: Command[] = ["ana", "ben"].map((who) => ({
-    id: who, space: `s-${who}`, job: "j1", command: `${windows ? "Start-Sleep" : "sleep"} 2`, shell: windows ? "powershell" : "bash", level: "contained", hosts: [], timeoutMs: 100_000,
+    id: who, space: `s-${who}`, job: "j1", command: windows ? "Start-Sleep 2" : "until [ -e both ]; do sleep 0.1; done", shell: windows ? "powershell" : "bash", level: "contained", hosts: [], timeoutMs: 100_000,
   }))
   const ended = new Map<string, unknown>()
   let together = false, asked = 0, held = true
   const server = http.createServer(async (req, res) => {
     const { reports } = JSON.parse(Buffer.concat(await req.toArray()).toString()) as SyncRequest
     asked++
-    if (reports.filter((r) => r.state === "running").length > 1) together = true
+    if (reports.filter((r) => r.state === "running").length > 1 && !together) {
+      together = true
+      for (const q of queue) fs.writeFileSync(path.join(c.work(q.job, q.space), "both"), "") // elsewhere each waits for the other, however long that takes to start
+    }
     for (const r of reports) if (r.state === "settled") ended.set(r.id, r.outcome)
     const busy = reports.filter((r) => r.state === "running").map((r) => r.id)
     const answer: SyncResponse = { run: queue.filter((q) => !ended.has(q.id) && !busy.includes(q.id)), stop: [], settled: [...ended.keys()], send: [], notFound: [] }

@@ -26,6 +26,17 @@ export const cases: Cases = {
     }
     await signedOut(h, "GET", "/v1/skills")
   },
+  "skill-limits": async (h) => {
+    for (const p of own(h)) assert.deepEqual(await h.ok(p.key, "GET", "/v1/skill-limits"), { files: 200, mb: 5, versions: 5 })
+    await signedOut(h, "GET", "/v1/skill-limits")
+  },
+  "skill-limits-set": async (h) => {
+    const { ana, ben, gia } = h.people, more = { files: null, mb: null, versions: null }
+    for (const p of [ben, gia]) assert.equal((await h.call(p.key, "PUT", "/v1/skill-limits", more)).status, 409)
+    await signedOut(h, "PUT", "/v1/skill-limits", more)
+    for (const body of [{ ...more, mb: 51 }, { ...more, files: 0 }, { ...more, versions: 1 }, {}]) assert.equal((await h.call(ana.key, "PUT", "/v1/skill-limits", body)).status, 400)
+    assert.deepEqual(await h.ok(ana.key, "GET", "/v1/skill-limits"), { files: 200, mb: 5, versions: 5 })
+  },
   "skill": (h) => closed(h, "GET", ""),
   "skill-file": async (h) => { for (const rest of ["/file?path=notes.md", "/file?path=SKILL.md&version=1"]) await closed(h, "GET", rest) },
   "skill-export": (h) => closed(h, "GET", "/export"),
@@ -54,5 +65,18 @@ export const cases: Cases = {
     await others(h, async (me, them) => h.same(me.key, "PATCH", `/v1/skills/${me.skill}`, `/v1/skills/${h.madeUp}`, { bots: [them.bot] }))
   },
   "skill-back": (h) => closed(h, "POST", "/back", { version: 1, was: 2 }),
+  "skill-undo": async (h) => {
+    await closed(h, "POST", "/undo", { version: 2 })
+    for (const p of own(h)) assert.equal((await h.ok(p.key, "POST", `/v1/skills/${p.skill}/undo`, { version: 2 })).skill.version, 3) // nobody had done it for them
+  },
+  "skill-card": async (h) => {
+    const cards = async () => JSON.stringify(await Promise.all(own(h).map((p) => h.ok(p.key, "GET", `/v1/chats/${p.botChat}/messages`)))), before = [await all(h), await cards()]
+    for (const answer of ["done", "declined"]) {
+      await others(h, (me, them) => h.same(me.key, "POST", `/v1/skill-cards/${them.skillCard}`, `/v1/skill-cards/${h.madeUp}`, { answer }))
+      await signedOut(h, "POST", `/v1/skill-cards/${h.people.ana.skillCard}`, { answer })
+    }
+    assert.deepEqual([await all(h), await cards()], before)
+    for (const p of own(h)) assert.equal((await h.ok(p.key, "POST", `/v1/skill-cards/${p.skillCard}`, { answer: "done" })).card.answer, "done")
+  },
   "skill-remove": (h) => closed(h, "DELETE", ""),
 }

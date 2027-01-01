@@ -94,10 +94,16 @@ export class EngineError extends Error {
   readonly reason: Reason
   /** What a provider answered with, if it did. */
   readonly status: number | undefined
-  constructor(reason: Reason, message: string, status?: number) {
+  /** It can go by itself, as when a provider is too busy or a connection broke, so asking later makes sense. */
+  readonly passes: boolean
+  /** When it makes sense, if the provider said so. */
+  readonly until: number | undefined
+  constructor(reason: Reason, message: string, status?: number, { passes = false, until }: { passes?: boolean; until?: number | undefined } = {}) {
     super(message)
     this.reason = reason
     this.status = status
+    this.passes = passes
+    this.until = until
   }
 }
 

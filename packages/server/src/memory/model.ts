@@ -2,10 +2,11 @@
 // and what it is asked. It runs on this computer, in worker threads' own time,
 // and nothing of what it reads leaves the computer.
 
+import type { File } from "../fetched.ts"
+
 /** Whose numbers they are. Another model makes others, so this changes with the files. */
 export const model = "bekko-embedding-v1-a25m/44f0b8af/uint8"
 
-export type File = { name: string; from: string; size: number; sha256: string }
 const runtime = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist", weights = "https://huggingface.co/hotchpotch/bekko-embedding-v1-a25m/resolve/44f0b8af0f487acd0ccf1a7cb7ae7a29a6dfc09c"
 /** ONNX Runtime for WebAssembly (MIT), which is the same on every system, and the model (MIT), which knows many languages. What doesn't have this fingerprint is never used. */
 export const files: File[] = [

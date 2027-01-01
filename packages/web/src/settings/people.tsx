@@ -5,6 +5,7 @@ import { copy as copyText, wordFor } from "../copy.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import { sizeOf } from "../files/files.tsx"
 import { megabytes } from "../files/uploads.ts"
+import { Why } from "../chats/why.tsx"
 import { Icon } from "../icon.tsx"
 import { getting, me as who, type Me } from "../me.ts"
 import { rise, useGlide } from "../motion.ts"
@@ -14,6 +15,7 @@ import { dateOf } from "../chats/when.ts"
 import { unfolds, useSend } from "./adder.tsx"
 import { put, refresh, useList, type Invite } from "./lists.ts"
 import { number, say } from "../words.ts"
+import { PortionPart, SkillLimitsPart } from "./portion.tsx"
 import { Choice, Said } from "./settings.tsx"
 
 const roles: Record<string, string> = { owner: "Looks after this Fenir", member: "Member", guest: "Guest" }
@@ -54,7 +56,7 @@ export function People({ me }: { me: Me }) {
   }
   return <>
     <section className="part">
-      <p className="muted">Everyone has their own bots, chats and memory. In Fenir, nobody can open someone else’s, not even the owner. Someone who can read the server’s disk still could, so keep that computer safe.</p>
+      <div className="with-why"><p className="muted">{say("Everyone has their own bots, chats and memory. Only someone who can read the server’s disk could see another person’s.")}</p><Why about={say("Who sees what")}>In Fenir, nobody can open someone else’s, not even the owner. Someone who can read the server’s disk still could, so keep that computer safe.</Why></div>
       {people ? <ul className="lines" ref={rows}>
         {people.map((p) => <li key={p.id} data-glide={p.id}><span className="person" data-letter={[...p.name][0]} /><div><b>{p.name}</b><p className="small muted">{roles[p.role] ?? p.role}{p.id === me.person ? ", you" : ""}</p></div></li>)}
         {owner && invites?.map((i) => <li key={i.id} data-glide={i.id}><span className="person invited" data-letter={[...i.name][0]} /><div><b>{i.name}</b><p className="small muted">{roles[i.role] ?? i.role}, invited. {i.expires > now ? `The link works once, until ${dateOf(i.expires)}` : "The link has expired. Withdraw it to invite them again."}</p></div>
@@ -72,6 +74,8 @@ export function People({ me }: { me: Me }) {
       <Said>{said}</Said>
     </section>
     {owner && <Room />}
+    {owner && <SkillLimitsPart />}
+    {owner && others.length > 0 && <PortionPart />}
     {owner && <section className="part"><details>
       <summary>Someone forgot their password</summary>
       <p className="muted">It can only be reset on the server itself, so nobody can open another person’s Fenir from here. Run this there, {others.length > 1 && "with their name instead of NAME, "}and give them the code it prints.</p>

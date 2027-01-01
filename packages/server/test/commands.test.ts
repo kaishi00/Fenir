@@ -6,6 +6,7 @@ import { test } from "node:test"
 import type { Command, Report, SyncRequest } from "@fenir/protocol"
 import { folder } from "../../runner/test/helpers.ts"
 import { decide, openCommands, Refused, type Decision, type Seen, type State } from "../src/commands.ts"
+import { setPortion } from "../src/portion.ts"
 import { openPairing } from "../src/pairing.ts"
 import { NotFound, openServer } from "../src/storage.ts"
 
@@ -130,7 +131,7 @@ test("a runner reports only on commands it has access to", (t) => {
   assert.throws(() => commands.queue(server.access(ben, server.personalSpace(ben)), runner, work), NotFound)
 })
 
-test("only Fenir's owner runs without containment, reaches more than public sites, or for longer than 4 hours", (t) => {
+test("only Fenir's owner runs without containment or reaches more than public sites", (t) => {
   const { server, commands, pairing, runner, mine, ana, ben, say } = setup(t)
   const his = pairing.pair(pairing.newCode(ben), "pc", "linux").runner, space = server.access(ben, server.personalSpace(ben))
   for (const level of ["ask", "trusted"] as const) {
@@ -139,9 +140,8 @@ test("only Fenir's owner runs without containment, reaches more than public site
   }
   const home = ["*", "127.0.0.1", "127.1", "2130706433", "0x7f.1", "127.0.0.0x1", "192.168.1.5:80", "[::1]", "[fd00::1]:443", "::1", "localhost", "LOCALHOST.", "x.localhost", "nas", "nas:8080", "*.com", "", " ", "exa mple.com"]
   for (const host of home) assert.throws(() => commands.queue(space, his, { ...work, hosts: ["example.com", host] }), Refused, host)
-  commands.queue(space, his, { ...work, hosts: ["example.com", "*.npmjs.org", "github.com:443", "Xn--Bcher-kva.example."], timeoutMs: 4 * 3600_000 })
-  assert.throws(() => commands.queue(space, his, { ...work, timeoutMs: 4 * 3600_000 + 1 }), /4 hours/)
-  commands.queue(mine, runner, { ...work, hosts: ["127.0.0.1", "nas"], timeoutMs: 5 * 3600_000 })
+  commands.queue(space, his, { ...work, hosts: ["example.com", "*.npmjs.org", "github.com:443", "Xn--Bcher-kva.example."], timeoutMs: 7 * 24 * 3600_000 })
+  commands.queue(mine, runner, { ...work, hosts: ["127.0.0.1", "nas"] })
   // Nobody's computer works for a project.
   const project = server.addProject("Garden", [ana, ben])
   for (const [who, on] of [[ana, runner], [ben, his], [ben, runner]] as const) assert.throws(() => commands.queue(server.access(who, project), on, work), NotFound)
@@ -223,6 +223,15 @@ test("whoever needs Fenir's own computer gets the runner that works for them the
   // It hears what else the owner calls home, as it is when the command goes there.
   const next = commands.queue(bens, undefined, { job: "j1", command: "echo x", shell: "bash", level: "contained", hosts: [], timeoutMs: 1000 })
   assert.deepEqual(commands.sync(household, say()).run.map((c) => [c.id, c.home]), [[next, ["198.51.100.0/24"]]])
+  // And what its person may take of the computer. The owner's own commands have no such limits.
+  setPortion(server, ana, { memory: null, processes: 50, disk: 100, hours: 2 })
+  assert.deepEqual(commands.sync(household, say()).run.map((c) => c.portion), [{ memory: null, processes: 50, disk: 100, hours: 2 }])
+  assert.throws(() => commands.queue(bens, undefined, { ...work, timeoutMs: 2 * 3600_000 + 1 }), /2 hours at most/)
+  const hers = commands.queue(mine, undefined, { ...work, timeoutMs: 3 * 3600_000 })
+  assert.deepEqual(commands.sync(local, say()).run.map((c) => [c.id, c.portion]), [[hers, undefined]])
+  // On a computer of Ben's own those limits don't count, and it isn't told what is in the owner's home. The owner's own is.
+  const at = (a: typeof mine, person: string) => { const { runner } = pairing.pair(pairing.newCode(person), "own", "linux"); commands.queue(a, runner, { ...work, web: true, timeoutMs: 3 * 3600_000 }); return commands.sync(runner, say()).run.map((c) => [c.web, c.home, c.portion]) }
+  assert.deepEqual([at(bens, ben), at(mine, ana)], [[[true, undefined, undefined]], [[true, ["198.51.100.0/24"], undefined]]])
   commands.ready(bens)
   pairing.localOff()
   assert.equal(fs.existsSync(wanted), false)

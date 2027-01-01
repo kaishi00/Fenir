@@ -66,7 +66,8 @@
       "notices": true,
       "web": true,
       "browser": false,
-      "commands": "contained"
+      "commands": "contained",
+      "administers": false
      }
     ]
    }
@@ -653,6 +654,12 @@
       "kind": "changed",
       "what": "web"
      }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "repositories"
+     }
     }
    ]
   },
@@ -680,7 +687,8 @@
       "notices": true,
       "web": true,
       "browser": false,
-      "commands": "contained"
+      "commands": "contained",
+      "administers": false
      }
     ]
    }

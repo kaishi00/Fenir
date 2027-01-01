@@ -9,6 +9,24 @@ export const reads = (h: Household): string[] => {
 }
 
 export const cases: Cases = {
+  "portion": async (h) => {
+    for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "GET", "/v1/portion")).status, 401)
+    for (const p of Object.values(h.people)) assert.deepEqual(Object.keys(await h.ok(p.key, "GET", "/v1/portion")), ["memory", "processes", "disk", "hours"])
+  },
+  "portion-change": async (h) => {
+    const { ana, ben, gia } = h.people, before = await h.ok(ana.key, "GET", "/v1/portion"), more = { memory: null, processes: null, disk: null, hours: null }
+    for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "PUT", "/v1/portion", more)).status, 401)
+    for (const p of [ben, gia]) assert.equal((await h.call(p.key, "PUT", "/v1/portion", more)).status, 409)
+    for (const body of [{ ...more, memory: 101 }, { ...more, disk: 0 }, { ...more, hours: "x" }, {}]) assert.equal((await h.call(ana.key, "PUT", "/v1/portion", body)).status, 400)
+    assert.deepEqual(await h.ok(ana.key, "GET", "/v1/portion"), before)
+    // Nobody brings a share of their own along with a command.
+    const { runner: _, ...unnamed } = h.command("", "echo x"), { id } = await h.ok(gia.key, "POST", `/v1/spaces/${gia.space}/commands`, { ...unnamed, portion: more, web: true })
+    assert.doesNotMatch(String(h.server.space(h.server.access(gia.id, gia.space)).prepare("SELECT command FROM commands WHERE id = ?").get(id)!.command), /portion|web/)
+    await h.ok(gia.key, "POST", `/v1/spaces/${gia.space}/commands/${id}/stop`, {})
+    await h.ok(ana.key, "PUT", "/v1/portion", { ...before, hours: 1 })
+    assert.match(JSON.stringify(await h.call(gia.key, "POST", `/v1/spaces/${gia.space}/commands`, { ...unnamed, timeoutMs: 2 * 3600_000 })), /409.*1 hour at most/)
+    await h.ok(ana.key, "PUT", "/v1/portion", before)
+  },
   "command-queue": async (h) => {
     await others(h, async (me, them) => {
       await h.same(me.key, "POST", `/v1/spaces/${them.space}/commands`, `/v1/spaces/${h.madeUp}/commands`, h.command(them.runner, "echo x"))
@@ -40,7 +58,7 @@ export const cases: Cases = {
     // On a computer of their own, a member and a guest are held in all the same, and can't open a way into the home.
     for (const who of [h.people.ben, h.people.gia]) {
       const own = h.command(who.runner, "echo x")
-      for (const more of [{ level: "ask" }, { level: "trusted" }, { hosts: ["127.0.0.1"] }, { hosts: ["*"] }, { hosts: ["nas"] }, { timeoutMs: 24 * 3600_000 }])
+      for (const more of [{ level: "ask" }, { level: "trusted" }, { hosts: ["127.0.0.1"] }, { hosts: ["*"] }, { hosts: ["nas"] }])
         assert.equal((await h.call(who.key, "POST", `/v1/spaces/${who.space}/commands`, { ...own, ...more })).status, 409, JSON.stringify(more))
     }
   },

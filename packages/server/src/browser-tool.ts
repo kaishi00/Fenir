@@ -5,7 +5,8 @@ import type { Tool } from "./answers.ts"
 import type { AskPerson } from "./approvals.ts"
 import { addDid, type Chats } from "./chats.ts"
 import type { Kept } from "./kept/store.ts"
-import { Refused, type Commands } from "./commands.ts"
+import { Refused } from "./commands.ts"
+import { bothMay, useOf, whoseRights } from "./handing.ts"
 import { codeOf, short } from "./long/store.ts"
 import { OutcomeUnknown } from "./runner-asks.ts"
 import { transaction, type Access, type Db } from "./storage.ts"
@@ -14,7 +15,7 @@ import { writingIn } from "./web/pages.ts"
 const does = ["open", "read", "find", "click", "type", "choose", "key", "scroll", "back", "tab", "close", "attach", "look"] as const
 const longest = 10_000, off = "This bot may not use a browser. The person can change that in the bot's settings."
 
-export const mayBrowse = (db: Db, chat: string): boolean => db.prepare("SELECT b.browser FROM bots b JOIN chats c ON c.bot = b.id WHERE c.id = ?").get(chat)?.browser === 1
+export const mayBrowse = (db: Db, chat: string): boolean => bothMay(db, chat, "browser")
 
 /** What a model asked for, or a refusal that says how to ask. Nothing is guessed: a click that lands somewhere else can't be taken back. */
 export function actOf(input: Record<string, unknown>): Act {
@@ -63,9 +64,17 @@ function said(d: Done, files: string[] = []): { text: string; failed?: true } {
   return { text: [why, ...files, picture, d.page?.text].filter(Boolean).join("\n\n") || "Done.", ...(d.done === "yes" ? {} : { failed: true }) }
 }
 
+/** Before a bot works for another one in its own browser, where it is signed in and the other isn't, the person is asked, once for the two. Gives whether it may. */
+async function askPair(chats: Chats, ask: AskPerson, a: Access, chat: string, signal: AbortSignal): Promise<boolean> {
+  const db = chats.open(a), [own, giver] = whoseRights(db, chat, "browser")
+  if (!own || !giver) return true
+  const { name } = chats.bot(a, own), other = chats.bot(a, giver).name
+  const may = async () => ["always", "once"].includes(await ask(a, chat, writingIn(db, chat), { of: "browser", value: giver, title: `${name} wants to use its own browser for work that ${other} gave it. ${name} may be signed in to sites there that ${other} isn’t.`, may: ["always"] }, signal))
+  return await may() && await may() // it can have waited for its turn since, and the person can have taken their yes back
+}
+
 /** `kept`: comes later, since that needs what needs the tools. */
-export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take" | "give" | "hold">, commands: Pick<Commands, "platform">, kept: () => Pick<Kept, "got" | "forPage">, ask: AskPerson): Tool {
-  const can = (a: Access) => commands.platform(a) === "linux"
+export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take" | "give" | "hold" | "there">, kept: () => Pick<Kept, "got" | "forPage">, ask: AskPerson): Tool {
   /** The answers that wait for a browser, because as many run already as may. */
   const queued = new Set<string>()
   chats.showsDid("browsed", (_, message) => ({ kind: "browsed", ...(queued.has(message) ? { queued: true } : {}) }))
@@ -73,7 +82,10 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
   async function keep(a: Access, chat: string, files: NonNullable<Done["files"]>, signal: AbortSignal): Promise<string[]> {
     const all: string[] = []
     for (const f of files) {
-      try { all.push(await kept().got(a, chat, { name: f.name, ...await browser.take(a, chat, f.id, signal) }, signal)) } catch (e) {
+      try {
+        const { data, secrets } = await browser.take(a, chat, f.id, signal)
+        all.push(await kept().got(a, chat, { name: f.name, from: "page", bring: (put) => put(data), secrets }, signal))
+      } catch (e) {
         if (signal.aborted) break
         all.push(`${JSON.stringify(f.name)} couldn't be kept. ${e instanceof Refused ? e.message : "It didn't arrive."}`)
       }
@@ -131,13 +143,17 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
       const { description, input } = this as Tool & { input: { properties: { do: object } } }
       return { description: `${description} \`look\` gives you a picture of what is on the screen. Use it only where the text isn't enough, such as for a map or a drawing.`, input: { ...input, properties: { ...input.properties, do: { type: "string", enum: [...does] } } } }
     },
-    there: (a, chat) => mayBrowse(chats.open(a), chat) && can(a),
+    there: (a, chat) => mayBrowse(chats.open(a), chat) && browser.there(a),
     async run(a, chat, input, signal, _news, sees) {
       const db = chats.open(a)
       if (!mayBrowse(db, chat)) throw new Refused(off)
-      if (!can(a)) throw new Refused("There is no browser for this person here.")
+      if (!browser.there(a)) throw new Refused("There is no browser for this person here now. On a computer with Windows or a Mac, Fenir uses the one in its app, which has to be open.")
       const act = actOf(input)
       if (act.do === "look" && !sees) throw new Refused("You can't see pictures. `read` gives you the page's text.")
+      const may = await askPair(chats, ask, a, chat, signal)
+      if (!mayBrowse(db, chat)) throw new Refused("This bot may not use a browser any more.")
+      if (!may) return { text: "The person doesn't want this browser used for that bot's work. Go on without it, and say what is missing because of that.", failed: true }
+      useOf(db, chat, "browser")
       const unsure = looks(act.do) ? {} : { unknown: true as const }
       const message = writingIn(db, chat), did = { kind: "browsed" as const, id: message }
       const waits = (is: boolean) => {

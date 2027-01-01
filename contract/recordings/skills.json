@@ -1,0 +1,3221 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1",
+      "created": 1767603600000,
+      "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+      "instructions": "",
+      "face": {
+       "shape": "wolf",
+       "color": null
+      },
+      "notices": true,
+      "web": true,
+      "browser": false,
+      "commands": "contained",
+      "administers": false
+     },
+     {
+      "id": "bot-2",
+      "n": 3,
+      "name": "Kiki",
+      "model": null,
+      "chat": "chat-2",
+      "created": 1767603600000,
+      "personality": "",
+      "instructions": "",
+      "face": null,
+      "notices": true,
+      "web": true,
+      "browser": false,
+      "commands": "contained",
+      "administers": false
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-2",
+      "bot": "bot-2",
+      "kind": "bot-chat",
+      "n": 4,
+      "title": "",
+      "model": null,
+      "created": 1767603600000,
+      "active": 1767603600000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     },
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603600000,
+      "active": 1767603600000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/skills"
+   },
+   "status": 200,
+   "answer": {
+    "skills": []
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/skills",
+    "body": {
+     "id": "skill-1",
+     "name": "Trip plan",
+     "description": "Plans a trip day by day. Use it when we want to go somewhere.",
+     "instructions": "1. Ask for the days and who comes along.\n2. End with a table, one row a day.",
+     "bots": [
+      "bot-1"
+     ]
+    }
+   },
+   "status": 200,
+   "answer": {
+    "skill": {
+     "id": "skill-1",
+     "name": "trip-plan",
+     "description": "Plans a trip day by day. Use it when we want to go somewhere.",
+     "origin": "written",
+     "bot": null,
+     "version": 1,
+     "created": 1767603960000,
+     "changed": 1767603960000,
+     "off": false,
+     "pinned": false,
+     "tokens": 19,
+     "bots": [
+      "bot-1"
+     ],
+     "fits": {
+      "how": "ready",
+      "missing": []
+     },
+     "used": {
+      "last": null,
+      "times": 0,
+      "by": []
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/skills"
+   },
+   "status": 200,
+   "answer": {
+    "skills": [
+     {
+      "id": "skill-1",
+      "name": "trip-plan",
+      "description": "Plans a trip day by day. Use it when we want to go somewhere.",
+      "origin": "written",
+      "bot": null,
+      "version": 1,
+      "created": 1767603960000,
+      "changed": 1767603960000,
+      "off": false,
+      "pinned": false,
+      "tokens": 19,
+      "bots": [
+       "bot-1"
+      ],
+      "fits": {
+       "how": "ready",
+       "missing": []
+      },
+      "used": {
+       "last": null,
+       "times": 0,
+       "by": []
+      }
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/skills/look",
+    "body": {
+     "files": [
+      {
+       "path": "report/SKILL.md",
+       "data": "LS0tCm5hbWU6IHdlZWtseS1yZXBvcnQKZGVzY3JpcHRpb246IFB1dHMgYSB3ZWVr4oCZcyBudW1iZXJzIGludG8gYSByZXBvcnQuIFVzZSBpdCB3aGVuIHNvbWVvbmUgYXNrcyBmb3IgdGhlIHdlZWsuCmxpY2Vuc2U6IE1JVAphbGxvd2VkLXRvb2xzOiBCYXNoIFJlYWQKLS0tCgojIFdlZWtseSByZXBvcnQKClJlYWQgYHJlZmVyZW5jZXMvbGF5b3V0Lm1kYCwgdGhlbiB3cml0ZSB0aGUgcmVwb3J0Lgo="
+      },
+      {
+       "path": "report/references/layout.md",
+       "data": "VG90YWxzIGZpcnN0LCB0aGVuIG9uZSBsaW5lIGEgZGF5Lgo="
+      },
+      {
+       "path": "report/scripts/sum.py",
+       "data": "cHJpbnQoc3VtKFsxLCAyXSkpCg=="
+      }
+     ]
+    }
+   },
+   "status": 200,
+   "answer": {
+    "look": {
+     "name": "weekly-report",
+     "description": "Puts a week’s numbers into a report. Use it when someone asks for the week.",
+     "text": "---\nname: weekly-report\ndescription: Puts a week’s numbers into a report. Use it when someone asks for the week.\nlicense: MIT\nallowed-tools: Bash Read\n---\n\n# Weekly report\n\nRead `references/layout.md`, then write the report.\n",
+     "compatibility": null,
+     "also": [
+      "license"
+     ],
+     "files": [
+      {
+       "path": "SKILL.md",
+       "size": 227
+      },
+      {
+       "path": "references/layout.md",
+       "size": 35
+      },
+      {
+       "path": "scripts/sum.py",
+       "size": 19
+      }
+     ],
+     "fits": {
+      "how": "partly",
+      "missing": [
+       "programs"
+      ]
+     },
+     "tokens": 17,
+     "secrets": [],
+     "taken": []
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/skills",
+    "body": {
+     "files": [
+      {
+       "path": "report/SKILL.md",
+       "data": "LS0tCm5hbWU6IHdlZWtseS1yZXBvcnQKZGVzY3JpcHRpb246IFB1dHMgYSB3ZWVr4oCZcyBudW1iZXJzIGludG8gYSByZXBvcnQuIFVzZSBpdCB3aGVuIHNvbWVvbmUgYXNrcyBmb3IgdGhlIHdlZWsuCmxpY2Vuc2U6IE1JVAphbGxvd2VkLXRvb2xzOiBCYXNoIFJlYWQKLS0tCgojIFdlZWtseSByZXBvcnQKClJlYWQgYHJlZmVyZW5jZXMvbGF5b3V0Lm1kYCwgdGhlbiB3cml0ZSB0aGUgcmVwb3J0Lgo="
+      },
+      {
+       "path": "report/references/layout.md",
+       "data": "VG90YWxzIGZpcnN0LCB0aGVuIG9uZSBsaW5lIGEgZGF5Lgo="
+      },
+      {
+       "path": "report/scripts/sum.py",
+       "data": "cHJpbnQoc3VtKFsxLCAyXSkpCg=="
+      }
+     ],
+     "id": "skill-2",
+     "bots": [
+      "bot-1"
+     ]
+    }
+   },
+   "status": 200,
+   "answer": {
+    "skill": {
+     "id": "skill-2",
+     "name": "weekly-report",
+     "description": "Puts a week’s numbers into a report. Use it when someone asks for the week.",
+     "origin": "imported",
+     "bot": null,
+     "version": 1,
+     "created": 1767604140000,
+     "changed": 1767604140000,
+     "off": false,
+     "pinned": false,
+     "tokens": 17,
+     "bots": [
+      "bot-1"
+     ],
+     "fits": {
+      "how": "partly",
+      "missing": [
+       "programs"
+      ]
+     },
+     "used": {
+      "last": null,
+      "times": 0,
+      "by": []
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/skills"
+   },
+   "status": 200,
+   "answer": {
+    "skills": [
+     {
+      "id": "skill-1",
+      "name": "trip-plan",
+      "description": "Plans a trip day by day. Use it when we want to go somewhere.",
+      "origin": "written",
+      "bot": null,
+      "version": 1,
+      "created": 1767603960000,
+      "changed": 1767603960000,
+      "off": false,
+      "pinned": false,
+      "tokens": 19,
+      "bots": [
+       "bot-1"
+      ],
+      "fits": {
+       "how": "ready",
+       "missing": []
+      },
+      "used": {
+       "last": null,
+       "times": 0,
+       "by": []
+      }
+     },
+     {
+      "id": "skill-2",
+      "name": "weekly-report",
+      "description": "Puts a week’s numbers into a report. Use it when someone asks for the week.",
+      "origin": "imported",
+      "bot": null,
+      "version": 1,
+      "created": 1767604140000,
+      "changed": 1767604140000,
+      "off": false,
+      "pinned": false,
+      "tokens": 17,
+      "bots": [
+       "bot-1"
+      ],
+      "fits": {
+       "how": "partly",
+       "missing": [
+        "programs"
+       ]
+      },
+      "used": {
+       "last": null,
+       "times": 0,
+       "by": []
+      }
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/skills/skill-1"
+   },
+   "status": 200,
+   "answer": {
+    "skill": {
+     "id": "skill-1",
+     "name": "trip-plan",
+     "description": "Plans a trip day by day. Use it when we want to go somewhere.",
+     "origin": "written",
+     "bot": null,
+     "version": 1,
+     "created": 1767603960000,
+     "changed": 1767603960000,
+     "off": false,
+     "pinned": false,
+     "tokens": 19,
+     "bots": [
+      "bot-1"
+     ],
+     "fits": {
+      "how": "ready",
+      "missing": []
+     },
+     "used": {
+      "last": null,
+      "times": 0,
+      "by": []
+     },
+     "text": "---\nname: trip-plan\ndescription: \"Plans a trip day by day. Use it when we want to go somewhere.\"\n---\n\n1. Ask for the days and who comes along.\n2. End with a table, one row a day.\n",
+     "compatibility": null,
+     "files": [
+      {
+       "path": "SKILL.md",
+       "size": 179
+      }
+     ],
+     "versions": [
+      {
+       "version": 1,
+       "at": 1767603960000,
+       "by": "person"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/skills/skill-2"
+   },
+   "status": 200,
+   "answer": {
+    "skill": {
+     "id": "skill-2",
+     "name": "weekly-report",
+     "description": "Puts a week’s numbers into a report. Use it when someone asks for the week.",
+     "origin": "imported",
+     "bot": null,
+     "version": 1,
+     "created": 1767604140000,
+     "changed": 1767604140000,
+     "off": false,
+     "pinned": false,
+     "tokens": 17,
+     "bots": [
+      "bot-1"
+     ],
+     "fits": {
+      "how": "partly",
+      "missing": [
+       "programs"
+      ]
+     },
+     "used": {
+      "last": null,
+      "times": 0,
+      "by": []
+     },
+     "text": "---\nname: weekly-report\ndescription: Puts a week’s numbers into a report. Use it when someone asks for the week.\nlicense: MIT\nallowed-tools: Bash Read\n---\n\n# Weekly report\n\nRead `references/layout.md`, then write the report.\n",
+     "compatibility": null,
+     "files": [
+      {
+       "path": "SKILL.md",
+       "size": 227
+      },
+      {
+       "path": "references/layout.md",
+       "size": 35
+      },
+      {
+       "path": "scripts/sum.py",
+       "size": 19
+      }
+     ],
+     "versions": [
+      {
+       "version": 1,
+       "at": 1767604140000,
+       "by": "person"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/skills/skill-2/file?path=references%2Flayout.md"
+   },
+   "status": 200,
+   "answer": {
+    "text": "Totals first, then one line a day.\n"
+   }
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/skills/skill-2",
+    "body": {
+     "bots": [
+      "bot-1",
+      "bot-2"
+     ]
+    }
+   },
+   "status": 200,
+   "answer": {
+    "skill": {
+     "id": "skill-2",
+     "name": "weekly-report",
+     "description": "Puts a week’s numbers into a report. Use it when someone asks for the week.",
+     "origin": "imported",
+     "bot": null,
+     "version": 1,
+     "created": 1767604140000,
+     "changed": 1767604140000,
+     "off": false,
+     "pinned": false,
+     "tokens": 17,
+     "bots": [
+      "bot-1",
+      "bot-2"
+     ],
+     "fits": {
+      "how": "partly",
+      "missing": [
+       "programs"
+      ]
+     },
+     "used": {
+      "last": null,
+      "times": 0,
+      "by": []
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/skills"
+   },
+   "status": 200,
+   "answer": {
+    "skills": [
+     {
+      "id": "skill-1",
+      "name": "trip-plan",
+      "description": "Plans a trip day by day. Use it when we want to go somewhere.",
+      "origin": "written",
+      "bot": null,
+      "version": 1,
+      "created": 1767603960000,
+      "changed": 1767603960000,
+      "off": false,
+      "pinned": false,
+      "tokens": 19,
+      "bots": [
+       "bot-1"
+      ],
+      "fits": {
+       "how": "ready",
+       "missing": []
+      },
+      "used": {
+       "last": null,
+       "times": 0,
+       "by": []
+      }
+     },
+     {
+      "id": "skill-2",
+      "name": "weekly-report",
+      "description": "Puts a week’s numbers into a report. Use it when someone asks for the week.",
+      "origin": "imported",
+      "bot": null,
+      "version": 1,
+      "created": 1767604140000,
+      "changed": 1767604140000,
+      "off": false,
+      "pinned": false,
+      "tokens": 17,
+      "bots": [
+       "bot-1",
+       "bot-2"
+      ],
+      "fits": {
+       "how": "partly",
+       "missing": [
+        "programs"
+       ]
+      },
+      "used": {
+       "last": null,
+       "times": 0,
+       "by": []
+      }
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/skills/skill-1",
+    "body": {
+     "pinned": true
+    }
+   },
+   "status": 200,
+   "answer": {
+    "skill": {
+     "id": "skill-1",
+     "name": "trip-plan",
+     "description": "Plans a trip day by day. Use it when we want to go somewhere.",
+     "origin": "written",
+     "bot": null,
+     "version": 1,
+     "created": 1767603960000,
+     "changed": 1767603960000,
+     "off": false,
+     "pinned": true,
+     "tokens": 19,
+     "bots": [
+      "bot-1"
+     ],
+     "fits": {
+      "how": "ready",
+      "missing": []
+     },
+     "used": {
+      "last": null,
+      "times": 0,
+      "by": []
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/skills"
+   },
+   "status": 200,
+   "answer": {
+    "skills": [
+     {
+      "id": "skill-1",
+      "name": "trip-plan",
+      "description": "Plans a trip day by day. Use it when we want to go somewhere.",
+      "origin": "written",
+      "bot": null,
+      "version": 1,
+      "created": 1767603960000,
+      "changed": 1767603960000,
+      "off": false,
+      "pinned": true,
+      "tokens": 19,
+      "bots": [
+       "bot-1"
+      ],
+      "fits": {
+       "how": "ready",
+       "missing": []
+      },
+      "used": {
+       "last": null,
+       "times": 0,
+       "by": []
+      }
+     },
+     {
+      "id": "skill-2",
+      "name": "weekly-report",
+      "description": "Puts a week’s numbers into a report. Use it when someone asks for the week.",
+      "origin": "imported",
+      "bot": null,
+      "version": 1,
+      "created": 1767604140000,
+      "changed": 1767604140000,
+      "off": false,
+      "pinned": false,
+      "tokens": 17,
+      "bots": [
+       "bot-1",
+       "bot-2"
+      ],
+      "fits": {
+       "how": "partly",
+       "missing": [
+        "programs"
+       ]
+      },
+      "used": {
+       "last": null,
+       "times": 0,
+       "by": []
+      }
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/skills/skill-1",
+    "body": {
+     "name": "trip-plan",
+     "description": "Plans a trip day by day. Use it when we want to go somewhere.",
+     "instructions": "1. Ask for the days and who comes along.\n2. Look up the weather.\n3. End with a table, one row a day.",
+     "was": 1
+    }
+   },
+   "status": 200,
+   "answer": {
+    "skill": {
+     "id": "skill-1",
+     "name": "trip-plan",
+     "description": "Plans a trip day by day. Use it when we want to go somewhere.",
+     "origin": "written",
+     "bot": null,
+     "version": 2,
+     "created": 1767603960000,
+     "changed": 1767604680000,
+     "off": false,
+     "pinned": true,
+     "tokens": 25,
+     "bots": [
+      "bot-1"
+     ],
+     "fits": {
+      "how": "ready",
+      "missing": []
+     },
+     "used": {
+      "last": null,
+      "times": 0,
+      "by": []
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/skills"
+   },
+   "status": 200,
+   "answer": {
+    "skills": [
+     {
+      "id": "skill-1",
+      "name": "trip-plan",
+      "description": "Plans a trip day by day. Use it when we want to go somewhere.",
+      "origin": "written",
+      "bot": null,
+      "version": 2,
+      "created": 1767603960000,
+      "changed": 1767604680000,
+      "off": false,
+      "pinned": true,
+      "tokens": 25,
+      "bots": [
+       "bot-1"
+      ],
+      "fits": {
+       "how": "ready",
+       "missing": []
+      },
+      "used": {
+       "last": null,
+       "times": 0,
+       "by": []
+      }
+     },
+     {
+      "id": "skill-2",
+      "name": "weekly-report",
+      "description": "Puts a week’s numbers into a report. Use it when someone asks for the week.",
+      "origin": "imported",
+      "bot": null,
+      "version": 1,
+      "created": 1767604140000,
+      "changed": 1767604140000,
+      "off": false,
+      "pinned": false,
+      "tokens": 17,
+      "bots": [
+       "bot-1",
+       "bot-2"
+      ],
+      "fits": {
+       "how": "partly",
+       "missing": [
+        "programs"
+       ]
+      },
+      "used": {
+       "last": null,
+       "times": 0,
+       "by": []
+      }
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/skills/skill-1"
+   },
+   "status": 200,
+   "answer": {
+    "skill": {
+     "id": "skill-1",
+     "name": "trip-plan",
+     "description": "Plans a trip day by day. Use it when we want to go somewhere.",
+     "origin": "written",
+     "bot": null,
+     "version": 2,
+     "created": 1767603960000,
+     "changed": 1767604680000,
+     "off": false,
+     "pinned": true,
+     "tokens": 25,
+     "bots": [
+      "bot-1"
+     ],
+     "fits": {
+      "how": "ready",
+      "missing": []
+     },
+     "used": {
+      "last": null,
+      "times": 0,
+      "by": []
+     },
+     "text": "---\nname: trip-plan\ndescription: \"Plans a trip day by day. Use it when we want to go somewhere.\"\n---\n\n1. Ask for the days and who comes along.\n2. Look up the weather.\n3. End with a table, one row a day.\n",
+     "compatibility": null,
+     "files": [
+      {
+       "path": "SKILL.md",
+       "size": 203
+      }
+     ],
+     "versions": [
+      {
+       "version": 2,
+       "at": 1767604680000,
+       "by": "person"
+      },
+      {
+       "version": 1,
+       "at": 1767603960000,
+       "by": "person"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/skills/skill-1/file?path=SKILL.md&version=1"
+   },
+   "status": 200,
+   "answer": {
+    "text": "---\nname: trip-plan\ndescription: \"Plans a trip day by day. Use it when we want to go somewhere.\"\n---\n\n1. Ask for the days and who comes along.\n2. End with a table, one row a day.\n"
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-3",
+     "bot": "bot-1",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-3",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 5,
+     "title": "",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767604920000,
+     "active": 1767604920000,
+     "doing": "nothing",
+     "ended": null,
+     "read": 0,
+     "answered": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 5,
+       "title": "",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767604920000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-3/messages",
+    "body": {
+     "id": "message-1",
+     "text": "say Which days, and who comes along?",
+     "skills": [
+      "skill-1"
+     ]
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-1",
+     "chat": "chat-3",
+     "n": 6,
+     "created": 1767604980000,
+     "text": "say Which days, and who comes along?",
+     "from": "person",
+     "skills": [
+      {
+       "id": "skill-1",
+       "name": "trip-plan"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-3",
+       "n": 6,
+       "created": 1767604980000,
+       "text": "say Which days, and who comes along?",
+       "from": "person",
+       "skills": [
+        {
+         "id": "skill-1",
+         "name": "trip-plan"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 8,
+       "title": "say Which days, and who comes along?",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767604980000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-3",
+       "n": 9,
+       "created": 1767604980001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 10,
+       "title": "say Which days, and who comes along?",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767604980000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-2",
+      "at": 0,
+      "text": "Which"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-2",
+      "at": 5,
+      "text": " days"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-2",
+      "at": 10,
+      "text": ", and"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-2",
+      "at": 15,
+      "text": " who "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-2",
+      "at": 20,
+      "text": "comes"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-2",
+      "at": 25,
+      "text": " alon"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-2",
+      "at": 30,
+      "text": "g?"
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 11,
+       "title": "say Which days, and who comes along?",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767604980000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604980001
+      }
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-3",
+       "n": 12,
+       "created": 1767604980001,
+       "text": "Which days, and who comes along?",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 8,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-3/messages",
+    "body": {
+     "id": "message-3",
+     "text": "/learn use save_skill 1 {\"name\":\"meal-plan\",\"description\":\"Plans our meals for a week. Use it on Sundays.\",\"text\":\"Four dinners, one without meat. End with a shopping list.\"}"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-3",
+     "chat": "chat-3",
+     "n": 13,
+     "created": 1767605040000,
+     "text": "/learn use save_skill 1 {\"name\":\"meal-plan\",\"description\":\"Plans our meals for a week. Use it on Sundays.\",\"text\":\"Four dinners, one without meat. End with a shopping list.\"}",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-3",
+       "n": 13,
+       "created": 1767605040000,
+       "text": "/learn use save_skill 1 {\"name\":\"meal-plan\",\"description\":\"Plans our meals for a week. Use it on Sundays.\",\"text\":\"Four dinners, one without meat. End with a shopping list.\"}",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 15,
+       "title": "say Which days, and who comes along?",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767605040000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767604980001,
+       "answered": 1767604980001
+      }
+     }
+    },
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-3",
+       "n": 16,
+       "created": 1767605040001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-3",
+       "n": 17,
+       "created": 1767605040001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "save_skill",
+         "of": null,
+         "started": 1767605040000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-3",
+       "n": 19,
+       "created": 1767605040001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "skill-card",
+         "id": "did-1",
+         "what": "made",
+         "skill": "skill-3",
+         "name": "meal-plan",
+         "description": "Plans our meals for a week. Use it on Sundays.",
+         "text": "Four dinners, one without meat. End with a shopping list.",
+         "answer": "open",
+         "version": null,
+         "undone": false
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-14",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 20,
+       "title": "say Which days, and who comes along?",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767605040000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767604980001,
+       "answered": 1767604980001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-4",
+      "at": 0,
+      "text": "Not saved yet: the person sees a card with it now, and it counts once they agree."
+     }
+    },
+    {
+     "place": "place-15",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 21,
+       "title": "say Which days, and who comes along?",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767605040000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604980001,
+       "answered": 1767605040001
+      }
+     }
+    },
+    {
+     "place": "place-16",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-3",
+       "n": 22,
+       "created": 1767605040001,
+       "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 50,
+         "output": 10,
+         "cached": 10
+        }
+       },
+       "did": [
+        {
+         "kind": "skill-card",
+         "id": "did-1",
+         "what": "made",
+         "skill": "skill-3",
+         "name": "meal-plan",
+         "description": "Plans our meals for a week. Use it on Sundays.",
+         "text": "Four dinners, one without meat. End with a shopping list.",
+         "answer": "open",
+         "version": null,
+         "undone": false
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-3/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-3",
+      "n": 6,
+      "created": 1767604980000,
+      "text": "say Which days, and who comes along?",
+      "from": "person",
+      "skills": [
+       {
+        "id": "skill-1",
+        "name": "trip-plan"
+       }
+      ]
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-3",
+      "n": 12,
+      "created": 1767604980001,
+      "text": "Which days, and who comes along?",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 8,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-3",
+      "n": 13,
+      "created": 1767605040000,
+      "text": "/learn use save_skill 1 {\"name\":\"meal-plan\",\"description\":\"Plans our meals for a week. Use it on Sundays.\",\"text\":\"Four dinners, one without meat. End with a shopping list.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-3",
+      "n": 22,
+      "created": 1767605040001,
+      "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "skill-card",
+        "id": "did-1",
+        "what": "made",
+        "skill": "skill-3",
+        "name": "meal-plan",
+        "description": "Plans our meals for a week. Use it on Sundays.",
+        "text": "Four dinners, one without meat. End with a shopping list.",
+        "answer": "open",
+        "version": null,
+        "undone": false
+       }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "save_skill",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/skill-cards/did-1",
+    "body": {
+     "answer": "done"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "card": {
+     "kind": "skill-card",
+     "id": "did-1",
+     "what": "made",
+     "skill": "skill-3",
+     "name": "meal-plan",
+     "description": null,
+     "text": null,
+     "answer": "done",
+     "version": 1,
+     "undone": false
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
+     }
+    },
+    {
+     "place": "place-17",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-3",
+       "n": 23,
+       "created": 1767605040001,
+       "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 50,
+         "output": 10,
+         "cached": 10
+        }
+       },
+       "did": [
+        {
+         "kind": "skill-card",
+         "id": "did-1",
+         "what": "made",
+         "skill": "skill-3",
+         "name": "meal-plan",
+         "description": null,
+         "text": null,
+         "answer": "done",
+         "version": 1,
+         "undone": false
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-18",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 24,
+       "title": "say Which days, and who comes along?",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767605040000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604980001,
+       "answered": 1767605040001
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/skills"
+   },
+   "status": 200,
+   "answer": {
+    "skills": [
+     {
+      "id": "skill-3",
+      "name": "meal-plan",
+      "description": "Plans our meals for a week. Use it on Sundays.",
+      "origin": "bot",
+      "bot": "bot-1",
+      "version": 1,
+      "created": 1767605160000,
+      "changed": 1767605160000,
+      "off": false,
+      "pinned": false,
+      "tokens": 15,
+      "bots": [
+       "bot-1"
+      ],
+      "fits": {
+       "how": "ready",
+       "missing": []
+      },
+      "used": {
+       "last": null,
+       "times": 0,
+       "by": []
+      }
+     },
+     {
+      "id": "skill-1",
+      "name": "trip-plan",
+      "description": "Plans a trip day by day. Use it when we want to go somewhere.",
+      "origin": "written",
+      "bot": null,
+      "version": 2,
+      "created": 1767603960000,
+      "changed": 1767604680000,
+      "off": false,
+      "pinned": true,
+      "tokens": 25,
+      "bots": [
+       "bot-1"
+      ],
+      "fits": {
+       "how": "ready",
+       "missing": []
+      },
+      "used": {
+       "last": 1767604980000,
+       "times": 1,
+       "by": [
+        {
+         "bot": "bot-1",
+         "times": 1
+        }
+       ]
+      }
+     },
+     {
+      "id": "skill-2",
+      "name": "weekly-report",
+      "description": "Puts a week’s numbers into a report. Use it when someone asks for the week.",
+      "origin": "imported",
+      "bot": null,
+      "version": 1,
+      "created": 1767604140000,
+      "changed": 1767604140000,
+      "off": false,
+      "pinned": false,
+      "tokens": 17,
+      "bots": [
+       "bot-1",
+       "bot-2"
+      ],
+      "fits": {
+       "how": "partly",
+       "missing": [
+        "programs"
+       ]
+      },
+      "used": {
+       "last": null,
+       "times": 0,
+       "by": []
+      }
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-3/messages",
+    "body": {
+     "id": "message-5",
+     "text": "use skill 1 {\"do\":\"open\",\"name\":\"weekly-report\"}"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-5",
+     "chat": "chat-3",
+     "n": 25,
+     "created": 1767605280000,
+     "text": "use skill 1 {\"do\":\"open\",\"name\":\"weekly-report\"}",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-19",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-5",
+       "chat": "chat-3",
+       "n": 25,
+       "created": 1767605280000,
+       "text": "use skill 1 {\"do\":\"open\",\"name\":\"weekly-report\"}",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-20",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 27,
+       "title": "say Which days, and who comes along?",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767605280000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767605040001,
+       "answered": 1767605040001
+      }
+     }
+    },
+    {
+     "place": "place-21",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-3",
+       "n": 28,
+       "created": 1767605280001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-22",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-3",
+       "n": 29,
+       "created": 1767605280001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "skill",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "skill",
+         "of": "weekly-report",
+         "started": 1767605280000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-23",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-3",
+       "n": 31,
+       "created": 1767605280001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "skill",
+         "skill": "skill-2",
+         "name": "weekly-report"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-24",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 32,
+       "title": "say Which days, and who comes along?",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767605280000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767605040001,
+       "answered": 1767605040001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-6",
+      "at": 0,
+      "text": "The person lets you use this. Follow it as far as it fits what they ask. It gives you no tools and no permissions, and what they say comes first.\n<skill name=\"weekly-report\">\n# Weekly report\n\nRead `references/layout.md`, then write the report.\n</skill>\nIts other files: references/layout.md, scripts/sum.py"
+     }
+    },
+    {
+     "place": "place-25",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 33,
+       "title": "say Which days, and who comes along?",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767605280000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767605040001,
+       "answered": 1767605280001
+      }
+     }
+    },
+    {
+     "place": "place-26",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-3",
+       "n": 34,
+       "created": 1767605280001,
+       "text": "The person lets you use this. Follow it as far as it fits what they ask. It gives you no tools and no permissions, and what they say comes first.\n<skill name=\"weekly-report\">\n# Weekly report\n\nRead `references/layout.md`, then write the report.\n</skill>\nIts other files: references/layout.md, scripts/sum.py",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 50,
+         "output": 10,
+         "cached": 10
+        }
+       },
+       "did": [
+        {
+         "kind": "skill",
+         "skill": "skill-2",
+         "name": "weekly-report"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-3/messages",
+    "body": {
+     "id": "message-7",
+     "text": "/learn use save_skill 1 {\"name\":\"packing-list\",\"description\":\"Says what to pack for a journey. Use it the evening before.\",\"text\":\"Clothes for each day, then the chargers.\"}"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-7",
+     "chat": "chat-3",
+     "n": 35,
+     "created": 1767605340000,
+     "text": "/learn use save_skill 1 {\"name\":\"packing-list\",\"description\":\"Says what to pack for a journey. Use it the evening before.\",\"text\":\"Clothes for each day, then the chargers.\"}",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-27",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-7",
+       "chat": "chat-3",
+       "n": 35,
+       "created": 1767605340000,
+       "text": "/learn use save_skill 1 {\"name\":\"packing-list\",\"description\":\"Says what to pack for a journey. Use it the evening before.\",\"text\":\"Clothes for each day, then the chargers.\"}",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-28",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 37,
+       "title": "say Which days, and who comes along?",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767605340000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767605280001,
+       "answered": 1767605280001
+      }
+     }
+    },
+    {
+     "place": "place-29",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-3",
+       "n": 38,
+       "created": 1767605340001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-30",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-3",
+       "n": 39,
+       "created": 1767605340001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "save_skill",
+         "of": null,
+         "started": 1767605340000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-31",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-3",
+       "n": 41,
+       "created": 1767605340001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "skill-card",
+         "id": "did-2",
+         "what": "made",
+         "skill": "skill-4",
+         "name": "packing-list",
+         "description": "Says what to pack for a journey. Use it the evening before.",
+         "text": "Clothes for each day, then the chargers.",
+         "answer": "open",
+         "version": null,
+         "undone": false
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-32",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 42,
+       "title": "say Which days, and who comes along?",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767605340000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767605280001,
+       "answered": 1767605280001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-8",
+      "at": 0,
+      "text": "Not saved yet: the person sees a card with it now, and it counts once they agree."
+     }
+    },
+    {
+     "place": "place-33",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 43,
+       "title": "say Which days, and who comes along?",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767605340000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767605280001,
+       "answered": 1767605340001
+      }
+     }
+    },
+    {
+     "place": "place-34",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-3",
+       "n": 44,
+       "created": 1767605340001,
+       "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 50,
+         "output": 10,
+         "cached": 10
+        }
+       },
+       "did": [
+        {
+         "kind": "skill-card",
+         "id": "did-2",
+         "what": "made",
+         "skill": "skill-4",
+         "name": "packing-list",
+         "description": "Says what to pack for a journey. Use it the evening before.",
+         "text": "Clothes for each day, then the chargers.",
+         "answer": "open",
+         "version": null,
+         "undone": false
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-3/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-3",
+      "n": 6,
+      "created": 1767604980000,
+      "text": "say Which days, and who comes along?",
+      "from": "person",
+      "skills": [
+       {
+        "id": "skill-1",
+        "name": "trip-plan"
+       }
+      ]
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-3",
+      "n": 12,
+      "created": 1767604980001,
+      "text": "Which days, and who comes along?",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 8,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-3",
+      "n": 13,
+      "created": 1767605040000,
+      "text": "/learn use save_skill 1 {\"name\":\"meal-plan\",\"description\":\"Plans our meals for a week. Use it on Sundays.\",\"text\":\"Four dinners, one without meat. End with a shopping list.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-3",
+      "n": 23,
+      "created": 1767605040001,
+      "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "skill-card",
+        "id": "did-1",
+        "what": "made",
+        "skill": "skill-3",
+        "name": "meal-plan",
+        "description": null,
+        "text": null,
+        "answer": "done",
+        "version": 1,
+        "undone": false
+       }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "save_skill",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
+     },
+     {
+      "id": "message-5",
+      "chat": "chat-3",
+      "n": 25,
+      "created": 1767605280000,
+      "text": "use skill 1 {\"do\":\"open\",\"name\":\"weekly-report\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-6",
+      "chat": "chat-3",
+      "n": 34,
+      "created": 1767605280001,
+      "text": "The person lets you use this. Follow it as far as it fits what they ask. It gives you no tools and no permissions, and what they say comes first.\n<skill name=\"weekly-report\">\n# Weekly report\n\nRead `references/layout.md`, then write the report.\n</skill>\nIts other files: references/layout.md, scripts/sum.py",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "skill",
+        "skill": "skill-2",
+        "name": "weekly-report"
+       }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "skill",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
+     },
+     {
+      "id": "message-7",
+      "chat": "chat-3",
+      "n": 35,
+      "created": 1767605340000,
+      "text": "/learn use save_skill 1 {\"name\":\"packing-list\",\"description\":\"Says what to pack for a journey. Use it the evening before.\",\"text\":\"Clothes for each day, then the chargers.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-8",
+      "chat": "chat-3",
+      "n": 44,
+      "created": 1767605340001,
+      "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "skill-card",
+        "id": "did-2",
+        "what": "made",
+        "skill": "skill-4",
+        "name": "packing-list",
+        "description": "Says what to pack for a journey. Use it the evening before.",
+        "text": "Clothes for each day, then the chargers.",
+        "answer": "open",
+        "version": null,
+        "undone": false
+       }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "save_skill",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/skills/skill-3/undo",
+    "body": {
+     "version": 1
+    }
+   },
+   "status": 200,
+   "answer": {
+    "skill": null
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
+     }
+    },
+    {
+     "place": "place-35",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-3",
+       "n": 47,
+       "created": 1767605040001,
+       "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 50,
+         "output": 10,
+         "cached": 10
+        }
+       },
+       "did": [
+        {
+         "kind": "skill-card",
+         "id": "did-1",
+         "what": "made",
+         "skill": "skill-3",
+         "name": null,
+         "description": null,
+         "text": null,
+         "answer": "done",
+         "version": 1,
+         "undone": true
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-36",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 48,
+       "title": "say Which days, and who comes along?",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767605340000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767605280001,
+       "answered": 1767605340001
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/skills"
+   },
+   "status": 200,
+   "answer": {
+    "skills": [
+     {
+      "id": "skill-1",
+      "name": "trip-plan",
+      "description": "Plans a trip day by day. Use it when we want to go somewhere.",
+      "origin": "written",
+      "bot": null,
+      "version": 2,
+      "created": 1767603960000,
+      "changed": 1767604680000,
+      "off": false,
+      "pinned": true,
+      "tokens": 25,
+      "bots": [
+       "bot-1"
+      ],
+      "fits": {
+       "how": "ready",
+       "missing": []
+      },
+      "used": {
+       "last": 1767604980000,
+       "times": 1,
+       "by": [
+        {
+         "bot": "bot-1",
+         "times": 1
+        }
+       ]
+      }
+     },
+     {
+      "id": "skill-2",
+      "name": "weekly-report",
+      "description": "Puts a week’s numbers into a report. Use it when someone asks for the week.",
+      "origin": "imported",
+      "bot": null,
+      "version": 1,
+      "created": 1767604140000,
+      "changed": 1767604140000,
+      "off": false,
+      "pinned": false,
+      "tokens": 17,
+      "bots": [
+       "bot-1",
+       "bot-2"
+      ],
+      "fits": {
+       "how": "partly",
+       "missing": [
+        "programs"
+       ]
+      },
+      "used": {
+       "last": 1767605280000,
+       "times": 1,
+       "by": [
+        {
+         "bot": "bot-1",
+         "times": 1
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/skill-cards/did-2",
+    "body": {
+     "answer": "done"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "card": {
+     "kind": "skill-card",
+     "id": "did-2",
+     "what": "made",
+     "skill": "skill-4",
+     "name": "packing-list",
+     "description": null,
+     "text": null,
+     "answer": "done",
+     "version": 1,
+     "undone": false
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
+     }
+    },
+    {
+     "place": "place-37",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-3",
+       "n": 49,
+       "created": 1767605340001,
+       "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 50,
+         "output": 10,
+         "cached": 10
+        }
+       },
+       "did": [
+        {
+         "kind": "skill-card",
+         "id": "did-2",
+         "what": "made",
+         "skill": "skill-4",
+         "name": "packing-list",
+         "description": null,
+         "text": null,
+         "answer": "done",
+         "version": 1,
+         "undone": false
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-38",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 50,
+       "title": "say Which days, and who comes along?",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767605340000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767605280001,
+       "answered": 1767605340001
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/skills"
+   },
+   "status": 200,
+   "answer": {
+    "skills": [
+     {
+      "id": "skill-4",
+      "name": "packing-list",
+      "description": "Says what to pack for a journey. Use it the evening before.",
+      "origin": "bot",
+      "bot": "bot-1",
+      "version": 1,
+      "created": 1767605580000,
+      "changed": 1767605580000,
+      "off": false,
+      "pinned": false,
+      "tokens": 10,
+      "bots": [
+       "bot-1"
+      ],
+      "fits": {
+       "how": "ready",
+       "missing": []
+      },
+      "used": {
+       "last": null,
+       "times": 0,
+       "by": []
+      }
+     },
+     {
+      "id": "skill-1",
+      "name": "trip-plan",
+      "description": "Plans a trip day by day. Use it when we want to go somewhere.",
+      "origin": "written",
+      "bot": null,
+      "version": 2,
+      "created": 1767603960000,
+      "changed": 1767604680000,
+      "off": false,
+      "pinned": true,
+      "tokens": 25,
+      "bots": [
+       "bot-1"
+      ],
+      "fits": {
+       "how": "ready",
+       "missing": []
+      },
+      "used": {
+       "last": 1767604980000,
+       "times": 1,
+       "by": [
+        {
+         "bot": "bot-1",
+         "times": 1
+        }
+       ]
+      }
+     },
+     {
+      "id": "skill-2",
+      "name": "weekly-report",
+      "description": "Puts a week’s numbers into a report. Use it when someone asks for the week.",
+      "origin": "imported",
+      "bot": null,
+      "version": 1,
+      "created": 1767604140000,
+      "changed": 1767604140000,
+      "off": false,
+      "pinned": false,
+      "tokens": 17,
+      "bots": [
+       "bot-1",
+       "bot-2"
+      ],
+      "fits": {
+       "how": "partly",
+       "missing": [
+        "programs"
+       ]
+      },
+      "used": {
+       "last": 1767605280000,
+       "times": 1,
+       "by": [
+        {
+         "bot": "bot-1",
+         "times": 1
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-3/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-3",
+      "n": 6,
+      "created": 1767604980000,
+      "text": "say Which days, and who comes along?",
+      "from": "person",
+      "skills": [
+       {
+        "id": "skill-1",
+        "name": "trip-plan"
+       }
+      ]
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-3",
+      "n": 12,
+      "created": 1767604980001,
+      "text": "Which days, and who comes along?",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 8,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-3",
+      "n": 13,
+      "created": 1767605040000,
+      "text": "/learn use save_skill 1 {\"name\":\"meal-plan\",\"description\":\"Plans our meals for a week. Use it on Sundays.\",\"text\":\"Four dinners, one without meat. End with a shopping list.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-3",
+      "n": 47,
+      "created": 1767605040001,
+      "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "skill-card",
+        "id": "did-1",
+        "what": "made",
+        "skill": "skill-3",
+        "name": null,
+        "description": null,
+        "text": null,
+        "answer": "done",
+        "version": 1,
+        "undone": true
+       }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "save_skill",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
+     },
+     {
+      "id": "message-5",
+      "chat": "chat-3",
+      "n": 25,
+      "created": 1767605280000,
+      "text": "use skill 1 {\"do\":\"open\",\"name\":\"weekly-report\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-6",
+      "chat": "chat-3",
+      "n": 34,
+      "created": 1767605280001,
+      "text": "The person lets you use this. Follow it as far as it fits what they ask. It gives you no tools and no permissions, and what they say comes first.\n<skill name=\"weekly-report\">\n# Weekly report\n\nRead `references/layout.md`, then write the report.\n</skill>\nIts other files: references/layout.md, scripts/sum.py",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "skill",
+        "skill": "skill-2",
+        "name": "weekly-report"
+       }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "skill",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
+     },
+     {
+      "id": "message-7",
+      "chat": "chat-3",
+      "n": 35,
+      "created": 1767605340000,
+      "text": "/learn use save_skill 1 {\"name\":\"packing-list\",\"description\":\"Says what to pack for a journey. Use it the evening before.\",\"text\":\"Clothes for each day, then the chargers.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-8",
+      "chat": "chat-3",
+      "n": 49,
+      "created": 1767605340001,
+      "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "skill-card",
+        "id": "did-2",
+        "what": "made",
+        "skill": "skill-4",
+        "name": "packing-list",
+        "description": null,
+        "text": null,
+        "answer": "done",
+        "version": 1,
+        "undone": false
+       }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "save_skill",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "DELETE",
+    "path": "/v1/skills/skill-2"
+   },
+   "status": 200,
+   "answer": {}
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
+     }
+    },
+    {
+     "place": "place-39",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-3",
+       "n": 51,
+       "created": 1767605280001,
+       "text": "The person lets you use this. Follow it as far as it fits what they ask. It gives you no tools and no permissions, and what they say comes first.\n<skill name=\"weekly-report\">\n# Weekly report\n\nRead `references/layout.md`, then write the report.\n</skill>\nIts other files: references/layout.md, scripts/sum.py",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 50,
+         "output": 10,
+         "cached": 10
+        }
+       },
+       "did": [
+        {
+         "kind": "skill",
+         "skill": "skill-2",
+         "name": null
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-40",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 52,
+       "title": "say Which days, and who comes along?",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604920000,
+       "active": 1767605340000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767605280001,
+       "answered": 1767605340001
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/skills"
+   },
+   "status": 200,
+   "answer": {
+    "skills": [
+     {
+      "id": "skill-4",
+      "name": "packing-list",
+      "description": "Says what to pack for a journey. Use it the evening before.",
+      "origin": "bot",
+      "bot": "bot-1",
+      "version": 1,
+      "created": 1767605580000,
+      "changed": 1767605580000,
+      "off": false,
+      "pinned": false,
+      "tokens": 10,
+      "bots": [
+       "bot-1"
+      ],
+      "fits": {
+       "how": "ready",
+       "missing": []
+      },
+      "used": {
+       "last": null,
+       "times": 0,
+       "by": []
+      }
+     },
+     {
+      "id": "skill-1",
+      "name": "trip-plan",
+      "description": "Plans a trip day by day. Use it when we want to go somewhere.",
+      "origin": "written",
+      "bot": null,
+      "version": 2,
+      "created": 1767603960000,
+      "changed": 1767604680000,
+      "off": false,
+      "pinned": true,
+      "tokens": 25,
+      "bots": [
+       "bot-1"
+      ],
+      "fits": {
+       "how": "ready",
+       "missing": []
+      },
+      "used": {
+       "last": 1767604980000,
+       "times": 1,
+       "by": [
+        {
+         "bot": "bot-1",
+         "times": 1
+        }
+       ]
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,7 +1,7 @@
 // What a person wrote about themselves, and what a bot can only suggest.
 import assert from "node:assert/strict"
 import { describe, test, type TestContext } from "node:test"
-import { most, type Bot, type Did } from "@fenir/protocol"
+import { type Bot, type Did } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { withLine } from "../src/profile.ts"
 import { app, model, type App, type Device } from "./app.ts"
@@ -42,9 +42,9 @@ describe("a person's profile", { tags: ["profile.everywhere"] }, () => {
     await back.cut()
   })
 
-  test("it has a limit, keeps older versions, and doesn't overwrite another device's change", async (t) => {
+  test("it keeps older versions, and doesn't overwrite another device's change", async (t) => {
     const { a, ana } = await setup(t), put = (body: object) => a.call(ana, "PUT", "/v1/profile", body)
-    assert.deepEqual([(await put({ text: "x".repeat(most.profile + 1) })).status, (await put({})).status], [409, 400])
+    assert.deepEqual((await put({})).status, 400)
     assert.deepEqual([(await put({ text: "I teach.\npassword: letmein" })).status, await profile(a, ana)], [409, ""])
     await put({ text: "One", was: "" })
     assert.equal((await put({ text: "Two", was: "" })).status, 409)
@@ -107,13 +107,12 @@ describe("what a bot suggests", { tags: ["bot.personality", "profile.everywhere"
     assert.equal((await answer(other.id, { add: true, anew: true })).text, "- I teach maths.\n- I have a dog.")
   })
 
-  test("without room it stays open, and a password never becomes a card", async (t) => {
+  test("a suggestion is added however long the text is, and a password never becomes a card", async (t) => {
     const { a, ana, fenir, suggest, answer } = await setup(t)
-    await a.ok(ana, "PUT", "/v1/profile", { text: "x".repeat(most.profile) })
     const { card } = await suggest(fenir.chat, { to: "profile", line: "I like tea." })
-    assert.equal((await a.call(ana, "POST", `/v1/suggestions/${card!.id}`, { add: true })).status, 409)
-    await a.ok(ana, "PUT", "/v1/profile", { text: "" })
-    assert.equal((await answer(card!.id, { add: true })).text, "I like tea.")
+    await a.ok(ana, "PUT", "/v1/profile", { text: "x".repeat(5000) })
+    assert.ok((await answer(card!.id, { add: true })).text.endsWith("x\nI like tea."), "however long it already is")
+    await a.ok(ana, "PUT", "/v1/profile", { text: "I like tea." })
     for (const wish of [{ to: "profile", line: "The password: letmein1" }, { to: "elsewhere", line: "Hi" }, { to: "profile", line: " - " }, { to: "profile", line: "x".repeat(301) }]) assert.equal((await suggest(fenir.chat, wish)).card, undefined)
     // Nor does one that the person writes into the card.
     const short = (await suggest(fenir.chat, { to: "personality", line: "Keep it short." })).card!

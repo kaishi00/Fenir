@@ -1,29 +1,43 @@
 // The real app, with a real server behind it. It needs Electron's program, which a plain install doesn't get:
 //   node packages/desktop/node_modules/electron/install.js
 import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
 import { once } from "node:events"
 import type { Server as Web } from "node:http"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { createRequire } from "node:module"
+import fs from "node:fs"
 import path from "node:path"
-import { test, type TestContext } from "node:test"
+import { test as anyTest, type TestContext } from "node:test"
+import { setTimeout as pause } from "node:timers/promises"
 import { _electron, expect as expects, type ElectronApplication, type Page } from "@playwright/test"
 import { openPeople } from "../../../server/src/people.ts"
+import { openBrowser } from "../../../server/src/browser.ts"
+import { openChats } from "../../../server/src/chats.ts"
+import { Refused } from "../../../server/src/commands.ts"
 import { serve } from "../../../server/src/routes.ts"
+import { openAppAsks } from "../../../server/src/runner-asks.ts"
 import { openServer } from "../../../server/src/storage.ts"
 import { folder, until } from "../../../runner/test/helpers.ts"
+import { ref } from "../../../browser/test/rig.ts"
+import { usualPortion } from "@fenir/protocol"
 
 /** A busy computer can take a while to start the app and show a page. */
 const expect = expects.configure({ timeout: 15_000 })
 const main = path.join(import.meta.dirname, "..", ".."), password = "a password of Ana's"
 const program = createRequire(import.meta.url)("electron") as unknown as string
 
+/** One that hangs ends by itself, and the others still run. */
+const test = (name: string, o: { tags: string[]; skip?: string | boolean }, run: (t: TestContext) => Promise<void>) => void anyTest(name, { timeout: 120_000, ...o }, run)
+/** What a page that stands still never answers fails early, and says what it was. */
+const soon = <T>(what: string, is: Promise<T>): Promise<T> => Promise.race([is, pause(20_000, undefined, { ref: false }).then(() => { throw new Error(`Waited in vain for ${what}`) })])
+
 async function fenir(t: TestContext) {
-  const server = openServer(folder(t)), people = openPeople(server), f = { web: undefined as Web | undefined, port: 0, get at() { return `localhost:${f.port}` }, start, stop }
+  const server = openServer(folder(t)), people = openPeople(server), appAsks = openAppAsks(server, people), f = { web: undefined as Web | undefined, port: 0, get at() { return `localhost:${f.port}` }, start, stop }
   await people.setUp(people.setUpCode()!, "Ana", password, "The start")
   async function start(): Promise<void> {
-    f.web = serve(server, { people, web: path.join(main, "..", "web", "dist") })
+    f.web = serve(server, { people, appAsks, web: path.join(main, "..", "web", "dist") })
     f.web.listen(f.port, "127.0.0.1")
     await once(f.web, "listening")
     f.port = (f.web.address() as AddressInfo).port
@@ -31,12 +45,14 @@ async function fenir(t: TestContext) {
   async function stop(): Promise<void> { const gone = once(f.web!, "close"); f.web!.close(); f.web!.closeAllConnections(); await gone }
   await start()
   t.after(async () => { await stop().catch(() => {}); server.close() })
-  return f
+  return Object.assign(f, { server, people, appAsks })
 }
 /** `opened`: what it gave to the computer's own browser. */
 async function start(t: TestContext, kept: string): Promise<{ app: ElectronApplication; page: Page; opened(): Promise<string[]> }> {
   const app = await _electron.launch({ executablePath: program, args: [main], env: { ...process.env as Record<string, string>, FENIR_APP_FOLDER: kept } })
-  t.after(() => app.close().catch(() => {}))
+  // It ends also if a page that stands still keeps it from closing.
+  const own = app.process()
+  t.after(async () => { await Promise.race([app.close().catch(() => {}), pause(15_000, undefined, { ref: false })]); own.kill("SIGKILL") })
   const page = await app.firstWindow()
   page.setDefaultTimeout(15_000)
   await app.evaluate(({ shell }) => { const all: string[] = (globalThis as any).opened = []; shell.openExternal = async (u) => { all.push(u) } })
@@ -47,18 +63,23 @@ const forget = (app: ElectronApplication) => app.evaluate(({ session }) => sessi
 /** It has ended, so another one can start with what it kept. */
 async function quit(app: ElectronApplication): Promise<void> { const p = app.process(), gone = p.exitCode === null ? once(p, "exit") : undefined; await app.evaluate(({ app }) => app.quit()).catch(() => {}); await gone }
 const windows = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible()))
-async function connect(page: Page, at: string): Promise<void> { await page.getByLabel("Address").fill(at); await page.getByRole("button", { name: "Connect" }).click() }
+const type = async (page: Page, at: string): Promise<void> => { await page.getByLabel("Address").fill(at); await page.getByRole("button", { name: "Connect" }).click() }
+/** It looks for up to 8 seconds at each step. If Fenir's page doesn't come, this says what the window shows instead. */
+async function connect(page: Page, at: string): Promise<void> {
+  await type(page, at)
+  await page.waitForURL((u) => u.protocol !== "file:", { timeout: 40_000, waitUntil: "commit" }).catch(async (e) => { throw new Error(`Fenir's page didn't come. The window shows: ${await page.locator("body").innerText().catch(() => "nothing")}`, { cause: e }) })
+}
 async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Name").fill("Ana")
   await page.getByLabel("Password", { exact: true }).fill(password)
   await page.getByRole("button", { name: "Sign in", exact: true }).click()
-  await expect(page.getByRole("link", { name: "Chats" }).first()).toBeVisible()
+  await expect(page.getByRole("link", { name: "Home" }).first()).toBeVisible()
 }
 
 test("it finds the person's Fenir, shows their chats, and goes on without its window", { tags: ["desktop.open"] }, async (t) => {
   const f = await fenir(t), kept = folder(t)
   let { app, page } = await start(t, kept)
-  await connect(page, "localhost:1")
+  await type(page, "localhost:1")
   await expect(page.getByRole("alert")).toContainText("There’s no Fenir at localhost:1")
   await connect(page, f.at)
   await signIn(page)
@@ -66,14 +87,14 @@ test("it finds the person's Fenir, shows their chats, and goes on without its wi
 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.close())
   await expect.poll(() => windows(app)).toEqual([false])
-  assert.equal(await page.evaluate(async () => (await fetch("/v1/house")).ok), true, "it can't reach Fenir with its window closed")
+  assert.equal(await soon("its page to reach Fenir with its window closed", page.evaluate(async () => (await fetch("/v1/house")).ok)), true, "it can't reach Fenir with its window closed")
   await app.evaluate(({ app }) => { app.emit("second-instance") })
   await expect.poll(() => windows(app)).toEqual([true])
-  assert.equal(await page.evaluate(() => (globalThis as any).same), true, "the page isn't the same one")
+  assert.equal(await soon("its page to answer once it is open again", page.evaluate(() => (globalThis as any).same)), true, "the page isn't the same one")
 
   await quit(app)
   ;({ app, page } = await start(t, kept))
-  await expect(page.getByRole("link", { name: "Chats" }).first()).toBeVisible()
+  await expect(page.getByRole("link", { name: "Home" }).first()).toBeVisible()
 })
 
 for (const keeps of [false, true]) test(`when Fenir doesn't answer it says so, and opens by itself once it does${keeps ? ", also where the web app keeps itself" : ""}`, { tags: ["desktop.open"] }, async (t) => {
@@ -148,4 +169,131 @@ test("only Fenir's pages open in the app, and no page gets at the computer", { t
   await expect.poll(opened).toEqual([there, `${there}two`])
   assert.equal(new URL(page.url()).host, f.at)
   assert.equal((await windows(app)).length, 1)
+})
+
+test("the mouse's buttons and the keys go back and forward, in Fenir's page and in the one of a bot, and never to the app's own", { tags: ["app.back"] }, async (t) => {
+  const f = await fenir(t), { app, page } = await start(t, folder(t)), at = () => new URL(page.url()).pathname
+  await connect(page, f.at)
+  await signIn(page)
+  const mouse = await page.context().newCDPSession(page), press = async (button: "back" | "forward") => { for (const type of ["mousePressed", "mouseReleased"] as const) await mouse.send("Input.dispatchMouseEvent", { type, x: 600, y: 300, button, clickCount: 1 }) }
+  const menu = (label: string) => app.evaluate(({ BrowserWindow, Menu }, label) => { BrowserWindow.getAllWindows()[0]!.webContents.focus(); for (const m of Menu.getApplicationMenu()!.items) for (const i of m.submenu?.items ?? []) if (i.label === label) i.click() }, label)
+  const length = await page.evaluate(() => history.length)
+  await page.getByRole("link", { name: "Files" }).first().click()
+  await page.getByRole("link", { name: "Skills" }).first().click()
+  await expect.poll(at).toBe("/skills")
+  await press("back")
+  await expect.poll(at).toBe("/files")
+  await press("forward")
+  await expect.poll(at).toBe("/skills")
+  await menu("Back")
+  await expect.poll(at).toBe("/files")
+  await press("back")
+  await expect.poll(at).toBe("/")
+  assert.equal(length, 1, "the page where one connects is still behind Fenir's")
+  await press("back")
+  await new Promise((r) => setTimeout(r, 500))
+  assert.equal(new URL(page.url()).host, f.at)
+})
+
+const shop = `<title>Shop</title><body style="margin:0;font:16px sans-serif"><button style="display:block;width:100%;height:120px" onclick="this.textContent = 'Pressed ' + ++n">Press</button><label>Note <input id=note></label><script>let n = 0</script>`
+
+test("a bot's browser is a real page beside the chat: both use it, and the bot goes on by itself after the person", { tags: ["browser.app"] }, async (t) => {
+  const f = await fenir(t), kept = folder(t), { app, page } = await start(t, kept), person = (f.server.db.prepare("SELECT id FROM people").get() as { id: string }).id, a = f.server.access(person, f.server.personalSpace(person)), chats = openChats(f.server)
+  const bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id, chat = chats.make(a, randomUUID(), bot).id
+  chats.open(a).prepare("UPDATE bots SET browser = 1 WHERE id = ?").run(bot)
+  const b = openBrowser(chats, { ready: () => { throw new Refused("There is none here") }, preparing: () => undefined, platform: () => "linux", portion: () => usualPortion }, { connected: () => false, ask: async () => undefined }, () => [], () => ({ home: "closed", administer: false, fenir: { port: 0, doors: [], addresses: [] } }), f.appAsks)
+  await connect(page, f.at)
+  await signIn(page)
+  // A site without the internet, for this bot's pages only.
+  await app.evaluate(({ session }, [at, html]) => { session.fromPath(at!).protocol.handle("https", () => new Response(html, { headers: { "content-type": "text/html" } })) }, [path.join(kept, "browsers", a.space, "browser", bot, "data"), shop])
+  await page.goto(`http://${f.at}/chat/${chat}`)
+  await page.getByRole("button", { name: "Nova’s browser" }).click()
+  const panel = page.getByRole("complementary", { name: "Nova’s browser" })
+  await expect(panel.getByRole("button", { name: "New tab" })).toBeVisible()
+  await panel.getByLabel("Address").fill("ftp://shop.test")
+  await page.keyboard.press("Enter")
+  await expect(panel.getByRole("alert")).toHaveText("That didn’t work. Look at the page and try again.")
+  await panel.getByLabel("Address").fill("shop.test")
+  await page.keyboard.press("Enter")
+  await expect(panel.getByRole("button", { name: "Shop", exact: true })).toBeVisible()
+  await expect(panel.getByText("You’re using the browser.")).toBeVisible()
+  await expect(panel.getByText("That didn’t work.")).toHaveCount(0)
+
+  // The page lies where its frame is.
+  const view = () => app.evaluate(({ BrowserWindow }) => { const v = BrowserWindow.getAllWindows()[0]!.contentView.children.find((c) => "webContents" in c) as Electron.WebContentsView | undefined; return v && { url: v.webContents.getURL(), ...v.getBounds() } })
+  await until("the page in the window", async () => (await view())?.url === "https://shop.test/")
+  let at = await view(), box = await panel.locator(".real-page").boundingBox()
+  await until("the page in its frame", async () => { at = await view(); box = await panel.locator(".real-page").boundingBox(); return at && box && (["x", "y", "width", "height"] as const).every((k) => Math.abs(at![k] - box![k]) < 2) }, 5000)
+  assert.ok(at!.width > 300 && at!.height > 300, JSON.stringify(at))
+
+  const session = (f.server.db.prepare("SELECT id FROM sessions ORDER BY rowid DESC").get() as { id: string }).id
+  assert.equal(await b.into(a, bot, session), true)
+  /** As the person's own hand does it. */
+  const hand = (text?: string) => app.evaluate(async ({ webContents }, text) => {
+    const c = webContents.getAllWebContents().find((c) => c.getURL() === "https://shop.test/")!
+    c.focus()
+    if (text === undefined) { for (const type of ["mouseDown", "mouseUp"] as const) c.sendInputEvent({ type, x: 60, y: 60, button: "left", clickCount: 1 }); return }
+    await c.executeJavaScript("document.querySelector('#note').focus()")
+    for (const k of text) for (const type of ["keyDown", "char", "keyUp"] as const) c.sendInputEvent({ type, keyCode: k })
+  }, text)
+  const shows = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().find((c) => c.getURL() === "https://shop.test/")!.executeJavaScript("document.querySelector('button').textContent + ' ' + document.querySelector('#note').value"))
+  await panel.getByRole("button", { name: "Pause" }).click()
+  await expect(panel.getByText("Nova is paused.")).toBeVisible()
+  // Work that had stopped to wait for it hears of it.
+  chats.open(a).prepare("UPDATE chats SET waits = 1 WHERE id = ?").run(chat)
+  await panel.getByRole("button", { name: "Let Nova go on" }).click()
+  await expect(panel.getByText("Nova has the browser.")).toBeVisible()
+  await until("Fenir to hear of it", () => chats.open(a).prepare("SELECT waits FROM chats WHERE id = ?").get(chat)!.waits === 0)
+  let d = await b.act(a, chat, { do: "read" })
+  d = await b.act(a, chat, { do: "click", ref: ref(d.page!.text, /Press/), page: d.page!.number })
+  assert.equal(d.done, "yes", d.why)
+  assert.equal(await shows(), "Pressed 1 ")
+  await expect(panel.getByText("Nova has the browser.")).toBeVisible()
+
+  // One click takes it, and what the bot decided before isn't done afterwards.
+  await hand()
+  await expect(panel.getByText("You’re using the browser.")).toBeVisible()
+  await until("the press", async () => await shows() === "Pressed 2 ")
+  await hand("walnut42")
+  await until("the words", async () => /walnut42/.test(await shows()), 5000)
+  const copied = await app.evaluate(({ clipboard }) => clipboard.readText())
+  await app.evaluate(async ({ clipboard, Menu }) => { await clipboard.writeText("birch77"); Menu.getApplicationMenu()!.items.find((i) => i.label === "Edit")!.submenu!.items.find((i) => i.label === "Paste")!.click() })
+  await until("what was pasted", async () => /birch77/.test(await shows()), 5000).finally(() => app.evaluate(({ clipboard }, was) => clipboard.writeText(was), copied)) // whoever's computer this is gets back what they had
+  const waiting = b.act(a, chat, { do: "click", ref: ref(d.page!.text, /Press/), page: d.page!.number })
+  await expect(panel.getByText("Nova is about to go on.")).toBeVisible({ timeout: 15_000 })
+  if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, Buffer.from(await app.evaluate(async ({ desktopCapturer }) => (await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1600, height: 1000 } }))[0]!.thumbnail.toPNG().toString("base64")), "base64"))
+  await panel.getByRole("button", { name: "Go on now" }).click()
+  const after = await waiting
+  assert.equal(after.done, "no")
+  assert.ok(!/walnut|birch/.test(JSON.stringify(after)), "the bot never reads what they typed or pasted")
+  assert.match(await shows(), /^Pressed 2/)
+
+  // It goes on without the window.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.close())
+  await until("no page in the window", async () => !await view())
+  d = await b.act(a, chat, { do: "click", ref: ref(after.page!.text, /Pressed/), page: after.page!.number })
+  assert.equal(d.done, "yes", d.why)
+  assert.match(await shows(), /^Pressed 3/)
+})
+
+test("a browser that was given back while Fenir couldn't be reached is given back also after the app was closed", { tags: ["browser.app"] }, async (t) => {
+  const f = await fenir(t), kept = folder(t), first = await start(t, kept), person = (f.server.db.prepare("SELECT id FROM people").get() as { id: string }).id, a = f.server.access(person, f.server.personalSpace(person)), chats = openChats(f.server), db = chats.open(a)
+  const bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id, chat = chats.make(a, randomUUID(), bot).id
+  db.prepare("UPDATE bots SET browser = 1 WHERE id = ?").run(bot)
+  await connect(first.page, f.at)
+  await signIn(first.page)
+  await first.page.goto(`http://${f.at}/chat/${chat}`)
+  await first.page.getByRole("button", { name: "Nova’s browser" }).click()
+  const panel = first.page.getByRole("complementary", { name: "Nova’s browser" })
+  await panel.getByRole("button", { name: "New tab" }).click()
+  await panel.getByRole("button", { name: "Pause" }).click()
+  // Its bot had stopped to wait for that.
+  db.prepare("UPDATE chats SET waits = 1 WHERE id = ?").run(chat)
+  await f.stop()
+  await panel.getByRole("button", { name: "Let Nova go on" }).click()
+  await expect(panel.getByRole("button", { name: "Pause" })).toBeVisible()
+  await quit(first.app)
+  await f.start()
+  await start(t, kept)
+  await until("Fenir to know", () => db.prepare("SELECT waits FROM chats WHERE id = ?").get(chat)!.waits === 0, 20_000)
 })

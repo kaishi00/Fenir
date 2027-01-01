@@ -238,7 +238,7 @@ test("the owner sets how much room each person has for files", async ({ page, op
   await expect(page.getByText("2 KB of at most 5 GB")).toBeVisible()
   await expect(button(page, "Change the limit for Ana")).toBeFocused()
   // How large one file can be is for everyone.
-  await expect(page.getByText("Up to 25 MB, for everyone")).toBeVisible()
+  await expect(page.getByText("As large as there is space for", { exact: true })).toBeVisible()
   await button(page, "Change how large one file can be").click()
   await page.getByLabel("MB for one file").fill("100")
   await page.keyboard.press("Enter")
@@ -252,7 +252,7 @@ test("the owner sets how much room each person has for files", async ({ page, op
   await button(page, "Take out film.mov").click()
   await give(page, "drop", ["film.mov"], { size: 100 * 2 ** 20 + 1 })
   await expect(added(page).getByRole("alert")).toHaveText("It is too large. Only sound and video can have more than 100 MB.")
-  // And how large one sound or video can be, with 500 MB at first.
+  // And how large one sound or video can be.
   await page.goto(new URL("/settings/people", page.url()).href)
   await expect(page.getByText("Up to 500 MB, for everyone")).toBeVisible()
   const now = { people: [], largest: { file: 100 * 2 ** 20, media: 500 * 2 ** 20 as number | null }, memory: 4 * 2 ** 30 as number | null }, asked: unknown[] = []
@@ -303,6 +303,10 @@ test("a photo shows at once, goes with a small copy of itself, and opens large",
   expect(await page.evaluate(async (bytes) => { const b = await createImageBitmap(new Blob([new Uint8Array(bytes)])); return [b.width, b.height] }, [...copy])).toEqual([1600, 800])
   await picture.click()
   const large = page.getByRole("dialog", { name: "bean.png" })
+  await expect(large.getByRole("img", { name: "bean.png" })).toBeVisible()
+  await page.goBack()
+  await expect(large).toHaveCount(0)
+  await page.goForward()
   await expect(large.getByRole("img", { name: "bean.png" })).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(large).toHaveCount(0)
@@ -451,6 +455,10 @@ test("what a bot made opens without being saved, with its versions, and can be s
   await shown.getByLabel("Version").selectOption({ index: 1 })
   await expect(shown).not.toContainText("Water")
   await expect(shown.getByRole("link", { name: "Download" })).toHaveAttribute("href", "/v1/files/file-1/content")
+  await page.goBack()
+  await expect(shown).toHaveCount(0)
+  await page.goForward()
+  await expect(shown.getByRole("heading", { name: "Garden 2027" })).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(shown).toHaveCount(0)
   await expect(opener).toBeFocused()
@@ -514,6 +522,17 @@ test("one tap gives a file to another bot, and takes it back", { tag: "@file.rea
   await expect(moss).toBeHidden()
 })
 
+test("when a browser can’t play one, nothing below or above it moves", { tag: "@file.play" }, async ({ page, open }) => {
+  const server = await open("files", inChat), gate = Promise.withResolvers<void>(), heights = () => chat(page).locator(".plays").evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().height)))
+  await recordings.say(page, server)
+  await page.route("**/v1/files/clip-*/content", async (r) => { await gate.promise; await r.fulfill({ body: "nothing that plays" }) })
+  await expect(chat(page).locator(".plays")).toHaveCount(3)
+  const before = await heights()
+  gate.resolve()
+  await expect(chat(page).getByText("This browser couldn’t play it.")).toHaveCount(3)
+  expect(await heights()).toEqual(before)
+})
+
 test("sound and video play in the chat, one at a time, and what can’t be played says so", { tag: "@file.play" }, async ({ page, open }) => {
   await recordings.say(page, await open("files", inChat))
   const video = chat(page).locator("video").first(), sound = chat(page).locator("audio"), playing = () => page.evaluate(() => [...document.querySelectorAll<HTMLMediaElement>("audio, video")].map((e) => !e.paused))
@@ -528,9 +547,11 @@ test("sound and video play in the chat, one at a time, and what can’t be playe
   await expect(button(page, "Try again to play Old camera.avi")).toBeVisible()
 })
 
-test("whoever adds a recording reads that the bot can’t hear it, and a photo goes ahead of a video", { tag: ["@file.play", "@app.slow-connection"] }, async ({ page, open }) => {
-  await open("files", inChat)
+test("whoever adds a recording reads that the bot can’t hear it where that is off, and a photo goes ahead of a video", { tag: ["@file.play", "@app.slow-connection"] }, async ({ page, open }) => {
+  const server = await open("files", inChat)
   const order: string[] = [], names = new Map<string, string>(), both = Promise.withResolvers<void>()
+  await page.route("**/v1/hearing", (r) => r.fulfill({ json: { on: false, languages: ["en"], mine: [] } }))
+  server.tell({ kind: "changed", what: "files" })
   await page.route("**/v1/files", async (r) => { const b = r.request().postDataJSON(); names.set(b.id, b.name); await r.fulfill({ json: { file: { ...b, type: null, has: 0, created: 1, state: "arriving", chats: [] } } }) })
   await page.route("**/bytes?at=*", async (r) => {
     const id = /files\/([^/]+)/.exec(r.request().url())![1]!, at = Number(new URL(r.request().url()).searchParams.get("at")), n = r.request().postDataBuffer()!.length, name = names.get(id)!, size = name === "garden.txt" ? garden.buffer.length : film.length
@@ -540,7 +561,7 @@ test("whoever adds a recording reads that the bot can’t hear it, and a photo g
   })
   const film = Buffer.concat([clip("clip.webm"), Buffer.alloc(3 * 2 ** 20)])
   await add(page, { name: "film.webm", mimeType: "video/webm", buffer: film })
-  await expect(page.getByText("Fenir can’t hear or watch recordings yet, so it only gets the name of this one.")).toBeVisible()
+  await expect(page.getByText("Writing out recordings is turned off on this Fenir, so Fenir only gets the name of this one.")).toBeVisible()
   await expect.poll(() => order).toEqual(["film.webm"])
   await add(page, garden)
   await expect(added(page).getByRole("listitem")).toHaveCount(2)

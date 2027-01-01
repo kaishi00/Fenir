@@ -12,6 +12,7 @@ import { Sign, Status } from "../status.tsx"
 import { useStore } from "../store.ts"
 import { dateOf } from "../chats/when.ts"
 import { say } from "../words.ts"
+import { skillPage } from "./named.tsx"
 import { ToSplit } from "./openmenu.tsx"
 import { openTask, resize, type Panels } from "./panels.ts"
 import { become } from "./tabs.ts"
@@ -25,6 +26,8 @@ function In({ now, chat, bot, open }: { now: Place; chat: Known; bot: Parameters
   const of = useStore(app, (a) => (now.id === "memory" ? a.data.bots[now.bot] : undefined)), slow = useSlow(now.id === "chat" ? now.chat : undefined)
   if (now.id === "home") return <h1>{dateOf(Date.now())}</h1>
   if (now.id === "chats" || now.id === "files") return <h1>{now.id === "chats" ? say("Chats", "the page with all of them") : say("Files", "the page with all of them")}</h1>
+  if (now.id === "skills") return <h1>{say("Skills", "the page, and the list of them")}</h1>
+  if (now.id === "skill") return <><a className="tool back always" title={say("Skills", "the page, and the list of them")} {...linkTo({ id: "skills" })}><Icon name="back" /><span className="unseen">{say("Back to the skills")}</span></a><h1 className="cut">{skillPage(now.skill)}</h1></>
   const from = chat?.task?.from
   const back = from !== undefined ? <a className="tool back always" title={say("The chat it belongs to")} {...linkTo({ id: "chat", chat: from })}><Icon name="back" /><span className="unseen">{say("Back to the chat it belongs to")}</span></a> : <a className="tool back" title={say("Chats", "the page with all of them")} {...linkTo({ id: "chats" })}><Icon name="back" /><span className="unseen">{say("Back to the chats")}</span></a>
   if (now.id === "new" || now.id === "bot") return <>{back}<h1>{now.id === "bot" ? say("New bot") : say("New session")}</h1></>

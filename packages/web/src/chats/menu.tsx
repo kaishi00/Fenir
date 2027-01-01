@@ -1,6 +1,7 @@
 // What a button opens. It grows out of that button, and goes back when one presses elsewhere.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { away, move } from "../motion.ts"
+import { forBack, useOver } from "../steps.ts"
 
 type Opener = {
   /** What the button shows. `label`: its name, which starts with that. */
@@ -28,28 +29,37 @@ export function Pop({ button, label, side, kind, title, look, most = 520, onClos
     function place(p: HTMLElement): void {
       p.style[side] = "0"
       // Where it is without the scale that it opens with.
-      const b = from.current!.getBoundingClientRect(), h = holds.getBoundingClientRect(), left = h.left + holds.clientLeft + p.offsetLeft, right = left + p.offsetWidth, room = { left: 0, right: innerWidth, top: 0, bottom: innerHeight }
+      const b = from.current!.getBoundingClientRect(), h = holds.getBoundingClientRect(), left = () => h.left + holds.clientLeft + p.offsetLeft, right = () => left() + p.offsetWidth, room = { left: 0, right: innerWidth, top: 0, bottom: innerHeight }
       // Whatever holds it and scrolls or hides would cut it off.
       for (let e = p.offsetParent; e; e = e.parentElement) if (getComputedStyle(e).overflow !== "visible") {
         const { left, right, top, bottom } = e.getBoundingClientRect()
         Object.assign(room, { left: Math.max(room.left, left), right: Math.min(room.right, right), top: Math.max(room.top, top), bottom: Math.min(room.bottom, bottom) })
       }
+      // In a narrow panel it is narrower too, and not cut off.
+      p.style.maxWidth = ""
+      if (p.offsetWidth > room.right - room.left - 16) p.style.maxWidth = `${room.right - room.left - 16}px`
+      const start = left(), end = right()
       let by = 0
-      if (side === "left" && right > room.right - 8) p.style.left = `${by = room.right - 8 - right}px`
-      if (side === "right" && left < room.left + 8) p.style.right = `${-(by = room.left + 8 - left)}px`
+      if (side === "left" && end > room.right - 8) p.style.left = `${by = room.right - 8 - end}px`
+      if (side === "right" && start < room.left + 8) p.style.right = `${-(by = room.left + 8 - start)}px`
       // Upwards, unless there is much more room below. It opens beside what holds it, which can be taller than the button.
       const above = h.top - room.top, below = room.bottom - h.bottom, down = above < 300 && below > above
       p.toggleAttribute("data-down", down)
       p.style.maxHeight = `${Math.min(most, (down ? below : above) - 24)}px`
-      p.style.transformOrigin = `${b.x + b.width / 2 - left - by}px ${down ? "-30px" : "calc(100% + 30px)"}`
+      p.style.transformOrigin = `${b.x + b.width / 2 - start - by}px ${down ? "-30px" : "calc(100% + 30px)"}`
     }
     place(p)
     move(p, [{ transform: "scale(.84)" }, { transform: "none" }], 200)
     ;(p.querySelector<HTMLElement>("[data-first]") ?? (kind === "menu" ? p.querySelector<HTMLElement>("button") : null) ?? p).focus() // so that the keyboard also closes one with nothing to choose
-    // What holds it can still change its size, as when a panel opens beside it.
+    // What holds it can still change its size, as when a panel opens beside it, and so can what is in it, with larger text.
     const sized = new ResizeObserver(() => place(p))
     sized.observe(holds)
-    return () => sized.disconnect()
+    sized.observe(p)
+    // One that opens in something that is still sliding open is cut off by it until that ends.
+    for (let e = p.offsetParent; e; e = e.parentElement) for (const a of e.getAnimations()) a.finished.then(() => { if (p.isConnected) place(p) }, () => {})
+    const turned = () => place(p) // a phone that is turned, or a window made smaller
+    addEventListener("resize", turned)
+    return () => { sized.disconnect(); removeEventListener("resize", turned) }
   }, [open, side, kind, most])
   // What had the keyboard can go by itself, such as a pin that was taken away on another device. And where one types can come only later, with the first models.
   useLayoutEffect(() => {
@@ -58,7 +68,7 @@ export function Pop({ button, label, side, kind, title, look, most = 520, onClos
   })
   useEffect(() => {
     if (!open) return
-    const outside = (e: PointerEvent) => { if (!pop.current?.contains(e.target as Node) && !from.current?.contains(e.target as Node)) close(false) }
+    const outside = (e: PointerEvent) => { if (!forBack(e) && !pop.current?.contains(e.target as Node) && !from.current?.contains(e.target as Node)) close(false) }
     addEventListener("pointerdown", outside, true)
     return () => removeEventListener("pointerdown", outside, true)
   })
@@ -76,8 +86,9 @@ export function Pop({ button, label, side, kind, title, look, most = 520, onClos
     onClose?.()
     if (back) from.current?.focus()
   }
+  useOver(open, close, () => from.current?.click())
   return <span className="menu-from" onBlur={(e) => { if (open && kind === "dialog" && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) close(false) }}>
-    <button type="button" className="quiet" ref={from} aria-label={label} aria-haspopup={kind} aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => (open ? close() : setOpen(true))}>{button}</button>
+    <button type="button" className="quiet" ref={from} aria-label={label} aria-haspopup={kind} aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => (open ? close() : setOpen(true))} onKeyDown={(e) => { if (open && e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); close() } }}>{button}</button>
     {open && <div className={look ? `menu ${look}` : "menu"} id={id} tabIndex={-1} ref={pop} style={{ [side]: 0 }} {...(kind === "dialog" ? { role: kind, "aria-label": title } : {})}
       onFocus={(e) => { held.current = e.target }}
       onKeyDown={(e) => {

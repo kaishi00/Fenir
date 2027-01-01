@@ -14,6 +14,7 @@ import { savedSource } from "./source.ts"
 import { changedSince, give, sentIn, shown, type Limits } from "./given.ts"
 import { idOf } from "./lines.ts"
 import { indexFirst, indexSome } from "./queue.ts"
+import { saidIn } from "../skills/forget.ts"
 import { about, factOf, placesIn, type Place } from "./places.ts"
 import { quoted } from "./quotes.ts"
 import type { Meaning } from "./meaning.ts"
@@ -66,8 +67,8 @@ const stuckMs = 30_000
 /** How long everything else goes first between two stretches of indexing. */
 const restMs = 20
 
-/** `changed`: called after what a person's bots remember has changed. `meaning`: finds what says the same in other words, if the owner has that. */
-export function openMemory(server: Server, chats: Chats, now: () => number = Date.now, changed: (person: string) => void = () => {}, meaning?: Meaning) {
+/** `changed`: called after what a person's bots remember has changed, `itsSkills`: and what they saved as skills. `meaning`: finds what says the same in other words, if the owner has that. */
+export function openMemory(server: Server, chats: Chats, now: () => number = Date.now, changed: (person: string, itsSkills: boolean) => void = () => {}, meaning?: Meaning) {
   const search = openSearch(), inFiles = openThreads<InFiles, FileFound[]>(new URL("./files-worker.ts", import.meta.url))
 
   /** The person's database, once the bot is known to be theirs. */
@@ -176,7 +177,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     } finally { filling.delete(space) }
   }
   meaning?.onReady(() => { for (const space of dbs.keys()) void fill(space) })
-  const kept = (a: Access) => { changed(a.person); setImmediate(() => void fill(a.space)) } // a caller's transaction can still be open
+  const kept = (a: Access, skills = false) => { changed(a.person, skills); setImmediate(() => void fill(a.space)) } // a caller's transaction can still be open
   /** What is found by words and by meaning, or by words alone if the meaning isn't there in time. */
   async function foundBy(a: Access, bot: string, text: string, waitMs: number, most?: number): Promise<MemoryRow[]> {
     const vector = await meaning!.of(text, AbortSignal.timeout(waitMs)).catch(() => undefined)
@@ -204,7 +205,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       forgets.set(f.id, { ...f, space: a.space, until: now() + undoMs, timer: setTimeout(() => forgets.delete(f.id), undoMs).unref() })
       emptyLog(db)
       chats.saved(a.space)
-      kept(a)
+      kept(a, f.skills.length > 0)
       return { forget: f.id, until: until(a.space, f.id) }
     })
   }
@@ -307,7 +308,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       if (!done) throw new Refused("There is nothing about this in your memory or your old chats with them.")
       return done()
     },
-    /** Where else it was said, besides the words it was saved from. `texts`: what the person wrote for the bot that says it too, and `files`: those of the bot that do. Forgetting leaves all of these as they are. `elsewhere`: what another memory has. */
+    /** Where else it was said, besides the words it was saved from. `texts`: what the person wrote for the bot that says it too, and `files` and `skills`: those of the bot that do. Forgetting leaves all of these as they are. `elsewhere`: what another memory has. */
     async places(a: Access, bot: string, named: string, elsewhere: MemoryRow[] = []): Promise<ForgetPlaces> {
       const db = open(a, bot), id = meant(db, named), text = db.prepare("SELECT chat, text FROM messages WHERE id = ?")
       if (!elsewhere.length && !get(db, bot, id)) throw new NotFound()
@@ -315,6 +316,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       return {
         places: others.map((p) => { const m = text.get(p.message) as { chat: string; text: string }; return { ...p, chat: m.chat, text: m.text.slice(p.start, p.start + p.length) } }),
         texts: writtenFor.filter((t) => placesIn(db, facts, [{ id: t, text: wrote[t] }]).length),
+        skills: saidIn(db, bot, facts),
         files: await inFiles.ask(server.fileOf(a), { bot, facts }),
       }
     },
@@ -329,7 +331,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       clearTimeout(f.timer)
       forgets.delete(id)
       chats.saved(a.space)
-      kept(a)
+      kept(a, f.skills.length > 0)
     },
     /** How many a chat's bot has from it. */
     from: (a: Access, chat: string): number => Number(chats.open(a).prepare("SELECT count(*) AS n FROM memories WHERE chat = ? AND replaced_by IS NULL").get(chat)!.n),

@@ -1,12 +1,13 @@
 // Opens a page for a chat, turns it into text and keeps that for the chat. What
 // an answer asked of the web is saved before it is asked, for the person to see.
-import type { Did } from "@fenir/protocol"
+import { bothMay, useOf } from "../handing.ts"
+import { type Did } from "@fenir/protocol"
 import { addDid, type Chats, type DidId } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { html, readApart, type Read } from "../long/apart.ts"
 import { harmless, isPicture, readers, typeOf } from "../kept/types.ts"
 import { withoutPictures } from "../long/html.ts"
-import type { NewLong, Saved } from "../long/store.ts"
+import { mayRead, type NewLong, type Saved } from "../long/store.ts"
 import { NotFound, transaction, type Access, type Db } from "../storage.ts"
 import { near } from "./addresses.ts"
 import { whyHeld } from "./carries.ts"
@@ -42,7 +43,7 @@ export const didOnWeb = (db: Db, message: string): { did?: DidId } => (db.prepar
 /** The page that an answer has opened at this address already: its ID in `long`. */
 export const pageIn = (db: Db, message: string, address: string): string | undefined => db.prepare("SELECT w.long FROM web w JOIN long l ON l.id = w.long WHERE w.message = ? AND w.address = ? AND l.whole = 1 ORDER BY w.nr DESC LIMIT 1").get(message, address)?.long as string | undefined
 /** Whether the chat's bot may search the web and open addresses. */
-export const mayUseWeb = (db: Db, chat: string): boolean => db.prepare("SELECT b.web FROM bots b JOIN chats c ON c.bot = b.id WHERE c.id = ?").get(chat)?.web === 1
+export const mayUseWeb = (db: Db, chat: string): boolean => bothMay(db, chat, "web")
 
 /** `draws`: what shows a page as a browser does, for one that has almost no text without that. */
 export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?: AbortSignal) => Promise<Saved>, outside: Outside, now: () => number = Date.now, draws: () => ((address: string, signal: AbortSignal) => Promise<Drawn>) | undefined = () => undefined) {
@@ -89,7 +90,7 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
     async picture(a: Access, chat: string, code: string, nr: number): Promise<{ type: string; bytes: Uint8Array }> {
       const db = chats.open(a), start = /^f-([a-f0-9]{8})$/.exec(code)?.[1]
       chats.get(a, chat)
-      const all = start === undefined ? [] : db.prepare("SELECT p.long, p.address, p.type, p.bytes FROM page_pictures p JOIN long l ON l.id = p.long WHERE l.chat IN (SELECT value FROM json_each(?)) AND l.id >= ? AND l.id < ? || '~' AND l.whole = 1 AND p.nr = ? LIMIT 2").all(JSON.stringify(near(db, chat)), start, start, nr) as { long: string; address: string; type: string | null; bytes: Uint8Array | null }[], p = all[0]
+      const all = start === undefined ? [] : db.prepare(`SELECT p.long, p.address, p.type, p.bytes FROM page_pictures p JOIN long l ON l.id = p.long WHERE l.id >= :start AND l.id < :start || '~' AND p.nr = :nr AND ${mayRead} LIMIT 2`).all({ start, nr, chat, near: JSON.stringify(near(db, chat)) }) as { long: string; address: string; type: string | null; bytes: Uint8Array | null }[], p = all[0]
       if (!p || all.length > 1) throw new NotFound()
       if (p.type !== null && p.bytes) return { type: p.type, bytes: p.bytes }
       if (!mayUseWeb(db, chat)) throw new Refused("This bot may not use the web, so its picture wasn't loaded.")
@@ -104,6 +105,7 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
       if (there) return there
       const old = () => db.prepare("SELECT id FROM long WHERE chat = ? AND address = ? AND kind = 'page' AND whole = 1 ORDER BY created DESC LIMIT 1").get(chat, address)?.id as string | undefined
       if (!mayUseWeb(db, chat)) return old() ?? (() => { throw new Refused("This bot may not use the web, so nothing was opened. The person can change that in the bot's settings.") })()
+      useOf(db, chat, "web")
       const show = () => { addDid(db, message, { kind: "web", id: message }); return db }
       const nr = transaction(db, () => show().prepare("INSERT INTO web (message, kind, address, at) VALUES (?, 'page', ?, ?) RETURNING nr").get(message, address, now())!.nr as number)
       chats.saved(a.space) // the person sees at once which site is read

@@ -9,11 +9,11 @@ import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic"
 import { googleProvider } from "@earendil-works/pi-ai/providers/google"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter"
-import { cacheWord, effortOf, effortsOf, guarded, listed, lookedUp, looksUp, said, unreachedIn, whyIn, type Endpoint, type Provider } from "./providers.ts"
+import { cacheWord, effortOf, effortsOf, guarded, listed, lookedUp, looksUp, passing, retryAt, said, distrustedIn, unreachedIn, whyIn, type Endpoint, type Provider } from "./providers.ts"
 import { efforts, EngineError, type Answer, type Asker, type AskRequest, type Effort, type Engine, type Message, type Model, type Picture, type SignIns, type Tokens, type ToolCall, type Wait } from "./types.ts"
 
 export * from "./loop.ts"
-export { providerIds, providers, styles, tidyAddress, type Endpoint, type Provider, type Style } from "./providers.ts"
+export { passing, providerIds, providers, styles, tidyAddress, type Endpoint, type Provider, type Style } from "./providers.ts"
 export * from "./types.ts"
 
 const provider = "openai"
@@ -107,7 +107,7 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
       signal.throwIfAborted()
       const status = statusOf((e as Error).cause)
       if (status === 400 || status === 401) throw new EngineError("sign-in-ended", "ChatGPT ended this sign-in. Sign in again.")
-      throw new EngineError("failed", `The ChatGPT sign-in couldn't be renewed${status ? ` (${status})` : ""}. Try again later.`)
+      throw new EngineError("refused", `The ChatGPT sign-in couldn't be renewed${status ? ` (${status})` : ""}. Try again later.`, undefined, { passes: true })
     }
     throw new EngineError("not-signed-in", "Not signed in to ChatGPT.")
   }
@@ -150,7 +150,7 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
       const problem = m.errorMessage ?? "The model stopped without saying why."
       if (problem.includes("model_not_found")) throw new EngineError("unknown-model", `Your ChatGPT plan doesn't offer ${r.model}. Choose another model.`)
       const later = wait(problem)
-      return later ? { ...later, ...(until === undefined ? {} : { until }) } : fail(plain(problem).replaceAll(secret, "[token]"), status ? status >= 400 && status < 500 : unreachedIn(problem)) // once it has answered, what it says about a connection isn't about ours
+      return later ? { ...later, ...(until === undefined ? {} : { until }) } : fail(plain(problem).replaceAll(secret, "[token]"), status ? status >= 400 && status < 500 : unreachedIn(problem), { passes: status ? status < 400 || passing(status) : !distrustedIn(problem), until }) // once it has answered, what it says about a connection isn't about ours
     },
 
     async signIn(s) {
@@ -275,7 +275,7 @@ export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: numbe
       })
       if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m, saidCached())
       const problem = m.errorMessage ?? ""
-      throw found() ?? new EngineError("failed", /ended (without|before)/.test(problem) ? `${to.name} ended the connection before the answer was finished.` : said(to, undefined, problem))
+      throw found() ?? new EngineError("failed", /ended (without|before)/.test(problem) ? `${to.name} ended the connection before the answer was finished.` : said(to, undefined, problem), undefined, { passes: true })
     },
   }
 }
@@ -318,8 +318,8 @@ async function run(models: Models, model: PiModel<Api>, r: AskRequest, saidCache
   return m
 }
 
-function fail(problem: string, refused: boolean): never {
-  throw new EngineError(refused ? "refused" : "failed", problem)
+function fail(problem: string, refused: boolean, later: { passes: boolean; until: number | undefined }): never {
+  throw new EngineError(refused ? "refused" : "failed", problem, undefined, later)
 }
 
 /** What OpenAI said went wrong, without the JSON it came in. */
@@ -332,12 +332,6 @@ function wait(problem: string): Wait | undefined {
   if (problem.includes("subscription_sharing_usage_limit_exceeded")) return { wait: "plan-limit" }
   if (/subscription_sharing_(usage|user)_unavailable/.test(problem)) return { wait: "plan-unavailable" }
   return undefined
-}
-
-/** From a Retry-After header, which is a number of seconds or a date. */
-function retryAt(said: string | undefined): number | undefined {
-  const at = said === undefined ? NaN : /^\d+$/.test(said) ? Date.now() + Number(said) * 1000 : Date.parse(said)
-  return at > Date.now() && Number.isSafeInteger(at) ? at : undefined
 }
 
 const statusOf = (e: unknown) => Number(/request failed \((\d{3})\)/.exec((e as Error | undefined)?.message ?? "")?.[1]) || undefined

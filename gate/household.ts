@@ -30,13 +30,16 @@ import { standin } from "../packages/server/test/standin.ts"
 import { meaningStandIn } from "../packages/server/test/meaning.ts"
 import { services } from "../packages/server/test/search-services.ts"
 import * as bots from "./cases/bots.ts"
+import * as admin from "./cases/admin.ts"
 import * as browser from "./cases/browser.ts"
 import * as chats from "./cases/chats.ts"
 import * as chatgpt from "./cases/chatgpt.ts"
 import * as claude from "./cases/claude.ts"
+import * as code from "./cases/code.ts"
 import * as commands from "./cases/commands.ts"
 import * as follows from "./cases/follows.ts"
 import * as files from "./cases/files.ts"
+import * as handing from "./cases/handing.ts"
 import * as memory from "./cases/memory.ts"
 import * as models from "./cases/models.ts"
 import * as newer from "./cases/newer.ts"
@@ -73,6 +76,10 @@ export type Person = {
   file: string; arriving: string
   /** Something that bot knows how to do, in two versions. */
   skill: string
+  /** A repository that their tasks can work in. */
+  repository: string
+  /** What a bot of theirs wants to save as a skill, which waits for their answer. */
+  skillCard: string
   /** What Claude Code saved for them. Gia has nothing. */
   claude?: string
 }
@@ -80,7 +87,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, newer, people, commands, chats, tasks, schedules, follows, files, bots, browser, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, newer, people, commands, chats, tasks, code, schedules, follows, files, bots, handing, admin, browser, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -102,7 +109,7 @@ export async function household(t: TestContext) {
   // The computers here report once and not all the time, so none counts as gone while a slow run lasts.
   const keeper = openKeeper(server, { than: { version: "0.1.0", system: "none" }, looks: false, folder: folder(t), install: () => {} })
   t.after(() => keeper.close())
-  const searching = await services(t), house = openPeople(server), runnerAsks = openRunnerAsks(server), web = serve(server, { goneAfterMs: 3_600_000,  people: house, runnerAsks, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t), parallelAt: searching.parallelAt, openAt: { address: "127.0.0.1", port: Number(new URL(searching.base).port) }, newer: keeper })
+  const searching = await services(t), house = openPeople(server), runnerAsks = openRunnerAsks(server), web = serve(server, { goneAfterMs: 3_600_000, log: { async *read() { yield [...logs] }, gone: () => false }, people: house, runnerAsks, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t), parallelAt: searching.parallelAt, openAt: { address: "127.0.0.1", port: Number(new URL(searching.base).port) }, newer: keeper })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   t.after(() => { web.closeAllConnections(); web.close(); server.close() })
@@ -253,10 +260,19 @@ export async function household(t: TestContext) {
     await ok(p.key, "PATCH", `/v1/bots/${p.bot}`, { model: p.name === "gia" ? standinModel : { account: "chatgpt", model: "gpt-5.4" } })
     await ok(p.key, "POST", "/v1/chats", { id: p.chat, bot: p.bot, title: mark(p.name, "chat's title") })
     p.memory = (await ok(p.key, "POST", `/v1/bots/${p.bot}/memory`, { id: randomUUID(), text: `Marker: ${mark(p.name, "memory")}` })).memory.id
+    p.repository = randomUUID()
+    mine.open(a).prepare("INSERT INTO repositories (id, name, address, base, remote, setup, sites, files, created) VALUES (?, ?, ?, 'main', ?, ?, '[]', ?, 1)")
+      .run(p.repository, mark(p.name, "repository's name"), `https://example.org/${mark(p.name, "repository's address")}`, `https://example.org/${mark(p.name, "where a repository is from")}`, `echo ${mark(p.name, "set-up command")}`, JSON.stringify([mark(p.name, "file to copy")]))
     p.skill = randomUUID()
     const skill = () => [["SKILL.md", `---\nname: ${named}\ndescription: ${mark(p.name, "skill's description")}\n---\n${mark(p.name, "skill's text")}`], ["notes.md", mark(p.name, "skill's file")]].map(([path, text]) => ({ path, data: Buffer.from(text!).toString("base64") })), named = mark(p.name, "skill's name")
     await ok(p.key, "POST", "/v1/skills", { id: p.skill, bots: [p.bot], files: skill() })
     await ok(p.key, "PUT", `/v1/skills/${p.skill}`, { was: 1, files: skill() })
+    // As if they had agreed to one that their bot suggested, and not answered another.
+    p.skillCard = randomUUID()
+    const save = mine.open(a).prepare("INSERT INTO skill_saves (id, message, skill, made, version, wanted) VALUES (?, ?, ?, ?, ?, ?)"), saved = randomUUID()
+    save.run(saved, answer, p.skill, 0, 2, null)
+    save.run(p.skillCard, answer, randomUUID(), 1, null, JSON.stringify({ name: "wanted", description: mark(p.name, "skill card"), text: "Do it" }))
+    mine.open(a).prepare("UPDATE messages SET did = ? WHERE id = ?").run(JSON.stringify([{ kind: "asks", id: p.ask }, { kind: "skill", id: p.skill }, { kind: "skill-card", id: saved }, { kind: "skill-card", id: p.skillCard }]), answer)
     for (const chat of [p.botChat, p.chat]) {
       await ok(p.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: `say ${mark(p.name, "message")}` })
       await answered(p.key, chat)
@@ -312,6 +328,8 @@ export async function household(t: TestContext) {
     web: searching, runnerAsks, listen, server, house, told, mark, again, ai, canned, home, address, family, key, people, local, localSecret: localSecret!, shared, sharedSecret, project, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** What every model was sent. */
     asked: () => [...[...canned.read, ...canned.noticed].map((r) => ({ token: undefined, text: JSON.stringify([r.system, r.messages]) })), ...canned.asked.map((r, i) => ({ token: undefined, text: JSON.stringify([r.system, r.messages, canned.notes[i]]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
+    /** Whose key this is, for one that the server made later. */
+    belongs: (key: string, person: string) => { who.set(key, person) },
     /** Every space there is, the project first. */
     spaces: [project, ...Object.values(people).map((p) => p.space)],
     /** All that each person can get out of the server, and what each one's computer was told. */

@@ -27,7 +27,7 @@ In `tables.ts` each part adds its own steps at the end. B and C both add a kind 
 | --- | --- |
 | The definitions of `search_web`, `read` and `make_file` | 350 tokens. So the row "Tools" in stage-3.md goes from 500 to 850 |
 | One result of any of them | 2,000 tokens |
-| All of their results in one answer | As much as the model has room for: two thirds of it, with all else that the answer's tools gave. Until 2027-01-01 it was 12,000, and 10 pages (Eric took both out) |
+| All of their results in one answer | As much as it needs. When an answer's steps fill two thirds of what its model can read at once, the older ones are put in short and it reads on. Until 2027-01-01 it was 12,000, and 10 pages (Eric took both out) |
 | Requests that nobody asked for | None |
 
 `search_web` is only there if search is on and the bot may use the web. `read` is always there, for files and for what the chat has read, but opens no address if the bot may not use the web. What was sent to a model isn't changed later, so that providers can reuse it. The one exception is a forget.
@@ -192,7 +192,7 @@ CREATE TABLE pieces (
   4. Networks that the owner adds to a list in the settings.
 
   If any of this can't be read, the address is refused. It also counts for the address where Firecrawl says that it ended. All of it is in one small module, `packages/server/src/home.ts` (`openHome().has(ip)`), that knows nothing of web pages: the filter for commands and browsers in stage 4 uses it too.
-- **What the server can't see,** so the settings say it beside that list: the home's own public IPv4 address, through which a router may lead back inside; networks with public addresses that aren't in its /48 and are reached through the same router; and in a container, the home's network around it, since it sees only the container's.
+- **What the server can't see,** so the settings say it beside that list: the home's own public IPv4 address, through which a router may lead back inside, if neither the router says it (NAT-PMP) nor a public name of Fenir's leads there (`packages/server/src/web/own.ts`; where it is known, only its ports 80 and 443 open); networks with public addresses that aren't in its /48 and are reached through the same router; and in a container, the home's network around it, since it sees only the container's.
 - `http` and `https`, on any port (Eric, 2027-01-01), no name or password in the address. At most 5 redirects.
 - A name can lead to several addresses. Only those that aren't inside the home are connected to.
 - No cookies, no sign-in, no referrer. The program's name is `Fenir`, without a version or anything about the household.
@@ -299,9 +299,9 @@ C adds `file` to `long`, which goes with its file. `long.bot` holds one bot. A f
 | `GET /v1/space` | How much a person's files take, and their limit. The owner gets everyone's, and nothing else of them |
 | `PUT /v1/space` `{ person, limit }` | Only for the owner. `limit` in bytes, or null for none |
 
-- `POST /v1/chats/:chat/messages` takes `files`, at most 10. With one, the text may be empty. The same message ID with other files is refused, as one with another text is. `routes.ts` reads only JSON today, so a route can say that it takes bytes.
+- `POST /v1/chats/:chat/messages` takes `files`, any number. With one, the text may be empty. The same message ID with other files is refused, as one with another text is. `routes.ts` reads only JSON today, so a route can say that it takes bytes.
 - On disk a file has a random name from the server, in the person's own folder. The app's ID and the person's name for it are only in the database. The kind is told by its bytes, not its name.
-- The owner says how large one file can be, under Settings, People: 25 MB at first, any other size, or only as much as there is space for (Eric, 2027-01-01). 1 GB of the disk always stays free, since without it Fenir can't save what people write. A message can have any number of files. How much memory reading one file may take is the owner's setting too, a quarter of the computer's at first. Reaching it doesn't end the work: texts and PDFs are read in parts, and of any other file that needs more, the file stays, and the person and the bot are told what couldn't be read and how to get it. The rows, the reading and every way of deleting are in `packages/server/src/kept/`. A limit on space for each person can be set, and there is none at first.
+- The owner says how large one file can be, under Settings, People: only as much as there is space for at first, or any size they set (Eric, 2027-01-01: "i shouldn't be blocked from sending anything to my own agent"). 1 GB of the disk always stays free, since without it Fenir can't save what people write. A message can have any number of files. How much memory reading one file may take is the owner's setting too, a quarter of the computer's at first. Reaching it doesn't end the work: texts and PDFs are read in parts, and of any other file that needs more, the file stays, and the person and the bot are told what couldn't be read and how to get it. The rows, the reading and every way of deleting are in `packages/server/src/kept/`. A limit on space for each person can be set, and there is none at first.
 - A message can be sent while its files still arrive. It shows at once and waits for them, and the chat says so.
 - **When such a message is answered** goes by what is saved: `waiting` counts it only once each of its files is ready. That is looked at when a file becomes ready and at a start, so a restart changes nothing. If a file fails or is deleted before that, nothing is sent by itself: the person adds it again or sends without it, with `POST /v1/chats/:chat/again`. What they say after such a message waits with it while a file is on its way, and goes on without one that failed.
 - After 10 minutes without a byte the chat says that the file is still on the device it comes from. After a day it has failed.

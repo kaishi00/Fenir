@@ -129,7 +129,7 @@ test("what a bot does with a result says that the person wanted it, and leads to
   const card = page.getByRole("article").filter({ hasText: "Kettle prices" })
   await expect(card).toContainText("You wanted Fenir to act on it: say I would take the second one.")
   await expect(card.getByRole("link", { name: "Its schedule" })).toBeVisible()
-  await card.getByRole("link", { name: "Open the task" }).click()
+  await card.getByRole("link", { name: /^Kettle prices/ }).click()
   if (project.name === "phone") await expect(page).toHaveURL(/\/chat\/chat-4$/)
   else await expect(page.getByRole("complementary", { name: "Task" }).getByRole("link", { name: "Open it in a tab" })).toHaveAttribute("href", "/chat/chat-4")
 })
@@ -229,7 +229,7 @@ test("one can be tried at once, and its page says how each time came out and wha
     const x = await (await r.fetch()).json(), one = x.comings[0]
     x.schedule.job.tell = "news"
     schedule = x.schedule
-    await r.fulfill({ json: { ...x, used: 12345, comings: [{ ...one, run: { ...one.run, how: "nothing", used: 2345, tried: true } }, { ...one, due: one.due - 86_400_000, run: run({ old: true, how: "failed" }) }, { ...one, due: one.due - 2 * 86_400_000, state: "skipped", run: null }] } })
+    await r.fulfill({ json: { ...x, used: 12345, comings: [{ ...one, run: { ...one.run, how: "nothing", used: 2345, tried: true } }, { ...one, due: one.due - 86_400_000, run: run({ old: true, how: "failed" }) }, { ...one, due: one.due - 2 * 86_400_000, state: "skipped", run: null }, { ...one, due: one.due - 3 * 86_400_000, run: run({ task: "goes", how: null }) }] } })
   })
   await page.route("**/v1/schedules/schedule-1/turn", async (r) => {
     expect(r.request().postDataJSON()).toMatchObject({ what: "try" })
@@ -241,6 +241,8 @@ test("one can be tried at once, and its page says how each time came out and wha
   await expect(all.nth(0)).toContainText("You tried it. There was nothing to tell. About 2,345 tokens.")
   await expect(all.nth(1)).toContainText("It didn’t get to the end. It ran as it was set before you changed it. It was deleted.")
   await expect(all.nth(2)).toContainText("Left out")
+  await expect(all.nth(3)).toContainText("It is working on it.")
+  await expect(all.nth(3)).not.toContainText("=>")
   await expect(page.getByText("About 12,345 tokens in the last 30 days.")).toBeVisible()
   const now = page.getByRole("button", { name: "Try now: Morning weather" })
   await now.click()

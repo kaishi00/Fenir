@@ -1,4 +1,5 @@
 // From the server to a page and back: the real routes, the runner's own end, a person's process and Chromium in its box. Linux only, as the box is.
+import { usualPortion } from "@fenir/protocol"
 import assert from "node:assert/strict"
 import { once } from "node:events"
 import fs from "node:fs"
@@ -38,7 +39,7 @@ async function home(t: TestContext, page: (q: IncomingMessage, r: ServerResponse
   const made = pairing.local(ana, "here", "linux"), runnerDir = path.join(dir, "runner"), browsing = openBrowsing({ dir: runnerDir, ...(o.real ? {} : { wayOut }), ...o })
   server.db.prepare("UPDATE runners SET seen = ?").run(Date.now()) // as its sync does
   const asks = openAsks({ address, secret: made.secret!, can: { browser: browsing.doing } })
-  const commands = { ready: (a: { person: string }) => { if (a.person !== ana) throw new Refused("No browser for Ben"); return made.runner }, preparing: () => undefined }
+  const commands = { ready: (a: { person: string }) => { if (a.person !== ana) throw new Refused("No browser for Ben"); return made.runner }, preparing: () => undefined, platform: () => "linux" as const, portion: () => usualPortion }
   const browser = openBrowser(chats, commands, runnerAsks, () => ["198.51.100.0/24"], openReaches(server, { saved: (_, bot) => set.get(bot) ?? { home: "closed", administer: false }, port: () => (web.address() as AddressInfo).port, doors: () => ["fenir.test"] }))
   t.after(async () => {
     await asks.close(); await browsing.close()
@@ -57,6 +58,14 @@ async function home(t: TestContext, page: (q: IncomingMessage, r: ServerResponse
   return { set, port: (web.address() as AddressInfo).port, networks: () => networks(), server, chats, browser, browsing, asks, out, ana: of(ana), ben: of(ben), profiles: path.join(runnerDir, "browsers", server.personalSpace(ana), "browser") }
 }
 const shop = (q: IncomingMessage, r: ServerResponse) => { r.end(q.url === "/" ? `<title>Shop</title><label>Name <input id=n></label><a href="/bought">Buy ☕</a>` : "<h1>Thanks</h1>") }
+
+test("a change of how far a bot may go is only said to be done where that is known", { tags: ["browser.box"] }, async (t) => {
+  const server = openServer(path.join(folder(t), "server")), ana = server.addPerson("Ana", "owner")
+  t.after(() => server.close())
+  const goes = (ready: () => string) => openBrowser(openChats(server), { ready, preparing: () => "It is being made ready.", platform: () => "linux" as const, portion: () => usualPortion }, { connected: () => false, ask: async () => assert.fail("asked") }, () => [], openReaches(server, { saved: () => ({ home: "closed", administer: false }), port: () => 1, doors: () => [] })).goes(server.access(ana, server.personalSpace(ana)), "nova")
+  await goes(() => { throw new Refused("There is no such computer.") })
+  await assert.rejects(goes(() => "local"), /being made ready/)
+})
 
 describe("a person's browser, asked for by the server", real, () => {
   test("a bot opens what its owner lets it at home, Fenir only if it may administer it, and nothing once that is taken back", { tags: ["browser.box"] }, async (t) => {
@@ -99,7 +108,7 @@ describe("a person's browser, asked for by the server", real, () => {
   })
 
   test("a bot's tool reads a page, fills in a field and presses a link", { tags: ["browser.use"] }, async (t) => {
-    const { browser, chats, out, ana: { a, bot, chat } } = await home(t, shop), tool = browserTool(chats, browser, { platform: () => "linux" }, () => assert.fail("no file here"), () => assert.fail("no question here"))
+    const { browser, chats, out, ana: { a, bot, chat } } = await home(t, shop), tool = browserTool(chats, browser, () => assert.fail("no file here"), () => assert.fail("no question here"))
     const use = (input: Record<string, unknown>) => tool.run(a, chat, input, new AbortController().signal, undefined, true)
     await assert.rejects(use({ do: "read" }), Refused)
     chats.changeBot(a, bot, { browser: true })
@@ -120,7 +129,7 @@ describe("a person's browser, asked for by the server", real, () => {
       if (q.method === "POST") { let n = 0; q.on("data", (d) => { n += d.length }).on("end", () => r.end(`<h1>Got ${n > report.length ? "all" : "little"}</h1>`)); return }
       r.end("<a href=/report>Report</a><form method=post enctype=multipart/form-data><input type=file name=f aria-label=Paper><button>Send</button></form>")
     }), asked: string[] = []
-    const tool = browserTool(chats, browser, { platform: () => "linux" }, () => ({ got: async (_, __, f) => { got.push(f); return `Downloaded ${f.name}` }, forPage: () => ({ id: "f1", name: "paper.bin", type: "application/octet-stream", size: report.length, named: false, data: async () => report }) }), async (_, __, ___, q) => { asked.push(q.value); return "chat" })
+    const tool = browserTool(chats, browser, () => ({ got: async (_, __, f) => { const all: Buffer[] = []; await f.bring(async (p) => { all.push(p) }, () => {}); got.push({ name: f.name, data: Buffer.concat(all) }); return `Downloaded ${f.name}` }, forPage: () => ({ id: "f1", name: "paper.bin", type: "application/octet-stream", size: report.length, named: false, data: async () => report }) }), async (_, __, ___, q) => { asked.push(q.value); return "chat" })
     const run = async (input: Record<string, unknown>) => (await tool.run(a, chat, input, new AbortController().signal, undefined, true)).text, page = (s: string) => Number(/Page (\d+)/.exec(s)![1])
     chats.open(a).prepare("UPDATE bots SET browser = 1").run()
     const first = await run({ do: "open", address: "http://shop.test/" })

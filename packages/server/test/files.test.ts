@@ -7,7 +7,7 @@ import os from "node:os"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { pathToFileURL } from "node:url"
-import { firstLargest, parseFile, parseFiles, parseSpaces, parseSteps, type AddedFile, type KeptFile, type Message } from "@fenir/protocol"
+import { parseFile, parseFiles, parseSpaces, parseSteps, type AddedFile, type KeptFile, type Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { picturesWith } from "../src/kept/rows.ts"
 import { namedIn, names } from "../src/kept/store.ts"
@@ -21,6 +21,8 @@ import { docx, jpeg, p, page, pdf } from "./made.ts"
 import { openai } from "./openai.ts"
 
 const day = 24 * 3600_000, minute = 60_000
+/** What an owner may have set. */
+const limits = { file: 25 * 2 ** 20, media: 500 * 2 ** 20 }
 const opened = fs.promises.open.bind(fs.promises)
 async function home(t: TestContext, o: Parameters<typeof app>[1] = {}) {
   let ahead = 0
@@ -120,7 +122,8 @@ describe("adding", { tags: ["file.add"] }, () => {
   })
   test("too large, empty, more than was said, or nothing that Fenir can read: refused, and nothing stays", async (t) => {
     const h = await home(t), no = async (size: number) => (await h.a.call(h.ana, "POST", "/v1/files", { id: randomUUID(), name: "x", size })).body.error
-    assert.match(await no(firstLargest.media + 1), /up to 25 MB, and sound or video up to 500 MB/)
+    await h.a.ok(h.ana, "PUT", "/v1/space", { largest: limits })
+    assert.match(await no(limits.media + 1), /up to 25 MB, and sound or video up to 500 MB/)
     assert.match(await no(0), /empty/)
     const { id } = await h.begin("x.txt", 5)
     assert.match((await h.put(id, 0, "123456")).body.error, /more than/)
@@ -169,7 +172,9 @@ describe("adding", { tags: ["file.add"] }, () => {
       const id = randomUUID(), { error } = (await h.a.call(ben, "POST", "/v1/files", { id, name: "x.txt", size })).body
       return (error ?? (await h.a.call(ben, "PUT", `/v1/files/${id}/bytes?at=0`, Buffer.from("It is a text. ".repeat(100)))).body.error) as string | undefined
     }
-    assert.deepEqual(parseSpaces(await h.a.ok(ben, "GET", "/v1/space")).largest, firstLargest)
+    assert.deepEqual(parseSpaces(await h.a.ok(ben, "GET", "/v1/space")).largest, { file: null, media: null })
+    assert.equal(await begin(size), undefined)
+    await h.a.ok(h.ana, "PUT", "/v1/space", { largest: limits })
     assert.match((await begin(size))!, /up to 25 MB/)
     assert.match((await set(ben, null)).body.error, /Only the owner/)
     assert.equal((await set(h.ana, 0)).status, 409)
@@ -366,6 +371,27 @@ describe("a message with files", { tags: ["file.add"] }, () => {
     const m = await h.a.answered(h.ana, chat)
     assert.deepEqual(parseSteps(await h.a.ok(h.ana, "GET", `/v1/chats/${chat}/messages/${m.id}/steps`)).filter((s) => s.kind === "thought"), [])
   })
+  test("nor do the older steps in short that quote it stay, also if it is deleted while they are written", { tags: ["chat.long-answer"] }, async (t) => {
+    const h = await home(t, { small: 6000, tools: [{ name: "look", description: "Looks something up.", input: { type: "object", properties: {} }, run: async () => ({ text: `Found. ${"More words. ".repeat(700)}` }) }] }), chat = await h.open(), { ai } = h.a
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${chat}`, { model: { ...model, model: "stand-in-small" } })
+    const shortens = (r: (typeof ai.asked)[number]) => JSON.stringify(r.messages).includes("are about to be taken out"), plain = ai.ask, db = () => h.a.db(h.ana).prepare("SELECT text FROM shorter").all().map((r) => r.text)
+    let meanwhile = async () => {}
+    ai.ask = async function (r) { const said = await plain.call(this, r); if (!shortens(r) || "wait" in said) return said; await meanwhile(); return { ...said, text: `${said.text}. The marigold` } }
+    const ask = async (id: string) => { await h.send(chat, "use look 2 {} // say Done", [id]); return h.a.answered(h.ana, chat) }
+
+    const first = await h.add("one.txt", "The marigold"), one = await ask(first)
+    assert.deepEqual([one.state, db().length], ["done", 1])
+    assert.match(String(db()[0]), /marigold/)
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${first}`)
+    assert.deepEqual(db(), [])
+
+    const second = await h.add("two.txt", "The marigold"), from = ai.asked.length
+    meanwhile = async () => { meanwhile = async () => {}; await h.a.ok(h.ana, "DELETE", `/v1/files/${second}`) }
+    await ask(second)
+    const after = ai.asked.slice(from), at = after.findIndex(shortens)
+    assert.ok(at >= 0 && after.length > at + 1)
+    assert.doesNotMatch(JSON.stringify(after[at + 1]), /marigold/)
+  })
   test("if its file is deleted, nothing is sent until the person says so", async (t) => {
     const h = await waits(t)
     await h.a.ok(h.ana, "DELETE", `/v1/files/${h.id}`)
@@ -480,6 +506,25 @@ describe("reading", { tags: ["file.read"] }, () => {
     assert.match(await read(), /nothing here/)
     assert.match((await h.a.messages(h.ana, others)).map((m) => m.text).join(), /blue tile/)
     assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM long WHERE bot = ?").get(moss)!.n, 0)
+  })
+  test("once it is deleted, a bot that it was taken back from before keeps nothing of it", async (t) => {
+    const h = await home(t), id = await h.add("book.md", "The key is under the blue tile."), moss = h.a.bot(h.ana, "Moss").id, others = await h.open(h.ana, moss), chat = await h.open(), db = h.a.db(h.ana)
+    await h.send(chat, "Keep this", [id])
+    await h.a.answered(h.ana, chat)
+    for (let i = 0; i < 2; i++) { // given and taken back twice, so read under two codes
+      await h.a.ok(h.ana, "PUT", `/v1/files/${id}/bots/${moss}`)
+      await h.a.send(h.ana, others, 'use read 1 {"what":"book.md"} // say Read it')
+      await h.a.answered(h.ana, others)
+      await h.a.ok(h.ana, "DELETE", `/v1/files/${id}/bots/${moss}`)
+    }
+    const results = () => db.prepare("SELECT p.result FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.name = 'read'").all(others).map((r) => String(r.result))
+    assert.equal(results().filter((r) => r.includes("blue tile")).length, 2)
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${id}`)
+    assert.deepEqual(results(), ["The person deleted this file.", "The person deleted this file."])
+    await h.a.send(h.ana, others, "What did it say?")
+    await h.a.answered(h.ana, others)
+    assert.doesNotMatch(JSON.stringify(h.a.ai.asked.at(-1)!.messages), /blue tile/)
+    assert.equal(db.prepare("SELECT count(*) AS n FROM read_before").get()!.n, 0)
   })
   test("a bot that made a file or got it in a chat keeps it until it is deleted", async (t) => {
     const h = await home(t), id = await h.add("a.txt", "Alpha"), chat = await h.open()
@@ -762,7 +807,7 @@ describe("a picture", { tags: ["file.read"] }, () => {
     // As it is when the person had it answered before the picture was there.
     db.prepare("UPDATE message_files SET seen = 0, told = 'it had not arrived' WHERE message = ?").run(from)
     handOn(db, chat, [from], begins)
-    tell(db, task, { reads: true, room: null })
+    tell(db, task, { before: db.prepare("SELECT id FROM messages WHERE chat = ? ORDER BY created DESC").get(task)!.id as string, reads: true, room: null })
     assert.equal(picturesWith(db)(begins).length, 1)
     assert.match(db.prepare("SELECT told FROM message_files WHERE message = ?").get(begins)!.told as string, /"cat\.jpg": a picture\./)
   })
@@ -877,7 +922,7 @@ describe("a picture", { tags: ["file.read"] }, () => {
       await h.a.answered(h.ana, chat)
     }
     assert.equal(h.sees().length, 44)
-    assert.deepEqual(h.a.ai.notes.at(-1)!.flatMap((n) => /You can't see .*?pictures/.exec(n) ?? []), ["You can't see the pictures", "You can't see the first of the pictures"])
+    assert.deepEqual(h.a.ai.notes.at(-1)!.flatMap((n) => /You can't see .*?pictures/.exec(n) ?? []), ["You can't see the pictures", "You can't see the first 1 of the 9 pictures"])
   })
   test("large ones stay out before a provider refuses them all, and the newest always goes", async (t) => {
     const h = await gallery(t), chat = await h.open(), ids: string[] = [], large = jpeg(1600, 1200, "", "x".repeat(2.9 * 2 ** 20))
@@ -1127,6 +1172,7 @@ describe("sound and video", { tags: ["file.play"] }, () => {
   test("the kinds that begin alike are told apart, and text that begins like one stays text", async (t) => {
     const h = await home(t), kind = async (bytes: Buffer | string) => { const f = await h.get(await h.add("x", Buffer.from(bytes as string))); return [f.type, f.state] }
     assert.deepEqual(await kind("ID3 is how the names in old music files are kept."), ["text/plain", "ready"])
+    assert.deepEqual(await kind("The ftypisom box comes first in such a file."), ["text/plain", "ready"])
     assert.deepEqual(await kind(Buffer.concat([Buffer.from("ID3\x04\0\0\0\0\0\0", "latin1"), media("voice.mp3")])), ["audio/mpeg", "ready"])
     for (const second of [0xf0, 0xf1, 0xf8, 0xf9]) assert.deepEqual(await kind(Buffer.from([0xff, second, 0x50, 0x80, 0, 0, 0, 0, 0, 0, 0, 0])), ["audio/aac", "ready"])
     const ogg = (first: string) => Buffer.concat([media("voice.ogg").subarray(0, 28), Buffer.from(first, "latin1")])
@@ -1135,7 +1181,7 @@ describe("sound and video", { tags: ["file.play"] }, () => {
     assert.deepEqual([await kind(other("clip.webm")), await kind(other("voice.webm"))], [["video/x-matroska", "ready"], ["audio/x-matroska", "ready"]])
     // A long recording has long tables, and its picture can come after them.
     const box = (name: string, ...of: Buffer[]) => { const b = Buffer.concat([Buffer.alloc(8), ...of]); b.writeUInt32BE(b.length); b.write(name, 4, "latin1"); return b }
-    const track = (of: string) => box("trak", box("mdia", box("hdlr", Buffer.alloc(8), Buffer.from(of), Buffer.alloc(12)), box("stbl", Buffer.alloc(5 * 2 ** 20))))
+    const track = (of: string) => box("trak", box("edts", Buffer.alloc(100_000)), box("mdia", box("hdlr", Buffer.alloc(8), Buffer.from(of), Buffer.alloc(12)), box("stbl", Buffer.alloc(5 * 2 ** 20))))
     const film = (...of: string[]) => Buffer.concat([box("ftyp", Buffer.from("isom\0\0\0\0")), box("moov", ...of.map(track))])
     assert.deepEqual([await kind(film("soun", "vide")), await kind(film("soun"))], [["video/mp4", "ready"], ["audio/mp4", "ready"]])
   })
@@ -1151,7 +1197,8 @@ describe("sound and video", { tags: ["file.play"] }, () => {
     for (const range of ["bytes=5-2", "bytes=-", "bytes=0-1,4-5", "lines=1-2"]) { const r = await part(range); assert.deepEqual([range, r.status, r.bytes.length], [range, 200, n]) }
   })
   test("only sound and video can be larger than other files, whatever they are called", async (t) => {
-    const h = await home(t, { free: () => 1e12 }), large = firstLargest.file + 1, first = Buffer.concat([media("clip.webm").subarray(0, 1000), Buffer.alloc(1000)])
+    const h = await home(t, { free: () => 1e12 }), large = limits.file + 1, first = Buffer.concat([media("clip.webm").subarray(0, 1000), Buffer.alloc(1000)])
+    await h.a.ok(h.ana, "PUT", "/v1/space", { largest: limits })
     const film = await h.begin("film.webm", large), text = await h.begin("film.webm", large), hidden = await h.begin("film.webm", large)
     assert.equal((await h.put(film.id, 0, first)).body.file.has, 2000)
     assert.match((await h.put(text.id, 0, "It is only called a film. ".repeat(20))).body.error, /up to 25 MB, and sound or video/)
@@ -1161,13 +1208,14 @@ describe("sound and video", { tags: ["file.play"] }, () => {
   })
   test("the owner says how large they can be, or that there is no limit", async (t) => {
     const h = await home(t, { free: () => 1e12 }), ben = h.a.person("Ben"), set = (d: Device, bytes: number | null) => h.a.call(d, "PUT", "/v1/space", { largest: { media: bytes } }), begin = (size: number) => h.a.call(ben, "POST", "/v1/files", { id: randomUUID(), name: "film.webm", size })
+    await h.a.ok(h.ana, "PUT", "/v1/space", { largest: limits })
     assert.equal((await set(ben, null)).status, 409)
     assert.match((await set(h.ana, 1_000_000)).body.error, /can't have less/)
     await set(h.ana, 2_000_000_000)
     assert.equal((await begin(2_000_000_000)).status, 200)
     assert.match((await begin(2_000_000_001)).body.error, /up to 1907 MB/)
     await set(h.ana, null)
-    assert.deepEqual([(await begin(9_000_000_000)).status, parseSpaces(await h.a.ok(ben, "GET", "/v1/space")).largest], [200, { file: firstLargest.file, media: null }])
+    assert.deepEqual([(await begin(9_000_000_000)).status, parseSpaces(await h.a.ok(ben, "GET", "/v1/space")).largest], [200, { file: limits.file, media: null }])
     assert.match((await h.put((await h.begin("film.webm", 9_000_000_000)).id, 0, "It is only called a film. ".repeat(20))).body.error, /up to 25 MB, and sound or video more\./)
   })
   test("a large one holds up nothing that others wait for", async (t) => {

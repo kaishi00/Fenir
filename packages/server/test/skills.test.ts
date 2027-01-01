@@ -1,6 +1,6 @@
 // Saving skills, their versions, importing and exporting them.
 import assert from "node:assert/strict"
-import { randomUUID } from "node:crypto"
+import { randomBytes, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
@@ -21,8 +21,8 @@ async function home(t: TestContext, o: Parameters<typeof app>[1] = {}) {
   const add = async (body: object, d: Device = ana): Promise<Skill> => (await a.ok(d, "POST", "/v1/skills", { id: randomUUID(), bots: [fern.id], ...body })).skill
   const get = async (skill: string): Promise<SkillWhole> => (await a.ok(ana, "GET", `/v1/skills/${skill}`)).skill
   const list = async (): Promise<Skill[]> => (await a.ok(ana, "GET", "/v1/skills")).skills
-  const files = async (skill: string): Promise<File[]> => unzip(Buffer.from((await a.ok(ana, "GET", `/v1/skills/${skill}/export`)).zip, "base64"), most)
-  const refused = async (method: string, at: string, body: object, why: RegExp) => { const r = await a.call(ana, method, at, body); assert.equal(r.status, 409, JSON.stringify(r.body)); assert.match(r.body.error, why) }
+  const files = async (skill: string, room = most): Promise<File[]> => unzip(Buffer.from((await a.ok(ana, "GET", `/v1/skills/${skill}/export`)).zip, "base64"), room)
+  const refused = async (method: string, at: string, body: object, why: RegExp, status = 409) => { const r = await a.call(ana, method, at, body); assert.equal(r.status, status, JSON.stringify(r.body)); assert.match(r.body.error, why) }
   return { a, ana, fern, moss, add, get, list, files, refused }
 }
 
@@ -78,7 +78,7 @@ test("what a skill needs", () => {
   assert.deepEqual(now(undefined, "If there is one, use mcp__github__issues", []), { how: "partly", missing: ["mcp__github__issues"] })
 })
 
-describe("a skill", () => {
+describe("a skill", { tags: ["skill.library"] }, () => {
   test("one that is written in Fenir, asked for twice, is there once", async (t) => {
     const { a, ana, fern, moss, list, get } = await home(t), body = { id: randomUUID(), bots: [fern.id], name: "How we plan a Trip!", description: "Plan a trip\nwith us: \"the\" way", instructions: "1. Ask where\n2. Ask when" }
     const { skill } = await a.ok(ana, "POST", "/v1/skills", body)
@@ -101,10 +101,10 @@ describe("a skill", () => {
     await a.stop()
     await a.start()
     const now = await get(id)
-    assert.deepEqual([now.version, now.origin, now.versions.map((v) => v.version)], [26, "imported", [...Array.from({ length: 20 }, (_, i) => 26 - i), 1]])
+    assert.deepEqual([now.version, now.origin, now.versions.map((v) => v.version)], [26, "imported", [...Array.from({ length: 5 }, (_, i) => 26 - i), 1]])
     assert.deepEqual(await files(id), [file("trip/SKILL.md", md("trip", "Number 26")), ...first.slice(1).map((f) => ({ ...f, path: `trip/${f.path}` }))])
     // What didn't change is there once, and nothing is left of versions that are gone.
-    assert.equal(a.db(ana).prepare("SELECT count(*) AS n FROM skill_files").get()!.n, 24)
+    assert.equal(a.db(ana).prepare("SELECT count(*) AS n FROM skill_files").get()!.n, 9)
     assert.equal((await a.call(ana, "GET", `/v1/skills/${id}/file?path=SKILL.md&version=5`)).status, 404)
     assert.match((await a.ok(ana, "GET", `/v1/skills/${id}/file?path=SKILL.md&version=1`)).text, /First/)
     assert.deepEqual([(await a.ok(ana, "GET", `/v1/skills/${id}/file?path=assets/pic.png`)).text, (await a.ok(ana, "GET", `/v1/skills/${id}/file?path=references/a%20b.md`)).text], [null, "ü\n"])
@@ -116,6 +116,14 @@ describe("a skill", () => {
     await a.ok(ana, "PUT", `/v1/skills/${id}`, { was: 27, text: md("trip", "Newer") })
     await refused("POST", `/v1/skills/${id}/back`, { version: 1, was: 26 }, /changed somewhere else/)
     assert.match((await get(id)).text, /Newer/)
+  })
+
+  test("what the person writes over an imported one leaves the rest of its header", async (t) => {
+    const { a, ana, add, get } = await home(t), { id } = await add({ zip: packed([file("SKILL.md", "---\nname: Big Trip\ndescription: >\n  Old\n  one\nlicense: MIT\n---\nOld text")]) })
+    await a.ok(ana, "PUT", `/v1/skills/${id}`, { was: 1, name: "Big Trip", description: "New: one", instructions: "New text" })
+    assert.equal((await get(id)).text, "---\nname: Big Trip\ndescription: \"New: one\"\nlicense: MIT\n---\n\nNew text\n")
+    await a.ok(ana, "PUT", `/v1/skills/${id}`, { was: 2, name: "trip", description: "New: one", instructions: "New text" })
+    assert.deepEqual([(await get(id)).name, (await get(id)).origin], ["trip", "imported"])
   })
 
   test("a card number with one group on each line is told by its first line", async (t) => {
@@ -161,7 +169,7 @@ describe("a skill", () => {
     const { look } = await a.ok(ana, "POST", "/v1/skills/look", asked)
     assert.deepEqual({ ...look, text: "", tokens: 0 }, { name: "mail", description: "What mail is for", text: "", compatibility: "Needs a mail program", also: ["license"], files: [{ path: "SKILL.md", size: files[0]!.data.length }, { path: "run.sh", size: 7 }, { path: "two.md", size: files[2]!.data.length }], fits: { how: "partly", missing: ["programs"] }, tokens: 0, secrets: [{ path: "SKILL.md", line: 10 }, { path: "two.md", line: 2 }], taken: [] })
     assert.deepEqual(await list(), [])
-    await refused("POST", "/v1/skills", { id: randomUUID(), bots: [], ...asked }, /Line 10 of SKILL\.md looks like a password/)
+    await refused("POST", "/v1/skills", { id: randomUUID(), bots: [], ...asked }, /Line 10 of SKILL\.md looks like a password/, 422)
     assert.deepEqual(await list(), [])
     assert.equal((await add({ ...asked, anyway: true })).origin, "imported")
   })
@@ -176,6 +184,38 @@ describe("a skill", () => {
     ] as [object, RegExp][]) await refused("POST", "/v1/skills", body, why)
     for (const body of [{}, { zip: 1 }, { zip: "%%" }, { files: [{}] }, { text: md("a") }]) assert.equal((await a.call(ana, "POST", "/v1/skills", { id, ...body })).status, 400)
     assert.deepEqual(await list(), [])
+  })
+
+  test("the owner lets skills be larger and keeps more or fewer versions, and what is there stays", { tags: ["skill.library"] }, async (t) => {
+    const { a, ana, add, get, files, refused } = await home(t), ben = a.person("Ben"), set = (o: object, d = ana) => a.call(d, "PUT", "/v1/skill-limits", o), none = { files: null, mb: null, versions: null }
+    const large = [file("SKILL.md", md("large")), { path: "a.bin", data: randomBytes(5 * 2 ** 20) }, ...Array.from({ length: 250 }, (_, i) => file(`n/${i}.md`, "x"))], whole = { zip: packed(large) }
+    await refused("POST", "/v1/skills/look", whole, /more than 200 files/)
+    assert.deepEqual([(await set(none, ben)).status, (await set({ ...none, versions: 1 })).status, (await set({ ...none, mb: 51 })).status], [409, 400, 400])
+    assert.deepEqual((await set(none)).body, none)
+    const { id } = await add(whole), other = a.bot(ben, "Ivy")
+    await add({ ...whole, bots: [other.id] }, ben) // it holds for everyone
+    for (let n = 2; n <= 25; n++) await a.ok(ana, "PUT", `/v1/skills/${id}`, { was: n - 1, text: md("large", `Number ${n}`) })
+    assert.equal((await get(id)).versions.length, 25)
+    // Less again, also after a restart. The large one can still be changed and put back, and no other one comes in.
+    const again = { id: randomUUID(), bots: [], files: Array.from({ length: 12 }, (_, i) => ({ path: i ? `${i}.md` : "SKILL.md", data: Buffer.from(i ? "x" : md("twelve")).toString("base64") })) }
+    await a.ok(ana, "POST", "/v1/skills", again)
+    await set({ files: 10, mb: 1, versions: 2 })
+    assert.equal((await a.ok(ana, "POST", "/v1/skills", again)).skill.id, again.id) // an app that heard no answer
+    const his = await a.call(ben, "POST", "/v1/skills", again) // her ID says nothing to him
+    assert.deepEqual([his.status, his.body.skill, /at most 10 files/.test(his.body.error)], [409, undefined, true])
+    await refused("POST", "/v1/skills", { ...again, id: randomUUID() }, /at most 10 files/)
+    await a.stop()
+    await a.start()
+    assert.deepEqual(await a.ok(ben, "GET", "/v1/skill-limits"), { files: 10, mb: 1, versions: 2 })
+    assert.equal((await get(id)).versions.length, 25)
+    await a.ok(ana, "PUT", `/v1/skills/${id}`, { was: 25, text: md("large", "Number 26") })
+    assert.deepEqual((await get(id)).versions.map((v) => v.version), [...Array.from({ length: 24 }, (_, i) => 26 - i), 1]) // only the oldest made room
+    await a.ok(ana, "POST", `/v1/skills/${id}/back`, { version: 1, was: 26 })
+    assert.equal((await files(id, { files: 300, bytes: 2 ** 24 })).length, 252)
+    await refused("PUT", `/v1/skills/${id}`, { was: 27, zip: packed([large[0]!, ...large.slice(2, 12)]) }, /more than 10 files/)
+    await refused("POST", "/v1/skills", { id: randomUUID(), bots: [], files: [{ path: "SKILL.md", data: Buffer.from(md("b")).toString("base64") }, { path: "b.bin", data: Buffer.alloc(2 ** 20).toString("base64") }] }, /at most 1 MB/)
+    // Nobody who isn't signed in has the server read that much, and they hear why.
+    assert.equal((await a.call(undefined, "POST", "/v1/skills/look", whole)).status, 401)
   })
 
   test("it becomes available once Fenir has the tool", async (t) => {

@@ -66,7 +66,8 @@
       "notices": true,
       "web": true,
       "browser": false,
-      "commands": "contained"
+      "commands": "contained",
+      "administers": false
      }
     ]
    }
@@ -240,6 +241,12 @@
       "kind": "changed",
       "what": "web"
      }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
+     }
     }
    ]
   },
@@ -280,6 +287,12 @@
      "update": {
       "kind": "changed",
       "what": "web"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
      }
     }
    ]
@@ -322,6 +335,12 @@
       "kind": "changed",
       "what": "web"
      }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
+     }
     }
    ]
   },
@@ -363,6 +382,12 @@
      "update": {
       "kind": "changed",
       "what": "web"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
      }
     }
    ]
@@ -420,6 +445,12 @@
       "kind": "changed",
       "what": "web"
      }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
+     }
     }
    ]
   },
@@ -465,6 +496,12 @@
      "update": {
       "kind": "changed",
       "what": "web"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
      }
     }
    ]
@@ -528,6 +565,12 @@
       "kind": "changed",
       "what": "web"
      }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
+     }
     }
    ]
   },
@@ -557,7 +600,8 @@
      "notices": true,
      "web": false,
      "browser": false,
-     "commands": "contained"
+     "commands": "contained",
+     "administers": false
     }
    }
   },
@@ -583,7 +627,8 @@
        "notices": true,
        "web": false,
        "browser": false,
-       "commands": "contained"
+       "commands": "contained",
+       "administers": false
       }
      }
     }
@@ -615,7 +660,8 @@
      "notices": true,
      "web": true,
      "browser": false,
-     "commands": "contained"
+     "commands": "contained",
+     "administers": false
     }
    }
   },
@@ -641,7 +687,8 @@
        "notices": true,
        "web": true,
        "browser": false,
-       "commands": "contained"
+       "commands": "contained",
+       "administers": false
       }
      }
     }

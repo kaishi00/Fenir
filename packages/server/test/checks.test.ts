@@ -9,7 +9,7 @@ import { openJobs } from "../../runner/src/jobs.ts"
 import { runLoop } from "../../runner/src/loop.ts"
 import { openAsks } from "../../runner/src/asks.ts"
 import { openRecords } from "../../runner/src/records.ts"
-import { folder, lines, tally, until, windows } from "../../runner/test/helpers.ts"
+import { homeFolder, lines, tally, until, windows } from "../../runner/test/helpers.ts"
 import { openApprovals } from "../src/approvals.ts"
 import { openChats } from "../src/chats.ts"
 import { openChecks, type Check } from "../src/checks.ts"
@@ -21,11 +21,11 @@ import { app } from "./app.ts"
 
 /** Ana's Fenir on a computer that runs commands, with a schedule of her bot. */
 async function home(t: TestContext, level: Bot["commands"], role: Role = "owner") {
-  const a = await app(t, { memory: true, jobsAgainMs: 200, goneAfterMs: 2000 }), kind = role === "owner" ? "local" : "household"
+  const a = await app(t, { memory: true, dir: homeFolder(t), jobsAgainMs: 200, goneAfterMs: 2000 }), kind = role === "owner" ? "local" : "household"
   if (role !== "owner") a.person("Olga", "owner")
   const ana = a.person("Ana", role), bot = a.bot(ana, "Fern"), pairing = openPairing(a.server), secret = pairing.handOver(kind)
   pairing.local(ana.person, "home", process.platform, kind)
-  const dir = folder(t), records = openRecords(path.join(dir, "records")), at = a.server.access(ana.person, ana.space), db = a.db(ana), schedule = randomUUID(), closing = new AbortController()
+  const dir = homeFolder(t), records = openRecords(path.join(dir, "records")), at = a.server.access(ana.person, ana.space), db = a.db(ana), schedule = randomUUID(), closing = new AbortController()
   db.prepare("UPDATE bots SET commands = ?").run(level)
   db.prepare("INSERT INTO schedules (id, bot, words, at, missed, state, created) VALUES (?, ?, 'x', '2030-01-01T08:00', 'once', 'on', 1)").run(schedule, bot.id)
   const jobs = openJobs({ dir, records }), asks = openAsks({ address: a.base, secret, can: { jobs: jobs.doing } }), loop = runLoop({ address: a.base, secret, records, late: jobs.late, waits: jobs.waits, closing: closing.signal, log: () => {} })
@@ -71,6 +71,8 @@ describe("a check without a model", () => {
     assert.equal((await h.run(command)).kind, "ended")
     assert.equal((await h.run(`${command} you`)).kind, "person")
     h.db.prepare("UPDATE bots SET commands = 'contained'").run()
+    assert.match(JSON.stringify(await h.run(command, { sites: ["example.org", "192.168.1.5"] })), /"person".*reach 192\.168\.1\.5\./)
+    h.db.prepare("UPDATE bots SET web = 0").run()
     assert.match(JSON.stringify(await h.run(command, { sites: ["example.org"] })), /"person".*example\.org/)
     h.db.prepare("UPDATE bots SET commands = 'off'").run()
     assert.equal((await h.run(command)).kind, "person")
