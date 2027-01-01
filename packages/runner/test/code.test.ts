@@ -9,7 +9,7 @@ import { addressOf, onGithub, openCode, take } from "../src/code.ts"
 import { git } from "../src/git.ts"
 import { openJobs } from "../src/jobs.ts"
 import { openRecords } from "../src/records.ts"
-import { folder, until, windows } from "./helpers.ts"
+import { folder, homeFolder, until, windows } from "./helpers.ts"
 
 const signal = new AbortController().signal
 const g = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=Ana", "-c", "user.email=ana@example.org", "-c", "commit.gpgSign=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim()
@@ -17,7 +17,7 @@ type Any = any // eslint-disable-line
 
 /** Ana's folder with a small repository, and a runner. */
 function kitchen(t: TestContext, o: { shared?: boolean } = {}) {
-  const at = path.join(folder(t), "kitchen"), dir = path.join(folder(t), "runner"), marks = folder(t)
+  const at = path.join(homeFolder(t), "kitchen"), dir = path.join(homeFolder(t), "runner"), marks = homeFolder(t)
   fs.mkdirSync(path.join(at, "src"), { recursive: true })
   fs.mkdirSync(dir)
   g(at, "init", "-q", "-b", "main")
