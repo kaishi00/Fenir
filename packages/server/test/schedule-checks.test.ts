@@ -11,6 +11,7 @@ import { openAsks } from "../../runner/src/asks.ts"
 import { openRecords } from "../../runner/src/records.ts"
 import { folder, lines, tally, until, windows } from "../../runner/test/helpers.ts"
 import { openPairing } from "../src/pairing.ts"
+import { setPortion } from "../src/portion.ts"
 import { app, model } from "./app.ts"
 import { carrier } from "./carrier.ts"
 
@@ -271,6 +272,7 @@ describe("a check without a model", { tags: ["schedule.check"] }, () => {
     const h = await setup(t, "contained"), ben = h.a.person("Ben"), chat = await h.a.chat(ben), bot = (await h.a.bots(ben))[0]!
     h.a.db(ben).prepare("UPDATE bots SET commands = 'contained'").run()
     openPairing(h.a.server).local(h.ana.person, "home", process.platform, "household") // theirs, apart from the owner's
+    setPortion(h.a.server, h.ana.person, { memory: null, processes: null, disk: null, hours: 4 })
     const set = (minutes: number) => h.a.call(ben, "POST", "/v1/schedules", { id: randomUUID(), bot: bot.id, chat, words: "", at: "2027-01-05T07:00", zone: "UTC", job: { title: "Disk", check: { command: "echo", minutes } } }), can = async () => (await h.a.ok(ben, "GET", "/v1/schedules")).checks
     assert.deepEqual(await can(), [bot.id])
     const { status, body } = await set(241)

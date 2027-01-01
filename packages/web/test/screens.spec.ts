@@ -3,6 +3,7 @@ import path from "node:path"
 import { checks } from "./checking.ts"
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
+import { coding, kitchen } from "./coding.ts"
 import * as drawn from "./drawn.ts"
 import { browser } from "./notify-browser.ts"
 import { painted } from "../../../e2e/paint.ts"
@@ -88,6 +89,11 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   },
   "a task beside its chat": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-2" }); await page.getByRole("link", { name: "Open the task" }).first().click(); await expect(page.getByText("Done", { exact: true }).last()).toBeVisible() },
   "a task beside Home": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }); await page.getByRole("link", { name: /Find a plumber/ }).click(); await expect(page.getByText("Needs you", { exact: true }).last()).toBeVisible() },
+  "what a task changed": async (page, open) => { const s = await coding(page, open); await button(page, "Changes").click(); await s.panel.getByRole("button", { name: /^tea\.ts/ }).click(); await s.panel.getByRole("region", { name: /tea\.ts/ }).waitFor() },
+  "what a task beside its chat changed": async (page, open) => { const s = await coding(page, open, { path: "/chat/chat-2" }); await page.getByRole("link", { name: "Open the task" }).first().click(); await button(page, "Changes").click(); await s.panel.getByRole("button", { name: /^tea\.ts/ }).waitFor() },
+  "a task that asks before it pushes": async (page, open) => { const s = await coding(page, open); await s.did([{ kind: "edited", files: ["src/tea.ts"] }, { kind: "approval", id: "approval-1", of: "push", value: kitchen.remote!, title: "Fenir wants to push its changes to kitchen.", command: "Offer more tea", may: ["once", "always"], answer: "open" }], true); await button(page, "Push it").waitFor() },
+  "a new task in a repository": async (page, open) => { await coding(page, open, { path: "/chat/chat-2" }); await page.getByRole("button", { name: /^Tasks/ }).click(); await button(page, "New task").click(); await button(page, "No repository, change").click() },
+  "Repositories": async (page, open) => { await coding(page, open, { path: "/settings/repositories" }); await button(page, "Change kitchen").click(); await button(page, "Remove it from Fenir").click(); await button(page, "Add a repository").click() },
   "two chats beside each other": async (page, open) => {
     await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" })
     if (page.viewportSize()!.width <= 760) return // there is one thing at a time
@@ -105,6 +111,13 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
     await expect(page.getByRole("menuitem", { name: "Interrupt" })).toBeVisible()
   },
   "all chats": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chats" }),
+  "recordings and what is said in them": async (page, open) => {
+    const server = await open("files", { signedIn: true, after: "POST /v1/chats", path: "/chat/chat-2" })
+    await recordings.say(page, server, [{ state: "waits", through: 40 }, { state: "done", language: "en" }, { state: "failed", problem: "Its sound couldn't be opened, so your bot can't know what is said in it." }])
+    await page.route("**/heard", (r) => r.fulfill({ json: { text: "[0:03] Please call me back.\n[1:05] It is about the boat." } }))
+    await page.getByText("What is said in it", { exact: true }).click()
+    await page.getByText("It is about the boat").waitFor()
+  },
   "Account": (_, open) => open("sign-in", { ...inside, path: "/settings/account" }),
   "Account with a new password": async (page, open) => { await open("sign-in", { signedIn: true, after: "POST /v1/sign-in #7", path: "/settings/account" }); await button(page, "Change your password").click() },
   "notifications that are on": async (page, open) => { await browser(page); await open("sign-in", { ...inside, path: "/settings/notify" }); await page.getByRole("switch", { name: "Tell me on this device" }).click(); await expect(button(page, "Send a test")).toBeVisible() },
@@ -129,6 +142,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "an update that went back": async (page, open) => { await newer(page, { failed: "back" }); await open("sign-in", { ...inside, path: "/settings/updates" }); await expect(page.getByText("didn’t start")).toBeVisible() },
   "Tokens": async (page, open) => { await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12)); await open("tokens", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/settings/tokens" }); await page.getByRole("slider").press("ArrowLeft") },
   "People": async (page, open) => { await open("invite-and-join", { signedIn: true, path: "/settings/people" }); await invite(page, "Ben"); await button(page, "Invite someone").click() },
+  "limits for others": async (page, open) => { await page.route("**/v1/people", (r) => r.fulfill({ json: { people: [{ id: "person-1", name: "Ana", role: "owner" }, { id: "person-2", name: "Ben", role: "member" }] } })); await open("invite-and-join", { signedIn: true, path: "/settings/people" }); await button(page, "Change these limits").click() },
   "Home with what is coming up": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/schedules/schedule-2/answer" }),
   "a reminder that a bot would like to set": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/chat/chat-2" }),
   "a reminder that came": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/schedules", path: "/chat/chat-1" }),

@@ -44,7 +44,7 @@ jobs:
           set -euo pipefail
           jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs')
           lost=$(jq -c '[.[] | select(.conclusion == "cancelled" and (.runner_id // 0) == 0 and (.steps | length) == 0) | .name]' <<<"$jobs")
-          failed=$(jq -c --argjson lost "$lost" '[.[] | select(.conclusion != "success" and .conclusion != "skipped") | .name] - $lost - ["Behaviors", "CI Gate"]' <<<"$jobs")
+          failed=$(jq -c --argjson lost "$lost" '[.[] | select(.conclusion != "success" and .conclusion != "skipped") | .name] - $lost - ["Behaviors", "CI Gate", "A free Mac, or Linux passed"]' <<<"$jobs")
           if [ "$lost" = '[]' ]; then
             echo "::notice::Attempt $ATTEMPT lost no job for want of a runner; nothing to rerun."
             exit 0

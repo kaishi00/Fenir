@@ -7,18 +7,18 @@ import { describe, test, type TestContext } from "node:test"
 import type { Bot, Did, Outcome, Output, Report, SyncResponse } from "@fenir/protocol"
 import { runLoop } from "../../runner/src/loop.ts"
 import { openRecords } from "../../runner/src/records.ts"
-import { folder, lines, node, tally, until, windows } from "../../runner/test/helpers.ts"
+import { homeFolder, lines, node, tally, until, windows } from "../../runner/test/helpers.ts"
 import { openPairing } from "../src/pairing.ts"
 import type { Role } from "../src/storage.ts"
-import { app } from "./app.ts"
+import { app, model } from "./app.ts"
 
 type Card<K extends Did["kind"]> = Extract<Did, { kind: K }>
 const pause = (seconds: number) => (windows ? `Start-Sleep ${seconds}` : `sleep ${seconds}`)
 
 /** Ana's Fenir, on a computer that runs commands. `level`: what her bot may do. */
 async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; real?: boolean; atFirstMs?: number; vm?: { onSay(f: (what?: string) => void): void } } = {}) {
-  const { role = "owner", real = true } = o, a = await app(t, { memory: true, ...(real ? {} : { goneAfterMs: 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }), ...(o.vm ? { vm: o.vm } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
-  const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind), { runner: _ } = pairing.local(ana.person, "home", process.platform, kind), at = folder(t), records = openRecords(path.join(at, "records"))
+  const { role = "owner", real = true } = o, a = await app(t, { memory: true, dir: homeFolder(t), ...(real ? {} : { goneAfterMs: 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }), ...(o.vm ? { vm: o.vm } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
+  const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind), { runner: _ } = pairing.local(ana.person, "home", process.platform, kind), at = homeFolder(t), records = openRecords(path.join(at, "records"))
   a.db(ana).prepare("UPDATE bots SET commands = ?").run(level)
   const closing = new AbortController(), loops: Promise<void>[] = [], { ask } = a.ai
   let turn = 0
@@ -330,6 +330,82 @@ describe("a task that asks before a command", { tags: ["commands.ask"] }, () => 
   })
 })
 
+describe("commands in work that another bot handed over", { tags: ["bot.hand-over"] }, () => {
+  /** Nova does it for Ana's first bot. `first` and `second`: what each may do. */
+  async function handed(t: TestContext, first: Bot["commands"], second: Bot["commands"], allowed: boolean, more: object = {}) {
+    const h = await home(t, "trusted"), { a, ana, bot } = h, nova = (await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })).bot as Bot
+    const may = (id: string, level: Bot["commands"]) => { a.db(ana).prepare("UPDATE bots SET commands = ? WHERE id = ?").run(level, id) }
+    may(nova.id, second)
+    const { handing } = allowed ? await a.ok(ana, "POST", "/v1/handing", { giver: bot.id, doer: nova.id, of: "commands" }) : { handing: undefined }
+    // Without an exception, a bot that may do nothing for a task can't start one, so then it could until just now.
+    if (allowed && second !== "off") may(bot.id, first)
+    const { ask } = a.ai
+    a.ai.ask = async (r) => { if (r.system.startsWith("You are Nova")) may(bot.id, first); return ask(r) }
+    a.ai.next.push({ name: "start_task", input: { title: "Count", goal: `use run 1 ${JSON.stringify({ command: tally(h.tally), ...more })} // say all good`, bot: "Nova" } })
+    await a.send(ana, h.chat, "Hand it over")
+    let id = ""
+    await until("the task", async () => (id = (await a.ok(ana, "GET", "/v1/tasks")).tasks[0]?.id ?? "") !== "")
+    const task = async () => (await a.ok(ana, "GET", `/v1/chats/${id}`)).chat.task
+    return { ...h, id, nova, exception: handing?.id as string, task, over: () => until("its end", async () => (await task()).ended !== null) }
+  }
+
+  test("they run only if both bots may, or the person made an exception, which the task then says", async (t) => {
+    for (const [first, second, allowed, runs, says] of [["trusted", "trusted", false, 1, []], ["off", "trusted", false, 0, []], ["trusted", "off", false, 0, []], ["off", "trusted", true, 1, ["commands"]], ["off", "off", true, 0, []]] as const) {
+      const h = await handed(t, first, second, allowed)
+      await h.over()
+      assert.deepEqual([h.count(), (await h.task()).allowed], [runs, says], `${first}, ${second}, ${allowed}`)
+    }
+  })
+
+  test("one of them has to ask, so the person is asked, for this once, this chat or all work between these two", async (t) => {
+    const h = await handed(t, "ask", "trusted", false), q = await h.open(h.id)
+    assert.deepEqual([q.title, q.may, q.giver !== undefined], ["For Fenir, Nova wants to run a command on Fenir’s computer.", ["once", "chat", "always"], true])
+    await h.say(q, "chat")
+    await h.over()
+    assert.equal(h.count(), 1)
+  })
+
+  test("one that runs in a box but has to be asked about says so, with its sites apart from the command", { tags: ["commands.ask", "commands.box"] }, async (t) => {
+    const h = await handed(t, "ask", "contained", false, { sites: ["two.test", "one.test"] }), q = await h.open(h.id)
+    assert.deepEqual([q.of, q.command, q.boxed, q.title], ["command", tally(h.tally), true, "For Fenir, Nova wants to run a command on Fenir’s computer that reaches one.test, two.test."])
+    const other = await handed(t, "ask", "trusted", false)
+    assert.equal((await other.open(other.id)).boxed, undefined)
+  })
+
+  test("what was asked about a command says none of its sites once they are forgotten, answered before or after", { tags: ["commands.ask", "memory.forget"] }, async (t) => {
+    for (const [hers, of] of [["ask", "command"], ["contained", "site"]] as const) for (const first of [true, false]) {
+      const h = await handed(t, hers, "contained", false, { sites: ["tavira.test"] }), q = await h.open(h.id), at = `/v1/bots/${q.giver}/memory`, answer = () => h.say(q, "declined")
+      assert.deepEqual([q.of, /tavira/.test(q.title)], [of, true])
+      if (first) await answer()
+      const { memory } = await h.a.ok(h.ana, "POST", at, { id: randomUUID(), text: "Tavira" })
+      await h.a.ok(h.ana, "DELETE", `${at}/${memory.id}`)
+      if (!first) await answer()
+      const all = h.a.db(h.ana).prepare("SELECT value, title FROM approvals").all()
+      assert.deepEqual(all.map((x) => ({ ...x })), [{ value: "", title: "For Fenir, Nova wants to run a command." }])
+    }
+  })
+
+  test("a yes to a site is none to a command that the first bot has to ask about by then", { tags: ["commands.ask"] }, async (t) => {
+    for (const change of ["level", "exception"] as const) {
+      const h = await handed(t, change === "level" ? "trusted" : "ask", "contained", change === "exception", { sites: ["one.test"] }), q = await h.open(h.id)
+      assert.equal(q.of, "site")
+      if (change === "level") h.a.db(h.ana).prepare("UPDATE bots SET commands = 'ask' WHERE id = ?").run(h.bot.id) // so that the question is still there
+      else await h.a.ok(h.ana, "DELETE", `/v1/handing/${h.exception}`)
+      await h.say(q, "once")
+      await h.over()
+      assert.deepEqual([h.count(), await h.cards("command", h.id)], [0, []], change)
+    }
+  })
+
+  test("an exception that is taken back while the person is asked counts no more, whatever they say then", async (t) => {
+    const h = await handed(t, "off", "ask", true), q = await h.open(h.id)
+    await h.a.ok(h.ana, "DELETE", `/v1/handing/${h.exception}`)
+    await h.say(q, "once")
+    await h.over()
+    assert.deepEqual([h.count(), (await h.task()).allowed], [0, []])
+  })
+})
+
 describe("a bot whose commands are in a box", () => {
   test("they change its chat's folder and nothing else, and it isn't asked about", { tags: ["commands.box"], timeout: 60_000 }, async (t) => {
     const h = await home(t, "contained"), outside = path.join(h.at, "outside")
@@ -360,6 +436,12 @@ describe("a bot whose commands are in a box", () => {
     await h.sync([{ id: sent[0]!.id, state: "running" }])
     await h.sync([], "another")
     assert.match((await h.a.answered(h.ana, h.chat)).text, /^Nobody knows how it ended, because the computer lost its record of it\..*look there before you run anything again/)
+  })
+
+  test("it can ask for as many sites as it needs at once", { tags: ["commands.box"] }, async (t) => {
+    const h = await home(t, "contained", { real: false }), sites = Array.from({ length: 30 }, (_, i) => `s${i}.example.org`)
+    await h.use({ command: "x", sites })
+    assert.deepEqual((await h.open()).value.split(" "), sites.sort())
   })
 
   test("a site that is taken back while another is asked about isn't reached", { tags: ["commands.box"] }, async (t) => {

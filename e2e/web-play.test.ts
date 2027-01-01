@@ -17,7 +17,7 @@ test("Ana sends a video and a recording, and plays them on another device, from 
   const page = await h.enter("Ana")
   await page.goto(`${h.base}/new/${fenir.id}`)
   await page.locator("input[type=file]").setInputFiles([{ name: "garden.webm", mimeType: "video/webm", buffer: clip("clip.webm") }, { name: "note.wav", mimeType: "audio/wav", buffer: clip("voice.wav") }])
-  await expect(page.getByText("Fenir can’t hear or watch recordings yet, so it only gets the names of these.")).toBeVisible()
+  await expect(page.getByText("Writing out recordings is turned off on this Fenir, so Fenir only gets the names of these.")).toBeVisible()
   await write(page, "What do you hear?")
   await expect(answers(page)).toHaveCount(1)
   assert.match(JSON.stringify((await client.ok("GET", "/v1/files")).files.map((f: { type: string }) => f.type).sort()), /audio\/wav.*video\/webm/)

@@ -7,6 +7,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { describe, test, type TestContext } from "node:test"
+import { EngineError } from "@fenir/engine"
 import { apply, emptyState, parseChat, parseMessages, type Chat, type Message, type Task } from "@fenir/protocol"
 import { folder, kill, until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
@@ -780,6 +781,70 @@ describe("a task that waits", { tags: ["task.wait"] }, () => {
     assert.equal((await reports()).length, 1)
   })
 
+  /** Each look again comes at once, as if its time had passed. */
+  async function later(t: TestContext, goal: string) {
+    let now = Date.now()
+    const h = await setup(t, { now: () => now }), task = await h.start(goal), waits: number[] = [], told: number[] = []
+    for (;;) {
+      await until("its answer", async () => !["queued", "running"].includes((await get(h.a, h.ana, task)).task.state))
+      const { state, why, until: at } = (await get(h.a, h.ana, task)).task
+      if (state !== "waiting") return { ...h, task, state, waits, told }
+      assert.equal(why, "model")
+      waits.push((at! - now) / 1000)
+      told.push((await h.reports()).length)
+      if (waits.length === 9) return { ...h, task, state, waits, told }
+      now = at! + 1000
+      await h.a.stop(); await h.a.start()
+    }
+  }
+  test("when a model is only busy, it asks again by itself, later each time, and nobody hears of a short one", async (t) => {
+    const { state, waits, reports } = await later(t, "busy 2 say It is done")
+    assert.deepEqual([state, waits], ["done", [15, 60]])
+    assert.deepEqual((await reports()).map((r) => [r[1], r[2]]), [["done", "It is done"]])
+  })
+  test("when that takes longer the person hears of it once, and it goes on trying", async (t) => {
+    const { state, waits, told, reports } = await later(t, "busy 99 say Never")
+    assert.deepEqual([state, waits, told], ["waiting", [15, 60, 240, 960, 3600, 3600, 3600, 3600, 3600], [0, 0, 0, 1, 1, 1, 1, 1, 1]])
+    assert.match((await reports())[0]![2] as string, /busy/)
+  })
+  test("the same when each time may have been paid for, and it says why", async (t) => {
+    const { state, waits, reports } = await later(t, "broke 99 say Never")
+    assert.deepEqual([state, waits], ["waiting", [15, 60, 240, 960, 3600, 3600, 3600, 3600, 3600]])
+    assert.match((await reports()).at(-1)![2] as string, /broken/)
+  })
+  test("what is asked of one that had ended is answered too, and it is what it was after that", async (t) => {
+    let now = Date.now()
+    const { a, ana, start, is, reports } = await setup(t, { now: () => now }), task = await start("say Done")
+    await is(task, "done")
+    await a.send(ana, task, "busy 1 say The blue one")
+    now = (await is(task, "waiting")).task.until! + 1000
+    await a.stop(); await a.start()
+    await is(task, "done")
+    assert.deepEqual([(await reports()).length, a.ai.asked.length], [1, 3], "that is no new result of the task")
+    assert.ok(a.ai.asked.at(-1)!.messages.some((m) => m.from === "person" && m.text.includes("The blue one")))
+  })
+  test("words that broke off go along when it asks again, so that it goes on from them", async (t) => {
+    let now = Date.now(), broke = false
+    const { a, start, is } = await setup(t, { now: () => now }), ask = a.ai.ask
+    a.ai.ask = async (r) => { if (!broke) { broke = true; r.write("Half of it"); throw new EngineError("failed", "The connection broke.", undefined, { passes: true }) } return ask(r) }
+    const task = await start("say Done")
+    now = (await is(task, "waiting")).task.until! + 1000
+    await a.stop(); await a.start()
+    await is(task, "done")
+    assert.ok(a.ai.asked.at(-1)!.messages.some((m) => m.from === "model" && "text" in m && m.text === "Half of it"))
+  })
+  test("what it did before that isn't done again", async (t) => {
+    let now = Date.now()
+    const { a, start, is, calls } = await setup(t, { now: () => now }), ask = a.ai.ask
+    let broke = false
+    a.ai.ask = async (r) => { if (calls.length === 2 && !broke) { broke = true; throw new EngineError("failed", "The connection broke.", undefined, { passes: true }) } return ask(r) }
+    const task = await start("use note 4 step %n // say Done")
+    now = (await is(task, "waiting")).task.until! + 1000
+    await a.stop(); await a.start()
+    await is(task, "done")
+    assert.deepEqual(calls, ["step 1", "step 2", "step 3", "step 4"])
+  })
+
   test("someone who writes to one that waits for its model hears that it still does", async (t) => {
     const { a, ana, start, is, reports } = await setup(t), task = await start("limit")
     await is(task, "waiting")
@@ -902,6 +967,21 @@ describe("a stop of the server", { tags: ["task.recover"] }, () => {
     await a.send(ana, task, "say Never mind")
     await until("the answer", async () => (await a.messages(ana, task)).some((m) => m.text === "Never mind"))
   })
+})
+
+test("one whose model is gone when its turn comes says so, and leaves its place to the next", { tags: ["task.run", "task.wait"] }, async (t) => {
+  const g = gate(), { a, ana, start, is, reports, calls } = await setup(t, { go: g.go }), db = a.server.space(a.server.access(ana.person, ana.space))
+  await a.ok(ana, "PUT", "/v1/tasks/at-once", { n: 1 })
+  const first = await start("use note 1 first // say Done")
+  await until("the first", () => calls.length === 1)
+  const gone = await start("say Done"), next = await start("say Done")
+  db.prepare("UPDATE chats SET account = NULL, model = NULL WHERE id = ?").run(gone)
+  db.exec("UPDATE bots SET account = NULL, model = NULL")
+  await g.next()
+  await is(first, "done")
+  assert.equal((await is(gone, "waiting")).task.why, "model")
+  assert.match((await reports()).find(([task]) => task === gone)![2] as string, /no model/)
+  await is(next, "done")
 })
 
 test("a space from before tasks keeps all it had", { tags: ["task.run"] }, (t) => {

@@ -27,7 +27,7 @@ In `tables.ts` each part adds its own steps at the end. B and C both add a kind 
 | --- | --- |
 | The definitions of `search_web`, `read` and `make_file` | 350 tokens. So the row "Tools" in stage-3.md goes from 500 to 850 |
 | One result of any of them | 2,000 tokens |
-| All of their results in one answer | As much as the model has room for: two thirds of it, with all else that the answer's tools gave. Until 2027-01-01 it was 12,000, and 10 pages (Eric took both out) |
+| All of their results in one answer | As much as it needs. When an answer's steps fill two thirds of what its model can read at once, the older ones are put in short and it reads on. Until 2027-01-01 it was 12,000, and 10 pages (Eric took both out) |
 | Requests that nobody asked for | None |
 
 `search_web` is only there if search is on and the bot may use the web. `read` is always there, for files and for what the chat has read, but opens no address if the bot may not use the web. What was sent to a model isn't changed later, so that providers can reuse it. The one exception is a forget.
@@ -192,7 +192,7 @@ CREATE TABLE pieces (
   4. Networks that the owner adds to a list in the settings.
 
   If any of this can't be read, the address is refused. It also counts for the address where Firecrawl says that it ended. All of it is in one small module, `packages/server/src/home.ts` (`openHome().has(ip)`), that knows nothing of web pages: the filter for commands and browsers in stage 4 uses it too.
-- **What the server can't see,** so the settings say it beside that list: the home's own public IPv4 address, through which a router may lead back inside; networks with public addresses that aren't in its /48 and are reached through the same router; and in a container, the home's network around it, since it sees only the container's.
+- **What the server can't see,** so the settings say it beside that list: the home's own public IPv4 address, through which a router may lead back inside, if neither the router says it (NAT-PMP) nor a public name of Fenir's leads there (`packages/server/src/web/own.ts`; where it is known, only its ports 80 and 443 open); networks with public addresses that aren't in its /48 and are reached through the same router; and in a container, the home's network around it, since it sees only the container's.
 - `http` and `https`, on any port (Eric, 2027-01-01), no name or password in the address. At most 5 redirects.
 - A name can lead to several addresses. Only those that aren't inside the home are connected to.
 - No cookies, no sign-in, no referrer. The program's name is `Fenir`, without a version or anything about the household.

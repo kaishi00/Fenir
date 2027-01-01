@@ -66,7 +66,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person can clear the files that a chat's commands left on a computer, without deleting the chat, and hears whether it was done.",
   },
   "work.room": {
-    promise: "On the computer Fenir is installed on, the files of each member's and guest's commands have 10 GB. A command that takes more is stopped, and it says so and how to make room.",
+    promise: "On the computer Fenir is installed on, the files of each member's and guest's commands have the room that the owner gives them, 10 GB at first. A command that takes more is stopped, and it says so and how to make room.",
     open: "Tested on Linux only, where the commands of members and guests always run. On a Mac and Windows that is a small machine inside it.",
   },
   "work.home-closed": {
@@ -111,6 +111,14 @@ export const behaviors: Record<string, Behavior> = {
   },
   "chat.recover": {
     promise: "When an answer breaks off, what arrived stays, and the model is asked again only when the person says so.",
+    joined: true,
+  },
+  "chat.retry": {
+    promise: "When a model can't be asked for a moment, the answer waits, says why and when it tries again, and goes on from what was done. Nothing that was written or done is written or done again.",
+    joined: true,
+  },
+  "chat.long-answer": {
+    promise: "An answer can take as many steps as its work needs. When they fill what its model can read, the older ones are put in short and the same answer goes on, and the person can still write to it or stop it.",
     joined: true,
   },
   "chat.switch-model": {
@@ -210,7 +218,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person can write the same to several tasks for one thing at once. Each has it word for word, or none has it.",
   },
   "task.wait": {
-    promise: "A task that can't go on says why: it has used up its tokens, alone or with others for the same thing, its model is at its limit, or it needs an answer from the person. It goes on where it was.",
+    promise: "A task that can't go on says why: it has used up its tokens, alone or with others for the same thing, its model is at its limit or can't be reached for now, or it needs an answer from the person. It goes on where it was.",
   },
   "task.long": {
     promise: "A task can go on for as long as its tokens last, and what the person wrote to it stays word for word.",
@@ -224,6 +232,9 @@ export const behaviors: Record<string, Behavior> = {
   "bot.conversations": {
     promise: "A bot's one Bot Chat and its sessions all answer as that bot, and each keeps to its own history.",
     joined: true,
+  },
+  "bot.hand-over": {
+    promise: "A bot can hand work to another of the same person's bots, which may then do only what both may, unless the person allowed more. It gets what the first one named and nothing else of it.",
   },
   "bot.picture": {
     promise: "A person gives a bot a picture of their own: a photo, a GIF or a part of a video. It shows wherever the bot's face does, on all their devices, and never holds up a chat.",
@@ -350,6 +361,15 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person can send sound and video, up to a size that the owner sets or takes away, and play them in the chat before all of it has loaded.",
     joined: true,
   },
+  "file.heard": {
+    promise: "What is said in a recording is written out on Fenir's own computer, and its bot gets it as text with times. The message shows how far that is, and nothing else waits for it. A wrong language can be corrected, and one can go on without.",
+  },
+  "file.seen": {
+    promise: "A bot whose model can see gets pictures out of a video with their moments, one a second or spread over a longer one, beside what is said in it.",
+  },
+  "chat.voice": {
+    promise: "What a person speaks into Fenir is in the chat at once, and its words appear with it. They count as the person's own, like typed ones.",
+  },
   "memory.remember": {
     promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",
     joined: true,
@@ -407,6 +427,38 @@ export const behaviors: Record<string, Behavior> = {
   "commands.doubt": {
     promise: "When nobody knows how a bot's command ended and it could have done anything, the person says whether it happened, and it runs again only if they want that.",
   },
+  "code.repository": {
+    promise: "A person adds a repository once, by its folder on Fenir's computer or by its address, and says how a fresh copy is made ready. From then on they and their bots can start tasks in it.",
+    joined: true,
+  },
+  "code.add": {
+    promise: "A bot that is to work in a repository which isn't there yet adds it itself if the person wrote its folder or address in the chat. Any other needs their yes first, unless they let the bot do everything without asking.",
+  },
+  "code.copy": {
+    promise: "Each task works in a full copy on a branch of its own, several at once. The repository's own folder isn't touched meanwhile, and only bots in such a task have the tools for it.",
+    joined: true,
+  },
+  "code.files": {
+    promise: "In its copy a bot reads, searches and changes files without a question, and never one outside it, also not through a link that leads there.",
+  },
+  "code.rebuilt": {
+    promise: "A copy that nobody used for two weeks, or as long as its person chose, is cleared after all changes to the code were saved, and the next message brings all of them back. What was brought in meanwhile is there too.",
+  },
+  "code.planted": {
+    promise: "Something planted in a copy, such as a hook, a setting or a program, never runs outside the box.",
+  },
+  "code.good": {
+    promise: "A person sees what a task changed file by file, and \"Looks good\" brings exactly that into their repository, once, without losing what they had there. Whoever may not do that can download it.",
+    joined: true,
+  },
+  "code.push": {
+    promise: "A branch is pushed and a pull request opened and merged with the owner's own sign-in, only as it was looked at, and never twice.",
+    open: "Tested with a stand-in for GitHub. It hasn't been tried with the real one yet.",
+    real: ["Server"],
+  },
+  "code.ask": {
+    promise: "A bot asks before its first push to a repository, and each time before it brings changes in, unless the person lets it do everything without asking. Nothing written is a yes.",
+  },
   "browser.box": {
     promise: "A bot's browser reaches the web only through Fenir's filter, never the home, another person's or bot's profile, or the computer's files. Where that can't be kept, there is no browser.",
     real: ["Linux", "Mac", "Windows"],
@@ -437,6 +489,12 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Phone"],
     joined: true,
     open: "Tested in a phone's size. It hasn't been tried on a real phone yet.",
+  },
+  "browser.app": {
+    promise: "In Fenir's app a bot's browser is made of real pages beside the chat, which both use, also with the window closed. Each bot's is in one place at a time, and never moves while the bot is in the middle of something.",
+  },
+  "browser.shared": {
+    promise: "In Fenir's app a person who clicks or types in a bot's page has it at once. They see when the bot is about to go on, and Pause keeps it waiting until they say so. It always goes on from a new look at the page.",
   },
   "browser.secrets": {
     promise: "A bot never reads what is in a field for a password, a code or a card, or what a person typed while they had the browser.",

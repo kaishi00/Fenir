@@ -3,6 +3,7 @@ import { longestCheck, longestJob, longestReminder, object, parseSchedule, type 
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
+import { newId } from "../ids.ts"
 import { rise, useGlide } from "../motion.ts"
 import { linkTo } from "../places.ts"
 import { NoAnswer } from "../server.ts"
@@ -195,7 +196,7 @@ const planOf: Record<string, string | undefined> = { claude: "Claude", chatgpt: 
 function Form({ of: s, work = !!s?.job, looks = !!s?.job?.check, bots, own, onClose, onSaved }: { of?: Schedule; work?: boolean; /** A command runs first. */ looks?: boolean; bots: Bot[]; own: string | null; onClose: () => void; onSaved: (s: Schedule) => void }) {
   const usual = work ? [repeats[0]!, ...duringDay, ...repeats.slice(1)] : repeats, same = usual.find((r) => JSON.stringify(r.repeat) === JSON.stringify(s?.repeat ?? null)), choices = same ? usual : [...usual, { id: "kept", name: often(s!.repeat!), repeat: s!.repeat }]
   const [words, setWords] = useState(s?.words ?? ""), [at, setAt] = useState(s?.at ?? soon), [how, setHow] = useState(looks && !s ? "day" : same?.id ?? "kept"), [off, setOff] = useState<Planned["missed"]>(s?.missed ?? "once"), [picked, setBot] = useState<string>(), bot = picked ?? bots[0]?.id // they can come after the form is open
-  const { doing, problem, run } = useDoing(), [lacks, setLacks] = useState(""), box = useRef<HTMLFormElement>(null), first = useRef<HTMLTextAreaElement & HTMLInputElement>(null), made = useRef(crypto.randomUUID()), repeat = choices.find((r) => r.id === how)!.repeat
+  const { doing, problem, run } = useDoing(), [lacks, setLacks] = useState(""), box = useRef<HTMLFormElement>(null), first = useRef<HTMLTextAreaElement & HTMLInputElement>(null), made = useRef(newId()), repeat = choices.find((r) => r.id === how)!.repeat
   const [title, setTitle] = useState(s?.job?.title ?? ""), [to, setTo] = useState<Job["to"]>(s?.job?.to ?? "inbox"), [tell, setTell] = useState<Job["tell"]>(s?.job?.tell ?? (looks ? "news" : "always")), [acts, setActs] = useState(!!s?.job?.act), [act, setAct] = useState(s?.job?.act ?? ""), [model, setModel] = useState<Choice | null>(s?.job?.model ?? null), [modelProblem, setModelProblem] = useState("")
   const [command, setCommand] = useState(s?.job?.check?.command ?? ""), [sites, setSites] = useState(s?.job?.check?.sites.join(", ") ?? ""), [minutes, setMinutes] = useState(`${s?.job?.check?.minutes ?? 10}`), [asks, setAsks] = useState(!!s?.words)
   const check: Check | undefined = looks ? { command: command.trim(), sites: sites.split(/[\s,]+/).filter(Boolean), minutes: Number(minutes) } : undefined

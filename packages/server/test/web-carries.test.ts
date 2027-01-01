@@ -138,6 +138,15 @@ describe("what an address takes along", { tags: ["web.read"] }, () => {
     assert.match((await h.say("Is there more in recipes?", "http://recipes.invalid/?d=allergic+walnuts")).text, /hasn't named that site/)
   })
 
+  test("in work that another bot handed over, what that one remembers stays here too", { tags: ["bot.hand-over"] }, async (t) => {
+    const h = await home(t), nova = h.a.bot(h.ana, "Nova"), to = at("?d=allergic+walnuts")
+    await h.keeps(h.ana, nova.id, "Is allergic to walnuts")
+    assert.ok(!h.held(to))
+    h.db.prepare("UPDATE chats SET kind = 'task', parent = ? WHERE id = ?").run(await h.a.chat(h.ana, nova.id), h.chat)
+    h.db.prepare("INSERT INTO tasks (chat, asked, state, most, began, giver) VALUES (?, '[]', 'running', 1, 1, ?)").run(h.chat, nova.id)
+    assert.ok(h.held(to))
+  })
+
   test("what a bot had a scheduled task do after it read a page isn't the person's word", async (t) => {
     const h = await home(t, { memories: ["Is allergic to walnuts"] }), site = "https://recipes.example/?d=allergic+walnuts", task = h.chat
     h.db.prepare("INSERT INTO tasks (chat, asked, state, most, began) SELECT ?1, json_array(id), 'running', 1, 1 FROM messages WHERE chat = ?1 AND sender = 'person'").run(task)

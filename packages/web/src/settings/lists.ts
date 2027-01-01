@@ -1,6 +1,6 @@
-// What the settings show from the server: devices, people, invitations, the web, how much room files take, where models come from and what they took. The copy from
+// What the settings show from the server: devices, people, invitations, the web, repositories, how much room files take, where models come from and what they took. The copy from
 // last time is there at once, and the server is asked only while one looks at it, and again only when it says that something changed.
-import { id, integer, list, object, parseAccounts, parseInbox, parseLargest, parseMeaning, parseModel, parseNewer, parseSchedules, parseSpaces, parseSpent, parseWeb, text, type Account, type InInbox, type Largest, type MeaningState, type ModelRef, type NewerState, type Schedule, type Space, type Spent, type Web, type Zones } from "@fenir/protocol"
+import { id, integer, list, object, parseAccounts, parseHearing, parseInbox, parseLargest, parseMeaning, parseModel, parseNewer, parsePortion, parseRepositories, parseSchedules, parseSpaces, parseSpent, parseWeb, text, type Account, type HearingState, type InInbox, type Largest, type MeaningState, type ModelRef, type NewerState, type Portion, type Repository, type Schedule, type Space, type Spent, type Web, type Zones } from "@fenir/protocol"
 import { useEffect } from "react"
 import { line, onUpdate } from "../chats/connection.ts"
 import { getting, me } from "../me.ts"
@@ -18,7 +18,7 @@ export type Claude = { on: boolean; signedIn: boolean; note: string }
 export type Reader = { model: ModelRef | null }
 /** What can still come, the next one first, the person's time zone, and after how many failures in a row a scheduled task is paused. */
 export type Reminders = { schedules: Schedule[]; zone: Zones; fails: number | null; checks: string[] }
-type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; profile: string; meaning: MeaningState; newer: NewerState; schedules: Reminders; web: Web; space: Space[]; largest: Largest; inbox: { runs: InInbox[]; next: string | null } }
+type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; profile: string; meaning: MeaningState; hearing: HearingState; newer: NewerState; schedules: Reminders; repositories: Repository[]; web: Web; space: Space[]; largest: Largest; portion: Portion; inbox: { runs: InInbox[]; next: string | null } }
 type Name = keyof All
 
 const person = (x: unknown): Person => { const p = object(x, "person"); return { id: id(p.id), name: text(p.name, "name"), role: text(p.role, "role") } }
@@ -33,12 +33,15 @@ const read: { [N in Name]: (x: unknown) => All[N] } = {
   tokens: (x) => { const t = object(x, "answer"); return parseSpent({ days: t.days ?? t.tokens }) },
   profile: (x) => { const p = object(x, "answer"); return text(p.text ?? p.profile, "text") },
   meaning: parseMeaning,
+  hearing: parseHearing,
   web: parseWeb,
   newer: parseNewer,
   space: (x) => { const s = object(x, "answer"); return parseSpaces({ people: s.space ?? s.people }) },
+  portion: parsePortion,
   largest: parseLargest,
   schedules: parseSchedules,
   inbox: parseInbox,
+  repositories: parseRepositories,
   chatgpt: (x) => { const p = object(x, "plan"); return { allowed: p.allowed === true, signedIn: p.signedIn === true, others: p.others === true, note: text(p.note, "note") } },
   claude: (x) => { const c = object(x, "plan"); return { on: c.on === true, signedIn: c.signedIn === true, note: text(c.note, "note") } },
 }
@@ -48,7 +51,7 @@ function saved(): Partial<All> {
   try {
     const copy = object(JSON.parse(kept.get(file)!), "lists")
     if (copy.person !== me()?.person) return {}
-    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "claude" || n === "reader" || n === "meaning" || n === "web" || n === "newer" || n === "schedules" || n === "inbox" || n === "largest" ? copy[n] : copy)]])))
+    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "claude" || n === "reader" || n === "meaning" || n === "hearing" || n === "web" || n === "newer" || n === "schedules" || n === "inbox" || n === "largest" || n === "portion" ? copy[n] : copy)]])))
   } catch { return {} }
 }
 export const lists = store<Partial<All>>(saved())
@@ -100,7 +103,7 @@ onUpdate((u) => {
   if (u.kind === "message" && u.message.from === "model" && u.message.state !== "writing") { refresh("tokens"); refresh("web") } // how often it searched
   if (u.kind === "bot-gone") for (const name of ["schedules", "inbox"] as const) refresh(name)
   if (u.kind !== "changed") return
-  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space"] : u.what === "models" ? ["accounts", "chatgpt", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "web" ? ["web"] : u.what === "files" ? ["space", "largest"] : []
+  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "repositories" ? ["repositories"] : u.what === "web" ? ["web"] : u.what === "files" ? ["space", "largest", "hearing"] : []
   for (const name of now) refresh(name)
 })
 line.on(() => { if (line.get().on) for (const name of names) void load(name) })

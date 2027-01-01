@@ -3,10 +3,14 @@ import { mostFiles, type Bot, type Chat, type Choice as Chosen, type How } from 
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { InBox, useDrop } from "../files/files.tsx"
+import { Speaking } from "../files/speak.tsx"
 import { add, inBox } from "../files/uploads.ts"
+import { entered } from "../server.ts"
+import { canRecord, record, type Recording } from "../files/voice.ts"
 import { move, onPhone, spring, touch } from "../motion.ts"
 import { go, pathOf, type Place } from "../places.ts"
 import { Choice } from "../settings/settings.tsx"
+import { useList } from "../settings/lists.ts"
 import { useStore } from "../store.ts"
 import { say } from "../words.ts"
 import { Face } from "./bot.tsx"
@@ -54,8 +58,8 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
   const model = fresh ? choice ?? bot?.model ?? null : modelFor(app.get(), goesTo, bot)
 
   // Said before it is sent, so that one can choose another model.
-  const pictures = useStore(app, (a) => a.uploads.filter((u) => u.where === where && (u.copy || u.picture)).length), blind = pictures > 0 && !!model && models?.models.find((m) => same(m.ref, model))?.sees === false
-  const played = useStore(app, (a) => a.uploads.filter((u) => u.where === where && u.plays).length)
+  const pictures = useStore(app, (a) => a.uploads.filter((u) => u.where === where && (u.copy || u.picture)).length), unseeing = !!model && models?.models.find((m) => same(m.ref, model))?.sees === false, blind = pictures > 0 && unseeing
+  const played = useStore(app, (a) => a.uploads.filter((u) => u.where === where && u.plays).length), films = useStore(app, (a) => a.uploads.filter((u) => u.where === where && u.film).length), hears = useList("hearing")?.on !== false
 
   // Its size follows its text, where the browser doesn't do that by itself.
   const fit = () => { const t = text.current!; if (!CSS.supports("field-sizing", "content")) { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px` } }
@@ -64,6 +68,7 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
     text.current!.value = draft(where)
     fit()
     setProblem("")
+    unread.current = "" // Send says it again
     if (!onPhone() && !touch.matches && !text.current!.closest(".page:not([data-on])") && (place.id === "chat" || place.id === "new")) text.current!.focus({ preventScroll: true })
   }, [where])
   // The same box goes along to the next page, and only its size changes.
@@ -93,12 +98,15 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
   const usual = useUsual(), first = usual === "interrupt" && !writing ? "steer" : usual, others = allWays.filter((w) => w !== first && (w !== "interrupt" || writing))
   const works = useStore(app, (a) => !!chatId && worksIn(a, chatId)) || busy
   const more = useRef<HTMLSpanElement>(null), holding = useRef<{ timer?: ReturnType<typeof setTimeout>; held: boolean }>({ held: false })
+  const unread = useRef("") // a recording to read first, sent for all that
   function submit(e?: React.FormEvent, how?: How) {
     e?.preventDefault()
     const said = text.current!.value, files = inBox(where), bad = files.find((u) => u.state === "refused")
     if (!said.trim() && !files.length) return
     if (bad) { setProblem(`Take out “${bad.name}” first, or add it again.`); return }
     if (files.length > mostFiles) { setProblem(`A message can have up to ${mostFiles} files.`); return }
+    const reads = files.find((u) => u.write && (u.heard ? u.heard.state === "waits" : u.state !== "read"))
+    if (reads && unread.current !== reads.id) { unread.current = reads.id; setProblem(say("What you said is still being written out, so that you can read it first. Press Send once more to send it as it is.")); return }
     // A chat opened by its address can be written in before anything about it has come. The server knows its bot.
     if (!bot && !chatId) { setProblem("Your bots are still on their way. Try again in a moment."); return }
     if (bot && !model) { setProblem(models?.models.length ? `Choose a model for ${bot.name} first.` : "Fenir has no model yet, so it can’t answer."); return }
@@ -120,6 +128,35 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
       if (place.id === "home") go({ id: "chat", chat: to })
     }
   }
+  const latest = useRef(submit), [spoken, setSpoken] = useState<{ where: string; times: number; by?: Recording }>(), speaks = useRef(spoken)
+  latest.current = submit
+  const setSpeaks = (s: typeof spoken) => { speaks.current = s; setSpoken(s) }
+  async function speak() {
+    if (speaks.current) return
+    if (inBox(where).length >= mostFiles) return setProblem(say("{n, plural, one {A message can have # file} other {A message can have up to # files}}, so there is no room for what you say. Take one out first.", { n: mostFiles }))
+    setProblem("")
+    const mine: NonNullable<typeof spoken> = { where, times: entered.times }, still = () => speaks.current === mine
+    setSpeaks(mine)
+    try {
+      const by = await record(() => void done("keep"))
+      if (still()) setSpeaks({ ...mine, by }); else by.drop() // one went elsewhere meanwhile
+    } catch (e) { if (still()) setSpeaks(undefined); tell((e as Error).message) }
+  }
+  /** "keep": it stays in the message box where it began. */
+  async function done(how: "send" | "write" | "keep" | "drop") {
+    const s = speaks.current, send = latest.current // to where it goes now, whatever one presses meanwhile
+    if (!s) return
+    setSpeaks(undefined)
+    if (!touch.matches) text.current?.focus()
+    if (!s.by || how === "drop") return s.by?.drop()
+    const said = await s.by.end()
+    if (s.times !== entered.times) return // they signed out, and it is nobody else's
+    if (!said.size) return how === "keep" ? undefined : tell(say("Nothing was recorded yet. Speak, and press after that."))
+    const why = add(s.where, [said], { write: how === "write" })
+    if (why) tell(why); else if (how === "send" && now.current === s.where && text.current) send()
+  }
+  // Whoever goes elsewhere finds what they said when they come back.
+  useEffect(() => () => void done("keep"), [where])
   const letOff = () => { clearTimeout(holding.current.timer); holding.current.held = false } // no click comes after that
   // Holding Send opens the same as the arrow beside it.
   const hold = {
@@ -164,10 +201,11 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
       <textarea id={field} data-where={where} ref={text} rows={1} placeholder={ask} enterKeyHint={touch.matches ? "enter" : "send"} onInput={(e) => { keep(where, e.currentTarget.value); fit() }} onPaste={paste}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch.matches) submit(e) }} />
       <InBox where={where} onEmpty={() => text.current!.focus()} />
-      <p className="blind small" role="status">{played > 0 && `${bot ? say("{bot} can’t hear or watch recordings yet, so it only gets the {n, plural, one {name of this one} other {names of these}}.", { bot: bot.name, n: played }) : say("Your bot can’t hear or watch recordings yet, so it only gets the {n, plural, one {name of this one} other {names of these}}.", { n: played })} `}{blind && `${nameOf(models, model)} can’t see pictures, so it only gets the ${pictures === 1 ? "name of this one" : "names of these"}. Choose another model to have ${pictures === 1 ? "it" : "them"} looked at.`}</p>
-      <div className="composer-end">
+      <p className="blind small" role="status">{played > 0 && !hears && `${bot ? say("Writing out recordings is turned off on this Fenir, so {bot} only gets the {n, plural, one {name of this one} other {names of these}}.", { bot: bot.name, n: played }) : say("Writing out recordings is turned off on this Fenir, so your bot only gets the {n, plural, one {name of this one} other {names of these}}.", { n: played })} `}{films > 0 && hears && unseeing && `${say("{model} can’t see pictures, so of a video it only gets what is said.", { model: nameOf(models, model) })} `}{blind && `${nameOf(models, model)} can’t see pictures, so it only gets the ${pictures === 1 ? "name of this one" : "names of these"}. Choose another model to have ${pictures === 1 ? "it" : "them"} looked at.`}</p>
+      {spoken?.by ? <Speaking of={spoken.by} onSend={() => void done("send")} onWrite={() => void done("write")} onDrop={() => void done("drop")} /> : <div className="composer-end">
         <input type="file" multiple hidden ref={pickFiles} onChange={(e) => { attach([...e.currentTarget.files!]); e.currentTarget.value = "" }} />
         <button type="button" className="tool" aria-label="Add files" title="Add files" onClick={() => pickFiles.current!.click()}><Icon name="plus" /></button>
+        {hears && canRecord() && <button type="button" className="tool" aria-label={say("Speak a message")} title={say("Speak a message")} aria-disabled={!!spoken} onClick={() => void speak()}><Icon name="mic" /></button>}
         <span className="space" />
         <ModelMenu key={`${where} ${turn.nr}`} bot={bot} chat={goesTo} picked={choice} {...(fresh ? { onPick: (m: Chosen | null) => setPicked({ where: spot, model: m }) } : {})} onProblem={tell} />
         {/* While an answer comes in, a message that is written already can still go out. */}
@@ -178,7 +216,7 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
             {others.map((w) => <button key={w} type="button" className="pick way-to" role="menuitem" tabIndex={-1} onClick={() => { close(false); submit(undefined, w); if (!touch.matches) text.current!.focus() }}><span>{ways[w].name()}</span><span className="small muted">{ways[w].does()}</span></button>)}
           </div>} />
         </span> : <button className="go" {...(busy ? {} : { ref: press })} aria-label="Send" title="Send"><Icon name="send" /></button>}
-      </div>
+      </div>}
     </form>
   </>
 }

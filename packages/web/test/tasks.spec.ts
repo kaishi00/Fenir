@@ -50,6 +50,14 @@ test("a bot's tasks are two presses away from its chat, those that need the pers
   server.unknown.length = 0 // what it answers isn't recorded
 })
 
+test("what a bot handed to another one is with its own tasks, and says who does it", { tag: ["@task.find", "@bot.hand-over"] }, async ({ page, open }) => {
+  const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.id === "chat-3" && x.task ? { ...x, bot: "nova", task: { ...x.task, giver: x.bot, allowed: [] } } : x?.bots ? { ...x, bots: [...x.bots, { ...x.bots[0], id: "nova", name: "Nova", chat: "novas" }] } : x)) as ReturnType<typeof recording>
+  await open(said, beside)
+  await theTasks(page).click()
+  await expect(panel(page).getByRole("link", { name: /Compare boilers/ })).toContainText("Nova")
+  await expect(panel(page).getByRole("link", { name: /Read the lease/ })).not.toContainText("Nova")
+})
+
 test("a search looks at what is here at once, and then at everything that was said in them", { tag: "@task.find" }, async ({ page, open }) => {
   await open("tasks", beside)
   await theTasks(page).click()
