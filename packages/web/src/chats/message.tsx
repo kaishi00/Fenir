@@ -5,8 +5,9 @@ import { WithIt } from "../files/files.tsx"
 import { MadeFiles } from "../files/made.tsx"
 import { move, rise, spring } from "../motion.ts"
 import { linkTo } from "../places.ts"
-import { linkToTask } from "../frame/panels.ts"
+import { linkToTask, openTask } from "../frame/panels.ts"
 import { useStore } from "../store.ts"
+import { say } from "../words.ts"
 import { Sign, useSteady, type Doing, type State } from "../status.tsx"
 import { Icon } from "../icon.tsx"
 import { Approval } from "./approval.tsx"
@@ -24,10 +25,10 @@ import { Came, SetBy } from "./reminders.tsx"
 import { Suggested } from "./suggested.tsx"
 import { MoreTogether } from "./tasks.tsx"
 import type { Attached, Unsent } from "./saves.ts"
-import { again, sentAt, tryAgain } from "./send.ts"
+import { SkillCard, SkillsIn, With } from "./skills.tsx"
+import { again, send, sentAt, tryAgain } from "./send.ts"
 import { app, nameOf, unkept } from "./state.ts"
 import { dateOf, sameDay, timeOf } from "./when.ts"
-import { say } from "../words.ts"
 
 /** Where the message box was for messages that were just sent from it, so that they come out of it. */
 export const flights = new Map<string, DOMRect>()
@@ -43,9 +44,9 @@ function useFlight(id: string) {
   }, [id])
   return bubble
 }
-export const Said = memo(function Said({ id, text, files, chat, bot }: { id: string; text: string; files: (AddedFile | Attached)[] | undefined; chat: string; /** Undefined while it is on its way. */ bot: string | undefined }) {
+export const Said = memo(function Said({ id, text, files, skills, chat, bot }: { id: string; text: string; files: (AddedFile | Attached)[] | undefined; skills?: Extract<Message, { from: "person" }>["skills"]; chat: string; /** Undefined while it is on its way. */ bot: string | undefined }) {
   const bubble = useFlight(id), { menu, below } = useMessageMenu({ bot, chat, message: id, text, whose: "your message" })
-  return <><div className="mine">{text.trim() && menu}<div className="mine-in" ref={(e) => { if (!text.trim()) bubble.current = e }}>{files && <WithIt files={files} />}{text.trim() ? <p className="said" ref={(e) => { bubble.current = e }}><span className="unseen">You: </span>{text}</p> : <span className="unseen">You added this</span>}</div></div>{below}</>
+  return <><div className="mine">{text.trim() && menu}<div className="mine-in" ref={(e) => { if (!text.trim()) bubble.current = e }}>{files && <WithIt files={files} />}{text.trim() ? <p className="said" ref={(e) => { bubble.current = e }}><span className="unseen">You: </span>{text}</p> : <span className="unseen">You added this</span>}</div></div>{skills && <With skills={skills} />}{below}</>
 })
 
 /** Under a message that is still on its way. */
@@ -126,6 +127,7 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
     {card.files && <MadeFiles of={card.files} />}
     {card.kind === "result" && <Acts of={card} />}
     {(card.task !== null || (card.kind === "result" && card.schedule !== null)) && <div className="buttons links">{card.task !== null && <a className="text-button" {...linkToTask(card.task)}>Open the task</a>}
+      {card.kind === "task" && card.task !== null && card.state === "done" && <button type="button" className="text-button" aria-label={say("Save as workflow: {title}", { title: card.title })} onClick={(e) => { send(card.task!, "/learn", ""); openTask(card.task!, e.currentTarget) }}>{say("Save as workflow")}</button>}
       {card.kind === "result" && card.schedule !== null && <a className="text-button" {...linkTo({ id: "soon", schedule: card.schedule })}>Its schedule</a>}</div>}
   </article>
 }
@@ -155,8 +157,9 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, newest, tas
     {m.did && <MadeFiles of={m.did.filter((d) => d.kind === "made")} />}
     {web && !writing && <Looked of={web} />}
     {m.did?.some((d) => d.kind === "command") && <Ran chat={m.chat} all={m.did.filter((d) => d.kind === "command")} />}
-    {m.did?.map((d) => d.kind === "asks" ? !writing /* what it still does goes by what holds now */ && <Asks key={d.id} of={d} bot={bot} /> : d.kind === "approval" ? <Approval key={d.id} of={d} bot={bot} chat={m.chat} here={task ? "task" : "chat"} /> : d.kind === "browsed" ? <p key="browsed" className="remembered small muted"><Icon name="globe" size={16} /><span>{writing ? "Uses its browser" : "Used its browser"}</span>{bot?.browser && last && <button type="button" className="text-button" onClick={() => openBrowser(m.chat)}>{writing ? "Watch" : "See the page"}</button>}</p> : d.kind === "edited" ? <Edited key="edited" of={d} writing={writing} task={task ? m.chat : undefined} /> : d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
+    {m.did?.map((d) => d.kind === "asks" ? !writing /* what it still does goes by what holds now */ && <Asks key={d.id} of={d} bot={bot} /> : d.kind === "approval" ? <Approval key={d.id} of={d} bot={bot} chat={m.chat} here={task ? "task" : "chat"} /> : d.kind === "browsed" ? <p key="browsed" className="remembered small muted"><Icon name="globe" size={16} /><span>{writing ? "Uses its browser" : "Used its browser"}</span>{bot?.browser && last && <button type="button" className="text-button" onClick={() => openBrowser(m.chat)}>{writing ? "Watch" : "See the page"}</button>}</p> : d.kind === "edited" ? <Edited key="edited" of={d} writing={writing} task={task ? m.chat : undefined} /> : d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "skill-card" ? <SkillCard key={d.id} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
     {m.did?.map((d) => d.kind === "left-out" && bot && <p key="left-out" className="small muted">{d.count === 1 ? "One important restriction" : `${d.count} important restrictions`} of yours didn’t fit beside this message, so {bot.name} may not have kept to {d.count === 1 ? "it" : "them"}. <a className="text-button" {...linkTo({ id: "memory", bot: bot.id })}>See what it remembers</a></p>)}
+    {m.did?.some((d) => d.kind === "skill") && <SkillsIn did={m.did} />}
     {/* One answer can do two things with the same one. They only ever come at the end. */}
     {m.did?.map((d, i) => d.kind === "schedule" && <SetBy key={i} of={d.schedule} bot={bot} />)}
     {m.did?.map((d, i) => d.kind === "task" && <p key={i} className="small muted">{became[d.state]} <a className="text-button" {...linkToTask(d.task)}>{d.title}</a></p>)}

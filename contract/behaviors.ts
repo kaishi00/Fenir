@@ -419,7 +419,7 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "commands.box": {
-    promise: "In its box a bot's command changes only the folder of its chat and reaches only sites that the person allowed. The bots of everyone but the owner have no other way.",
+    promise: "In its box a bot's command changes only the folder of its chat and reaches public sites only while the person lets the bot use the web, and any other only once they allowed it. The bots of everyone but the owner have no other way.",
   },
   "commands.doubt": {
     promise: "When nobody knows how a bot's command ended and it could have done anything, the person says whether it happened, and it runs again only if they want that.",
@@ -461,6 +461,21 @@ export const behaviors: Record<string, Behavior> = {
   },
   "code.ask": {
     promise: "A bot asks before its first push to a repository, and each time before it brings changes in, unless the person lets it do everything without asking. Nothing written is a yes.",
+  },
+  "skill.library": {
+    promise: "A person writes, imports, changes, turns off, exports and deletes skills on one page, sees what an import holds and what in it won't work before it is saved, and can go back to an older version.",
+  },
+  "skill.use": {
+    promise: "A bot follows a skill that fits, or the one the person picked, and the person sees which.",
+    joined: true,
+  },
+  "skill.save": {
+    promise: "After /learn a bot looks back at the chat and suggests a skill, or a change to one, only if a procedure that worked there is worth it. It also suggests one when the person asks for that in their own words. Nothing is saved until the person agrees, and they can take it back.",
+    joined: true,
+  },
+  "skill.change": {
+    promise: "Once a skill is changed, turned off or deleted, no request holds the old text any more, and the chat still shows what was said.",
+    joined: true,
   },
   "browser.box": {
     promise: "A bot's browser reaches the web only through Fenir's filter, never the home, another person's or bot's profile, or the computer's files. Where that can't be kept, there is no browser.",

@@ -94,6 +94,14 @@ describe("tasks side by side in one repository", { tags: ["code.beside"] }, () =
     assert.ok(!h.gave("A").some((x) => x.startsWith("Before you end")))
   })
 
+  test("one that only ends after the other did still hears it before that", async (t) => {
+    const h = await kitchen(t)
+    await h.group({ A: [tea("A"), () => h.made("B", "b.txt"), "say A done"], B: [tea("B"), write("b.txt", "b\n"), () => h.done("A"), "say B done", "say B done, apart"] })
+    const before = h.gave("B").filter((x) => x.startsWith("Before you end"))
+    assert.equal(before.length, 1)
+    assert.match(before[0]!, /"A" has ended, and its changes don't go together with yours in tea\.txt\./)
+  })
+
   test("if it stays like that, the bot that started them hears between whom and where", async (t) => {
     const h = await kitchen(t)
     const told = await h.group({ A: [tea("A"), "say A done"], B: [() => h.done("A"), tea("B"), "say B done", "say B done, apart"], C: [write("c.txt", "c\n"), "say C done"] })

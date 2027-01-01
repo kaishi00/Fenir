@@ -50,7 +50,8 @@ export function take(from: string, to: string, most = Infinity): void {
 }
 
 /** `dir`: the runner's folder. `shared`: people who aren't its owner use this computer too. They have no folders here, and what they reach is the internet alone. */
-export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) {
+/** `pauseMs`: how long it waits at first before it asks GitHub again to merge. */
+export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pauseMs?: number }) {
   const desks = openDesks({ ...o, portion: () => portion }), closing = new AbortController(), locks = new Map<string, Promise<unknown>>()
   /** How much one of them may fill here at once. Fenir's owner has the whole disk. */
   const most = () => (o.shared && portion.disk !== null ? portion.disk * 1e9 : Infinity)
@@ -365,6 +366,8 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
     const all = JSON.parse(await gh(["pr", "list", "--repo", slug, "--head", branch, "--state", "all", "--limit", "10", "--json", "url,number,state,headRefOid"], { ...how, cwd: cwd(), ms: 60_000 })) as Pull[]
     return all.find((p) => p.state === "OPEN") ?? all.find((p) => p.state === "MERGED")
   }
+  /** Whether it can be merged, as GitHub says: MERGEABLE, CONFLICTING, or UNKNOWN while it finds out. */
+  const mergeable = async (slug: string, number: number, how: Signal) => (JSON.parse(await gh(["pr", "view", String(number), "--repo", slug, "--json", "mergeable"], { ...how, cwd: cwd(), ms: 60_000 })) as { mergeable: string }).mergeable
   async function pull(space: string, r: Repository, w: Fields, how: Signal): Promise<object> {
     const { to, branch } = await push(space, r, w, how), slug = onGithub(to)
     if (!slug) return { to, branch, url: null }
@@ -383,7 +386,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
   /** Looks whether it still goes together with what is there now. Throws with the files if not. */
   async function goesIn(space: string, r: Repository, to: string, now: string, how: Signal): Promise<void> {
     const at = await store(space, r, how), ref = `refs/far/${r.base}`
-    try { await alone(at, () => far(["-C", at, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--", to, `+refs/heads/${r.base}:${ref}`], to, { ...how, ms: 60_000 })) } catch (e) { if (e instanceof Failed) return; throw e } // GitHub looks too
+    try { await alone(at, () => far(["-C", at, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--", to, `+refs/heads/${r.base}:${ref}`], to, { ...how, ms: 60_000 })) } catch (e) { how.signal?.throwIfAborted(); if (e instanceof Failed || (e as Error).name === "TimeoutError") return; throw e } // GitHub looks too
     const both = await together(at, ref, now, "Tried", how)
     if ("files" in both) throw new CantDo(inTheWay(r, both.files))
   }
@@ -397,14 +400,20 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
     if (there.headRefOid !== now) throw new CantDo("The pull request doesn't have the newest changes. Push them first")
     const kinds = there.state === "MERGED" ? [] : ["--squash", "--merge", "--rebase"]
     if (kinds.length) await goesIn(space, r, to!, now, how)
-    for (let n = 0, waited = 0; n < kinds.length;) try {
+    for (let n = 0, waited = 0, could = false; n < kinds.length;) try {
       await gh(["pr", "merge", String(there.number), "--repo", slug, kinds[n]!, "--match-head-commit", now], { ...how, cwd: cwd(), ms: 120_000 })
       break
     } catch (e) {
       if (!(e instanceof Failed)) throw e
       if ((await pulls(slug, branch, how))?.state === "MERGED") break
-      // Another one came in just before, and GitHub hasn't looked at this one again yet.
-      if (/base branch was modified|not mergeable/i.test(e.said) && waited < 5) { await pause(1000 * ++waited, undefined, { signal: how.signal }); await goesIn(space, r, to!, now, how); continue }
+      // Another one came in just before, or GitHub hasn't looked at this one again yet. That passes by itself, and until it does nothing was merged. A Stop ends it.
+      let again = /base branch was modified/i.test(e.said)
+      if (!again && /not mergeable/i.test(e.said)) {
+        const now = await mergeable(slug, there.number, how)
+        again = now === "UNKNOWN" || (now === "MERGEABLE" && !could) // it can have found out just now. If not, a rule of the repository is against it
+        could = now === "MERGEABLE"
+      }
+      if (again) { await pause(Math.min(30, ++waited) * (o.pauseMs ?? 1000), undefined, { signal: how.signal }); await goesIn(space, r, to!, now, how); continue }
       if (kinds[++n] === undefined || !/not allowed|not enabled/i.test(e.said)) throw new CantDo(`GitHub doesn't merge it: ${e.message}`)
     }
     return { url: there.url, number: there.number, into: r.base }

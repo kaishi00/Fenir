@@ -922,6 +922,40 @@ CREATE INDEX handed_long ON handed (long);
 CREATE TABLE handed_files (chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, PRIMARY KEY (chat, file)) STRICT;
 CREATE INDEX handed_files_file ON handed_files (file);
 ` },
+  // From here on a command can have `web`, and then its `hosts` are only what it may reach besides every public site. An older Fenir would show that it reached none.
+  { name: "commands-web", sql: "" },
+  // Which skills went where in a chat, never their text: that is read when a request is made. `skill` of a part: what a tool gave
+  // of them, as JSON. A picked one that isn't available any more is null. `per`: how long its beginning was that the last request had of it, in tokens, or null if that had no room for it. 0: with it the answer couldn't have gone on, so it stays only named. `skill_lists`: those that a chat's requests name since its last
+  // summary, as JSON. `chats.skills` goes up whenever one that the chat has read changes. `skill_meanings`: as `meanings`. `waiting.skills`: those that
+  // the person picked for it, as JSON.
+  { name: "skills-in-chats", sql: `
+ALTER TABLE waiting ADD COLUMN skills TEXT;
+ALTER TABLE parts ADD COLUMN skill TEXT;
+CREATE INDEX parts_skill ON parts (message) WHERE skill IS NOT NULL;
+ALTER TABLE chats ADD COLUMN skills INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE skill_picks (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL, skill TEXT, per INTEGER, PRIMARY KEY (message, nr)
+) STRICT;
+CREATE INDEX skill_picks_skill ON skill_picks (skill) WHERE skill IS NOT NULL;
+CREATE TABLE skill_hints (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL, skill TEXT NOT NULL REFERENCES skills ON DELETE CASCADE, PRIMARY KEY (message, nr)
+) STRICT;
+CREATE INDEX skill_hints_skill ON skill_hints (skill);
+CREATE TABLE skill_lists (chat TEXT PRIMARY KEY REFERENCES chats ON DELETE CASCADE, summary TEXT, skills TEXT NOT NULL) STRICT;
+CREATE TABLE skill_meanings (
+  skill TEXT PRIMARY KEY REFERENCES skills ON DELETE CASCADE, version INTEGER NOT NULL, model TEXT NOT NULL, vector BLOB NOT NULL
+) STRICT;
+` },
+  // What a bot saved in an answer, or wants to and has a card for. `version`: the one it made, null until then. `wanted`: what the
+  // card would save, as JSON, which goes once it is answered. A skill that a card is for may not be there yet.
+  { name: "skills-saved", sql: `
+CREATE TABLE skill_saves (
+  id TEXT PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, skill TEXT NOT NULL, made INTEGER NOT NULL, version INTEGER,
+  wanted TEXT, answer TEXT CHECK (answer IN ('done', 'declined')), undone INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE INDEX skill_saves_skill ON skill_saves (skill);
+CREATE INDEX skill_saves_message ON skill_saves (message);
+` },
   // `at`: the state of its task's copy that a helper's begins with. `begun`: with whose changes a copy began, and whose are left out.
   // `crossings`: what a task hears of another one in its repository, once. `file`: one that both work on, or empty for what came of trying the changes of
   // the two together when one of them ended: the `files` where they don't go together, none if only something is missing, and `now`: the state of the other.

@@ -7,12 +7,12 @@ import { hasPublicName } from "@fenir/home"
 import { object, parseChanges, parseHanded, parsePatch, text, type Changes, type Did, type Handed, type Handing, type Repository } from "@fenir/protocol"
 import { closing as shutting } from "../approvals.ts"
 import { addDid, touch, type Chats } from "../chats.ts"
-import type { Level } from "../command-tool.ts"
+import { reachOf, type Level } from "../command-tool.ts"
 import { Refused, type Commands } from "../commands.ts"
-import { reach, type RunnerAsks } from "../runner-asks.ts"
+import { OutcomeUnknown, reach, type RunnerAsks } from "../runner-asks.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import type { Tasks } from "../tasks.ts"
-import { writingIn } from "../web/pages.ts"
+import { mayUseWeb, writingIn } from "../web/pages.ts"
 import { beforeEnd, beginsWith, begunWith, news, reachable, toCompare, type Begun, type Compared } from "./beside.ts"
 
 /** Where the languages that people use most get their packages from. A repository begins with these, and its person can change them. */
@@ -124,7 +124,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     if (!c.setup) { told(); return again }
     if (!db.prepare("SELECT 1 FROM commands WHERE id = ?").get(c.setup)) {
       const message = writingIn(db, chat), boxed = o.levelOf(a, chat) !== "trusted" // it runs what is in the repository, which the bot can have changed, and nobody is asked
-      commands.queue(a, undefined, { job: chat, command: r.setup, shell: commands.platform(a) === "win32" ? "powershell" : "bash", level: boxed ? "contained" : "trusted", hosts: boxed ? r.sites : [], timeoutMs: most(a) }, chat, { id: c.setup, message, part: -1 })
+      commands.queue(a, undefined, { job: chat, command: r.setup, shell: commands.platform(a) === "win32" ? "powershell" : "bash", level: boxed ? "contained" : "trusted", ...reachOf(mayUseWeb(db, chat), boxed ? "contained" : "trusted", r.sites), timeoutMs: most(a) }, chat, { id: c.setup, message, part: -1 })
       addDid(db, message, { kind: "command", id: c.setup })
       chats.saved(a.space)
     }
@@ -264,7 +264,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     /** The newest state of its branch, and what those that belong together with it did, for the bot to merge. `behind`: how many commits it doesn't have of each. */
     async update(a: Access, chat: string, signal: AbortSignal): Promise<{ behind: number; also: { chat: string; branch: string; open: boolean; behind: number }[] }> {
       const { db, r } = mine(a, chat), all = reachable(db, chat), x = object(await ask(a, { do: "update", ...about(r), chat, also: all.map(({ chat, branch }) => ({ chat, branch })) }, { signal }), "update")
-      return { behind: Number(x.behind), also: (x.also as { chat: string; behind: number }[]).flatMap((y) => { const o = all.find((z) => z.chat === y.chat); return o ? [{ ...o, behind: Number(y.behind) }] : [] }) }
+      return { behind: Number(x.behind), also: (x.also as { chat: string; behind: number }[] | undefined ?? []).flatMap((y) => { const o = all.find((z) => z.chat === y.chat); return o ? [{ ...o, behind: Number(y.behind) }] : [] }) }
     },
     /** Those whose changes are in its own, and didn't come in yet. */
     async within(a: Access, chat: string, signal: AbortSignal): Promise<string[]> {
@@ -282,12 +282,12 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     crossed(a: Access, chat: string, path: string): string { const { db, r } = mine(a, chat); return news(db, chat, r.base, path) },
     /** What it has to hear before it ends: whether its changes go together with those of the others. Undefined if nothing, also if nobody can say that now, since merging looks again. */
     async beforeEnd(a: Access, chat: string, signal: AbortSignal): Promise<string | undefined> {
-      const db = chats.open(a), c = copyOf(db, chat), all = c?.repository ? toCompare(db, chat) : []
-      if (!all.length) return undefined
-      try {
-        const x = await ask(a, { do: "compare", ...about(mine(a, chat).r), chat, with: all }, { signal }) as Compared
-        return beforeEnd(db, chat, x)
-      } catch (e) { if (e instanceof Refused || e instanceof NotFound) return undefined; throw e }
+      const db = chats.open(a)
+      if (!copyOf(db, chat)?.repository) return undefined
+      const { r } = mine(a, chat), all = toCompare(db, chat)
+      let x: Compared | undefined
+      if (all.length) try { x = await ask(a, { do: "compare", ...about(r), chat, with: all }, { signal }) as Compared } catch (e) { signal.throwIfAborted(); if (!(e instanceof Refused || e instanceof NotFound || e instanceof OutcomeUnknown)) throw e }
+      return beforeEnd(db, chat, r.base, x)
     },
     async patch(a: Access, chat: string, x: { now: string; path: string; was?: string | undefined }, signal?: AbortSignal): Promise<{ patch: string; cut: boolean }> {
       const { r } = mine(a, chat)

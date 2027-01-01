@@ -101,6 +101,7 @@ const rows: Row[] = [
   { name: () => say("Files and pictures"), of: ["files"] },
   { name: () => say("Dates and times"), more: () => say("When you wrote, and when a bot answered"), of: ["times"] },
   { name: () => say("Memory", "what was sent to a model"), more: () => say("Memories and passages from other chats"), of: ["memory"] },
+  { name: () => say("Skills", "what was sent to a model"), more: () => say("Their list, and those that were opened"), of: ["skills"] },
   { name: () => say("Personality and instructions"), more: () => say("Of each bot"), of: ["bot"] },
   { name: () => say("About you"), of: ["about"] },
 ]

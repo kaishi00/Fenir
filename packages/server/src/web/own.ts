@@ -66,7 +66,9 @@ export function openOwn(o: { names: () => string[]; saved?: { get(): Found; set(
   function own(): string[] {
     const names = o.names().filter(hasPublicName)
     if (now() >= next || names.join() !== by) { next = now() + everyMs; by = names.join(); looking = look().catch((e) => console.error(`The home's own address can't be found: ${(e as Error).message}`)) }
-    return [...[...new Set(Object.values(found).flat())].filter(isPublic).map((ip) => `${ip} except ${websites.join(",")}`), ...names]
+    // Its owner signed in at an address itself, so that leads to Fenir too. One of IPv6 is the computer's own, which the home check knows.
+    const signedIn = o.names().map((door) => door.replace(/:\d+$/, "")).filter(net.isIPv4)
+    return [...[...new Set([...Object.values(found).flat(), ...signedIn])].filter(isPublic).map((ip) => `${ip} except ${websites.join(",")}`), ...names]
   }
   own()
   return Object.assign(own, { /** Until what it looks for now is known. */ known: () => looking })

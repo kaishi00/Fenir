@@ -95,6 +95,11 @@ test("a recording can be thrown away, and stays in its box when one goes elsewhe
   const h = await hears(page, await open("files", inChat))
   await button(page, "Speak a message").click()
   await button(page, "Throw it away").click()
+  // Escape does it from the first moment on.
+  await page.evaluate(() => new MutationObserver((_, o) => { if (!document.querySelector(".speaking")) return; o.disconnect(); document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); document.body.dataset.pressed = "yes" }).observe(document.body, { childList: true, subtree: true }))
+  await button(page, "Speak a message").click()
+  await expect(page.locator("body")).toHaveAttribute("data-pressed", "yes")
+  await expect(button(page, "Speak a message")).toBeVisible()
   await button(page, "Speak a message").click()
   await expect(button(page, "Edit first")).toBeVisible()
   await page.keyboard.press("Escape")

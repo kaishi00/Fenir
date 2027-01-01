@@ -56,6 +56,15 @@ function changedBy(db: Db, chat: string): Set<string> {
 }
 const plainPath = (p: string) => p.replaceAll("\\", "/").split("/").filter((x) => x && x !== ".").join("/")
 const both = "INSERT OR IGNORE INTO crossings (chat, other, file, told) VALUES (?, ?, ?, ?)"
+const whose = (db: Db, o: Near) => (o.own ? calls(db, o.chat) : "a task of another bot")
+/** Of those that ended with changes which don't go together with its own: what it hasn't heard yet. */
+function unheard(db: Db, chat: string, base: string, all: (Near & { with: boolean })[]): string[] {
+  const fresh = db.prepare("UPDATE crossings SET told = 1 WHERE chat = ? AND file = '' AND told = 0 RETURNING other, files").all(chat) as { other: string; files: string }[]
+  return all.flatMap((o) => {
+    const apart = fresh.find((f) => f.other === o.chat), who = whose(db, o)
+    return apart ? [`${who[0]!.toUpperCase()}${who.slice(1)} has ended, and its changes don't go together with yours in ${filesIn(JSON.parse(apart.files))}. ${o.with ? `Get them with repository and update, and merge ${o.branch}.` : `Whichever of you comes into ${base} second has to take in the other first.`}`] : []
+  })
+}
 /**
  * What a task has to hear of others in its repository, and didn't yet: that one works on the same file, or ended with changes that don't go
  * together with its own. It comes with whatever a tool gives, so it takes no request of its own and wakes nobody. `path`: what it changed just now.
@@ -68,12 +77,12 @@ export function news(db: Db, chat: string, base: string, path?: string): string 
       if (path) mine.add(plainPath(path))
       if (mine.size) for (const o of open) for (const file of changedBy(db, o.chat)) if (mine.has(file)) { db.prepare(both).run(chat, o.chat, file, 0); db.prepare(both).run(o.chat, chat, file, 0) }
     }
-    const fresh = db.prepare("UPDATE crossings SET told = 1 WHERE chat = ? AND told = 0 RETURNING other, file, files").all(chat) as { other: string; file: string; files: string | null }[], lines: string[] = []
+    const fresh = db.prepare("UPDATE crossings SET told = 1 WHERE chat = ? AND file <> '' AND told = 0 RETURNING other, file").all(chat) as { other: string; file: string }[], lines: string[] = []
     for (const o of all) {
-      const its = fresh.filter((f) => f.other === o.chat), same = its.filter((f) => f.files === null).map((f) => f.file), apart = its.find((f) => f.files !== null), who = o.own ? calls(db, o.chat) : "a task of another bot"
-      if (same.length && o.open) lines.push(`Beside you, ${who} changes ${filesIn(same)} too. Each of you has a copy of its own, so nothing is lost. Keep what you change there to what your task needs.`)
-      if (apart) lines.push(`${who[0]!.toUpperCase()}${who.slice(1)} has ended, and its changes don't go together with yours in ${filesIn(JSON.parse(apart.files!))}. ${o.with ? `Get them with repository and update, and merge ${o.branch}.` : `Whichever of you comes into ${base} second has to take in the other first.`}`)
+      const same = fresh.filter((f) => f.other === o.chat).map((f) => f.file)
+      if (same.length && o.open) lines.push(`Beside you, ${whose(db, o)} changes ${filesIn(same)} too. Each of you has a copy of its own, so nothing is lost. Keep what you change there to what your task needs.`)
     }
+    lines.push(...unheard(db, chat, base, all))
     return lines.join("\n")
   })
 }
@@ -82,9 +91,10 @@ export function news(db: Db, chat: string, base: string, path?: string): string 
 export const toCompare = (db: Db, chat: string) => others(db, chat).filter((o) => o.ended === null && (o.open || (o.with && o.done))).map((o) => ({ chat: o.chat, live: o.open === 1 && o.there === 1 }))
 /**
  * Saves how this task goes together with the others, and gives what it has to hear before it ends: once for each state of them.
- * Of two that don't go together, the one that ends last hears it here. One that still works hears it with its next step.
+ * Of two that don't go together, the one that ends last hears it here. One that still works hears it with its next step, or here if that is to end.
+ * `x`: undefined if nothing has to be compared, or nobody can now.
  */
-export function beforeEnd(db: Db, chat: string, x: Compared): string | undefined {
+export function beforeEnd(db: Db, chat: string, base: string, x: Compared | undefined): string | undefined {
   const all = new Map(others(db, chat).map((o) => [o.chat, o])), lines: string[] = []
   const save = (of: string, other: string, files: string[] | null, now: string): boolean => {
     const was = db.prepare("SELECT now, files FROM crossings WHERE chat = ? AND other = ? AND file = ''").get(of, other)
@@ -93,10 +103,11 @@ export function beforeEnd(db: Db, chat: string, x: Compared): string | undefined
     return true
   }
   transaction(db, () => {
-    for (const o of all.values()) {
+    lines.push(...unheard(db, chat, base, [...all.values()]))
+    if (x) for (const o of all.values()) {
       const c = x.all.find((y) => y.chat === o.chat)
       if (!c || (!c.files.length && c.inside)) { db.prepare("DELETE FROM crossings WHERE file = '' AND ((chat = ?1 AND other = ?2) OR (chat = ?2 AND other = ?1))").run({ 1: chat, 2: o.chat }); continue }
-      const title = calls(db, o.chat)
+      const title = whose(db, o)
       if (c.files.length && o.open) save(o.chat, chat, c.files, x.now!)
       else if (c.files.length) { if (save(chat, o.chat, c.files, c.now)) lines.push(`Your changes and those of ${title}, which has ended, don't go together in ${filesIn(c.files)}. Get them with repository and update, and merge ${o.branch}, if both are to be there. Else say in your last words that they don't go together.`) }
       else {

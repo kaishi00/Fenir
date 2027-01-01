@@ -28,7 +28,7 @@ function kitchen(t: TestContext, o: { shared?: boolean } = {}) {
   fs.writeFileSync(path.join(at, ".env"), "KEY=1\n")
   g(at, "add", "src", ".gitignore")
   g(at, "commit", "-q", "-m", "Begin")
-  const code = openCode({ dir, idleMs: 60_000, ...o }), repository = { id: "r1", folder: at, base: "main", files: [".env"] }
+  const code = openCode({ dir, idleMs: 60_000, pauseMs: 5, ...o }), repository = { id: "r1", folder: at, base: "main", files: [".env"] }
   t.after(() => code.close())
   const run = (what: object, until = signal) => code.doing("s-ana", { repository, ...what }, { signal: until, part: async () => {} }) as Promise<Any>
   const h = {
@@ -317,7 +317,9 @@ function github(t: TestContext, h: ReturnType<typeof kitchen>) {
     if (fs.existsSync(STATE + ".down")) { console.error("no network"); process.exit(1) }
     if (a[1] === "list") console.log(JSON.stringify(all.filter((p) => p.head === of("--head")).map((p) => ({ ...p, headRefOid: oid(p.head) }))))
     if (a[1] === "create") all.push({ number: all.length + 1, url: "https://github.com/ana/kitchen/pull/" + (all.length + 1), state: "OPEN", head: of("--head"), title: of("--title"), body: fs.readFileSync(0, "utf8") })
-    if (a[1] === "merge" && fs.existsSync(STATE + ".busy")) { fs.rmSync(STATE + ".busy"); console.error("GraphQL: Base branch was modified. Review and try the merge again."); process.exit(1) }
+    const busy = STATE + ".busy", left = fs.existsSync(busy) ? fs.readFileSync(busy, "utf8").split(" ") : []
+    if (a[1] === "view") console.log(JSON.stringify({ mergeable: left[0] === "modified" ? "MERGEABLE" : left[0] ?? "MERGEABLE" }))
+    if (a[1] === "merge" && left.length) { if (left[0] !== "CONFLICTING") left.length > 1 ? fs.writeFileSync(busy, left.slice(1).join(" ")) : fs.rmSync(busy); console.error(left[0] === "modified" ? "GraphQL: Base branch was modified. Review and try the merge again." : "GraphQL: Pull Request is not mergeable"); process.exit(1) }
     if (a[1] === "merge") { if (a.includes("--squash")) { console.error("Squash merges are not allowed"); process.exit(1) } all[Number(a[2]) - 1].state = "MERGED" }
     fs.writeFileSync(STATE, JSON.stringify(all))
   `.replaceAll("STATE", JSON.stringify(state)).replaceAll("FAR", JSON.stringify(far))}`, { mode: 0o755 })
@@ -476,7 +478,10 @@ describe("what is pushed", { skip: windows && "the stand-ins for GitHub are scri
       now.push((await h.run({ do: "save", chat })).now)
       await h.run({ do: "pull", now: now.at(-1), branch: `fenir/${chat}`, title: chat, body: "" })
     }
-    fs.writeFileSync(`${hub.state}.busy`, "")
+    fs.writeFileSync(`${hub.state}.busy`, "CONFLICTING")
+    await refuses(h.run({ do: "merge", now: now[0], branch: "fenir/t1", title: "", body: "" }), /GitHub doesn't merge it/)
+    // However often, as long as it only isn't decided yet.
+    fs.writeFileSync(`${hub.state}.busy`, ["modified", ...Array(8).fill("UNKNOWN"), "modified"].join(" "))
     assert.equal((await h.run({ do: "merge", now: now[0], branch: "fenir/t1", title: "", body: "" })).number, 1)
     g(h.at, "clone", "-q", hub.far, other)
     fs.writeFileSync(path.join(other, "src", "tea.txt"), "2\n")

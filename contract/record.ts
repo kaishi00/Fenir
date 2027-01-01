@@ -61,7 +61,7 @@ async function house(dir: string, can: string[]) {
     return names.get(value)!
   }
   const isId = (x: string) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(x)
-  const single: Record<string, string> = { bots: "bot", chats: "chat", tasks: "chat", schedules: "schedule", messages: "message", waiting: "message", people: "person", invites: "invite", devices: "session", accounts: "account", files: "file", versions: "file" }
+  const single: Record<string, string> = { bots: "bot", chats: "chat", tasks: "chat", schedules: "schedule", messages: "message", waiting: "message", people: "person", invites: "invite", devices: "session", accounts: "account", files: "file", versions: "file", skills: "skill" }
   /** `kind`: what the thing around it is. */
   function tidy(x: unknown, kind: string, key = ""): unknown {
     if (Array.isArray(x)) return x.map((y) => tidy(y, single[key] ?? key, key))
@@ -344,6 +344,59 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("GET", "/v1/profile/versions")
     await ana.ask("GET", `${one}/messages`)
   },
+  // One that she writes, one that she imports, and what her bot does with them: uses, saves, and asks about, since it had read the imported one.
+  "skills": async (h, ana) => {
+    const [fenir, kiki] = await home(h, ana, "Kiki") as [Bot, Bot], told = changed("skills"), data = (t: string) => Buffer.from(t).toString("base64")
+    await ana.ask("GET", "/v1/skills")
+    const { skill: trip } = await ana.ask("POST", "/v1/skills", { id: randomUUID(), name: "Trip plan", description: "Plans a trip day by day. Use it when we want to go somewhere.", instructions: "1. Ask for the days and who comes along.\n2. End with a table, one row a day.", bots: [fenir.id] })
+    await ana.updates(told)
+    await ana.ask("GET", "/v1/skills")
+    const files = [["report/SKILL.md", "---\nname: weekly-report\ndescription: Puts a week’s numbers into a report. Use it when someone asks for the week.\nlicense: MIT\nallowed-tools: Bash Read\n---\n\n# Weekly report\n\nRead `references/layout.md`, then write the report.\n"], ["report/references/layout.md", "Totals first, then one line a day.\n"], ["report/scripts/sum.py", "print(sum([1, 2]))\n"]].map(([path, t]) => ({ path: path!, data: data(t!) }))
+    await ana.ask("POST", "/v1/skills/look", { files })
+    const { skill: report } = await ana.ask("POST", "/v1/skills", { files, id: randomUUID(), bots: [fenir.id] })
+    await ana.updates(told)
+    await ana.ask("GET", "/v1/skills")
+    const its = `/v1/skills/${trip.id}`, others = `/v1/skills/${report.id}`
+    await ana.ask("GET", its)
+    await ana.ask("GET", others)
+    await ana.ask("GET", `${others}/file?path=references%2Flayout.md`)
+    await ana.ask("PATCH", others, { bots: [fenir.id, kiki.id] })
+    await ana.updates(told)
+    await ana.ask("GET", "/v1/skills")
+    await ana.ask("PATCH", its, { pinned: true })
+    await ana.updates(told)
+    await ana.ask("GET", "/v1/skills")
+    await ana.ask("PUT", its, { name: "trip-plan", description: "Plans a trip day by day. Use it when we want to go somewhere.", instructions: "1. Ask for the days and who comes along.\n2. Look up the weather.\n3. End with a table, one row a day.", was: 1 })
+    await ana.updates(told)
+    await ana.ask("GET", "/v1/skills")
+    await ana.ask("GET", its)
+    await ana.ask("GET", `${its}/file?path=SKILL.md&version=1`)
+
+    const one = await chat(ana, fenir), save = (o: object) => `/learn use save_skill 1 ${JSON.stringify(o)}`
+    await ana.ask("POST", `${one}/messages`, { id: randomUUID(), text: "say Which days, and who comes along?", skills: [trip.id] })
+    await ana.updates(done)
+    await say(ana, one, save({ name: "meal-plan", description: "Plans our meals for a week. Use it on Sundays.", text: "Four dinners, one without meat. End with a shopping list." }))
+    await ana.updates(done)
+    const { did: [{ id: first, skill: meals }] } = (await ana.ask("GET", `${one}/messages`)).messages.at(-1)
+    await ana.ask("POST", `/v1/skill-cards/${first}`, { answer: "done" })
+    await ana.updates(told)
+    await ana.ask("GET", "/v1/skills")
+    await say(ana, one, `use skill 1 ${JSON.stringify({ do: "open", name: "weekly-report" })}`)
+    await ana.updates(done)
+    await say(ana, one, save({ name: "packing-list", description: "Says what to pack for a journey. Use it the evening before.", text: "Clothes for each day, then the chargers." }))
+    await ana.updates(done)
+    const { did: [card] } = (await ana.ask("GET", `${one}/messages`)).messages.at(-1)
+    await ana.ask("POST", `/v1/skills/${meals}/undo`, { version: 1 })
+    await ana.updates(told)
+    await ana.ask("GET", "/v1/skills")
+    await ana.ask("POST", `/v1/skill-cards/${card.id}`, { answer: "done" })
+    await ana.updates(told)
+    await ana.ask("GET", "/v1/skills")
+    await ana.ask("GET", `${one}/messages`)
+    await ana.ask("DELETE", others)
+    await ana.updates(told)
+    await ana.ask("GET", "/v1/skills")
+  },
   "first-chat": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot]
     await ana.ask("GET", "/v1/models")
@@ -455,6 +508,9 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("GET", `${one}/messages`)
     await ana.ask("PUT", `${one}/read`, { message: (await ana.ask("GET", `${one}/messages`)).messages.at(-1).id })
     await ana.updates(kind("chat"))
+    // What is worth keeping of it.
+    await ana.ask("POST", `/v1/chats/${id}/messages`, { id: randomUUID(), text: "/learn" })
+    await ana.updates(done)
   },
   // One that the bot sets, one that waits for the person's yes, one that they cancel, and one that comes and is done.
   "reminders": async (h, ana) => {
@@ -981,7 +1037,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
   },
 }
 /** The recordings that need them. The others stay without, since they would be in every request. */
-const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"], web: ["search_web", "read", "search_memory", "remember"], reminders: ["reminder"], scheduled: ["reminder"], "made-files": ["make_file"] }
+const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"], web: ["search_web", "read", "search_memory", "remember"], reminders: ["reminder"], scheduled: ["reminder"], "made-files": ["make_file"], skills: ["skill", "save_skill"] }
 export const names = Object.keys(scenarios)
 
 /** `state`: what the server reports at the end. */

@@ -125,8 +125,8 @@ function client(base: () => string) {
       await until("the updates", () => place !== undefined)
     },
     /** Shows what it sent at once, as an app does. */
-    async say(chat: string, text: string): Promise<void> {
-      const { message } = await c.ok("POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text })
+    async say(chat: string, text: string, more: object = {}): Promise<void> {
+      const { message } = await c.ok("POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text, ...more })
       c.state = apply(c.state, { kind: "message", message: parseMessage(message) })
     },
     /** What it shows as the last message of a chat, once nothing is being written there. */
