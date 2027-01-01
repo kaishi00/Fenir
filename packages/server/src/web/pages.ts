@@ -69,8 +69,8 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
   }
 
   return {
-    /** The page at this address, which the chat may open, as it is now: its ID in `long`. Once in each answer. */
-    async open(a: Access, chat: string, address: string, signal: AbortSignal): Promise<string> {
+    /** The page at this address, which the chat may open, as it is now: its ID in `long`. Once in each answer. `given`: the bot didn't work it out, so where it leads can't have anything from the bot in it. */
+    async open(a: Access, chat: string, address: string, signal: AbortSignal, given: boolean): Promise<string> {
       const db = chats.open(a), message = writingIn(db, chat), { bot } = chats.get(a, chat)
       const there = pageIn(db, message, address)
       if (there) return there
@@ -80,7 +80,7 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
       const nr = transaction(db, () => show().prepare("INSERT INTO web (message, kind, address, at) VALUES (?, 'page', ?, ?) RETURNING nr").get(message, address, now())!.nr as number)
       chats.saved(a.space) // the person sees at once which site is read
       try {
-        const { title, texts, links = [] } = await load(address, signal, (to) => { const held = whyHeld(db, chat, to); if (held) throw new Refused(held) }), { host, pathname } = new URL(address), name = (title || `${host}${pathname}`).slice(0, longestName).toWellFormed()
+        const { title, texts, links = [] } = await load(address, signal, (to) => { const held = !given && whyHeld(db, chat, to); if (held) throw new Refused(held) }), { host, pathname } = new URL(address), name = (title || `${host}${pathname}`).slice(0, longestName).toWellFormed()
         const { id } = await save(a, { kind: "page", bot, chat, name, address, texts, links }, signal)
         transaction(db, () => show().prepare("UPDATE web SET text = ?, long = ?, done = 1 WHERE nr = ?").run(name, id, nr))
         chats.saved(a.space) // what is read of it can still fail

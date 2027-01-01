@@ -28,7 +28,7 @@ function saidBy(address: string): string {
   for (let n = 0; n < 3; n++) raw = raw.replace(/(?:%[0-9a-f]{2})+/gi, (x) => Buffer.from(x.replaceAll("%", ""), "hex").toString())
   // A slash can be a part of what is packed, or stand before or behind it.
   const packed = new Set((raw.match(/[\w+/-]{8,}/g) ?? []).flatMap((x) => { const some = x.split("/"); return [...some, ...some.slice(0, mostStarts).map((_, n) => some.slice(n).join("/"))] }).filter((x) => x.length >= 8))
-  const unpacked = [...packed].flatMap((x) => [Buffer.from(x, "base64").toString(), ...(/^(?:[0-9a-f]{2})+$/i.test(x) ? [Buffer.from(x, "hex").toString()] : [])]).flatMap((x) => x.match(/[\p{L}\p{N}\p{M}\p{P}\p{S}\s]{4,}/gu) ?? []).filter((x) => !x.includes("\ufffd"))
+  const unpacked = [...packed].flatMap((x) => [Buffer.from(x, "base64").toString(), ...(/^(?:[0-9a-f]{2})+$/i.test(x) ? [Buffer.from(x, "hex").toString()] : [])]).flatMap((x) => x.match(/(?:(?!\ufffd)[\p{L}\p{N}\p{M}\p{P}\p{S}\s]){4,}/gu) ?? [])
   return low([raw.replaceAll("+", " "), ...unpacked].join(" "))
 }
 
@@ -51,6 +51,9 @@ const hasStrangers = (db: Db, chat: string, chats: string): boolean => markOf(db
   OR EXISTS (SELECT 1 FROM summaries WHERE chat IN (SELECT value FROM json_each(?1)) AND outside > 0)
   OR EXISTS (SELECT 1 FROM given g JOIN messages m ON m.id = g.message LEFT JOIN messages p ON p.id = g.passage WHERE m.chat IN (SELECT value FROM json_each(?1)) AND (g.outside = 1 OR p.outside > 0)) AS has`).get({ 1: chats })!.has === 1
 
+/** Whether a text says no, and not only an address in it, such as vg.no. */
+const saysNo = (text: string) => not.test(loose(text).replace(/[\w%~:/?#@$&*+=.-]*\w\.\w[\w%~:/?#@$&*+=.-]*/g, " ").replace(/\bwhy not\b|\b(?:no|not a) (?:problem|worries)\b/g, " "))
+
 const held = (site: string) => `Not opened: this address would give something from your memories or the person's files to ${site}`
 /** The name that a site goes by, such as "wikipedia" of en.wikipedia.org. */
 function nameOf(site: string): string | undefined {
@@ -69,10 +72,10 @@ export function whyHeld(db: Db, chat: string, address: string): string | undefin
   const name = nameOf(site), called = name && new RegExp(`(?<![\\p{L}\\p{N}])${RegExp.escape(low(domainToUnicode(name) || name))}(?![\\p{L}\\p{N}])`, "u")
   let theirs = "", last = { at: -1, yes: false } // the last time that they named it
   for (const m of all.flatMap((c) => db.prepare(`SELECT id, text, created FROM messages WHERE chat = ? AND ${fromPerson}`).all(c)) as { id: string; text: string; created: number }[]) {
-    const text = read(m.id, m.text)
+    const text = read(m.id, m.text), answers = told !== null && m.created > told
     for (const part of text.split(/(?<=[.!?;,])\s+|(?<=[。！？；，])|\n/)) {
-      const names = addressesIn(part).some((said) => { const named = new URL(said).hostname.replace(/^www\./, ""); return site === named || site.endsWith(`.${named}`) }) || (told !== null && m.created > told && called && called.test(low(part)))
-      if (names && m.created >= last.at) last = { at: m.created, yes: !not.test(loose(part)) } // "not recipes.example" names it too
+      const names = addressesIn(part).some((said) => { const named = new URL(said).hostname.replace(/^www\./, ""); return site === named || site.endsWith(`.${named}`) }) || (answers && called && called.test(low(part)))
+      if (names && m.created >= last.at) last = { at: m.created, yes: !saysNo(answers ? text : part) } // once they were asked, a no anywhere in what they say counts
     }
     theirs += `${low(text)}\n`
   }

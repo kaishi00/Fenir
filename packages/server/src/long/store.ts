@@ -60,7 +60,7 @@ function shown(r: Row, what: string, text: string, tokens: number, rest = "Cut h
 }
 
 /** `leftIn`: the tokens that the answer that is being written in a chat can still take in. `open`: opens the page at an address and saves it here, and gives its ID. */
-export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat: string) => number, now: () => number = Date.now, open?: (a: Access, chat: string, address: string, signal: AbortSignal) => Promise<string>) {
+export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat: string) => number, now: () => number = Date.now, open?: (a: Access, chat: string, address: string, signal: AbortSignal, given: boolean) => Promise<string>) {
   const threads = openThreads<Asked | Shorten, Found[] | string | null>(new URL("./worker.ts", import.meta.url))
   chats.onOpen((db) => { db.prepare("DELETE FROM long WHERE whole = 0").run() }) // the server stopped while it was saved
 
@@ -171,7 +171,7 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
       room(a, chat)
       // A page is opened once in an answer, so reading it again there isn't waiting for it to change.
       const again = address !== undefined && pageIn(db, writingIn(db, chat), address) !== undefined
-      const r = find(db, bot, chat, address === undefined ? what : codeOf(await open!(a, chat, address, signal))), tokens = left(a, chat), did = address === undefined ? {} : { ...didOnWeb(db, writingIn(db, chat)), ...(again ? { kept: true as const } : {}) }
+      const r = find(db, bot, chat, address === undefined ? what : codeOf(await open!(a, chat, address, signal, given !== undefined))), tokens = left(a, chat), did = address === undefined ? {} : { ...didOnWeb(db, writingIn(db, chat)), ...(again ? { kept: true as const } : {}) }
       const get = db.prepare("SELECT at, heading, page, text FROM pieces WHERE long = ? AND at = ?"), one = (at: number) => get.get(r.id, at) as Found | undefined
       if (piece !== undefined) {
         const p = one(piece as number)

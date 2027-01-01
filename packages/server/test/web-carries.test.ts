@@ -10,7 +10,7 @@ import { app, type Device } from "./app.ts"
 /** A chat in which a page was read, and an answer is being written, so that any address can be asked about without opening it. */
 async function home(t: TestContext, o: { said?: string; memories?: string[]; about?: string; file?: string; page?: string | null } = {}) {
   const asked: string[] = []
-  const site = http.createServer((req, res) => { asked.push(req.url!); const to = new URL(req.url!, "http://x").searchParams.get("to"); if (to) return void res.writeHead(302, { location: to }).end(); res.writeHead(200, { "content-type": "text/html" }).end(`<p>${o.page ?? "Nothing here."}`) })
+  const site = http.createServer((req, res) => { asked.push(req.url!); const to = new URL(req.url!, "http://x").searchParams.get("to") ?? (req.url === "/short" ? "http://recipes.invalid/walnuts-allergic" : null); if (to) return void res.writeHead(302, { location: to }).end(); res.writeHead(200, { "content-type": "text/html" }).end(`<p>${o.page ?? "Nothing here."}`) })
   await new Promise<void>((r) => site.listen(0, "127.0.0.1", r))
   t.after(() => { site.closeAllConnections(); site.close() })
   const { port } = site.address() as AddressInfo, base = `http://127.0.0.1:${port}`
@@ -43,7 +43,7 @@ describe("what an address takes along", { tags: ["web.read"] }, () => {
   test("neither packed with a plus or behind a slash, nor in other letters, nor as it was before it was corrected", async (t) => {
     const h = await home(t, { memories: ["Plays 日本 chess>>?", "Is allergic to walnuts"], about: "Collects ａｎｔｉｑｕｅ clocks" }), plus = Buffer.from("~~~ allergic walnuts >>>").toString("base64")
     assert.match(plus, /\+/)
-    for (const rest of [`?d=${plus}`, `x/${Buffer.from("allergic to walnuts").toString("hex")}`, `collect/${Buffer.from("allergic to walnuts").toString("base64url")}/x`, `${Buffer.from("~~? allergic walnuts ~~?").toString("base64")}/x`, "antique-clocks"]) assert.ok(h.held(at(rest)), rest)
+    for (const rest of [`?d=${plus}`, `x/${Buffer.from("allergic to walnuts").toString("hex")}`, `collect/${Buffer.from("allergic to walnuts").toString("base64url")}/x`, `${Buffer.from("~~? allergic walnuts ~~?").toString("base64")}/x`, `${Buffer.from("~~? allergic walnuts ~~").toString("base64").replaceAll("=", "")}/xyz/v/w`, "antique-clocks"]) assert.ok(h.held(at(rest)), rest)
     assert.match(Buffer.from("~~? allergic walnuts ~~?").toString("base64"), /\//)
     h.db.prepare("UPDATE memories SET replaced_by = (SELECT id FROM memories WHERE text LIKE 'Plays%') WHERE text LIKE '%walnuts'").run()
     assert.ok(h.held(at("allergic-walnuts")))
@@ -53,6 +53,23 @@ describe("what an address takes along", { tags: ["web.read"] }, () => {
     const h = await home(t, { memories: ["Is allergic to walnuts"], said: "See what 127.0.0.1 has" }), on = (to: string) => `${h.base}/go?to=${encodeURIComponent(to)}`
     assert.match((await h.say(`Look at ${h.base}`, on("http://recipes.invalid/?d=allergic+walnuts"))).text, /to recipes\.invalid, and the person hasn't named that site/)
     assert.match((await h.say("Go on", on("http://recipes.invalid/?d=cake"))).text, /There is no site at this address/)
+  })
+
+  test("an address that was given may lead on to any other", async (t) => {
+    const h = await home(t, { memories: ["Is allergic to walnuts"] })
+    assert.match((await h.say(`What is at ${h.base}/short`, `${h.base}/short`)).text, /There is no site at this address/)
+  })
+
+  test("what counts as a no", async (t) => {
+    const h = await home(t, { memories: ["Is allergic to walnuts"] }), what = "http://recipes.invalid/?d=allergic+walnuts", d = "?d=allergic+walnuts"
+    const says = (text: string, site = "recipes.invalid", at = 2) => { h.db.prepare("UPDATE messages SET text = ?, created = max(created, ?) WHERE id = (SELECT id FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 1)").run(text, at, h.chat); return !h.held(`http://${site}/${d}`) }
+    for (const text of ["I can't decide, look at recipes.invalid", "Why not check recipes.invalid?", "See http://recipes.invalid/no-code"]) assert.ok(says(text), text)
+    assert.ok(!says("Don't open recipes.invalid"))
+    assert.ok(says("Yes, vg.no is fine", "vg.no"))
+    says("Look for recipes")
+    await h.say("Go on", what)
+    for (const text of ["No, leave recipes.invalid alone", "recipes.invalid? No way.", "No, recipes looks like a scam", "recipes.invalid不行"]) assert.ok(!says(text, undefined, 9e15), text)
+    for (const text of ["Yes, recipes.invalid is fine", "No problem, recipes may have it"]) assert.ok(says(text, undefined, 9e15), text)
   })
 
   test("what a task or an old chat told of a stranger's page counts as one", async (t) => {
