@@ -170,10 +170,11 @@ export function endGoingBack(dir: string): void {
 }
 
 const dayMs = 86_400_000
-/** People delete things, and those are still in a copy. So there is one at most, for a week, and what was set aside stays for a month. */
-export function tidyCopies(dir: string, now = Date.now()): void {
-  const drop = (kind: string, keep: Set<string>) => { const at = path.join(dir, kind); if (exists(at)) for (const x of fs.readdirSync(at)) if (!keep.has(x)) fs.rmSync(path.join(at, x), { recursive: true, force: true }) }
-  drop("copies", new Set(copies(dir).slice(0, 1).filter((c) => now - c.at < 7 * dayMs).map((c) => c.id)))
+/** There is one copy at most. How long that and what was set aside stay is the owner's choice. */
+export function tidyCopies(dir: string, keep: { copies: number | null; aside: number | null }, now = Date.now()): void {
+  const old = (at: number, days: number | null) => days !== null && now - at >= days * dayMs
+  const drop = (kind: string, stays: Set<string>) => { const at = path.join(dir, kind); if (exists(at)) for (const x of fs.readdirSync(at)) if (!stays.has(x)) fs.rmSync(path.join(at, x), { recursive: true, force: true }) }
+  drop("copies", new Set(copies(dir).slice(0, 1).filter((c) => !old(c.at, keep.copies)).map((c) => c.id)))
   const all = path.join(dir, "aside"), at = (x: string) => { try { return integer(read(path.join(all, x, "aside.json")).at, "at") } catch { return -Infinity } }
-  if (!exists(path.join(dir, "going-back.json"))) drop("aside", new Set(exists(all) ? fs.readdirSync(all).filter((x) => now - at(x) < 30 * dayMs) : []))
+  if (!exists(path.join(dir, "going-back.json"))) drop("aside", new Set(exists(all) ? fs.readdirSync(all).filter((x) => fs.existsSync(path.join(all, x, "aside.json")) && !old(at(x), keep.aside)) : []))
 }

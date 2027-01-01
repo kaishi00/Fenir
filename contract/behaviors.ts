@@ -406,4 +406,13 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot never reads what is in a field for a password, a code or a card, or what a person typed while they had the browser.",
     joined: true,
   },
+  "update.choose": {
+    promise: "Fenir never updates itself unless its owner presses Update or turned that on, and then only within hours they chose and while nothing of anyone's is at work. Ending what runs is always the owner's own choice.",
+  },
+  "update.back": {
+    promise: "If a new version doesn't start, the one before comes back with everyone's chats and files as they were, and it isn't tried again until the owner says so.",
+  },
+  "update.signed": {
+    promise: "Only a newer version that Fenir signed is ever installed by an update.",
+  },
 }

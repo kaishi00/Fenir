@@ -15,11 +15,11 @@ import { ask, take } from "../src/newer/apply.ts"
 import { copies, endGoingBack, goBack, makeCopy, needsCopy, tidyCopies } from "../src/newer/copies.ts"
 import { mostMissed, openKeeper } from "../src/newer/keeper.ts"
 import { get, isNewer, look, signed } from "../src/newer/release.ts"
-import { inHours, mayStart, soonMs, type Hours } from "../src/newer/when.ts"
+import { atFirst, inHours, mayStart, type Hours } from "../src/newer/when.ts"
 import { workIn } from "../src/newer/work.ts"
 import { openServer, type Server } from "../src/storage.ts"
 
-const night: Hours = { alone: true, from: "23:00", to: "05:00", zone: "America/New_York" }, idle = { tasks: 0, answers: 0, commands: 0, browsers: 0, next: null }
+const night: Hours = { alone: true, from: "23:00", to: "05:00", zone: "America/New_York", soon: 15, copies: 7, aside: 30 }, idle = { tasks: 0, answers: 0, commands: 0, browsers: 0, next: null }
 /** 2026-12-31 in New York, where it is five hours before UTC. */
 const at = (clock: string) => Date.parse(`2026-12-31T${clock}:00-05:00`)
 
@@ -45,12 +45,12 @@ function household(t: TestContext) {
   return self
 }
 
-test("it starts by itself only if that was turned on, within its hours, with nothing at work and nothing due soon", () => {
+test("it starts by itself only if that was turned on, within its hours, with nothing at work and nothing due soon", { tags: ["update.choose"] }, () => {
   assert.equal(mayStart(idle, at("23:30"), { ...night, alone: false }), "off")
   assert.deepEqual(["22:59", "23:00", "04:59", "05:00", "12:00"].map((c) => mayStart(idle, at(c), night)), ["hours", "go", "go", "hours", "hours"])
   for (const k of ["tasks", "answers", "commands", "browsers"]) assert.equal(mayStart({ ...idle, [k]: 1 }, at("23:30"), night), "work", k)
-  assert.equal(mayStart({ ...idle, next: at("23:30") + soonMs - 1 }, at("23:30"), night), "soon")
-  assert.equal(mayStart({ ...idle, next: at("23:30") + soonMs }, at("23:30"), night), "go")
+  assert.equal(mayStart({ ...idle, next: at("23:30") + 15 * 60_000 - 1 }, at("23:30"), night), "soon")
+  assert.equal(mayStart({ ...idle, next: at("23:30") + 15 * 60_000 }, at("23:30"), night), "go")
   assert.equal(mayStart({ ...idle, next: 1 }, at("23:30"), night), "soon") // it is late already
   assert.ok(inHours({ ...night, from: "03:00", to: "03:00" }, at("12:00")))
   // 02:30 isn't on the clocks there on 2027-03-14, which costs nobody the night.
@@ -91,7 +91,7 @@ async function place(t: TestContext, version = "0.2.0") {
 }
 const than = { version: "0.1.0", system: "linux-x64" }
 
-test("only a newer release that Fenir signed is taken, and only its own file", async (t) => {
+test("only a newer release that Fenir signed is taken, and only its own file", { tags: ["update.signed"] }, async (t) => {
   const p = await place(t), to = folder(t), found = (await look(than, p))!
   assert.equal(found.version, "0.2.0")
   assert.equal(fs.readFileSync(await get(found, to, p), "utf8"), "Fenir 0.2.0")
@@ -110,7 +110,7 @@ test("only a newer release that Fenir signed is taken, and only its own file", a
   }
 })
 
-test("it waits through nights with work, says so after some, and goes in the first quiet moment", async (t) => {
+test("it waits through nights with work, says so after some, and goes in the first quiet moment", { tags: ["update.choose"] }, async (t) => {
   const h = household(t), p = await place(t), put: string[] = []
   let now = at("20:00")
   const k = openKeeper(h.server, { ...p, than, folder: folder(t), now: () => now, everyMs: 1 << 30, install: (n) => { put.push(n.version) } })
@@ -131,7 +131,7 @@ test("it waits through nights with work, says so after some, and goes in the fir
   assert.deepEqual(put, ["0.2.0"])
 })
 
-test("the owner can have it wait for what runs, take that back, or not wait", async (t) => {
+test("the owner can have it wait for what runs, take that back, or not wait", { tags: ["update.choose"] }, async (t) => {
   const h = household(t), p = await place(t), put: string[] = [], k = openKeeper(h.server, { ...p, than, folder: folder(t), everyMs: 1 << 30, install: (n) => { put.push(n.version) } })
   t.after(() => k.close())
   await k.start()
@@ -152,7 +152,7 @@ test("the owner can have it wait for what runs, take that back, or not wait", as
 /** A newer Fenir gives one person's database a shape that this one doesn't know. */
 const newShape = (h: ReturnType<typeof household>) => h.db("Ben").exec("CREATE TABLE later (x TEXT); INSERT INTO steps VALUES ('from-the-future')")
 
-test("the data goes back with the program only if its shape changed, for everyone, and what came since is set aside", (t) => {
+test("the data goes back with the program only if its shape changed, for everyone, and what came since is set aside", { tags: ["update.back"] }, (t) => {
   const h = household(t)
   h.say("Ana", "ana before"); h.say("Ben", "ben before")
   const keptFile = path.join(h.folder("Ben"), "files", "f1")
@@ -249,12 +249,14 @@ test("a new version that never ran leaves nothing aside, and copies don't stay f
   const day = 86_400_000, first = makeCopy(h.dir, "0.1.0", day), second = makeCopy(h.dir, "0.2.0", 2 * day)
   assert.deepEqual(goBack(h.dir, second.id, { ran: false }), { aside: null })
   assert.deepEqual(fs.readdirSync(path.join(h.dir, "aside")), [])
-  tidyCopies(h.dir, 3 * day)
+  tidyCopies(h.dir, atFirst, 3 * day)
   assert.deepEqual(copies(h.dir).map((c) => c.id), [second.id])
   goBack(h.dir, second.id, { ran: true, now: 3 * day })
-  tidyCopies(h.dir, 10 * day)
+  tidyCopies(h.dir, { copies: null, aside: null }, 1000 * day)
+  assert.equal(copies(h.dir).length, 1)
+  tidyCopies(h.dir, atFirst, 10 * day)
   assert.deepEqual([copies(h.dir), fs.readdirSync(path.join(h.dir, "aside")).length], [[], 1])
-  tidyCopies(h.dir, 34 * day)
+  tidyCopies(h.dir, atFirst, 34 * day)
   assert.deepEqual(fs.readdirSync(path.join(h.dir, "aside")), [])
   assert.throws(() => goBack(h.dir, first.id, { ran: true }), /no such copy/)
   endGoingBack(h.dir)
@@ -262,7 +264,7 @@ test("a new version that never ran leaves nothing aside, and copies don't stay f
   assert.deepEqual(h.said("Ana"), ["ana before"])
 })
 
-test("the program that an installation calls copies, leaves alone what is at work, and puts back", (t) => {
+test("the program that an installation calls copies, leaves alone what is at work, and puts back", { tags: ["update.back"] }, (t) => {
   const h = household(t), run = (...a: string[]) => spawnSync(process.execPath, [path.join(import.meta.dirname, "../src/newer/change.ts"), ...a], { encoding: "utf8" })
   h.say("Ana", "ana before")
   h.say("Ben", "ben before")
@@ -287,7 +289,7 @@ test("the program that an installation calls copies, leaves alone what is at wor
   assert.equal(run("back", h.dir).status, 1)
 })
 
-test("one that didn't start isn't tried again by itself, only when the owner asks", async (t) => {
+test("one that didn't start isn't tried again by itself, only when the owner asks", { tags: ["update.back"] }, async (t) => {
   const h = household(t), p = await place(t), put: string[] = []
   let now = at("23:30"), came: { version: string; outcome: "work" | "back"; at: number } | undefined
   const k = openKeeper(h.server, { ...p, than, folder: folder(t), now: () => now, everyMs: 1 << 30, said: () => came, install: (n) => { put.push(n.version) } })
@@ -305,7 +307,7 @@ test("one that didn't start isn't tried again by itself, only when the owner ask
   assert.deepEqual([put.length, k.status().failed], [3, null])
 })
 
-test("what installs an update believes nothing that the server's folder holds", async (t) => {
+test("what installs an update believes nothing that the server's folder holds", { tags: ["update.signed"] }, async (t) => {
   const p = await place(t), data = folder(t), at = path.join(data, "update"), found = (await look(than, p))!
   fs.mkdirSync(at)
   const file = await get(found, at, p), into = () => folder(t), wanted = path.join(at, "wanted.json")

@@ -12,7 +12,7 @@ export const places = [
   { id: "inbox", name: "Inbox", path: "/inbox", icon: "inbox" },
   { id: "chats", name: "Chats", path: "/chats", icon: "chats" },
   { id: "files", name: "Files", path: "/files", icon: "file" },
-  { id: "settings", name: "Settings", path: "/settings", icon: "gear", tabs: [{ id: "account", name: "Account" }, { id: "about", name: "About you" }, { id: "models", name: "Models" }, { id: "web", name: "Web" }, { id: "tokens", name: "Tokens" }, { id: "people", name: "People" }, { id: "look", name: "Look" }] },
+  { id: "settings", name: "Settings", path: "/settings", icon: "gear", tabs: [{ id: "account", name: "Account" }, { id: "about", name: "About you" }, { id: "models", name: "Models" }, { id: "web", name: "Web" }, { id: "tokens", name: "Tokens" }, { id: "people", name: "People" }, { id: "look", name: "Look" }, { id: "updates", name: "Updates" }] },
 ] as const satisfies Entry[]
 
 /** A chat isn't on the menu: it is one of the person's own. `bot`: making one. `memory`: what one remembers. `soon`: what is still to come, which Home leads to, or one of them with all that came of it. `new`: a session with that bot that hasn't begun, or with the first one. */

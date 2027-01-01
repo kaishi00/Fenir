@@ -11,7 +11,7 @@ if (what === "before" && dir && (more === undefined || more === "idle")) {
   if (more === "idle" && !isIdle(workIn(dir))) process.exitCode = 3
   else {
     const copy = makeCopy(dir, installed()?.version ?? "source")
-    tidyCopies(dir)
+    tidyCopies(dir, { copies: null, aside: null }) // only this one, whatever the owner chose
     console.log(copy.id)
   }
 // The newer version may have done something before it ended, such as send a reminder, so this counts as if it had run.

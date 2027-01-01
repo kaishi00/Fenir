@@ -9,10 +9,11 @@ import { LookPage } from "./look.tsx"
 import { ModelsPage } from "./models.tsx"
 import { People } from "./people.tsx"
 import { TokensPage } from "./tokens.tsx"
+import { UpdatesPage } from "./updates.tsx"
 import { WebPage } from "./web.tsx"
 
 const tabs = places.find((p) => p.id === "settings")!.tabs
-const pages: Record<(typeof tabs)[number]["id"], (p: { me: Me }) => ReactElement> = { account: Account, about: AboutYou, models: ModelsPage, web: WebPage, tokens: TokensPage, people: People, look: LookPage }
+const pages: Record<(typeof tabs)[number]["id"], (p: { me: Me }) => ReactElement> = { account: Account, about: AboutYou, models: ModelsPage, web: WebPage, tokens: TokensPage, people: People, look: LookPage, updates: UpdatesPage }
 
 export function SettingsTabs({ tab }: { tab: string }) {
   const all = useRef<HTMLDivElement>(null)
