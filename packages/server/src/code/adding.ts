@@ -62,16 +62,21 @@ export function openPlaces(chats: Chats, work: Pick<Work, "list" | "look" | "add
       const folder = isFolder(what)
       if (!folder && !/^(?:https|ssh):\/\/[^\s]+$|^[\w.-]+@[\w.-]+:[^\s]+$/i.test(what)) throw new Refused(`There is no repository "${what}". Give its folder, such as ~/code/kitchen, or its address, which starts with https:// or looks like git@github.com:someone/something.git. Ask the person if you don't know it.`)
       if (folder && !work.ownsFolders(a)) throw new Refused("Only Fenir's owner can add a folder of this computer. Use the repository's address.")
+      // Another way to write one that is there, such as ~, a link or a folder in it.
+      const looks = async () => { const at = await work.look(a, folder ? { folder: what } : { address: what }); return { at, had: work.list(a).find((r) => (at.folder ? r.folder === at.folder : same(at.address!, r.address))) } }
       if (levelOf(a, chat) !== "trusted" && !named(a, chat, what)) {
+        // For a folder that shows without asking, and what is wrong with any other one is only said after a yes.
+        const had = folder ? (await looks().catch(() => undefined))?.had : undefined
+        signal.throwIfAborted()
+        if (had) return had
         const said = await ask(a, chat, message, { of: "repository", value: what, title: `${chats.bot(a, chats.get(a, chat).bot).name} wants to add a repository and work in it.`, may: ["once"] }, signal)
         if (said === "declined") throw new Refused("The person said no, so this repository wasn't added. Don't get at it in another way.")
         if (said === "withdrawn") throw new Refused("Nobody allowed this, so the repository wasn't added.")
         if (!all(a, chat)) throw new Refused("You can't work in repositories.") // turned off meanwhile
       }
-      // Another way to write one that is there, such as ~ or a folder in it.
-      const at = await work.look(a, folder ? { folder: what } : { address: what }), same1 = work.list(a).find((r) => (at.folder ? r.folder === at.folder : same(at.address!, r.address)))
+      const { at, had } = await looks()
       signal.throwIfAborted()
-      if (same1) return same1
+      if (had) return had
       const names = new Set(work.list(a).map((r) => r.name.toLowerCase()))
       let name = at.name
       for (let n = 2; names.has(name.toLowerCase()); n++) name = `${at.name} ${n}`

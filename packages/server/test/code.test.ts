@@ -235,7 +235,9 @@ describe("a bot that is to work in a repository which isn't there yet", { tags: 
     await h.a.send(h.ana, h.chat, `Please make tea in ${h.dir}.`)
     await begun(h)
     assert.deepEqual([await all(h), (await h.cards("approval", h.chat)).length], [["kitchen"], 0])
-    for (const [i, as] of [`${h.dir}/`, "Kitchen"].entries()) { // not named in this one
+    const link = path.join(path.dirname(h.dir), "other-way")
+    if (!windows) fs.symlinkSync(h.dir, link)
+    for (const [i, as] of [`${h.dir}/`, "Kitchen", ...(windows ? [] : [link])].entries()) { // not named in this one
       const other = await h.a.chat(h.ana)
       h.a.ai.next.push(start(as))
       await h.a.send(h.ana, other, "Once more")
