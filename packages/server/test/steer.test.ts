@@ -153,7 +153,7 @@ describe("Interrupt", { tags: ["chat.interrupt"] }, () => {
     await s.quiet()
     assert.deepEqual(await s.all(), ["use note 3 x / Let me see.", "stopped: Let me see.", "say Something else", "done: Something else"])
     assert.equal(s.calls.length, 1)
-    assert.equal((s.a.ai.asked[1]!.messages.find((m) => m.from === "tool") as { text: string }).text, "This didn't finish. It isn't known whether it took effect.")
+    assert.equal((s.a.ai.asked[1]!.messages.find((m) => m.from === "tool") as { text: string }).text, "This didn't finish. It isn't known whether it took effect. If it only looks something up, call it again if you still need that.")
   })
   test("one that comes late, or twice, stops nothing else", async (t) => {
     const s = await setup(t), id = randomUUID()

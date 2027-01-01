@@ -387,7 +387,7 @@
       "most": 2000000,
       "ended": null,
       "group": null,
-      "used": 559,
+      "used": 560,
       "last": "",
       "waits": []
      }
@@ -512,7 +512,7 @@
         "why": null,
         "until": null,
         "most": 2000000,
-        "used": 559,
+        "used": 560,
         "ended": null,
         "last": "",
         "group": null,
@@ -567,7 +567,7 @@
         "why": null,
         "until": null,
         "most": 2000000,
-        "used": 559,
+        "used": 560,
         "ended": null,
         "last": "",
         "group": null,
@@ -646,12 +646,35 @@
     {
      "place": "place-15",
      "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-3",
+       "n": 18,
+       "created": 1767604020001,
+       "text": "The first one is cheaper to run.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "said": [
+        0,
+        34
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-16",
+     "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "task",
-       "n": 18,
+       "n": 19,
        "title": "Compare boilers",
        "model": {
         "account": "stand-in",
@@ -680,13 +703,82 @@
      }
     },
     {
-     "place": "place-16",
+     "place": "place-17",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-3",
        "n": 20,
+       "created": 1767604020001,
+       "text": "The first one is cheaper to run.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "end_task",
+         "of": null,
+         "started": 1767604020000
+        }
+       },
+       "said": [
+        0,
+        34
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-18",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-3",
+       "n": 21,
+       "created": 1767604020001,
+       "text": "The first one is cheaper to run.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        34
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-19",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-3",
+       "n": 23,
        "created": 1767604020001,
        "text": "The first one is cheaper to run.",
        "from": "model",
@@ -702,19 +794,32 @@
          "output": 8,
          "cached": 0
         }
-       }
+       },
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        34
+       ]
       }
      }
     },
     {
-     "place": "place-17",
+     "place": "place-20",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "task",
-       "n": 21,
+       "n": 24,
        "title": "Compare boilers",
        "model": {
         "account": "stand-in",
@@ -743,14 +848,14 @@
      }
     },
     {
-     "place": "place-18",
+     "place": "place-21",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 22,
+       "n": 25,
        "title": "say I can look into that",
        "model": {
         "account": "stand-in",
@@ -766,13 +871,13 @@
      }
     },
     {
-     "place": "place-19",
+     "place": "place-22",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-5",
        "chat": "chat-2",
-       "n": 23,
+       "n": 26,
        "created": 1767604020000,
        "text": "The first one is cheaper to run.",
        "from": "fenir",
@@ -800,7 +905,7 @@
       "id": "chat-3",
       "bot": "bot-1",
       "kind": "task",
-      "n": 21,
+      "n": 24,
       "title": "Compare boilers",
       "model": {
        "account": "stand-in",
@@ -857,7 +962,7 @@
      {
       "id": "message-4",
       "chat": "chat-3",
-      "n": 20,
+      "n": 23,
       "created": 1767604020001,
       "text": "The first one is cheaper to run.",
       "from": "model",
@@ -873,7 +978,20 @@
         "output": 8,
         "cached": 0
        }
-      }
+      },
+      "work": {
+       "tools": [
+        {
+         "tool": "end_task",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       34
+      ]
      }
     ],
     "next": null
@@ -919,7 +1037,7 @@
      {
       "id": "message-5",
       "chat": "chat-2",
-      "n": 23,
+      "n": 26,
       "created": 1767604020000,
       "text": "The first one is cheaper to run.",
       "from": "fenir",
@@ -975,7 +1093,7 @@
      {
       "id": "message-5",
       "chat": "chat-2",
-      "n": 23,
+      "n": 26,
       "created": 1767604020000,
       "text": "The first one is cheaper to run.",
       "from": "fenir",
@@ -1005,7 +1123,7 @@
      "id": "chat-2",
      "bot": "bot-1",
      "kind": "session",
-     "n": 24,
+     "n": 27,
      "title": "say I can look into that",
      "model": {
       "account": "stand-in",
@@ -1023,14 +1141,14 @@
   {
    "updates": [
     {
-     "place": "place-20",
+     "place": "place-23",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 24,
+       "n": 27,
        "title": "say I can look into that",
        "model": {
         "account": "stand-in",

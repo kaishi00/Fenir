@@ -358,7 +358,7 @@ test("a window that is low or narrow, or large text, never cuts the picker off",
   const picker = page.getByRole("dialog", { name: "Model" }), find = page.getByRole("textbox", { name: "Find a model" }), text = (size: string) => page.evaluate((s) => { document.documentElement.style.fontSize = s }, size)
   /** Whether all of the picker, or of what is in it, can be seen where it is. */
   const cut = () => picker.evaluate((p) => { const r = p.getBoundingClientRect(); return [[r.left + 2, r.top + 20], [r.right - 2, r.top + 20], [r.left + 20, r.bottom - 2]].filter(([x, y]) => !p.contains(document.elementFromPoint(x!, y!))) })
-  for (const from of [page.locator(".composer"), page.locator(".all-models")]) {
+  for (const from of [page.locator(".composer"), page.locator(".all-models").first()]) {
     await from.getByRole("button", { name: /model$/ }).click()
     await expect(find).toBeInViewport({ ratio: 1 })
     await expect.poll(cut).toEqual([])

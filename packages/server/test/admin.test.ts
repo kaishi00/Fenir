@@ -99,11 +99,13 @@ describe("a bot that may administer Fenir", () => {
     assert.equal((await h.a.bots(h.ana)).find((b) => b.id === fern.id)!.model!.model, "stand-in-small")
     const [d] = await h.did()
     assert.deepEqual({ ...d, id: "" }, { kind: "administered", id: "", name: "model", bot: "Fern", was: "stand-in/stand-in", now: "stand-in/stand-in-small" })
+    assert.match(await h.fenir({ do: "set", name: "task_model", value: "stand-in/stand-in-small" }), /"was":"chat","now":"stand-in\/stand-in-small"/)
+    assert.match(await h.fenir({ do: "set", name: "task_model", value: "chat" }), /"now":"chat"/)
     await h.fenir({ do: "set", name: "reader_model", value: "stand-in/stand-in" })
     assert.deepEqual((await h.did()).map((x) => x.kind === "administered" && [x.name, x.was, x.now]).at(-1), ["reader_model", "chat", "stand-in/stand-in"])
     // The same again is no change.
     await h.fenir({ do: "set", name: "reader_model", value: "stand-in/stand-in" })
-    assert.equal((await h.did()).length, 2)
+    assert.equal((await h.did()).length, 4)
     assert.match(await h.fenir({ do: "set", name: "model", value: "stand-in/none" }), /There is no model/)
     assert.match(await h.fenir({ do: "set", name: "model", value: "stand-in/stand-in", bot: "Nobody" }), /There is no bot with that name/)
   })
@@ -134,7 +136,7 @@ describe("a bot that may administer Fenir", () => {
   test("it can't give itself or another bot more than they have", { tags: ["admin.allow", "admin.do"] }, async (t) => {
     const h = await home(t, { commands: "contained" }), fern = h.a.bot(h.ana, "Fern"), state = async () => JSON.stringify((await h.a.bots(h.ana)).map((b) => [b.id, b.commands, b.web, b.browser, b.administers, b.instructions])), before = await state()
     for (const name of ["commands", "administers", "web", "browser", "home", "people", "password", "key", "sign_in", "__proto__", "constructor"]) for (const more of [{}, { bot: "Fern" }]) assert.match(await h.fenir({ do: "set", name, value: "true", ...more }), /"name" is one of model, /)
-    assert.match(await h.fenir({ do: "set", name: "reader_model", value: "stand-in/stand-in", bot: fern.name }), /only for model and/)
+    assert.match(await h.fenir({ do: "set", name: "reader_model", value: "stand-in/stand-in", bot: fern.name }), /only for model, task_model and/)
     assert.deepEqual([await state(), await h.did()], [before, []])
   })
 })

@@ -5,6 +5,7 @@ import type { About } from "../bots.ts"
 import { mayChoose, mayRun } from "../command-tool.ts"
 import { Refused } from "../commands.ts"
 import { route, type Context } from "../http.ts"
+import type { Access } from "../storage.ts"
 
 /** All of it is the asking person's own. */
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
@@ -22,31 +23,39 @@ function aboutIn(b: Fields): About {
     ...(b.commands === undefined ? {} : { commands: oneOf(b.commands, "commands", commandLevels) }),
     ...(b.administers === undefined ? {} : { administers: yes(b.administers, "administers") }),
     ...(b.model === undefined ? {} : { model: parseChoice(b.model) }),
+    ...(b.taskModel === undefined ? {} : { taskModel: b.taskModel === null ? null : parseChoice(b.taskModel) }),
   }
+}
+
+function checkModels(c: Context, a: Access, { model, taskModel }: About): void {
+  if (model) c.models.check(a, model)
+  if (!taskModel) return
+  if (!c.models.find(a, taskModel)) throw new Refused("This model isn't there any more. Choose another one.")
+  c.models.check(a, taskModel)
 }
 
 route("bots", "GET", "/v1/bots", (c) => ({ bots: c.chats.bots(account(c)) }))
 /** The app makes its ID. Asked again, there is still one, as it is by then. */
 route("bot-make", "POST", "/v1/bots", (c) => {
   const a = account(c), b = object(c.body, "body"), about = aboutIn(b)
-  if (about.model) c.models.check(a, about.model)
+  checkModels(c, a, about)
   if (about.commands) mayChoose(c.server, c.pairing, a, about.commands)
   if (about.administers && !mayLet(c.server, a)) throw new Refused(onlyOwners)
   const bot = c.chats.makeBot(a, id(b.id), { ...about, name: text(b.name, "name") })
-  if (about.model) c.pins.used(a, about.model)
+  for (const m of [about.model, about.taskModel]) if (m) c.pins.used(a, m)
   return { bot }
 })
 /** `was`: the texts as they were when the person began. If one was changed since, somewhere else, it is refused. */
 route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
   const a = account(c), b = object(c.body, "body"), about = aboutIn(b)
   if (!Object.keys(about).length) bad("nothing to change")
-  if (about.model) c.models.check(a, about.model)
+  checkModels(c, a, about)
   if (about.commands) mayChoose(c.server, c.pairing, a, about.commands)
   if (about.administers && !mayLet(c.server, a)) throw new Refused(onlyOwners)
   const { commands } = c.chats.bot(a, c.params.bot!), bot = c.chats.changeBot(a, c.params.bot!, about, maybe(object(b.was ?? {}, "was"), "personality", "instructions"))
   if (bot.commands !== commands) c.approvals.withdrawOf(a, bot.id, ["command", "site", "doubt"]) // a yes would be for what it may no longer do in that way
   if (about.browser === false) c.approvals.withdrawOf(a, bot.id, ["file"])
-  if (about.model) c.pins.used(a, about.model)
+  for (const m of [about.model, about.taskModel]) if (m) c.pins.used(a, m)
   return { bot }
 })
 /** With all that is its own. `name`: what the person typed, which has to be the bot's. */

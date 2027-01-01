@@ -277,7 +277,44 @@
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 9,
+       "n": 10,
+       "created": 1767603960001,
+       "text": "Let me look that up.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "look_up",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "look_up",
+         "of": null,
+         "started": 1767603960000
+        }
+       },
+       "said": [
+        0,
+        22
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 12,
        "created": 1767603960001,
        "text": "Let me look that up.",
        "from": "model",
@@ -290,6 +327,19 @@
         {
          "kind": "searched"
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "look_up",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        22
        ]
       }
      }
@@ -304,14 +354,14 @@
      }
     },
     {
-     "place": "place-8",
+     "place": "place-9",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 10,
+       "n": 13,
        "title": "use look_up 1 the bins go out on Thursday / Let me look tha…",
        "model": {
         "account": "stand-in",
@@ -327,13 +377,13 @@
      }
     },
     {
-     "place": "place-9",
+     "place": "place-10",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 11,
+       "n": 14,
        "created": 1767603960001,
        "text": "Let me look that up.\n\nThe note says: the bins go out on Thursday.",
        "from": "model",
@@ -354,6 +404,19 @@
         {
          "kind": "searched"
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "look_up",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        22
        ]
       }
      }
@@ -374,7 +437,7 @@
     "message": {
      "id": "message-3",
      "chat": "chat-2",
-     "n": 12,
+     "n": 15,
      "created": 1767604020000,
      "text": "use look_up 2 walnuts %n",
      "from": "person"
@@ -384,13 +447,13 @@
   {
    "updates": [
     {
-     "place": "place-10",
+     "place": "place-11",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-3",
        "chat": "chat-2",
-       "n": 12,
+       "n": 15,
        "created": 1767604020000,
        "text": "use look_up 2 walnuts %n",
        "from": "person"
@@ -398,14 +461,14 @@
      }
     },
     {
-     "place": "place-11",
+     "place": "place-12",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 14,
+       "n": 17,
        "title": "use look_up 1 the bins go out on Thursday / Let me look tha…",
        "model": {
         "account": "stand-in",
@@ -421,13 +484,13 @@
      }
     },
     {
-     "place": "place-12",
+     "place": "place-13",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 15,
+       "n": 18,
        "created": 1767604020001,
        "text": "",
        "from": "model",
@@ -440,13 +503,46 @@
      }
     },
     {
-     "place": "place-13",
+     "place": "place-14",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 16,
+       "n": 19,
+       "created": 1767604020001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "look_up",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "look_up",
+         "of": null,
+         "started": 1767604020000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-15",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 21,
        "created": 1767604020001,
        "text": "",
        "from": "model",
@@ -459,18 +555,65 @@
         {
          "kind": "searched"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "look_up",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-14",
+     "place": "place-16",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 17,
+       "n": 22,
+       "created": 1767604020001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "look_up",
+          "times": 2
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "look_up",
+         "of": null,
+         "started": 1767604020000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-17",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 24,
        "created": 1767604020001,
        "text": "",
        "from": "model",
@@ -486,19 +629,28 @@
         {
          "kind": "searched"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "look_up",
+          "times": 2
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-15",
+     "place": "place-18",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 18,
+       "n": 25,
        "title": "use look_up 1 the bins go out on Thursday / Let me look tha…",
        "model": {
         "account": "stand-in",
@@ -523,14 +675,14 @@
      }
     },
     {
-     "place": "place-16",
+     "place": "place-19",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 19,
+       "n": 26,
        "title": "use look_up 1 the bins go out on Thursday / Let me look tha…",
        "model": {
         "account": "stand-in",
@@ -546,13 +698,13 @@
      }
     },
     {
-     "place": "place-17",
+     "place": "place-20",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 20,
+       "n": 27,
        "created": 1767604020001,
        "text": "The note says: walnuts 2.",
        "from": "model",
@@ -576,7 +728,16 @@
         {
          "kind": "searched"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "look_up",
+          "times": 2
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     }
@@ -596,7 +757,7 @@
     "message": {
      "id": "message-5",
      "chat": "chat-2",
-     "n": 21,
+     "n": 28,
      "created": 1767604080000,
      "text": "use look_up 1 the time / One moment. // end early It is ten past",
      "from": "person"
@@ -606,13 +767,13 @@
   {
    "updates": [
     {
-     "place": "place-18",
+     "place": "place-21",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-5",
        "chat": "chat-2",
-       "n": 21,
+       "n": 28,
        "created": 1767604080000,
        "text": "use look_up 1 the time / One moment. // end early It is ten past",
        "from": "person"
@@ -620,14 +781,14 @@
      }
     },
     {
-     "place": "place-19",
+     "place": "place-22",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 23,
+       "n": 30,
        "title": "use look_up 1 the bins go out on Thursday / Let me look tha…",
        "model": {
         "account": "stand-in",
@@ -643,13 +804,13 @@
      }
     },
     {
-     "place": "place-20",
+     "place": "place-23",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 24,
+       "n": 31,
        "created": 1767604080001,
        "text": "",
        "from": "model",
@@ -662,14 +823,14 @@
      }
     },
     {
-     "place": "place-21",
+     "place": "place-24",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 25,
+       "n": 32,
        "title": "use look_up 1 the bins go out on Thursday / Let me look tha…",
        "model": {
         "account": "stand-in",
@@ -694,13 +855,50 @@
      }
     },
     {
-     "place": "place-22",
+     "place": "place-25",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 26,
+       "n": 34,
+       "created": 1767604080001,
+       "text": "One moment.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "look_up",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "look_up",
+         "of": null,
+         "started": 1767604080000
+        }
+       },
+       "said": [
+        0,
+        13
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-26",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 36,
        "created": 1767604080001,
        "text": "One moment.",
        "from": "model",
@@ -713,6 +911,19 @@
         {
          "kind": "searched"
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "look_up",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        13
        ]
       }
      }
@@ -745,14 +956,14 @@
      }
     },
     {
-     "place": "place-23",
+     "place": "place-27",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 27,
+       "n": 37,
        "title": "use look_up 1 the bins go out on Thursday / Let me look tha…",
        "model": {
         "account": "stand-in",
@@ -768,13 +979,13 @@
      }
     },
     {
-     "place": "place-24",
+     "place": "place-28",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 28,
+       "n": 38,
        "created": 1767604080001,
        "text": "One moment.\n\nIt is ten past",
        "from": "model",
@@ -796,6 +1007,19 @@
         {
          "kind": "searched"
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "look_up",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        13
        ]
       }
      }
@@ -966,7 +1190,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 11,
+      "n": 14,
       "created": 1767603960001,
       "text": "Let me look that up.\n\nThe note says: the bins go out on Thursday.",
       "from": "model",
@@ -987,12 +1211,25 @@
        {
         "kind": "searched"
        }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "look_up",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       22
       ]
      },
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 12,
+      "n": 15,
       "created": 1767604020000,
       "text": "use look_up 2 walnuts %n",
       "from": "person"
@@ -1000,7 +1237,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 20,
+      "n": 27,
       "created": 1767604020001,
       "text": "The note says: walnuts 2.",
       "from": "model",
@@ -1024,12 +1261,21 @@
        {
         "kind": "searched"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "look_up",
+         "times": 2
+        }
+       ],
+       "ms": 0
+      }
      },
      {
       "id": "message-5",
       "chat": "chat-2",
-      "n": 21,
+      "n": 28,
       "created": 1767604080000,
       "text": "use look_up 1 the time / One moment. // end early It is ten past",
       "from": "person"
@@ -1037,7 +1283,7 @@
      {
       "id": "message-6",
       "chat": "chat-2",
-      "n": 28,
+      "n": 38,
       "created": 1767604080001,
       "text": "One moment.\n\nIt is ten past",
       "from": "model",
@@ -1059,6 +1305,19 @@
        {
         "kind": "searched"
        }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "look_up",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       13
       ]
      }
     ],

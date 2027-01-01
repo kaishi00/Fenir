@@ -311,19 +311,56 @@
      }
     },
     {
-     "update": {
-      "kind": "changed",
-      "what": "schedules"
-     }
-    },
-    {
      "place": "place-7",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 9,
+       "n": 10,
+       "created": 1767604080001,
+       "text": "Remind me every day at 9 to water the tomatoes.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "reminder",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "reminder",
+         "of": null,
+         "started": 1767604080000
+        }
+       },
+       "said": [
+        0,
+        49
+       ]
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 12,
        "created": 1767604080001,
        "text": "Remind me every day at 9 to water the tomatoes.",
        "from": "model",
@@ -357,6 +394,19 @@
           "wants": null
          }
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "reminder",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        49
        ]
       }
      }
@@ -380,14 +430,14 @@
      }
     },
     {
-     "place": "place-8",
+     "place": "place-9",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 10,
+       "n": 13,
        "title": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\"…",
        "model": {
         "account": "stand-in",
@@ -403,13 +453,13 @@
      }
     },
     {
-     "place": "place-9",
+     "place": "place-10",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 11,
+       "n": 14,
        "created": 1767604080001,
        "text": "Remind me every day at 9 to water the tomatoes.\n\nIt’s set.",
        "from": "model",
@@ -451,6 +501,19 @@
           "wants": null
          }
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "reminder",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        49
        ]
       }
      }
@@ -476,7 +539,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 11,
+      "n": 14,
       "created": 1767604080001,
       "text": "Remind me every day at 9 to water the tomatoes.\n\nIt’s set.",
       "from": "model",
@@ -518,6 +581,19 @@
          "last": null
         }
        }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "reminder",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       49
       ]
      }
     ],
@@ -574,7 +650,7 @@
     "message": {
      "id": "message-3",
      "chat": "chat-2",
-     "n": 12,
+     "n": 15,
      "created": 1767604260000,
      "text": "use reminder 1 {\"do\":\"set\",\"text\":\"Call the dentist\",\"at\":\"2026-01-07T15:00\"} / My tooth hurts again. // say I can remind you to call the dentist.",
      "from": "person"
@@ -584,13 +660,13 @@
   {
    "updates": [
     {
-     "place": "place-10",
+     "place": "place-11",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-3",
        "chat": "chat-2",
-       "n": 12,
+       "n": 15,
        "created": 1767604260000,
        "text": "use reminder 1 {\"do\":\"set\",\"text\":\"Call the dentist\",\"at\":\"2026-01-07T15:00\"} / My tooth hurts again. // say I can remind you to call the dentist.",
        "from": "person"
@@ -598,14 +674,14 @@
      }
     },
     {
-     "place": "place-11",
+     "place": "place-12",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 14,
+       "n": 17,
        "title": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\"…",
        "model": {
         "account": "stand-in",
@@ -621,13 +697,13 @@
      }
     },
     {
-     "place": "place-12",
+     "place": "place-13",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 15,
+       "n": 18,
        "created": 1767604260001,
        "text": "",
        "from": "model",
@@ -640,14 +716,14 @@
      }
     },
     {
-     "place": "place-13",
+     "place": "place-14",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 16,
+       "n": 19,
        "title": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\"…",
        "model": {
         "account": "stand-in",
@@ -672,19 +748,56 @@
      }
     },
     {
+     "place": "place-15",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 21,
+       "created": 1767604260001,
+       "text": "My tooth hurts again.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "reminder",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "reminder",
+         "of": null,
+         "started": 1767604260000
+        }
+       },
+       "said": [
+        0,
+        23
+       ]
+      }
+     }
+    },
+    {
      "update": {
       "kind": "changed",
       "what": "schedules"
      }
     },
     {
-     "place": "place-14",
+     "place": "place-16",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 17,
+       "n": 23,
        "created": 1767604260001,
        "text": "My tooth hurts again.",
        "from": "model",
@@ -715,6 +828,19 @@
           "wants": null
          }
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "reminder",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        23
        ]
       }
      }
@@ -792,14 +918,14 @@
      }
     },
     {
-     "place": "place-15",
+     "place": "place-17",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 18,
+       "n": 24,
        "title": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\"…",
        "model": {
         "account": "stand-in",
@@ -815,13 +941,13 @@
      }
     },
     {
-     "place": "place-16",
+     "place": "place-18",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 19,
+       "n": 25,
        "created": 1767604260001,
        "text": "My tooth hurts again.\n\nI can remind you to call the dentist.",
        "from": "model",
@@ -860,6 +986,19 @@
           "wants": null
          }
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "reminder",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        23
        ]
       }
      }
@@ -885,7 +1024,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 11,
+      "n": 14,
       "created": 1767604080001,
       "text": "Remind me every day at 9 to water the tomatoes.\n\nIt’s set.",
       "from": "model",
@@ -927,12 +1066,25 @@
          "last": null
         }
        }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "reminder",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       49
       ]
      },
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 12,
+      "n": 15,
       "created": 1767604260000,
       "text": "use reminder 1 {\"do\":\"set\",\"text\":\"Call the dentist\",\"at\":\"2026-01-07T15:00\"} / My tooth hurts again. // say I can remind you to call the dentist.",
       "from": "person"
@@ -940,7 +1092,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 19,
+      "n": 25,
       "created": 1767604260001,
       "text": "My tooth hurts again.\n\nI can remind you to call the dentist.",
       "from": "model",
@@ -979,6 +1131,19 @@
          "last": null
         }
        }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "reminder",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       23
       ]
      }
     ],
@@ -1073,13 +1238,13 @@
   {
    "updates": [
     {
-     "place": "place-17",
+     "place": "place-19",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 20,
+       "n": 26,
        "created": 1767604260001,
        "text": "My tooth hurts again.\n\nI can remind you to call the dentist.",
        "from": "model",
@@ -1118,19 +1283,32 @@
           "wants": null
          }
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "reminder",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        23
        ]
       }
      }
     },
     {
-     "place": "place-18",
+     "place": "place-20",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 21,
+       "n": 27,
        "title": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\"…",
        "model": {
         "account": "stand-in",
@@ -1241,13 +1419,13 @@
   {
    "updates": [
     {
-     "place": "place-19",
+     "place": "place-21",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 22,
+       "n": 28,
        "created": 1767604260001,
        "text": "My tooth hurts again.\n\nI can remind you to call the dentist.",
        "from": "model",
@@ -1286,19 +1464,32 @@
           "wants": null
          }
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "reminder",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        23
        ]
       }
      }
     },
     {
-     "place": "place-20",
+     "place": "place-22",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 23,
+       "n": 29,
        "title": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\"…",
        "model": {
         "account": "stand-in",
@@ -1460,14 +1651,14 @@
   {
    "updates": [
     {
-     "place": "place-21",
+     "place": "place-23",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-1",
        "bot": "bot-1",
        "kind": "bot-chat",
-       "n": 24,
+       "n": 30,
        "title": "",
        "model": null,
        "created": 1767603720000,
@@ -1480,13 +1671,13 @@
      }
     },
     {
-     "place": "place-22",
+     "place": "place-24",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-5",
        "chat": "chat-1",
-       "n": 25,
+       "n": 31,
        "created": 1767606540000,
        "text": "Take the bread out",
        "from": "fenir",
@@ -1557,7 +1748,7 @@
      {
       "id": "message-5",
       "chat": "chat-1",
-      "n": 25,
+      "n": 31,
       "created": 1767606540000,
       "text": "Take the bread out",
       "from": "fenir",
@@ -1614,13 +1805,13 @@
   {
    "updates": [
     {
-     "place": "place-23",
+     "place": "place-25",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-5",
        "chat": "chat-1",
-       "n": 26,
+       "n": 32,
        "created": 1767606540000,
        "text": "Take the bread out",
        "from": "fenir",
@@ -1637,14 +1828,14 @@
      }
     },
     {
-     "place": "place-24",
+     "place": "place-26",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-1",
        "bot": "bot-1",
        "kind": "bot-chat",
-       "n": 27,
+       "n": 33,
        "title": "",
        "model": null,
        "created": 1767603720000,

@@ -163,7 +163,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot sets or changes a reminder by itself only if the person asked for it in their own words. Otherwise they are asked, and nothing counts before they agree.",
   },
   "schedule.run": {
-    promise: "A scheduled task begins once each time it is due, one at a time. What came of it is in Inbox as a conversation to go on with, or in the chat that the person chose, once. One that failed or needs them is in Inbox in any case. A plan is only used for it if the person picked it for that. One that fails three times in a row is paused, and they can have one done at once.",
+    promise: "A scheduled task begins once each time it is due, one at a time. What came of it is in Inbox as a conversation to go on with, or in the chat that the person chose, once. One that failed or needs them is in Inbox in any case. A plan is only used for it if the person picked it for that, or for all of its bot's tasks. One that fails three times in a row is paused, and they can have one done at once.",
     joined: true,
   },
   "schedule.quiet": {
@@ -222,6 +222,11 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Every chat in a list shows whether Fenir is thinking or writing in it, and else how its last answer ended, on all of the person's devices.",
     joined: true,
   },
+  "chat.steps": {
+    promise: "A person can look at how an answer came about: what the bot said on the way, what it did and for how long, and what the model shows of its thinking. Nobody else sees it, no other model and no memory gets the thinking, and what they have forgotten is gone from it.",
+    joined: true,
+    open: "Only the server has it. No app shows it yet.",
+  },
   "chat.read": {
     promise: "A chat that was read on one device is read on all of the person's devices.",
     joined: true,
@@ -278,6 +283,10 @@ export const behaviors: Record<string, Behavior> = {
   },
   "models.pins": {
     promise: "A person pins models, and finds them first on all of their devices, each with the effort they last used with it.",
+    joined: true,
+  },
+  "models.tasks": {
+    promise: "A person chooses the model for a bot's tasks, apart from its chats. Until they do, or if that model is gone, a task uses the model of the chat it belongs to. A change counts from the next task.",
     joined: true,
   },
   "models.shared": {

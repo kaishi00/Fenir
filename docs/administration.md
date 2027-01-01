@@ -20,6 +20,7 @@ It never asks for a yes each time. What a bot changed stands under its answer.
 | `name` | `value` |
 | --- | --- |
 | `model` | `account/model` as in `models`. Also `bot`, `effort`, `fast` |
+| `task_model` | The same for a bot's tasks, or `chat` for that of the chat each belongs to |
 | `reader_model` | `account/model`, or `chat` for that of each chat |
 | `search` | `true` or `false` |
 | `search_service` | `parallel` or `searxng` |
@@ -33,12 +34,12 @@ It never asks for a yes each time. What a bot changed stands under its answer.
 ## Three ways in
 
 - **In a chat or task** the bot has a tool, `fenir`, with the same list. Commands don't have to be allowed for it.
-- **In a command** that runs outside a box on Fenir's own computer: `node <Fenir>/packages/server/src/admin-cli.ts`, where `<Fenir>` is where the program is, such as `/opt/fenir`.
+- **In a command** that runs outside a box on Fenir's own computer: `fenir admin`, or where Fenir has no such command, as on Windows and from its source, `node <Fenir>/packages/server/src/admin-cli.ts`, where `<Fenir>` is the folder of the program.
 
-      admin-cli.ts                      what there is
-      admin-cli.ts status
-      admin-cli.ts logs lines=500 words=failed
-      admin-cli.ts set name=model value=chatgpt/gpt-6 effort=high
+      fenir admin                      what there is
+      fenir admin status
+      fenir admin logs lines=500 words=failed
+      fenir admin set name=model value=chatgpt/gpt-6 effort=high
 
 - **Over HTTP**, from such a command: `GET /v1/admin` says what there is, and `POST /v1/admin` takes `{"do": "logs", "lines": 500}` and gives `{"answer": …}`. The address is in `FENIR_ADDRESS`, and the key for `Authorization: Bearer` in `FENIR_KEY`.
 

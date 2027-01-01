@@ -93,6 +93,11 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
       is: (a, bot) => nameOf(a, chats.bot(a, bot).model),
       to(a, bot, input) { const model = modelIn(a, input); chats.changeBot(a, bot, { model }); has.pins().used(a, model) },
     },
+    task_model: {
+      of: "bot", says: "What a bot's tasks use, this one's unless `bot` names another. `chat`: the model of the chat that each belongs to. `effort` and `fast` belong to it",
+      is: (a, bot) => { const m = chats.bot(a, bot).taskModel; return m ? nameOf(a, m) : "chat" },
+      to(a, bot, input) { const taskModel = input.value === "chat" ? null : modelIn(a, input); chats.changeBot(a, bot, { taskModel }); if (taskModel) has.pins().used(a, taskModel) },
+    },
     reader_model: {
       says: "The model that reads chats in the background, for summaries and memory. `chat`: that of each chat",
       is: (a) => { const m = has.reader().model(a); return m ? nameOf(a, m) : "chat" },
@@ -197,11 +202,11 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
       },
     },
     set: {
-      says: "Changes a setting. It counts at once, and the person sees it under the answer", takes: { name: `One of ${adminSettings.join(", ")}`, value: "What it is to be", bot: "For model and bot_…: another bot, by its name", person: "For shared_limit", account: "For shared_limit", days: "For shared_limit", effort: "For model", fast: "For model: true or false" },
+      says: "Changes a setting. It counts at once, and the person sees it under the answer", takes: { name: `One of ${adminSettings.join(", ")}`, value: "What it is to be", bot: "For model and bot_…: another bot, by its name", person: "For shared_limit", account: "For shared_limit", days: "For shared_limit", effort: "For model and task_model", fast: "For model and task_model: true or false" },
       async run({ a, bot: own, message }, input) {
         const name = adminSettings.find((n) => n === input.name), other = maybe(input.bot, "bot")
         if (!name) throw new Refused(`"name" is one of ${adminSettings.join(", ")}. Everything else is the person's to change, in the app.`)
-        if (other !== undefined && !settings[name].of) throw new Refused('"bot" is only for model and what begins with bot_.')
+        if (other !== undefined && !settings[name].of) throw new Refused('"bot" is only for model, task_model and what begins with bot_.')
         const bot = other === undefined ? own : botCalled(a, other).id, was = settings[name].is(a, bot)
         await settings[name].to(a, bot, input)
         const is = settings[name].is(a, bot)

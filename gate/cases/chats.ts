@@ -50,6 +50,17 @@ export const cases: Cases = {
     }
     for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "GET", "/v1/chats")).status, 401)
   },
+  "message-steps": async (h) => {
+    const answerIn = async (p: ReturnType<typeof own>[number], chat: string) => (await h.ok(p.key, "GET", `/v1/chats/${chat}/messages`)).messages.findLast((m: any) => m.from === "model").id
+    await others(h, async (me, them) => {
+      const theirs = await answerIn(them, them.chat)
+      await h.ok(them.key, "GET", `/v1/chats/${them.chat}/messages/${theirs}/steps`)
+      // Another's answer reads like one that doesn't exist, in their chat and in one's own.
+      for (const chat of [them.chat, me.chat]) await h.same(me.key, "GET", `/v1/chats/${chat}/messages/${theirs}/steps`, `/v1/chats/${me.chat}/messages/${h.madeUp}/steps`)
+    })
+    const { ana } = h.people
+    for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "GET", `/v1/chats/${ana.chat}/messages/${await answerIn(ana, ana.chat)}/steps`)).status, 401)
+  },
   "chat-make": async (h) => {
     await others(h, async (me, them) => {
       // A session with another's bot reads like one with a bot that doesn't exist.

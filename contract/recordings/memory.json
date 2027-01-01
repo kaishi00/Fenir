@@ -271,19 +271,56 @@
      }
     },
     {
-     "update": {
-      "kind": "changed",
-      "what": "memory"
-     }
-    },
-    {
      "place": "place-7",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 9,
+       "n": 10,
+       "created": 1767603960001,
+       "text": "I live in Boston.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "remember",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767603960000
+        }
+       },
+       "said": [
+        0,
+        19
+       ]
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 12,
        "created": 1767603960001,
        "text": "I live in Boston.",
        "from": "model",
@@ -299,6 +336,19 @@
          "text": "Lives in Boston",
          "undone": false
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "remember",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        19
        ]
       }
      }
@@ -322,14 +372,14 @@
      }
     },
     {
-     "place": "place-8",
+     "place": "place-9",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 10,
+       "n": 13,
        "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
        "model": {
         "account": "stand-in",
@@ -345,13 +395,13 @@
      }
     },
     {
-     "place": "place-9",
+     "place": "place-10",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 11,
+       "n": 14,
        "created": 1767603960001,
        "text": "I live in Boston.\n\nNoted.",
        "from": "model",
@@ -375,6 +425,19 @@
          "text": "Lives in Boston",
          "undone": false
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "remember",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        19
        ]
       }
      }
@@ -400,7 +463,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 11,
+      "n": 14,
       "created": 1767603960001,
       "text": "I live in Boston.\n\nNoted.",
       "from": "model",
@@ -424,6 +487,19 @@
         "text": "Lives in Boston",
         "undone": false
        }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "remember",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       19
       ]
      }
     ],
@@ -444,7 +520,7 @@
     "message": {
      "id": "message-3",
      "chat": "chat-2",
-     "n": 12,
+     "n": 15,
      "created": 1767604080000,
      "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
      "from": "person"
@@ -454,13 +530,13 @@
   {
    "updates": [
     {
-     "place": "place-10",
+     "place": "place-11",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-3",
        "chat": "chat-2",
-       "n": 12,
+       "n": 15,
        "created": 1767604080000,
        "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
        "from": "person"
@@ -468,14 +544,14 @@
      }
     },
     {
-     "place": "place-11",
+     "place": "place-12",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 14,
+       "n": 17,
        "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
        "model": {
         "account": "stand-in",
@@ -491,13 +567,13 @@
      }
     },
     {
-     "place": "place-12",
+     "place": "place-13",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 15,
+       "n": 18,
        "created": 1767604080001,
        "text": "",
        "from": "model",
@@ -510,14 +586,14 @@
      }
     },
     {
-     "place": "place-13",
+     "place": "place-14",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 16,
+       "n": 19,
        "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
        "model": {
         "account": "stand-in",
@@ -542,19 +618,56 @@
      }
     },
     {
+     "place": "place-15",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 21,
+       "created": 1767604080001,
+       "text": "I teach maths.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "remember",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767604080000
+        }
+       },
+       "said": [
+        0,
+        16
+       ]
+      }
+     }
+    },
+    {
      "update": {
       "kind": "changed",
       "what": "memory"
      }
     },
     {
-     "place": "place-14",
+     "place": "place-16",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 17,
+       "n": 23,
        "created": 1767604080001,
        "text": "I teach maths.",
        "from": "model",
@@ -570,6 +683,19 @@
          "text": "Teaches maths",
          "undone": false
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "remember",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        16
        ]
       }
      }
@@ -602,14 +728,14 @@
      }
     },
     {
-     "place": "place-15",
+     "place": "place-17",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 18,
+       "n": 24,
        "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
        "model": {
         "account": "stand-in",
@@ -625,13 +751,13 @@
      }
     },
     {
-     "place": "place-16",
+     "place": "place-18",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 19,
+       "n": 25,
        "created": 1767604080001,
        "text": "I teach maths.\n\nGood to know.",
        "from": "model",
@@ -655,6 +781,19 @@
          "text": "Teaches maths",
          "undone": false
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "remember",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        16
        ]
       }
      }
@@ -680,7 +819,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 11,
+      "n": 14,
       "created": 1767603960001,
       "text": "I live in Boston.\n\nNoted.",
       "from": "model",
@@ -704,12 +843,25 @@
         "text": "Lives in Boston",
         "undone": false
        }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "remember",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       19
       ]
      },
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 12,
+      "n": 15,
       "created": 1767604080000,
       "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
       "from": "person"
@@ -717,7 +869,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 19,
+      "n": 25,
       "created": 1767604080001,
       "text": "I teach maths.\n\nGood to know.",
       "from": "model",
@@ -741,6 +893,19 @@
         "text": "Teaches maths",
         "undone": false
        }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "remember",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       16
       ]
      }
     ],
@@ -792,13 +957,13 @@
   {
    "updates": [
     {
-     "place": "place-17",
+     "place": "place-19",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 20,
+       "n": 26,
        "created": 1767604080001,
        "text": "I teach maths.\n\nGood to know.",
        "from": "model",
@@ -822,19 +987,32 @@
          "text": null,
          "undone": true
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "remember",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        16
        ]
       }
      }
     },
     {
-     "place": "place-18",
+     "place": "place-20",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 21,
+       "n": 27,
        "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
        "model": {
         "account": "stand-in",
@@ -894,7 +1072,7 @@
     "message": {
      "id": "message-5",
      "chat": "chat-2",
-     "n": 22,
+     "n": 28,
      "created": 1767604380000,
      "text": "I’m allergic to walnuts",
      "from": "person"
@@ -904,13 +1082,13 @@
   {
    "updates": [
     {
-     "place": "place-19",
+     "place": "place-21",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-5",
        "chat": "chat-2",
-       "n": 22,
+       "n": 28,
        "created": 1767604380000,
        "text": "I’m allergic to walnuts",
        "from": "person"
@@ -918,14 +1096,14 @@
      }
     },
     {
-     "place": "place-20",
+     "place": "place-22",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 24,
+       "n": 30,
        "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
        "model": {
         "account": "stand-in",
@@ -941,13 +1119,13 @@
      }
     },
     {
-     "place": "place-21",
+     "place": "place-23",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 25,
+       "n": 31,
        "created": 1767604380001,
        "text": "",
        "from": "model",
@@ -960,14 +1138,14 @@
      }
     },
     {
-     "place": "place-22",
+     "place": "place-24",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 26,
+       "n": 32,
        "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
        "model": {
         "account": "stand-in",
@@ -1028,14 +1206,14 @@
      }
     },
     {
-     "place": "place-23",
+     "place": "place-25",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 27,
+       "n": 33,
        "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
        "model": {
         "account": "stand-in",
@@ -1051,13 +1229,13 @@
      }
     },
     {
-     "place": "place-24",
+     "place": "place-26",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 28,
+       "n": 34,
        "created": 1767604380001,
        "text": "I’m allergic to walnuts",
        "from": "model",
@@ -1098,7 +1276,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 11,
+      "n": 14,
       "created": 1767603960001,
       "text": "I live in Boston.\n\nNoted.",
       "from": "model",
@@ -1122,12 +1300,25 @@
         "text": "Lives in Boston",
         "undone": false
        }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "remember",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       19
       ]
      },
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 12,
+      "n": 15,
       "created": 1767604080000,
       "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
       "from": "person"
@@ -1135,7 +1326,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 20,
+      "n": 26,
       "created": 1767604080001,
       "text": "I teach maths.\n\nGood to know.",
       "from": "model",
@@ -1159,12 +1350,25 @@
         "text": null,
         "undone": true
        }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "remember",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       16
       ]
      },
      {
       "id": "message-5",
       "chat": "chat-2",
-      "n": 22,
+      "n": 28,
       "created": 1767604380000,
       "text": "I’m allergic to walnuts",
       "from": "person"
@@ -1172,7 +1376,7 @@
      {
       "id": "message-6",
       "chat": "chat-2",
-      "n": 28,
+      "n": 34,
       "created": 1767604380001,
       "text": "I’m allergic to walnuts",
       "from": "model",

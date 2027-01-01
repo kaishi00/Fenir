@@ -797,6 +797,20 @@ ALTER TABLE comings ADD COLUMN tried INTEGER NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX comings_task ON comings (task) WHERE task IS NOT NULL;
 CREATE INDEX comings_inbox ON comings (inbox) WHERE inbox = 1;
 ` },
+  // The model of a bot's tasks and how it is to answer, as JSON. Null: that of the chat each belongs to.
+  { name: "task-model", sql: "ALTER TABLE bots ADD COLUMN task_model TEXT" },
+  // How an answer came about, for the person to look at. `started`, `ms`: of a call, null for one from before this. `said`: where in the answer's text each
+  // thing begins that the model said in it, as JSON, null if it used no tools. `thoughts`: what a model showed of its thinking before what it said and
+  // asked for in the part `nr`, or before its last words, which have the next `nr`. No other model and no memory is ever given one, and a forget deletes them with the parts.
+  { name: "steps", sql: `
+ALTER TABLE parts ADD COLUMN started INTEGER;
+ALTER TABLE parts ADD COLUMN ms INTEGER;
+ALTER TABLE messages ADD COLUMN said TEXT;
+CREATE TABLE thoughts (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL,
+  text TEXT NOT NULL, started INTEGER NOT NULL, ms INTEGER NOT NULL, PRIMARY KEY (message, nr)
+) STRICT;
+` },
   // In `bots`: whether it may administer Fenir. `admin_changes`: what one changed of Fenir's settings, in which answer. `bot`: whose setting, if it is a bot's. `was` and `became`: as they read.
   { name: "administers", sql: `
 ALTER TABLE bots ADD COLUMN administers INTEGER NOT NULL DEFAULT 0;

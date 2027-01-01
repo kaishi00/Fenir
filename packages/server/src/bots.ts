@@ -15,16 +15,19 @@ export const choiceOf = (r: Chosen): Choice | null => r.account === null ? null 
 export const cells = (c: Choice | null | undefined) => [c?.account ?? null, c?.model ?? null, c?.effort ?? null, Number(c?.fast ?? false)]
 export const chosen = "account = ?, model = ?, effort = ?, fast = ?"
 
-/** What a person can say of a bot. */
-export type About = { name?: string; personality?: string; instructions?: string; face?: Look | null; notices?: boolean; web?: boolean; browser?: boolean; commands?: Bot["commands"]; administers?: boolean; model?: Choice }
+const saved = (c: Choice | null | undefined) => (c ? JSON.stringify(c) : null)
+
+/** What a person can say of a bot. `taskModel`: null for that of each chat. */
+export type About = { name?: string; personality?: string; instructions?: string; face?: Look | null; notices?: boolean; web?: boolean; browser?: boolean; commands?: Bot["commands"]; administers?: boolean; model?: Choice; taskModel?: Choice | null }
 /** What the texts were when the person began to change them. */
 export type Was = { personality?: string; instructions?: string }
-export type BotRow = Chosen & { id: string; n: number; name: string; chat: string; created: number; personality: string; instructions: string; shape: string | null; color: string | null; notices: number; web: number; browser: number | null; browsed: number; commands: Bot["commands"] | null; administers: number }
+export type BotRow = Chosen & { id: string; n: number; name: string; chat: string; created: number; personality: string; instructions: string; shape: string | null; color: string | null; notices: number; web: number; browser: number | null; browsed: number; commands: Bot["commands"] | null; administers: number; task_model: string | null }
 
 const rows = "SELECT b.*, c.id AS chat FROM bots b JOIN chats c ON c.bot = b.id AND c.kind = 'bot-chat'"
 export const botOf = (r: BotRow): Bot => ({
   id: r.id, n: r.n, name: r.name, model: choiceOf(r), chat: r.chat, created: r.created, personality: r.personality, instructions: r.instructions,
   face: r.shape === null ? null : { shape: r.shape, color: r.color } as Look, notices: r.notices === 1, web: r.web === 1, browser: r.browser === 1, commands: r.commands ?? "contained", administers: r.administers === 1,
+  ...(r.task_model === null ? {} : { taskModel: JSON.parse(r.task_model) as Choice }),
 })
 export function findBot(db: Db, bot: string): BotRow {
   const row = db.prepare(`${rows} WHERE b.id = ?`).get(bot) as BotRow | undefined
@@ -55,8 +58,8 @@ export function withoutSecret(next: string, there = ""): string {
 /** Its Bot Chat has to be made with it. */
 export function insertBot(db: Db, id: string, o: About & { name: string }, now: number): void {
   if (db.prepare("SELECT 1 FROM gone_bots WHERE bot = ?").get(id)) throw new Refused("This bot was deleted.")
-  db.prepare("INSERT INTO bots (id, n, name, personality, instructions, shape, color, notices, web, browser, commands, administers, account, model, effort, fast, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(id, nextN(db), nameOf(o.name), withoutSecret(textOf("personality", o.personality ?? "")), withoutSecret(textOf("instructions", o.instructions ?? "")), o.face?.shape ?? null, o.face?.color ?? null, Number(o.notices ?? true), Number(o.web ?? true), o.browser === undefined ? null : Number(o.browser), o.commands ?? null, Number(o.administers ?? false), ...cells(o.model), now)
+  db.prepare("INSERT INTO bots (id, n, name, personality, instructions, shape, color, notices, web, browser, commands, administers, account, model, effort, fast, task_model, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(id, nextN(db), nameOf(o.name), withoutSecret(textOf("personality", o.personality ?? "")), withoutSecret(textOf("instructions", o.instructions ?? "")), o.face?.shape ?? null, o.face?.color ?? null, Number(o.notices ?? true), Number(o.web ?? true), o.browser === undefined ? null : Number(o.browser), o.commands ?? null, Number(o.administers ?? false), ...cells(o.model), saved(o.taskModel), now)
 }
 /** What everyone's first bot is. */
 export const first = { name: "Fenir", personality: personalities[0].text, face: { shape: "wolf", color: "blue" } } as const satisfies About
@@ -76,8 +79,8 @@ export function alterBot(db: Db, bot: string, o: About, now: number, was: Was = 
     keep(db, field, bot, row[field], next, now)
     return next
   }
-  db.prepare(`UPDATE bots SET n = ?, name = ?, personality = ?, instructions = ?, shape = ?, color = ?, notices = ?, web = ?, browser = ?, commands = ?, administers = ?, ${chosen} WHERE id = ?`)
-    .run(nextN(db), o.name === undefined ? row.name : nameOf(o.name), text("personality"), text("instructions"), face?.shape ?? null, face?.color ?? null, Number(o.notices ?? row.notices === 1), Number(o.web ?? row.web === 1), o.browser === undefined ? row.browser : Number(o.browser), o.commands ?? row.commands, Number(o.administers ?? row.administers === 1), ...cells(o.model ?? choiceOf(row)), bot)
+  db.prepare(`UPDATE bots SET n = ?, name = ?, personality = ?, instructions = ?, shape = ?, color = ?, notices = ?, web = ?, browser = ?, commands = ?, administers = ?, task_model = ?, ${chosen} WHERE id = ?`)
+    .run(nextN(db), o.name === undefined ? row.name : nameOf(o.name), text("personality"), text("instructions"), face?.shape ?? null, face?.color ?? null, Number(o.notices ?? row.notices === 1), Number(o.web ?? row.web === 1), o.browser === undefined ? row.browser : Number(o.browser), o.commands ?? row.commands, Number(o.administers ?? row.administers === 1), o.taskModel === undefined ? row.task_model : saved(o.taskModel), ...cells(o.model ?? choiceOf(row)), bot)
   if (o.browser === false) db.prepare("UPDATE chats SET waits = 0 WHERE bot = ?").run(bot) // turned on again, it doesn't go on with what was before
 }
 /** Throws if this one can't be deleted, or not by this name. */

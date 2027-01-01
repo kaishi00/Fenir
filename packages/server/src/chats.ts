@@ -3,7 +3,7 @@
 // change takes the next number there, `n`, in the same transaction. Nothing else
 // says what an app has missed, so nothing may change any of it without that.
 import { randomUUID } from "node:crypto"
-import type { Bot, Card, Chat, Choice, Did, Message, Task, Update, Version } from "@fenir/protocol"
+import type { AnswerStep, Bot, Card, Chat, Choice, Did, Message, Task, Update, Version } from "@fenir/protocol"
 import { allBots, alterBot, botOf, cells, choiceOf, chosen, deleteBot, mayDelete, findBot, first, insertBot, versionsOf, type About, type Chosen, type Was } from "./bots.ts"
 import { Refused } from "./commands.ts"
 import { zoneNow } from "./days.ts"
@@ -14,6 +14,7 @@ import { requestsOf, usedIn } from "./tokens.ts"
 import { settle } from "./together.ts"
 import { waitingIn } from "./waiting.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
+import { stepsOf, works } from "./steps.ts"
 import { lastWords } from "./turns.ts"
 
 /** What an answer says that was cut off by a stop of the server. */
@@ -23,7 +24,7 @@ const page = 50, sessionsPage = 100, longestTitle = 200
 type ChatRow = Chosen & { id: string; bot: string; kind: Chat["kind"]; n: number; title: string; created: number; active: number; read: number; next: string | null; parent: string | null }
 type MessageRow = {
   id: string; chat: string; n: number; created: number; text: string; sender: Message["from"]
-  account: string | null; model: string | null; state: string | null; problem: string | null; until: number | null; since: string | null; count: string | null; kept: string | null; did: string | null; card: string | null
+  account: string | null; model: string | null; state: string | null; problem: string | null; until: number | null; since: string | null; count: string | null; kept: string | null; did: string | null; card: string | null; said: string | null; written: number | null
 }
 /** Something that a tool did, as it is saved: without its text, so that nothing forgotten stays here. */
 export type DidId = { kind: Did["kind"]; id?: string; /** A file that a page gave, and not one that the bot wrote. */ page?: true }
@@ -92,8 +93,8 @@ export function goalOf(db: Db, chat: string): string {
 }
 
 export function openChats(server: Server, now: () => number = Date.now) {
-  /** Answers being written now, whole. They are saved only every second, so this is ahead of the database. */
-  const live = new Map<string, { space: string; chat: string; text: string }>()
+  /** Answers being written now, whole. `thinking`: since when their model shows that it thinks. They are saved only every second, so this is ahead of the database. */
+  const live = new Map<string, { space: string; chat: string; text: string; thinking?: number; /** It saw a file that is deleted now, so what it thinks isn't saved. */ private?: true }>()
   const opened = new Set<string>()
   const shown = new Map<Did["kind"], (a: Access, id: string, did: DidId) => Did | undefined>([["searched", () => ({ kind: "searched" })], ["browsed", () => ({ kind: "browsed" })]])
   /** A card can change after it was sent, as when what it is about gets another name. */
@@ -151,17 +152,19 @@ export function openChats(server: Server, now: () => number = Date.now) {
     ...summary(r.id), ...(r.next === null ? {} : { next: JSON.parse(r.next) }), ...(waiting.length ? { waiting } : {}), ...(r.kind === "task" ? { task: taskOf(open(a), r.id, r.parent!) } : {}),
   } }
   const messageOf = (a: Access, r: MessageRow): Message => {
-    const writing = live.get(r.id) // apps make IDs too, so another person can have the same one
-    const all = { id: r.id, chat: r.chat, n: r.n, created: r.created, text: writing?.space === a.space ? writing.text : r.text }
+    const found = live.get(r.id), writing = found?.space === a.space ? found : undefined // apps make IDs too, so another person can have the same one
+    const all = { id: r.id, chat: r.chat, n: r.n, created: r.created, text: writing ? writing.text : r.text }
     if (r.sender === "person") { const files = filesWith(open(a), now)(r.id); return { ...all, from: "person", ...(files.length ? { files } : {}) } }
     if (r.sender === "fenir") {
       const card = JSON.parse(r.card!) as Card
       return { ...all, from: "fenir", card, ...cards.get(card.kind)?.(a, card as never, all.text) }
     }
+    const work = works(open(a))(r, writing?.thinking)
     return {
       ...all, from: "model", model: { account: r.account!, model: r.model! }, state: r.state as never,
       ...(r.problem === null ? {} : { problem: r.problem }), ...(r.until === null ? {} : { until: r.until }), ...(r.since === null ? {} : { since: r.since }), ...(r.count === null ? {} : { count: JSON.parse(r.count) }),
       ...(r.did === null ? {} : { did: (JSON.parse(r.did) as DidId[]).flatMap((d) => shown.get(d.kind)?.(a, d.id ?? "", d) ?? []) }),
+      ...(work ? { work } : {}), ...(r.said === null ? {} : { said: JSON.parse(r.said) }),
     }
   }
   function find(db: Db, chat: string): ChatRow {
@@ -319,6 +322,11 @@ export function openChats(server: Server, now: () => number = Date.now) {
       return { messages: some.reverse().map((r) => messageOf(a, r)), next: rows.length > page ? some[0]!.id : null }
     },
 
+    /** How an answer came about. */
+    steps(a: Access, chat: string, message: string): AnswerStep[] {
+      const { id } = this.message(a, chat, message)
+      return stepsOf(open(a), id)
+    },
     summary(a: Access, chat: string): { upto: number; text: string } | null {
       const db = open(a)
       find(db, chat)

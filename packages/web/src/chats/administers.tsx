@@ -22,6 +22,7 @@ export function administered(d: Changed): string {
   const shown = (x: string) => (x === "none" ? say("no limit") : x === "chat" ? say("that of each chat") : x), to = { was: shown(d.was), now: shown(d.now), bot: d.bot ?? "" }, on = d.now === "true"
   switch (d.name) {
     case "model": return d.bot === undefined ? say("Changed a bot’s default model from {was} to {now}.", to) : say("Changed the default model of {bot} from {was} to {now}.", to)
+    case "task_model": return d.bot === undefined ? say("Changed the model of a bot’s tasks from {was} to {now}.", to) : say("Changed the model of {bot}’s tasks from {was} to {now}.", to)
     case "reader_model": return say("Changed the model that reads chats in the background from {was} to {now}.", to)
     case "search": return on ? say("Turned on searching the web, for everyone’s bots.") : say("Turned off searching the web, for everyone’s bots.")
     case "search_service": return say("Changed what searches the web for everyone from {was} to {now}.", to)
