@@ -7,11 +7,14 @@ import { tidy } from "./open.ts"
 
 /** What a sentence or a mark can have put behind an address. */
 const behind = /[)\]}>.,;:!?'"*_~…’”»]$/, mostBehind = 10, longest = 4000
+/** Where a sentence can go on right behind an address, since Chinese and Japanese have no space there. */
+const wide = /[。，、；：！？（）「」『』【】〔〕《》〈〉“”‘’…｡､｢｣]/
 /** Every address in a text, also one written without `https://`. An end that may not belong to it is tried both ways. */
 export function* addressesIn(text: string): Generator<string> {
   for (const { 0: word, index } of text.matchAll(/https?:\/\/[^\s<>"`]+|(?<![\p{L}\p{N}@/:.\0-])[\p{L}\p{N}](?:[\p{L}\p{N}-]*\.)+\p{L}{2,}(?![\p{L}\p{N}@\0])(?::\d{1,5})?(?:[/?][^\s<>"`]*)?/giu)) {
     if (word.length > longest || word.includes("\0") || text[index + word.length] === "\0") continue // a part of it was forgotten
-    for (let some = word, n = 0; some && n <= mostBehind; some = some.slice(0, -1), n++) {
+    const ends = word.search(wide)
+    for (const way of ends < 0 ? [word] : [word, word.slice(0, ends)]) for (let some = way, n = 0; some && n <= mostBehind; some = some.slice(0, -1), n++) {
       for (const whole of /^https?:/i.test(some) ? [some] : [`https://${some}`, `http://${some}`]) { const it = tidy(whole); if (it) yield it }
       if (!behind.test(some)) break
     }
@@ -23,7 +26,7 @@ const mostLinks = 2000
 export function linksIn(text: string): string[] {
   const all = new Set<string>()
   for (const [, link] of text.matchAll(/\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)/gi)) all.add(link!)
-  for (const [word] of text.matchAll(/https?:\/\/[^\s<>"`]+/gi)) { if (all.size >= mostLinks) break; for (const it of addressesIn(word)) all.add(it) }
+  for (const [word] of text.matchAll(/https?:\/\/[^\s<>"`]+/gi)) { if (all.size >= mostLinks) break; for (const one of new Set([word, ...word.split(/(?=https?:\/\/)/i)])) for (const it of addressesIn(one)) all.add(it) } // two can stand side by side
   return [...all].slice(0, mostLinks)
 }
 

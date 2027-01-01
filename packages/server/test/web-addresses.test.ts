@@ -10,6 +10,7 @@ test("the addresses in a text are found as people write them", () => {
     ["Look at https://example.org/a?b=1&c=2#part.", "https://example.org/a?b=1&c=2"], ["(see https://example.org/a)", "https://example.org/a"], ["https://en.wikipedia.org/wiki/Bean_(plant)", "https://en.wikipedia.org/wiki/Bean_(plant)"],
     ["[beans](https://example.org/b)", "https://example.org/b"], ["<https://example.org/c>", "https://example.org/c"], ["**https://example.org/d**", "https://example.org/d"], ["What does example.org say?", "https://example.org/"], ["What does example.org say?", "http://example.org/"],
     ["www.example.org/garden, please", "https://www.example.org/garden"], ["HTTPS://Example.ORG/A", "https://example.org/A"], ["münchen.de/x", "https://xn--mnchen-3ya.de/x"], ["example.org:443/a", "https://example.org/a"],
+    ["请看https://example.org/beans。然后告诉我", "https://example.org/beans"], ["https://example.org/wiki/豆（植物）", "https://example.org/wiki/%E8%B1%86%EF%BC%88%E6%A4%8D%E7%89%A9%EF%BC%89"],
   ] as const) assert.ok(has(text, address), text)
   for (const text of ["ana@example.org", "first.last@example.org", "ftp://example.org/x", "3.5 percent", "e.g. this", "javascript:alert(1)"]) assert.deepEqual([...addressesIn(text)].filter((a) => a.includes("example") || a.includes("alert") || a.includes("3.5")), [], text)
   assert.ok(!has("example.org:8080/a", "https://example.org/a"))
@@ -22,6 +23,7 @@ test("the addresses in a text are found as people write them", () => {
 test("only whole addresses count as links in what a search gave", () => {
   const all = linksIn("See [beans](https://a.example/b_(plant)),[peas](https://a.example/peas) | https://a.example/c. Or node.js, b.example/d and [up](/up), javascript:alert(1)")
   for (const a of ["https://a.example/b_(plant)", "https://a.example/peas", "https://a.example/c"]) assert.ok(all.includes(a), a)
+  for (const a of ["https://a.example/one", "https://a.example/two"]) assert.ok(linksIn("https://a.example/one,https://a.example/two").includes(a), a)
   assert.deepEqual(all.filter((a) => /node|b\.example|alert|\/up/.test(a)), [])
   const began = performance.now()
   for (const text of ["](https://".repeat(1e5), `](https://a.b/${"(".repeat(1e5)}`, "https://a.b/c ".repeat(1e5)]) assert.ok(linksIn(text).length <= 2000)
