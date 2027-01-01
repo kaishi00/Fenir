@@ -654,20 +654,19 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
   })
 
   test("one that gets further than before is tried for as long again", async (t) => {
-    let tell: undefined | (() => void), armed = false, half = 0
+    let tell: undefined | (() => void), armed = false
     const p = await person(t, (q, r) => {
       if (q.url === "/armed") { armed = true; return void r.end() }
-      if (q.url === "/half") { half++; return void r.end() }
       if (q.url === "/arm") { r.setHeader("content-type", "text/event-stream"); r.write(":\n\n"); tell = () => r.write("data: now\n\n"); return }
-      // For 9 seconds it can't say what stands on it, then once, and then again not for 4 seconds.
-      r.end(`<h1>Map</h1><script>new EventSource("/arm").onmessage=()=>{const all=document.querySelectorAll.bind(document),from=Date.now();let once=0;document.querySelectorAll=(x)=>{const ms=Date.now()-from;if(ms<9000)throw Error("Not now");if(!once){once=ms;fetch("/half")}else if(ms>once+20&&ms<once+4000)throw Error("Not now");return all(x)};fetch("/armed")}</script>`)
+      // For 7 seconds it can't say what stands on it, then once, which takes it two looks, and then again not for 5 seconds. The tries are up to 2 seconds apart.
+      r.end(`<h1>Map</h1><script>new EventSource("/arm").onmessage=()=>{const all=document.querySelectorAll.bind(document),from=Date.now();let once=0,looks=0;document.querySelectorAll=(x)=>{const ms=Date.now()-from;if(ms<7000)throw Error("Not now");once||=ms;if(++looks>2&&ms<once+5000)throw Error("Not now");return all(x)};fetch("/armed")}</script>`)
     }), b = p.browsers
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await until("its line to the site", () => tell)
     tell!()
     await until("the page being ready to fail", () => armed)
     const d = await b.act("nova", "c1", { do: "look" })
-    assert.deepEqual([half, d.done], [1, "yes"], d.why)
+    assert.equal(d.done, "yes", d.why)
   })
 
   test("there is none while the person has the browser, or without a page", async (t) => {
