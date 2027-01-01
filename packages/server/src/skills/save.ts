@@ -10,11 +10,10 @@ import { forgotIn, readable } from "../memory/readable.ts"
 import { looksSecret } from "../memory/secrets.ts"
 import { given } from "../memory/tools.ts"
 import { NotFound, transaction, type Access, type Db } from "../storage.ts"
-import { estimate } from "../tokens.ts"
 import { sameWork } from "./find.ts"
 import { rewritten } from "./header.ts"
 import { asksForSkill, learns } from "./learn.ts"
-import { lineOf, onePart, type SkillRef } from "./shown.ts"
+import { lineOf, type SkillRef } from "./shown.ts"
 import { filesIn, filesOf, sameName, slug, textOf, type Row, type Skills } from "./store.ts"
 import { writing, type SkillUse } from "./use.ts"
 
@@ -78,9 +77,8 @@ export function openSkillSaves(chats: Chats, skills: Skills, use: SkillUse, mean
     const all = known(), there = all.find((r) => sameName(r.name, name)), vectors = new Map(use.meanings(db, bot).map((m) => [m.id, m.vector])), others = all.filter((r) => r !== there && !r.off).map((r) => ({ ...r, vector: vectors.get(r.id) }))
     if (text === undefined) throw new Refused('Say in "text" how the work is done.')
     if (looksSecret([name, description ?? "", text].join("\n"))) throw new Refused("Not suggested: that holds a password, key or number that must stay secret. Leave it out.")
-    if (estimate(text) > onePart) throw new Refused("Not suggested: that is too long to be read at once. Keep only what you wouldn't know without it.")
     if (there?.off) throw new Refused("Not suggested: the person turned off your skill of this name. They can turn it on again on the Skills page.")
-    if (there && !use.isOpen(db, chat, now.start, there.id)) throw new Refused("Not suggested: you have a skill of this name. Open it first, so that nothing in it is lost.")
+    if (there && !use.isRead(db, chat, now.start, there.id)) throw new Refused("Not suggested: you have a skill of this name. Open it first, with all its parts, so that nothing in it is lost.")
     if (!there) {
       if (!description) throw new Refused('Not suggested: say in "description" what it does and when to use it.')
       const same = sameWork(others, `${name.replaceAll("-", " ")} ${description}`, vector)

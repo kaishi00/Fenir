@@ -136,12 +136,25 @@ describe("a skill in a chat", { tags: ["skill.use"] }, () => {
     }
   })
 
-  test("at most three are opened for one answer", async (t) => {
+  test("it opens as many as the work needs, and the person picks as many as they like", async (t) => {
     const h = await home(t), chat = await h.open()
-    for (const n of [1, 2, 3, 4]) { await h.add(`way-${n}`); h.a.ai.next.push({ name: "skill", input: { do: "open", name: `way-${n}` } }) }
+    const all: Skill[] = []
+    for (const n of [1, 2, 3, 4, 5]) { all.push(await h.add(`way-${n}`)); h.a.ai.next.push({ name: "skill", input: { do: "open", name: `way-${n}` } }) }
     await h.say(chat, "All of them")
-    assert.equal(given(last(h.a)).filter((x) => x.includes("<skill")).length, 3)
-    assert.match(given(last(h.a)).at(-1)!, /opened 3 skills/)
+    assert.equal(given(last(h.a)).filter((x) => x.includes("<skill")).length, 5)
+    const other = await h.open()
+    await h.say(other, "With all of them", all.map((s) => s.id))
+    assert.equal(h.a.ai.notes.at(-1)!.join().match(/<skill name/g)!.length, 5)
+  })
+
+  test("a search says when it found more, and gives those too", async (t) => {
+    const h = await home(t), chat = await h.open(), names = Array.from({ length: 7 }, (_, i) => `${i % 2 ? "baking" : "grilling"}-${i}`), look = async (part?: number) => { h.a.ai.next.push({ name: "skill", input: { do: "find", words: "baking grilling", ...(part ? { part } : {}) } }); await h.say(chat, "Look"); return given(last(h.a)).at(-1)! }
+    for (const n of names) await h.add(n)
+    const first = await look(), second = await look(2)
+    assert.match(first, /There are more: find the same with part 2\.$/)
+    assert.doesNotMatch(second, /There are more/)
+    assert.deepEqual([...`${first}\n${second}`.matchAll(/^- (\w+-\d)/gm)].map((m) => m[1]).sort(), names.toSorted())
+    assert.match(await look(3), /no more/)
   })
 
   test("one that stands out for a message and isn't in the list goes along by its name, once", async (t) => {

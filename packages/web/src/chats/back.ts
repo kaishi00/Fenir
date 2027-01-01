@@ -10,7 +10,7 @@ export function bringBack(id: string): boolean {
   const u = takeBack(id)
   if (!u) return false
   const chat = pathOf({ id: "chat", chat: u.chat })
-  if (u.skills) keepPicked(chat, [...u.skills, ...pickedFor(chat).filter((p) => !u.skills!.some((s) => s.id === p.id))].slice(0, 3))
+  if (u.skills) keepPicked(chat, [...u.skills, ...pickedFor(chat).filter((p) => !u.skills!.some((s) => s.id === p.id))])
   // Without it, a session that it would have started isn't there at all.
   if (u.make && !app.get().unsent.some((x) => x.chat === u.chat)) return toNew(u.make.bot, giveBack(chat, u.text), chat)
   giveBack(chat, u.text)

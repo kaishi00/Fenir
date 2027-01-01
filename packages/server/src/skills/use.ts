@@ -19,7 +19,8 @@ import { filesIn, textOf, type Row } from "./store.ts"
 export const ceiling = 450
 /** How many the list has: those that the bot uses most. No more, so that there is room to name others with a message, since a model that isn't shown a name hardly ever looks (scripts/stage3/skills-worth.ts). */
 const listed = 3
-const mostOpened = 3, mostPicked = 3, mostFound = 5, meaningMs = 150, stuckMs = 60_000
+/** Of those that a search finds, as many at once. The next ones come as its next part. */
+const atOnce = 5, meaningMs = 150, stuckMs = 60_000
 const main = "SKILL.md"
 /**
  * `more`: whether there are others than those that the list names. A skill is worth its tokens for what a model can't know. Told to open one even if
@@ -112,24 +113,23 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
     const there = db.prepare("SELECT p.message, p.skill FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created >= ? AND p.skill IS NOT NULL").all(chat, now_.start).map((r) => ({ message: r.message as string, ref: JSON.parse(r.skill as string) as SkillRef }))
     const picked = path === main && part === 1 && db.prepare("SELECT 1 FROM skill_picks s JOIN messages m ON m.id = s.message WHERE m.chat = ? AND m.created >= ? AND s.skill = ?").get(chat, now_.start, s.id)
     if (picked || there.some((x) => "open" in x.ref && x.ref.open === s.id && x.ref.path === path && x.ref.part === part)) throw new Refused("This is open in this chat already. Follow it from there.")
-    const mine = new Set(there.flatMap((x) => (x.message === now_.id && "open" in x.ref ? [x.ref.open] : [])))
-    if (!mine.has(s.id) && mine.size >= mostOpened) throw new Refused(`You have opened ${mostOpened} skills for this already. Go on with those.`)
     if (path === main && part === 1) used(db, s, bot, "bot")
     return { text: `Opened ${s.name}.`, skill: ref }
   }
   const used = (db: Db, s: Pick<Row, "id" | "tokens">, bot: string, by: "person" | "bot") => { db.prepare("INSERT INTO skill_uses (skill, bot, at, tokens, by) VALUES (?, ?, ?, ?, ?)").run(s.id, bot, now(), s.tokens, by) }
-  async function find(a: Access, chat: string, words: unknown): Promise<{ text: string; skill?: SkillRef }> {
+  async function find(a: Access, chat: string, words: unknown, part: number): Promise<{ text: string; skill?: SkillRef }> {
     if (typeof words !== "string" || !words.trim()) throw new Refused('Say in "words" what the work is.')
     const vector = await meaning?.of(words, AbortSignal.timeout(2000)).catch(() => undefined), db = chats.open(a), { bot } = chats.get(a, chat), known = new Map(meanings(db, bot).map((m) => [m.id, m.vector]))
-    const found = closest(db, usable(db, bot).map(({ id, name, description }) => ({ id, name, description, vector: known.get(id) })).toArray(), words, vector).slice(0, mostFound).map((s) => s.id)
-    return found.length ? { text: "Looked for skills.", skill: { found } } : { text: "No skill of yours is about that. Do it without one." }
+    const found = closest(db, usable(db, bot).map(({ id, name, description }) => ({ id, name, description, vector: known.get(id) })).toArray(), words, vector).map((s) => s.id), now = found.slice((part - 1) * atOnce, part * atOnce)
+    if (found.length && !now.length) return { text: "There are no more of them." }
+    return found.length ? { text: "Looked for skills.", skill: { found: now, ...(found.length > part * atOnce ? { next: part + 1 } : {}) } } : { text: "No skill of yours stands out for that. Look with other words if you know that there is one, or do it without." }
   }
 
   const tool: Tool = {
     ...described, work: "too",
     there: (a, chat) => usable(chats.open(a), chats.get(a, chat).bot).some(() => true),
     async run(a, chat, input) {
-      if (input.do === "find") return find(a, chat, input.words)
+      if (input.do === "find") return find(a, chat, input.words, Number.isSafeInteger(input.part) && (input.part as number) > 0 ? input.part as number : 1)
       if (input.do !== "open") throw new Refused('"do" is find or open.')
       const { skill, ...given } = open(a, chat, input)
       return { ...given, skill, did: { kind: "skill", id: (skill as { open: string }).open } }
@@ -143,7 +143,15 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
 
   return {
     tool, meanings,
-    isOpen: (db: Db, chat: string, start: number, skill: string): boolean => openIn(db, chat, start).includes(skill),
+    /** Whether the chat has all of its instructions: it wrote them itself, or each part was opened. The person's pick gives the first. */
+    isRead(db: Db, chat: string, start: number, skill: string): boolean {
+      const refs = db.prepare("SELECT p.skill FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created >= ? AND p.skill IS NOT NULL").all(chat, start).map((r) => JSON.parse(r.skill as string) as SkillRef)
+      if (refs.some((r) => "saved" in r && r.saved === skill)) return true
+      const has = new Set(refs.flatMap((r) => ("open" in r && r.open === skill && r.path === main ? [r.part] : [])))
+      if (openIn(db, chat, start).includes(skill)) has.add(1)
+      for (let part = 1; opened(db, skill, main, part) !== undefined; part++) if (!has.has(part)) return false
+      return true
+    },
     /** What a request says of them before the summary that it begins with. */
     list: (a: Access, chat: string) => (summary: string | null): string => { const db = chats.open(a); return inList(db, chat, chats.get(a, chat).bot, summary).text },
     /** Once a request has gone out with it. In the caller's transaction. */
@@ -177,7 +185,6 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
     },
     /** Saves with a message what the person picked for it. In the caller's transaction. */
     pick(db: Db, chat: string, message: string, ids: string[]): void {
-      if (ids.length > mostPicked) throw new Refused(`Pick at most ${mostPicked} skills for one message.`)
       const { bot } = db.prepare("SELECT bot FROM chats WHERE id = ?").get(chat) as { bot: string }
       for (const [nr, id] of [...new Set(ids)].entries()) {
         const s = db.prepare("SELECT s.id, s.tokens FROM skills s JOIN skill_bots b ON b.skill = s.id WHERE s.id = ? AND b.bot = ? AND s.off = 0").get(id, bot) as Pick<Row, "id" | "tokens"> | undefined

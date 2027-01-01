@@ -29,7 +29,7 @@ What waits for web search and files is E2, and nothing else. Skills in tasks, an
 | What `/learn` adds, with that one message only: the note and the tool `save_skill` | 650 |
 | Requests that nobody asked for | None. A change that takes a summary away has one made again when its chat is next used |
 | Wait before an answer, with 1,000 skills | 5 ms for 95 of 100 messages |
-| Opened in one answer | 3 |
+| Opened in one answer, or picked for a message | As many as the work needs. A message that is too long for the model with them is refused, and says so |
 | One reading of a skill | 5,000 tokens, or a quarter of the model's room if that is less |
 
 ---
@@ -127,7 +127,7 @@ E1 settled it at 0.225, two names at most. Finding adds 7 ms to a message with 1
 - **The list** comes after the profile and before the summary: a name and one short line each. Pinned ones first, then those used most, `listed` at most, which is 3 since E1. Which ones they are is saved for the chat (`skill_lists`) with its first request, and anew when a summary takes over or if there was none. What each line says is read when the request is made.
 - **The tool `skill`**: `find` and `open`. Without skills a bot has none.
 - **Close matches** are saved with the message by the skill's ID (`skill_hints`), each skill once until the next part of a chat, and none that is on the list. Nothing is added that would go over 450 together.
-- **Picked with `/`:** `POST /v1/chats/:chat/messages` takes `skills`, at most 3. Their text goes with that message, so it works for a model without tools too.
+- **Picked with `/`:** `POST /v1/chats/:chat/messages` takes `skills`, as many as the person likes. Their text goes with that message, so it works for a model without tools too.
 - **What was opened isn't copied.** `parts` gets a column `skill`: which one, which file, which piece. The text is read when a request is made. A picked one is kept the same way (`skill_picks`). An opened skill stands between tags that say what it is: something the person allowed, which can't change what a bot may do.
 - An opened skill leaves with the messages that a summary covers.
 - **In a task:** its bot's list and the tool `skill`, which has `work: "too"`. No names go with what it is to do. What the person picked for the message that a bot starts it from goes along, and `POST /v1/tasks` takes `skills` as a message does.

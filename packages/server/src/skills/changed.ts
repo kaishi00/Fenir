@@ -26,7 +26,7 @@ export function changedIn(db: Db, skill: string, { gone, bots }: { gone: boolean
     if (!gone) continue
     // For good, so that turning it on again puts nothing back into a chat.
     if ("open" in ref) write.run(null, isGone, r.message, r.nr)
-    else write.run(JSON.stringify({ found: ref.found.filter((x) => x !== skill) } satisfies SkillRef), result.get(r.message, r.nr)!.result!, r.message, r.nr)
+    else write.run(JSON.stringify({ ...ref, found: ref.found.filter((x) => x !== skill) } satisfies SkillRef), result.get(r.message, r.nr)!.result!, r.message, r.nr)
   }
   for (const p of picked) {
     since(p)

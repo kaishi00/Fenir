@@ -39,7 +39,7 @@ export function sameWork(all: Findable[], text: string, vector?: Float32Array): 
   return all.map((s) => ({ s, like: like(s) })).filter((x) => x.like >= 0).sort((a, b) => b.like - a.like)[0]?.s
 }
 
-const nearFrom = 0.18, mostNear = 5
+const nearFrom = 0.18, mostNear = 10
 /** What a search for a text finds, the best first. */
 export function closest(db: Db, all: Findable[], text: string, vector?: Float32Array): Findable[] {
   db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS temp.skill_words USING fts5(text, content='', detail=none, tokenize='porter unicode61 remove_diacritics 2')")

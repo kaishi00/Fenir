@@ -13,12 +13,10 @@ import { Slide } from "./slide.tsx"
 import { askMine, Over } from "./state.ts"
 
 export type Picked = { id: string; name: string }
-/** As many as the server takes with one message. */
-const most = 3
 const spot = (where: string) => `${where} skills`
 /** Those that go with what is written there. They stay on this device with it. */
 export function pickedFor(where: string): Picked[] {
-  try { return (JSON.parse(draft(spot(where))) as Picked[]).filter((p) => typeof p.id === "string" && typeof p.name === "string").slice(0, most) } catch { return [] }
+  try { return (JSON.parse(draft(spot(where))) as Picked[]).filter((p) => typeof p.id === "string" && typeof p.name === "string") } catch { return [] }
 }
 export const keepPicked = (where: string, all: Picked[]): void => keep(spot(where), all.length ? JSON.stringify(all) : "")
 
@@ -36,7 +34,7 @@ export function useSlash({ page, bot, text, onText }: { page: string; bot: Bot |
   // Written out, it needs no picking, and Enter sends it.
   const rows: (typeof learn | Skill)[] = find?.from === 0 && w !== "learn" && "learn".startsWith(w) ? [learn, ...skills] : skills
   // With words that no skill has, it is just a text with a "/" in it.
-  const open = !!find && (rows.length > 0 || !w), full = picked.length >= most, now = Math.min(at, rows.length - 1)
+  const open = !!find && (rows.length > 0 || !w), now = Math.min(at, rows.length - 1)
   useLayoutEffect(() => setPicked(pickedFor(where)), [where])
   useLayoutEffect(() => setFind(undefined), [page]) // the list stays when the bots only come after one began to type
   useLayoutEffect(() => {
@@ -56,7 +54,6 @@ export function useSlash({ page, bot, text, onText }: { page: string; bot: Bot |
       t.focus()
       return
     }
-    if (full) return
     t.setRangeText("", f.from, f.from + f.words.length + 1, "end")
     setFind(undefined)
     put([...picked, { id: s.id, name: s.name }])
@@ -91,8 +88,7 @@ export function useSlash({ page, bot, text, onText }: { page: string; bot: Bot |
       look()
     }}><Icon name="skill" size={18} /></button>,
     list: open && <div className="slash" ref={list} onPointerDown={(e) => e.preventDefault()}>
-      {full && !rows.includes(learn) ? <p className="small muted" role="status">Three skills go with a message at most. Take one off first.</p>
-        : rows.length ? <div role="listbox" id={id} aria-label="Skills">{rows.map((s, i) => <div key={s.id} id={`${id}${s.id}`} className="pick" role="option" aria-selected={i === now} {...(i === now ? { "data-chosen": "" } : {})} onClick={() => choose(s)}><b>{s.name}</b><span className="small">{s.description}</span></div>)}</div>
+      {rows.length ? <div role="listbox" id={id} aria-label="Skills">{rows.map((s, i) => <div key={s.id} id={`${id}${s.id}`} className="pick" role="option" aria-selected={i === now} {...(i === now ? { "data-chosen": "" } : {})} onClick={() => choose(s)}><b>{s.name}</b><span className="small">{s.description}</span></div>)}</div>
         : <p className="small muted" role="status">{!all ? "Loading your skills" : mine!.length ? "All of its skills go with this message already." : <>{bot?.name ?? "This bot"} has no skills yet. <a className="text-button" {...linkTo({ id: "skills" })}>Open Skills</a></>}</p>}
     </div>,
     chips: picked.length > 0 && <ul className="picked" aria-label="Skills for this message">{picked.map((p) => <li key={p.id} ref={rise0}><span>{p.name}</span><button type="button" aria-label={`Take ${p.name} off`} onClick={() => { put(picked.filter((x) => x !== p)); text.current!.focus() }}><Icon name="close" size={15} /></button></li>)}</ul>,

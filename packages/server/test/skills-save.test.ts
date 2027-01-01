@@ -10,6 +10,7 @@ import { rewritten } from "../src/skills/header.ts"
 import { fenirSays } from "../src/chats.ts"
 import { asksForSkill, learns } from "../src/skills/learn.ts"
 import { learnsNow } from "../src/skills/save.ts"
+import { partsOf } from "../src/skills/shown.ts"
 import { estimate } from "../src/tokens.ts"
 import { app } from "./app.ts"
 
@@ -93,6 +94,17 @@ describe("a bot looks back and suggests a skill", { tags: ["skill.save"] }, () =
     assert.deepEqual(about(), [false, 0])
   })
 
+  test("a long one can be saved, and is changed only once all its parts were read", async (t) => {
+    const h = await home(t), long = Array.from({ length: 1500 }, (_, i) => `${i}. Do step ${i} of the work.`).join("\n"), change = { name: "long-work", text: `${long}\nThen rest.` }
+    await h.add("long-work", { instructions: long })
+    await h.uses({ do: "open", name: "long-work" }, "Look")
+    assert.match((await h.uses(change)).heard, /all its parts/)
+    for (let part = 2; part <= partsOf(long).length; part++) await h.uses({ do: "open", name: "long-work", part }, "Go on")
+    assert.ok(partsOf(long).length > 1)
+    await h.keeps(change)
+    assert.match(await h.whole((await h.list())[0]!.id), /Then rest\./)
+  })
+
   test("nothing is saved until the person agrees, and they can take it back", async (t) => {
     const h = await home(t), { heard, did } = await h.uses(good), card = did[0] as Extract<Did, { kind: "skill-card" }>
     assert.match(heard, /Not saved yet: the person sees a card/)
@@ -114,10 +126,9 @@ describe("a bot looks back and suggests a skill", { tags: ["skill.save"] }, () =
     assert.deepEqual([no.answer, no.text, no.name, await h.list()], ["declined", null, "weekly-report", []])
   })
 
-  test("what can't be a skill: a password, too long, no description, and a name that is turned off", async (t) => {
+  test("what can't be a skill: a password, no description, and a name that is turned off", async (t) => {
     const h = await home(t)
     assert.match((await h.uses({ ...good, text: "The password: hunter2-secret" })).heard, /must stay secret/)
-    assert.match((await h.uses({ ...good, text: "word ".repeat(6000) })).heard, /too long/)
     assert.match((await h.uses({ ...good, description: "" })).heard, /"description"/)
     assert.match((await h.uses({ ...good, name: "!!" })).heard, /"name"/)
     assert.match((await h.uses({ ...good, text: undefined })).heard, /"text"/)
