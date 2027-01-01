@@ -1,6 +1,6 @@
 // Back, and the keys that work on every page.
 import type { Page } from "@playwright/test"
-import { box, button, chat, expect, test } from "./app.ts"
+import { box, button, chat, expect, limits, test, toTask } from "./app.ts"
 
 const four = { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" } as const, tasks = { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-2" } as const
 const path = (page: Page) => new URL(page.url()).pathname, onPhone = (page: Page) => page.viewportSize()!.width <= 760
@@ -151,6 +151,7 @@ test("what one person wrote for a new task is never there for another on the sam
 test("back closes a menu in a panel, and the panel stays", { tag: "@app.back" }, async ({ page, open }) => {
   await open("tasks", tasks)
   await openTasks(page)
+  await limits(page).click()
   await theTasks(page).getByRole("button", { name: /at once, change$/ }).click()
   await expect(page.getByRole("menu")).toBeVisible()
   await page.goBack()
@@ -163,7 +164,7 @@ test("back closes a menu in a panel, and the panel stays", { tag: "@app.back" },
 test("a task that is beside the page again after loading it stays when back closes what lies over it", { tag: "@app.back" }, async ({ page, open }) => {
   test.skip(onPhone(page), "a task is the page there")
   await open("tasks", tasks)
-  await page.getByRole("link", { name: "Open the task" }).first().click()
+  await toTask(page).click()
   await expect(task(page)).toBeVisible()
   await page.reload()
   await expect(task(page)).toBeVisible()

@@ -110,7 +110,7 @@ test("Ana allows Claude plans, signs in to hers from her browser, and her bot an
   await h.owner("Ana")
   const page = await h.enter("Ana")
   await page.getByRole("link", { name: /^Add a model/ }).click()
-  await page.getByRole("switch", { name: "People here may use their own Claude plan" }).click()
+  await page.getByRole("switch", { name: "Claude", exact: true }).click()
   await page.getByRole("button", { name: /^Claude plan/ }).click()
   await page.getByRole("button", { name: "Start Claude Code’s sign-in" }).click()
   await expect(page.getByRole("link", { name: /claude\.example/ })).toBeVisible()
