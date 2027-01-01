@@ -80,6 +80,8 @@ export type Context = {
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
+  /** The part of a file that it asks for, if it doesn't want all of it. */
+  range: string | undefined
   /** The signed-in person. Throws if there is none. */
   person(): string
   session(): Session
@@ -203,7 +205,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
         }
         const c: Omit<Context, "body"> = {
           server, people, commands, runnerAsks, jobs, browser, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, schedules, follows, reader, memory, asks, approvals, kept, long, skills, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, awake: o.awake, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
-          lastEventId: req.headers["last-event-id"] as string | undefined,
+          lastEventId: req.headers["last-event-id"] as string | undefined, range: req.headers.range,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),
           setCookie(secret) {

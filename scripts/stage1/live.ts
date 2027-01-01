@@ -75,7 +75,8 @@ export const goesOff = (l: Live, how: "restart" | "power"): Promise<string> => {
   return c.check(() => off(l, c, how))
 }
 async function off(l: Live, c: ReturnType<typeof commands>, how: "restart" | "power"): Promise<string> {
-  const id = await c.start(l.seconds ?? 3600)
+  const id = await c.start(l.seconds ?? 3600), now = await c.view(id)
+  needs(now.state === "running", `The command was over at once, so nobody has to go to that computer: ${now.state === "settled" && said(l, now.outcome)}`)
   l.tell(`${how === "restart" ? "Restart that computer now, the normal way. When it is back, start the runner again."
     : "Pull the plug of that computer now. After 2 minutes plug it back in, start it, and start the runner again."} If the server is on it too, start the server first and the runner 2 minutes later.`)
   const away = await until(l, 15, "the computer to go away", async () => { const v = await c.view(id); return v.connection !== "connected" && v })
