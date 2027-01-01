@@ -25,7 +25,7 @@ async function keeps(page: Page) {
     else {
       const body = q.postDataBuffer()!, n = Number(url.searchParams.get("still"))
       s.given.push(s.last = { still: body.subarray(0, n), moving: body.subarray(n) })
-      s.bot.picture = { id: url.searchParams.get("id"), moves: body.length > n }
+      s.bot.picture = { id: url.searchParams.get("id"), moves: body.length > n, color: url.searchParams.get("color") }
     }
     await r.fulfill({ json: { bot: s.bot } })
   })
@@ -158,6 +158,20 @@ test("a new bot waits for the picture that is still being made, and keeps what w
   await expect(page).toHaveURL(/\/chat\//, { timeout: 20_000 })
   await expect(page.getByRole("heading", { level: 1, name: "Kiko" })).toBeVisible()
   await expect.poll(() => s.given.length).toBe(1)
+})
+
+test("what belongs to a bot takes its picture's color, until one picks another", { tag: ["@bot.picture", "@bot.make"] }, async ({ page, open }) => {
+  await open("own-bots", kiko)
+  const s = await start(page), own = profile(page).getByRole("radio", { name: "Its own" }), before = await own.locator("i").evaluate((e) => getComputedStyle(e).color)
+  await pick(page, photo())
+  await button(page, "Use it").click()
+  await expect.poll(() => s.bot?.picture?.color).toMatch(/^#[0-9a-f]{6}$/)
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(s.bot.picture.color.slice(i, i + 2), 16))
+  await expect(own.locator("i")).toHaveCSS("color", `rgb(${r}, ${g}, ${b})`)
+  expect(before).not.toBe(`rgb(${r}, ${g}, ${b})`)
+  await expect(own).toBeChecked()
+  await expect(profile(page).getByRole("radiogroup", { name: "Face" })).toHaveCount(0)
+  await expect(profile(page).getByRole("radio", { name: "Mint" })).toBeVisible()
 })
 
 test("a video can be used to its very end, also when that is between two steps", { tag: "@bot.picture" }, async ({ page, open }) => {

@@ -102,7 +102,7 @@ export const dropPicture = (id: string): Promise<unknown> => shelfFor("readwrite
 /** A bot's picture, by its ID, as far as it was fetched. */
 export type Kept = { still?: Blob; moving?: Blob }
 /** What someone chose for a bot that the server doesn't have yet. `made`: null takes its picture away. `held`: the bot isn't made yet. */
-export type Given = { id: string; made: { still: Blob; moving: Blob | null } | null; how: "held" | "saving" | "waits" | "refused"; why?: string }
+export type Given = { id: string; made: { still: Blob; moving: Blob | null; color?: string } | null; how: "held" | "saving" | "waits" | "refused"; why?: string }
 const begins = (word: string) => IDBKeyRange.bound(`${word} `, `${word} \uffff`)
 /** Only this person's. */
 export async function readFaces(person: string): Promise<{ faces: Record<string, Kept>; given: Record<string, Given> }> {

@@ -811,4 +811,6 @@ UPDATE bots SET color = NULL, shape = CASE shape WHEN 'fox' THEN 'cat' WHEN 'owl
 UPDATE bots SET n = (SELECT n FROM counter) + (SELECT count(*) FROM bots b WHERE b.shape <> 'letter' AND b.rowid <= bots.rowid) WHERE shape <> 'letter';
 UPDATE counter SET n = n + (SELECT count(*) FROM bots WHERE shape <> 'letter');
 ` },
+  // The strongest color of a bot's own picture. Null: an app that doesn't say gave it.
+  { name: "picture-colors", sql: "ALTER TABLE bot_pictures ADD COLUMN color TEXT" },
 ]

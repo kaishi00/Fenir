@@ -15,7 +15,7 @@ function aboutIn(b: Fields): About {
   const face = b.face === undefined || b.face === null ? b.face : object(b.face, "face"), shape = face && oneOf(face.shape, "shape", shapes)
   return {
     ...maybe(b, "name", "personality", "instructions"),
-    ...(face === undefined ? {} : { face: face && { shape: shape!, color: face.color === null && shape !== "letter" ? null : oneOf(face.color, "color", faceColors) } }),
+    ...(face === undefined ? {} : { face: face && { shape: shape!, color: face.color === null ? null : oneOf(face.color, "color", faceColors) } }),
     ...(b.notices === undefined ? {} : { notices: yes(b.notices, "notices") }),
     ...(b.web === undefined ? {} : { web: yes(b.web, "web") }),
     ...(b.browser === undefined ? {} : { browser: yes(b.browser, "browser") }),

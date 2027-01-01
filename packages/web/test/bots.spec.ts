@@ -56,14 +56,11 @@ test("a new bot starts with a face that no other has, which brings its color, an
   await page.getByRole("radio", { name: "Letter" }).click()
   await field(page, "Name").fill("Kiko")
   await expect(face).toHaveAttribute("data-letter", "K")
-  await expect(own).toHaveCount(0)
+  await expect(own).toBeChecked()
   await mint.click()
   await expect(face).toHaveCSS("background-color", "rgb(127, 220, 196)")
   await page.getByRole("radio", { name: "Teapot" }).click()
-  await expect(own).toBeChecked()
-  // One that was picked stays with the next drawing.
-  await mint.click()
-  await page.getByRole("radio", { name: "Moon" }).click()
+  // One that was picked stays with the next one.
   await expect(mint).toBeChecked()
   await own.click()
   await expect(own).toBeChecked()

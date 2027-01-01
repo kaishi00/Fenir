@@ -42,7 +42,7 @@ describe("a person's own bots", { tags: ["bot.make"] }, () => {
   test("what isn't valid is refused, and changes nothing", async (t) => {
     const { a, ana, fenir } = await setup(t), make = (o: object) => a.call(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Kiko", ...o })
     for (const [o, status] of [[{ name: " " }, 409], [{ name: "a\nb" }, 409], [{ name: "x".repeat(41) }, 409], [{ name: undefined }, 400], [{ personality: "x".repeat(most.personality + 1) }, 409], [{ instructions: "x".repeat(most.instructions + 1) }, 409],
-      [{ face: { shape: "dragon", color: "ice" } }, 400], [{ face: { shape: "wolf" } }, 400], [{ face: { shape: "letter", color: null } }, 400], [{ face: { shape: "fox", color: "amber" } }, 400], [{ notices: 1 }, 400], [{ id: "../up" }, 400]] as const) {
+      [{ face: { shape: "dragon", color: "ice" } }, 400], [{ face: { shape: "wolf" } }, 400], [{ face: { shape: "fox", color: "amber" } }, 400], [{ notices: 1 }, 400], [{ id: "../up" }, 400]] as const) {
       assert.equal((await make(o)).status, status, JSON.stringify(o).slice(0, 60))
       if (!("id" in o)) assert.equal((await a.call(ana, "PATCH", `/v1/bots/${fenir.id}`, o)).status, "name" in o && o.name === undefined ? 400 : status, JSON.stringify(o).slice(0, 60))
     }

@@ -31,7 +31,7 @@ export function beginEdits(): void {
 }
 export const endEdits = (): void => { edits.set({}); running.clear(); clearTimeout(later) }
 
-export const faceIn = (x: string): Look | null => { const [shape, color] = x.split(" "), s = shapes.find((s) => s === shape), c = faceColors.find((c) => c === color); return s && (c || s !== "letter") ? { shape: s, color: c ?? null } : null }
+export const faceIn = (x: string): Look | null => { const [shape, color] = x.split(" "), s = shapes.find((s) => s === shape), c = faceColors.find((c) => c === color); return s ? { shape: s, color: c ?? null } : null }
 export const faceAs = (f: Look | null): string => (f ? [f.shape, ...(f.color ? [f.color] : [])].join(" ") : "")
 /** Nothing: none of its own. */
 export const modelIn = (x: string): Choice | null => (x ? JSON.parse(x) as Choice : null)

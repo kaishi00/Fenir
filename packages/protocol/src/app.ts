@@ -94,11 +94,13 @@ export type Bot = {
   taskModel?: Choice
 }
 export const commandLevels = ["off", "contained", "ask", "trusted"] as const
-/** `color`: the one a person picked. Null: what the drawing brings. A letter always has one. */
+/** `color`: the one a person picked. Null: what its picture, its drawing or its letter brings. */
 export type Look = { shape: (typeof shapes)[number]; color: (typeof faceColors)[number] | null }
 export const shapes = ["letter", "wolf", "cat", "octopus", "astronaut", "diver", "robot", "frog", "ghost", "cabin", "lighthouse", "balloon", "cactus", "moon", "volcano", "teapot", "radio"] as const
 /** A picture of the person's own for a bot. `id`: another one for each picture, so what is kept under it stays right. `moves`: there is also a moving one. */
-export type Picture = { id: string; moves: boolean }
+/** `color`: its strongest one, "#rrggbb", which is there before the picture is. */
+export type Picture = { id: string; moves: boolean; color?: string }
+export const isColor = (x: unknown): x is string => typeof x === "string" && /^#[0-9a-f]{6}$/.test(x)
 /** The largest that the still and the moving picture of a bot can be, in bytes. Each device fetches and keeps them for every bot, also over a slow
  *  connection. The app makes whatever a person picks fit into this, so nobody is refused for it. */
 export const largestStill = 2 ** 19, largestMoving = 2 ** 21
@@ -318,12 +320,12 @@ export function parseBot(x: unknown): Bot {
 /** Nothing if there is none, or it says something that only a newer app knows. */
 function pictureIn(x: unknown): { picture?: Picture } {
   const p = object(x ?? {}, "picture")
-  return isId(p.id) ? { picture: { id: p.id, moves: p.moves === true } } : {}
+  return isId(p.id) ? { picture: { id: p.id, moves: p.moves === true, ...(isColor(p.color) ? { color: p.color } : {}) } } : {}
 }
 /** Null for one that only a newer server knows. */
 function parseFace(x: unknown): Look | null {
   const f = object(x ?? {}, "face"), shape = shapes.find((s) => s === f.shape), color = faceColors.find((c) => c === f.color)
-  return shape && (color || shape !== "letter") ? { shape, color: color ?? null } : null
+  return shape ? { shape, color: color ?? null } : null
 }
 export const parseVersions = (x: unknown): Version[] => list(x, "versions", (y) => { const v = object(y, "version"); return { text: text(v.text, "text"), until: integer(v.until, "until") } })
 

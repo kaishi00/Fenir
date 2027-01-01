@@ -13,7 +13,7 @@ import { NoAnswer, Refused } from "../server.ts"
 import { store, useStore } from "../store.ts"
 import type { Made } from "./make.ts"
 
-type Who = Pick<Bot, "id" | "picture">
+type Who = { id: string; picture?: Bot["picture"] | undefined }
 type Url = { url: string; /** When it came from the server. */ at: number }
 type Here = { still?: Url; moving?: Url }
 /** By the ID of the picture. */
@@ -148,7 +148,7 @@ async function save(bot: string): Promise<void> {
       if (g.how !== "saving") set(bot, g = { ...g, how: "saving" })
       sent = g.id
       const { id, made } = g
-      const said = made ? await ask("PUT", `/v1/bots/${bot}/picture?id=${id}&still=${made.still.size}`, await new Blob([made.still, ...(made.moving ? [made.moving] : [])]).arrayBuffer(), 600_000) : await ask("DELETE", `/v1/bots/${bot}/picture?id=${id}`)
+      const said = made ? await ask("PUT", `/v1/bots/${bot}/picture?id=${id}&still=${made.still.size}${made.color ? `&color=${encodeURIComponent(made.color)}` : ""}`, await new Blob([made.still, ...(made.moving ? [made.moving] : [])]).arrayBuffer(), 600_000) : await ask("DELETE", `/v1/bots/${bot}/picture?id=${id}`)
       if (mine !== whose) return
       if (made) write({ [id]: blobs[id] })
       putBots([parseBot(object(said, "answer").bot)])
@@ -187,8 +187,10 @@ app.on(() => {
 })
 
 /** Which one shows: what was chosen here last, or else the server's. */
-const now = (g: saves.Given | undefined, bot: Who | undefined): Bot["picture"] => (g && g.how !== "refused" ? (g.made ? { id: g.id, moves: g.made.moving !== null } : undefined) : bot?.picture)
+const now = (g: saves.Given | undefined, bot: Who | undefined): Bot["picture"] => (g && g.how !== "refused" ? (g.made ? { id: g.id, moves: g.made.moving !== null, ...(g.made.color ? { color: g.made.color } : {}) } : undefined) : bot?.picture)
 export const useHasPicture = (bot: Who): boolean => { const g = useStore(given, (all) => all[bot.id]); return now(g, bot) !== undefined }
+/** What its own picture brings, if it has one. */
+export const usePictureColor = (bot: Who): string | undefined => { const g = useStore(given, (all) => all[bot.id]); return now(g, bot)?.color }
 /** Undefined if it has none, or it isn't here yet: then its face shows. `news`: it has just come. */
 export function usePicture(bot: Who | undefined, moves: boolean): { url: string; news: boolean } | undefined {
   const g = useStore(given, (all) => (bot ? all[bot.id] : undefined)), p = now(g, bot), move = !useCalm() && moves && p?.moves === true, all = useStore(here, (h) => (p ? h[p.id] : undefined)), again = useStore(round)
