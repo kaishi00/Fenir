@@ -1,0 +1,71 @@
+// What only the app's pages have to do. Run by pages.ts, inside Electron.
+import assert from "node:assert/strict"
+import dgram from "node:dgram"
+import { once } from "node:events"
+import { describe, test } from "node:test"
+import { BaseWindow, webContents } from "electron"
+import { openPages } from "../../src/pages.ts"
+import { filter, folder, lan, ref, site, until } from "../../../browser/test/rig.ts"
+
+const counter = `<title>Count</title><button onclick="this.textContent = +this.textContent + 1">0</button><label>Note <input></label>`
+
+describe("the app's pages", { timeout: 60_000 }, () => {
+  test("a page goes on as it is when its window closes, is minimized, and opens again", async (t) => {
+    const dir = folder(t), web = await site(t, (_, r) => r.end(counter)), f = await filter(t, dir, { "site.test": web.port }), p = openPages({ folder: dir, wayOut: f.at })
+    t.after(() => p.close())
+    const open = () => { const w = new BaseWindow({ width: 1000, height: 700 }); t.after(() => { if (!w.isDestroyed()) w.destroy() }); return w }, at = { x: 300, y: 0, width: 700, height: 700 }
+    let d = await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    const c = webContents.getAllWebContents().find((x) => x.getURL() === "http://site.test/")!, target = (await c.debugger.sendCommand("Target.getTargetInfo")).targetInfo.targetId as string
+    const press = async (n: number) => { d = await p.browsers.act("nova", "c1", { do: "click", ref: ref(d.page!.text.includes("button") ? d.page!.text : (await p.browsers.act("nova", "c1", { do: "read" })).page!.text, /button/), page: d.page!.number }); assert.equal(await c.executeJavaScript("document.querySelector('button').textContent"), String(n), d.why) }
+    await press(1)
+    const w = open()
+    p.show("nova", target, { window: w, at })
+    await until("the page in the window", async () => await c.executeJavaScript("innerWidth") === 700)
+    await press(2)
+    w.minimize()
+    p.show("nova", target) // which the app does when its window goes
+    await press(3)
+    p.show("nova", target, { window: w, at })
+    p.show("nova", target)
+    w.destroy()
+    await press(4)
+    const look = await p.browsers.act("nova", "c1", { do: "look" })
+    assert.equal(look.done, "yes", look.why)
+    assert.deepEqual([look.picture!.width, look.picture!.height], [1280, 800])
+    p.show("nova", target, { window: open(), at })
+    await press(5)
+    assert.equal(web.seen.filter((u) => u === "/").length, 1, "it was never opened again")
+  })
+
+  test("nothing that a page does gets around the way out", async (t) => {
+    const dir = folder(t), web = await site(t, (_, r) => r.end("<h1>Page</h1>")), home = await site(t, (_, r) => { r.setHeader("access-control-allow-origin", "*"); r.end("home") }, "0.0.0.0"), f = await filter(t, dir, { "site.test": web.port }), p = openPages({ folder: dir, wayOut: f.at })
+    t.after(() => p.close())
+    const udp = dgram.createSocket("udp4"), came: string[] = []
+    udp.on("message", () => { came.push("udp") })
+    udp.bind(0, "0.0.0.0")
+    await once(udp, "listening")
+    t.after(() => udp.close())
+    await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    const c = webContents.getAllWebContents().find((x) => x.getURL() === "http://site.test/")!
+    for (const host of [lan, "127.0.0.1", "localhost"]) {
+      await c.executeJavaScript(`(async () => { const at = "${host}:${home.port}"
+        await fetch("http://" + at + "/fetch", { mode: "no-cors" }).catch(() => {})
+        await new Promise((r) => { const s = new WebSocket("ws://" + at + "/socket"); s.onerror = s.onclose = s.onopen = r })
+        await new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = "http://" + at + "/image" })
+        const c = new RTCPeerConnection({ iceServers: [{ urls: "stun:${host}:${udp.address().port}" }] }); c.createDataChannel("x"); await c.setLocalDescription(await c.createOffer()); await new Promise((r) => setTimeout(r, 1500)); c.close() })()`)
+    }
+    assert.deepEqual([home.seen, came], [[], []])
+    assert.ok(f.refused.length, "they were asked of the way out")
+  })
+
+  test("a page gets nothing of this computer, and one bot's sign-ins are never another's", async (t) => {
+    const dir = folder(t), web = await site(t, (q, r) => { if (q.url === "/in") r.setHeader("set-cookie", "who=gia; Max-Age=9999"); r.end(`<h1>${/who=gia/.test(q.headers.cookie ?? "") ? "Known" : "Stranger"}</h1>`) }), f = await filter(t, dir, { "site.test": web.port }), p = openPages({ folder: dir, wayOut: f.at })
+    t.after(() => p.close())
+    const open = async (bot: string, at: string) => { const now = (await p.browsers.act(bot, "c1", { do: "read" })).page?.number; return (await p.browsers.act(bot, "c1", { do: "open", address: `http://site.test${at}`, ...(now ? { page: now } : {}) })).page!.text }
+    await open("nova", "/in")
+    assert.match(await open("nova", "/"), /Known/)
+    assert.match(await open("remy", "/"), /Stranger/)
+    const c = webContents.getAllWebContents().find((x) => x.getURL() === "http://site.test/")!
+    assert.deepEqual(await c.executeJavaScript(`Promise.all([typeof require, typeof process, Notification.permission, navigator.mediaDevices ? navigator.mediaDevices.getUserMedia({ audio: true }).then(() => "heard", () => "no") : "no"])`), ["undefined", "undefined", "denied", "no"])
+  })
+})
