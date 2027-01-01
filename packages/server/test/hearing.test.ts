@@ -303,6 +303,25 @@ describe("a video that is sent", { tags: ["file.seen"] }, () => {
     const two = await h.add("clip.mp4")
     await done(two, 2)
     assert.equal(stills(two), 0)
+    // That they can't be saved is no fault of theirs, however often.
+    const db = h.db(), tries = { n: 0 }
+    db.function("tried", () => ++tries.n)
+    db.exec("CREATE TEMP TRIGGER busy BEFORE INSERT ON stills WHEN tried() BEGIN SELECT RAISE(ABORT, 'database is locked'); END")
+    const three = await h.add("clip.mp4")
+    await until("some tries", () => tries.n > 4)
+    db.exec("DROP TRIGGER busy")
+    await done(three, 3)
+    assert.equal(stills(three), 1)
+  })
+  test("what is said in one is kept however often it can't be saved", async (t) => {
+    const h = await home(t, { free: () => 2e9, againMs: 1 }), id = await h.add("voice.m4a"), db = h.db(), tries = { n: 0 }
+    db.function("tried", () => ++tries.n)
+    db.exec("CREATE TEMP TRIGGER busy BEFORE UPDATE OF words ON files WHEN tried() BEGIN SELECT RAISE(ABORT, 'database is locked'); END")
+    ;(await h.nth(1)).end.resolve(lines([0, "Hello."]))
+    await until("some tries", () => tries.n > 4)
+    db.exec("DROP TRIGGER busy")
+    await until("the words", async () => (await h.get(id)).heard?.state === "done")
+    assert.equal(h.e.all.length, 1)
   })
   test("one where nobody speaks is seen all the same, and heard in another language it isn't looked at again", async (t) => {
     const h = await home(t), chat = await h.open()
@@ -454,11 +473,25 @@ describe("hearing itself", { tags: ["file.heard"] }, () => {
     assert.deepEqual((await of(ben)).mine, ["de"])
     for (const mine of [[], ["tlh"]]) assert.equal((await h.a.call(ben, "PUT", "/v1/hearing", { mine })).status, 409)
     assert.equal((await h.a.call(ben, "PUT", "/v1/hearing", { on: false })).status, 409)
+    assert.equal((await h.a.call(ben, "PUT", "/v1/hearing", { keeps: null })).status, 409)
+    assert.equal((await h.a.call(h.ana, "PUT", "/v1/hearing", { keeps: 0 })).status, 400)
+    assert.equal((await of(ben)).keeps, 1000)
     const id = await h.add("voice.m4a")
     await h.nth(1)
     await h.a.ok(h.ana, "PUT", "/v1/hearing", { on: false })
     await until("the end", async () => (await h.get(id)).heard?.state === "failed")
     assert.equal((await h.get(await h.add("voice.mp3"))).heard, undefined)
+  })
+  test("the owner says how much memory stays free for that, or that nothing waits for it", async (t) => {
+    const h = await home(t, { free: () => 5e8 })
+    for (const name of ["voice.mp3", "voice.ogg", "voice.m4a", "voice.wav"] as const) await h.add(name)
+    await h.nth(1)
+    assert.equal(h.e.all.length, 1)
+    await h.a.ok(h.ana, "PUT", "/v1/hearing", { keeps: 400 })
+    await h.nth(2)
+    assert.equal(h.e.all.length, 2, "what that one takes has to show first")
+    assert.equal(parseHearing(await h.a.ok(h.ana, "PUT", "/v1/hearing", { keeps: null })).keeps, null)
+    await h.nth(4)
   })
   test("nobody waits for somebody else's recording, and more are heard at once as long as there is memory", async (t) => {
     let free = 0
