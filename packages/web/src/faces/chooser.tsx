@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { rise, useCalm } from "../motion.ts"
 import { useStore } from "../store.ts"
-import { longest, make, open, Unusable, type Crop, type Source } from "./make.ts"
+import { make, open, smooth, Unusable, type Crop, type Source } from "./make.ts"
 import { give, given, letGo, useHasPicture } from "./pictures.ts"
 
 /** `held`: the bot isn't made yet. Called once it has one. */
@@ -29,7 +29,7 @@ export function OwnPicture({ bot, held }: { bot: Pick<Bot, "id" | "name" | "pict
       {has && <button type="button" className="text-button" onClick={() => { void give(bot.id, null, !!held); button.current?.focus() }}>Go back to a drawn face</button>}
       <input ref={pick} type="file" accept="image/*,video/*" hidden onChange={(e) => { void look(e.currentTarget.files?.[0]); e.currentTarget.value = "" }} />
     </div>
-    <p className="small muted" role="status">{g?.how === "saving" ? "Saving" : g?.how === "waits" ? "Not saved yet. It goes out when the connection is back." : has ? "" : `A photo, a GIF, or up to ${longest} seconds of a video.`}</p>
+    <p className="small muted" role="status">{g?.how === "saving" ? "Saving" : g?.how === "waits" ? "Not saved yet. It goes out when the connection is back." : has ? "" : "A photo, a GIF, or a part of a video."}</p>
     <p className="problem small" role="alert">{problem || (g?.how === "refused" ? `${g.why} It stays as it was.` : "")}</p>
   </div>
 }
@@ -39,7 +39,7 @@ const seconds = (n: number) => `${n.toLocaleString("en-US", { maximumFractionDig
 
 /** The part of it that will be the face, in the shape of one. Dragging, two fingers, the arrow keys and a slider all move it. */
 function Cut({ source: s, name, onBack, onMade }: { source: Source; name: string; onBack: () => void; onMade: (m: Awaited<ReturnType<typeof make>>) => Promise<void> }) {
-  const short = Math.min(s.wide, s.high), [at, setAt] = useState({ zoom: 1, x: s.wide / 2, y: s.high / 2 }), [long, setLong] = useState(Math.min(s.seconds, longest)), [from, setFrom] = useState(0)
+  const short = Math.min(s.wide, s.high), [at, setAt] = useState({ zoom: 1, x: s.wide / 2, y: s.high / 2 }), [long, setLong] = useState(Math.min(s.seconds, 10)), [from, setFrom] = useState(0)
   const [far, setFar] = useState<number>(), [problem, setProblem] = useState(""), stop = useRef<AbortController>(undefined), all = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null), film = useRef<HTMLVideoElement>(null), fingers = useRef(new Map<number, { x: number; y: number }>()), calm = useCalm(), id = useId()
   const size = short / at.zoom, x = within(at.x - size / 2, 0, s.wide - size), y = within(at.y - size / 2, 0, s.high - size), busy = far !== undefined
   useEffect(() => { rise(all.current); all.current?.scrollIntoView({ block: "nearest" }); stage.current?.focus({ preventScroll: true }); return () => stop.current?.abort() }, [])
@@ -88,8 +88,9 @@ function Cut({ source: s, name, onBack, onMade }: { source: Source; name: string
     </div>
     {slider("Zoom", at.zoom, 1, 6, .05, `${Math.round(at.zoom * 100)}%`, (z) => shift(0, 0, z / at.zoom))}
     {s.kind === "video" && s.seconds > 1 && <>
-      {slider("Length", long, .5, Math.min(s.seconds, longest), .1, seconds(long), (n) => { setLong(n); setFrom((f) => within(f, 0, s.seconds - n)) })}
+      {slider("Length", long, .5, s.seconds, .1, seconds(long), (n) => { setLong(n); setFrom((f) => within(f, 0, s.seconds - n)) })}
       {s.seconds - long > .1 && slider("Begins at", from, 0, s.seconds - long, .1, seconds(from), setFrom)}
+      {long > smooth && <p className="small muted">The longer it is, the less smoothly it moves.</p>}
     </>}
     <div className="buttons"><button type="button" className="button first" aria-disabled={busy} onClick={() => void use()}>{busy ? (s.kind === "still" ? "Making it" : `Making it, ${Math.round(far * 100)}%`) : "Use it"}</button><button type="button" className="text-button" onClick={onBack}>Not now</button></div>
     <p className="problem small" role="alert">{problem}</p>

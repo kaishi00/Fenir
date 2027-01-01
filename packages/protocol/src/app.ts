@@ -95,7 +95,8 @@ export const commandLevels = ["off", "contained", "ask", "trusted"] as const
 export type Look = { shape: (typeof shapes)[number]; color: (typeof faceColors)[number] }
 /** A picture of the person's own for a bot. `id`: another one for each picture, so what is kept under it stays right. `moves`: there is also a moving one. */
 export type Picture = { id: string; moves: boolean }
-/** The largest that the still and the moving picture of a bot can be, in bytes. */
+/** The largest that the still and the moving picture of a bot can be, in bytes. Each device fetches and keeps them for every bot, also over a slow
+ *  connection. The app makes whatever a person picks fit into this, so nobody is refused for it. */
 export const largestStill = 2 ** 19, largestMoving = 2 ** 21
 export const shapes = ["letter", "wolf", "fox", "cat", "owl", "bear", "hare", "fish", "leaf", "flame", "moon", "peak"] as const
 export const faceColors = ["iris", "ice", "blue", "mint", "lime", "amber", "rose", "orchid"] as const
