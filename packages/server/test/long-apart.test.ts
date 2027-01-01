@@ -17,30 +17,16 @@ test("a reader gets at no file, address, database or program", async (t) => {
   const a = await app(t), ana = a.person("Ana", "owner"), database = a.server.fileOf(a.server.access(ana.person, ana.space)), file = path.join(path.dirname(database), "secret.txt")
   fs.writeFileSync(file, "secret")
   let came = 0
-  // One port for both. Windows can give one for TCP that it keeps to itself for UDP, and then another one is tried.
-  const both = async (left = 20): Promise<number> => {
-    const server = http.createServer((_, r) => { r.end("x") }).on("connection", () => { came++ }), heard = dgram.createSocket("udp4").on("message", () => { came++ })
-    let port = 0
-    try {
-      server.listen(0, "127.0.0.1")
-      await once(server, "listening")
-      port = (server.address() as AddressInfo).port
-      heard.bind(port, "127.0.0.1")
-      await once(heard, "listening")
-    } catch (e) {
-      server.close()
-      heard.close()
-      if (!left) throw e
-      return both(left - 1)
-    }
-    t.after(() => { server.close(); heard.close() })
-    return port
-  }
-  const port = await both()
+  const server = http.createServer((_, r) => { r.end("x") }).on("connection", () => { came++ }).listen(0, "127.0.0.1"), heard = dgram.createSocket("udp4").on("message", () => { came++ })
+  // A port of its own: Windows keeps whole rows of them from UDP that it gives for TCP.
+  heard.bind(0, "127.0.0.1")
+  t.after(() => { server.close(); heard.close() })
+  await Promise.all([once(server, "listening"), once(heard, "listening")])
+  const port = (server.address() as AddressInfo).port, datagrams = heard.address().port
   process.env.FENIR_TEST_SECRET = "secret"
   t.after(() => { delete process.env.FENIR_TEST_SECRET })
 
-  const address = JSON.stringify({ file, folder: path.dirname(file), database, port }), got = (await readApart(reader("tries"), none, { address }, going())).texts.map((x) => x.text)
+  const address = JSON.stringify({ file, folder: path.dirname(file), database, port, datagrams }), got = (await readApart(reader("tries"), none, { address }, going())).texts.map((x) => x.text)
   assert.equal(got.length, 17)
   assert.deepEqual(got.filter((x) => !x.endsWith(": no")), [])
   assert.equal(came, 0)

@@ -1,6 +1,6 @@
 // A person's bots as they are saved: who each is, what it is for, and what was in those texts
 // before. chats.ts calls these inside its transactions and tells the apps.
-import { most, personalities, type Bot, type Choice, type Look, type Version } from "@fenir/protocol"
+import { largestMoving, largestStill, most, personalities, type Bot, type Choice, type Look, type Version } from "@fenir/protocol"
 import { nextN } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { looksSecret } from "./memory/secrets.ts"
@@ -21,12 +21,12 @@ const saved = (c: Choice | null | undefined) => (c ? JSON.stringify(c) : null)
 export type About = { name?: string; personality?: string; instructions?: string; face?: Look | null; notices?: boolean; web?: boolean; browser?: boolean; commands?: Bot["commands"]; model?: Choice; taskModel?: Choice | null }
 /** What the texts were when the person began to change them. */
 export type Was = { personality?: string; instructions?: string }
-export type BotRow = Chosen & { id: string; n: number; name: string; chat: string; created: number; personality: string; instructions: string; shape: string | null; color: string | null; notices: number; web: number; browser: number | null; browsed: number; commands: Bot["commands"] | null; task_model: string | null }
+export type BotRow = Chosen & { id: string; n: number; name: string; chat: string; created: number; personality: string; instructions: string; shape: string | null; color: string | null; notices: number; web: number; browser: number | null; browsed: number; commands: Bot["commands"] | null; task_model: string | null; picture: string | null; moves: number }
 
-const rows = "SELECT b.*, c.id AS chat FROM bots b JOIN chats c ON c.bot = b.id AND c.kind = 'bot-chat'"
+const rows = "SELECT b.*, c.id AS chat, p.id AS picture, p.moving IS NOT NULL AS moves FROM bots b JOIN chats c ON c.bot = b.id AND c.kind = 'bot-chat' LEFT JOIN bot_pictures p ON p.bot = b.id"
 export const botOf = (r: BotRow): Bot => ({
   id: r.id, n: r.n, name: r.name, model: choiceOf(r), chat: r.chat, created: r.created, personality: r.personality, instructions: r.instructions,
-  face: r.shape === null ? null : { shape: r.shape, color: r.color } as Look, notices: r.notices === 1, web: r.web === 1, browser: r.browser !== 0, commands: r.commands ?? "contained",
+  face: r.shape === null ? null : { shape: r.shape, color: r.color } as Look, ...(r.picture === null ? {} : { picture: { id: r.picture, moves: r.moves === 1 } }), notices: r.notices === 1, web: r.web === 1, browser: r.browser !== 0, commands: r.commands ?? "contained",
   ...(r.task_model === null ? {} : { taskModel: JSON.parse(r.task_model) as Choice }),
 })
 export function findBot(db: Db, bot: string): BotRow {
@@ -82,6 +82,37 @@ export function alterBot(db: Db, bot: string, o: About, now: number, was: Was = 
   db.prepare(`UPDATE bots SET n = ?, name = ?, personality = ?, instructions = ?, shape = ?, color = ?, notices = ?, web = ?, browser = ?, commands = ?, task_model = ?, ${chosen} WHERE id = ?`)
     .run(nextN(db), o.name === undefined ? row.name : nameOf(o.name), text("personality"), text("instructions"), face?.shape ?? null, face?.color ?? null, Number(o.notices ?? row.notices === 1), Number(o.web ?? row.web === 1), o.browser === undefined ? row.browser : Number(o.browser), o.commands ?? row.commands, o.taskModel === undefined ? row.task_model : saved(o.taskModel), ...cells(o.model ?? choiceOf(row)), bot)
   if (o.browser === false) db.prepare("UPDATE chats SET waits = 0 WHERE bot = ?").run(bot) // turned on again, it doesn't go on with what was before
+}
+/** What a picture is by its first bytes, and whether it moves. Undefined if it is none that every browser shows. */
+function looks(b: Buffer): { type: string; moves: boolean } | undefined {
+  const at = (from: number, to: number) => b.toString("latin1", from, to)
+  if (at(0, 3) === "\xff\xd8\xff") return { type: "image/jpeg", moves: false }
+  if (at(0, 8) === "\x89PNG\r\n\x1a\n") return { type: "image/png", moves: at(37, 41) === "acTL" }
+  if (at(0, 4) === "RIFF" && at(8, 12) === "WEBP") return { type: "image/webp", moves: at(30, 34) === "ANIM" }
+  return undefined
+}
+/** Each change has an ID that the app made. One that was done isn't done again, also if another device has changed it since. True if it is new. */
+const isNew = (db: Db, bot: string, id: string): boolean => { findBot(db, bot); return db.prepare("INSERT OR IGNORE INTO bot_picture_changes (bot, id) VALUES (?, ?)").run(bot, id).changes > 0 }
+/** Takes the place of the one before. False if it changed nothing. */
+export function putPicture(db: Db, bot: string, { id, still, moving }: { id: string; still: Buffer; moving: Buffer | null }): boolean {
+  if (still.length > largestStill || (moving && moving.length > largestMoving)) throw new Refused("This picture is too large for a bot.")
+  if (looks(still)?.moves !== false || (moving && !looks(moving)?.moves)) throw new Refused("This can't be a bot's picture.")
+  if (!isNew(db, bot, id)) return false
+  db.prepare("INSERT OR REPLACE INTO bot_pictures (bot, id, still, moving) VALUES (?, ?, ?, ?)").run(bot, id, still, moving)
+  db.prepare("UPDATE bots SET n = ? WHERE id = ?").run(nextN(db), bot)
+  return true
+}
+/** It has its face again. False if it changed nothing. */
+export function dropPicture(db: Db, bot: string, id: string): boolean {
+  if (!isNew(db, bot, id) || !db.prepare("DELETE FROM bot_pictures WHERE bot = ?").run(bot).changes) return false
+  db.prepare("UPDATE bots SET n = ? WHERE id = ?").run(nextN(db), bot)
+  return true
+}
+export function pictureOf(db: Db, bot: string, id: string, moving: boolean): { type: string; bytes: Buffer } {
+  const bytes = db.prepare(`SELECT ${moving ? "moving" : "still"} AS bytes FROM bot_pictures WHERE bot = ? AND id = ?`).get(bot, id)?.bytes as Uint8Array | null | undefined
+  if (!bytes) throw new NotFound()
+  const b = Buffer.from(bytes)
+  return { type: looks(b)!.type, bytes: b }
 }
 /** Throws if this one can't be deleted, or not by this name. */
 export function mayDelete(db: Db, bot: string, name: string): void {

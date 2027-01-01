@@ -1,6 +1,7 @@
 // A bot's face, and choosing one. Bots are cut like the logo's ribbon, and people are round.
 import { faceColors, shapes, type Bot, type Look } from "@fenir/protocol"
 import { useRef, type CSSProperties } from "react"
+import { usePicture } from "../faces/pictures.ts"
 import { useGlide } from "../motion.ts"
 import { arrows } from "../settings/settings.tsx"
 import { useDoing, type Doing } from "../status.tsx"
@@ -21,16 +22,17 @@ const drawn: Record<Exclude<Look["shape"], "letter">, string> = {
   moon: "M64 4L30 14 10 46 20 80 52 98 84 86 94 66 66 66 46 46 48 22z",
   peak: "M0 88L36 16 53 50 64 34 100 88z",
 }
-type Shown = Pick<Bot, "id" | "name" | "face">
+type Shown = Pick<Bot, "id" | "name" | "face" | "picture">
 export function colorOf(bot: Shown | undefined): string {
   const n = [...(bot?.id ?? "")].reduce((x, c) => (x * 31 + c.charCodeAt(0)) >>> 0, 7), color = bot ? bot.face?.color : "blue"
   return color ? named[color] : colors[n % colors.length]!
 }
 /** Makes a place this bot's: what is in it can take its color, and has one for words on that. See `.its` in frame.css. */
 export const inColorOf = (bot: Shown | undefined) => ({ "--c": colorOf(bot), "--on-c": "#080b14" }) as CSSProperties
-/** `does`: what it is doing, which its face goes along with. */
-export function Face({ bot, size = "", does }: { bot: Shown | undefined; size?: "small" | "large" | "huge" | ""; does?: Doing }) {
-  const shape = bot ? bot.face?.shape ?? "letter" : "wolf", style = { background: colorOf(bot), color: "#080b14" }, doing = does ? { "data-does": does } : {}
+/** `does`: what it is doing, which its face goes along with. `moves`: where it is what one looks at. Everywhere else a picture that moves stands still. */
+export function Face({ bot, size = "", does, moves = false }: { bot: Shown | undefined; size?: "small" | "large" | "huge" | ""; does?: Doing; moves?: boolean }) {
+  const own = usePicture(bot, moves), shape = bot ? bot.face?.shape ?? "letter" : "wolf", style = { background: colorOf(bot), color: "#080b14" }, doing = does ? { "data-does": does } : {}
+  if (own) return <span className={`face own-picture ${size}`} {...(own.news ? { "data-new": "" } : {})} {...doing}><img src={own.url} alt="" draggable={false} /></span>
   if (shape === "letter") return <span className={`face ${size}`} data-letter={[...(bot!.name || "?")][0]} style={style} {...doing} />
   return <span className={`face ${size}`} style={style} {...doing}><svg viewBox="0 0 100 100" fill="currentColor" fillRule="evenodd" aria-hidden="true"><path d={drawn[shape]} /></svg></span>
 }

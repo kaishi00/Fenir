@@ -1,10 +1,12 @@
 // What holds on every screen: it fits, it works without a mouse, and a screen reader can use it.
+import path from "node:path"
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
 import * as drawn from "./drawn.ts"
 import { browser } from "./notify-browser.ts"
 import { painted } from "../../../e2e/paint.ts"
 import { blind, button, expect, invite, password, secret, settings, signIn, taken, test, tab, signOut } from "./app.ts"
+import { newer } from "./updates.ts"
 import { switched, watched, type Open } from "./browsing.ts"
 
 const inside = { after: "PUT /v1/me/password", signedIn: true }
@@ -36,6 +38,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "what a bot asks first": async (page, open) => { const s = await switched(page, open); s.asks(); await page.getByRole("group", { name: /asks first$/ }).waitFor() },
   "a new bot": (_, open) => open("own-bots", { signedIn: true, path: "/bot/new" }),
   "a bot's personality and face": async (page, open) => { await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-2 #2", path: "/chat/chat-2" }); await button(page, "Profile").click(); await page.getByRole("button", { name: /^What it’s for/ }).click(); await button(page, "Older versions").click(); await page.getByRole("button", { name: /^Change .* face$/ }).click(); await page.getByRole("textbox", { name: "What it’s for" }).fill("Something else") },
+  "a bot's own picture": async (page, open) => { await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-2 #2", path: "/chat/chat-2" }); await button(page, "Profile").click(); await page.getByRole("button", { name: /^Change Kiki’s face/ }).click(); await page.locator(".own-face input").setInputFiles(path.join(import.meta.dirname, "pictures", "video.webm")); await page.getByRole("slider", { name: "Begins at" }).waitFor() },
   "deleting a bot": async (page, open) => { await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-2 #2", path: "/chat/chat-2" }); await button(page, "Profile").click(); await button(page, "Delete Kiki").click() },
   "a bot's suggestion": async (page, open) => { await open("profile", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/chat/chat-2" }); await page.getByRole("group", { name: /suggestion$/ }).getByRole("button", { name: "Edit" }).click() },
   "About you": async (page, open) => { await open("profile", { signedIn: true, after: "PUT /v1/profile", path: "/settings/about" }); await button(page, "Older versions").click(); await page.getByRole("textbox", { name: "About you" }).fill("Something else") },
@@ -110,6 +113,8 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "Web": async (page, open) => { await open("web", { signedIn: true, after: "PUT /v1/web #7", path: "/settings/web" }); await button(page, "Change Firecrawl").click(); await button(page, "Change the limit").click(); await button(page, "Change how many run").click(); await button(page, "Add a network").click() },
   "what was looked up for an answer": async (page, open) => { await open("web", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }); await button(page, "Searched once, read one page").click() },
   "a bot that asks before it changes what it remembers": async (page, open) => { await open("web", { signedIn: true, after: "POST /v1/chats/chat-2/messages #3", path: "/chat/chat-2" }); await page.getByRole("group", { name: /asks to change/ }).waitFor() },
+  "Updates": async (page, open) => { await newer(page, { asked: true, waits: "work", work: { tasks: 8, answers: 1, commands: 0, browsers: 0 } }); await open("sign-in", { ...inside, path: "/settings/updates" }); await button(page, "Change the hours and how long copies stay").click() },
+  "an update that went back": async (page, open) => { await newer(page, { failed: "back" }); await open("sign-in", { ...inside, path: "/settings/updates" }); await expect(page.getByText("didn’t start")).toBeVisible() },
   "Tokens": async (page, open) => { await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12)); await open("tokens", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/settings/tokens" }); await page.getByRole("slider").press("ArrowLeft") },
   "People": async (page, open) => { await open("invite-and-join", { signedIn: true, path: "/settings/people" }); await invite(page, "Ben"); await button(page, "Invite someone").click() },
   "Home with what is coming up": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/schedules/schedule-2/answer" }),

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
-import { cannot, placesOf, startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page } from "./box.ts"
+import { cannot, placesOf, startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page, type Response } from "./box.ts"
 import { openKept, type Kept as KeptTabs } from "./kept.ts"
 import { NoBrowser, type Place } from "./place.ts"
 import { openSecrets, valuesIn, wordsIn, type Secrets } from "./secrets.ts"
@@ -589,7 +589,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (!tab) return no("No page is open.")
       const { page } = tab
       if (signal.aborted) return no("This was stopped.")
-      const offered = Promise.withResolvers<void>(), heard = () => offered.resolve(), answer = () => { answered = true }
+      const offered = Promise.withResolvers<void>(), heard = () => offered.resolve(), answer = (r: Response) => { answered ||= r.request().isNavigationRequest() } // not what the page before still loads
       let answered = false
       page.once("download", heard)
       page.on("response", answer)
@@ -597,7 +597,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         for (let end = Date.now() + loadMs, next = 250; ; next *= 2) try { return await page.goto(webAddress(a.address)!, { waitUntil: "domcontentloaded", timeout: loadMs, signal }) } catch (e) {
           // The filter is away for a moment. While no site has answered, nothing has left this computer, so asking again repeats nothing.
           if (answered || Date.now() + next > end || signal.aborted || !/ERR_PROXY_CONNECTION_FAILED/.test((e as Error).message)) throw e
-          await pause(next)
+          await pause(next, undefined, { signal })
         }
       }, signal) } catch (e) {
         // The address is a file, and no page. The file itself is announced a moment after this.

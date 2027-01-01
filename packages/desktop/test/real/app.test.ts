@@ -54,7 +54,12 @@ const forget = (app: ElectronApplication) => app.evaluate(({ session }) => sessi
 /** It has ended, so another one can start with what it kept. */
 async function quit(app: ElectronApplication): Promise<void> { const p = app.process(), gone = p.exitCode === null ? once(p, "exit") : undefined; await app.evaluate(({ app }) => app.quit()).catch(() => {}); await gone }
 const windows = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible()))
-async function connect(page: Page, at: string): Promise<void> { await page.getByLabel("Address").fill(at); await page.getByRole("button", { name: "Connect" }).click() }
+const type = async (page: Page, at: string): Promise<void> => { await page.getByLabel("Address").fill(at); await page.getByRole("button", { name: "Connect" }).click() }
+/** It looks for up to 8 seconds at each step. If Fenir's page doesn't come, this says what the window shows instead. */
+async function connect(page: Page, at: string): Promise<void> {
+  await type(page, at)
+  await page.waitForURL((u) => u.protocol !== "file:", { timeout: 40_000, waitUntil: "commit" }).catch(async (e) => { throw new Error(`Fenir's page didn't come. The window shows: ${await page.locator("body").innerText().catch(() => "nothing")}`, { cause: e }) })
+}
 async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Name").fill("Ana")
   await page.getByLabel("Password", { exact: true }).fill(password)
@@ -65,7 +70,7 @@ async function signIn(page: Page): Promise<void> {
 test("it finds the person's Fenir, shows their chats, and goes on without its window", { tags: ["desktop.open"] }, async (t) => {
   const f = await fenir(t), kept = folder(t)
   let { app, page } = await start(t, kept)
-  await connect(page, "localhost:1")
+  await type(page, "localhost:1")
   await expect(page.getByRole("alert")).toContainText("There’s no Fenir at localhost:1")
   await connect(page, f.at)
   await signIn(page)

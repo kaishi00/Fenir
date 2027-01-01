@@ -23,6 +23,9 @@ export const office = (main: string, files: Record<string, string>) => zipped(Ob
 export const docx = (body: string, files: Record<string, string> = {}, uses: Link[] = []) => office("word/document.xml", { "word/document.xml": `<?xml version="1.0"?><w:document><w:body>${body}</w:body></w:document>`, "word/_rels/document.xml.rels": links(uses), ...files })
 export const p = (text: string, rules = "") => `<w:p><w:pPr>${rules}</w:pPr><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`
 
+/** What begins like a picture that every browser shows, and isn't one. */
+export const png = (what: string) => Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), Buffer.alloc(25), Buffer.from("\0\0\0\0IDAT"), Buffer.from(what)])
+export const movingPng = (what: string) => Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), Buffer.alloc(25), Buffer.from("\0\0\0\x08acTL"), Buffer.from(what)])
 /** A JPEG as large as it says, without a picture that anything could show. `extra`: what a camera writes beside it. */
 export function jpeg(wide: number, high: number, extra = "", rest = "the picture"): Buffer {
   const part = (mark: number, body: Buffer) => { const head = Buffer.from([0xff, mark, 0, 0]); head.writeUInt16BE(body.length + 2, 2); return Buffer.concat([head, body]) }
