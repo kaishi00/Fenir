@@ -15,7 +15,7 @@ const kinds: Record<PlanId, Kind> = {
 }
 
 /** `id`: of this try. `problem`: why it ended without working. */
-export type NowSigningIn = { id: string; problem: string | null }
+export type NowSigningIn = { id: string; worked: boolean; problem: string | null }
 export interface Plan {
   name: string
   note: string
@@ -50,10 +50,10 @@ function belongs(address: string, opened: string): boolean {
   return !!at && !!end && at.origin === end.origin && at.pathname === end.pathname && at.searchParams.get("state") === want.get("state")
 }
 
-export function openPlan(id: PlanId, server: Server, o: { giveUpAfterMs?: number } = {}): Plan {
+export function openPlan(id: PlanId, server: Server, o: { giveUpAfterMs?: number; answerWithinMs?: number } = {}): Plan {
   const { provider, name, note, left, onePort, ...kind } = kinds[id], setting = `${id}-others`
-  // Where no port is held, xAI itself says when its code ends.
-  const giveUpAfterMs = o.giveUpAfterMs ?? (onePort ? 10 * 60_000 : undefined)
+  // Where no port is held, it lasts as long as the code does. The library looks at the time only between two requests, so one that stands still would hold it up for longer.
+  const giveUpAfterMs = o.giveUpAfterMs ?? (onePort ? 10 * 60_000 : undefined), answerWithinMs = o.answerWithinMs ?? 30_000
   /** By person, or only one where it holds a port. */
   const running = new Map<string, Running>(), newest = new Map<string, NowSigningIn>()
   const slot = (a: Access) => (onePort ? "" : a.person)
@@ -132,16 +132,18 @@ export function openPlan(id: PlanId, server: Server, o: { giveUpAfterMs?: number
     const pi = engine(a), earlier = running.get(slot(a))
     if (earlier && earlier.person !== a.person && !earlier.stop.signal.aborted) throw new Refused("Someone else is signing in. Try again in a few minutes.")
     const stop = new AbortController(), page = Promise.withResolvers<{ url: string; code?: string }>(), pasted = Promise.withResolvers<string>()
-    const now: NowSigningIn = { id: randomUUID(), problem: null }
+    const now: NowSigningIn = { id: randomUUID(), worked: false, problem: null }
     let opened: string | undefined
     const done = (async () => {
       if (earlier) await end(earlier)
-      const late = giveUpAfterMs === undefined ? undefined : setTimeout(() => stop.abort(new Refused("The sign-in took too long. Start again.")), giveUpAfterMs)
+      const endAfter = (ms: number, why = "The sign-in took too long. Start again.") => setTimeout(() => stop.abort(new Refused(why)), ms)
+      let late = giveUpAfterMs === undefined ? endAfter(answerWithinMs, `${name} doesn't answer right now. Try again later.`) : endAfter(giveUpAfterMs)
       try {
         await pi.signIn({
           host: server.setting("host", randomUUID), signal: stop.signal, pasted: pasted.promise,
-          open: (url, code) => { opened = url; page.resolve({ url, ...(code === undefined ? {} : { code }) }) },
+          open: (url, code, seconds) => { opened = url; if (giveUpAfterMs === undefined) { clearTimeout(late); if (seconds !== undefined) late = endAfter(seconds * 1000 + answerWithinMs) }; page.resolve({ url, ...(code === undefined ? {} : { code }) }) },
         })
+        now.worked = true
       } finally { clearTimeout(late) }
     })()
     const mine: Running = {

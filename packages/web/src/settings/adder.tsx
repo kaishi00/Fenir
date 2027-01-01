@@ -163,7 +163,7 @@ function ClaudeForm({ back, onDone }: Form<undefined>) {
 }
 /** xAI's page shows a code and asks whether it is the same here. Once the person agreed there, on any device, Fenir hears of it by itself. */
 function GrokForm({ back, onDone }: Form<undefined>) {
-  const [now, setNow] = useState<{ id: string; url: string; code: string }>(), [ended, setEnded] = useState(""), link = useRef<HTMLAnchorElement>(null)
+  const [now, setNow] = useState<{ id: string; url: string; code: string }>(), [ended, setEnded] = useState(""), link = useRef<HTMLAnchorElement>(null), form = useRef<HTMLFormElement>(null)
   const start = useSend(async () => {
     const s = object(await ask("POST", "/v1/grok/sign-in"), "answer"), to = new URL(text(s.url, "url"))
     if (to.protocol !== "https:") throw new Error(say("That isn’t xAI’s page."))
@@ -174,16 +174,19 @@ function GrokForm({ back, onDone }: Form<undefined>) {
     link.current?.focus()
     let over = false
     const look = () => void ask("GET", "/v1/grok/sign-in").then((x) => {
-      const s = object(x, "answer"), last = s.now == null ? undefined : object(s.now, "now")
-      if (over) return
-      if (s.signedIn === true) { over = true; onDone(undefined) }
-      else if (!last || last.id !== now.id || last.problem !== null) { setNow(undefined); setEnded(last?.id === now.id ? text(last.problem, "problem") : say("This sign-in was ended. Start again.")) }
+      const s = object(x, "answer"), last = s.now == null ? undefined : object(s.now, "now"), mine = last?.id === now.id
+      if (over || (mine && last.worked !== true && last.problem === null)) return
+      // A server that was started again knows only whether they are signed in.
+      if (mine ? last.worked === true : !last && s.signedIn === true) { over = true; onDone(undefined) }
+      else { over = true; setNow(undefined); setEnded(mine ? text(last.problem, "problem") : say("This sign-in was ended. Start again.")) }
     }, () => {}) // the next one can get through
     const timer = setInterval(look, 2000), back = () => { if (document.visibilityState === "visible") look() }
     document.addEventListener("visibilitychange", back)
     return () => { over = true; clearInterval(timer); document.removeEventListener("visibilitychange", back) }
   }, [now?.id])
-  if (!now) return <form onSubmit={start.send}>
+  // The link that had the focus is gone.
+  useEffect(() => { if (ended) form.current?.querySelector<HTMLElement>(".submit button")?.focus() }, [ended])
+  if (!now) return <form ref={form} onSubmit={start.send}>
     <p className="muted">{say("xAI’s own page opens for this. Fenir never sees your password.")}</p>
     <p className="problem" role="alert">{start.problem || ended}</p>
     <Submit busy={start.busy ? say("Asking xAI") : undefined} beside={start.busy ? null : back}>{say("Sign in at xAI")}</Submit>

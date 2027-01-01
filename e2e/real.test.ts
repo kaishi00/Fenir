@@ -9,7 +9,7 @@ import { openClaude } from "../packages/server/src/claude.ts"
 import { open, openServer, type Server } from "../packages/server/src/storage.ts"
 import { folder, until } from "../packages/runner/test/helpers.ts"
 import { Answered, Broken, type Api } from "../scripts/checks.ts"
-import { account, accounts, claudePlans, mobile, notified, plans, reconnect, reuse, search, together, type Live } from "../scripts/stage2/live.ts"
+import { account, accounts, claudePlans, grok, mobile, notified, plans, reconnect, reuse, search, together, type Live } from "../scripts/stage2/live.ts"
 import { house, type Client } from "./house.ts"
 import { keeps } from "./keeps.ts"
 import { provider } from "./provider.ts"
@@ -149,4 +149,25 @@ test("the check of two Claude plans passes when they are apart, and fails when b
   await assert.rejects(claudePlans(l, async () => "ana@example.com"), (e) => e instanceof Broken && /the same Claude account/.test(e.message))
   await until("the models", async () => (await ana.ok("GET", "/v1/models")).models.length > 0)
   assert.match(await claudePlans(l, whose), /the other's still answered$/)
+})
+
+test("the check of a Grok plan signs in twice and out in between, and says why a sign-in ended", async (t) => {
+  const p = await provider({ paced: true, slowMs: 200 })
+  t.after(() => p.close())
+  const h = await house(t), ana = await h.owner("Ana"), l = live(ana, ana), home = randomUUID(), real = l.owner.api, asked: string[] = []
+  await ana.ok("POST", "/v1/accounts", { id: home, kind: "address", address: p.address })
+  // An address stands in for the plan. xAI itself is in packages/server/test/grok.test.ts.
+  let signedIn = true, n = 0, problem: string | null = null
+  const as = (x: unknown, from: string, to: string) => JSON.parse(JSON.stringify(x ?? null).replaceAll(`"${from}"`, `"${to}"`))
+  l.owner.api = (async (method: any, at: string, body: any) => {
+    if (!at.startsWith("/v1/grok")) return as(await real(method, at, body && as(body, "grok", home)), home, "grok")
+    asked.push(`${method} ${at}`)
+    if (method === "DELETE") { signedIn = false; return { revoked: true } }
+    if (method === "POST") { signedIn = !problem; return { id: `s${++n}`, url: "https://accounts.x.ai/device", code: `CODE-${n}` } }
+    return at === "/v1/grok" ? { signedIn } : { signedIn, now: { id: `s${n}`, worked: !problem, problem } }
+  }) as Api
+  assert.match(await grok(l), /^signed in from a computer and from a phone, .*ended it at xAI too$/)
+  assert.deepEqual([asked.filter((x) => x.startsWith("DELETE")).length, n], [2, 2])
+  problem = "It was refused."
+  await assert.rejects(grok(l), (e) => !(e instanceof Broken) && /The sign-in ended: It was refused/.test((e as Error).message))
 })

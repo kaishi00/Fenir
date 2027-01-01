@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
 import { inspect } from "node:util"
 import { test, type TestContext } from "node:test"
 import type { AskRequest, Message, Reason } from "@fenir/engine"
+import { provider } from "../../../e2e/provider.ts"
 import { folder, until } from "../../runner/test/helpers.ts"
 import { openPlan } from "../src/plans.ts"
 import { openServer, type Access } from "../src/storage.ts"
@@ -16,8 +18,8 @@ const because = (reason: Reason) => (e: any) => e.reason === reason
 const soon = () => AbortSignal.timeout(30_000)
 const given = (n: number) => json({ access_token: `grok-access-secret-${n}`, refresh_token: `grok-refresh-secret-${n}`, expires_in: 3600 })
 
-function setup(t: TestContext) {
-  const server = openServer(folder(t)), grok = openPlan("grok", server)
+function setup(t: TestContext, o: Parameters<typeof openPlan>[2] = {}) {
+  const server = openServer(folder(t)), grok = openPlan("grok", server, o)
   t.after(() => { grok.close(); server.close() })
   const person = (name: string, role: "owner" | "member" | "guest") => { const id = server.addPerson(name, role); return server.access(id, server.personalSpace(id)) }
   const ana = person("Ana", "owner")
@@ -40,10 +42,10 @@ test("signing in on xAI's page with a code, asking, and signing out", { tags: ["
   const s = await grok.startSignIn(ana)
   assert.deepEqual([s.url, s.code], ["https://accounts.x.ai/oauth2/device?user_code=CODE-1", "CODE-1"])
   await until("the first look", () => ai.sent.some((x) => x.url.endsWith("/token")))
-  assert.deepEqual([grok.signedIn(ana), grok.nowSignIn(ana)], [false, { id: s.id, problem: null }])
+  assert.deepEqual([grok.signedIn(ana), grok.nowSignIn(ana)], [false, { id: s.id, worked: false, problem: null }])
   agreed = true
   await s.done
-  assert.equal(grok.signedIn(ana), true)
+  assert.deepEqual([grok.signedIn(ana), grok.nowSignIn(ana)], [true, { id: s.id, worked: true, problem: null }])
 
   const a = await grok.ask(ana, asks())
   assert.ok("text" in a)
@@ -93,7 +95,7 @@ test("a sign-in that ends without working says why, and a new one ends the one b
   error = "authorization_pending"
   const one = await grok.startSignIn(ana), gone = assert.rejects(one.done, /cancelled/), two = await grok.startSignIn(ana)
   await gone
-  assert.deepEqual([grok.nowSignIn(ana), saved(ana)], [{ id: two.id, problem: null }, []])
+  assert.deepEqual([grok.nowSignIn(ana), saved(ana)], [{ id: two.id, worked: false, problem: null }, []])
   two.cancel()
   await assert.rejects(two.done, /cancelled/)
 })
@@ -102,6 +104,18 @@ test("xAI can't be asked for a code", async (t) => {
   const { grok, ana } = setup(t)
   openai(t, { xai: { code: () => json({ error: "slow" }, 503) } })
   await assert.rejects(grok.startSignIn(ana), { message: "The sign-in didn't work: Grok answered with an error (503). Start again." })
+})
+
+test("xAI that stands still holds a sign-in up neither before its code nor after it", async (t) => {
+  const { grok, ana } = setup(t, { answerWithinMs: 200 })
+  let code: (() => Promise<Response>) | undefined = () => new Promise(() => {}) as Promise<Response>
+  const real = openai(t, { xai: { code: () => code?.() as any ?? json({ device_code: "d", user_code: "CODE", verification_uri: "https://accounts.x.ai/oauth2/device", expires_in: 1.2, interval: 1 }), token: () => new Promise(() => {}) as any } })
+  await assert.rejects(grok.startSignIn(ana), /Grok doesn't answer right now/)
+  code = undefined
+  const s = await grok.startSignIn(ana)
+  await assert.rejects(s.done, /took too long/)
+  assert.ok(real.sent.some((x) => x.url.endsWith("/token")))
+  assert.match(grok.nowSignIn(ana)!.problem!, /took too long/)
 })
 
 test("an ended token is renewed once, also when xAI gives no new one to renew with, and a sign-in that xAI ended says so", { tags: ["grok.sign-in"] }, async (t) => {
@@ -171,4 +185,27 @@ test("signing in through the app puts its models on the person's list, and a use
   assert.match((await a.answered(ben, chat)).problem!, /your Grok plan is used up/)
   await a.ok(ben, "DELETE", "/v1/grok")
   assert.deepEqual(await grokOf(ben), [])
+})
+
+test("an account that was called grok before there were Grok plans goes on working, also where it is shared", async (t) => {
+  const ai = openai(t), p = await provider()
+  t.after(() => p.close())
+  const a = await app(t), ana = a.person("Ana", "owner"), ben = a.person("Ben"), id = randomUUID()
+  await a.ok(ana, "POST", "/v1/accounts", { id, kind: "address", address: p.address })
+  await a.ok(ana, "PUT", `/v1/accounts/${id}/share`, { on: true })
+  // No new one can be called that, so this is what an older Fenir saved.
+  for (const [table, column] of [["accounts", "id"], ["lists", "account"]]) a.db(ana).prepare(`UPDATE ${table} SET ${column} = 'grok'`).run()
+  a.server.db.exec("UPDATE shares SET account = 'grok'")
+  for (const d of [ana, ben]) {
+    await until("its model", async () => (await a.ok(d, "GET", "/v1/models")).models.some((m: any) => m.ref.account === "grok" && m.ref.model === "small"))
+    const chat = await a.chat(d)
+    await a.ok(d, "PATCH", `/v1/chats/${chat}`, { model: { account: "grok", model: "small" } })
+    await a.send(d, chat, "Hi")
+    assert.equal((await a.answered(d, chat)).state, "done")
+    const no = await a.call(d, "POST", "/v1/grok/sign-in")
+    assert.deepEqual([no.status, /has the ID "grok"/.test(no.body.error)], [409, true])
+    await a.ok(d, "DELETE", "/v1/grok")
+    assert.ok((await a.ok(d, "GET", "/v1/models")).models.some((m: any) => m.ref.account === "grok"))
+  }
+  assert.deepEqual(ai.sent, [])
 })

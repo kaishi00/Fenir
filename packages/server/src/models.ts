@@ -37,6 +37,8 @@ export interface Models {
   counted(request: string, count: Count | undefined): void
   /** The person signed out of it, so its list goes too. */
   forget(a: Access, account: string): void
+  /** Whether an account that was added before there were such plans has this plan's ID. Then that account keeps it, for everyone who uses it. */
+  taken(a: Access, plan: PlanId): boolean
   close(): void
 }
 /** `at`: whose account it is. `from`: the name of who shares it, if it isn't the person's own. `slow`: they don't let others have faster answers. `typed`: an address, whose models nobody has to know. */
@@ -56,16 +58,21 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, o
   const looks = new Map<string, Look>(), closing = new AbortController()
   const key = (a: Access, account: string) => `${a.space}/${account}`
 
+  // Someone signed in to a plan of their own before the other was shared with them goes on with theirs.
+  const taken = (a: Access, plan: PlanId): boolean => accounts.has(a, plan) || (!own[plan].signedIn(a) && shares.others(a).some((s) => s.account === plan))
+  /** Undefined if this is another account. */
+  const planOf = (a: Access, account: string): Plan | undefined => (Object.hasOwn(own, account) && !taken(a, account as PlanId) ? own[account as PlanId] : undefined)
+
   function sources(a: Access): Source[] {
     const plans: Source[] = []
-    for (const [account, plan] of Object.entries(own)) if (plan.allowed(a) && plan.signedIn(a)) plans.push({ at: a, from: null, account, name: `${plan.name} plan`, models: (signal) => plan.models(a, signal) })
+    for (const [account, plan] of Object.entries(own)) if (planOf(a, account) && plan.allowed(a) && plan.signedIn(a)) plans.push({ at: a, from: null, account, name: `${plan.name} plan`, models: (signal) => plan.models(a, signal) })
     if (claude.on() && claude.hasFolder(a)) plans.push({ at: a, from: null, account: "claude", name: "Claude plan", models: (signal) => claude.models(a, signal) })
     const all = accounts.list(a), usable = (x: Account) => x.kind === "address" || x.key !== null
     const source = (at: Access, from: string | null, { id, name, kind }: Account, slow = false): Source => ({ at, from, account: id, name, models: accounts.asks(at, id), slow, typed: kind === "address" })
     return [
       ...plans, ...all.filter(usable).map((x) => source(a, null, x)),
       // Their own goes first, should two have the same ID.
-      ...shares.others(a).filter((s) => !all.some((x) => x.id === s.account)).flatMap((s) => accounts.list(s.owner).filter((x) => x.id === s.account && usable(x)).map((x) => source(s.owner, s.from, { ...x, name: x.address && x.name === new URL(x.address).host ? `${s.from}'s model` : x.name }, !s.fast))), // without a name of its own it is called by its address, which is the owner's to know
+      ...shares.others(a).filter((s) => !all.some((x) => x.id === s.account) && !plans.some((x) => x.account === s.account)).flatMap((s) => accounts.list(s.owner).filter((x) => x.id === s.account && usable(x)).map((x) => source(s.owner, s.from, { ...x, name: x.address && x.name === new URL(x.address).host ? `${s.from}'s model` : x.name }, !s.fast))), // without a name of its own it is called by its address, which is the owner's to know
     ]
   }
 
@@ -195,7 +202,8 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, o
       const request: AskRequest = { ...r, model: ref.model, session: fingerprint(`${a.space}/${about}`).slice(0, 32), // it says nothing of the person or the chat
         ...(effort ? { effort } : {}), ...(m?.effort ? { usual: m.effort } : {}), ...(fast ? { fast } : {}) }
       try {
-        if (ref.account === "chatgpt" || ref.account === "grok") return await own[ref.account].ask(a, request)
+        const plan = planOf(a, ref.account)
+        if (plan) return await plan.ask(a, request)
         if (ref.account === "claude") return await claude.ask(a, request)
         if (ref.account === "stand-in" && o.standin) return await o.standin.ask(request)
         const s = sharedWith(a, ref.account)
@@ -216,7 +224,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, o
       tell(shared ? undefined : a.person)
     },
     counted: (request, count) => shares.counted(request, count),
-    looksUp: (a, account) => (account === "chatgpt" || account === "grok" ? undefined : account === "stand-in" ? o.standin?.lookUp : accounts.looksUp(sharedWith(a, account)?.owner ?? a, account)),
+    looksUp: (a, account) => (planOf(a, account) ? undefined : account === "stand-in" ? o.standin?.lookUp : accounts.looksUp(sharedWith(a, account)?.owner ?? a, account)),
     again(a, account) {
       if (a) looks.delete(key(a, account))
       else for (const at of looks.keys()) if (at.endsWith(`/${account}`)) looks.delete(at)
@@ -225,6 +233,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, o
       looks.delete(key(a, account))
       server.space(a).prepare("DELETE FROM lists WHERE account = ?").run(account)
     },
+    taken,
     close: () => closing.abort(),
   }
 }

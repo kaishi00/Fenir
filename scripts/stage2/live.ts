@@ -67,6 +67,24 @@ async function modelOf(l: Live, a: Account | (typeof plans)[number]): Promise<Of
   return model
 }
 
+/** Signs in, asks, signs out, and does it again from a phone. */
+export async function grok(l: Live): Promise<string> {
+  const api = l.owner.api, plan = plans.find((p) => p.id === "grok")!
+  let revoked = true, said = ""
+  for (const device of ["this computer", "your phone"]) {
+    if ((await api("GET", "/v1/grok")).signedIn) revoked = (await api("DELETE", "/v1/grok")).revoked && revoked
+    const { id, url, code } = await api("POST", "/v1/grok/sign-in")
+    l.tell(`Open this on ${device}, look whether it shows ${code}, and agree:\n\n${url}`)
+    const now = await until(l, 30, "the sign-in", async () => { const { now } = await api("GET", "/v1/grok/sign-in"); return now?.id !== id ? { worked: false, problem: "Another sign-in took its place." } : (now.worked || now.problem) && now })
+    needs(now.worked, `The sign-in ended: ${now.problem}`)
+    must((await api("GET", "/v1/grok")).signedIn, "The sign-in wasn't saved")
+    // The first look at the list only starts to fetch it.
+    await until(l, 1, "the plan's models", async () => parseModels(await api("GET", "/v1/models")).models.some((m) => m.ref.account === plan.id))
+    said = await account(l, plan)
+  }
+  return `signed in from a computer and from a phone, ${said}, ${revoked ? "and signing out ended it at xAI too" : "but xAI couldn't be told about the sign-out"}`
+}
+
 /** The least share of what a chat goes on with that a provider should have read before. It is nearly all of it when each request finds the one before, and at most two thirds when one of three doesn't, which can happen at the best of them. Before Fenir said which chat a request is of, ChatGPT gave a third. */
 export const leastReused = 0.6
 /** How much of a chat an account's provider reads again at its lower price, over three more messages. It takes about 27,000 tokens. */

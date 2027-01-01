@@ -173,7 +173,7 @@ export function openPlanEngine(id: PlanId, signIns: SignIns): Engine {
       try {
         await models.login(provider, "oauth", {
           signal: s.signal,
-          notify: (e: AuthEvent) => { if (e.type === "auth_url") s.open(e.url); else if (e.type === "device_code") s.open(e.verificationUri, e.userCode) },
+          notify: (e: AuthEvent) => { if (e.type === "auth_url") s.open(e.url); else if (e.type === "device_code") s.open(e.verificationUri, e.userCode, e.expiresInSeconds) },
           prompt: (p) => {
             if (p.type !== "manual_code") throw new Error("Unexpected question during sign-in")
             const { promise, resolve, reject } = Promise.withResolvers<string>()
