@@ -128,7 +128,8 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - **A question has no time limit,** gives a task's place to another meanwhile, and is still there after a restart. Then a yes starts the command, and the bot goes on in a new answer.
 - **The end of a wait isn't the end of a command** (Eric, 2027-01-02: "A disconnected observer isn't a failed command"). A restart, a computer out of reach and something new that was said all end only the wait. The bot hears that the command goes on, not to run it again, and its code. The step isn't a failed one, for the person and for a bot that looks at the task (`waited.ts`). One whose end nobody knows is said to be that.
 - **A command gets its ID before it is asked about,** and an ID starts one command once.
-- **After a minute the bot hears that a command still runs,** with a code to wait for it, read it or stop it. It has an hour if the bot doesn't say otherwise, and a week at most. The command goes on when the server stops.
+- **After a minute the bot hears that a command still runs,** with a code to wait for it, read it or stop it. It runs until it ends, unless the bot gave it a time or the owner set one for that person. The command goes on when the server stops.
+- **While it runs, the bot sees what it has printed** (`so-far.ts`, on the server and in the runner), each time that it hears that it still runs. With `soon` it hears that as soon as something was printed, such as a link and a code to sign in with, and with `after` it gets only what is new. Of more than 8,000 bytes it gets the beginning, the end, and where to read on. Its computer is asked only when the bot looks, and for another machine over a connection of its own. Nothing more is written to a disk, and looking changes nothing about the command. Once the person had something forgotten, what such a command printed isn't shown any more.
 - **The person can save all that a command printed,** with a link in its card, if it is longer than what the card shows.
 - **What is forgotten** goes from a command that has ended and a question that was answered at once, and from those still open as soon as they are over. What was always allowed and has it in its text is asked about again.
 - **Stopping the answer or the task stops the command** that it waits for. A task can't say that it is done, or partly done, while one of its commands runs.
@@ -147,6 +148,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - [x] A page's text, a member and a guest get none through. `packages/server/test/authority.test.ts`, `gate/cases/browser.ts`
 - [x] Long ones, a restart while one runs and while a question waits, and an end that nobody knows.
 - [x] In its box a real command changes nothing outside its folder.
+- [x] What one has printed so far: in pieces, much of it, after a lost connection, and never to another person. `packages/server/test/so-far.test.ts`, `packages/runner/test/so-far.test.ts`
 - [ ] With real models: whether they read on when it is needed. That is part 7.
 
 ## 3. Coding in a repository
