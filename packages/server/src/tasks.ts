@@ -91,6 +91,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   const readers = new WeakMap<Db, Set<string>>(), readersIn = (db: Db): Set<string> => { let all = readers.get(db); if (!all) readers.set(db, all = new Set()); return all }
   /** Those that were stopped with the task they help, and perhaps still work on something. */
   const cut = new WeakMap<Db, Set<string>>()
+  /** Chats whose answer waits for the person since before a start, who said something now. */
+  const answered = new WeakMap<Db, Set<string>>()
   /** Takes what came of a task where its schedule wants it. False if no schedule started it. */
   let deliver: (db: Db, chat: string, o: Outcome) => boolean = () => false, afterwards: (a: Access) => void = () => {}
 
@@ -329,7 +331,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     for (const chat of stopped) { for (const f of stops) f(a, chat); answers.halt(a, chat) }
     // Other chats where Fenir told the bot something that nobody has begun to answer.
     const told = db.prepare("SELECT DISTINCT m.chat FROM messages m JOIN chats c ON c.id = m.chat WHERE m.wakes = 1 AND c.kind <> 'task' AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = m.chat AND created > m.created AND sender = 'model')").all().map((r) => r.chat as string)
-    begin.push(...told)
+    begin.push(...told, ...answered.get(db) ?? [])
+    answered.delete(db)
     if (untold.delete(db) || begin.length) chats.saved(a.space)
     afterwards(a)
     for (const chat of begin) { const back = places.get(`${a.space}/${chat}`); if (back) back(); else answers.wake(a, chat) }
@@ -467,10 +470,12 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         if (rowOf(db, chat)?.state !== "running") await place.promise
       } finally { places.delete(at); signal.removeEventListener("abort", stop) }
     },
-    /** A chat goes on in a new answer, since the one that asked the person something is gone. In a transaction. The caller then calls `next`. */
-    goesOn(db: Db, chat: string): void {
+    /** The person answered what the answer `asked` had asked before the server stopped. A chat goes on in the answer that asked, or in a new one if that is gone. In a transaction. The caller then calls `next`. */
+    goesOn(db: Db, chat: string, asked: string): void {
       const t = rowOf(db, chat)
       if (t && t.why !== "approval") return
+      // The answer that asked is there again after a start, and goes on itself.
+      if (!t && db.prepare("SELECT 1 FROM messages WHERE id = ? AND state = 'writing'").get(asked)) return void (answered.get(db) ?? answered.set(db, new Set()).get(db)!).add(chat)
       goOn(db, chat)
       if (t) put(db, chat, "queued")
     },

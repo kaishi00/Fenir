@@ -110,7 +110,7 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "chat.recover": {
-    promise: "When an answer breaks off, what arrived stays, and the model is asked again only when the person says so.",
+    promise: "When an answer breaks off, what arrived stays, and the model is asked again only when the person says so. After a restart of Fenir the same answer goes on by itself from what is saved, no tool runs again, and a question to the person still waits for them.",
     joined: true,
   },
   "chat.retry": {

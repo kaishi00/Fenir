@@ -141,7 +141,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
     : said === "again" ? "Nobody knows how it ended. The person wanted it run again, but that didn't start."
     : said === "withdrawn" ? "Nobody knows how it ended, and the person hasn't said. Don't run it again before they did." : "Nobody knows how it ended, and the person wants to leave it at that. Don't run it again."
 
-  // They answered after a restart, so the answer that asked is gone. Exactly what they saw runs, and the bot goes on in a new answer.
+  // They answered after a restart, so no tool waits for it any more. Exactly what they saw runs, and the bot goes on.
   const afterRestart = (a: Access, db: Db, r: { chat: string; message: string; of: string; later: string | null }, said: Said, x: Order, otherwise: string): (() => void) => {
     const { part } = JSON.parse(r.later!) as Later
     let text = otherwise, failed = true
@@ -152,7 +152,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
     } catch (e) { if (!(e instanceof Refused)) throw e; text = e.message }
     give(db, r.message, part, text, failed)
     const task = tasks.is(db, r.chat)
-    if (said !== "withdrawn" || task) tasks.goesOn(db, r.chat)
+    if (said !== "withdrawn" || task) tasks.goesOn(db, r.chat, r.message)
     return () => { if (said !== "withdrawn") tasks.next(a) }
   }
   for (const kind of ["command", "site"] as const) approvals.late(kind, (a, db, r, said) => afterRestart(a, db, r, said, (JSON.parse(r.later!) as Later).what as Order, no[said === "withdrawn" ? said : "declined"]))

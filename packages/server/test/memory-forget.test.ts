@@ -546,7 +546,7 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
       assert.deepEqual(own().map((r) => r.start), [0])
       if (end === "ends") { go.resolve(); await h.a.answered(h.ana, chat) }
       else if (end === "is stopped") await h.a.ok(h.ana, "POST", `/v1/chats/${chat}/stop`, { message: id })
-      else await h.restart()
+      else { await h.restart(); go.resolve(); await h.a.answered(h.ana, chat) } // it is written anew
       go.resolve()
       go = Promise.withResolvers<void>()
       const answer = (await h.messages(chat)).find((x) => x.id === id)!

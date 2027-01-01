@@ -136,7 +136,7 @@ describe("an iPhone", { tags: ["notify.iphone"] }, () => {
 
 describe("when something is in the way, an iPhone", { tags: ["notify.iphone"] }, () => {
   test("hears after a restart of a question only if it can still be answered", async (t) => {
-    for (const later of [{ part: 0, what: {}, command: "curl a.example" }, undefined]) {
+    for (const later of [{ part: 2, what: {}, command: "curl a.example" }, undefined]) {
       const { a, ana, phone, chat } = await setting(t, { question: { ...asks, ...(later ? { later } : {}) } }), p = await phone(ana)
       await a.send(ana, chat, "use try 1 {}")
       await until("the question", () => p.got().length === 1)
@@ -146,9 +146,11 @@ describe("when something is in the way, an iPhone", { tags: ["notify.iphone"] },
       s.space(s.access(ana.person, ana.space)).prepare("UPDATE approvals SET answer = NULL").run()
       s.close()
       await a.start()
-      await until("what came of it", () => p.got().some((g) => g.id && g.id !== p.got()[0]!.id))
+      // One that waits for the person still does, and they heard of it. The other answer goes on without its question.
+      if (later) await new Promise((r) => setTimeout(r, 500))
+      else await until("what came of it", () => p.got().some((g) => g.id && g.id !== p.got()[0]!.id))
       const g = p.got().findLast((x) => x.id)!
-      assert.deepEqual([g.why, g.preview === asks.title, "asks" in g], later ? ["question", true, true] : ["needs-you", false, false])
+      assert.deepEqual([g.why, g.preview === asks.title, "asks" in g], later ? ["question", true, true] : ["answered", false, false])
     }
   })
 

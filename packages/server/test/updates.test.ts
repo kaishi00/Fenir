@@ -55,9 +55,9 @@ describe("keeping up", { tags: ["chat.reconnect"], concurrency: 2 }, () => {
       await until("the end", () => last.state.messages[chat]?.at(-1)?.n === end.n)
       assert.deepEqual(shown(last.state), shown(await a.fresh(ana)))
       assert.ok(!last.got.some((u) => u.kind === "start-over"))
-      assert.equal(end.state, text.startsWith("slow") ? "interrupted" : "done")
+      assert.equal(end.state, "done")
     }
-    assert.equal(a.ai.asked.length, 2, "nothing is asked again by itself")
+    assert.equal(a.ai.asked.length, 3, "the first goes on by itself, and nothing else is asked again")
   })
 
   test("a chat read before an update and applied after it doesn't undo it", async (t) => {
@@ -204,6 +204,7 @@ describe("keeping up", { tags: ["chat.reconnect"], concurrency: 2 }, () => {
     // A server that stops takes the rest with it, and the app hears so when it is back.
     const place = f.place!, state = f.state
     assert.equal(state.chats[stuck]!.doing, "thinking")
+    a.db(ana).prepare("UPDATE messages SET starts = 3 WHERE state = 'writing'").run() // it broke off so often that it doesn't go on by itself
     await a.stop()
     await a.start()
     const back = a.follow(ana, { after: place, state })

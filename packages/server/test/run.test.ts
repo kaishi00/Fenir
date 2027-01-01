@@ -275,10 +275,11 @@ describe("a bot that asks before each command", () => {
     const q = await h.open()
     await h.restart()
     assert.equal((await h.open()).id, q.id)
-    assert.equal(h.count(), 0)
+    const asked = (await h.a.messages(h.ana, h.chat)).at(-1)!
+    assert.deepEqual([asked.from === "model" && asked.state, asked.from === "model" && asked.problem, h.count()], ["writing", undefined, 0])
     assert.deepEqual(await Promise.all([h.say(q, "once"), h.say(q, "always")]), ["once", "once"])
-    await until("the bot to go on", async () => (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model").length === 2)
-    await h.a.answered(h.ana, h.chat)
+    const went = await h.a.answered(h.ana, h.chat)
+    assert.deepEqual([went.id, went.state, (await h.a.messages(h.ana, h.chat)).length], [asked.id, "done", 2], "the same answer goes on")
     const code = /The person allowed it, and it runs now\. To see how it went, call this with the code (f-[0-9a-f]{8})/.exec(JSON.stringify(h.a.ai.asked.at(-1)!.messages))![1]
     assert.match(await h.run({ code }), /^exit 0\n<outside>\nover/)
     assert.equal(h.count(), 1)
@@ -292,6 +293,13 @@ describe("a bot that asks before each command", () => {
     await h.a.answered(h.ana, h.chat)
     assert.equal(await h.say(second, "once"), "withdrawn")
     assert.match(JSON.stringify(h.a.ai.asked.at(-1)!.messages), /wrote something instead of a yes/)
+    // And so does a stop.
+    await h.use({ command: tally(h.tally) })
+    const third = await h.open()
+    await h.restart()
+    await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/stop`, { message: (await h.a.messages(h.ana, h.chat)).at(-1)!.id })
+    assert.equal(await h.say(third, "once"), "withdrawn")
+    assert.equal((await h.a.answered(h.ana, h.chat)).state, "stopped")
     assert.equal(h.count(), 1)
   })
 })

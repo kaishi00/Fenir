@@ -94,7 +94,7 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
   }
   async function answer(r: AskRequest, way: Way): Promise<Answer | Wait> {
     // Its older steps in short don't count as what was asked. They say how many there were.
-    const short = r.messages.findLast((m) => m.from === "person" && m.text.includes("The older steps of this answer")), wants = (m: AskRequest["messages"][number]) => m.from === "person" && !m.text.includes("The older steps of this answer") && !m.text.includes("are about to be taken out")
+    const short = r.messages.findLast((m) => m.from === "person" && m.text.includes("The older steps of this answer")), wants = (m: AskRequest["messages"][number]) => m.from === "person" && !m.text.includes("The older steps of this answer") && !m.text.includes("are about to be taken out") && !m.text.includes("Fenir was restarted while you wrote this answer")
     const inShort = short && "text" in short ? Number(/In short: (\d+)/.exec(short.text)?.[1] ?? short.text.match(/^- \S+ \{/gm)?.length ?? 0) : 0
     const newest = r.messages.at(-1)
     if (newest?.from === "person" && newest.text.includes("are about to be taken out")) {
