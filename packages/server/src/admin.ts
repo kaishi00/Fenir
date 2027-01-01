@@ -188,8 +188,10 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
         let from = end
         for (let size = 0; from > least && (size += Buffer.byteLength(JSON.stringify(all[from - 1])) + 1) <= room; from--);
         const some = all.slice(from, end)
-        if (!some.length && end > least) some.push(`${all[--from]!.slice(0, Math.floor(room / 6))}…`) // one line that is longer than all there is room for
-        return { lines: some, ...(from ? { older: `There are ${from} older lines. For those, ask with skip ${all.length - from}.` } : {}) }
+        let cut = false
+        if (!some.length && end > least && room > 1200) { cut = true; some.push(`${all[--from]!.slice(0, Math.floor(room / 6))}…`) } // one line that is longer than all there is room for
+        if (!some.length && end > least) return { lines: [], older: "There is no more room in this answer. Ask again in the next one." }
+        return { lines: some, ...(cut ? { cut: "Only the start of this line fits. The command `fenir admin logs` gives all of it." } : {}), ...(from ? { older: `There are ${from} older lines. For those, ask with skip ${all.length - from}.` } : {}) }
       },
     },
     models: {
@@ -200,10 +202,14 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
       },
     },
     settings: {
-      says: "The settings that `set` changes, as they are now, and what only the person can change", takes: {},
-      run({ a, bot }) {
+      says: "The settings that `set` changes, as they are now, and what only the person can change", takes: { name: "Only this one of those that `set` changes, with all of its text", bot: "With name: that of another bot, by its name" },
+      run({ a, bot: own }, input) {
+        const only = adminSettings.find((n) => n === input.name), other = maybe(input.bot, "bot"), bot = other === undefined ? own : botCalled(a, other).id
+        if (only) return { name: only, value: settings[only].is(a, bot), about: settings[only].says }
+        if (input.name || other !== undefined) throw new Refused(`"name" is one of ${adminSettings.join(", ")}.`)
+        const brief = (name: Setting) => { const all = settings[name].is(a, bot); return settings[name].long && all.length > 200 ? `${all.slice(0, 200)}… (${all.length} characters. Ask with name for all of it)` : all }
         return {
-          can_change: adminSettings.map((name) => ({ name, value: settings[name].is(a, bot), about: settings[name].says })),
+          can_change: adminSettings.map((name) => ({ name, value: brief(name), about: settings[name].says })),
           only_the_person: {
             about: "They change these in the app: a bot's in its profile, the rest in Settings. Tell them what to change and why. What bots may do, home networks, people, sign-ins and keys are theirs.",
             bots: chats.bots(a).map((b) => ({ name: b.name, model: nameOf(a, b.model), web: b.web, browser: b.browser, commands: b.commands, administers: b.administers })),
@@ -229,7 +235,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
           })
           chats.saved(a.space)
         }
-        return { name, was, now: is, ...(settings[name].of ? { bot: chats.bot(a, bot).name } : {}), ...(name === "model" ? { counts: "From the next message on, in chats without a model of their own" } : {}) }
+        return { name, ...(settings[name].long ? { changed: is !== was } : { was, now: is }), ...(settings[name].of ? { bot: chats.bot(a, bot).name } : {}), ...(name === "model" ? { counts: "From the next message on, in chats without a model of their own" } : {}) }
       },
     },
   }
@@ -259,7 +265,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
       type: "object", required: ["do"],
       properties: {
         do: { type: "string", enum: Object.keys(does), description: "`settings` and `models` say what `set` can change" },
-        name: { type: "string", enum: [...adminSettings], description: "For set" }, value: { type: "string", description: "For set" }, bot: { type: "string", description: "For set: another bot's name" },
+        name: { type: "string", enum: [...adminSettings], description: "For set, and for settings to read one whole" }, value: { type: "string", description: "For set" }, bot: { type: "string", description: "For set and settings: another bot's name" },
         effort: { type: "string", description: "For set model" }, fast: { type: "boolean", description: "For set model" },
         lines: { type: "integer", description: "For logs" }, words: { type: "string", description: "For logs and models: only those with this" }, skip: { type: "integer", description: "For logs: how many of the last to leave out" }, days: { type: "integer", description: "For problems and shared_limit" }, most: { type: "integer", description: "For problems" },
         account: { type: "string", description: "For shared_limit" }, person: { type: "string", description: "For shared_limit" },

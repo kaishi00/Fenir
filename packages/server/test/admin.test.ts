@@ -92,6 +92,12 @@ describe("a bot that may administer Fenir", () => {
     const settings = await read({ do: "settings" })
     assert.deepEqual(settings.can_change.map((s: any) => s.name), [...adminSettings])
     assert.deepEqual(settings.only_the_person.bots.map((b: any) => [b.name, b.commands, b.administers]), [[h.bot.name, "trusted", true]])
+    // A long text is short in the list, and whole if it is asked for alone.
+    const long = "Be kind. ".repeat(400).trim()
+    assert.match(await h.fenir({ do: "set", name: "bot_instructions", value: long }), /"changed":true/)
+    assert.match((await read({ do: "settings" })).can_change.find((s: any) => s.name === "bot_instructions").value, /^Be kind\. .{1,300}Ask with name for all of it\)$/)
+    assert.equal((await read({ do: "settings", name: "bot_instructions" })).value, long)
+    assert.match(await h.fenir({ do: "settings", name: "commands" }), /"name" is one of/)
     assert.match(await h.fenir({ do: "logs" }), /keeps no log/)
     assert.match(await h.fenir({ do: "status", lines: 3 }), /doesn't take "lines"/)
     assert.match(await h.fenir({ do: "toString" }), /"do" is one of/)
@@ -125,8 +131,11 @@ describe("a bot that may administer Fenir", () => {
     assert.equal(skip, first.lines.length)
     assert.equal(nr((await read({ lines: 5, skip })).lines.at(-1)), nr(first.lines[0]) - 1)
     assert.equal(nr((await read({ lines: 5, skip: 0 })).lines.at(-1)), 8999)
+    log.add("y".repeat(200_000))
+    const big = await read({ lines: 3 }) as { lines: string[]; older: string; cut?: string }
+    assert.ok(big.lines.length === 1 && big.lines[0]!.endsWith("y…") && /gives all of it/.test(big.cut!))
     const { key } = await h.sent()
-    assert.equal((await h.admin(key!, { do: "logs", lines: 100_000 })).body.answer.lines.length, 9000)
+    assert.equal((await h.admin(key!, { do: "logs", lines: 100_000 })).body.answer.lines.length, 9001)
   })
 
   test("nothing is saved for who was gone, or lost the switch, while it was tried", { tags: ["admin.allow"] }, async (t) => {
