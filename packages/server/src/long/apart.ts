@@ -115,7 +115,8 @@ function run(from: Source, bytes: Uint8Array | OnDisk, about: About, signal: Abo
     source?.destroy() // it may have ended before it had everything
     signal.removeEventListener("abort", stop)
     if (why) return reject(why)
-    if (status === tooMuch) return reject(needsMore("memory"))
+    if (status === tooMuch || status === null || status >= 128) return reject(needsMore("memory"))
+    // ^ also where the system ended it, or Node gave up at once: a reader has no other way to end like that.
     if (status === tooLong) return reject(needsMore("text"))
     if (status !== 0) return reject(new Refused(damaged))
     resolve()

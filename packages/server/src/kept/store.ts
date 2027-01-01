@@ -37,7 +37,9 @@ const leastFree = 1e9
 /** The process that reads needs some of it for itself. */
 const leastMemory = 256 * 2 ** 20
 const noSpace = "There is no space left on Fenir's computer."
-const isFull = (e: unknown): boolean => ["ENOSPC", "EDQUOT"].includes((e as NodeJS.ErrnoException).code ?? "")
+/** Of a file that is here and waits to be read. */
+const waitsForSpace = `${noSpace} It is read once there is some.`
+const isFull = (e: unknown): boolean => e instanceof NoSpace || ["ENOSPC", "EDQUOT"].includes((e as NodeJS.ErrnoException).code ?? "") || (e as { errcode?: number }).errcode === 13 // SQLite's
 const inMb = (bytes: number) => `${Number((bytes / 2 ** 20).toFixed(bytes < 10 * 2 ** 20 ? 1 : 0))} MB`
 
 /** A chat, `?1`, and its tasks with their helpers, which go with it. */
@@ -260,7 +262,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     changed(a, of)
   }
   /** By file: those whose text couldn't be saved for a bot, and when that is tried again. */
-  const later = new Map<string, { at: number; wait: number }>()
+  const later = new Map<string, { at: number; wait: number; full: boolean }>()
   /** Has its text read if that isn't done, and saves it for each bot that it was given to. */
   async function work(a: Access, id: string): Promise<void> {
     const db = chats.open(a), key = `${a.space}/${id}`, wait = later.get(key)?.wait ?? 60_000
@@ -284,6 +286,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
           changed(a, id)
           return failWith(a, id)
         }
+        roomFor(0)
         const { type, left } = await readFile(textAt(a, f.disk), from, looks, signal, { memory: memory(), room, limits: reading })
         if (type === "application/zip" && left === undefined) throw new Refused(works)
         const { disk } = f, copies = transaction(db, () => (db.prepare("UPDATE files SET state = 'ready', type = ?, problem = ? WHERE id = ? AND disk = ?").run(type, left ?? null, id, disk).changes ? dropCopies(db, id) : undefined))
@@ -294,13 +297,16 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         try { await long.save(a, { ...((f.maker ?? gotBy(chats.open(a), f)) === to.bot ? { id } : {}), kind: "file", bot: to.bot as string, name: f.name, file: id, texts: linesOf(textAt(a, f.disk)) }, signal) } catch (e) { if (e instanceof NotFound) continue; throw e }
         changed(a, id)
       }
+      if (f && db.prepare("UPDATE files SET problem = NULL WHERE id = ? AND problem = ?").run(id, waitsForSpace).changes) changed(a, id)
     } catch (e) {
       if (signal.aborted) return // the next start does it
       if (f && still(db, f)) {
         if (!(e instanceof Refused)) console.error(`A file couldn't be read: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
         // It was read, and only isn't saved for a bot yet, or its text has no place on a full disk.
-        if (any(db, id)!.state === "ready" || isFull(e)) later.set(key, { at: now() + wait, wait: Math.min(2 * wait, day) })
+        const full = isFull(e)
+        if (any(db, id)!.state === "ready" || full) later.set(key, { at: now() + (full ? Math.min(wait, 600_000) : wait), wait: Math.min(2 * wait, day), full })
         else fail(a, id, e instanceof Refused ? e.message : "Something went wrong on the server. Add the file again.")
+        if (full) try { if (db.prepare("UPDATE files SET problem = ? WHERE id = ? AND problem IS NULL").run(waitsForSpace, id).changes) changed(a, id) } catch { /* not even this has space now */ }
       }
     } finally { if (f && !signal.aborted && !still(chats.open(a), f)) wipe(a, [f.disk]) } // it was deleted meanwhile
   }
@@ -392,7 +398,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     }
     const old = db.prepare("SELECT id FROM files WHERE sent = 0 AND small_of IS NULL AND last < ? AND id NOT IN (SELECT x.file FROM waiting_files x JOIN waiting w ON w.nr = x.waiting WHERE x.file IS NOT NULL AND w.text IS NOT NULL)").all(now() - day).map((r) => r.id as string)
     if (old.length) transaction(db, () => remove(db, a, old))()
-    for (const [key, { at }] of later) if (at <= now() && key.startsWith(`${a.space}/`)) read(a, key.slice(a.space.length + 1))
+    for (const [key, { at, full }] of later) if (at <= now() && (!full || room() > 0) && key.startsWith(`${a.space}/`)) read(a, key.slice(a.space.length + 1))
   }
   /** Those who were here. `chats.open` would make the first bot of anyone else. */
   const everyoneBut = async (what: string, f: (a: Access) => void): Promise<void> => {

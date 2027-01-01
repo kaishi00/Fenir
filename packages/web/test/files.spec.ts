@@ -109,7 +109,7 @@ test("without a connection a file waits, also after the app was closed, and goes
   await expect.poll(() => pieces).toEqual([1520])
 })
 
-test("a file waits while the disk is full, lets others go ahead, and arrives once there is space", { tag: "@file.add" }, async ({ page, open }) => {
+test("a file waits while the disk is full, lets others go ahead, smaller and larger, and arrives once there is space", { tag: "@file.add" }, async ({ page, open }) => {
   await open("files", inChat)
   let full = true
   const arrived: string[] = [], deleted: string[] = [], names = new Map<string, { name: string; size: number }>()
@@ -118,7 +118,7 @@ test("a file waits while the disk is full, lets others go ahead, and arrives onc
   await page.route("**/v1/files/*", (r) => { if (r.request().method() === "DELETE") deleted.push(r.request().url()); return r.fallback() })
   await page.route("**/bytes?at=*", (r) => {
     const id = /files\/([^/]+)/.exec(r.request().url())![1]!, f = names.get(id)!
-    if (full && f.size > 100) return r.fulfill({ status: 507, json: { error: "There is no space left on Fenir's computer." } })
+    if (full && f.name === garden.name) return r.fulfill({ status: 507, json: { error: "There is no space left on Fenir's computer." } })
     arrived.push(f.name)
     return r.fulfill({ json: file(id, f.size) })
   })
@@ -126,8 +126,10 @@ test("a file waits while the disk is full, lets others go ahead, and arrives onc
   await expect(added(page)).toContainText("There is no space left on Fenir's computer. It goes on once there is some.")
   await add(page, { name: "small.txt", mimeType: "text/plain", buffer: Buffer.from("Water it.") })
   await expect.poll(() => arrived, { timeout: 15_000 }).toEqual(["small.txt"])
+  await add(page, { name: "larger.txt", mimeType: "text/plain", buffer: Buffer.alloc(5000, "a") })
+  await expect.poll(() => arrived, { timeout: 15_000 }).toEqual(["small.txt", "larger.txt"])
   full = false
-  await expect.poll(() => arrived, { timeout: 15_000 }).toEqual(["small.txt", "garden.txt"])
+  await expect.poll(() => arrived, { timeout: 15_000 }).toEqual(["small.txt", "larger.txt", "garden.txt"])
   await expect(added(page)).not.toContainText("no space")
   expect(deleted).toEqual([])
 })

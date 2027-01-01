@@ -178,10 +178,18 @@ let early = false
 /** One after the other, so that each is there as early as it can be. */
 async function run(): Promise<void> {
   const { person } = app.get()
-  if (!person || running === person) return
+  if (!person) return
+  if (running === person) { if (full.size) for (const w of [...wakes]) w(); return } // something new doesn't wait with those for the disk
   running = person
   try {
-    for (let tries = 0, u; app.get().person === person && (u = next());) {
+    for (let tries = 0; app.get().person === person;) {
+      const u = next()
+      if (!u) {
+        if (![...full].some(upload)) return
+        await pause(waits[Math.min(tries++, waits.length - 1)]!)
+        full.clear()
+        continue
+      }
       try {
         await step(u)
         tries = 0
@@ -191,9 +199,8 @@ async function run(): Promise<void> {
       } catch (e) {
         if (e instanceof Over || app.get().person !== person) return
         if (e instanceof Refused && e.status !== 401 && e.status !== 429 && e.status < 500) { refuse(u, e); continue }
-        if (e instanceof Refused && e.status === 507) { full.add(u.id); set(u.id, { why: e.message }); if (next()) continue }
+        if (e instanceof Refused && e.status === 507) { full.add(u.id); set(u.id, { why: e.message }); continue }
         await pause(e instanceof Refused && e.wait ? e.wait * 1000 : waits[Math.min(tries++, waits.length - 1)]!)
-        full.clear()
       }
     }
   } finally { if (running === person) { running = ""; full.clear() } }

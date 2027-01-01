@@ -19,6 +19,7 @@ import { docx, jpeg, p, page, pdf } from "./made.ts"
 import { openai } from "./openai.ts"
 
 const day = 24 * 3600_000, minute = 60_000
+const opened = fs.promises.open.bind(fs.promises)
 async function home(t: TestContext, o: Parameters<typeof app>[1] = {}) {
   let ahead = 0
   const a = await app(t, { memory: true, now: () => Date.now() + ahead, sweepEveryMs: 50, ...o }), ana = a.person("Ana", "owner"), bot = a.bot(ana, "Fern")
@@ -192,6 +193,22 @@ describe("adding", { tags: ["file.add"] }, () => {
     assert.match(full.body.error, /no space left/)
     free = 1e12
     assert.equal((await h.put(id, 0, "Hello")).status, 200)
+  })
+  test("one that is here waits for space to be read, says so, and is read once there is some", async (t) => {
+    let free = 1e12
+    const h = await home(t, { free: () => free }), { id } = await h.begin("late.txt", 30)
+    const real = free
+    // The disk fills up with its last bytes.
+    t.mock.method(fs.promises, "open", async function (this: unknown, ...x: unknown[]) { free = 1; return (opened as any)(...x) })
+    await h.put(id, 0, "The key hangs behind the door.")
+    await until("what it waits for", async () => /no space left on Fenir's computer. It is read once/.test((await h.get(id)).problem ?? ""))
+    assert.equal((await h.get(id)).state, "reading")
+    t.mock.restoreAll()
+    free = real
+    h.forward(61_000)
+    await h.over(id)
+    const { state, problem } = await h.get(id)
+    assert.deepEqual([state, problem], ["ready", undefined])
   })
   test("a large one is read whole, and a byte that no text has is found also far behind its beginning", async (t) => {
     const h = await home(t), line = "The well is checked in spring and in autumn.\n", text = line.repeat(Math.ceil(27 * 2 ** 20 / line.length)), all = Buffer.from(`${text}The key hangs behind the door.`), broken = Buffer.from(all.subarray(0, 3 * 2 ** 20))

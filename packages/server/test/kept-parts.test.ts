@@ -3,9 +3,10 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 import { describe, test, type TestContext } from "node:test"
 import { readFile, type Parts } from "../src/kept/read.ts"
-import { limitsFor, linesOf, type Limits } from "../src/long/apart.ts"
+import { isTooMuch, limitsFor, linesOf, readApart, type Limits } from "../src/long/apart.ts"
 import { page, pdf } from "./made.ts"
 
 const parts: Parts = { text: 1000, ms: 20_000, letters: 1 }, short: Limits = { ms: 1, megabytes: 512, output: 2 ** 25 }
@@ -70,6 +71,12 @@ describe("a file that is too much for one go", { tags: ["file.read"] }, () => {
     const bytes = pdf([page("One")]), limits: Limits = { ms: 60_000, megabytes: 50, output: 2 ** 25 }
     assert.match((await read(t, bytes, "application/pdf", { limits, memory: 1 })).left!, /too much memory.*allow more memory for reading/)
     assert.doesNotMatch((await read(t, bytes, "application/pdf", { limits })).left!, /allow more/)
+  })
+  test("a reader that the system ended for lack of memory is no damaged file", { skip: process.platform === "win32" }, async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-killed-")), file = path.join(dir, "reader.ts")
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+    fs.writeFileSync(file, `export const read = () => process.kill(process.pid, "SIGKILL")`)
+    await assert.rejects(readApart(pathToFileURL(file), Buffer.from("x"), {}, new AbortController().signal), isTooMuch)
   })
   test("a reader gets the memory that the owner allows, whatever the size of the file", () => {
     assert.equal(limitsFor(1000, 2 ** 33, 0).megabytes, 8192)
