@@ -78,6 +78,19 @@ describe("one browser for both", { skip: !linux && !inApp, timeout: 60_000, conc
     assert.ok(Date.now() - answered >= 290, `went on after ${Date.now() - answered} ms`)
   })
 
+  test("a question that they leave open in another tab keeps the bot waiting no longer", async (t) => {
+    const { b, d, told, buy } = await both(t, 300)
+    await b.act("nova", "c1", { do: "open", address: `${at}asks`, tab: "new", page: d.page!.number })
+    await b.touch("nova", "c1", { press: true })
+    for (const way of ["down", "up"] as const) await b.input("nova", "c1", { do: way, x: 20, y: 20 })
+    await until("the question", () => told.at(-1)!.asks === "Sure?")
+    const waiting = buy()
+    await pause(600)
+    await b.touch("nova", "c1", { press: true })
+    assert.equal(await b.input("nova", "c1", { do: "tab", tab: 1 }), true)
+    assert.match((await Promise.race([waiting, pause(5000)]))?.page!.text ?? "It still waits", /For walnut42/)
+  })
+
   test("whoever does something in the last moment keeps it", async (t) => {
     const { b, told, buy } = await both(t, 400)
     await b.touch("nova", "c1", { press: true })
