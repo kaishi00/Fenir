@@ -332,7 +332,7 @@ describe("a task that asks before a command", { tags: ["commands.ask"] }, () => 
 
 describe("commands in work that another bot handed over", { tags: ["bot.hand-over"] }, () => {
   /** Nova does it for Ana's first bot. `first` and `second`: what each may do. */
-  async function handed(t: TestContext, first: Bot["commands"], second: Bot["commands"], allowed: boolean) {
+  async function handed(t: TestContext, first: Bot["commands"], second: Bot["commands"], allowed: boolean, more: object = {}) {
     const h = await home(t, "trusted"), { a, ana, bot } = h, nova = (await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })).bot as Bot
     const may = (id: string, level: Bot["commands"]) => { a.db(ana).prepare("UPDATE bots SET commands = ? WHERE id = ?").run(level, id) }
     may(nova.id, second)
@@ -341,7 +341,7 @@ describe("commands in work that another bot handed over", { tags: ["bot.hand-ove
     if (allowed && second !== "off") may(bot.id, first)
     const { ask } = a.ai
     a.ai.ask = async (r) => { if (r.system.startsWith("You are Nova")) may(bot.id, first); return ask(r) }
-    a.ai.next.push({ name: "start_task", input: { title: "Count", goal: `use run 1 ${JSON.stringify({ command: tally(h.tally) })} // say all good`, bot: "Nova" } })
+    a.ai.next.push({ name: "start_task", input: { title: "Count", goal: `use run 1 ${JSON.stringify({ command: tally(h.tally), ...more })} // say all good`, bot: "Nova" } })
     await a.send(ana, h.chat, "Hand it over")
     let id = ""
     await until("the task", async () => (id = (await a.ok(ana, "GET", "/v1/tasks")).tasks[0]?.id ?? "") !== "")
@@ -363,6 +363,18 @@ describe("commands in work that another bot handed over", { tags: ["bot.hand-ove
     await h.say(q, "chat")
     await h.over()
     assert.equal(h.count(), 1)
+  })
+
+  test("a yes to a site is none to a command that the first bot has to ask about by then", { tags: ["commands.ask"] }, async (t) => {
+    for (const change of ["level", "exception"] as const) {
+      const h = await handed(t, change === "level" ? "trusted" : "ask", "contained", change === "exception", { sites: ["one.test"] }), q = await h.open(h.id)
+      assert.equal(q.of, "site")
+      if (change === "level") h.a.db(h.ana).prepare("UPDATE bots SET commands = 'ask' WHERE id = ?").run(h.bot.id) // so that the question is still there
+      else await h.a.ok(h.ana, "DELETE", `/v1/handing/${h.exception}`)
+      await h.say(q, "once")
+      await h.over()
+      assert.deepEqual([h.count(), await h.cards("command", h.id)], [0, []], change)
+    }
   })
 
   test("an exception that is taken back while the person is asked counts no more, whatever they say then", async (t) => {

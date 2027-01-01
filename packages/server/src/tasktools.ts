@@ -87,8 +87,10 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
   /** Those that a bot started for one thing and means, by their titles or codes. */
   const namedIn = (db: Db, group: string, names: unknown): string[] => named(db.prepare("SELECT c.id, c.title FROM tasks t JOIN chats c ON c.id = t.chat JOIN together g ON g.id = t.together AND g.chat = c.parent WHERE g.id = ? ORDER BY t.nr").all(group) as { id: string; title: string }[],
     names, "after", (name) => `There is no task "${name}" for this. Start the ones that it needs first, with "then" too.`).map((t) => t.id)
+  /** Whether a task is for this chat's bot. One that another bot handed over is for that one, so the other chats of the bot that does it can't look at it or tell it something. */
+  const isFor = "coalesce(t.giver, c.bot) = (SELECT bot FROM chats WHERE id = ?)"
   function coded(db: Db, chat: string, code: string): string {
-    const start = code.replace(/^t-/, "").replace(/[\\%_]/g, "\\$&"), all = start ? db.prepare("SELECT id FROM chats WHERE kind = 'task' AND (SELECT bot FROM chats WHERE id = ?) IN (bot, (SELECT giver FROM tasks WHERE chat = chats.id)) AND id LIKE ? ESCAPE '\\' LIMIT 2").all(chat, `${start}%`) : []
+    const start = code.replace(/^t-/, "").replace(/[\\%_]/g, "\\$&"), all = start ? db.prepare(`SELECT c.id FROM chats c JOIN tasks t ON t.chat = c.id WHERE ${isFor} AND c.id LIKE ? ESCAPE '\\' LIMIT 2`).all(chat, `${start}%`) : []
     if (all.length !== 1) throw new Refused("There is no such task. Use tasks without a code to see them.")
     return all[0]!.id as string
   }
@@ -97,7 +99,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     if (!askedByPerson(db, chat, now)) return "no" // Fenir led to this answer
     const since = tasks.heldAt(a, task) ?? 0, read = readable(db), one = db.prepare("SELECT id, text, created, coalesce(written, created) AS written FROM messages WHERE id = ?") // one that waited was written earlier
     const said = askedBefore(db, chat, now).map((m) => one.get(m) as { id: string; text: string; created: number; written: number }).filter((m) => m.written > since)
-    const named = (id: string, title: string) => ({ title: titleFor(db, id, title), code: codeOf(id) }), all = db.prepare("SELECT c.id, c.title, t.ended FROM tasks t JOIN chats c ON c.id = t.chat WHERE (SELECT bot FROM chats WHERE id = ?) IN (c.bot, t.giver)").all(chat) as { id: string; title: string; ended: number | null }[]
+    const named = (id: string, title: string) => ({ title: titleFor(db, id, title), code: codeOf(id) }), all = db.prepare(`SELECT c.id, c.title, t.ended FROM tasks t JOIN chats c ON c.id = t.chat WHERE ${isFor}`).all(chat) as { id: string; title: string; ended: number | null }[]
     const it = all.find((t) => t.id === task)!, held = all.filter((t) => t !== it && tasks.isHeld(a, t.id)), others = all.filter((t) => t !== it && (t.ended === null || held.includes(t))).map((t) => named(t.id, t.title))
     // A question from before the stop asked about something else. And they can only say yes to one that was there when they wrote.
     const before = said.length ? db.prepare("SELECT id, text, state, (SELECT max(ended) FROM requests WHERE message = m.id) AS ended FROM messages m WHERE chat = ? AND created < ? AND created > ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(chat, said[0]!.created, since) : undefined
@@ -142,7 +144,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
         const db = chats.open(a), code = text(input, "code"), now = writing(db, chat)
         const line = (t: { id: string; title: string; task?: Task }) => `${codeOf(t.id)} ${t.task!.state}${t.task!.why === "person" ? " for the person" : t.task!.why === "others" ? " for other tasks" : ""}: ${titleFor(db, t.id, t.title)}`
         if (!code) {
-          const { tasks: all } = tasks.list(a, { bot: chats.get(a, chat).bot, helpers: false })
+          const { tasks: all } = tasks.list(a, { for: chats.get(a, chat).bot, helpers: false })
           return { text: all.length ? all.slice(0, listed).map(line).join("\n") : "There are no tasks." }
         }
         const what = text(input, "do") || "look"

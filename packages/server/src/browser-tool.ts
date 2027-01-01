@@ -144,8 +144,9 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
       if (!can(a)) throw new Refused("There is no browser for this person here.")
       const act = actOf(input)
       if (act.do === "look" && !sees) throw new Refused("You can't see pictures. `read` gives you the page's text.")
-      if (!await askPair(chats, ask, a, chat, signal)) return { text: "The person doesn't want this browser used for that bot's work. Go on without it, and say what is missing because of that.", failed: true }
+      const may = await askPair(chats, ask, a, chat, signal)
       if (!mayBrowse(db, chat)) throw new Refused("This bot may not use a browser any more.")
+      if (!may) return { text: "The person doesn't want this browser used for that bot's work. Go on without it, and say what is missing because of that.", failed: true }
       useOf(db, chat, "browser")
       const unsure = looks(act.do) ? {} : { unknown: true as const }
       const message = writingIn(db, chat), did = { kind: "browsed" as const, id: message }

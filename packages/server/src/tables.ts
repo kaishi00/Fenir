@@ -826,7 +826,7 @@ CREATE TABLE notices_shown (device TEXT NOT NULL, place TEXT NOT NULL, notice TE
   // `heard`: for a question, the one that asked has the answer. `gone`: what a task's helpers that were deleted had used. From here on `wakes` can be 2 and 3 too, see `fenirSays` in chats.ts.
   { name: "questions", sql: "ALTER TABLE waits ADD COLUMN heard INTEGER NOT NULL DEFAULT 0; ALTER TABLE tasks ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;" },
   // `giver`: the bot that a task works for, if that isn't its own. It goes with the chat it belongs to. `handing`: what the person let one bot do for
-  // another, which may not do that itself, and `back`: when they took that back. `handed`: what a chat may read although it is another bot's.
+  // another, which may not do that itself, and `back`: when they took that back. `handed`: what a chat may read although it is another bot's, and `handed_files`: the files of it, also those that nobody can read.
   // `giver` in `allowed`: only in what that bot hands over.
   { name: "handing", sql: `
 ALTER TABLE tasks ADD COLUMN giver TEXT REFERENCES bots ON DELETE SET NULL;
@@ -841,5 +841,7 @@ DROP INDEX allowed_once;
 CREATE UNIQUE INDEX allowed_once ON allowed (bot, of, value, coalesce(chat, ''), coalesce(giver, ''));
 CREATE TABLE handed (chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, long TEXT NOT NULL REFERENCES long ON DELETE CASCADE, PRIMARY KEY (chat, long)) STRICT;
 CREATE INDEX handed_long ON handed (long);
+CREATE TABLE handed_files (chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, PRIMARY KEY (chat, file)) STRICT;
+CREATE INDEX handed_files_file ON handed_files (file);
 ` },
 ]

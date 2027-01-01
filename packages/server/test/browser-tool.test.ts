@@ -14,7 +14,7 @@ import { OutcomeUnknown } from "../src/runner-asks.ts"
 import { openAsks } from "../../runner/src/asks.ts"
 import { parseBrowserView, parseFile, type BrowserView, type Did } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
-import { app } from "./app.ts"
+import { app, model } from "./app.ts"
 import type { Model } from "@fenir/engine"
 
 const no = () => assert.fail("no file here")
@@ -421,6 +421,19 @@ describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
     db.prepare("INSERT INTO parts (message, nr, text, call, name, input) VALUES (?, 99, '', 'late', 'make_file', ?)").run(answer!.id, JSON.stringify({ name: "x.md", content: "My words" }))
     await a.ok(ana, "DELETE", `/v1/files/${m.made[1]!.file}`)
     assert.match(String(db.prepare("SELECT input FROM parts WHERE nr = 99").get()!.input), /My words/)
+  })
+
+  test("what another bot got for a task comes to the chat that handed it over, also what nobody can read", { tags: ["bot.hand-over", "browser.attach"] }, async (t) => {
+    const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), { a, chat, use, ana } = await shop(t, { "map.png": png }), own = (await a.bots(ana))[0]!
+    const { bot: nova } = await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })
+    await a.ok(ana, "PATCH", `/v1/bots/${nova.id}`, { browser: true })
+    await a.ok(ana, "POST", "/v1/handing", { giver: own.id, doer: nova.id, of: "browser" })
+    a.ai.next.push({ name: "start_task", input: { title: "Map", goal: 'use browser 1 {"do":"read"} // say Here it is', bot: "Nova" } })
+    await a.send(ana, chat, "Hand it over")
+    await until("its end", async () => (await a.ok(ana, "GET", "/v1/tasks")).tasks[0]?.task.ended)
+    const attach = (of: string) => use("browser", { do: "attach", ref: "e1", page: 3, text: "map.png" }, of)
+    assert.match((await attach(chat)).text, /Page 3/)
+    assert.match((await attach(await a.chat(ana))).text, /You have no file/, "no other chat of that bot has it")
   })
 
   test("a picture from a page that has no copy for models isn't said to be seen", async (t) => {

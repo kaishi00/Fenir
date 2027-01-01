@@ -125,6 +125,13 @@ describe("a bot hands work to another one", handing, () => {
     const third = await hand("Third", goal("Third"))
     await come(third)
     assert.deepEqual([acts, await questions(third)], [[second, third], []])
+    // That yes is about her sign-ins. It doesn't let a bot hand on what it may no longer do itself.
+    const { ask } = a.ai
+    a.ai.ask = async (r) => { if (r.system.startsWith("You are Nova")) may(own.id, "browser", false); return ask(r) } // a bot that may use none can't start one
+    await come(await hand("Without", goal("Without")))
+    a.ai.ask = ask
+    assert.deepEqual([acts, bothMay(db, third, "browser"), (await a.ok(ana, "GET", "/v1/handing")).handing], [[second, third], false, []])
+    may(own.id, "browser", true)
     // It is where the person sees what she does without asking, and can take it back.
     const list = async () => (await a.ok(ana, "GET", `/v1/bots/${nova.id}/allowed`)).allowed.map((x: any) => [x.of, x.value, x.giver])
     assert.deepEqual([await list(), (await a.ok(ana, "GET", `/v1/bots/${own.id}/allowed`)).allowed], [[["browser", own.id, own.id]], []])
@@ -162,6 +169,55 @@ describe("a bot hands work to another one", handing, () => {
     assert.deepEqual((await a.ok(ana, "GET", `/v1/bots/${nova.id}/allowed`)).allowed.map((x: any) => [x.value, x.chat, x.giver]), [["deploy", false, own.id]])
     await a.ok(ana, "DELETE", `/v1/bots/${nova.id}/allowed`, { of: "command", value: "deploy", giver: own.id })
     await asked(await hand("Third", "use try 1 {} // say Third"))
+  })
+
+  test("a question is taken back once the first bot may no longer do that", { tags: ["bot.hand-over", "commands.ask"] }, async (t) => {
+    const { a, ana, hand, own, nova } = await setup(t, { tools: (_, approvals): Tool[] => [{
+      name: "try", description: "Asks.", work: true, input: { type: "object", properties: {} },
+      async run(of, chat, { of: kind }, signal) { return { text: await approvals.ask(of, chat, writingIn(a.server.space(of), chat), { of: kind as "command", value: "x", title: "Nova wants to do x.", may: ["once"] }, signal) } },
+    }] })
+    const last = async (of: string) => (await a.messages(ana, of)).flatMap((m) => (m.from === "model" ? m.did ?? [] : [])).findLast((d) => d.kind === "approval")
+    await a.ok(ana, "PATCH", `/v1/bots/${own.id}`, { browser: true, commands: "contained" })
+    // Her own work with a browser is never asked about.
+    for (const [kind, change] of [["site", { commands: "off" }], ["command", { commands: "contained" }], ["browser", { browser: false }]] as const) {
+      const task = await hand(kind, `use try 1 {"of":"${kind}"} // say ${kind}`), other = await a.chat(ana, nova.id)
+      await until("the question", async () => (await last(task))?.answer === "open")
+      await a.send(ana, other, `use try 1 {"of":"${kind === "browser" ? "site" : kind}"}`)
+      await until("the other question", async () => (await last(other))?.answer === "open")
+      await a.ok(ana, "PATCH", `/v1/bots/${own.id}`, change)
+      assert.deepEqual([(await last(task))!.answer, (await last(other))!.answer], ["withdrawn", "open"], `${kind}, and her own work goes on`)
+    }
+  })
+
+  test("only the bot that handed it over can look at it and tell it something, not the other one's own chats", async (t) => {
+    const { a, ana, nova, chat, hand, come } = await setup(t), task = await hand("Trip", "say Booked nothing"), use = async (of: string, input: object) => { await a.send(ana, of, `use tasks 1 ${JSON.stringify(input)}`); return (await a.answered(ana, of)).text }
+    await come(task)
+    const code = `t-${task.slice(0, 8)}`
+    assert.match(await use(nova.chat, {}), /There are no tasks/)
+    for (const input of [{ code }, { code, do: "tell", text: "Go on" }, { code, do: "stop" }]) assert.match(await use(nova.chat, input), /There is no such task/)
+    assert.match(await use(chat, {}), new RegExp(code))
+    assert.match(await use(chat, { code }), /Booked nothing/)
+  })
+
+  test("what the first bot forgets is gone from what it handed over, and so from what is being written there", { tags: ["bot.hand-over", "memory.forget"] }, async (t) => {
+    let go = () => {}
+    const held = new Promise<void>((r) => { go = r }), note: Tool = { name: "note", description: "Waits.", work: true, input: { type: "object", properties: {} }, async run() { await held; return { text: "noted" } } }
+    const a = await app(t, { tools: [note], tasks: true }), ana = a.person("Ana", "owner"), own = (await a.bots(ana))[0]!, nova = (await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })).bot as Bot, chat = await a.chat(ana), at = `/v1/bots/${own.id}/memory`, memory = randomUUID()
+    const begin = async (title: string, goal: string) => { a.ai.next.push({ name: "start_task", input: { title, goal, bot: "Nova" } }); await a.send(ana, chat, "Hand it over"); let id = ""; await until("the task", async () => (id = (await a.ok(ana, "GET", "/v1/tasks")).tasks.find((c: any) => c.title === title)?.id ?? "") !== ""); return id }
+    const over = (id: string) => until("its end", async () => (await a.ok(ana, "GET", `/v1/chats/${id}`)).chat.task.ended)
+    const titled = await begin("Dinner for someone allergic to walnuts", "say Three of them"), said = await begin("Dinner", "use note 1 {} // say Ana is allergic to walnuts")
+    await over(titled)
+    await until("its step", async () => (await a.messages(ana, said)).some((m) => m.from === "model" && m.state === "writing"))
+    await a.ok(ana, "POST", at, { id: memory, text: "Allergic to walnuts" })
+    await a.ok(ana, "DELETE", `${at}/${memory}`)
+    const before = a.ai.asked.length
+    go()
+    await over(said)
+    for (const task of [titled, said]) { await a.send(ana, task, "say Good"); await a.answered(ana, task) }
+    const hers = JSON.stringify(a.ai.asked.slice(before).map((r) => r.messages))
+    assert.match(hers, /Three of them/)
+    assert.doesNotMatch(hers, /walnut/i)
+    void nova
   })
 
   test("nothing that is written makes an exception, wherever it stands", async (t) => {

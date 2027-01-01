@@ -82,7 +82,7 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
 
   /** Saves all of one, a little at a time, so that nobody waits for it. */
   async function save(a: Access, { kind, id = randomUUID(), bot, chat, file, name, address, texts, links = [], gap, pictures = [] }: NewLong, signal?: AbortSignal): Promise<Saved> {
-    const db = chats.open(a), forgot = () => Number(db.prepare("SELECT forgot FROM bots WHERE id = ?").get(bot)?.forgot), before = forgot()
+    const db = chats.open(a), forgot = () => (chat === undefined ? Number(db.prepare("SELECT forgot FROM bots WHERE id = ?").get(bot)?.forgot) : forgotIn(db, chat)), before = forgot()
     chats.bot(a, bot)
     if (chat !== undefined && chats.get(a, chat).bot !== bot) throw new NotFound()
     db.prepare("INSERT INTO long (id, kind, bot, chat, file, name, address, created, gap) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, kind, bot, chat ?? null, file ?? null, name.toWellFormed(), address ?? null, now(), gap ? JSON.stringify(gap) : null)

@@ -15,7 +15,7 @@ import { NotFound, transaction, type Access, type Db, type Server } from "./stor
 import { aboutFinished, answer, answerRead, ask, askAgain, endedAnswer, hasToRead, leaveUnread, named, peersOf, readUnread, reportOf, tell, titled } from "./between.ts"
 import { madeIn, waitsForFiles } from "./kept/rows.ts"
 import { handOn } from "./kept/told.ts"
-import { handText, worksFor } from "./handing.ts"
+import { handFiles, handText, worksFor } from "./handing.ts"
 import { nameTo, unreadable } from "./long/store.ts"
 import { stuck } from "./loops.ts"
 import { anew, askedAtRest, atLimit, beforeIt, begun, circle, goOnNow, groupOf, groupRow, hasAsked, historyOf, isUsedUp, leftOpen, questionsTo, readBy, ready, repair, settle, toTell, usedInGroup, waitAgain, waitFor, waitNoMore } from "./together.ts"
@@ -133,7 +133,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     const to = rowOf(db, parent), hears = to !== undefined && isOpen(to)
     const outside = isOutside(db, chat)
     if (deliver(db, chat, { title, state, why, text, outside, message })) return
-    handText(db, parent, madeIn(db, chat).map((f) => f.file!))
+    handFiles(db, parent, madeIn(db, chat).map((f) => f.file!))
     const { id } = fenirSays(db, parent, { kind: "task", task: chat, title, state, why, ...(to ? { helper: true } : {}) } satisfies Card, { now: now(), text, outside, wakes: hears && state !== "waiting" ? 2 : false })
     if (!quiet && (state === "waiting" || (goesOn === null && !hears))) note(db, id, state === "done" ? "done" : "failed", now()) // else its bot says something once all of them have ended
   }
@@ -235,7 +235,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       const { why, ...said } = reportOf(db, task, came)
       const card = { kind: "task", task, title: t?.title ?? "A deleted task", state: came === "deleted" ? "stopped" : came, why: why !== undefined ? why : t?.state === came ? t.why : null } satisfies Card
       fenirSays(db, chat, card, { now: now(), ...said })
-      handText(db, chat, madeIn(db, task).map((f) => f.file!))
+      handFiles(db, chat, madeIn(db, task).map((f) => f.file!))
       if (came !== "done" && !anyway) short.push(came === "deleted" ? "A task that it needed was deleted." : `It needed "${titleFor(db, task, card.title)}", which ${cameTo(card)}.`)
     }
     return short
@@ -400,6 +400,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     nameTo(db, o.from, o.id, goal)
     // The files with what the person said last, and what a helper's task was given itself.
     handText(db, o.id, db.prepare("SELECT l.id FROM message_files x JOIN long l ON l.file = x.file AND l.bot = ?1 AND l.whole = 1 WHERE x.message IN (SELECT value FROM json_each(?2)) UNION SELECT long FROM handed WHERE chat = ?3").all({ 1: from.bot, 2: JSON.stringify(o.asked ?? []), 3: lead ? o.from : null }).map((r) => r.id as string))
+    if (lead) handFiles(db, o.id, db.prepare("SELECT file FROM handed_files WHERE chat = ?").all(o.from).map((r) => r.file as string))
     as(o.by ?? "person", () => noted(db, o.id, after.length ? "waiting" : "queued", after.length ? "others" : null))
     for (const of of after) waitFor(db, { chat: o.id, of, kind: "start", anyway: o.next!.anyway ?? false }, now())
   }
@@ -695,17 +696,17 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       next(a)
       return groupOf(db, groupRow(db, group)!)
     },
-    /** A page of them, the one that was used last first. `words`: all of these are in its title or in what was said in it. */
-    list(a: Access, o: { before?: string | undefined; bot?: string | undefined; from?: string | undefined; words?: string | undefined; open?: boolean; helpers?: false }): { tasks: ReturnType<Chats["get"]>[]; next: string | null; atOnce: number; budget: { one: number | null; together: number | null } } {
+    /** A page of them, the one that was used last first. `for`: only what is for this bot, also where another one does it. `words`: all of these are in its title or in what was said in it. */
+    list(a: Access, o: { before?: string | undefined; bot?: string | undefined; for?: string; from?: string | undefined; words?: string | undefined; open?: boolean; helpers?: false }): { tasks: ReturnType<Chats["get"]>[]; next: string | null; atOnce: number; budget: { one: number | null; together: number | null } } {
       const db = chats.open(a), [, active, row] = /^(\d{1,15})_(\d{1,15})$/.exec(o.before ?? "") ?? []
       if (o.before !== undefined && !row) throw new NotFound()
       const words = (o.words ?? "").split(/\s+/).filter(Boolean).slice(0, 10).map((w) => `%${w.replace(/[\\%_]/g, "\\$&")}%`)
-      const rows = db.prepare(`SELECT c.id, c.active, c.rowid AS row FROM chats c JOIN tasks t ON t.chat = c.id WHERE c.kind = 'task' AND (c.active, c.rowid) < (?1, ?2) AND (?3 IS NULL OR c.bot = ?3 OR t.giver = ?3) AND (?4 IS NULL OR c.parent = ?4)
+      const rows = db.prepare(`SELECT c.id, c.active, c.rowid AS row FROM chats c JOIN tasks t ON t.chat = c.id WHERE c.kind = 'task' AND (c.active, c.rowid) < (?1, ?2) AND (?3 IS NULL OR c.bot = ?3 OR t.giver = ?3) AND (?9 IS NULL OR coalesce(t.giver, c.bot) = ?9) AND (?4 IS NULL OR c.parent = ?4)
           AND (?8 OR NOT EXISTS (SELECT 1 FROM tasks WHERE chat = c.parent))
           AND (?5 = 0 OR t.state IN ('queued', 'running', 'waiting'))
           AND NOT EXISTS (SELECT 1 FROM json_each(?6) w WHERE c.title NOT LIKE w.value ESCAPE '\\' AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = c.id AND text LIKE w.value ESCAPE '\\'))
         ORDER BY c.active DESC, c.rowid DESC LIMIT ?7`)
-        .all({ 1: row ? Number(active) : Number.MAX_SAFE_INTEGER, 2: Number(row ?? 0), 3: o.bot ?? null, 4: o.from ?? null, 5: Number(o.open ?? false), 6: JSON.stringify(words), 7: page + 1, 8: Number(o.helpers ?? true) }) as { id: string; active: number; row: number }[]
+        .all({ 1: row ? Number(active) : Number.MAX_SAFE_INTEGER, 2: Number(row ?? 0), 3: o.bot ?? null, 4: o.from ?? null, 5: Number(o.open ?? false), 6: JSON.stringify(words), 7: page + 1, 8: Number(o.helpers ?? true), 9: o.for ?? null }) as { id: string; active: number; row: number }[]
       const some = rows.slice(0, page), last = some.at(-1), limits = limitsOf(db)
       return { tasks: some.map((r) => chats.get(a, r.id)), next: rows.length > page ? `${last!.active}_${last!.row}` : null, atOnce: limits.n, budget: { one: limits.one || null, together: limits.together || null } }
     },
