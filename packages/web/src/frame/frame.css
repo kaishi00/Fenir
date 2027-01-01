@@ -126,6 +126,26 @@
 .side-top h2 { font: 600 1.0625rem/1.3 "Red Hat Display Variable", sans-serif; }
 /* As wide as the panel will be, so that nothing in it moves away from under a press while it slides. */
 .side-in { flex: 1; overflow: hidden auto; padding: 4px 20px 24px; width: var(--wide); scrollbar-width: thin; scrollbar-color: var(--raised-more) transparent; }
+/* A task there is a chat of its own. Beside another bot's place, or none, it brings its bot's color along. */
+.side-whole { flex: 1; min-height: 0; width: var(--wide); }
+.side-task { display: flex; flex-direction: column; height: 100%; min-height: 0; container: page / inline-size; }
+.side-task .in { padding-inline: 20px; }
+.task-top { flex: none; display: flex; align-items: center; gap: 4px; min-height: 60px; padding: 0 12px; }
+.task-top .face { margin-inline: 6px; }
+.task-top h2 { flex: 1; min-width: 0; font: 600 1.0625rem/1.3 "Red Hat Display Variable", sans-serif; }
+.task-top h2 button { display: flex; align-items: center; gap: 4px; max-width: 100%; min-height: 40px; font: inherit; }
+.task-top h2 .icon { flex: none; color: var(--muted); transition: rotate 0.2s; }
+.task-top [aria-expanded="true"] .icon { rotate: 180deg; }
+.side-task > .slide { flex: none; max-height: 50%; overflow: hidden auto; }
+.side-task > .slide .about { padding: 0 20px 18px; }
+.own-side .side { padding-top: 0; }
+.own-side .side-task > .slide .about { padding-top: 14px; }
+.own-side .top.its { width: auto; padding-inline-end: 0; }
+.own-side .task-top {
+  min-height: 72px; background: var(--c); border-end-end-radius: var(--foot); border-end-start-radius: var(--foot-start);
+  color: var(--on-c); --ink: var(--on-c); --muted: var(--on-c); --raised-more: color-mix(in srgb, var(--on-c) 12%, var(--c));
+}
+.own-side .task-top .face { box-shadow: 0 0 0 2px var(--on-c); }
 .edge.about-edge { inset-inline: auto calc(var(--about) - 7px); }
 
 .lead { font: 600 1.6875rem/1.25 "Red Hat Display Variable", sans-serif; letter-spacing: -0.015em; text-wrap: balance; padding: 4px 0 26px; overflow-wrap: anywhere; }
@@ -175,7 +195,8 @@
   .side { position: absolute; inset: 0; z-index: 10; padding-top: 0; background: var(--bg); }
   .with-about .top.its { width: auto; padding-inline-end: 0; }
   .page:is([data-page="chat"], [data-page="new"], [data-page="memory"]) .scroll > .in { padding-top: 26px; }
-  .side-in { width: auto; }
+  .side-in, .side-whole { width: auto; }
+  .with-room { display: none; }
   .page:is([data-page="chat"], [data-page="new"]) + * + .bar, .page:is([data-page="chat"], [data-page="new"]) + .bar { display: none; }
   .list, .edge { display: none; }
   .in { padding: 0 16px; }

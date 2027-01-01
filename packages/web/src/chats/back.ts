@@ -1,5 +1,5 @@
 // A message that is taken back goes to where it can be sent from again.
-import { go, pathOf, place, type Place } from "../places.ts"
+import { go, pathOf, type Place } from "../places.ts"
 import { draft, giveBack, keep } from "./drafts.ts"
 import { takeBack } from "./send.ts"
 import { app } from "./state.ts"
@@ -16,11 +16,13 @@ export function bringBack(id: string): boolean {
   intoBox(u.chat, u.text)
   return true
 }
+/** The box on screen that writes there. */
+export const boxOf = (where: string) => document.querySelector<HTMLTextAreaElement>(`.composer [data-where="${CSS.escape(where)}"]`)
 /** Before what was written there since. */
 export function intoBox(chat: string, text: string): void {
   const at = pathOf({ id: "chat", chat })
   giveBack(at, text)
-  const box = pathOf(place.get()) === at ? document.querySelector<HTMLTextAreaElement>("#message") : null
+  const box = boxOf(at)
   if (box) { box.value = draft(at); box.dispatchEvent(new Event("input", { bubbles: true })); box.focus() }
 }
 /** Puts these words into a new session's box, with the files of the box that they were in, and goes there. */

@@ -2,6 +2,7 @@
 import { isId, list, object, parseBots, parseChat, parseChats, parseMessages, parseNext, parseModels } from "@fenir/protocol"
 import { look } from "../me.ts"
 import { linkTo } from "../places.ts"
+import { resize } from "../frame/panels.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { store } from "../store.ts"
 import { line, onUpdate, start, stop } from "./connection.ts"
@@ -165,10 +166,10 @@ let modelsOld = true, opened = 0
 export async function bring(): Promise<void> {
   const before = [...missed]
   missed.clear()
-  if (shown.chat !== undefined && stale(shown.chat)) await messages(shown.chat)
+  for (const c of [...shown]) if (stale(c)) await messages(c)
   if (!app.get().listed) await lists()
   if (opened && app.get().listed) { note({ what: "current", at: Date.now(), took: Date.now() - opened }); opened = 0 }
-  if (shown.chat !== undefined) await details(shown.chat).then(() => messages(shown.chat!)) // the list may show that it went on
+  for (const c of [...shown]) await details(c).then(() => messages(c)) // the list may show that it went on
   for (const c of before) if (!missed.has(c)) await messages(c)
   if (modelsOld) await models()
   for (const [what, f] of [...failed]) { failed.delete(what); await once(what, f, true) }
@@ -183,5 +184,5 @@ onUpdate((u) => {
 })
 line.on(() => { if (line.get().on) { tries = 0; void bring() } })
 
-export function begin(): void { opened = Date.now(); modelsOld = true; void start(); if (shown.chat !== undefined) void messages(shown.chat) }
-export function end(): void { stop(); clearTimeout(retry); missing.set([]); taskPages.set({}); left.set(""); target.set(undefined); loading.set([]); running.clear(); failed.clear(); missed.clear() }
+export function begin(): void { opened = Date.now(); modelsOld = true; void start(); for (const c of shown) void messages(c) }
+export function end(): void { stop(); clearTimeout(retry); missing.set([]); taskPages.set({}); left.set(""); target.set(undefined); loading.set([]); running.clear(); failed.clear(); missed.clear(); resize({ open: "", task: undefined }, false) }

@@ -38,10 +38,10 @@ export function Chat({ id }: { id: string }) {
   const mine = useMemo(() => left.filter((u) => !out.includes(u.id)), [left, out]) // the others stand above the message box
 
   useEffect(() => {
-    shown.chat = id
+    shown.add(id)
     void load(id)
     void details(id)
-    return () => { if (shown.chat === id) shown.chat = undefined }
+    return () => { shown.delete(id) }
   }, [id])
   useReading(flow, id)
   const last = all.at(-1), said = all.findLast((m) => m.from !== "fenir" || forBot(m.card))
