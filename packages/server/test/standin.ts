@@ -85,9 +85,11 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
     return { ...said, calls: [{ id: `e${asked.length}`, name: "end_task", input: { how, ...(how === "partly" ? { left: "The rest" } : {}) } }] }
   }
   async function answer(r: AskRequest, way: Way): Promise<Answer | Wait> {
-    let last: string = r.messages.findLast((m) => m.from === "person")?.text ?? ""
+    // What its bot makes of the person's words stands beside them, and is what it does.
+    const at = r.messages.findLastIndex((m) => m.from === "person"), passed = notes.at(-1)?.find((n) => n.startsWith(`${at} `) && n.includes("passes this on"))
+    let last: string = passed ?? r.messages.findLast((m) => m.from === "person")?.text ?? ""
     const { signal } = r, goal = last.startsWith("<from-fenir>") && !last.includes("passes this on") ? /# The task\n\n([^]*?)(?=\n\n# |$)/.exec(r.system)?.[1] : undefined
-    last = goal ?? /passes this on:\n\n([^]*)\n<\/from-fenir>/.exec(last)?.[1] ?? /you do this with it: (say [^\n]*)/.exec(last)?.[1] ?? last
+    last = goal ?? /passes this on[^\n]*:\n\n([^]*)\n<\/from-fenir>/.exec(last)?.[1] ?? /you do this with it: (say [^\n]*)/.exec(last)?.[1] ?? last
     last = means[last] ?? last
     const does = r.tools.length && !r.system.includes("# The task") ? [next.shift() ?? []].flat() : [], came = r.messages.at(-1)
     if (does.length) return { text: "", calls: does.map((x, i) => ({ id: `n${asked.length}${i ? `-${i}` : ""}`, name: x.name, input: { ...x.input } })), tokens: { input: 20, output: 5, cached: 0 }, cut: false, kept: JSON.stringify({ standin: "", calls: does.map((x) => x.name).join() }) }
