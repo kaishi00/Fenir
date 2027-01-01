@@ -50,7 +50,7 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
   const isOpen = (a: Access, r: Row) => r.answer === null && (r.later !== null || waiting.has(key(a, r.id)))
   /** A task's name is looked up, since it can change or be forgotten. */
   const titled = (db: Db, r: Row) => { const t = r.of === "resume" && db.prepare("SELECT title FROM chats WHERE id = ?").get(r.value); return t ? `“${titleFor(db, r.value, t.title as string)}” was stopped. Let it go on?` : r.title }
-  const whatOf = (r: Row, { command, boxed }: Later): { command?: string; boxed?: true } => (r.of !== "command" ? { command } : boxed ? { command, boxed } : {})
+  const whatOf = (r: Row, { command, boxed, what }: Later): { command?: string; boxed?: true; web?: true } => ({ ...(r.of !== "command" ? { command } : boxed ? { command, boxed } : {}), ...((r.of === "site" || r.of === "command") && (what as { web?: true }).web ? { web: true } : {}) })
   const shown = (a: Access, r: Row): Shown => ({
     kind: "approval", id: r.id, of: r.of, value: r.value, title: titled(chats.open(a), r), may: JSON.parse(r.may) as Shown["may"],
     ...giverOf(chats.open(a), r),

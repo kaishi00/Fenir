@@ -922,4 +922,6 @@ CREATE INDEX handed_long ON handed (long);
 CREATE TABLE handed_files (chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, PRIMARY KEY (chat, file)) STRICT;
 CREATE INDEX handed_files_file ON handed_files (file);
 ` },
+  // From here on a command can have `web`, and then its `hosts` are only what it may reach besides every public site. An older Fenir would show that it reached none.
+  { name: "commands-web", sql: "" },
 ]

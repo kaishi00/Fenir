@@ -172,7 +172,7 @@ describe("a task in a repository", { skip }, () => {
       await h.add()
       const task = await h.task({ name: "read_file", input: { path: "tea.txt" } })
       await h.ended(task)
-      assert.deepEqual(h.a.db(h.ana).prepare("SELECT command ->> 'level' AS level FROM commands WHERE chat = ?").all(task).map((c) => c.level), [is])
+      assert.deepEqual(h.a.db(h.ana).prepare("SELECT command ->> 'level' AS level, command ->> 'web' AS web FROM commands WHERE chat = ?").all(task).map((c) => [c.level, c.web]), [[is, level === "ask" ? 1 : null]]) // the web as for the bot's other commands
       assert.deepEqual(await h.cards("approval", task), [])
     }
   })

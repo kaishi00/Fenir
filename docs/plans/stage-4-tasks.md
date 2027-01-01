@@ -114,7 +114,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 | The setting, for each bot | Asks | Reaches |
 | --- | --- | --- |
 | `off` | | It has no such tool |
-| `contained`, which every bot starts with | Before a site that isn't allowed yet | The folder of its chat, and sites that were allowed |
+| `contained`, which every bot starts with | Before an address in the home, and before each site while the bot may not use the web | The folder of its chat, public sites while the bot may use the web, and what was allowed |
 | `ask`, only for the owner's | Before every command that isn't always allowed | All that the owner's account on that computer can |
 | `trusted`, only for the owner's | Never | The same |
 
@@ -165,7 +165,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - **Asked again, nothing is done twice.** Bringing in, pushing, opening and merging first look whether it was done.
 - **The owner's own folder** changes only by a merge that Git itself calls safe. Else the branch is brought in, and the person hears why. Their own hooks don't run. If their settings have Git run programs on files, only the branch is brought in too.
 - **Files need no question,** whatever is chosen for commands, because they are touched in the box. The set-up command runs once for each copy, without a question: outside the box only for a bot that may do everything without asking, because it runs what is in the repository and the bot can have changed that. If it fails the bot hears that and goes on.
-- **Sites of a repository** need no question in its tasks. Each begins with the usual registries of packages.
+- **Sites of a repository** need no question in its tasks. Each begins with the usual registries of packages. They are what its commands and its set-up command reach while the bot may not use the web. With the web, all public sites are open anyway.
 - **After 14 days** without use a copy goes, to save room on the disk, once all changes to the code were saved. Files that Git ignores aren't saved, and the bot is told so. Each repository has its own number of days, and without one its copies stay as long as their tasks. The next message makes it again, from what was saved, or from the newest state if all of it was brought in or merged.
 - **Members and guests** add addresses only, get their changes as a download, and never push.
 - **A bot adds a repository itself if the person named it** (Eric, 2027-01-01): its folder or address stands in their own words in that chat. One that it has from a page, a file or its own guess needs their yes first, unless the bot may do everything without asking. Nothing is read there before that. An address that is there already, however it is written, is used as it is.
