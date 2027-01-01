@@ -68,6 +68,9 @@ export function useDoing(chat: string): State {
 const seen = new IntersectionObserver((all) => { for (const e of all) e.target.toggleAttribute("data-off", !e.isIntersecting) })
 document.addEventListener("visibilitychange", () => document.documentElement.classList.toggle("unwatched", document.hidden))
 
+/** Gives what ends it. */
+export const whileSeen = (e: Element) => { seen.observe(e); return () => seen.unobserve(e) }
+
 export function Sign({ of }: { of: Doing }) {
   const sign = useRef<HTMLSpanElement>(null), [first] = useState(of)
   useLayoutEffect(() => {
@@ -77,7 +80,7 @@ export function Sign({ of }: { of: Doing }) {
     // The dots may be halfway around, and then they finish the turn.
     if (at !== "none") move(dots, [{ transform: at }, { transform: "none" }], 300)
   }, [of])
-  useEffect(() => { const e = sign.current!; seen.observe(e); return () => seen.unobserve(e) }, [])
+  useEffect(() => whileSeen(sign.current!), [])
   return <span className="sign" ref={sign} data-s={first} aria-hidden="true"><i className="g"><i className="l"><i className="f" /></i><i className="l"><i className="f" /></i><i className="l"><i className="f" /></i></i><i className="o" /></span>
 }
 /** `words`: "beside" the sign, or only for a screen reader. */

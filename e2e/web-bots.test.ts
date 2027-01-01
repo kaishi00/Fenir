@@ -35,7 +35,7 @@ test("Ana makes a bot in the app, changes it, and deletes it, and each counts fr
   const { client, enter, last } = await start(t), [page, other] = [await enter("computer"), await enter("computer")]
   await bot(page, "New bot").click()
   await field(page, "Name").fill("Nova")
-  await page.getByRole("radio", { name: "Owl" }).click()
+  await page.getByRole("radio", { name: "Ghost" }).click()
   await field(page, "What it’s for").fill("Help with the greenhouse.")
   await page.getByRole("radio", { name: /^Blank/ }).click()
   await field(page, "Personality, in words").fill("You speak like a lighthouse keeper.")

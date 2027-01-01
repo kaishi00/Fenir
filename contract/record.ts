@@ -292,7 +292,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("PATCH", `/v1/bots/${fenir.id}`, { model })
     await told()
     await ana.ask("POST", "/v1/bots", { id, name: "" })
-    const { bot } = await ana.ask("POST", "/v1/bots", { id, name: "Kiko", personality: "You are a fox.", instructions: "Help with the garden.", face: { shape: "fox", color: "amber" }, model })
+    const { bot } = await ana.ask("POST", "/v1/bots", { id, name: "Kiko", personality: "You are a fox.", instructions: "Help with the garden.", face: { shape: "frog", color: null }, model })
     await ana.updates(kind("chat")) // its Bot Chat, right after it
     await say(ana, `/v1/chats/${bot.chat}`, "say Hello from Kiko")
     await ana.updates(done)
@@ -302,7 +302,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await told()
     await ana.ask("PATCH", at, { instructions: "Help with the pond.", was: { instructions: "Help with the garden." } })
     await ana.ask("GET", `${at}/versions`)
-    await ana.ask("PATCH", at, { face: { shape: "owl", color: "amber" } })
+    await ana.ask("PATCH", at, { face: { shape: "ghost", color: null } })
     await told()
     await ana.ask("PATCH", at, { notices: false })
     await told()

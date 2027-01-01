@@ -59,7 +59,7 @@ export function insertBot(db: Db, id: string, o: About & { name: string }, now: 
     .run(id, nextN(db), nameOf(o.name), withoutSecret(textOf("personality", o.personality ?? "")), withoutSecret(textOf("instructions", o.instructions ?? "")), o.face?.shape ?? null, o.face?.color ?? null, Number(o.notices ?? true), Number(o.web ?? true), o.browser === undefined ? null : Number(o.browser), o.commands ?? null, ...cells(o.model), now)
 }
 /** What everyone's first bot is. */
-export const first = { name: "Fenir", personality: personalities[0].text, face: { shape: "wolf", color: "blue" } } as const satisfies About
+export const first = { name: "Fenir", personality: personalities[0].text, face: { shape: "wolf", color: null } } as const satisfies About
 
 /** Refuses a text if it was changed somewhere else since the person began. */
 export function unchanged(field: keyof typeof called, now: string, was: string | undefined, next: string): void {

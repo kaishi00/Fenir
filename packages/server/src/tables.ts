@@ -797,4 +797,11 @@ ALTER TABLE comings ADD COLUMN tried INTEGER NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX comings_task ON comings (task) WHERE task IS NOT NULL;
 CREATE INDEX comings_inbox ON comings (inbox) WHERE inbox = 1;
 ` },
+  // The drawn faces took the place of the flat shapes. Each brings its own color, so what there was becomes the nearest one without.
+  { name: "drawn-faces", sql: `
+UPDATE bots SET color = NULL, shape = CASE shape WHEN 'fox' THEN 'cat' WHEN 'owl' THEN 'ghost' WHEN 'bear' THEN 'cabin' WHEN 'hare' THEN 'frog' WHEN 'fish' THEN 'octopus'
+  WHEN 'leaf' THEN 'cactus' WHEN 'flame' THEN 'volcano' WHEN 'peak' THEN 'lighthouse' ELSE shape END WHERE shape <> 'letter';
+UPDATE bots SET n = (SELECT n FROM counter) + (SELECT count(*) FROM bots b WHERE b.shape <> 'letter' AND b.rowid <= bots.rowid) WHERE shape <> 'letter';
+UPDATE counter SET n = n + (SELECT count(*) FROM bots WHERE shape <> 'letter');
+` },
 ]

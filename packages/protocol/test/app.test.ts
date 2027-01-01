@@ -109,7 +109,8 @@ test("what an older server doesn't say of a bot, and a face only a newer one kno
   const { personality: _, instructions: __, face: ___, notices: ____, created: _____, ...old } = bot
   assert.deepEqual(parseUpdate({ kind: "bot", bot: old }), { kind: "bot", bot: { ...bot, created: 0 } })
   const seen = (face: unknown) => (parseUpdate({ kind: "bot", bot: { ...bot, face } }) as { bot: Bot }).bot.face
-  assert.deepEqual([seen({ shape: "wolf", color: "ice" }), seen({ shape: "dragon", color: "ice" }), seen({ shape: "wolf", color: "beige" })], [{ shape: "wolf", color: "ice" }, null, null])
+  assert.deepEqual([seen({ shape: "wolf", color: "ice" }), seen({ shape: "dragon", color: "ice" }), seen({ shape: "wolf", color: "beige" }), seen({ shape: "wolf", color: null }), seen({ shape: "letter", color: "beige" })],
+    [{ shape: "wolf", color: "ice" }, null, { shape: "wolf", color: null }, { shape: "wolf", color: null }, null])
 })
 
 test("loading older messages doesn't stand for loading the latest", { tags: ["chat.reconnect"] }, () => {

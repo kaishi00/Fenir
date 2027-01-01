@@ -1,7 +1,7 @@
 // The app around every page: the list on the left, one header, and the page. On a phone, a bar at the bottom.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { About } from "../chats/about.tsx"
-import { Face } from "../chats/bot.tsx"
+import { BusyFace, Face } from "../chats/bot.tsx"
 import { BotBrowser, Taken } from "../chats/browser.tsx"
 import { Chat, useGone } from "../chats/chat.tsx"
 import { Composer } from "../chats/composer.tsx"
@@ -90,7 +90,7 @@ function Top({ now, chat, bot, open }: { now: Place; chat: Known; bot: Parameter
   if (now.id === "inbox") return <h1>Inbox</h1>
   if (now.id === "soon") return <><a className="tool back always" title="Home" {...linkTo({ id: "home" })}><Icon name="back" /><span className="unseen">Back to Home</span></a><h1>Coming up</h1></>
   if (now.id === "memory") return <><a className="tool back always" title={of?.name ?? "Chats"} {...linkTo(of ? { id: "chat", chat: of.chat } : { id: "chats" })}><Icon name="back" /><span className="unseen">Back to {of?.name ?? "the chats"}</span></a>{of && <Face bot={of} />}<h1 className="cut">What {of?.name ?? "it"} remembers</h1></>
-  return <>{back}{chat && <Face bot={bot} />}<h1 className="cut" data-task={chat?.task ? "" : undefined}>{chat ? titleOf(chat, bot) : "Chat"}</h1>
+  return <>{back}{chat && <BusyFace bot={bot} chat={chat.id} here />}<h1 className="cut" data-task={chat?.task ? "" : undefined}>{chat ? titleOf(chat, bot) : "Chat"}</h1>
     {slow ? <span className="small muted slow" role="status">Updating</span> : chat?.kind === "session" && <span className="small muted with">with {bot?.name}</span>}
     <span className="space" />
     {chat && bot?.browser && <button className="tool" data-panel="browser" aria-expanded={open === "browser"} title={`${bot.name}’s browser`} onClick={() => resize({ open: open === "browser" ? "" : "browser" }, false)}><Icon name="globe" /><span className="unseen">{bot.name}’s browser</span></button>}

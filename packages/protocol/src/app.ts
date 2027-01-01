@@ -90,8 +90,9 @@ export type Bot = {
   commands: (typeof commandLevels)[number]
 }
 export const commandLevels = ["off", "contained", "ask", "trusted"] as const
-export type Look = { shape: (typeof shapes)[number]; color: (typeof faceColors)[number] }
-export const shapes = ["letter", "wolf", "fox", "cat", "owl", "bear", "hare", "fish", "leaf", "flame", "moon", "peak"] as const
+/** `color`: the one a person picked. Null: what the drawing brings. A letter always has one. */
+export type Look = { shape: (typeof shapes)[number]; color: (typeof faceColors)[number] | null }
+export const shapes = ["letter", "wolf", "cat", "octopus", "astronaut", "diver", "robot", "frog", "ghost", "cabin", "lighthouse", "balloon", "cactus", "moon", "volcano", "teapot", "radio"] as const
 export const faceColors = ["iris", "ice", "blue", "mint", "lime", "amber", "rose", "orchid"] as const
 /** How many characters fit into each. All but the name are paid for in every request. */
 export const most = { name: 40, personality: 2500, instructions: 8000, profile: 2000, line: 300, memory: 300 } as const
@@ -307,7 +308,7 @@ export function parseBot(x: unknown): Bot {
 /** Null for one that only a newer server knows. */
 function parseFace(x: unknown): Look | null {
   const f = object(x ?? {}, "face"), shape = shapes.find((s) => s === f.shape), color = faceColors.find((c) => c === f.color)
-  return shape && color ? { shape, color } : null
+  return shape && (color || shape !== "letter") ? { shape, color: color ?? null } : null
 }
 export const parseVersions = (x: unknown): Version[] => list(x, "versions", (y) => { const v = object(y, "version"); return { text: text(v.text, "text"), until: integer(v.until, "until") } })
 

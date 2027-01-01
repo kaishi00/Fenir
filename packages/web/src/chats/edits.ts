@@ -31,8 +31,8 @@ export function beginEdits(): void {
 }
 export const endEdits = (): void => { edits.set({}); running.clear(); clearTimeout(later) }
 
-export const faceIn = (x: string): Look | null => { const [shape, color] = x.split(" "), s = shapes.find((s) => s === shape), c = faceColors.find((c) => c === color); return s && c ? { shape: s, color: c } : null }
-export const faceAs = (f: Look | null): string => (f ? `${f.shape} ${f.color}` : "")
+export const faceIn = (x: string): Look | null => { const [shape, color] = x.split(" "), s = shapes.find((s) => s === shape), c = faceColors.find((c) => c === color); return s && (c || s !== "letter") ? { shape: s, color: c ?? null } : null }
+export const faceAs = (f: Look | null): string => (f ? [f.shape, ...(f.color ? [f.color] : [])].join(" ") : "")
 const parts = (key: Key) => key.split(" ") as [string, Field]
 const inBot = (b: Bot, f: Field): string => (f === "face" ? faceAs(b.face) : f === "notices" || f === "browser" || f === "web" ? String(b[f]) : b[f])
 /** What the server had last. Undefined if that hasn't come yet. */
