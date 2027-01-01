@@ -46,9 +46,9 @@ function parsePicture(x: unknown): Picture {
 
 type What = { do: string; bot?: string; [more: string]: unknown }
 
-export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "preparing">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[], far: ReturnType<typeof openReaches>) {
+export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "preparing" | "portion">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[], far: ReturnType<typeof openReaches>) {
   /** `home`: what else is home, as the owner says. */
-  const send = (a: Access, runner: string, what: What, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home(), ...(what.bot === undefined ? {} : { reach: { ...far(a, what.bot), run, at: ++sent } }) }, how)
+  const send = (a: Access, runner: string, what: What, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home(), portion: commands.portion(), ...(what.bot === undefined ? {} : { reach: { ...far(a, what.bot), run, at: ++sent } }) }, how)
   let sent = 0
   const run = randomUUID()
   /** By space: what was kept of bots and chats that are gone is removed. */

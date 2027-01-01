@@ -8,6 +8,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { Told, type Command, type Gap, type Outcome, type Output, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
 import { refusal } from "./limits.ts"
+import { portionOf } from "./portion.ts"
 import { codeOf, type Long } from "./long/store.ts"
 import { forgotIn } from "./memory/readable.ts"
 import { householdSays, householdWanted } from "./pairing.ts"
@@ -174,6 +175,8 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       }
     },
 
+    /** What each person but the owner may take of Fenir's own computer. */
+    portion: () => portionOf(server),
     /** Why this may not run there for this person, before anyone is asked about it. */
     refuses: (a: Access, c: Pick<Command, "level" | "hosts" | "timeoutMs">): string | undefined => refusal(server, a.person, c),
     /** These were deleted, so whoever waits for one is told at once. */
@@ -229,7 +232,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                   const c = JSON.parse(row.command) as Command, why = row.state === "queued" && !report ? refusal(server, row.person, c) : undefined
                   if (why) { end(s, row.id, { kind: "refused", why }); break }
                   set(report ? "received" : "sent")
-                  answer.run.push(before.kind === "household" ? { ...c, home: o.home?.() ?? [] } : c)
+                  answer.run.push(before.kind === "household" || c.web ? { ...c, home: o.home?.() ?? [], ...(before.kind === "household" ? { portion: this.portion() } : {}) } : c)
                 } else if (report) set("received")
                 break
               case "take":

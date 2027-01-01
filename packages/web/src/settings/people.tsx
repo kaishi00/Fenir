@@ -12,6 +12,7 @@ import { NoAnswer, Refused } from "../server.ts"
 import { dateOf } from "../chats/when.ts"
 import { unfolds, useSend } from "./adder.tsx"
 import { put, refresh, useList, type Invite } from "./lists.ts"
+import { PortionPart } from "./portion.tsx"
 import { Choice, Said } from "./settings.tsx"
 
 const roles: Record<string, string> = { owner: "Looks after this Fenir", member: "Member", guest: "Guest" }
@@ -70,6 +71,7 @@ export function People({ me }: { me: Me }) {
       <Said>{said}</Said>
     </section>
     {owner && <Room />}
+    {owner && others.length > 0 && <PortionPart />}
     {owner && <section className="part"><details>
       <summary>Someone forgot their password</summary>
       <p className="muted">It can only be reset on the server itself, so nobody can open another person’s Fenir from here. Run this there, {others.length > 1 && "with their name instead of NAME, "}and give them the code it prints.</p>

@@ -2,9 +2,8 @@
 // when it is asked for and again when it is sent. No request, model or bot can bring rights of its own.
 import { hasPublicName } from "@fenir/home"
 import type { Command } from "@fenir/protocol"
+import { portionOf } from "./portion.ts"
 import type { Server } from "./storage.ts"
-
-const longestMs = 4 * 3600_000
 
 /** Why this command may not run there, if it may not. */
 export function refusal(server: Server, person: string, c: Pick<Command, "level" | "hosts" | "timeoutMs">): string | undefined {
@@ -14,5 +13,6 @@ export function refusal(server: Server, person: string, c: Pick<Command, "level"
   if (owner) return undefined
   const closed = c.hosts.find((h) => !hasPublicName(h))
   if (closed !== undefined) return `Only Fenir's owner can let a command reach ${closed}. For everyone else, sites need a public name`
-  if (c.timeoutMs > longestMs) return "A command can run for 4 hours at most"
+  const { hours } = portionOf(server)
+  if (hours !== null && c.timeoutMs > hours * 3600_000) return `Fenir's owner lets a command run for ${hours} ${hours === 1 ? "hour" : "hours"} at most`
 }

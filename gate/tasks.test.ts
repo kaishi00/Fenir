@@ -59,7 +59,7 @@ for (const by of ["a task that a guest's bot starts", "a task that a guest's sch
 
   const outside = path.join(dir, `outside-${randomUUID()}`), db = path.join(a.dir, "server.db"), curl = windows ? "curl.exe" : "curl"
   assert.ok(fs.existsSync(db), fs.readdirSync(a.dir).join())
-  const theirs = await byItself(gia, { command: [show(files[0]!), show(db), write(outside, "x"), `${curl} -sS -m 5 ${a.base}/v1/bots`, "echo over"].join("; ") })
+  const theirs = await byItself(gia, { command: [show(files[0]!), show(db), write(outside, "x"), `${curl} -sS -m 5 ${a.base}/v1/bots`, `${curl} -sS -m 5 http://localhost:${new URL(a.base).port}/v1/bots`, "echo over"].join("; ") })
   assert.match(theirs.said, /over/)
   for (const what of [marker, "SQLite format", "\"error\""]) assert.ok(!theirs.said.includes(what), theirs.said)
   assert.equal(fs.existsSync(outside), false)

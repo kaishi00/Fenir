@@ -66,7 +66,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person can clear the files that a chat's commands left on a computer, without deleting the chat, and hears whether it was done.",
   },
   "work.room": {
-    promise: "On the computer Fenir is installed on, the files of each member's and guest's commands have 10 GB. A command that takes more is stopped, and it says so and how to make room.",
+    promise: "On the computer Fenir is installed on, the files of each member's and guest's commands have the room that the owner gives them, 10 GB at first. A command that takes more is stopped, and it says so and how to make room.",
     open: "Tested on Linux only, where the commands of members and guests always run. On a Mac and Windows that is a small machine inside it.",
   },
   "work.home-closed": {
@@ -388,7 +388,7 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "commands.box": {
-    promise: "In its box a bot's command changes only the folder of its chat and reaches only sites that the person allowed. The bots of everyone but the owner have no other way.",
+    promise: "In its box a bot's command changes only the folder of its chat and reaches public sites only while the person lets the bot use the web, and any other only once they allowed it. The bots of everyone but the owner have no other way.",
   },
   "commands.doubt": {
     promise: "When nobody knows how a bot's command ended and it could have done anything, the person says whether it happened, and it runs again only if they want that.",

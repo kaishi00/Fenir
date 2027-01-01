@@ -341,8 +341,27 @@ describe("a bot whose commands are in a box", () => {
     assert.deepEqual([(await h.cards("command")).map((c) => c.boxed), await h.cards("approval")], [[true, true, true], []])
   })
 
-  test("it asks for a site, and has those that were allowed", { tags: ["commands.box"] }, async (t) => {
+  test("while it may use the web it reaches public sites unasked, and is asked about the home", { tags: ["commands.box"] }, async (t) => {
+    const h = await home(t, "contained", { real: false }), next = async () => { let sent: SyncResponse["run"] = []; await until("it to be sent", async () => (sent = (await h.sync([])).run).length === 1); return sent[0]! }
+    await h.use({ command: "npm install", sites: ["registry.npmjs.org", ...Array.from({ length: 30 }, (_, i) => `s${i}.example.org`)] })
+    const one = await next()
+    assert.deepEqual([one.web, one.hosts, await h.cards("approval")], [true, [], []])
+    assert.equal((await h.cards("command"))[0]!.web, true)
+    await h.sync([{ id: one.id, state: "settled", outcome: { kind: "ended", exitCode: 0 } }])
+    await h.a.answered(h.ana, h.chat)
+    await h.use({ command: "x", sites: ["192.168.1.5", "example.org"] })
+    const q = await h.open()
+    assert.equal(q.value, "192.168.1.5")
+    // Turned off while the question is open, a yes to that is none to the web.
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { web: false })
+    await h.say(q, "once")
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /turned the web off/)
+    assert.equal((await h.cards("command")).length, 1)
+  })
+
+  test("without the web it asks for a site, and has those that were allowed", { tags: ["commands.box"] }, async (t) => {
     const h = await home(t, "contained", { real: false })
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { web: false })
     await h.use({ command: "npm install", sites: ["https://registry.npmjs.org/left-pad", "Example.org"] })
     const q = await h.open()
     assert.deepEqual([q.of, q.value, q.command], ["site", "example.org registry.npmjs.org", "npm install"])
@@ -364,6 +383,7 @@ describe("a bot whose commands are in a box", () => {
 
   test("a site that is taken back while another is asked about isn't reached", { tags: ["commands.box"] }, async (t) => {
     const h = await home(t, "contained", { real: false })
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { web: false })
     await h.use({ command: "x", sites: ["one.test"] })
     await h.say(await h.open(), "always")
     let sent: SyncResponse["run"] = []

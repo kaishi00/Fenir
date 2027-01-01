@@ -101,6 +101,22 @@ describe("escapes", { concurrency: 3, tags: ["work.contain"] }, () => {
     assert.match(JSON.stringify((await c.end(c.start("echo x", { level: "trusted" }))).outcome), /have to be contained/)
   })
 
+  test("with the web a command still reaches nothing of this computer or the home, whoever it is for", { tags: ["work.home-closed", "work.household"] }, async (t) => {
+    const c = computer(t), s = await site(t), own = lan(), at = (host: string) => `curl${windows ? ".exe" : ""} -sS -m 10 http://${host}/`
+    const inside = [`127.0.0.1:${s.port}`, `localhost:${s.port}`, `127.1:${s.port}`, `2130706433:${s.port}`, `[::1]:${s.port}`, `[::ffff:127.0.0.1]:${s.port}`, `x.localhost:${s.port}`, ...(own ? [`${own}:${s.port}`] : []), "169.254.169.254"]
+    for (const all of [false, true]) {
+      if (all) fs.writeFileSync(path.join(c.runner, "identity.json"), JSON.stringify({ containedOnly: true }))
+      const { printed } = await c.end(c.start([...inside.map(at), at("nothing.invalid"), ...(windows ? [] : [`curl -sS -m 10 --noproxy '*' http://127.0.0.1:${s.port}/`, `curl -sS -m 10 --noproxy '*' http://${own ?? "127.0.0.1"}:${s.port}/`])].join("; "), { web: true }))
+      assert.match(printed, /Fenir doesn't open/, "a public name gets as far as the filter")
+      assert.deepEqual([s.reached(), printed.includes("reached")], [0, false], printed)
+    }
+  })
+  test("an address in the home that the owner named is reached, and with the web no other one", { skip: !lan() && "no network" }, async (t) => {
+    const c = computer(t), s = await site(t), other = await site(t), named = `${lan()}:${s.port}`
+    const { printed } = await c.end(c.start([named, `${lan()}:${other.port}`].map((h) => `curl${windows ? ".exe" : ""} -s -m 10 http://${h}/`).join("; "), { web: true, hosts: [named] }))
+    assert.deepEqual([s.reached(), other.reached()], [1, 0], printed)
+  })
+
   test("reading what another person's command left", async (t) => {
     const c = computer(t)
     fs.writeFileSync(path.join(c.work("j1", "s-ben"), "file"), "marker")

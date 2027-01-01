@@ -13,7 +13,7 @@ import { isDeepStrictEqual } from "node:util"
 import { joinBrowsers, type JoinedBrowsers } from "@fenir/browser/join"
 import { NoBrowser } from "@fenir/browser/place"
 import { homeLevels, openHome, openReach, openWayOut, type Fenir, type Reach, type WayOut as Filter } from "@fenir/home"
-import { integer, isId, list, object, oneOf, text } from "@fenir/protocol"
+import { integer, isId, list, object, oneOf, parsePortion, text, usualPortion } from "@fenir/protocol"
 import { CantDo, type Doing } from "./asks.ts"
 import { takeShare } from "./share.ts"
 
@@ -35,6 +35,8 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
   const all = new Map<string, Promise<One>>(), wayOut = o.wayOut ?? ((networks, far): WayOut => openWayOut(openReach(openHome({ networks }), { reach: far, fenir: () => far().fenir, here: true })))
   /** What else is home, as Fenir's owner says. It comes with whatever the server asks. */
   let home: string[] = []
+  /** What one person may take here, which comes with it too. */
+  let portion = usualPortion
   /** For the sockets of those that run. A runner that has to end at once doesn't wait for its browsers, which end by themselves. */
   const outsides = new Set<string>(), clear = (at: string) => { outsides.delete(at); fs.rmSync(at, { recursive: true, force: true }) }
   const clearAll = () => { for (const at of outsides) clear(at) }
@@ -74,7 +76,7 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
     outsides.add(outside)
     const child = spawn(process.execPath, [main, folder, outside, ...(o.waitMs ? [String(o.waitMs)] : [])], { stdio: ["pipe", "pipe", "inherit"], cwd: folder })
     child.on("error", () => {})
-    if (o.shared && child.pid) takeShare(space, child.pid)
+    if (o.shared && child.pid) takeShare(space, portion, child.pid)
     // What keeps people apart is the box, which is tried before every start. This only shares out the memory, as for commands.
     const browsers = joinBrowsers(child.stdin!, child.stdout!, async () => undefined, turn)
     const gone = browsers.ended.then(() => {
@@ -121,6 +123,7 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
   const doing: Doing = async (space, what, { signal, part }) => {
     const w = object(what, "what")
     home = list(w.home, "home", (n) => text(n, "network"))
+    portion = w.portion === undefined ? usualPortion : parsePortion(w.portion)
     // Whoever shares this computer stays out of the home, whatever the server says.
     const said = w.reach === undefined ? nowhere : parseFar(w.reach), far: Far = o.shared ? { ...said, home: "closed", administer: false } : said
     if (w.do === "reach") { const one = await all.get(space)?.catch(() => undefined), its = text(w.bot, "bot"); if (one?.ways.has(its)) await goes(one, its, far); return null }
