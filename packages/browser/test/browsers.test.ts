@@ -652,6 +652,21 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
     assert.match(await colors(b, "http://site.test/colors?35,85,135,185,235,285,335,385,615"), /35 black, 85 black, 135 black, 185 yellow, 235 black, 285 black, 335 black, 385 black, 615 yellow/)
   })
 
+  test("a page that is slow for a moment still has one", async (t) => {
+    let tell: undefined | (() => void), busy = false
+    const p = await person(t, (q, r) => {
+      if (q.url === "/busy") { busy = true; return void r.end() }
+      if (q.url === "/slow") { r.setHeader("content-type", "text/event-stream"); r.write(":\n\n"); tell = () => r.write("data: now\n\n"); return }
+      r.end(`<h1>Map</h1><script>new EventSource("/slow").onmessage=()=>{const x=new XMLHttpRequest();x.open("GET","/busy",false);x.send();const end=Date.now()+2500;while(Date.now()<end);}</script>`)
+    }), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await until("its line to the site", () => tell)
+    tell!()
+    await until("the page being busy", () => busy)
+    const d = await b.act("nova", "c1", { do: "look" })
+    assert.equal(d.done, "yes", d.why)
+  })
+
   test("there is none while the person has the browser, or without a page", async (t) => {
     const p = await person(t, { "/": "<h1>Map</h1>" }), b = p.browsers
     assert.deepEqual(await b.act("nova", "c1", { do: "look" }), { done: "no", why: "No page is open." })

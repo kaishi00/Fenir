@@ -114,7 +114,7 @@ describe("one browser for both", { skip: !linux && !inApp, timeout: 60_000, conc
     const { b, told, buy } = await both(t, 400)
     await b.touch("nova", "c1", { press: true })
     const waiting = buy()
-    for (let i = 0; i < 12; i++) { await pause(i % 2 ? 399 : 380); await b.touch("nova", "c1", { press: true }); assert.equal(b.turn("nova", "c1"), "person"); await pause(30); assert.equal(told.at(-1)!.turn, "person", `after touch ${i}`) }
+    for (let i = 0; i < 12; i++) { await pause(i % 2 ? 399 : 380); await b.touch("nova", "c1", { press: true }); assert.equal(b.turn("nova", "c1"), "person"); await pause(30); assert.equal(b.turn("nova", "c1"), "person", `after touch ${i}`); await until("the app's word of it", () => told.at(-1)!.turn === b.turn("nova", "c1")) } // it hears it once the titles are read
     await waiting
   })
 
