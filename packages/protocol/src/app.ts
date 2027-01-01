@@ -137,10 +137,14 @@ export type Group = { id: string; from: string; tasks: string[]; most: number | 
 /** What a task was from `at` on, and whose doing that was. */
 export type Step = { at: number; state: Task["state"]; why: Task["why"]; by: "person" | "bot" | "fenir" }
 /**
- * What Fenir itself says in a chat. "goal": a task began. "part": it goes on, in a new answer so that none gets too long. "check": before it ends, it goes
- * through what the person wrote meanwhile. "how": it ended without saying how it came out, and is asked. "back": the person gave its bot the browser back, which had stopped for that. "told": its bot passed something on to it, `from` a chat. `asked`: what the person had written there, which led to it, if nothing that the bot had before it came from outside. The task has those messages word for word. "then": all that a bot started together have ended, as `tasks` says, and it goes on. `early`: not all of them, but something failed that it wanted to know at once. `idle`: so many rounds of tasks in a row brought nothing new, if any did. "limit": a group has used all that it may use together, which is `most` for as long as its tasks wait for that, or what they used if that is more. `now`: what it may use, null for as much as it needs, for as long as any of them is open. "task": what came of one, in the chat it belongs to, and in a task that began after it.
+ * What Fenir itself says in a chat. "goal": a task began. `with`: the tasks that belonged together with it then. "part": it goes on, in a new answer so that none gets too long. "check": before it ends, it goes
+ * through what the person wrote meanwhile. "how": it ended without saying how it came out, and is asked. "back": the person gave its bot the browser back, which had stopped for that. "told": its bot passed something on to it, `from` a chat. `asked`: what the person had written there, which led to it, if nothing that the bot had before it came from outside. The task has those messages word for word. `words`: its text is itself what the person wrote there, word for word. "then": all that a bot started together have ended, as `tasks` says, and it goes on. `early`: not all of them, but something failed that it wanted to know at once. `idle`: so many rounds of tasks in a row brought nothing new, if any did. "limit": a group has used all that it may use together, which is `most` for as long as its tasks wait for that, or what they used if that is more. `now`: what it may use, null for as much as it needs, for as long as any of them is open. "task": what came of one, in the chat it belongs to, and in a task that began after it. `helper`: that chat is a task too, which it helped.
+ * What tasks that belong together say to each other, each in the chat of the one that hears it, with `task` as the one that says it: "finding": what it found.
+ * One in the chat of the task that said it says that its own finished work is wrong. "question": what it asks. `reads`: the other wasn't at work then, so it could only read. "answer": to what this one had asked. `wrong`: what was finished is wrong.
+ * `said`, in "then": the findings about work that was finished by then.
  */
-export type Card = { kind: "goal" | "part" | "check" | "how" | "back" } | { kind: "told"; from: string; asked?: string[] } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task" } & Came) | Reminded | Resulted
+export type Card = { kind: "goal"; with?: string[] } | { kind: "part" | "check" | "how" | "back" } | { kind: "told"; from: string; asked?: string[]; words?: true } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number; said?: string[] } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task"; helper?: true } & Came)
+  | { kind: "finding"; task: string; title: string } | { kind: "question"; task: string; title: string; reads?: true } | { kind: "answer"; task: string | null; title: string; wrong?: true } | Reminded | Resulted
 /** A scheduled task has ended, and its bot acts on what came of it, as `act` says. `schedule`: null once that is gone. `for`: the bot that did the run, by which the answer's rights go. The server says so, never the report. */
 export type Resulted = { kind: "result"; schedule: string | null; for: string; act: string } & Came
 /** A reminder came. `schedule`: null once that is gone. `due`: when it was meant for, on a clock in `zone`. `more` and `done`: see Coming. `again`: it had been put off. */
@@ -386,11 +390,15 @@ function parseCard(x: unknown): Card | null {
   if (x === null) return null
   const c = object(x, "card")
   switch (c.kind) {
-    case "goal": case "part": case "check": case "how": case "back": return { kind: c.kind }
-    case "told": return { kind: c.kind, from: id(c.from, "from"), ...(c.asked === undefined ? {} : { asked: list(c.asked, "asked", (x) => id(x, "message")) }) }
-    case "then": return { kind: c.kind, tasks: list(c.tasks, "tasks", parseCame), ...(c.group === undefined ? {} : { group: id(c.group, "group") }), ...(c.early === true ? { early: true } : {}), ...(c.idle === undefined ? {} : { idle: integer(c.idle, "idle", 1) }) }
+    case "goal": return { kind: c.kind, ...(c.with === undefined ? {} : { with: list(c.with, "with", (x) => id(x, "with")) }) }
+    case "part": case "check": case "how": case "back": return { kind: c.kind }
+    case "told": return { kind: c.kind, from: id(c.from, "from"), ...(c.asked === undefined ? {} : { asked: list(c.asked, "asked", (x) => id(x, "message")) }), ...(c.words === true ? { words: true } : {}) }
+    case "then": return { kind: c.kind, tasks: list(c.tasks, "tasks", parseCame), ...(c.group === undefined ? {} : { group: id(c.group, "group") }), ...(c.early === true ? { early: true } : {}), ...(c.idle === undefined ? {} : { idle: integer(c.idle, "idle", 1) }), ...(c.said === undefined ? {} : { said: list(c.said, "said", (x) => id(x, "said")) }) }
     case "limit": return { kind: c.kind, group: id(c.group, "group"), ...(c.most === undefined ? {} : { most: integer(c.most, "most") }), ...(c.now === undefined ? {} : { now: c.now === null ? null : integer(c.now, "now") }) }
-    case "task": return { kind: c.kind, ...parseCame(c) }
+    case "task": return { kind: c.kind, ...parseCame(c), ...(c.helper === true ? { helper: true } : {}) }
+    case "finding": return { kind: c.kind, task: id(c.task, "task"), title: text(c.title, "title") }
+    case "question": return { kind: c.kind, task: id(c.task, "task"), title: text(c.title, "title"), ...(c.reads === true ? { reads: true } : {}) }
+    case "answer": return { kind: c.kind, task: c.task === null ? null : id(c.task, "task"), title: text(c.title, "title"), ...(c.wrong === true ? { wrong: true } : {}) }
     case "result": return { kind: c.kind, ...parseCame(c), schedule: c.schedule === null ? null : id(c.schedule, "schedule"), for: id(c.for, "for"), act: text(c.act, "act") }
     case "reminder": return { kind: c.kind, schedule: c.schedule === null ? null : id(c.schedule, "schedule"), due: integer(c.due, "due"), zone: text(c.zone, "zone"), more: integer(c.more, "more"), done: c.done === null ? null : integer(c.done, "done"), again: c.again === true }
   }

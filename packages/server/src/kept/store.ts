@@ -32,8 +32,8 @@ const day = 24 * 3600_000, page = 50, longestName = 200
 /** How many are read at once. Of one person it is one. */
 const mostAtOnce = 2
 
-/** A chat, `?1`, and its tasks, which go with it. */
-const withTasks = "SELECT ?1 UNION SELECT id FROM chats WHERE parent = ?1"
+/** A chat, `?1`, and its tasks with their helpers, which go with it. */
+const withTasks = "WITH RECURSIVE with_tasks (id) AS (SELECT ?1 UNION SELECT c.id FROM chats c JOIN with_tasks p ON c.parent = p.id) SELECT id FROM with_tasks"
 
 /** Which messages a file is in: those that it was added to, and the one that made it. Versions count as one file, by the first. */
 const uses = "WITH uses AS (SELECT coalesce(f.first, f.id) AS file, x.message FROM message_files x JOIN files f ON f.id = x.file UNION SELECT coalesce(first, id), made FROM files WHERE made IS NOT NULL)"

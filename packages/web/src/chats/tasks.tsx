@@ -171,8 +171,8 @@ export function AboutTask({ chat }: { chat: Has }) {
   const { task: t } = chat, { problem, ask } = useAsk(), own = t.most
   return <section><h2 className="label">What it was asked to do</h2><p className="goal">{t.goal}</p>
     <p className="small muted">It has used {many(t.used)} tokens. What a provider had saved counts a tenth.</p>
-    {own === null && t.group ? <p className="small muted">It counts with the others that its bot started for the same thing.</p>
-      : <div className="budget small muted">It may use <Budget now={own} whose="this task" side="left" onChoose={(most) => void ask("budget", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most }))} /></div>}
+    {t.group && <p className="small muted">It counts with the others that its bot started for the same thing.</p>}
+    <div className="budget small muted">{t.group ? "By itself it may" : "It may"} use <Budget now={own} whose="this task" side="left" onChoose={(most) => void ask("budget", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most }))} /></div>
     <p className="problem small" role="alert">{problem}</p></section>
 }
 export { isOne as isTask, isOpen }

@@ -30,8 +30,8 @@ export function linksIn(text: string): string[] {
   return [...all].slice(0, mostLinks)
 }
 
-/** The chats whose addresses a chat may use: its own, and a task also those of the chats that it came from, those that told it something, and the tasks whose result it has, and what those tasks may use. */
-const near = (db: Db, chat: string): string[] => db.prepare(`WITH RECURSIVE near (chat) AS (SELECT ?1 UNION SELECT c.parent FROM chats c JOIN near ON c.id = near.chat WHERE c.kind = 'task'
+/** The chats whose pages and addresses a chat may use: its own, and a task also those of the chats that it came from, those that told it something, and the tasks whose result it has, and what those tasks may use. */
+export const near = (db: Db, chat: string): string[] => db.prepare(`WITH RECURSIVE near (chat) AS (SELECT ?1 UNION SELECT c.parent FROM chats c JOIN near ON c.id = near.chat WHERE c.kind = 'task'
   UNION SELECT coalesce(m.card ->> 'from', m.card ->> 'task') FROM tasks t JOIN near ON t.chat = near.chat JOIN messages m ON m.chat = t.chat WHERE m.sender = 'fenir') SELECT chat FROM near WHERE chat IS NOT NULL`).all({ 1: chat }).map((r) => r.chat as string)
 
 /** The same address with a slash at its end, or without the one it has. */

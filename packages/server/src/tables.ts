@@ -799,4 +799,6 @@ CREATE INDEX comings_inbox ON comings (inbox) WHERE inbox = 1;
 ` },
   // The model of a bot's tasks and how it is to answer, as JSON. Null: that of the chat each belongs to.
   { name: "task-model", sql: "ALTER TABLE bots ADD COLUMN task_model TEXT" },
+  // `heard`: for a question, the one that asked has the answer. From here on `wakes` can be 2 and 3 too, see `fenirSays` in chats.ts.
+  { name: "questions", sql: "ALTER TABLE waits ADD COLUMN heard INTEGER NOT NULL DEFAULT 0;" },
 ]

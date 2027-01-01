@@ -190,6 +190,18 @@ export const behaviors: Record<string, Behavior> = {
   "task.order": {
     promise: "A task can wait for others and begins with what came of them. If one of them isn't done, it says so or goes on with what there is, as was said before. Tasks never wait for each other in a circle.",
   },
+  "task.tell": {
+    promise: "Tasks for one thing tell each other what they find, and the bot hears of what was found about work that was finished by then. That never counts as the person's words, a permission or an order.",
+  },
+  "task.ask": {
+    promise: "A task can ask another one and waits for the answer. One whose own work doesn't go on, since it is finished or waits, answers without changing anything.",
+  },
+  "task.helpers": {
+    promise: "A task can start helpers for parts of its work, and goes on with what came of them. They end when it does.",
+  },
+  "task.send-together": {
+    promise: "A person can write the same to several tasks for one thing at once. Each has it word for word, or none has it.",
+  },
   "task.wait": {
     promise: "A task that can't go on says why: it has used up its tokens, alone or with others for the same thing, its model is at its limit, or it needs an answer from the person. It goes on where it was.",
   },
