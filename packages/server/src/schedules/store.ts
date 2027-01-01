@@ -11,7 +11,7 @@ import { NotFound, transaction, type Access, type Db, type Server } from "../sto
 import type { Outcome, Tasks } from "../tasks.ts"
 import { isMarked } from "../outside.ts"
 import { usedIn } from "../tokens.ts"
-import { slower } from "./follow.ts"
+import { downFrom, slower } from "./follow.ts"
 import { clockIn, dateIn, lastBy, momentInWords, nextAfter } from "./times.ts"
 
 /** So many of one person's can be on, so that a bot that goes wrong can't set them without an end. */
@@ -116,7 +116,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
   /** `onResult`: a bot did it for what came of it, so what the person agreed to stays what it was. */
   function change(db: Db, r: Row, c: Change, byBot: boolean, onResult = false): void { const { values, state, ...at } = changed(db, r, c); put(db, r.id, values, state, at, wasOf(r, byBot)); if (!byBot) db.prepare("UPDATE schedules SET parent = NULL WHERE id = ?").run(r.id); db.prepare("UPDATE schedules SET agreed = ? WHERE id = ?").run(onResult ? r.agreed ?? JSON.stringify(valuesOf(r)) : null, r.id) }
   function turn(db: Db, r: Row, what: "cancel" | "pause" | "resume", byBot: boolean, onResult = false): void {
-    db.prepare("UPDATE schedules SET ended = ? WHERE id = ?").run(Number(what !== "resume" && !onResult), r.id)
+    if (!onResult) db.prepare("UPDATE schedules SET ended = ? WHERE id = ?").run(Number(what !== "resume"), r.id) // what a result leads to never undoes what the person ended
     if (what === "cancel") { if (r.state !== "canceled") put(db, r.id, valuesOf(r), "canceled", { next: null, last: r.last }, wasOf(r, byBot)); return }
     if (r.state !== "on" && r.state !== "paused") throw new Refused("This reminder doesn't come any more.")
     if ((what === "pause") === (r.state === "paused") && (what === "resume" || r.again === null)) return
@@ -272,6 +272,8 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
       const db = chats.open(a)
       return (db.prepare(`SELECT * FROM schedules WHERE ${all ? "state <> 'declined'" : "state IN ('proposed', 'on', 'paused')"} ORDER BY coalesce(min(next, again), next, again, 9e15), created DESC`).all() as Row[]).map((r) => shown(db, r))
     },
+    /** Whether the person paused or canceled it, rather than a bot for what came of something. */
+    ended: (a: Access, id: string): boolean => chats.open(a).prepare("SELECT 1 FROM schedules WHERE id = ? AND ended = 1").get(id) !== undefined,
     get: (a: Access, id: string): Schedule => { const db = chats.open(a); return shown(db, rowOf(db, id)) },
     /** The times that it came, the last one first. */
     comings: (a: Access, id: string): Coming[] => { const db = chats.open(a); rowOf(db, id); return db.prepare(`SELECT ${comingCells} FROM comings WHERE schedule = ? ORDER BY due DESC LIMIT 50`).all(id).map((c) => comingOf(db, c as unknown as ComingRow)) },
@@ -295,8 +297,10 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     },
     change: (a: Access, id: string, c: Change, by: By = {}): Schedule => edit(a, id, (db, r) => change(db, r, c, by.bot ?? false, by.onResult), by.version),
     turn(a: Access, id: string, what: "cancel" | "pause" | "resume", by: By = {}): Schedule {
-      const s = edit(a, id, (db, r) => turn(db, r, what, by.bot ?? false, by.onResult), by.version)
-      if (s.state === "canceled") stopRun(a, id)
+      // What a bot set for it goes with it, unless the person made that their own or only a result ended it.
+      const also = what === "cancel" && !by.onResult ? downFrom(chats.open(a), id).filter((x) => x !== id) : []
+      const s = edit(a, id, (db, r) => { turn(db, r, what, by.bot ?? false, by.onResult); for (const x of also) { const c = rowOf(db, x); if (c.state === "on" || c.state === "paused" || c.state === "proposed") turn(db, c, "cancel", by.bot ?? false) } }, by.version)
+      if (s.state === "canceled") for (const x of [id, ...also]) stopRun(a, x)
       return s
     },
     /** Does it once now, as it is set, beside its times. */
@@ -339,7 +343,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
       else if (agreed) turn(db, r, wants!.what as "cancel", false)
       db.prepare("UPDATE schedules SET wants = NULL WHERE id = ?").run(id) // also if it is so already
       showAgain(db, id)
-    }); if (s.state === "canceled") stopRun(a, id); return s },
+    }); if (s.state === "canceled") this.turn(a, id, "cancel"); return s },
     /** As it was before a bot changed it. */
     undo: (a: Access, id: string): Schedule => edit(a, id, (db, r) => {
       if (r.was === null) throw new Refused("There is nothing to take back.")

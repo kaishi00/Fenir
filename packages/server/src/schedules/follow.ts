@@ -36,14 +36,14 @@ export function aimsOf(db: Db, chat: string, before: number): Aim[] {
 /** It and all that it came from, up to what the person set, each as they agreed to it. */
 const upFrom = (db: Db, id: string): Row[] => db.prepare("WITH RECURSIVE up (id, n) AS (SELECT ?, 0 UNION SELECT s.parent, n + 1 FROM up JOIN schedules s ON s.id = up.id WHERE s.parent IS NOT NULL) SELECT s.id, coalesce(s.agreed ->> 'words', s.words) AS words, coalesce(s.agreed -> 'job', s.job) ->> 'title' AS title, coalesce(s.agreed -> 'job', s.job) ->> 'act' AS act FROM up JOIN schedules s ON s.id = up.id ORDER BY n").all(id) as Row[]
 /** It and all that came from it. */
-const downFrom = (db: Db, id: string): string[] => db.prepare("WITH RECURSIVE down (id) AS (SELECT ? UNION SELECT s.id FROM down JOIN schedules s ON s.parent = down.id) SELECT id FROM down").all(id).map((r) => r.id as string)
+export const downFrom = (db: Db, id: string): string[] => db.prepare("WITH RECURSIVE down (id) AS (SELECT ? UNION SELECT s.id FROM down JOIN schedules s ON s.parent = down.id) SELECT id FROM down").all(id).map((r) => r.id as string)
 /** All for what the person set, which that is one of. */
 export const familyOf = (db: Db, { schedule }: Aim): string[] => { const top = upFrom(db, schedule).at(-1); return top ? downFrom(db, top.id) : [] }
 
-/** Whether the person still wants something to come of it. They may have ended it, or what follows from it, or had it forgotten, while the bot was at its answer. */
+/** Whether the person still wants something to come of it, and of all that it came from. They may have ended one, or what follows from it, or had it forgotten, also while the bot was at its answer. */
 export function stands(db: Db, { schedule }: Aim): boolean {
-  const r = db.prepare("SELECT ended, job ->> 'act' AS act FROM schedules WHERE id = ?").get(schedule)
-  return r !== undefined && r.ended === 0 && r.act !== null && !upFrom(db, schedule).some((x) => isHidden(db, x.id))
+  const now = db.prepare("SELECT ended, job ->> 'act' AS act FROM schedules WHERE id = ?")
+  return upFrom(db, schedule).every(({ id }) => { const r = now.get(id)!; return r.ended === 0 && r.act !== null && !isHidden(db, id) })
 }
 const agreed = (r: Row): string => [r.title, r.words, r.act].filter(Boolean).join("\n")
 

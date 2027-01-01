@@ -143,7 +143,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         const c = given(db, input, s)
         if (!Object.keys(c).length) throw new Refused("Say what to change.")
         if (aim) {
-          if (!family!.includes(s.id)) within([about(s)])
+          if (!family!.includes(s.id)) { within([about(s)]); schedules.propose(a, s.id, "change", c); return { text: waits, did } } // the person set that for itself, so it is theirs to say
           const v = { words: s.words, at: s.at, zone: s.own ? null : s.zone, repeat: s.repeat, missed: s.missed, job: s.job, ...c }
           if (v.words !== s.words || v.job?.title !== s.job?.title) within([`${v.job?.title ?? ""}\n${v.words}`], [v.words])
           if (v.job?.act && v.job.act !== s.job?.act) within([v.job.act])
@@ -156,7 +156,8 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         return { text: `${s.state === "proposed" ? `${waits} ` : "Changed. "}${told(schedules.change(a, s.id, c, { bot: true, onResult }))}`, did }
       }
       if (what !== "cancel" && what !== "pause" && what !== "resume") throw new Refused('"do" has to be set, change, cancel, pause, resume or list.')
-      if (aim && !family!.includes(s.id)) within([about(s)])
+      if (aim && !family!.includes(s.id)) { within([about(s)]); schedules.propose(a, s.id, what); return { text: waits, did } }
+      if (aim && what === "resume" && schedules.ended(a, s.id)) throw new Refused("Not done: the person paused it themselves, so only they turn it on again.")
       if (s.state === "proposed" && what === "cancel") return { text: `Taken back. ${line(db, schedules.turn(a, s.id, "cancel"))}`, did }
       if (!aim && !asked(about(s))) { mayAsk(about(s)); schedules.propose(a, s.id, what); return { text: waits, did } }
       if (aim && what === "resume" && s.state === "paused") { const { next, zone } = schedules.nextOf(a, { ...s, zone: s.own ? null : s.zone }); mayLead(db, aim, s.job, next, now(), zone, true) }

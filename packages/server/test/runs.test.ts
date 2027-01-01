@@ -407,6 +407,33 @@ describe("a bot that acts on a result", { tags: ["schedule.act"] }, () => {
     assert.deepEqual(await others(), [])
   })
 
+  test("what the person ended stays ended, with what was set for it", async (t) => {
+    const { acts, others, a, ana, id, one, clock, run } = await release(t), turn = (of: string, what: string) => a.ok(ana, "POST", `/v1/schedules/${of}/turn`, { what }), code = (of: string) => `r-${of.slice(0, 8)}`
+    await acts(first, [friday, { ...friday, at: "2027-01-09T09:00" }])
+    const [one1, two] = (await others()).map((s) => s.id) as [string, string]
+    await turn(two, "pause")
+    // A result neither turns it on again nor makes it look as if the person hadn't paused it.
+    assert.match(await acts(first + day, [{ do: "pause", code: code(two) }, { do: "resume", code: code(two) }]), /the person paused it themselves/)
+    assert.equal((await one(two)).schedule.state, "paused")
+    await turn(id, "pause")
+    assert.match(await acts(Date.parse("2027-01-08T09:00:00Z"), { ...friday, at: "2027-01-10T09:00" }, one1), /they ended this scheduled task/)
+    await turn(id, "resume")
+    clock.now += day
+    await run(id, Date.parse("2027-01-09T07:00:00Z"))
+    await turn(id, "cancel")
+    assert.deepEqual([(await one(two)).schedule.state, await others()], ["canceled", []])
+  })
+
+  test("what the person set for something like it gets a card, not a change", async (t) => {
+    const { acts, a, ana, bot, one } = await release(t), own = randomUUID()
+    await a.ok(ana, "POST", "/v1/schedules", { id: own, bot: bot.id, words: "Release 5 party", at: "2027-02-01T07:00" })
+    await acts(first, { do: "cancel", code: `r-${own.slice(0, 8)}` })
+    const { schedule } = await one(own)
+    assert.deepEqual([schedule.state, schedule.wants], ["on", { what: "cancel" }])
+    await acts(first + day, { do: "change", code: `r-${own.slice(0, 8)}`, at: "2027-02-02T07:00" })
+    assert.deepEqual([(await one(own)).schedule.at, (await one(own)).schedule.wants?.what], ["2027-02-01T07:00", "change"])
+  })
+
   test("one that came already while the answer went on isn't set once more", async (t) => {
     const open = Promise.withResolvers<void>(), { a, run, id, others, calls, clock, one } = await release(t, { wait: () => open.promise }), soon = { name: "reminder", input: { do: "set", in_minutes: 1, text: "say Release 5 is not out", task: { title: "Release 5, in a minute" } } }
     a.ai.next.push([soon], [{ name: "note", input: { text: "wait" } }], [soon])
