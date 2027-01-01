@@ -26,7 +26,7 @@ import type { Reader } from "./reader/run.ts"
 import { beginOf, inUse, sentFrom, waiting as ready } from "./reader/summaries.ts"
 import { momentInWords } from "./schedules/times.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
-import { cameSince, type End, type Tasks } from "./tasks.ts"
+import { newsSince, type End, type Tasks } from "./tasks.ts"
 import { estimate, partOfAnswer, roomUnknown, settle, sumOf, takenIn, type How } from "./tokens.ts"
 import type { Updates } from "./updates.ts"
 import { dropSteps, keepThought, type Thought } from "./steps.ts"
@@ -34,12 +34,11 @@ import { addedTo, joined, turnsOf } from "./turns.ts"
 import { add, filesIn, goodFilesIn, hold, holdAll, known as knownWaiting, letGo, readyToSteer, take, takeBack, takeNext, takeSteers, waitingIn, type Kept as Waits } from "./waiting.ts"
 
 const saveEveryMs = 1000
-/** What an answer in a chat may take in while it is written, as a part of what its model has room for. Then it has to answer. A task goes on in another answer. */
 /** A step that took this long, as one that waited for the person's yes, says what time it is after it. */
 const longStep = 5 * 60_000
 
-/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `acts`, `looks`, `watches` and `aside`: see `Does` in loops.ts. `there`: whether a model gets it in this chat now. Without that it always does. `work`: a task has it, and no others. A bot can start tasks as long as one of them would be there with `true`. With "too" it isn't worth one by itself, and with "only" nothing else has it. `about`: what else a model is told of it in this chat. `news`: something came to the chat, so whoever only waits stops waiting, and ends nothing. `sees`: whether its model is known to see pictures. */
-export type Tool = Described & { outside?: true; as?(a: Access, chat: string, sees: boolean): Partial<Described>; there?(a: Access, chat: string): boolean; work?: true | "too" | "only"; acts?(input: Record<string, unknown>): Does["acts"]; looks?: true; watches?(input: Record<string, unknown>): boolean; aside?(input: Record<string, unknown>): string[]; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal, news?: AbortSignal, sees?: boolean): Promise<Given> }
+/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `acts`, `looks`, `watches` and `aside`: see `Does` in loops.ts. `there`: whether a model gets it in this chat now. Without that it always does. `work`: a task has it, and no others. A bot can start tasks as long as one of them would be there with `true`. With "too" it isn't worth one by itself, and with "only" nothing else has it. "lead": only a task that may have helpers. `reads`: it changes nothing, opens no address and asks nobody, or not with this input. Without that, a task that only answers a question can't use it, see `mayRun` in tasks.ts. `about`: what else a model is told of it in this chat. `news`: something came to the chat, so whoever only waits stops waiting, and ends nothing. `sees`: whether its model is known to see pictures. */
+export type Tool = Described & { outside?: true; as?(a: Access, chat: string, sees: boolean): Partial<Described>; there?(a: Access, chat: string): boolean; work?: true | "too" | "only" | "lead"; reads?: boolean | ((input: Record<string, unknown>) => boolean); acts?(input: Record<string, unknown>): Does["acts"]; looks?: true; watches?(input: Record<string, unknown>): boolean; aside?(input: Record<string, unknown>): string[]; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal, news?: AbortSignal, sees?: boolean): Promise<Given> }
 /** `picture`: for this answer only. */
 type Given = Gave & { did?: DidId; picture?: { jpeg: string; width: number; height: number } }
 const waits: Record<Wait["wait"], string> = {
@@ -60,15 +59,18 @@ function close(db: Db, message: string, o: { text: string; state: State; problem
 /** An answer that is being written. `id`: its last request, and `sent`: whether that is still open. `text`: all that the person sees, and `before`: what of it was there before that request. `forgot`: how often its bot had forgotten something when that request was made, and `began`: when the answer began. `looking`: what is remembered about it, until that is there and the first request is made. `step`: the one that runs, by its number in `step_counts`. */
 type Begun = { looking?: () => Promise<Looked>; forgot: number; began: number; id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; step?: number; thought?: Thought; /** What its last request had room for, and what it had taken in by then. */ spare: number; taken: number }
 
+/** `helps`: it is a helper. */
+type Where = { kind: string; helps: number }
+const whereOf = (db: Db, chat: string) => db.prepare("SELECT c.kind, p.chat IS NOT NULL AS helps FROM chats c LEFT JOIN tasks p ON p.chat = c.parent WHERE c.id = ?").get(chat) as Where
 /** Whether a chat has a tool now. Asked when a request is made and again when the tool runs, since the person can have changed it. */
-const has = (db: Db, a: Access, chat: string, kind: string, t: Tool): boolean => (kind === "task" ? t.work !== undefined || t.name === "search_memory" && db.prepare("SELECT 1 FROM comings WHERE task = ?").get(chat) !== undefined /* the bot itself does that */ : t.work !== "only") && (t.there?.(a, chat) ?? true)
+const has = (db: Db, a: Access, chat: string, { kind, helps }: Where, t: Tool): boolean => !!(kind !== "task" ? t.work === undefined || t.work === true || t.work === "too" : t.work === "lead" ? !helps : t.work || (t.name === "search_memory" && db.prepare("SELECT 1 FROM comings WHERE task = ?").get(chat) !== undefined) /* the bot itself does that */) && (t.there?.(a, chat) ?? true)
 
 /** Who answers in a chat, and with what. */
 export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: Access, chat: string, ref: Choice): For => {
-  const db = chats.open(a), { asked, kind, bot } = db.prepare("SELECT c.kind, c.bot, t.asked FROM chats c LEFT JOIN tasks t ON t.chat = c.id WHERE c.id = ?").get(chat) as { kind: string; bot: string; asked: string | null }
+  const db = chats.open(a), { asked, bot } = db.prepare("SELECT c.bot, t.asked FROM chats c LEFT JOIN tasks t ON t.chat = c.id WHERE c.id = ?").get(chat) as { bot: string; asked: string | null }, where = whereOf(db, chat)
   // A run of a schedule is its bot's own work, so it is that bot there.
-  const its = kind === "task" ? db.prepare("SELECT tell FROM comings WHERE task = ?").get(chat) : undefined, run = its !== undefined, tell = its?.tell === "news" || its?.tell === "once" ? its.tell : undefined
-  const mine = tools.filter((t) => has(db, a, chat, kind, t)), seen = models.sees(a, ref), able = mine.length > 0 && models.takesTools(a, ref), { name, personality, instructions } = chats.bot(a, bot), read = readable(db)
+  const its = where.kind === "task" ? db.prepare("SELECT tell FROM comings WHERE task = ?").get(chat) : undefined, run = its !== undefined, tell = its?.tell === "news" || its?.tell === "once" ? its.tell : undefined
+  const mine = tools.filter((t) => has(db, a, chat, where, t)), seen = models.sees(a, ref), able = mine.length > 0 && models.takesTools(a, ref), { name, personality, instructions } = chats.bot(a, bot), read = readable(db)
   // It gets only what it is about. The messages it came from can be gone by now.
   const task = asked === null ? {} : { task: { ...(run ? { itself: true as const } : {}), ...(tell ? { tell: tell as "news" | "once" } : {}), goal: goalOf(db, chat), asked: (JSON.parse(asked) as string[]).flatMap((id) => { const m = db.prepare("SELECT text, created, written, zone, day FROM messages WHERE id = ? AND sender = 'person'").get(id) as { text: string } & Parameters<typeof sentOn>[0] | undefined; return m ? [{ text: [read(id, m.text), ...codesOf(db, id)].filter((x) => x).join("\n"), on: sentOn(m) }] : [] }) } }
   return { bot: { name, personality, instructions, profile: profileOf(db) }, ...task, ref, context: models.known(a, ref).context, blind: seen === false, tools: able ? mine.map((t) => { const { name, description, input } = { ...t, ...t.as?.(a, chat, seen === true) }; return { name, description, input } }) : [] }
@@ -80,7 +82,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   /** By `key`: the chats that are being answered. `writing`: the answer that is on its way, and what gives up on it. */
   const running = new Map<string, { writing: Begun | undefined; stop: AbortController; news: AbortController }>()
   /** Something came to a chat, so a tool that only waits needn't any longer. */
-  function heard(db: Db, a: Access, chat: string): void { const r = running.get(key(a.space, chat)); if (r?.writing && cameSince(db, chat, r.writing.message)) r.news.abort() }
+  function heard(db: Db, a: Access, chat: string): void { const r = running.get(key(a.space, chat)), why = r?.writing && newsSince(db, chat, r.writing.message); if (why) r!.news.abort(why) }
   let closed = false
   /** What the bot asked and nobody answered ends once the person says something, since words are never a yes. `late`: those that no tool waits for any more, in the same transaction, and what that gives is done after it. `now`: the others, once it is saved. */
   let ends = { late: (_a: Access, _chat: string): (() => void) => () => {}, now: (_a: Access, _chat: string) => {} }
@@ -159,8 +161,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     db.exec("SAVEPOINT look")
     try { return run() } finally { db.exec("ROLLBACK TO look; RELEASE look") }
   }
-  /** Whether a chat's answer has taken in all that it can. */
-  const isFull = (db: Db, a: Access, chat: string, b: Begun) => !tasks.is(db, chat) && takenIn(db, b.message) > partOfAnswer * (models.known(a, b.ref).context ?? roomUnknown)
+  /** Whether a chat's answer, or a task's that only answers a question, has taken in all that it can. */
+  const isFull = (db: Db, a: Access, chat: string, b: Begun) => (!tasks.is(db, chat) || tasks.onlyReads(db, chat)) && takenIn(db, b.message) > partOfAnswer * (models.known(a, b.ref).context ?? roomUnknown)
   /** For a little of what the model says and calls itself. */
   const aside = 600
   const roomFor = (db: Db, message: string, fit: Fit) => ({ spare: fit.spare - aside, taken: takenIn(db, message) })
@@ -396,8 +398,10 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   /** Runs one tool. What went wrong in it is told to the model, and to the log only what kind of thing it was. */
   async function runTool(a: Access, chat: string, c: ToolCall, signal: AbortSignal, news: AbortSignal, sees: boolean): Promise<Given> {
     try {
-      const tool = toolOf(c)!
-      if (!has(chats.open(a), a, chat, chats.get(a, chat).kind, tool)) throw new Refused(`You can't use ${c.name} here any more.`)
+      const tool = toolOf(c)!, db = chats.open(a)
+      if (!has(db, a, chat, whereOf(db, chat), tool)) throw new Refused(`You can't use ${c.name} here any more.`)
+      const no = tasks.mayRun(db, chat, tool.reads, c.input)
+      if (no) return { text: no, failed: true } // not `refused`, or it could lose the tool to answer with
       return await tool.run(a, chat, c.input, signal, news, sees)
     } catch (e) {
       if (signal.aborted) throw e // nobody waits for it any more
@@ -463,7 +467,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         if (forgotIn(db, chat) !== b.forgot) return { text: "This didn't run.", failed: true }
         if (no) return { text: no, failed: true, refused: true } satisfies Gave
         r.news = new AbortController()
-        if (cameSince(db, chat, b.message) || readyToSteer(db, chat).length) r.news.abort()
+        const why = newsSince(db, chat, b.message) ?? (readyToSteer(db, chat).length ? "said" : undefined)
+        if (why) r.news.abort(why)
         const stopped = Promise.withResolvers<never>(), stop = () => stopped.reject(signal.reason)
         signal.addEventListener("abort", stop, { once: true })
         // What a stopped one still gives is dropped: the model hears that nobody knows how it ended.
@@ -516,6 +521,38 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     }
   }
 
+  /** Saves what the person wrote, in the caller's transaction: in the chat, or as something that waits. The same again changes nothing. `said`: it is in the chat now. `attached`: to call after that. `first`: the answer to it, which begins then. */
+  function bringIn(db: Db, a: Access, chat: string, { id, text, zone, files: some, how }: { id: string; text: string; zone: string; files: string[]; how: Way }): { said: boolean; attached?: (() => void) | undefined; first?: Begun } {
+    const files = [...new Set(some)], { kind, bot } = chats.get(a, chat), at = key(a.space, chat)
+    if (!text.trim() && !files.length) throw new Refused("There is no text in this message.")
+    const known = db.prepare("SELECT chat, text, sender FROM messages WHERE id = ?").get(id) as { chat: string; text: string; sender: Message["from"] } | undefined, waits = knownWaiting(db, id)
+    // It can have fewer files than it was sent with: some never came, and the person let it go without.
+    const lost = (f: string) => !db.prepare("SELECT 1 FROM files WHERE id = ? AND state <> 'failed'").get(f)
+    const same = (had: unknown[]) => { let i = 0; return files.every((f) => (had[i] === f || (had[i] === null && lost(f)) ? ++i > 0 : lost(f))) && i === had.length }
+    if (known) {
+      const had = db.prepare("SELECT file FROM message_files WHERE message = ? ORDER BY nr").all(id) // one that was deleted since has no ID any more
+      if (known.chat !== chat || known.text !== text || known.sender !== "person" || !same(had.map((f) => f.file))) throw new Refused("Another message already has this ID.")
+      return { said: false }
+    }
+    if (waits) {
+      if (waits.text === null && waits.chat === chat) throw new Refused("This message was taken back.")
+      const had = filesIn(db, id)
+      if (waits.chat !== chat || waits.text !== text || !same(had)) throw new Refused("Another message already has this ID.")
+      return { said: false }
+    }
+    if (!chats.modelOf(a, chat)) throw new Refused("Choose a model first.")
+    // One that steers doesn't hold up what is under way for a file that is still coming.
+    if ((how === "queue" && busy(db, a, chat)) || (how === "steer" && running.has(at) && arrives(db, chat, files))) {
+      add(db, chat, { id, text, zone, how, now: now() })
+      return { said: false, attached: kept?.attach(db, a, id, bot, files, true) }
+    }
+    const attached = say(db, a, chat, { id, text, zone, files })
+    readTo(db, chat) // whoever goes on has read what was there
+    if (!running.has(at) && kind !== "task" && waiting(db, chat)) return { said: true, attached, first: begin(db, a, chat, zone) }
+    fits(db, a, chat)
+    return { said: true, attached }
+  }
+
   tasks.use({
     heard: (a, chat) => heard(chats.open(a), a, chat),
     /** It is its turn. What it has to answer is saved. */
@@ -537,40 +574,9 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
      * working, and `answer`: the one that an interrupt means. Gives what waits, if it isn't in the chat yet.
      */
     send(a: Access, chat: string, id: string, text: string, zone = "UTC", files: string[] = [], how: Way = "steer", answer?: string): Message | Waiting {
-      files = [...new Set(files)]
-      if (!text.trim() && !files.length) throw new Refused("There is no text in this message.")
-      const db = chats.open(a), { kind } = chats.get(a, chat), at = key(a.space, chat)
-      let first: Begun | undefined, attached: (() => void) | undefined, said = false
+      const db = chats.open(a), { kind } = chats.get(a, chat)
       if (how === "interrupt" && !(answer && means(db, a, chat, answer))) how = "steer" // that answer is over
-      transaction(db, () => {
-        const known = db.prepare("SELECT chat, text, sender FROM messages WHERE id = ?").get(id) as { chat: string; text: string; sender: Message["from"] } | undefined, waits = knownWaiting(db, id)
-        // It can have fewer files than it was sent with: some never came, and the person let it go without.
-        const lost = (f: string) => !db.prepare("SELECT 1 FROM files WHERE id = ? AND state <> 'failed'").get(f)
-        const same = (had: unknown[]) => { let i = 0; return files.every((f) => (had[i] === f || (had[i] === null && lost(f)) ? ++i > 0 : lost(f))) && i === had.length }
-        if (known) {
-          const had = db.prepare("SELECT file FROM message_files WHERE message = ? ORDER BY nr").all(id) // one that was deleted since has no ID any more
-          if (known.chat !== chat || known.text !== text || known.sender !== "person" || !same(had.map((f) => f.file))) throw new Refused("Another message already has this ID.")
-          return
-        }
-        if (waits) {
-          if (waits.text === null && waits.chat === chat) throw new Refused("This message was taken back.")
-          const had = filesIn(db, id)
-          if (waits.chat !== chat || waits.text !== text || !same(had)) throw new Refused("Another message already has this ID.")
-          return
-        }
-        if (!chats.modelOf(a, chat)) throw new Refused("Choose a model first.")
-        // One that steers doesn't hold up what is under way for a file that is still coming.
-        if ((how === "queue" && busy(db, a, chat)) || (how === "steer" && running.has(at) && arrives(db, chat, files))) {
-          add(db, chat, { id, text, zone, how, now: now() })
-          attached = kept?.attach(db, a, id, chats.get(a, chat).bot, files, true)
-          return
-        }
-        said = true
-        attached = say(db, a, chat, { id, text, zone, files })
-        readTo(db, chat) // whoever goes on has read what was there
-        if (!running.has(at) && kind !== "task" && waiting(db, chat)) first = begin(db, a, chat, zone)
-        else fits(db, a, chat)
-      })
+      const { said, attached, first } = transaction(db, () => bringIn(db, a, chat, { id, text, zone, files, how }))
       attached?.()
       if (said) heardNow(db, a, chat, how === "interrupt" ? answer : undefined)
       if (first) void answerAll(db, a, chat, first)
@@ -628,6 +634,19 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         return tasks.next(a)
       }
       if (!closed && !running.has(key(a.space, chat)) && waiting(db, chat) && chats.modelOf(a, chat)) void answerAll(db, a, chat)
+    },
+    /** The same words of the person to several tasks for one thing, each with an ID of its own. All of them have it, or none. */
+    sendTogether(a: Access, group: string, to: { task: string; id: string }[], text: string, zone = "UTC", files: string[] = []): (Message | Waiting)[] {
+      const db = chats.open(a)
+      if (!to.length || new Set(to.map((t) => t.task)).size < to.length) throw new Refused("Name each task that this is for once.")
+      const sent = transaction(db, () => to.map(({ task, id }) => {
+        if (!db.prepare("SELECT 1 FROM tasks WHERE chat = ? AND together = ?").get(task, group)) throw new NotFound()
+        return { task, ...bringIn(db, a, task, { id, text, zone, files, how: "steer" }) }
+      }))
+      for (const { task, said, attached } of sent) { attached?.(); if (said) heardNow(db, a, task) }
+      chats.saved(a.space)
+      tasks.next(a)
+      return to.map(({ task, id }) => waitingIn(db, task).find((w) => w.id === id) ?? chats.message(a, task, id))
     },
     /**
      * Whether a chat needs a summary before it fits this model. Then it goes on with the one it has until there is one.
