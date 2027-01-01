@@ -18,7 +18,7 @@ route("browser-seen", "POST", "/v1/chats/:chat/browser/seen", (c) => {
 route("browser-turn", "PUT", "/v1/chats/:chat/browser/turn", async (c) => {
   const { a, chat } = mine(c), b = object(c.body, "body"), turn = oneOf(b.turn, "turn", ["bot", "person"])
   if (turn === "bot" && b.given === true) {
-    const now = await c.browser.turn(a, chat)
+    const now = await c.browser.given(a, chat)
     if (now === "bot") c.tasks.gaveBack(a, chat)
     return { turn: now }
   }

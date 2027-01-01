@@ -147,6 +147,27 @@ test("an app that couldn't be told yet that the person has the browser hears it 
   assert.equal(turn, "person")
 })
 
+for (const late of ["before Fenir saw the browser move", "after that", "after the person went on with it there"]) test(`what was given back in the app counts although the app is gone: it is heard ${late}`, { tags: ["browser.app", "browser.takeover"] }, async (t) => {
+  const h = await home(t), { ana } = h, app = await h.app(ana.secret, async (_s, what: any) => (what.do === "kept" ? [] : what.do === "act" ? { done: "no", waits: true, page } : null))
+  let turn = "bot"
+  h.runnerAsks.ask = async (_a, _r, _to, what) => {
+    if (what.do === "takeOver") turn = "person"
+    if (what.do === "handBack") turn = "bot"
+    return what.do === "kept" ? [] : what.do === "turn" ? turn : what.do === "input" ? true : null
+  }
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  await h.browser.into(ana.a, ana.bot, ana.me.session)
+  await h.browser.act(ana.a, ana.chat, read)
+  h.chats.open(ana.a).prepare("UPDATE chats SET waits = 1 WHERE id = ?").run(ana.chat)
+  await app.close()
+  await until("it is gone", () => !h.appAsks.connected(ana.me.session))
+  if (late !== "before Fenir saw the browser move") assert.equal(await h.browser.turn(ana.a, ana.chat), "person")
+  const went = late === "after the person went on with it there"
+  if (went) assert.equal(await h.browser.input(ana.a, ana.chat, { do: "text", text: "a" }), true)
+  assert.equal(await h.browser.given(ana.a, ana.chat), went ? "person" : "bot")
+  assert.equal(turn, went ? "person" : "bot")
+})
+
 test("it stays where it was if nobody knows whether it ended there, and can be asked for again", { tags: ["browser.app"] }, async (t) => {
   const h = await home(t), { ana } = h, app = await h.app(ana.secret), ask = h.runnerAsks.ask
   await until("the app", () => h.appAsks.connected(ana.me.session))
