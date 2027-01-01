@@ -75,12 +75,20 @@ jobs:
         run: |
           const test = require(process.cwd() + "/package.json").scripts.test.replace("--test ", `--test --test-shard=${process.env.PART} `)
           process.exit(require("node:child_process").spawnSync(test, { shell: true, stdio: "inherit" }).status ?? 1)
-      # Installed as on a real computer, twice as for an update, then removed.
+      # Installed as on a real computer, first from the source, then as an update from a release that has all it needs, with
+      # no Node, pnpm or Git of this computer in reach. Then removed.
       - name: The server under its own account (Linux and Mac)
         if: runner.os != 'Windows'
         run: |
           sudo sh scripts/setup/server.sh "$(command -v node)"
-          said=$(sudo sh scripts/setup/server.sh "$(command -v node)")
+          pnpm --filter @fenir/web build
+          node scripts/release/bundle.ts ${{ runner.os == 'Linux' && 'linux-x64' || 'mac-arm64' }} 0.0.1 "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -C "$RUNNER_TEMP" -cJf "$RUNNER_TEMP/fenir.tar.xz" "$(cd "$RUNNER_TEMP" && ls -d fenir-0.0.1-*)"
+          tar -C "$RUNNER_TEMP/unpacked" -xf "$RUNNER_TEMP/fenir.tar.xz"
+          said=$(cd / && PATH=/usr/bin:/bin:/usr/sbin:/sbin sudo sh "$RUNNER_TEMP"/unpacked/fenir-*/scripts/setup/server.sh)
+          grep '"version":"0.0.1"' /opt/fenir/release.json
+          curl -fsS http://127.0.0.1:8420/ | grep '<title>'
           LEAVE=1 node scripts/stage4/own-account.ts "$(sed -n 's/.*Set-up code: //p' <<<"$said")"
           sudo sh scripts/setup/remove.sh
           if pgrep -fl "sleep 987"; then exit 1; fi
@@ -114,7 +122,11 @@ jobs:
           node-version: ^26.15.1
       - run: npm install --global pnpm@12.31.0
       - run: pnpm install --frozen-lockfile
+      # A release, which the last of the checks install.
+      - run: pnpm --filter @fenir/web build
+      - run: node scripts/release/bundle.ts windows-x64 0.0.1 release
       - shell: pwsh
+        timeout-minutes: 20 # before the job's own, so that its log says where it stood
         run: scripts/stage4/windows-owner.ps1
 
   # The web app in a real browser, on a computer's and a phone's size. The answers are recorded ones.
