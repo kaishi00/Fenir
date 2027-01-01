@@ -14,7 +14,7 @@ const skip = windows && "its commands are for a Unix shell"
 describe("a repository", { skip }, () => {
   test("is added once, by its folder, and can be changed and removed", { tags: ["code.repository"] }, async (t) => {
     const h = await home(t), r = await h.add({ sites: ["https://Example.org/x", "registry.npmjs.org"], setup: " true " })
-    assert.deepEqual({ ...r, created: 0 }, { id: h.repository, name: "kitchen", folder: fs.realpathSync.native(h.dir), address: null, base: "main", remote: null, setup: "true", sites: ["example.org", "registry.npmjs.org"], files: [], created: 0 })
+    assert.deepEqual({ ...r, created: 0 }, { id: h.repository, name: "kitchen", folder: fs.realpathSync.native(h.dir), address: null, base: "main", remote: null, setup: "true", sites: ["example.org", "registry.npmjs.org"], files: [], keeps: 14, created: 0 })
     assert.deepEqual(await h.add({ name: "other" }), r)
     assert.equal((await h.a.call(h.ana, "POST", "/v1/repositories", { id: randomUUID(), folder: h.dir })).status, 409, "the name is taken")
     assert.equal((await h.a.call(h.ana, "POST", "/v1/repositories", { id: randomUUID(), folder: h.at })).status, 409)
@@ -80,6 +80,24 @@ describe("a task in a repository", { skip }, () => {
     assert.match(h.results(task).at(-2)!, /The set-up command.*\n\nexit 0\n<outside>\nA\n\?\? b\.txt\nagain\s*<\/outside>/s)
   })
 
+  test("stays as long as the person said that one nobody uses stays", { tags: ["code.rebuilt"] }, async (t) => {
+    const h = await home(t), keep = (keeps: number | null) => h.a.call(h.ana, "PATCH", `/v1/repositories/${h.repository}`, { keeps })
+    assert.equal((await h.add()).keeps, 14)
+    const task = await h.task(write("a.txt", "a\n"))
+    await h.ended(task)
+    assert.deepEqual([(await keep(0)).status, (await keep(-1)).status], [409, 400])
+    assert.equal((await keep(null)).body.repository.keeps, null)
+    h.clock.ahead = 400 * day
+    await h.restart()
+    await new Promise((f) => setTimeout(f, 500))
+    assert.ok(fs.existsSync(path.join(h.work(task), "a.txt")))
+    await keep(30)
+    await h.restart()
+    await until("its copy to go", () => !fs.existsSync(h.work(task)))
+    await h.more(task, { name: "read_file", input: { path: "a.txt" } })
+    await until("the answer", () => h.results(task).some((r) => /^Your copy was made again\..*Git ignores.*\n\nLines 1 to 1 of 1/s.test(r)))
+  })
+
   test("keeps its changes when the person clears its files", { tags: ["code.rebuilt", "work.clear"] }, async (t) => {
     const h = await home(t), clear = () => h.a.call(h.ana, "DELETE", `/v1/chats/${task}/commands/files`)
     await h.add()
@@ -106,6 +124,47 @@ describe("a task in a repository", { skip }, () => {
     await h.ended(task)
     assert.match(h.results(task)[0]!, /failed with exit 4, and isn't run again by itself\. It printed:\n<outside>\nno such thing\n<\/outside>\n\n1 found/)
     assert.match(h.results(task)[1]!, /^1 found/)
+  })
+
+  test("one whose bot asks before commands is set up in the box, since the bot can have changed what that runs", { tags: ["code.copy", "code.planted"] }, async (t) => {
+    for (const [level, is] of [["ask", "contained"], ["trusted", "trusted"]] as const) {
+      const h = await home(t, { level, setup: "echo ready" })
+      await h.add()
+      const task = await h.task({ name: "read_file", input: { path: "tea.txt" } })
+      await h.ended(task)
+      assert.deepEqual(h.a.db(h.ana).prepare("SELECT command ->> 'level' AS level FROM commands WHERE chat = ?").all(task).map((c) => c.level), [is])
+      assert.deepEqual(await h.cards("approval", task), [])
+    }
+  })
+
+  test("all its changes can be saved, however many and in whatever they are written", { tags: ["code.good"] }, async (t) => {
+    const h = await home(t, { role: "member" }), { ana, a } = h
+    a.db(ana).prepare("INSERT INTO repositories (id, name, address, base, setup, sites, files, created) VALUES (?, 'kitchen', 'https://example.invalid/x', 'main', '', '[]', '[]', 1)").run(h.repository)
+    const store = path.join(h.at, "code", ana.space, `${h.repository}.git`), latin = Buffer.from([0x54, 0xe9, 0x0a])
+    fs.mkdirSync(path.dirname(store), { recursive: true })
+    g(h.at, "clone", "-q", "--bare", h.dir, store)
+    g(store, "update-ref", "refs/base/main", "main")
+    const work = path.join(h.at, "theirs")
+    g(h.at, "clone", "-q", store, work)
+    fs.writeFileSync(path.join(work, "latin.txt"), latin)
+    fs.writeFileSync(path.join(work, "long.txt"), "a line of the long one\n".repeat(900_000)) // about 20 MB
+    g(work, "add", ".")
+    g(work, "commit", "-q", "-m", "Long")
+    g(work, "push", "-q", "origin", "HEAD:refs/heads/theirs")
+    const task = randomUUID(), now = g(work, "rev-parse", "HEAD")
+    await a.ok(ana, "POST", "/v1/tasks", { id: task, from: h.chat, goal: "Say hello", repository: h.repository })
+    const get = (of: string, state = now) => fetch(`${a.base}/v1/tasks/${of}/patch?now=${state}`, { headers: { authorization: `Bearer ${ana.secret}` } })
+    const res = await get(task), patch = Buffer.from(await res.arrayBuffer())
+    assert.deepEqual([res.status, res.headers.get("content-disposition"), res.headers.get("x-content-type-options")], [200, 'attachment; filename="changes.patch"', "nosniff"])
+    assert.ok(patch.length > 20_000_000)
+    const fresh = path.join(h.at, "fresh"), file = path.join(h.at, "all.patch")
+    fs.writeFileSync(file, patch)
+    g(h.at, "clone", "-q", h.dir, fresh)
+    g(fresh, "apply", file)
+    assert.deepEqual(fs.readFileSync(path.join(fresh, "latin.txt")), latin)
+    assert.equal(fs.statSync(path.join(fresh, "long.txt")).size, fs.statSync(path.join(work, "long.txt")).size)
+    assert.ok((await get(task, "0".repeat(40))).status >= 400, "a state that isn't there is said before anything is sent")
+    assert.equal((await get(randomUUID())).status, 404)
   })
 
   test("a chat that isn't one has none of its tools, and a bot starts one by the repository's name", { tags: ["code.copy"] }, async (t) => {
@@ -225,6 +284,53 @@ describe("a bot that wants to bring its changes in", { skip }, () => {
     await h.ended(task)
     assert.equal(fs.readFileSync(path.join(h.dir, "a.txt"), "utf8"), "a\n")
     assert.equal((await h.cards("approval", task)).length, 1)
+  })
+
+  test("what was looked at before more came isn't brought in", { tags: ["code.good"] }, async (t) => {
+    const h = await home(t)
+    await h.add()
+    const task = await h.task(write("a.txt", "a\n"))
+    await h.ended(task)
+    const before = await h.changes(task)
+    await h.more(task, write("b.txt", "b\n"))
+    await until("the second part", () => h.results(task).some((r) => /Made b\.txt/.test(r)))
+    await h.ended(task)
+    const late = await h.hand(task, "bring", before.now)
+    assert.deepEqual([late.status, late.body.error], [409, "It was changed since then, so nothing was done. Look at what is there now."])
+    assert.ok(!fs.existsSync(path.join(h.dir, "a.txt")))
+    assert.equal((await h.changes(task)).end, null)
+    assert.equal((await h.hand(task, "bring", (await h.changes(task)).now)).status, 200)
+    assert.ok(fs.existsSync(path.join(h.dir, "b.txt")))
+  })
+
+  test("says where a push really goes, and a yes to one thing isn't one to another", { tags: ["code.ask", "code.push"] }, async (t) => {
+    const h = await home(t), to = "https://localhost:1/theirs", push = { name: "repository", input: { do: "push" } }
+    g(h.dir, "remote", "add", "origin", "https://localhost:1/mine")
+    await h.add()
+    g(h.dir, "remote", "set-url", "--push", "origin", to)
+    const task = await h.task(write("a.txt", "a\n"), push, { name: "repository", input: { do: "pull_request", title: "Tea" } }), q = await h.open(task)
+    assert.deepEqual([q.of, q.value], ["push", to])
+    // It goes elsewhere by the time of the yes.
+    g(h.dir, "remote", "set-url", "--push", "origin", "https://localhost:1/other")
+    await h.say(q, "once")
+    await until("the next question", async () => (await h.cards("approval", task)).length === 2)
+    assert.match(h.results(task).join("\n"), /is pushed to https:\/\/localhost:1\/other now, which isn't what was asked about/)
+    const next = await h.open(task)
+    assert.deepEqual([next.value, /open a pull request/.test(next.title)], ["https://localhost:1/other", true])
+    await h.say(next, "declined")
+    await h.ended(task)
+  })
+
+  test("a question about a push goes when the bot's setting changes", { tags: ["code.ask"] }, async (t) => {
+    const h = await home(t)
+    g(h.dir, "remote", "add", "origin", "https://localhost:1/mine")
+    await h.add()
+    const task = await h.task(write("a.txt", "a\n"), { name: "repository", input: { do: "push" } }), q = await h.open(task)
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.a.db(h.ana).prepare("SELECT bot FROM chats WHERE id = ?").get(task)!.bot}`, { commands: "off" })
+    await h.say(q, "once").catch(() => {}) // too late
+    await h.ended(task)
+    assert.equal(h.a.db(h.ana).prepare("SELECT answer FROM approvals WHERE id = ?").get(q.id)!.answer, "withdrawn")
+    assert.match(h.results(task).join("\n"), /so nothing was done/)
   })
 
   test("one that is trusted doesn't ask", { tags: ["code.ask"] }, async (t) => {

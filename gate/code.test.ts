@@ -22,6 +22,8 @@ test("one person's coding task reaches nothing of another's", { skip: windows &&
     await run({ do: "make", nr: 1, branch: "fenir/t1", begin: "new" })
     return { name, from, run, work: path.join(dir, "jobs", `s-${name}`, "t1", "work") }
   }
+  /** All that it changed, as it is saved. */
+  const saved = async (me: Awaited<ReturnType<typeof person>>, now: string) => { let all = ""; await code.doing(`s-${me.name}`, { repository: { id: "r1", folder: me.from, base: "main" }, do: "patch", now }, { signal: AbortSignal.timeout(30_000), part: async (x) => { all += Buffer.from(x as string, "base64").toString() } }); return all }
   const people = [await person("ana"), await person("ben")]
   for (const me of people) {
     const them = people.find((p) => p !== me)!, file = (x: object) => me.run({ do: "file", file: x })
@@ -35,7 +37,7 @@ test("one person's coding task reaches nothing of another's", { skip: windows &&
     }
     assert.equal(fs.readFileSync(path.join(them.work, "secret.txt"), "utf8"), `${them.name}'s secret\n`)
     assert.match(fs.readFileSync(path.join(dir, "code", `s-${them.name}`, "r1.git", "HEAD"), "utf8"), /^ref: /)
-    const all = JSON.stringify([await me.run({ do: "changes" }), (await me.run({ do: "patch", now: (await me.run({ do: "save" })).now })).patch])
+    const all = JSON.stringify([await me.run({ do: "changes" }), await saved(me, (await me.run({ do: "save" })).now)])
     assert.ok(!all.includes(`${them.name}'s secret`))
     for (const link of ["link", "store"]) fs.rmSync(path.join(me.work, link))
   }

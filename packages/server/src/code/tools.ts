@@ -35,9 +35,9 @@ export function codeTools(chats: Chats, work: Work, approvals: Approvals, tasks:
   const yes = (said: Said) => said === "once" || said === "chat" || said === "always"
   const no = (said: Said) => said === "withdrawn" ? "The person wrote something instead of a yes, or stopped this, so nothing was done. Read what they said." : "The person said no, so nothing was done. Don't try the same in another way."
   // They answered after a restart. The yes is kept for exactly these changes, and the bot carries it out in a new answer.
-  for (const what of ["push", "merge"] as const) approvals.late(what, (a, db, r, said) => {
+  for (const kind of ["push", "merge"] as const) approvals.late(kind, (a, db, r, said) => {
     const { part, what: x } = JSON.parse(r.later!) as Later
-    if (yes(said)) allow(db, r.chat, what, (x as { now: string }).now)
+    if (yes(said)) { const { now, what } = x as { now: string; what: string }; allow(db, r.chat, what, now) }
     db.prepare("UPDATE parts SET result = ?, failed = ? WHERE message = ? AND nr = ? AND result IS NULL").run(yes(said) ? "The person allowed it. Call this again in the same way, and it is done." : no(said), Number(!yes(said)), r.message, part)
     tasks.goesOn(db, r.chat)
     return () => { tasks.next(a) }
@@ -45,8 +45,8 @@ export function codeTools(chats: Chats, work: Work, approvals: Approvals, tasks:
 
   return [
     { name: "read_file", outside: true, work: "only", reads: true, there, description: "Reads a text file of the repository, with a number before each line.",
-      input: { type: "object", properties: { path: words("Such as src/main.ts"), from: { type: "integer", description: "The first line, 1 if you don't say" }, lines: { type: "integer", description: "How many, 400 at most" } }, required: ["path"] },
-      run: file("read", (x) => (x.total ? `Lines ${n(x.from)} to ${n(x.to)} of ${n(x.total)}${Number(x.to) < Number(x.total) ? ". Read on from the next one for the rest" : ""}\n${inside(x.text)}` : "It is empty.")) },
+      input: { type: "object", properties: { path: words("Such as src/main.ts"), from: { type: "integer", description: "The first line, 1 if you don't say" }, lines: { type: "integer", description: "How many, 400 at most" }, character: { type: "integer", description: "Where to begin in the first line, if that is a very long one" } }, required: ["path"] },
+      run: file("read", (x) => (x.total ? `Lines ${n(x.from)} to ${n(x.to)} of ${n(x.total)}${Number(x.to) < Number(x.total) ? ". Read on from the next one for the rest" : ""}${x.next ? `. Line ${n(x.to)} goes on: read on from it with character ${Number(x.next)}` : ""}\n${inside(x.text)}` : "It is empty.")) },
     { name: "search_files", outside: true, work: "only", reads: true, there, description: "Searches the repository's files, without those that Git ignores. Without text, it lists the files.",
       input: { type: "object", properties: { text: words("A regular expression"), files: words("Only these, such as *.ts or src/**/*.css") } },
       run: file("search", (x) => (x.found ? `${n(x.found)} found${Number(x.shown) < Number(x.found) ? `, the first ${n(x.shown)} are shown. Search for something narrower to see the others` : ""}\n${inside(x.text)}` : "Nothing found.")) },
@@ -69,20 +69,21 @@ export function codeTools(chats: Chats, work: Work, approvals: Approvals, tasks:
         const db = chats.open(a), message = writingIn(db, chat), chatNow = chats.get(a, chat), bot = chats.bot(a, chatNow.bot), title = typeof input.title === "string" && input.title.trim() ? input.title.trim().slice(0, 200) : chatNow.title, body = typeof input.body === "string" ? input.body.slice(0, 20_000) : ""
         const now = await work.save(a, chat, signal)
         if (!now) throw new Refused("There are no changes yet.")
-        const onto = how === "merge" && r.folder && !work.of(a, chat)!.url ? "bring" : how, what = how === "merge" ? "merge" : "push", to = r.remote ?? r.folder!
-        if (onto !== "bring" && !r.remote) throw new Refused("This repository has no address to push to. The person can bring the changes in, or you can with merge.")
+        const onto = how === "merge" && r.folder && !work.of(a, chat)!.url ? "bring" : how, of = how === "merge" ? "merge" : "push", to = onto === "bring" ? undefined : await work.where(a, chat, signal), what = of === "merge" ? "merge" : `${how} ${to}`
+        if (onto !== "bring" && !to) throw new Refused("This repository has no address to push to. The person can bring the changes in, or you can with merge.")
         if (levelOf(a, chat) !== "trusted" && !has(db, chat, what, now)) {
           const part = Number(db.prepare("SELECT min(nr) AS nr FROM parts WHERE message = ? AND call IS NOT NULL AND result IS NULL").get(message)!.nr)
-          const said = await approvals.ask(a, chat, message, what === "push"
-            ? { of: "push", value: to, title: `${bot.name} wants to push its changes to ${r.name}${how === "pull" ? " and open a pull request" : ""}.`, may: ["once", "always"], later: { part, what: { now }, command: title } }
-            : { of: "merge", value: `${r.name} ${now.slice(0, 12)}`, title: `${bot.name} wants to bring its changes into ${r.base} of ${r.name}.`, may: ["once"], later: { part, what: { now }, command: title } },
+          const said = await approvals.ask(a, chat, message, of === "push"
+            ? { of: "push", value: to!, title: `${bot.name} wants to push its changes to ${r.name}${how === "pull" ? " and open a pull request" : ""}.`, may: ["once", "always"], later: { part, what: { now, what }, command: title } }
+            : { of: "merge", value: `${r.name} ${now.slice(0, 12)}`, title: `${bot.name} wants to bring its changes into ${r.base} of ${r.name}.`, may: ["once"], later: { part, what: { now, what }, command: title } },
             signal, { waits: (on) => { if (on) tasks.holds(a, chat) } })
           signal.throwIfAborted()
           if (yes(said)) allow(db, chat, what, now)
           await tasks.placeFor(a, chat, signal)
           if (!yes(said)) return say(no(said), true)
         }
-        const x = await work.hand(a, chat, onto, now, { title, body }, signal)
+        if (!there(a, chat)) throw new Refused("What this bot may do was changed meanwhile, so nothing was done.")
+        const x = await work.hand(a, chat, onto, now, { title, body, ...(of === "push" ? { to: to! } : {}) }, signal)
         if (how === "merge") return say(x.into === r.base ? `Your changes are in ${r.base} now. If you go on, you begin from its newest state.` : `The branch ${x.into} is there. ${x.why ?? ""}`)
         return say(how === "push" ? `Pushed as ${x.branch}.` : x.url ? `The pull request is ${x.url}` : `Pushed as ${x.branch}. ${x.by ? `The pull request couldn't be opened from here${x.why ? ` (${x.why})` : ""}. The person can open it: ${x.by}` : "Its address isn't on GitHub, so there is no pull request."}`)
       } },

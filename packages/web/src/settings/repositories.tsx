@@ -70,7 +70,7 @@ function Long({ label, value, onChange, placeholder, children }: { label: string
 }
 
 function Change({ of: r, onClose }: { of: Repository; onClose: (said: string) => void }) {
-  const [name, setName] = useState(r.name), [base, setBase] = useState(r.base), [setup, setSetup] = useState(r.setup), [sites, setSites] = useState(r.sites.join("\n")), [files, setFiles] = useState(r.files.join("\n")), [busy, setBusy] = useState<"save" | "remove">(), [sure, setSure] = useState(false), [problem, setProblem] = useState("")
+  const [name, setName] = useState(r.name), [base, setBase] = useState(r.base), [setup, setSetup] = useState(r.setup), [sites, setSites] = useState(r.sites.join("\n")), [files, setFiles] = useState(r.files.join("\n")), [keeps, setKeeps] = useState(r.keeps === null ? "" : String(r.keeps)), [busy, setBusy] = useState<"save" | "remove">(), [sure, setSure] = useState(false), [problem, setProblem] = useState("")
   async function act(what: "save" | "remove", f: () => Promise<string>) {
     if (busy) return
     setBusy(what)
@@ -85,7 +85,7 @@ function Change({ of: r, onClose }: { of: Repository; onClose: (said: string) =>
   const save = (e: React.FormEvent) => {
     e.preventDefault()
     void act("save", async () => {
-      const now = { name: name.trim(), base: base.trim(), setup: setup.trim(), sites: lines(sites), files: lines(files) }
+      const now = { name: name.trim(), base: base.trim(), setup: setup.trim(), sites: lines(sites), files: lines(files), keeps: keeps.trim() ? Number(keeps) : null }
       // Only what was changed here goes, so that it takes nothing back that another device changed.
       const changed = Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(r[k as keyof typeof now])))
       if (Object.keys(changed).length) put1(parseRepository(object(await askMine("PATCH", `/v1/repositories/${r.id}`, changed), "answer").repository))
@@ -103,6 +103,8 @@ function Change({ of: r, onClose }: { of: Repository; onClose: (said: string) =>
     <SetUp value={setup} onChange={setSetup} />
     <Long label="Sites its commands may reach" value={sites} onChange={setSites}>One on each line. Your bots don’t ask for these when they work here.</Long>
     {r.folder !== null && <Long label="Files to copy that aren’t in Git" value={files} onChange={setFiles} placeholder=".env">One on each line, such as .env. Bots can read what is in them.</Long>}
+    <Field label="Days until a copy that nobody uses is cleared" type="number" min={1} step={1} value={keeps} onChange={setKeeps} aria-describedby={`keeps-${r.id}`} />
+    <p className="small muted" id={`keeps-${r.id}`}>Leave it empty to keep each copy as long as its task. All changes to the code are saved first, and the next message brings them back. Files that Git ignores, such as downloaded packages, aren’t saved.</p>
     <p className="problem" role="alert">{problem}</p>
     <Submit busy={busy === "save" ? "Saving" : undefined} beside={!busy && <button type="button" className="text-button" onClick={() => onClose("")}>Cancel</button>}>Save</Submit>
     {sure ? <div className="field"><p>{r.folder ? "Your folder stays as it is." : "The repository itself stays as it is."} What finished tasks changed and nobody brought in is lost.</p>

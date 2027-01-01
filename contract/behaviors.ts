@@ -408,7 +408,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "In its copy a bot reads, searches and changes files without a question, and never one outside it, also not through a link that leads there.",
   },
   "code.rebuilt": {
-    promise: "A copy that nobody used for two weeks is cleared after all its changes were saved, and the next message brings all of them back. What was brought in meanwhile is there too.",
+    promise: "A copy that nobody used for two weeks, or as long as its person chose, is cleared after all changes to the code were saved, and the next message brings all of them back. What was brought in meanwhile is there too.",
   },
   "code.planted": {
     promise: "Something planted in a copy, such as a hook, a setting or a program, never runs outside the box.",

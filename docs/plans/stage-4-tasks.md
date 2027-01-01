@@ -161,12 +161,12 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 ### Rules
 
 - **Nothing outside the box runs Git in a copy.** The helper in the box puts the changes in a bundle, and the runner reads that into its own store, with hooks and filters off. What stands in a copy is only data there.
-- **A state has a name:** the commit that all of it comes to, with what wasn't committed. The list, each file, a question and "Looks good" say which one they mean. If there is another by then, nothing is done.
+- **A state has a name:** the commit that all of it comes to, with what wasn't committed. The list, each file, a question and "Looks good" say which one they mean. If there is another by then, nothing is done. A question about a push names the address where it goes at that moment, and the yes is for that one.
 - **Asked again, nothing is done twice.** Bringing in, pushing, opening and merging first look whether it was done.
 - **The owner's own folder** changes only by a merge that Git itself calls safe. Else the branch is brought in, and the person hears why. Their own hooks don't run. If their settings have Git run programs on files, only the branch is brought in too.
-- **Files need no question,** whatever is chosen for commands, because they are touched in the box. The set-up command runs at the bot's own setting, once for each copy, for as long as a command may run at most. If it fails the bot hears that and goes on.
+- **Files need no question,** whatever is chosen for commands, because they are touched in the box. The set-up command runs once for each copy, without a question: outside the box only for a bot that may do everything without asking, because it runs what is in the repository and the bot can have changed that. If it fails the bot hears that and goes on.
 - **Sites of a repository** need no question in its tasks. Each begins with the usual registries of packages.
-- **After 14 days** without use a copy goes, once everything in it was saved. The next message makes it again, from what was saved, or from the newest state if all of it was brought in or merged.
+- **After 14 days** without use a copy goes, to save room on the disk, once all changes to the code were saved. Files that Git ignores aren't saved, and the bot is told so. Each repository has its own number of days, and without one its copies stay as long as their tasks. The next message makes it again, from what was saved, or from the newest state if all of it was brought in or merged.
 - **Members and guests** add addresses only, get their changes as a download, and never push.
 - **A bot adds a repository itself if the person named it** (Eric, 2027-01-01): its folder or address stands in their own words in that chat. One that it has from a page, a file or its own guess needs their yes first, unless the bot may do everything without asking. Nothing is read there before that. An address that is there already, however it is written, is used as it is.
 

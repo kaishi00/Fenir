@@ -4,7 +4,7 @@ import type { Changes, Message, Repository } from "@fenir/protocol"
 import { recording, type test } from "./app.ts"
 
 export type Open = Parameters<Parameters<typeof test>[2]>[0]["open"]
-export const kitchen: Repository = { id: "00000000-0000-4000-8000-000000000001", name: "kitchen", folder: "/home/ana/code/kitchen", address: null, base: "main", remote: "https://github.com/ana/kitchen", setup: "pnpm install", sites: ["registry.npmjs.org"], files: [], created: 0 }
+export const kitchen: Repository = { id: "00000000-0000-4000-8000-000000000001", name: "kitchen", folder: "/home/ana/code/kitchen", address: null, base: "main", remote: "https://github.com/ana/kitchen", setup: "pnpm install", sites: ["registry.npmjs.org"], files: [], keeps: 14, created: 0 }
 export const now = "a".repeat(40)
 export const changes: Changes = {
   now, more: 0, loose: true, url: null, end: null, can: ["bring", "push", "pull", "merge"], commits: [{ id: "b".repeat(40), words: "Offer more tea" }],
@@ -26,7 +26,7 @@ export async function coding(page: Page, open: Open, o: { changes?: Partial<Chan
     const x = o.hands?.(sent.how)
     return x ? r.fulfill(x) : r.abort()
   })
-  await page.route("**/v1/tasks/*/patch?*", (r) => r.fulfill({ json: { patch: patches[new URL(r.request().url()).searchParams.get("path") ?? ""] ?? Object.values(patches).join(""), cut: false } }))
+  await page.route("**/v1/tasks/*/patch?*", (r) => r.fulfill({ json: { patch: patches[new URL(r.request().url()).searchParams.get("path")!] ?? "", cut: false } }))
   const s = await open(said, { signedIn: true, after: "POST /v1/tasks #6", path: o.path ?? "/chat/chat-3" })
   let n = 1000
   return Object.assign(s, {

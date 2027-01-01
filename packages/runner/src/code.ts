@@ -44,7 +44,8 @@ export function take(from: string, to: string, most = Infinity): void {
     const s = fs.fstatSync(fd)
     if (!s.isFile() || s.size > most || !fs.lstatSync(from).isFile()) throw new CantDo("The changes are too large to take over")
     const out = fs.openSync(to, "wx", 0o600), part = Buffer.alloc(1 << 20)
-    try { for (let n; (n = fs.readSync(fd, part, 0, part.length, null)) > 0;) fs.writeSync(out, part, 0, n) } finally { fs.closeSync(out) }
+    // A command of theirs can still add to it, so no more than what was there is taken.
+    try { for (let left = s.size, n; (n = fs.readSync(fd, part, 0, Math.min(left, part.length), null)) > 0; left -= n) fs.writeSync(out, part, 0, n) } finally { fs.closeSync(out) }
   } finally { fs.closeSync(fd) }
 }
 
@@ -230,18 +231,19 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
         const kind = word.split(" ")[4]![0]!, one = raw[++i]!, two = kind === "R" || kind === "C" ? raw[++i]! : undefined, p = two ?? one
         files.set(p, { path: p, ...(two === undefined ? {} : { was: one }), how: ({ A: "added", C: "added", D: "deleted", R: "renamed" } as Record<string, string>)[kind] ?? "changed", added: null, removed: null })
       } else {
-        const [added, removed, p] = word.split("\t") as [string, string, string], name = p || (i += 2, raw[i]!), f = files.get(name)
+        const [added, removed, ...rest] = word.split("\t") as [string, string, ...string[]], p = rest.join("\t"), name = p || (i += 2, raw[i]!), f = files.get(name)
         if (f && added !== "-") { f.added = Number(added); f.removed = Number(removed) }
       }
     }
     const all = [...files.values()], commits = (await git(["-C", at, "log", "--format=%H%x00%s", "-50", s.head, `^${start}`].filter((x) => x !== `^${start}` || s.head !== start), how).catch(() => "")).split("\n").filter(Boolean).map((l) => { const [id, words] = l.split("\0") as [string, string]; return { id, words } })
     return { now: s.now, files: all.slice(0, mostFiles), more: Math.max(0, all.length - mostFiles), commits: s.head === start ? [] : commits, loose: s.now !== s.head }
   }
-  /** Of one file, or of all of them. */
-  async function patch(space: string, r: Repository, w: Fields, how: Signal): Promise<object> {
+  /** Of one file, to look at. Of all of them, as `part`s of its bytes, however large it is and whatever its files are written in. */
+  async function patch(space: string, r: Repository, w: Fields, how: Signal, part: Parameters<Doing>[2]["part"]): Promise<object> {
     const at = await store(space, r, how), now = commitOf(w.now), start = await from(at, r, now, how), files = w.path === undefined ? [] : [w.path, ...(w.was === undefined ? [] : [w.was])].map((p) => `:(literal)${text(p, "path")}`)
-    const all = await git(["-C", at, ...diff, ...(files.length ? [] : ["--binary"]), start, now, "--", ...files], how)
-    return files.length ? { patch: all.slice(0, longestPatch), cut: all.length > longestPatch } : { patch: all, cut: false }
+    if (!files.length) { await git(["-C", at, ...diff, "--binary", start, now], { ...how, to: (bytes) => part(bytes.toString("base64")) }); return {} }
+    const all = await git(["-C", at, ...diff, start, now, "--", ...files], { ...how, cut: 4 * longestPatch })
+    return { patch: all.slice(0, longestPatch), cut: all.length > longestPatch }
   }
 
   /** What `now` would be on top of the newest state. Throws if both changed the same lines. */
@@ -264,6 +266,9 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
     const checked = (await maybe(near(folder, ["symbolic-ref", "--short", "HEAD"], how))) === r.base && (await maybe(near(folder, ["rev-parse", "--is-bare-repository"], how))) !== "true"
     const fetch = (ref: string) => near(folder, ["fetch", "-q", "--no-tags", "--no-write-fetch-head", "--", at, ref], how)
     if (checked && own.length) {
+      // What they did on that branch themselves stays.
+      const tip = await maybe(near(folder, ["rev-parse", "-q", "--verify", `refs/heads/${branch}^{commit}`], how)), last = await has(at, out, how)
+      if (tip && tip !== last && !(await has(at, tip, how) && await inside(at, tip, now, how))) throw new CantDo(`The branch ${branch} in your folder has commits that the task doesn't have. Give it another name there first`)
       // A program of theirs would run on what the task wrote, before they looked at it there.
       await git(["-C", at, "update-ref", out, now], how)
       await fetch(`+${out}:refs/heads/${branch}`).catch((e) => { throw e instanceof Failed ? new CantDo(e.message) : e })
@@ -290,6 +295,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
     if (o.shared) throw new CantDo("Only Fenir's owner can push from here")
     const at = await store(space, r, how), to = await pushesTo(r, how), now = commitOf(w.now), branch = branchOf(w.branch), ref = `refs/heads/${branch}`, mark = `refs/pushed/${branch}`
     if (!to) throw new CantDo("This repository has no address to push to")
+    if (w.to !== undefined && w.to !== withoutSecrets(to)) throw new CantDo(`This repository is pushed to ${withoutSecrets(to)} now, which isn't what was asked about`)
     if (branch === r.base) throw new CantDo("A task pushes its own branch only")
     const is = async () => (await far(["ls-remote", "--", to, ref], to, { ...how, ms: 60_000 })).split("\t")[0]!.trim()
     const wrong = (e: unknown): never => { throw e instanceof Failed ? new CantDo(`${withoutSecrets(to)} didn't take it: ${e.message}`) : e }
@@ -384,7 +390,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
     return {}
   }
 
-  const doing: Doing = async (space, what, { signal }) => {
+  const doing: Doing = async (space, what, { signal, part }) => {
     const w = object(what, "what"), how = { signal: AbortSignal.any([signal, closing.signal]) }
     running++
     home = list(w.home ?? [], "home", (n) => text(n, "network"))
@@ -392,7 +398,8 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
       if (w.do === "tidy") return await tidy(space, list(w.repositories, "repositories", (x) => { const r = object(x, "repository"); return { id: isId(r.id) ? r.id : text(undefined, "id"), chats: list(r.chats, "chats", (c) => text(c, "chat")) } }), how)
       if (w.do === "look") return await look(w, how)
       const r0 = object(w.repository, "repository"), r: Repository = { id: isId(r0.id) ? r0.id : text(undefined, "id"), base: branchOf(r0.base), files: list(r0.files ?? [], "files", (f) => text(f, "file")), ...(r0.folder ? { folder: text(r0.folder, "folder") } : { address: text(r0.address, "address") }) }
-      if (w.do === "patch") return await patch(space, r, w, how)
+      if (w.do === "patch") return await patch(space, r, w, how, part)
+      if (w.do === "where") { const to = await pushesTo(r, how); return { to: to ? withoutSecrets(to) : null } }
       if (w.do === "bring") return await bring(space, r, w, how)
       if (w.do === "push") return await push(space, r, w, how)
       if (w.do === "pull") return await pull(space, r, w, how)

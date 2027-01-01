@@ -1,5 +1,5 @@
 // What a task changed in a repository, file by file, and "Looks good", which brings it to where it belongs.
-import { object, parseHanded, parsePatch, type ChangedFile, type Chat, type Did, type Handed, type Handing, type Task } from "@fenir/protocol"
+import { object, parseHanded, type ChangedFile, type Chat, type Did, type Handed, type Handing, type Task } from "@fenir/protocol"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { resize } from "../frame/panels.ts"
 import { Icon } from "../icon.tsx"
@@ -71,29 +71,22 @@ function came(how: Handing, x: Handed, base: string | undefined): string {
   return x.url ? "The pull request is open." : `It’s pushed, on the branch ${x.branch}. The pull request couldn’t be opened from here.${x.why ? ` ${x.why.replace(/\.?$/, ".")}` : ""}`
 }
 function Good({ chat, of: c, base, folder }: { chat: Has; of: NonNullable<Looked["changes"]>; base: string | undefined; folder: string | null }) {
-  const [busy, setBusy] = useState<Handing | "download">(), [problem, setProblem] = useState(""), [said, setSaid] = useState<{ words: string; by?: string }>(), end = useRef<HTMLParagraphElement>(null), can = (h: Handing) => c.can.includes(h)
+  const [busy, setBusy] = useState<Handing>(), [problem, setProblem] = useState(""), [said, setSaid] = useState<{ words: string; by?: string }>(), end = useRef<HTMLParagraphElement>(null), can = (h: Handing) => c.can.includes(h)
   useEffect(() => { if (said) rise(end.current) }, [said])
-  async function act(what: Handing | "download", f: () => Promise<void>): Promise<void> {
+  async function act(what: Handing, f: () => Promise<void>): Promise<void> {
     if (busy) return
     setBusy(what)
     setProblem("")
     setSaid(undefined)
     try { await f() } catch (e) {
       if (e instanceof Over) return
-      setProblem(what !== "download" && e instanceof NoAnswer ? `${e.message} Nobody knows yet whether it worked. Press again when it’s back: nothing is done twice.` : (e as Error).message)
+      setProblem(e instanceof NoAnswer ? `${e.message} Nobody knows yet whether it worked. Press again when it’s back: nothing is done twice.` : (e as Error).message)
     } finally { setBusy(undefined) }
-    if (what !== "download") void look(chat.id)
+    void look(chat.id)
   }
   const hand = (how: Handing) => void act(how, async () => {
     const x = parseHanded(object(await askMine("POST", `/v1/tasks/${chat.id}/changes`, { how, now: c.now }), "answer").handed)
     setSaid({ words: came(how, x, base).trim(), ...(how === "pull" && !x.url && x.by ? { by: x.by } : {}) })
-  })
-  const download = () => void act("download", async () => {
-    const { patch } = parsePatch(await askMine("GET", `/v1/tasks/${chat.id}/patch?now=${c.now}`)), a = document.createElement("a")
-    a.href = URL.createObjectURL(new Blob([patch], { type: "text/x-patch" }))
-    a.download = `${chat.task.code.branch.split("/").at(-1)}.patch`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
   })
   const press = (how: Handing, name: string, now: string, first = false) => <button type="button" className={first ? "button first" : "button"} aria-disabled={!!busy} onClick={() => hand(how)}>{busy === how ? now : name}</button>
   return <section aria-label="What to do with it">
@@ -109,6 +102,6 @@ function Good({ chat, of: c, base, folder }: { chat: Has; of: NonNullable<Looked
     <p role="status" ref={end}>{said?.words}</p>
     {(c.url ?? said?.by) && <p><a className="text-button" href={(c.url ?? said?.by)!} target="_blank" rel="noreferrer">{c.url ? "See the pull request" : "Open the pull request yourself"}</a></p>}
     <p className="problem small" role="alert">{problem}</p>
-    <div><button type="button" className="text-button" aria-disabled={!!busy} onClick={download}>{busy === "download" ? "Getting it" : "Download all changes"}</button></div>
+    <div><a className="text-button" href={`/v1/tasks/${chat.id}/patch?now=${c.now}`} download={`${chat.task.code.branch.split("/").at(-1)}.patch`}>Download all changes</a></div>
   </section>
 }

@@ -825,11 +825,12 @@ CREATE TABLE notices_shown (device TEXT NOT NULL, place TEXT NOT NULL, notice TE
 ` },
   // `heard`: for a question, the one that asked has the answer. `gone`: what a task's helpers that were deleted had used. From here on `wakes` can be 2 and 3 too, see `fenirSays` in chats.ts.
   { name: "questions", sql: "ALTER TABLE waits ADD COLUMN heard INTEGER NOT NULL DEFAULT 0; ALTER TABLE tasks ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;" },
-  // Repositories, and for each task that works in one its copy. `handing`: what the person allowed for exactly one state of the changes.
+  // Repositories, and for each task that works in one its copy. `keeps`: for how many days a copy stays that nobody uses, null for as long as its task.
+  // `handing`: what the person allowed for exactly one state of the changes.
   { name: "code", sql: `
 CREATE TABLE repositories (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, folder TEXT, address TEXT, base TEXT NOT NULL, remote TEXT,
-  setup TEXT NOT NULL, sites TEXT NOT NULL, files TEXT NOT NULL, created INTEGER NOT NULL, CHECK ((folder IS NULL) <> (address IS NULL))
+  setup TEXT NOT NULL, sites TEXT NOT NULL, files TEXT NOT NULL, keeps INTEGER, created INTEGER NOT NULL, CHECK ((folder IS NULL) <> (address IS NULL))
 ) STRICT;
 CREATE TABLE copies (
   chat TEXT PRIMARY KEY REFERENCES chats ON DELETE CASCADE, repository TEXT REFERENCES repositories ON DELETE SET NULL, name TEXT NOT NULL, branch TEXT NOT NULL,

@@ -61,13 +61,15 @@ const does: Record<string, (x: Asked) => unknown> = {
   read(x) {
     const { text } = open(x.path), all = text.split("\n"), total = count(text), from = Math.max(1, Number(x.from) || 1), most = Math.min(mostLines, Math.max(1, Number(x.lines) || mostLines))
     if (from > total && total > 0) throw new No(`It has ${total} lines.`)
-    const some: string[] = []
+    const some: string[] = [], at = Math.max(1, Number(x.character) || 1) - 1
+    let next: number | undefined
     for (let i = from, size = 0; i < from + most && i <= total; i++) {
-      const line = `${i}\t${cut(all[i - 1]!.replace(/\r$/, ""))}`
-      if ((size += line.length) > mostCharacters && some.length) break
-      some.push(line)
+      const whole = all[i - 1]!.replace(/\r$/, "").slice(i === from ? at : 0)
+      if ((size += whole.length) > mostCharacters && some.length) break
+      some.push(`${i}\t${whole.slice(0, mostCharacters)}`)
+      if (whole.length > mostCharacters) { next = at + mostCharacters + 1; break }
     }
-    return { text: some.join("\n"), from, to: from + some.length - 1, total }
+    return { text: some.join("\n"), from, to: from + some.length - 1, total, ...(next ? { next } : {}) }
   },
   write(x) {
     if (typeof x.text !== "string") throw new No('"text" is what the file is to hold.')

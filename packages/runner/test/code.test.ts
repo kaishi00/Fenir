@@ -217,6 +217,50 @@ describe("what a task made", () => {
     assert.equal(textOf(path.join(h.at, "one.txt")), "both\n")
   })
 
+  test("where only the branch comes in, what the person did on it stays", { tags: ["code.good"] }, async (t) => {
+    const h = kitchen(t), branch = "fenir/t1", bring = async () => h.run({ do: "bring", now: (await h.run({ do: "save", chat: "t1" })).now, branch, title: "One" })
+    g(h.at, "config", "filter.mine.smudge", "cat")
+    await h.make("t1")
+    await h.file("t1", { do: "write", path: "one.txt", text: "1\n" })
+    assert.equal((await bring()).into, branch)
+    await h.file("t1", { do: "write", path: "one.txt", text: "2\n" })
+    assert.equal((await bring()).into, branch, "what Fenir put there is replaced")
+    assert.equal(g(h.at, "show", `${branch}:one.txt`), "2")
+    g(h.at, "checkout", "-q", branch)
+    g(h.at, "commit", "-q", "--allow-empty", "-m", "Mine")
+    g(h.at, "checkout", "-q", "main")
+    const mine = g(h.at, "rev-parse", branch)
+    await h.file("t1", { do: "write", path: "one.txt", text: "3\n" })
+    await refuses(bring(), /has commits that the task doesn't have/)
+    assert.equal(g(h.at, "rev-parse", branch), mine)
+  })
+
+  test("a line that is too long for one answer is read in parts", { tags: ["code.copy"] }, async (t) => {
+    const h = kitchen(t), long = Array.from({ length: 6000 }, (_, i) => String(i)).join(",")
+    await h.make("t1")
+    fs.writeFileSync(path.join(h.work("t1"), "long.json"), `first\n${long}\nlast\n`)
+    assert.deepEqual(await h.file("t1", { do: "read", path: "long.json" }), { text: "1\tfirst", from: 1, to: 1, total: 3 })
+    let all = "", next: number | undefined = 1, last: Record<string, any> = {}
+    while (next) { last = await h.file("t1", { do: "read", path: "long.json", from: 2, character: next }); all += String(last.text).split("\n")[0]!.replace(/^2\t/, ""); next = last.next }
+    assert.equal(all, long)
+    assert.equal(last.to, 3)
+  })
+
+  test("a name with a tab in it keeps its counts", { tags: ["code.good"], skip: windows }, async (t) => {
+    const h = kitchen(t)
+    await h.make("t1")
+    await h.file("t1", { do: "write", path: "a\tb.txt", text: "1\n2\n" })
+    assert.deepEqual((await h.run({ do: "changes", chat: "t1" })).files, [{ path: "a\tb.txt", how: "added", added: 2, removed: 0 }])
+  })
+
+  test("a long file is shown as far as it goes", { tags: ["code.good"] }, async (t) => {
+    const h = kitchen(t)
+    await h.make("t1")
+    fs.writeFileSync(path.join(h.work("t1"), "long.txt"), "0123456789\n".repeat(2_000_000))
+    const { now } = await h.run({ do: "save", chat: "t1" }), shown = await h.run({ do: "patch", now, path: "long.txt" })
+    assert.deepEqual([shown.patch.length, shown.cut], [400_000, true])
+  })
+
   test("with another branch checked out there, that one stays as it is", { tags: ["code.good"] }, async (t) => {
     const h = kitchen(t)
     await h.make("t1")

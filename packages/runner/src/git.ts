@@ -14,21 +14,24 @@ export class Failed extends Error {
 /** Addresses can carry a password. */
 export const withoutSecrets = (text: string) => text.replace(/(\w+:\/\/)[^\s/@]+@/g, "$1")
 
-type How = { cwd?: string; env?: Record<string, string>; input?: string; signal: AbortSignal; most?: number; ms?: number }
+/** `to`: takes what it prints, piece by piece, however much that is. `cut`: with more bytes than this, the beginning is enough. */
+type How = { to?: (bytes: Buffer) => Promise<void>; cut?: number; cwd?: string; env?: Record<string, string>; input?: string; signal: AbortSignal; most?: number; ms?: number }
 function start(file: string, args: string[], o: How): Promise<string> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_") || name === "GIT_SSL_CAINFO")) as Record<string, string>
   return new Promise((done, fail) => {
     const signal = AbortSignal.any([o.signal, AbortSignal.timeout(o.ms ?? 30 * 60_000)])
     if (signal.aborted) return fail(signal.reason)
     const child = spawn(file, args, { ...(o.cwd ? { cwd: o.cwd } : {}), env: { ...env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "", GCM_INTERACTIVE: "never", GH_PROMPT_DISABLED: "1", LC_ALL: "C", ...o.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, signal, killSignal: "SIGKILL" })
-    const out: Buffer[] = [], most = o.most ?? 16 << 20
-    let size = 0, err = ""
+    const out: Buffer[] = [], most = o.cut ?? o.most ?? 16 << 20
+    let size = 0, err = "", passed: Promise<unknown> = Promise.resolve()
     child.stdin.on("error", () => {})
     child.stdin.end(o.input ?? "")
-    child.stdout.on("data", (d: Buffer) => { if ((size += d.length) <= most) out.push(d); else child.kill("SIGKILL") })
+    // Whoever takes it may be gone, and then nobody needs the rest.
+    if (o.to) passed = (async () => { for await (const d of child.stdout) await o.to!(d as Buffer) })().then(() => undefined, (e: unknown) => { child.kill("SIGKILL"); return e })
+    else child.stdout.on("data", (d: Buffer) => { if ((size += d.length) <= most || (o.cut !== undefined && size - d.length < most)) out.push(d); if (size > most) child.kill("SIGKILL") })
     child.stderr.on("data", (d) => { err = (err + d).slice(-4000) })
     child.on("error", (e) => fail(signal.aborted ? signal.reason : (e as NodeJS.ErrnoException).code === "ENOENT" ? new CantDo(`${file === "git" ? "Git" : `The program ${file}`} isn't installed on this computer`) : e))
-    child.on("close", (code) => (code === 0 ? done(Buffer.concat(out).toString("utf8")) : fail(size > most ? new CantDo("It is too large to show") : new Failed(withoutSecrets(err.trim()), code ?? -1))))
+    child.on("close", (code) => void passed.then((e) => (e !== undefined ? fail(e) : code === 0 || (o.cut !== undefined && size > most) ? done(Buffer.concat(out).toString("utf8")) : fail(size > most ? new CantDo("It is too large to show") : new Failed(withoutSecrets(err.trim()), code ?? -1)))))
   })
 }
 

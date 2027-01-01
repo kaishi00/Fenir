@@ -1,8 +1,8 @@
 // Repositories that bots work on, and what a task changed in one.
 import { id, integer, list, object, oneOf, text } from "./parse.ts"
 
-/** `folder`: on Fenir's own computer, or `address`. `base`: the branch that work begins from and goes back to. `remote`: where it is from, if anywhere. `setup`: the command that makes a fresh copy ready. `sites`: those that commands in it may reach. `files`: those that aren't in Git and are copied too. */
-export type Repository = { id: string; name: string; folder: string | null; address: string | null; base: string; remote: string | null; setup: string; sites: string[]; files: string[]; created: number }
+/** `folder`: on Fenir's own computer, or `address`. `base`: the branch that work begins from and goes back to. `remote`: where it is from, if anywhere. `setup`: the command that makes a fresh copy ready. `sites`: those that commands in it may reach. `files`: those that aren't in Git and are copied too. `keeps`: for how many days a copy stays that nobody uses, null for as long as its task. */
+export type Repository = { id: string; name: string; folder: string | null; address: string | null; base: string; remote: string | null; setup: string; sites: string[]; files: string[]; keeps: number | null; created: number }
 const hows = ["added", "changed", "deleted", "renamed"] as const, ends = ["brought", "merged"] as const, handings = ["bring", "push", "pull", "merge"] as const
 /** `was`: its path before. No numbers: it isn't text. */
 export type ChangedFile = { path: string; was?: string; how: (typeof hows)[number]; added: number | null; removed: number | null }
@@ -16,7 +16,7 @@ export type Handed = { into?: string; to?: string; branch?: string; url?: string
 const orNull = (x: unknown, what: string) => (x === null || x === undefined ? null : text(x, what))
 export function parseRepository(x: unknown): Repository {
   const r = object(x, "repository"), texts = (v: unknown, what: string) => list(v, what, (y) => text(y, what))
-  return { id: id(r.id), name: text(r.name, "name"), folder: orNull(r.folder, "folder"), address: orNull(r.address, "address"), base: text(r.base, "base"), remote: orNull(r.remote, "remote"), setup: text(r.setup, "setup"), sites: texts(r.sites, "sites"), files: texts(r.files, "files"), created: integer(r.created, "created") }
+  return { id: id(r.id), name: text(r.name, "name"), folder: orNull(r.folder, "folder"), address: orNull(r.address, "address"), base: text(r.base, "base"), remote: orNull(r.remote, "remote"), setup: text(r.setup, "setup"), sites: texts(r.sites, "sites"), files: texts(r.files, "files"), keeps: r.keeps === null ? null : integer(r.keeps, "keeps"), created: integer(r.created, "created") }
 }
 export const parseRepositories = (x: unknown): Repository[] => list(object(x, "answer").repositories, "repositories", parseRepository)
 const parseFile = (x: unknown): ChangedFile => {

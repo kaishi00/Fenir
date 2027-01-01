@@ -56,8 +56,9 @@ test("whoever may not push gets the changes as a file, and nothing that would be
   const s = await coding(page, open, { changes: { can: [] } })
   await button(page, "Changes").click()
   await expect(s.panel.getByRole("button", { name: /Looks good|pull request|push/i })).toHaveCount(0)
-  const [file] = await Promise.all([page.waitForEvent("download"), button(s.panel, "Download all changes").click()])
-  expect(file.suggestedFilename()).toBe("more-tea.patch")
+  const file = s.panel.getByRole("link", { name: "Download all changes" })
+  await expect(file).toHaveAttribute("download", "more-tea.patch")
+  await expect(file).toHaveAttribute("href", `/v1/tasks/chat-3/patch?now=${s.has.now}`)
 })
 
 test("an answer says which files it changed, and a push waits for a yes that says where to", { tag: "@code.push" }, async ({ page, open }) => {
@@ -104,6 +105,7 @@ test("only what was changed of a repository is sent, and removing one says what 
   await page.route("**/v1/repositories/*", (r) => { sent.push(r.request().postDataJSON() ?? r.request().method()); return r.request().method() === "PATCH" ? r.fulfill({ json: { repository: { ...kitchen, files: [".env"] } } }) : r.fulfill({ status: 409, json: { error: "A task still works in this repository. Stop it first." } }) })
   await button(page, "Change kitchen").click()
   await page.getByLabel("Files to copy that aren’t in Git").fill(".env\n\n")
+  await page.getByLabel("Days until a copy that nobody uses is cleared").fill("")
   await button(page, "Save").click()
   await expect(page.getByText("kitchen is saved.")).toBeVisible()
   await button(page, "Change kitchen").click()
@@ -111,7 +113,7 @@ test("only what was changed of a repository is sent, and removing one says what 
   await expect(page.getByText("What finished tasks changed and nobody brought in is lost.")).toBeVisible()
   await button(page, "Remove kitchen").click()
   await expect(problem(page)).toHaveText("A task still works in this repository. Stop it first.")
-  expect(sent).toEqual([{ files: [".env"] }, "DELETE"])
+  expect(sent).toEqual([{ files: [".env"], keeps: null }, "DELETE"])
 })
 
 test("a person starts a task in a repository, and one who has none sees no choice", { tag: "@code.repository" }, async ({ page, open }) => {
