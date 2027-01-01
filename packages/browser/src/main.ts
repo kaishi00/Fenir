@@ -53,6 +53,7 @@ function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" | "queued"
     case "kept": return browsers.kept()
     case "rest": return browsers.rest(m.bot)
     case "dropBot": return browsers.dropBot(m.bot)
+    case "takeOver": case "handBack": return browsers[m.do](m.bot, m.chat, { move: m.move })
     default: return browsers[m.do](m.bot, m.chat)
   }
 }

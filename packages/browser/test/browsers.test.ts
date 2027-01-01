@@ -133,6 +133,34 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
     assert.ok(!p.web.seen.includes("/late"))
   })
 
+  test("what they only still have after a move is given back for that move, unless they did something here", { tags: ["browser.app"] }, async (t) => {
+    const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus>` }), b = p.browsers, turn = () => b.turn("nova", "c1")
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.takeOver("nova", "c1", { move: "1" })
+    await b.handBack("nova", "c1", { move: "another" })
+    assert.equal(turn(), "person")
+    await b.handBack("nova", "c1", { move: "1" })
+    assert.equal(turn(), "bot")
+    await b.takeOver("nova", "c1", { move: "1" })
+    assert.equal(turn(), "bot", "that move was heard already")
+    const does: [string, () => unknown][] = [["typed", () => b.input("nova", "c1", { do: "text", text: "a" })], ["took it", () => b.takeOver("nova", "c1")], ["touched the page", () => b.touch("nova", "c1", { press: true })]]
+    for (const [how, run] of does) {
+      await b.takeOver("nova", "c1", { move: how })
+      const doing = run() // still under way
+      await b.takeOver("nova", "c1", { move: how })
+      await b.handBack("nova", "c1", { move: how })
+      await doing
+      assert.equal(turn(), "person", how)
+      await b.handBack("nova", "c1")
+    }
+    // Also after it was stopped and started again.
+    await b.takeOver("nova", "c1", { move: "2" })
+    await b.close()
+    const again = p.open()
+    await again.handBack("nova", "c1", { move: "2" })
+    assert.equal(again.turn("nova", "c1"), "bot")
+  })
+
   test("a key of the bot that hangs is over before the person can do anything", async (t) => {
     const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus onkeydown="for (const end = Date.now() + 25000; Date.now() < end;); fetch('/late')">` }), b = p.browsers
     const d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" }), begun = Date.now()

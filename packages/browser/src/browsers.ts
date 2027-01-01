@@ -6,7 +6,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { placesOf, startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page, type Response } from "./box.ts"
-import { openKept, type Kept as KeptTabs } from "./kept.ts"
+import { openKept, type Kept as KeptTabs, type Moved } from "./kept.ts"
 import { NoBrowser, type Place } from "./place.ts"
 import { openSecrets, valuesIn, wordsIn, type Secrets } from "./secrets.ts"
 import { changed, found, linesOf, piece, type Part } from "./text.ts"
@@ -68,7 +68,7 @@ type Tab = { /** Someone closed it, whatever Chromium makes of that. */ shut?: t
 type Chat = {
   id: string; tabs: Tab[]; at: number; page: number; turn: "bot" | "person"
   /** Goes up at every takeover, so that whatever waited knows of it, also if the browser was given back since. */
-  taken: number; back: PromiseWithResolvers<void>
+  taken: number; back: PromiseWithResolvers<void>; moved: Moved | undefined
   /** What the bot is doing to the page now, and what gives up on it. */
   acting: Promise<unknown> | undefined; stop: AbortController | undefined; queue: Promise<unknown>
   /** What the person typed without a break, for a page that keeps it somewhere else than in a field. */
@@ -201,7 +201,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   function chatOf(b: Browser, id: string): Chat {
     return b.chats.getOrInsertComputed(id, () => {
       const k = b.kept.get(id)
-      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", light: false, touchedAt: 0, waiting: 0, standers: new Set(), watchers: new Set(), files: new Map(), coming: new Map(), given: undefined, choosing: false, last: undefined, casting: undefined, notes: [], touched: false, felt: Promise.withResolvers(), open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
+      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), moved: k?.moved, acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", light: false, touchedAt: 0, waiting: 0, standers: new Set(), watchers: new Set(), files: new Map(), coming: new Map(), given: undefined, choosing: false, last: undefined, casting: undefined, notes: [], touched: false, felt: Promise.withResolvers(), open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
     })
   }
   /** What a page offered counts for a while too, since it is lost when the browser stops. */
@@ -220,7 +220,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const now = c.open && !c.opening && b.context, old = b.kept.get(c.id), s = secretsOf(b.bot)
     // One that carries a secret isn't written down, only its site.
     const address = (t: Tab) => { const at = t.wants ?? t.page.url(); return s.hideIn(at) === at ? at : URL.parse(at)?.origin ?? "about:blank" }
-    b.kept.set(c.id, { page: c.page, turn: c.turn, ...(now ? { at: c.at, open: c.tabs.map(address) } : { at: old?.at ?? 0, open: old?.open ?? [] }) })
+    b.kept.set(c.id, { page: c.page, turn: c.turn, ...(c.moved ? { moved: c.moved } : {}), ...(now ? { at: c.at, open: c.tabs.map(address) } : { at: old?.at ?? 0, open: old?.open ?? [] }) })
   }
   /** Nothing that the bot read before counts now. Saved before anyone hears the new number. */
   function next(b: Browser, c: Chat): void { c.page++; keep(b, c); wake(c) /* what is in front decides whether the bot goes on by itself */ }
@@ -703,7 +703,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       show(c)
       while (c.turn === "person" && !end.aborted) {
         const left = calmIn(c)
-        if (left === 0) { await handBack(b.bot, c.id, () => c.light && Date.now() >= c.touchedAt + calm); continue }
+        if (left === 0) { await handBack(b.bot, c.id, { still: () => c.light && Date.now() >= c.touchedAt + calm }); continue }
         const soon = left === undefined ? [] : [pause(left, true, { signal: end }).catch(() => true)]
         if (await Promise.race([c.back.promise.then(() => true), late.then(() => false), c.felt.promise, ...soon]) === false) break
       }
@@ -812,7 +812,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   }
   /** The person did this in a real page. That takes it over, and what they typed is never read. */
   async function touch(bot: string, chat: string, how: Touch): Promise<void> {
-    const b = browserOf(bot), c = chatOf(b, chat), took = takeOver(bot, chat, true)
+    const b = browserOf(bot), c = chatOf(b, chat), took = takeOver(bot, chat, { light: true })
     const before = c.typed
     if ("text" in how) { c.typed += how.text; c.touched = true; secretsOf(bot).now(chat, c.typed) }
     else if ("key" in how && how.key === "Backspace") { c.typed = [...c.typed].slice(0, -1).join(""); c.touched = true }
@@ -821,9 +821,19 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     await took
   }
 
-  /** Takes it at once: nothing new starts and nothing is read. Gives back when what the bot was doing has ended too. */
-  async function takeOver(bot: string, chat: string, light = false): Promise<void> {
+  /** They do something here themselves, so they don't only still have it. */
+  function acts(b: Browser, c: Chat): void {
+    if (!c.moved?.still) return
+    c.moved = { ...c.moved, still: false }
+    keep(b, c)
+  }
+
+  /** Takes it at once: nothing new starts and nothing is read. Gives back when what the bot was doing has ended too. `move`: they did nothing for it, and only still have the browser after this move. Said again, that changes nothing. */
+  async function takeOver(bot: string, chat: string, { light = false, move }: { light?: boolean; move?: string | undefined } = {}): Promise<void> {
     const b = browserOf(bot), c = chatOf(b, chat)
+    if (move === undefined) acts(b, c)
+    else if (c.moved?.move === move) return
+    else { c.moved = { move, still: true }; keep(b, c) }
     const before = c.light
     if (c.turn === "bot" || !light) c.light = light
     feel(c)
@@ -854,9 +864,10 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     if (tab && !tab.dialog && touched) await gather(b, tab.page, true)
   }
 
-  /** `still`: whether that is so when it comes to it, since the person can do something until then. */
-  async function handBack(bot: string, chat: string, still = () => true): Promise<void> {
+  /** `still`: whether that is so when it comes to it, since the person can do something until then. `move`: only if they did nothing here since that move. */
+  async function handBack(bot: string, chat: string, { move, still = () => true }: { move?: string | undefined; still?: () => boolean } = {}): Promise<void> {
     const b = browserOf(bot), c = chatOf(b, chat)
+    if (move !== undefined) still = () => c.moved?.move === move && c.moved.still
     if (c.turn === "bot") return
     await inputs(c, async () => {
       if (!still()) return
@@ -899,6 +910,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (!d) return false
       if (i.text) secretsOf(bot).add(i.text)
       asked.dialog = undefined
+      acts(b, c)
       feel(c)
       await (i.yes ? d.accept(i.text) : d.dismiss()).catch(() => {})
       show(c)
@@ -906,6 +918,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     }
     const address = i.do === "go" ? webAddress(i.address) : undefined
     if (i.do === "go" ? !address : i.do === "new" ? false : i.do === "key" ? !keys.test(i.key) : !has(b, c)) return false
+    acts(b, c)
     return inputs(c, () => using(b, c, async () => {
       await c.acting // which the takeover ends
       const context = await ready(b, c)
