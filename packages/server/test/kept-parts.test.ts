@@ -90,6 +90,15 @@ describe("a file that is too much for one go", { tags: ["file.read"] }, () => {
     assert.deepEqual(await go(), first)
     assert.match([...linesOf(to)].map((x) => x.text).join(""), /behind the door/)
   })
+  test("a page that breaks its reader is read with its tags", { skip: process.platform === "win32" }, async (t) => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fenir-page-"))), file = path.join(dir, "x"), to = path.join(dir, "x.text"), killer = path.join(dir, "reader.ts"), usual = readers["text/html"]!
+    t.after(() => { readers["text/html"] = usual; fs.rmSync(dir, { recursive: true, force: true }) })
+    fs.writeFileSync(file, "<html><p>The key hangs behind the door.</p></html>")
+    fs.writeFileSync(killer, `export const read = () => process.kill(process.pid, "SIGABRT")`)
+    readers["text/html"] = pathToFileURL(killer)
+    assert.deepEqual(await readFile(to, file, "text/html", new AbortController().signal, { memory: null, room: () => 1e12, again: beginning() }), { type: "text/html" })
+    assert.match([...linesOf(to)].map((x) => x.text).join(""), /<p>The key/)
+  })
   for (const [type, bytes, all] of [["application/pdf", pdf([page("One"), page("Two"), page("Three")]), ["One", "Two", "Three"]], ["text/plain", Buffer.from("The well is checked in spring.\n".repeat(90)), ["The well is checked in spring.\n".repeat(90).trim()]]] as const) test(`after a wait ${type} goes on where it was, and what was read stays`, { skip: process.platform === "win32" }, async (t) => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fenir-goes-on-"))), file = path.join(dir, "x"), to = path.join(dir, "x.text"), killer = path.join(dir, "reader.ts"), usual = readers[type]!, again = beginning()
     let ended = false, begun = 0

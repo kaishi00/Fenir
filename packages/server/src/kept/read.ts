@@ -109,7 +109,7 @@ export async function readFile(to: string, file: string, type: string, signal: A
     if (!place.some && type !== "application/zip") throw new Refused(type === "application/pdf" ? "There is no text in this PDF, only pictures of pages. Fenir can't read those yet." : "There is no text in this file.")
     return { type }
   } catch (e) {
-    if (!isTooMuch(e) || (canPass(e) && again)) throw e
+    if (!isTooMuch(e) || (canPass(e) && again && !(e.of === "broke" && type === "text/html"))) throw e // a page that breaks its reader can be read as it is written
     if (type === "text/html") return await inParts() // with its tags, which is better than nothing
     if (place.page === 1) await fs.promises.writeFile(to, "{}", { mode: 0o600 })
     return { type, left: leave(place.page > 1 ? `Fenir couldn't read it from page ${place.page} on` : "Fenir couldn't read what is in it", e) }
