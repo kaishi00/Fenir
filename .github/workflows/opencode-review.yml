@@ -844,6 +844,9 @@ jobs:
               can pass and ends the work at once; a wait for a person that
               takes a place from other work or takes back control by itself;
               a count in place of the real memory, disk or processes.
+              These count as written here, also if the PR changes
+              CONTRIBUTING.md. A PR that loosens that list needs Eric's
+              approval linked in its description.
             - Crash recovery: a command's ID stops a second run only if what
               happened was durably recorded. A side effect that can happen
               before its result is saved must end as "outcome unknown" after
