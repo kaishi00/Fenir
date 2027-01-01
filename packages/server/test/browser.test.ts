@@ -1,4 +1,5 @@
 // From the server to a page and back: the real routes, the runner's own end, a person's process and Chromium in its box. Linux only, as the box is.
+import { usualPortion } from "@fenir/protocol"
 import assert from "node:assert/strict"
 import { once } from "node:events"
 import fs from "node:fs"
@@ -38,7 +39,7 @@ async function home(t: TestContext, page: (q: IncomingMessage, r: ServerResponse
   const made = pairing.local(ana, "here", "linux"), runnerDir = path.join(dir, "runner"), browsing = openBrowsing({ dir: runnerDir, ...(o.real ? {} : { wayOut }), ...o })
   server.db.prepare("UPDATE runners SET seen = ?").run(Date.now()) // as its sync does
   const asks = openAsks({ address, secret: made.secret!, can: { browser: browsing.doing } })
-  const commands = { ready: (a: { person: string }) => { if (a.person !== ana) throw new Refused("No browser for Ben"); return made.runner }, runnerOf: () => made.runner, preparing: () => undefined, platform: () => "linux" }
+  const commands = { ready: (a: { person: string }) => { if (a.person !== ana) throw new Refused("No browser for Ben"); return made.runner }, runnerOf: () => made.runner, preparing: () => undefined, platform: () => "linux" as const, portion: () => usualPortion }
   const browser = openBrowser(chats, commands, runnerAsks, () => ["198.51.100.0/24"], openReaches(server, { saved: (_, bot) => set.get(bot) ?? { home: "closed", administer: false }, port: () => (web.address() as AddressInfo).port, doors: () => ["fenir.test"] }))
   t.after(async () => {
     await asks.close(); await browsing.close()
@@ -60,6 +61,14 @@ const shop = (q: IncomingMessage, r: ServerResponse) => { r.end(q.url === "/" ? 
 
 /** Nothing here is in a task. */
 const nobody = { holds: () => {}, placeFor: async () => {} }
+
+test("a change of how far a bot may go is only said to be done where that is known", { tags: ["browser.box"] }, async (t) => {
+  const server = openServer(path.join(folder(t), "server")), ana = server.addPerson("Ana", "owner")
+  t.after(() => server.close())
+  const goes = (ready: () => string) => openBrowser(openChats(server), { ready, runnerOf: () => undefined, preparing: () => "It is being made ready.", platform: () => "linux" as const, portion: () => usualPortion }, { connected: () => false, ask: async () => assert.fail("asked") }, () => [], openReaches(server, { saved: () => ({ home: "closed", administer: false }), port: () => 1, doors: () => [] })).goes(server.access(ana, server.personalSpace(ana)), "nova")
+  await goes(() => { throw new Refused("There is no such computer.") })
+  await assert.rejects(goes(() => "local"), /being made ready/)
+})
 
 describe("a person's browser, asked for by the server", real, () => {
   test("a bot opens what its owner lets it at home, Fenir only if it may administer it, and nothing once that is taken back", { tags: ["browser.box"] }, async (t) => {

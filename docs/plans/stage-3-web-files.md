@@ -192,7 +192,7 @@ CREATE TABLE pieces (
   4. Networks that the owner adds to a list in the settings.
 
   If any of this can't be read, the address is refused. It also counts for the address where Firecrawl says that it ended. All of it is in one small module, `packages/server/src/home.ts` (`openHome().has(ip)`), that knows nothing of web pages: the filter for commands and browsers in stage 4 uses it too.
-- **What the server can't see,** so the settings say it beside that list: the home's own public IPv4 address, through which a router may lead back inside; networks with public addresses that aren't in its /48 and are reached through the same router; and in a container, the home's network around it, since it sees only the container's.
+- **What the server can't see,** so the settings say it beside that list: the home's own public IPv4 address, through which a router may lead back inside, if neither the router says it (NAT-PMP) nor a public name of Fenir's leads there (`packages/server/src/web/own.ts`; where it is known, only its ports 80 and 443 open); networks with public addresses that aren't in its /48 and are reached through the same router; and in a container, the home's network around it, since it sees only the container's.
 - `http` and `https`, on any port (Eric, 2027-01-01), no name or password in the address. At most 5 redirects.
 - A name can lead to several addresses. Only those that aren't inside the home are connected to.
 - No cookies, no sign-in, no referrer. The program's name is `Fenir`, without a version or anything about the household.
@@ -307,6 +307,7 @@ C adds `file` to `long`, which goes with its file. `long.bot` holds one bot. A f
 - After 10 minutes without a byte the chat says that the file is still on the device it comes from. After a day it has failed.
 - Files that were never sent (`sent`) are deleted after a day. One that was kept when its chat was deleted stays. Bytes without a row are deleted at a start.
 - `DELETE /v1/chats/:chat` deletes its files too, but not one that another chat has, and none with `files=keep`. `GET /v1/chats/:chat` says which there are.
+- **A file is the person's, and memories are each bot's** (Eric, 2027-01-01). The Files page gives a file to another bot with one tap, and takes that back. A whole file name or a code that the person writes to a bot, in a message, as a task's goal or in a scheduled task, gives it that file too. What a page or a bot writes doesn't. A chat that is deleted leaves a file that another bot has.
 - **Every way of deleting goes through one function** that finds the files before the messages go: the route, with and without `forget=true`, a bot, and a person. A deleted bot takes the files that no other bot has.
 - Forgetting changes no file. `places` (B3 in stage-3.md) lists the files that say the same, and the dialog links to them.
 
@@ -352,7 +353,7 @@ Each is read in A5's separate process.
 - [x] A chat with a picture goes on with a model that can't see, and back.
 - [ ] A HEIC photo from an iPhone. If the browser can't read it, the person is told, and nothing is sent.
 
-**Behaviors:** `file.add`: "A person can add a file to a message, and it arrives whole after a lost connection." `file.read`: "A bot can read a file it was given in all of that bot's chats, and no other bot can." Both joined.
+**Behaviors:** `file.add`: "A person can add a file to a message, and it arrives whole after a lost connection." `file.read`: "A bot can read a file it was given in all of that bot's chats. The person's other bots can't until the person gives it to them or names it to them, and nobody else's ever can." Both joined.
 
 ---
 

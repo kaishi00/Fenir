@@ -57,7 +57,7 @@
 }
 :is(.list, .which) .its[data-chosen]::before { background: var(--c); }
 .top.its { position: relative; z-index: 6; background: var(--c); border-end-end-radius: var(--foot); border-end-start-radius: var(--foot-start); }
-.with-about .top.its { width: calc(100% + var(--about)); padding-inline-end: var(--about); }
+.with-about .page[data-on] .top.its { width: calc(100% + var(--about)); padding-inline-end: var(--about); }
 .top.its [aria-expanded="true"] { background: var(--on-c); color: var(--c); --muted: var(--c); --turn-text: var(--c); }
 .top-face { flex: none; align-self: flex-start; position: relative; width: 84px; height: 52px; }
 .top-face .face { position: absolute; inset-inline-start: 0; top: 10px; width: 80px; height: 80px; font-size: 2.125rem; transform-origin: calc(50% - 50% * var(--way)) 0; box-shadow: 0 0 0 5px var(--bg); transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1), box-shadow 0.28s; }
@@ -72,6 +72,7 @@
 
 /* A narrow chat, on a phone or between two panels: the name needs the room more than the face. */
 @container page (max-width: 480px) {
+  .top .to-split { display: none; }
   .top-face { width: 52px; height: 40px; }
   .top-face .face { top: 8px; width: 52px; height: 52px; font-size: 1.375rem; box-shadow: 0 0 0 4px var(--bg); }
   .page[data-down] .top-face .face { transform: translateY(6px) scale(0.77); }
@@ -81,13 +82,57 @@
 
 /* A face goes along with what its bot does. */
 .face > :is(svg, img), .face[data-letter]::before { transition: transform 0.28s; }
-.face:is([data-does="working"], [data-does="writing"]) > :is(svg, img), .face:is([data-does="working"], [data-does="writing"])[data-letter]::before { animation: face-busy 1.1s ease-in-out infinite; }
-.face[data-does="thinking"] > :is(svg, img), .face[data-does="thinking"][data-letter]::before { animation: face-nod 1.9s ease-in-out infinite; }
-.face[data-does="attention"] > :is(svg, img), .face[data-does="attention"][data-letter]::before { animation: face-lean 5s 1s ease-in-out infinite; }
+.own-picture:is([data-does="working"], [data-does="writing"]) > img, .face:is([data-does="working"], [data-does="writing"])[data-letter]::before { animation: face-busy 1.1s ease-in-out infinite; }
+.own-picture[data-does="thinking"] > img, .face[data-does="thinking"][data-letter]::before { animation: face-nod 1.9s ease-in-out infinite; }
+.own-picture[data-does="attention"] > img, .face[data-does="attention"][data-letter]::before { animation: face-lean 5s 1s ease-in-out infinite; }
 @keyframes face-busy { 0%, 100% { transform: translateY(5%); } 50% { transform: translateY(-7%); } }
 @keyframes face-nod { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
 @keyframes face-lean { 0%, 78%, 100% { transform: none; } 84% { transform: scale(1.16); } 90% { transform: scale(1.16) rotate(-6deg); } 94% { transform: scale(1.16) rotate(5deg); } }
 .unwatched .face > :is(svg, img), .unwatched .face::before { animation-play-state: paused; }
+
+/* The page, or several beside each other. */
+.pages { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; }
+.pair .page + .page { border-inline-start: 6px solid var(--bg); }
+.many { overflow: auto hidden; }
+/* Several pages can leave no room for the panel. Then it lies over them. */
+.app:has(> .side.over) { grid-template-columns: var(--list) minmax(0, 1fr) 0; }
+.side.over { position: absolute; inset-block: 0; inset-inline: auto 0; z-index: 8; width: var(--about); background: var(--bg); box-shadow: var(--shadow); }
+.over .about-edge { z-index: 9; }
+
+.app:has(> .told-row) { grid-template-rows: minmax(0, 1fr) auto; }
+.app:has(> .told-row) > .list { grid-area: 1 / 1 / 3; }
+.app:has(> .told-row) > .pages { grid-area: 1 / 2; }
+.app:has(> .told-row) > .side:not(.over) { grid-area: 1 / 3 / 3; }
+.told-row { grid-area: 2 / 2; padding-inline: 28px; }
+
+/* The tabs stand on the header that they belong to, and the open one is a piece of it. */
+.tabs { flex: none; display: flex; align-items: center; height: 42px; padding: 6px 8px 0; }
+.tab-list { display: flex; gap: 2px; min-width: 0; height: 36px; overflow: auto hidden; scrollbar-width: none; }
+.tab { position: relative; flex: 0 1 auto; display: flex; align-items: center; width: 210px; min-width: 64px; height: 36px; border-radius: calc(13px * var(--k)) calc(13px * var(--k)) 0 0; color: var(--muted); transition: background-color 0.14s; }
+.tab:hover { background: var(--raised); color: var(--ink); }
+.tab[data-shows] { background: var(--raised); color: var(--ink); }
+.tab.its[data-shows] { background: var(--c); color: var(--on-c); --ink: var(--on-c); --muted: var(--on-c); --raised-more: color-mix(in srgb, var(--on-c) 12%, var(--c)); }
+.page:not([data-on]) .tab[data-shows] { opacity: 0.85; }
+.tab [role="tab"] { flex: 1; display: flex; align-items: center; gap: 9px; min-width: 0; height: 100%; padding-inline-start: 10px; font-size: 0.9375rem; font-weight: 500; text-align: start; outline-offset: -3px; }
+.tab [role="tab"] > :is(.icon, .face, .status) { flex: none; }
+.tab .tool { flex: none; width: 26px; height: 26px; margin-inline: 4px 6px; opacity: 0; }
+.tab:is(:hover, [data-shows], :focus-within) .tool { opacity: 1; }
+.tabs > .tool { flex: none; width: 32px; height: 32px; margin-inline-start: 2px; }
+.tabs > .to-split { margin-inline-start: auto; }
+/* What the open tab stands on goes up to it. */
+.tabbed .top.its { border-start-start-radius: calc(13px * var(--k)); }
+.tabbed .side.own :is(.task-top, .side-top) { border-start-start-radius: calc(13px * var(--k)); }
+
+.row-more { position: absolute; inset-block: 0; inset-inline-end: 4px; margin-block: auto; width: 30px; height: 30px; opacity: 0; }
+.list-in li { position: relative; }
+.list-in li:hover .row-more, .row-more:focus-visible { opacity: 1; }
+.list-in li:hover a[data-chosen] ~ .row-more { color: var(--on-c); }
+.sessions li:hover .pick > .status { visibility: hidden; }
+.collapsed .row-more, .as-page .row-more { display: none; }
+.menu.open-menu { position: fixed; inset: auto; z-index: 30; min-width: 220px; max-width: 320px; }
+.open-menu .pick { width: 100%; }
+.drop-zone, .drop-line { position: fixed; z-index: 20; pointer-events: none; border-radius: var(--cut); background: color-mix(in srgb, var(--turn) 26%, transparent); box-shadow: inset 0 0 0 2px var(--turn); transition: left 0.2s, top 0.2s, width 0.2s, height 0.2s; }
+.drop-line { border-radius: 2px; background: var(--turn); }
 
 /* What fits on a page depends on its own width, since the list beside it can be dragged. */
 .page { display: flex; flex-direction: column; min-height: 0; container: page / inline-size; }
@@ -99,7 +144,7 @@
 .top { container-type: inline-size; }
 @container page (max-width: 480px) { .with-room { display: none; } } /* there is none beside a panel */
 @container (max-width: 15rem) { .top .in { flex-wrap: wrap; } } /* large text on a small screen */
-@container page (max-width: 15rem) { .with-about .top.its { width: auto; padding-inline-end: 0; } } /* it can be higher then, and would cover the top of the panel */
+@container page (max-width: 15rem) { .with-about .page[data-on] .top.its { width: auto; padding-inline-end: 0; } } /* it can be higher then, and would cover the top of the panel */
 .top .always { display: grid; }
 .cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .with { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -139,14 +184,17 @@
 .task-top [aria-expanded="true"] .icon { rotate: 180deg; }
 .side-task > .slide { flex: 0 1 auto; min-height: 0; max-height: 50%; overflow: hidden auto; }
 .side-task > .slide .about { padding: 0 20px 18px; }
-.own-side .side { padding-top: 0; }
-.own-side .side-task > .slide .about { padding-top: 14px; }
-.own-side .top.its { width: auto; padding-inline-end: 0; }
-.own-side .task-top {
+.side.own { padding-top: 0; }
+.side.own .side-task > .slide .about { padding-top: 14px; }
+.own-side .page[data-on] .top.its { width: auto; padding-inline-end: 0; }
+.tabbed .side { padding-top: 114px; }
+.tabbed .side.own { padding-top: 42px; }
+.side.own .side-in { padding-top: 18px; }
+.side.own :is(.task-top, .side-top) {
   min-height: 72px; background: var(--c); border-end-end-radius: var(--foot); border-end-start-radius: var(--foot-start);
   color: var(--on-c); --ink: var(--on-c); --muted: var(--on-c); --raised-more: color-mix(in srgb, var(--on-c) 12%, var(--c));
 }
-.own-side .task-top .face { box-shadow: 0 0 0 2px var(--on-c); }
+.side.own .task-top .face { box-shadow: 0 0 0 2px var(--on-c); }
 .edge.about-edge { inset-inline: auto calc(var(--about) - 7px); }
 
 .lead { font: 600 1.6875rem/1.25 "Red Hat Display Variable", sans-serif; letter-spacing: -0.015em; text-wrap: balance; padding: 4px 0 26px; overflow-wrap: anywhere; }
@@ -194,11 +242,11 @@
   .dock { padding-bottom: 10px; }
   .dock .in { padding: 0 10px; }
   .side { position: absolute; inset: 0; z-index: 10; padding-top: 0; background: var(--bg); }
-  .with-about .top.its { width: auto; padding-inline-end: 0; }
+  .with-about .page[data-on] .top.its { width: auto; padding-inline-end: 0; }
   .page:is([data-page="chat"], [data-page="new"], [data-page="memory"]) .scroll > .in { padding-top: 26px; }
   .side-in, .side-whole { width: auto; }
-  .with-room { display: none; }
-  .page:is([data-page="chat"], [data-page="new"]) + * + .bar, .page:is([data-page="chat"], [data-page="new"]) + .bar { display: none; }
+  .with-room, .to-split { display: none; }
+  .pages:is([data-page="chat"], [data-page="new"]) ~ .bar { display: none; }
   .list, .edge { display: none; }
   .in { padding: 0 16px; }
   .lead { font-size: 1.5rem; }

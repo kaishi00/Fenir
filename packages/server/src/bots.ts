@@ -21,12 +21,12 @@ const saved = (c: Choice | null | undefined) => (c ? JSON.stringify(c) : null)
 export type About = { name?: string; personality?: string; instructions?: string; face?: Look | null; notices?: boolean; web?: boolean; browser?: boolean; commands?: Bot["commands"]; model?: Choice; taskModel?: Choice | null }
 /** What the texts were when the person began to change them. */
 export type Was = { personality?: string; instructions?: string }
-export type BotRow = Chosen & { id: string; n: number; name: string; chat: string; created: number; personality: string; instructions: string; shape: string | null; color: string | null; notices: number; web: number; browser: number | null; browsed: number; commands: Bot["commands"] | null; task_model: string | null; picture: string | null; moves: number }
+export type BotRow = Chosen & { id: string; n: number; name: string; chat: string; created: number; personality: string; instructions: string; shape: string | null; color: string | null; notices: number; web: number; browser: number | null; browsed: number; commands: Bot["commands"] | null; task_model: string | null; picture: string | null; moves: number; picture_color: string | null }
 
-const rows = "SELECT b.*, c.id AS chat, p.id AS picture, p.moving IS NOT NULL AS moves FROM bots b JOIN chats c ON c.bot = b.id AND c.kind = 'bot-chat' LEFT JOIN bot_pictures p ON p.bot = b.id"
+const rows = "SELECT b.*, c.id AS chat, p.id AS picture, p.moving IS NOT NULL AS moves, p.color AS picture_color FROM bots b JOIN chats c ON c.bot = b.id AND c.kind = 'bot-chat' LEFT JOIN bot_pictures p ON p.bot = b.id"
 export const botOf = (r: BotRow): Bot => ({
   id: r.id, n: r.n, name: r.name, model: choiceOf(r), chat: r.chat, created: r.created, personality: r.personality, instructions: r.instructions,
-  face: r.shape === null ? null : { shape: r.shape, color: r.color } as Look, ...(r.picture === null ? {} : { picture: { id: r.picture, moves: r.moves === 1 } }), notices: r.notices === 1, web: r.web === 1, browser: r.browser !== 0, commands: r.commands ?? "contained",
+  face: r.shape === null ? null : { shape: r.shape, color: r.color } as Look, ...(r.picture === null ? {} : { picture: { id: r.picture, moves: r.moves === 1, ...(r.picture_color === null ? {} : { color: r.picture_color }) } }), notices: r.notices === 1, web: r.web === 1, browser: r.browser !== 0, commands: r.commands ?? "contained",
   ...(r.task_model === null ? {} : { taskModel: JSON.parse(r.task_model) as Choice }),
 })
 export function findBot(db: Db, bot: string): BotRow {
@@ -62,7 +62,7 @@ export function insertBot(db: Db, id: string, o: About & { name: string }, now: 
     .run(id, nextN(db), nameOf(o.name), withoutSecret(textOf("personality", o.personality ?? "")), withoutSecret(textOf("instructions", o.instructions ?? "")), o.face?.shape ?? null, o.face?.color ?? null, Number(o.notices ?? true), Number(o.web ?? true), o.browser === undefined ? null : Number(o.browser), o.commands ?? null, ...cells(o.model), saved(o.taskModel), now)
 }
 /** What everyone's first bot is. */
-export const first = { name: "Fenir", personality: personalities[0].text, face: { shape: "wolf", color: "blue" } } as const satisfies About
+export const first = { name: "Fenir", personality: personalities[0].text, face: { shape: "wolf", color: null } } as const satisfies About
 
 /** Refuses a text if it was changed somewhere else since the person began. */
 export function unchanged(field: keyof typeof called, now: string, was: string | undefined, next: string): void {
@@ -94,11 +94,11 @@ function looks(b: Buffer): { type: string; moves: boolean } | undefined {
 /** Each change has an ID that the app made. One that was done isn't done again, also if another device has changed it since. True if it is new. */
 const isNew = (db: Db, bot: string, id: string): boolean => { findBot(db, bot); return db.prepare("INSERT OR IGNORE INTO bot_picture_changes (bot, id) VALUES (?, ?)").run(bot, id).changes > 0 }
 /** Takes the place of the one before. False if it changed nothing. */
-export function putPicture(db: Db, bot: string, { id, still, moving }: { id: string; still: Buffer; moving: Buffer | null }): boolean {
+export function putPicture(db: Db, bot: string, { id, still, moving, color }: { id: string; still: Buffer; moving: Buffer | null; color: string | null }): boolean {
   if (still.length > largestStill || (moving && moving.length > largestMoving)) throw new Refused("This picture is too large for a bot.")
   if (looks(still)?.moves !== false || (moving && !looks(moving)?.moves)) throw new Refused("This can't be a bot's picture.")
   if (!isNew(db, bot, id)) return false
-  db.prepare("INSERT OR REPLACE INTO bot_pictures (bot, id, still, moving) VALUES (?, ?, ?, ?)").run(bot, id, still, moving)
+  db.prepare("INSERT OR REPLACE INTO bot_pictures (bot, id, still, moving, color) VALUES (?, ?, ?, ?, ?)").run(bot, id, still, moving, color)
   db.prepare("UPDATE bots SET n = ? WHERE id = ?").run(nextN(db), bot)
   return true
 }

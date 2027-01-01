@@ -26,11 +26,11 @@ import { dayOf } from "./when.ts"
 /** What Home remembers while one looks elsewhere. */
 const home = { bot: undefined as string | undefined, fresh: false }
 
-/** `beside`: the title of the task it writes to in the panel, while the page can have a box of its own. */
-export function Composer({ place, beside }: { place: Extract<Place, { id: "home" | "chat" | "new" }>; beside?: string }) {
+/** `beside`: the title of the task it writes to in the panel. `nr` and `to`: which page it is on, and what that shows. */
+export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, { id: "home" | "chat" | "new" }>; beside?: string; nr?: number; to?: string }) {
   const bots = useStore(app, (a) => a.data.bots), told = useStore(line, (l) => l.told)
   const [target, setTarget] = useState(home), [picked, setPicked] = useState<{ where: string; model: Chosen | null }>(), [problem, setProblem] = useState("")
-  const field = beside === undefined ? "message" : "message-beside", where = pathOf(place), chatId = place.id === "chat" ? place.chat : undefined
+  const field = beside !== undefined ? "message-beside" : nr ? `message-${nr + 1}` : "message", where = pathOf(place), chatId = place.id === "chat" ? place.chat : undefined
   const chat = useStore(app, (a) => (chatId ? chatIn(a, chatId) : undefined)), models = useStore(app, (a) => a.models)
   const all = inOrder(bots)
   const bot: Bot | undefined = bots[(place.id === "chat" ? chat?.bot : place.id === "new" ? place.bot : target.bot) ?? ""] ?? (place.id === "chat" ? undefined : all[0])
@@ -64,7 +64,7 @@ export function Composer({ place, beside }: { place: Extract<Place, { id: "home"
     text.current!.value = draft(where)
     fit()
     setProblem("")
-    if (!onPhone() && !touch.matches && (place.id === "chat" || place.id === "new")) text.current!.focus({ preventScroll: true })
+    if (!onPhone() && !touch.matches && !text.current!.closest(".page:not([data-on])") && (place.id === "chat" || place.id === "new")) text.current!.focus({ preventScroll: true })
   }, [where])
   // The same box goes along to the next page, and only its size changes.
   useLayoutEffect(() => {
@@ -74,7 +74,7 @@ export function Composer({ place, beside }: { place: Extract<Place, { id: "home"
   }, [where])
   useEffect(() => { move(press.current?.firstElementChild, [{ transform: busy ? "translateY(-14px) scale(.4)" : "translateY(12px) scale(.6)", opacity: 0 }, { transform: "none", opacity: 1 }], 300, { easing: spring }) }, [busy])
 
-  const { over, listen } = useDrop((files, folders) => !document.querySelector("dialog[open]") && box.current?.checkVisibility?.() !== false && !box.current?.closest("[inert]") && attach(files, folders ? "A folder can’t be added, only the files in it." : ""), (e) => (e.target instanceof Element ? e.target.closest(".side-task") : null) === (box.current?.closest(".side-task") ?? null))
+  const { over, listen } = useDrop((files, folders) => !document.querySelector("dialog[open]") && box.current?.checkVisibility?.() !== false && !box.current?.closest("[inert]") && attach(files, folders ? "A folder can’t be added, only the files in it." : ""), (e) => ((e.target instanceof Element && e.target.closest(".side-task, .page")) || document.querySelector(".page[data-on]")) === box.current?.closest(".side-task, .page"))
   useLayoutEffect(listen, [])
   function attach(files: File[], also = "") {
     setProblem([files.length ? add(where, files) : "", also].filter(Boolean).join(" "))
@@ -160,7 +160,7 @@ export function Composer({ place, beside }: { place: Extract<Place, { id: "home"
         <Choice label="Where your message goes" all={[["chat", "Bot Chat"], ["new", "New session"]] as const} chosen={fresh ? "new" : "chat"} onChoose={(x) => point({ fresh: x === "new" })} />
         <span className="muted small hint">{hint}</span>
       </div>}
-      <label htmlFor={field} className="unseen">{beside === undefined ? "Message" : `Message to the task “${beside}”`}</label>
+      <label htmlFor={field} className="unseen">{beside !== undefined ? `Message to the task “${beside}”` : to !== undefined ? `Message in “${to}”` : "Message"}</label>
       <textarea id={field} data-where={where} ref={text} rows={1} placeholder={ask} enterKeyHint={touch.matches ? "enter" : "send"} onInput={(e) => { keep(where, e.currentTarget.value); fit() }} onPaste={paste}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch.matches) submit(e) }} />
       <InBox where={where} onEmpty={() => text.current!.focus()} />

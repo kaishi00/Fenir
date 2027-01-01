@@ -20,6 +20,7 @@ import { openAppAsks } from "../../../server/src/runner-asks.ts"
 import { openServer } from "../../../server/src/storage.ts"
 import { folder, until } from "../../../runner/test/helpers.ts"
 import { ref } from "../../../browser/test/rig.ts"
+import { usualPortion } from "@fenir/protocol"
 
 /** A busy computer can take a while to start the app and show a page. */
 const expect = expects.configure({ timeout: 15_000 })
@@ -168,7 +169,7 @@ test("a bot's browser is a real page beside the chat: both use it, and the bot g
   const f = await fenir(t), kept = folder(t), { app, page } = await start(t, kept), person = (f.server.db.prepare("SELECT id FROM people").get() as { id: string }).id, a = f.server.access(person, f.server.personalSpace(person)), chats = openChats(f.server)
   const bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id, chat = chats.make(a, randomUUID(), bot).id
   chats.open(a).prepare("UPDATE bots SET browser = 1 WHERE id = ?").run(bot)
-  const b = openBrowser(chats, { ready: () => { throw new Refused("There is none here") }, runnerOf: () => undefined, preparing: () => undefined, platform: () => "linux" }, { connected: () => false, ask: async () => undefined }, () => [], () => ({ home: "closed", administer: false, fenir: { port: 0, doors: [], addresses: [] } }), f.appAsks)
+  const b = openBrowser(chats, { ready: () => { throw new Refused("There is none here") }, runnerOf: () => undefined, preparing: () => undefined, platform: () => "linux", portion: () => usualPortion }, { connected: () => false, ask: async () => undefined }, () => [], () => ({ home: "closed", administer: false, fenir: { port: 0, doors: [], addresses: [] } }), f.appAsks)
   await connect(page, f.at)
   await signIn(page)
   // A site without the internet, for this bot's pages only.

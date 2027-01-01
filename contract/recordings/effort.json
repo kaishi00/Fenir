@@ -61,7 +61,7 @@
       "instructions": "",
       "face": {
        "shape": "wolf",
-       "color": "blue"
+       "color": null
       },
       "notices": true,
       "web": true,
@@ -305,7 +305,7 @@
      "instructions": "",
      "face": {
       "shape": "wolf",
-      "color": "blue"
+      "color": null
      },
      "notices": true,
      "web": true,
@@ -334,7 +334,7 @@
        "instructions": "",
        "face": {
         "shape": "wolf",
-        "color": "blue"
+        "color": null
        },
        "notices": true,
        "web": true,
@@ -456,7 +456,7 @@
      "instructions": "",
      "face": {
       "shape": "wolf",
-      "color": "blue"
+      "color": null
      },
      "notices": true,
      "web": true,
@@ -486,7 +486,7 @@
        "instructions": "",
        "face": {
         "shape": "wolf",
-        "color": "blue"
+        "color": null
        },
        "notices": true,
        "web": true,
@@ -544,7 +544,7 @@
      "instructions": "",
      "face": {
       "shape": "wolf",
-      "color": "blue"
+      "color": null
      },
      "notices": true,
      "web": true,
@@ -575,7 +575,7 @@
        "instructions": "",
        "face": {
         "shape": "wolf",
-        "color": "blue"
+        "color": null
        },
        "notices": true,
        "web": true,
