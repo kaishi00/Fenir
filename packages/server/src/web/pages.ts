@@ -74,7 +74,7 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
     const { bytes } = await outside.open(address, new AbortController().signal, (t) => t === "" || t === "application/octet-stream" || isPicture(t), 30_000, largestFile)
     let type = ""
     try { type = typeOf(bytes, false) } catch { /* something else */ }
-    if (!isPicture(type) || !harmless.has(type)) throw new Refused("This is no picture that can be shown.")
+    if (!isPicture(type) || !harmless(type)) throw new Refused("This is no picture that can be shown.")
     const db = chats.open(a)
     if (!db.prepare("UPDATE page_pictures SET type = ?, bytes = ? WHERE long = ? AND nr = ?").run(type, bytes, long, nr).changes) throw new NotFound() // deleted meanwhile
     return { type, bytes }

@@ -81,6 +81,16 @@ export const cases: Cases = {
   "file-text": (h) => written(h, "/text"),
   "file-page": (h) => written(h, "/page"),
   "file-remove": (h) => closed(h, "DELETE"),
+  "largest": async (h) => {
+    for (const p of Object.values(h.people)) assert.deepEqual(await h.ok(p.key, "GET", "/v1/largest"), { bytes: 500_000_000 })
+    for (const key of [undefined, h.people.ana.secret]) assert.equal((await h.call(key, "GET", "/v1/largest")).status, 401)
+  },
+  "largest-set": async (h) => {
+    const { ana, ben, gia } = h.people
+    for (const p of [ben, gia]) for (const bytes of [null, 600_000_000]) assert.equal((await h.call(p.key, "PUT", "/v1/largest", { bytes })).status, 409)
+    for (const key of [undefined, ana.secret]) assert.equal((await h.call(key, "PUT", "/v1/largest", { bytes: null })).status, 401)
+    assert.deepEqual(await h.ok(ana.key, "GET", "/v1/largest"), { bytes: 500_000_000 })
+  },
   "space": async (h) => {
     const { ana, ben, gia } = h.people, seen = async (key: string) => (await h.ok(key, "GET", "/v1/space")).people.map((p: any) => p.person)
     assert.deepEqual([await seen(ana.key), await seen(ben.key), await seen(gia.key)], [[ana.id, ben.id, gia.id], [ben.id], [gia.id]])

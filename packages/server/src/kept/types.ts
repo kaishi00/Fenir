@@ -3,6 +3,7 @@
 import fs from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
+import { isMedia, mediaOf } from "@fenir/protocol"
 import { Refused } from "../commands.ts"
 import { html, type Source } from "../long/apart.ts"
 
@@ -14,6 +15,8 @@ export const readers: Record<string, Source> = {
   "application/pdf": { file: new URL("./pdf.ts", import.meta.url), library: pdfjs },
   "application/zip": { file: new URL("./office.ts", import.meta.url), with: new URL("../zip.ts", import.meta.url) },
 }
+/** `f`: a file that has text for bots to read. */
+export const withText = "f.type NOT LIKE 'image/%' AND f.type NOT LIKE 'audio/%' AND f.type NOT LIKE 'video/%'"
 export const isPicture = (type: string) => type.startsWith("image/")
 /** Where the lines of a picture end that begin at `at`: at the next mark that isn't part of them. */
 function linesEnd(jpeg: Buffer, at: number): number {
@@ -45,8 +48,9 @@ export function bare(jpeg: Buffer): { bytes: Buffer; wide: number; high: number 
   return undefined
 }
 /** Kinds that a browser may be told of. Any other is only bytes to it. */
-export const harmless = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"])
-export const works = "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), text, Markdown, tables as CSV, code and web pages work."
+const known = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"])
+export const harmless = (type: string) => known.has(type) || isMedia(type)
+export const works = "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), sound, video, text, Markdown, tables as CSV, code and web pages work."
 const old = "This is an old Word or Excel file, or one with a password. Save it as .docx or .xlsx without a password and add it again."
 
 /** With fewer bytes than this, even a kind that Fenir knows can't be told. */
@@ -62,6 +66,8 @@ export function typeOf(bytes: Buffer, whole = true): string {
   if (/^GIF8[79]a$/.test(word(0, 6))) return "image/gif"
   if (word(0, 4) === "RIFF" && word(8, 12) === "WEBP") return "image/webp"
   if (word(4, 8) === "ftyp" && /^(?:hei[cxms]|hev[cxms]|mif1|msf1)$/.test(word(8, 12))) return "image/heic"
+  const media = mediaOf(bytes)
+  if (media) return media
   if (starts(bytes, 0xd0, 0xcf, 0x11, 0xe0)) throw new Refused(old)
   const wide = starts(bytes, 0xff, 0xfe) || starts(bytes, 0xfe, 0xff) // text with two bytes for each letter
   if (!wide && bytes.includes(0)) throw new Refused(works)
@@ -69,4 +75,24 @@ export function typeOf(bytes: Buffer, whole = true): string {
   // Other bytes that no text has. A few can be in the log of a program.
   if (!wide && (whole || bytes.length >= start) && (head.match(/[\x01-\x08\x0e-\x1a\x1c-\x1f]/g)?.length ?? 0) > Math.max(2, head.length / 50)) throw new Refused(works)
   return /^<(?:!doctype\s+html|html|head|body)\b/i.test(head) ? "text/html" : "text/plain"
+}
+
+/** What sound or video really is, once all of it is here. Of a large one, only a little is read. `looks`: by its first bytes. */
+export async function played(file: string, looks: string): Promise<string> {
+  const from = await fs.promises.open(file), most = 4 * 2 ** 20
+  try {
+    const read = async (at: number, size: number) => { const b = Buffer.alloc(size); return b.subarray(0, (await from.read(b, 0, size, at)).bytesRead) }
+    if (looks === "video/webm") return /V_(?:VP|AV1|MPEG|THEORA|MS)/.test((await read(0, most)).toString("latin1")) ? looks : "audio/webm"
+    if (looks !== "video/mp4" && looks !== "video/quicktime") return looks
+    // Such a file is made of boxes, and the one called "moov" says what is in it. It can be the last.
+    for (let at = 0, n = 0; n < 10_000; n++) {
+      const box = await read(at, 16)
+      if (box.length < 8) break
+      const small = box.readUInt32BE(0), size = small === 1 && box.length === 16 ? Number(box.readBigUInt64BE(8)) : small
+      if (box.toString("latin1", 4, 8) === "moov") return /hdlr[^]{8}vide/.test((await read(at, Math.min(size || most, most))).toString("latin1")) ? looks : "audio/mp4"
+      if (size < 8) break
+      at += size
+    }
+    throw new Refused("This recording isn't whole, so nothing can play it.")
+  } finally { await from.close() }
 }

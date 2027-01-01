@@ -33,7 +33,6 @@ packages/web/src/chats/rich/diagram.tsx
 packages/web/src/chats/rich/diff.ts
 packages/web/src/chats/rich/formula.tsx
 packages/web/src/chats/rich/katex.ts
-packages/web/src/chats/rich/picture.tsx
 packages/web/src/chats/rich/scale.ts
 packages/web/src/chats/rich/table.tsx
 packages/web/src/chats/schedule.tsx

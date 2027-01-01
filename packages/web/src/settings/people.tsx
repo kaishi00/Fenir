@@ -1,4 +1,4 @@
-import { id, integer, object, parseSpaces, text, type Space } from "@fenir/protocol"
+import { id, integer, object, largestFile, parseLargest, parseSpaces, text } from "@fenir/protocol"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { copy as copyText, wordFor } from "../copy.ts"
@@ -13,6 +13,7 @@ import { dateOf } from "../chats/when.ts"
 import { unfolds, useSend } from "./adder.tsx"
 import { put, refresh, useList, type Invite } from "./lists.ts"
 import { Choice, Said } from "./settings.tsx"
+import { say } from "../words.ts"
 
 const roles: Record<string, string> = { owner: "Looks after this Fenir", member: "Member", guest: "Guest" }
 const can = { member: "Uses what you share, and can add model accounts of their own.", guest: "Chats with the models you share." } as const
@@ -79,7 +80,7 @@ export function People({ me }: { me: Me }) {
 }
 /** How much each person may add. The owner sees how much their files take, and nothing else of them. */
 function Room() {
-  const all = useList("space"), [open, setOpen] = useState<string>(), [said, setSaid] = useState(""), list = useRef<HTMLUListElement>(null), was = useRef(open)
+  const all = useList("space"), largest = useList("largest"), [open, setOpen] = useState<string>(), [said, setSaid] = useState(""), list = useRef<HTMLUListElement>(null), was = useRef(open)
   const done = (words: string) => { setOpen(undefined); setSaid(words) }
   // Back to what opened it, once that is there again.
   useLayoutEffect(() => { if (!open && was.current) list.current?.querySelector<HTMLElement>(`[data-glide="${was.current}"] button`)?.focus(); was.current = open }, [open])
@@ -89,22 +90,26 @@ function Room() {
     <p className="muted">How much of this computer each person’s files take. You don’t see which files they are.</p>
     <ul className="lines limits" ref={list}>{all.map((p) => <li key={p.person} data-glide={p.person}><span className="person" data-letter={[...p.name][0]} /><div><b>{p.name}</b><p className="small muted">{p.used ? sizeOf(p.used) : "No files"}{p.limit === null ? "" : p.used ? ` of at most ${sizeOf(p.limit)}` : `, at most ${sizeOf(p.limit)}`}</p></div>
       {open !== p.person && <button type="button" className="text-button" aria-label={`${p.limit === null ? "Set a limit" : "Change the limit"} for ${p.name}`} onClick={() => { setOpen(p.person); setSaid("") }}>{p.limit === null ? "Set a limit" : "Change the limit"}</button>}
-      {open === p.person && <RoomFor of={p} onDone={done} />}</li>)}</ul>
+      {open === p.person && <LimitFor label={say("GB for {name}’s files", { name: p.name })} now={p.limit} onDone={done} save={async (limit) => { const all = parseSpaces(await askMine("PUT", "/v1/space", { person: p.person, limit })); put("space", () => all) }}
+        says={(l) => (l === null ? say("{name} has no limit now.", { name: p.name }) : say("{name} may add up to {size} now. What is there already stays.", { name: p.name, size: sizeOf(l) }))} />}</li>)}
+      {largest && <li data-glide="largest"><div><b>{say("One sound or video")}</b><p className="small muted">{largest.bytes === null ? say("No limit. Other files can have up to {mb} MB.", { mb: largestFile / 2 ** 20 }) : say("At most {size}. Other files can have up to {mb} MB.", { size: sizeOf(largest.bytes), mb: largestFile / 2 ** 20 })}</p></div>
+        {open !== "largest" && <button type="button" className="text-button" aria-label={largest.bytes === null ? say("Set a limit for one sound or video") : say("Change the limit for one sound or video")} onClick={() => { setOpen("largest"); setSaid("") }}>{largest.bytes === null ? say("Set a limit") : say("Change the limit")}</button>}
+        {open === "largest" && <LimitFor label={say("GB for one sound or video")} now={largest.bytes} least={25e6} onDone={done} save={async (bytes) => { const now = parseLargest(await askMine("PUT", "/v1/largest", { bytes: bytes && Math.max(bytes, largestFile) })); put("largest", () => now) }}
+          says={(l) => (l === null ? say("A sound or video has no limit now.") : say("A sound or video can have up to {size} now. What is there already stays.", { size: sizeOf(l) }))} />}</li>}</ul>
     <Said>{said}</Said>
   </section>
 }
-function RoomFor({ of: p, onDone }: { of: Space; onDone: (words: string) => void }) {
-  const [n, setN] = useState(p.limit === null ? "" : String(p.limit / 1e9)), input = useRef<HTMLInputElement>(null), typed = Number(n.trim().replace(",", ".")), limit = Math.round(typed * 1e9)
-  const save = async (limit: number | null) => { const all = parseSpaces(await askMine("PUT", "/v1/space", { person: p.person, limit })); put("space", () => all); return limit }
-  const says = (l: number | null) => onDone(l === null ? `${p.name} has no limit now.` : `${p.name} may add up to ${sizeOf(l)} now. What is there already stays.`)
+/** `least`: in bytes. `says`: what it is then. */
+function LimitFor({ label, now, least = 1, save, says, onDone }: { label: string; now: number | null; least?: number; save(limit: number | null): Promise<void>; says(limit: number | null): string; onDone: (words: string) => void }) {
+  const [n, setN] = useState(now === null ? "" : String(now / 1e9)), input = useRef<HTMLInputElement>(null), typed = Number(n.trim().replace(",", ".")), limit = Math.round(typed * 1e9)
   // One at a time, so that saving and taking away can't cross.
-  const [taking, setTaking] = useState(false), to = useRef<number | null>(null), { busy, problem, setProblem, send } = useSend(() => save(to.current), says)
+  const [taking, setTaking] = useState(false), to = useRef<number | null>(null), { busy, problem, setProblem, send } = useSend(async () => { await save(to.current); return to.current }, (l: number | null) => onDone(says(l)))
   const go = (l: number | null, e?: React.FormEvent) => { if (busy) return e?.preventDefault(); to.current = l; setTaking(l === null); send(e) }
-  return <form className="unfolds" ref={unfolds} onSubmit={(e) => { if (n.trim() && limit >= 1 && Number.isSafeInteger(limit)) return go(limit, e); e.preventDefault(); setProblem("Type how many GB, such as 5 or 0.5."); input.current?.focus() }}>
-    <Field label={`GB for ${p.name}’s files`} ref={input} value={n} onChange={setN} inputMode="decimal" autoComplete="off" placeholder="5" />
+  return <form className="unfolds" ref={unfolds} onSubmit={(e) => { if (n.trim() && limit >= least && Number.isSafeInteger(limit)) return go(limit, e); e.preventDefault(); setProblem(limit > 0 && limit < least ? say("Every file can have {size}, so this can’t be less.", { size: sizeOf(least) }) : say("Type how many GB, such as 5 or 0.5.")); input.current?.focus() }}>
+    <Field label={label} ref={input} value={n} onChange={setN} inputMode="decimal" autoComplete="off" placeholder="5" />
     <p className="problem" role="alert">{problem}</p>
     <Submit busy={busy ? (taking ? "Taking it away" : "Saving") : undefined} beside={!busy && <button type="button" className="text-button" onClick={() => onDone("")}>Cancel</button>}>Save the limit</Submit>
-    {p.limit !== null && !busy && <div><button type="button" className="text-button" onClick={() => go(null)}>No limit</button></div>}
+    {now !== null && !busy && <div><button type="button" className="text-button" onClick={() => go(null)}>No limit</button></div>}
   </form>
 }
 const resetFor = (p: { id: string; name: string }) => wordFor(p.name) ?? p.id
