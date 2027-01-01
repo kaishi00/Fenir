@@ -797,4 +797,12 @@ ALTER TABLE comings ADD COLUMN tried INTEGER NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX comings_task ON comings (task) WHERE task IS NOT NULL;
 CREATE INDEX comings_inbox ON comings (inbox) WHERE inbox = 1;
 ` },
+  // In `bots`: whether it may administer Fenir. `admin_changes`: what one changed of Fenir's settings, in which answer. `bot`: whose setting, if it is a bot's. `was` and `became`: as they read.
+  { name: "administers", sql: `
+ALTER TABLE bots ADD COLUMN administers INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE admin_changes (
+  id TEXT PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, name TEXT NOT NULL, bot TEXT, was TEXT NOT NULL, became TEXT NOT NULL, created INTEGER NOT NULL
+) STRICT;
+CREATE INDEX admin_changes_message ON admin_changes (message);
+` },
 ]

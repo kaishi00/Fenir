@@ -29,6 +29,7 @@ import { standin } from "../packages/server/test/standin.ts"
 import { meaningStandIn } from "../packages/server/test/meaning.ts"
 import { services } from "../packages/server/test/search-services.ts"
 import * as bots from "./cases/bots.ts"
+import * as admin from "./cases/admin.ts"
 import * as browser from "./cases/browser.ts"
 import * as chats from "./cases/chats.ts"
 import * as chatgpt from "./cases/chatgpt.ts"
@@ -78,7 +79,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chats, tasks, schedules, follows, files, bots, browser, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, people, commands, chats, tasks, schedules, follows, files, bots, admin, browser, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -308,6 +309,8 @@ export async function household(t: TestContext) {
     web: searching, runnerAsks, listen, server, house, told, mark, again, ai, canned, home, address, family, key, people, local, localSecret: localSecret!, shared, sharedSecret, project, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** What every model was sent. */
     asked: () => [...[...canned.read, ...canned.noticed].map((r) => ({ token: undefined, text: JSON.stringify([r.system, r.messages]) })), ...canned.asked.map((r, i) => ({ token: undefined, text: JSON.stringify([r.system, r.messages, canned.notes[i]]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
+    /** Whose key this is, for one that the server made later. */
+    belongs: (key: string, person: string) => { who.set(key, person) },
     /** Every space there is, the project first. */
     spaces: [project, ...Object.values(people).map((p) => p.space)],
     /** All that each person can get out of the server, and what each one's computer was told. */

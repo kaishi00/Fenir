@@ -44,8 +44,8 @@ export function decide(state: State, record: Seen, report?: Report["state"]): De
 
 type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null; chat: string | null; forgot: number | null; whole: Whole | null }
 
-/** `save`: keeps a long text for the tool `read`. `changed`: something is different about a command that a chat shows. */
-export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[]; changed?: (space: string) => void } = {}) {
+/** `save`: keeps a long text for the tool `read`. `key`: what opens Fenir's administration to a command of the owner's, if anything does. `changed`: something is different about a command that a chat shows. */
+export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[]; key?: (a: Access, c: Command, chat: string | null) => string | undefined; changed?: (space: string) => void } = {}) {
   const { goneAfterMs = 60_000, now = Date.now } = o
   /** A waiting runner still has to be heard from in time. */
   const holdMs = Math.min(longestHoldMs, goneAfterMs / 2)
@@ -227,7 +227,8 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                   const c = JSON.parse(row.command) as Command, why = row.state === "queued" && !report ? refusal(server, row.person, c) : undefined
                   if (why) { end(s, row.id, { kind: "refused", why }); break }
                   set(report ? "received" : "sent")
-                  answer.run.push(before.kind === "household" ? { ...c, home: o.home?.() ?? [] } : c)
+                  const key = before.kind === "local" ? o.key?.(server.access(row.person, space), c, row.chat) : undefined
+                  answer.run.push({ ...c, ...(before.kind === "household" ? { home: o.home?.() ?? [] } : {}), ...(key === undefined ? {} : { key }) })
                 } else if (report) set("received")
                 break
               case "take":

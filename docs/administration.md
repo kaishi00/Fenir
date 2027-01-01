@@ -1,0 +1,61 @@
+# Administering Fenir from a bot
+
+Fenir's owner can let a bot of theirs look after Fenir itself: find out what is wrong, read the log and change settings. It is off for every bot until the owner turns on **Allow this bot to administer Fenir** in the bot's profile. The server checks that each time, along with the owner's role, so it counts at once in both directions. Nobody else in the house can turn it on for theirs, and a bot can't turn it on for itself or another.
+
+It never asks for a yes each time. What a bot changed stands under its answer.
+
+## What it can do
+
+| `do` | What | Takes |
+| --- | --- | --- |
+| `status` | Version, computers, model accounts, web search, disk, memory and work that is going on | |
+| `problems` | Answers, commands and schedules of the owner's bots that went wrong, without what was said | `days`, `most` |
+| `logs` | The last lines of Fenir's own log | `lines`, `words` |
+| `models` | The models there are, and accounts whose list couldn't be read | |
+| `settings` | What `set` can change, as it is now, and what only the person can | |
+| `set` | Changes a setting | `name`, `value`, and what the setting needs |
+
+`set` changes these:
+
+| `name` | `value` |
+| --- | --- |
+| `model` | `account/model` as in `models`. Also `bot`, `effort`, `fast` |
+| `reader_model` | `account/model`, or `chat` for that of each chat |
+| `search` | `true` or `false` |
+| `search_service` | `parallel` or `searxng` |
+| `searches_a_day` | A number for each person, or `none` |
+| `search_by_meaning` | `true` or `false` |
+| `tasks_at_once` | 1 to 1000, as in the app |
+| `task_tokens`, `task_tokens_together` | A number from 1000, or `none` |
+| `shared_limit` | A number of tokens, or `none`. Also `account`, `person`, `days` |
+| `bot_name`, `bot_personality`, `bot_instructions` | The whole text. Also `bot`, for another bot |
+
+## Three ways in
+
+- **In a chat or task** the bot has a tool, `fenir`, with the same list. Commands don't have to be allowed for it.
+- **In a command** that runs outside a box on Fenir's own computer: `node <Fenir>/packages/server/src/admin-cli.ts`, where `<Fenir>` is where the program is, such as `/opt/fenir`.
+
+      admin-cli.ts                      what there is
+      admin-cli.ts status
+      admin-cli.ts logs lines=500 words=failed
+      admin-cli.ts set name=model value=chatgpt/gpt-6 effort=high
+
+- **Over HTTP**, from such a command: `GET /v1/admin` says what there is, and `POST /v1/admin` takes `{"do": "logs", "lines": 500}` and gives `{"answer": …}`. The address is in `FENIR_ADDRESS`, and the key for `Authorization: Bearer` in `FENIR_KEY`.
+
+The key belongs to that one command. It opens `/v1/admin` and nothing else, and ends with the command, or when the switch is turned off. It is never the owner's session. Fenir doesn't hide it in what a command prints, because that is kept only once the command has ended, when the key opens nothing.
+
+## What stays the person's
+
+What bots may do (commands, browser, web, administering), which home networks they reach, people, passwords, devices, sign-ins and keys. Changing those would let a bot raise its own rights or get into someone's account. `settings` says how the bots are set, so a bot can tell the person what to change.
+
+Restarting and updating Fenir aren't in the list yet.
+
+## What the switch doesn't hold back
+
+A bot whose commands run outside a box has what the account they run in has. If that account is an administrator of the computer, its commands can change anything about Fenir, whatever the switch says. To rule that out, leave its commands in a box.
+
+Commands outside a box all run in the owner's account. So while one with a key runs, another of the owner's bots with such commands could read the key and use it until the command ends.
+
+## The log
+
+`said.log` in the server's folder, and `said-before.log` with what came before it. Each has up to 1 MB. By the rule for every line in them, they name what went wrong and never what someone wrote.

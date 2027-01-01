@@ -30,6 +30,14 @@ test("receiving the same command twice keeps one", (t) => {
   assert.deepEqual(openRecords(dir).open(), ["command-1"])
 })
 
+test("what goes along with a command can be another when it comes again, and the first counts", (t) => {
+  const records = openRecords(folder(t))
+  assert.equal(records.receive({ ...command("command-1"), key: "one" }), "new")
+  assert.equal(records.receive({ ...command("command-1"), key: "two" }), "known")
+  assert.equal(records.receive(command("command-1")), "known")
+  assert.equal(records.command("command-1").key, "one")
+})
+
 test("an id that comes back with another command is refused", (t) => {
   const records = openRecords(folder(t))
   records.receive(command("command-1"))

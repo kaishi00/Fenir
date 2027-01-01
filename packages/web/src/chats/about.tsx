@@ -123,7 +123,7 @@ function Browses({ bot }: { bot: Bot }) {
   const id = useId(), { value, edit } = useEdit(`${bot.id} browser`), on = value === "true", runs = useEdit(`${bot.id} commands`), [has, setHas] = useState<Allowed>(), [problem, setProblem] = useState(""), [lost, setLost] = useState<string>(), [asking, setAsking] = useState(false), [taking, setTaking] = useState<string>()
   /** Which question is the last. What comes to an older one says how it was before. */
   const asked = useRef(0)
-  const look = () => { const n = ++asked.current; setAsking(true); return askMine("GET", `/v1/bots/${bot.id}/allowed`).then((x) => { if (n !== asked.current) return; setLost(undefined); const a = object(x, "answer"); setHas({ here: a.browser === true, levels: commandLevels.filter((l) => Array.isArray(a.commands) && a.commands.includes(l)), boxed: typeof a.boxed === "string" ? a.boxed : undefined, sites: list(a.allowed, "allowed", (o) => { const w = object(o, "allowed"); return { of: text(w.of, "of"), value: text(w.value, "value"), chat: w.chat === true } }) }) }).catch((e) => { if (n === asked.current && !(e instanceof Over)) setLost((e as Error).message) }).finally(() => { if (n === asked.current) setAsking(false) }) }
+  const look = () => { const n = ++asked.current; setAsking(true); return askMine("GET", `/v1/bots/${bot.id}/allowed`).then((x) => { if (n !== asked.current) return; setLost(undefined); const a = object(x, "answer"); setHas({ here: a.browser === true, administer: a.administer === true, levels: commandLevels.filter((l) => Array.isArray(a.commands) && a.commands.includes(l)), boxed: typeof a.boxed === "string" ? a.boxed : undefined, sites: list(a.allowed, "allowed", (o) => { const w = object(o, "allowed"); return { of: text(w.of, "of"), value: text(w.value, "value"), chat: w.chat === true } }) }) }).catch((e) => { if (n === asked.current && !(e instanceof Over)) setLost((e as Error).message) }).finally(() => { if (n === asked.current) setAsking(false) }) }
   useEffect(() => { void look() }, [bot.id, bot.n])
   async function back(s: Allowed["sites"][number]) {
     if (taking) return
@@ -144,9 +144,20 @@ function Browses({ bot }: { bot: Bot }) {
     {has.boxed !== undefined && <p className="small muted">{has.boxed}</p>}
     {runs.edit?.why && <p className="problem small" role="alert">{runs.edit.why}</p>}
   </section>}
+  {has.administer && <Administers bot={bot} unboxed={level === "ask" || level === "trusted"} />}
   {has.sites.length > 0 && <section><h2 className="label">Does without asking</h2><ul className="allowed">{has.sites.map((s) => <li key={`${s.of} ${s.value}`}><span className="cut">{s.of === "command" ? <code>{s.value}</code> : called(s, has.sites)}{s.chat && <span className="muted"> in some chats</span>}</span><button type="button" className="text-button" aria-label={`Ask again before ${called(s, has.sites)}`} aria-disabled={!!taking} onClick={() => void back(s)}>{taking === s.value ? "Saving" : "Ask again"}</button></li>)}</ul>
     <p className="problem small" role="alert">{problem}</p>
   </section>}</>
+}
+/** Whether it may look after Fenir itself. `unboxed`: its commands can do more there than this switch is about. */
+function Administers({ bot, unboxed }: { bot: Bot; unboxed: boolean }) {
+  const id = useId(), { value, saved, edit } = useEdit(`${bot.id} administers`), on = (edit?.why ? saved : value) === "true"
+  return <section><div className="turn"><div><b id={id}>Allow this bot to administer Fenir</b><p className="small muted" id={`${id}more`}>{bot.name} can see how Fenir is doing, read its log, and change its settings: models, search, limits, and your bots’ names and instructions. It does that without asking, and you see each change under its answer. What bots may do, your home network, people, passwords and keys stay yours.</p></div>
+    <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby={id} aria-describedby={`${id}more`} onClick={() => choose(`${bot.id} administers`, String(!on))} /></div>
+    {unboxed && <p className="small muted">{bot.name}’s commands run outside a box. If your account on that computer is an administrator, they could change anything about Fenir, also with this off.{on && " While one runs, your other bots with such commands could use what this allows."}</p>}
+    {edit?.why && <p className="problem small" role="alert">{edit.why} It stays as it was.</p>}
+    {edit?.how === "waits" && <p className="small muted" role="status">Not saved yet. Until the connection is back, it stays as it was.</p>}
+  </section>
 }
 /** By chat, also while its profile is closed. `cleared`: the chat's `n` then, because what came after that can have made new ones. */
 const cleaning = store<Record<string, { now?: true; cleared?: number | undefined; problem?: string }>>({})
@@ -175,7 +186,7 @@ function Left({ chat, bot }: { chat: Chat; bot: Bot }) {
     <p className="problem small" role="alert">{it?.problem}</p>
   </section>
 }
-type Allowed = { here: boolean; levels: Bot["commands"][]; boxed: string | undefined; sites: { of: string; value: string; chat: boolean }[] }
+type Allowed = { here: boolean; administer: boolean; levels: Bot["commands"][]; boxed: string | undefined; sites: { of: string; value: string; chat: boolean }[] }
 function Default({ bot }: { bot: Bot }) {
   const [problem, setProblem] = useState("")
   return <section><h2 className="label">Default model</h2>

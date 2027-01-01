@@ -20,6 +20,8 @@ export type Command = {
   level: Level; hosts: string[]; timeoutMs: number
   /** Networks that are home besides those the runner sees for itself, as Fenir's owner says. */
   home?: string[]
+  /** Opens Fenir's administration while the command runs, for one whose bot may administer Fenir. Only ever on its way to a runner. */
+  key?: string
 }
 export type Outcome =
   | { kind: "ended"; exitCode: number }
@@ -67,6 +69,7 @@ export function parseCommand(x: unknown): Command {
     hosts: list(c.hosts, "hosts", (h) => text(h, "host")),
     timeoutMs: integer(c.timeoutMs, "timeoutMs", 1, 2 ** 31 - 1), // the longest a timer can wait, 24 days
     ...(c.home === undefined ? {} : { home: list(c.home, "home", (n) => text(n, "network")) }),
+    ...(c.key === undefined ? {} : { key: text(c.key, "key") }),
   }
 }
 

@@ -1,5 +1,5 @@
 // One message. A person's stands in a bubble, and a bot's answer on the page itself.
-import type { AddedFile, Bot, Count, Message, Models, Resulted } from "@fenir/protocol"
+import type { AddedFile, Bot, Count, Did, Message, Models, Resulted } from "@fenir/protocol"
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { WithIt } from "../files/files.tsx"
 import { MadeFiles } from "../files/made.tsx"
@@ -101,6 +101,15 @@ export function Unanswered({ of }: { of: Message }) {
   return <div className="ended"><Sign of="failed" /><div><p><b>This wasn’t answered.</b><span className="muted">Your message is saved. Nothing is asked again unless you say so.</span></p><Again of={of} /></div></div>
 }
 
+type AdminName = Extract<Did, { kind: "administered" }>["name"]
+const ofBot = (bot?: string) => (bot === undefined ? "" : ` of ${bot}`), reads = (x: string) => (x === "true" ? "on" : x === "false" ? "off" : x === "none" ? "no limit" : x === "chat" ? "each chat’s own" : x)
+/** What a bot that may administer Fenir changed. */
+const changedIn: Record<AdminName, (bot?: string) => string> = {
+  model: (bot) => `the default model${ofBot(bot)}`, reader_model: () => "the model that reads chats in the background", search: () => "whether everyone’s bots can search the web", search_service: () => "what searches the web for everyone",
+  searches_a_day: () => "how often each person’s bots may search a day", search_by_meaning: () => "whether everyone’s bots search memories by meaning", tasks_at_once: () => "how many of your tasks run at once",
+  task_tokens: () => "how many tokens a task may use", task_tokens_together: () => "how many tokens tasks that belong together may use", shared_limit: () => "what others may use of your shared models",
+  bot_name: () => "a bot’s name", bot_personality: (bot) => `the personality${ofBot(bot)}`, bot_instructions: (bot) => `the instructions${ofBot(bot)}`,
+}
 export const became = { queued: "It waits for its turn.", running: "It is working on it.", waiting: "It waits.", done: "It is done.", partly: "Part of it is done.", failed: "It didn’t get to the end.", stopped: "It was stopped." }
 /** What Fenir says itself, such as what came of a task. What is only there for the bot isn't shown. */
 export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
@@ -147,6 +156,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task }: { o
     {m.did?.some((d) => d.kind === "command") && <Ran chat={m.chat} all={m.did.filter((d) => d.kind === "command")} />}
     {m.did?.map((d) => d.kind === "asks" ? !writing /* what it still does goes by what holds now */ && <Asks key={d.id} of={d} bot={bot} /> : d.kind === "approval" ? <Approval key={d.id} of={d} bot={bot} here={task ? "task" : "chat"} /> : d.kind === "browsed" ? <p key="browsed" className="remembered small muted"><Icon name="globe" size={16} /><span>{writing ? "Uses its browser" : "Used its browser"}</span>{bot?.browser && last && <button type="button" className="text-button" onClick={openBrowser}>{writing ? "Watch" : "See the page"}</button>}</p> : d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
     {m.did?.map((d) => d.kind === "left-out" && bot && <p key="left-out" className="small muted">{d.count === 1 ? "One important restriction" : `${d.count} important restrictions`} of yours didn’t fit beside this message, so {bot.name} may not have kept to {d.count === 1 ? "it" : "them"}. <a className="text-button" {...linkTo({ id: "memory", bot: bot.id })}>See what it remembers</a></p>)}
+    {m.did?.map((d) => d.kind === "administered" && <p key={d.id} className="small muted">Changed {changedIn[d.name](d.bot)}{d.now || d.was ? ` from ${reads(d.was)} to ${reads(d.now)}.` : ". The text before is in the bot’s profile."}</p>)}
     {/* One answer can do two things with the same one. They only ever come at the end. */}
     {m.did?.map((d, i) => d.kind === "schedule" && <SetBy key={i} of={d.schedule} bot={bot} />)}
     {m.did?.map((d, i) => d.kind === "task" && <p key={i} className="small muted">{became[d.state]} <a className="text-button" {...linkTo({ id: "chat", chat: d.task })}>{d.title}</a></p>)}

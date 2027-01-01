@@ -359,6 +359,12 @@ export const behaviors: Record<string, Behavior> = {
   "commands.doubt": {
     promise: "When nobody knows how a bot's command ended and it could have done anything, the person says whether it happened, and it runs again only if they want that.",
   },
+  "admin.allow": {
+    promise: "Only Fenir's owner lets a bot administer Fenir, for each bot by itself, and it counts from its next step on, both ways. Nothing a bot does or reads turns that on, and it never asks for a yes each time.",
+  },
+  "admin.do": {
+    promise: "A bot that may administer Fenir sees how it is, what went wrong and its log, and changes its settings, in a chat or with a documented command. The person sees each change. What bots may do, home networks, people, sign-ins and keys stay the person's.",
+  },
   "browser.box": {
     promise: "A bot's browser reaches the web only through Fenir's filter, never the home, another person's or bot's profile, or the computer's files. Where that can't be kept, there is no browser.",
     real: ["Linux", "Mac", "Windows"],
