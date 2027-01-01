@@ -306,7 +306,7 @@ describe("a bot that wants to bring its changes in", () => {
     assert.ok(!fs.existsSync(path.join(h.dir, "a.txt")))
     await h.say(q, "once")
     await h.ended(task)
-    assert.equal(fs.readFileSync(path.join(h.dir, "a.txt"), "utf8"), "a\n")
+    assert.equal(fs.readFileSync(path.join(h.dir, "a.txt"), "utf8").replace("\r", ""), "a\n")
     assert.match(h.results(task)[1]!, /in main now/)
     await h.more(task, write("a.txt", "b\n"), merge)
     await h.say(await h.open(task), "declined")
@@ -322,7 +322,7 @@ describe("a bot that wants to bring its changes in", () => {
     h.steps.push(merge)
     await h.say(q, "once")
     await h.ended(task)
-    assert.equal(fs.readFileSync(path.join(h.dir, "a.txt"), "utf8"), "a\n")
+    assert.equal(fs.readFileSync(path.join(h.dir, "a.txt"), "utf8").replace("\r", ""), "a\n")
     assert.equal((await h.cards("approval", task)).length, 1)
   })
 
