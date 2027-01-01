@@ -16,9 +16,11 @@ comes from an account in a data folder of Fenir, which is only read.
 With `--dry --out first-run` alone, a stand-in plays the model and gets all of them
 right, to see that everything works. That costs nothing.
 
-It stops at `--most` tokens, and can be started again with the same `--out`. That
-folder then has a table of the two ways, and `read.md` with all that was said and
-done. Words settle what was right, and a person reads the rest. With
-`--at-once`, more requests can run side by side, if the account allows it. What
-they waited for the account is in the table, as it holds up several tasks more
-than one.
+It stops at `--most` tokens, and can be started again with the same `--out`. For
+each request on its way it keeps `--longest` free, the longest answer that the
+model can give (131,072 tokens for GLM-5.4), so it stops before the limit and
+never after it. That folder then has a table of the two ways, and `read.md` with
+all that was said and done. Words settle what was right, and a person reads the
+rest. With `--at-once`, more requests can run side by side, if the account
+allows it. What they waited for the account is in the table, as it holds up
+several tasks more than one.

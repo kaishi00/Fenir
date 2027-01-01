@@ -30,12 +30,10 @@ export function accountIn(dir: string, name: string): Asker {
   throw new Error(`No account there has "${name}" in its name and a key.`)
 }
 
-/** Kept free for an answer, so that requests side by side can't go past the limit together. One that gets longer takes this much again, or is cut off when there isn't that much left. */
-const written = 10_000
 /** About what a request holds, and rather too much. */
-const sizeOf = (r: AskRequest) => Math.ceil(JSON.stringify([r.system, r.messages, r.tools]).length / 3)
-/** `most`: tokens in all, those of earlier runs in `log` too, and what is on its way now. `atOnce`: requests. Nothing was read when a provider says "too often", so that one is sent again. */
-export async function counted(from: Asker, o: { log: string; most: number; atOnce: number; pauses?: number[] }): Promise<Account> {
+const sizeOf = (r: AskRequest) => Math.ceil(Buffer.byteLength(JSON.stringify([r.system, r.messages, r.tools])) / 2)
+/** `most`: tokens in all, those of earlier runs in `log` too. `longest`: the longest answer that the model can give, thinking and calls too. That much is kept free for each request on its way, so the limit holds whatever comes. `atOnce`: requests. Nothing was read when a provider says "too often", so that one is sent again. */
+export async function counted(from: Asker, o: { log: string; most: number; longest: number; atOnce: number; pauses?: number[] }): Promise<Account> {
   const asked: Asked[] = fs.existsSync(o.log) ? fs.readFileSync(o.log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []
   const spent = () => asked.reduce((n, r) => n + (r.atMost ?? r.input + r.output), 0), pauses = o.pauses ?? [10_000, 20_000, 40_000, 60_000, 90_000, 120_000]
   let free = o.atOnce, held = 0
@@ -54,19 +52,18 @@ export async function counted(from: Asker, o: { log: string; most: number; atOnc
       models: async () => models,
       async ask(r: AskRequest) {
         const at = Date.now()
-        let sent = at, a: Answer | undefined, end = "done", holds = 0, room = 0, letters = 0
-        const over = new AbortController(), size = sizeOf(r)
-        const hold = (n: number) => { if (spent() + held + n > o.most) throw new Error("The tokens for this are used up."); held += n; holds += n }
-        // What it asks tools for isn't heard, but that is short in these jobs.
-        const count = (text: string) => { letters += text.length; if (letters / 3 > room && !over.signal.aborted) try { hold(written); room += written } catch (e) { over.abort(e) } }
-        const mine: AskRequest = { ...r, signal: AbortSignal.any([r.signal, over.signal]), write(t) { count(t); r.write(t) }, think(t) { count(t); r.think?.(t) } }
+        let sent = at, a: Answer | undefined, end = "done", holds = 0
+        const size = sizeOf(r)
         await enter(r.signal)
         try {
           for (let tries = 0; ; tries++) {
-            if (!holds) { hold(size + written); room = written }
+            if (!holds) {
+              if (spent() + held + size + o.longest > o.most) throw new Error("The tokens for this are used up.")
+              held += holds = size + o.longest
+            }
             sent = Date.now()
             try {
-              const got = await from.ask(mine)
+              const got = await from.ask(r)
               if (!("wait" in got)) a = got
               return got
             } catch (e) {
@@ -78,7 +75,7 @@ export async function counted(from: Asker, o: { log: string; most: number; atOnc
           leave()
           held -= holds
           const known = a?.tokens, unsure = !known && holds > 0
-          const one: Asked = { model: r.model, run, at, waited: sent - at, took: Date.now() - sent, input: known?.input ?? (unsure ? size : 0), output: known?.output ?? Math.ceil(letters / 3), cached: known?.cached ?? 0, ...(unsure ? { atMost: holds } : {}), end }
+          const one: Asked = { model: r.model, run, at, waited: sent - at, took: Date.now() - sent, input: known?.input ?? (unsure ? size : 0), output: known?.output ?? 0, cached: known?.cached ?? 0, ...(unsure ? { atMost: holds } : {}), end }
           asked.push(one)
           fs.appendFileSync(o.log, `${JSON.stringify(one)}\n`)
         }
