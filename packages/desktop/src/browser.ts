@@ -7,12 +7,13 @@ import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { clipboard, type BrowserWindow, type IpcMainInvokeEvent, type Rectangle, type Session, type WebContents } from "electron"
 import type { Input, Stand } from "@fenir/browser/pages"
-import { openHome, openWayOut } from "@fenir/home"
+import { openWayOut } from "@fenir/home"
 import { id, isId, list, object, text } from "@fenir/protocol"
 import { openAsks, type Doing } from "../../runner/src/asks.ts"
 import { doInBrowser } from "../../runner/src/browser-asks.ts"
 import { openKept } from "./kept.ts"
 import { openPages, type Pages } from "./pages.ts"
+import { openWay } from "./way.ts"
 
 /** What Fenir's page can ask for. `show`: the browser of this chat's bot is to be seen at this place, if it is free to come here. */
 export type Ask =
@@ -34,13 +35,13 @@ type Back = { at: string; space: string; chat: string }
 /** `fenir`: the address of the person's Fenir, and `own`: where they are signed in to it. */
 export function openBotBrowser(o: { folder: string; own: Session; fenir: () => string | undefined; window: () => BrowserWindow | undefined }) {
   const spaces = new Map<string, Promise<{ pages: Pages; close(): Promise<void> }>>()
-  let home: string[] = [], shown: Shown | undefined, asks: { at: string; close(): Promise<void> } | undefined, turn = 0, gone: NodeJS.Timeout | undefined
+  let home: string[] = [], doors: string[] = [], shown: Shown | undefined, asks: { at: string; close(): Promise<void> } | undefined, turn = 0, gone: NodeJS.Timeout | undefined
   const call = (method: string, at: string, body?: object) => o.own.fetch(`${o.fenir()}${at}`, { method, headers: { origin: o.fenir()! }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(15_000) })
 
   /** One person's pages. Another who signs in here has others, and never gets at these. */
   const of = (space: string) => spaces.getOrInsertComputed(space, () => {
     const opening = (async () => {
-      const folder = path.join(o.folder, "browsers", space), filter = openWayOut(openHome({ networks: () => home }))
+      const folder = path.join(o.folder, "browsers", space), filter = openWayOut(openWay({ networks: () => home, doors: () => doors, at: o.fenir }))
       fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
       filter.listen(0, "127.0.0.1")
       await once(filter, "listening")
@@ -61,6 +62,7 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
   const doing: Doing = async (space, what, how) => {
     const w = object(what, "what")
     home = list(w.home, "home", (n) => text(n, "network"))
+    doors = list(w.doors, "doors", (d) => text(d, "door"))
     const { pages } = await of(space), s = shown
     // It goes on elsewhere, so what is shown here would only be the old one. The person can bring it back.
     if (w.do === "leave" && s?.pages === pages && s.bot === w.bot) { hide(); tell({ chat: s.chat, problem: "This browser was opened somewhere else." }) }

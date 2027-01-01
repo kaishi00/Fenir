@@ -58,7 +58,7 @@ async function home(t: TestContext, aliveMs = 100) {
   // Fenir's own computer, which notes what it is asked.
   const chats = openChats(server), clock = { now: Date.now(), system: "linux" }, own: any[] = [], fenirs = place()
   const runnerAsks = { connected: () => true, ask: async (_a: unknown, _r: string, _to: string, what: any, how: any = {}): Promise<any> => { own.push(what); return fenirs.answer(what, how) } }
-  const far = openReaches(server, { saved: () => ({ home: "closed", administer: false }), port: () => undefined, doors: () => [] })
+  const far = openReaches(server, { saved: () => ({ home: "closed", administer: false }), port: () => undefined, doors: () => ["fenir.example.com"] })
   /** As after a restart, it knows only what was written down. */
   const again = () => openBrowser(chats, { ready: () => "own", runnerOf: () => undefined, preparing: () => undefined, platform: () => clock.system, portion: () => usualPortion }, runnerAsks, server.secrets, () => [], far, appAsks, () => clock.now), browser = again()
   async function of(secret: string) {
@@ -84,6 +84,7 @@ test("a bot's browser comes to the app that asks for it, and is back on Fenir's 
   assert.equal(h.own.at(-1).do, "leave", "there is never more than one")
   await h.browser.act(ana.a, ana.chat, read)
   assert.deepEqual([acts(h.own), app.acts()], [2, 1])
+  assert.deepEqual(app.asked.at(-1).doors, ["fenir.example.com"], "it opens Fenir to no bot either")
   await app.close()
   await until("it is gone", () => !h.appAsks.connected(ana.me.session))
   await h.browser.act(ana.a, ana.chat, read)

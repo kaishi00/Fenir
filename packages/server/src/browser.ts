@@ -94,7 +94,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     follow(keyOf(a, bot))
     void cleanApp(a, app).catch(() => {})
   }
-  const toApp = (a: Access, app: string, what: object, how: Parameters<RunnerAsks["ask"]>[4] = {}) => appAsks!.ask(a, app, "browser", { ...what, home: home() }, how)
+  const toApp = (a: Access, app: string, what: What, how: Parameters<RunnerAsks["ask"]>[4] = {}) => appAsks!.ask(a, app, "browser", { ...what, home: home(), doors: far(a, what.bot ?? "").fenir.doors }, how)
   /** By space: what was kept of bots and chats that are gone is removed. */
   const tidied = new Map<string, Promise<void>>()
   /** The spaces whose browser was used since the server started. */
