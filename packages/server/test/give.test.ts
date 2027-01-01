@@ -68,7 +68,7 @@ describe("a file from a bot's folder", { tags: ["file.give"] }, () => {
     assert.equal((await h.made()).length, 1)
   })
 
-  test("nothing from outside the folder, by whatever way", { tags: ["person.apart"] }, async (t) => {
+  test("nothing from outside the folder, by whatever way", { tags: ["household.isolation"] }, async (t) => {
     const h = await home(t), other = await h.a.chat(h.ana, h.bot.id), secret = path.join(h.dir, "secret.txt"), names = ["../../../../secret.txt", secret, "door/secret.txt", "."]
     assert.match(await h.run({ give: ["a.txt"] }), /no command has run in it/)
     await h.run({ command: "echo begun" })
@@ -94,7 +94,7 @@ describe("a file from a bot's folder", { tags: ["file.give"] }, () => {
     assert.match(await h.run({ give: [windows ? "own.txt" : "latest.txt"] }), /^Given: /)
   })
 
-  test("nothing from outside either while a command changes the folder", { tags: ["person.apart"], timeout: 120_000 }, async (t) => {
+  test("nothing from outside either while a command changes the folder", { tags: ["household.isolation"], timeout: 120_000 }, async (t) => {
     const h = await home(t), out = path.join(h.dir, "out"), [sub, own, link] = ["sub", "own", "link"].map((n) => path.join(h.work, n)) as [string, string, string]
     await h.run({ command: "echo begun" })
     for (const [dir, text] of [[out, "a secret"], [sub, "fine"]] as const) { fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, "x.txt"), text) }
@@ -106,7 +106,7 @@ describe("a file from a bot's folder", { tags: ["file.give"] }, () => {
     await until("it to stop", () => change.signalCode !== null || change.exitCode !== null)
   })
 
-  test("nothing if the folder itself leads elsewhere", { tags: ["person.apart"] }, async (t) => {
+  test("nothing if the folder itself leads elsewhere", { tags: ["household.isolation"] }, async (t) => {
     const h = await home(t), out = path.join(h.dir, "out")
     await h.run({ command: "echo begun" })
     fs.mkdirSync(out)

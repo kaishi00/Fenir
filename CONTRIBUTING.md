@@ -151,6 +151,8 @@ summary links the PR's run that has it. To run one behavior's tests:
   run too if it changes something about updates or installing. CI does all of it on
   main every day, and a release needs such a run of its commit, started by hand if
   there is none.
+- A new step of a database is a file of its own in `packages/server/src/steps`, whose README says how it is
+  named. Nothing is added to `tables.ts` any more, so that two changes can both bring a step.
 - A browser test that measures how long something takes has the tag `@speed`, so
   that CI runs it alone. A test whose commands run in a box, or that closes a
   folder, works in `homeFolder`, since CI keeps other temporary files on another

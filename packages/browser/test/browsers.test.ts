@@ -735,27 +735,35 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
   })
 
   test("a file that the person asked for stays theirs also when the bot asks for the same one in another part of the page", async (t) => {
-    // The person's comes last here.
-    let asked = 0
+    // Each is let through by hand: the bot's first, and the person's once the bot heard of that.
+    const waiting: (() => void)[] = []
     const p = await person(t, (q, r) => {
-      if (q.url === "/same") { const who = asked++ ? "bot" : "person"; return void setTimeout(() => r.writeHead(200, { "content-disposition": `attachment; filename="${who}.txt"` }).end("x"), who === "bot" ? 500 : 3000) }
+      if (q.url === "/same") { const who = waiting.length ? "bot" : "person"; return void waiting.push(() => r.writeHead(200, { "content-disposition": `attachment; filename="${who}.txt"` }).end("x")) }
       r.end(`<input aria-label=Name oninput="a.src = '/same'"><button onclick="b.src = '/same'">Get it</button><iframe id=a></iframe><iframe id=b></iframe>`)
-    }), b = p.browsers
+    }), b = p.browsers, told = /both asked for.*new tab/
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await b.takeOver("nova", "c1")
     await b.input("nova", "c1", { do: "key", key: "Tab" })
     await b.input("nova", "c1", { do: "text", text: "x" })
-    await until("the file", () => asked === 1)
+    await until("the person's", () => waiting.length === 1)
     await b.handBack("nova", "c1")
-    const { page } = await b.act("nova", "c1", { do: "read" }), all = [await b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Get it/), page: page!.number })]
-    assert.equal(asked, 2, all[0]!.why)
-    await pause(3500)
-    all.push(await b.act("nova", "c1", { do: "read" }))
-    assert.ok(!all.flatMap((x) => x.files ?? []).some((f) => f.name === "person.txt"))
-    // What it asks for once nothing of the person's is on its way is its own.
-    await pause(10_000)
-    const own = await b.act("nova", "c1", { do: "click", ref: ref(all[1]!.page!.text, /Get it/), page: all[1]!.page!.number })
-    assert.deepEqual(own.files?.map((f) => f.name), ["bot.txt"], own.why)
+    const files: string[] = [], act = async (a: Parameters<typeof b.act>[2]) => { const d = await b.act("nova", "c1", a); files.push(...(d.files ?? []).map((f) => f.name)); return d }
+    const { page } = await act({ do: "read" }), click = act({ do: "click", ref: ref(page!.text, /Get it/), page: page!.number })
+    await until("the bot's", () => waiting.length === 2)
+    waiting[1]!()
+    let d = await click
+    const hears = async () => { for (const end = Date.now() + 30_000; !told.test(d.page?.text ?? "");) { assert.ok(Date.now() < end, "it hears nothing"); d = await act({ do: "read" }) } }
+    await hears()
+    waiting[0]!()
+    d = await act({ do: "read" })
+    await hears()
+    assert.deepEqual(files, [])
+    // Its own comes as it was told.
+    const own = act({ do: "open", tab: "new", address: "http://site.test/same", page: d.page!.number })
+    await until("its own", () => waiting.length === 3)
+    waiting[2]!()
+    await own
+    assert.deepEqual(files, ["bot.txt"])
   })
 
   const give = async (b: import("../src/index.ts").Browsers) => { for (let from = 0; from < report.length; from += 1 << 19) await b.give("nova", "c1", { id: "f1", name: "Zürich.pdf", type: "application/pdf", size: report.length }, from, report.subarray(from, from + (1 << 19))) }
