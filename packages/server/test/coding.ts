@@ -10,7 +10,7 @@ import { openCode } from "../../runner/src/code.ts"
 import { openJobs } from "../../runner/src/jobs.ts"
 import { runLoop } from "../../runner/src/loop.ts"
 import { openRecords } from "../../runner/src/records.ts"
-import { folder, until } from "../../runner/test/helpers.ts"
+import { homeFolder, until } from "../../runner/test/helpers.ts"
 import { openPairing } from "../src/pairing.ts"
 import type { Role } from "../src/storage.ts"
 import { app } from "./app.ts"
@@ -24,7 +24,7 @@ export async function home(t: TestContext, o: { level?: Bot["commands"]; role?: 
   const { level = "contained", role = "owner" } = o, clock = { ahead: 0 }, a = await app(t, { memory: true, now: () => Date.now() + clock.ahead }), ana = a.person("Ana", role), chat = await a.chat(ana)
   const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind)
   pairing.local(ana.person, "home", process.platform, kind)
-  const at = folder(t), dir = path.join(folder(t), "kitchen"), { ask } = a.ai
+  const at = homeFolder(t), dir = path.join(homeFolder(t), "kitchen"), { ask } = a.ai
   a.db(ana).prepare("UPDATE bots SET commands = ?").run(level)
   let stop = async () => {}
   function runs(): void {
