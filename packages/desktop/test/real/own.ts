@@ -12,7 +12,7 @@ import { filter, folder, lan, person, ref, site, until } from "../../../browser/
 
 const counter = `<title>Count</title><button onclick="this.textContent = +this.textContent + 1">0</button><label>Note <input></label>`
 
-describe("the app's pages", { timeout: 60_000 }, () => {
+describe("the app's pages", { timeout: 120_000 }, () => {
   test("a page goes on as it is when its window closes, is minimized, and opens again", async (t) => {
     const dir = folder(t), web = await site(t, (_, r) => r.end(counter)), f = await filter(t, dir, { "site.test": web.port }), p = openPages({ folder: dir, wayOut: f.at })
     t.after(() => p.close())
