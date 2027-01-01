@@ -458,6 +458,10 @@ describe("a bot that acts on a result", { tags: ["schedule.act"] }, () => {
     await a.send(ana, home, "Cancel the release 5 watch")
     await until("it to be canceled", async () => (await one(id)).schedule.state === "canceled")
     assert.deepEqual(await others(), [])
+    // Canceled by the bot once more, as an answer that begins again does, it can still be taken back with all of it.
+    a.ai.next.push([{ name: "reminder", input: { do: "cancel", code: `r-${id.slice(0, 8)}`, quote: "Cancel the release 5 watch" } }])
+    await a.send(ana, home, "Cancel the release 5 watch")
+    await a.answered(ana, home)
     await a.ok(ana, "POST", `/v1/schedules/${id}/undo`)
     assert.deepEqual([(await one(id)).schedule.state, (await one(one1)).schedule.state, ...(await others()).map((s) => [s.at, s.state]).sort()], ["on", "canceled", ["2027-01-09T09:00", "paused"], ["2027-01-10T09:00", "on"]])
   })
@@ -689,5 +693,8 @@ test("a scheduled task goes with the model that set it, also a plan, and with th
   await a.ok(ana, "PATCH", of, { taskModel: null })
   assert.deepEqual(await weather("Every morning look up the weather in Tavira again", "Weather again"), ["on", model])
   await a.ok(ana, "PATCH", of, { model: plan })
+  // Asked again with another model in the chat, it is still there once.
+  assert.deepEqual(await weather("Every morning look up the weather in Tavira again", "Weather again"), ["on", model])
+  assert.equal(parseSchedules(await a.ok(ana, "GET", "/v1/schedules")).schedules.filter((s) => s.job?.title === "Weather again").length, 1)
   assert.deepEqual(parseSchedules(await a.ok(ana, "GET", "/v1/schedules")).schedules.find((s) => s.job?.title === "Weather again")!.job!.model, model)
 })
