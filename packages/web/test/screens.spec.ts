@@ -137,7 +137,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "Inbox": (_, open) => open("scheduled", { ...ran, path: "/inbox" }),
   "a scheduled task and what came of it": (_, open) => open("scheduled", { ...ran, path: "/coming-up/schedule-1" }),
   "a scheduled task being set": async (page, open) => { await open("scheduled", { ...ran, path: "/coming-up" }); await button(page, "Add a scheduled task").click(); await page.getByLabel("Let Fenir act").check() },
-  "a check being set": async (page, open) => { await open("scheduled", { ...ran, path: "/coming-up" }); await button(page, "Add a check").click(); await page.getByLabel("Let Fenir look into").check() },
+  "a check being set": async (page, open) => { await checks(page); await open("scheduled", { ...ran, path: "/coming-up" }); await button(page, "Add a check").click(); await page.getByLabel("Let Fenir look into").check() },
   "a check and how it went": async (page, open) => { await checks(page); await open("scheduled", { ...ran, path: "/coming-up/schedule-1" }) },
   "what a check found": async (page, open) => { await checks(page); await open("scheduled", { ...ran, path: "/chat/chat-3" }) },
   "what a bot does with what came of one": (_, open) => open("scheduled", { ...ran, path: "/chat/chat-1" }),
