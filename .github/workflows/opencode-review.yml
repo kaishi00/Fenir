@@ -837,6 +837,13 @@ jobs:
               Household isolation, authentication, data integrity and the
               permission boundaries a person set are not such restrictions, and
               weakening one in the name of autonomy is critical.
+              CONTRIBUTING.md lists under "What that means for a limit" what
+              Eric decided. Check each limit the PR adds or touches against
+              it, and flag as major: work that ends, or something that is
+              dropped, without a word when a limit is reached; a failure that
+              can pass and ends the work at once; a wait for a person that
+              takes a place from other work or takes back control by itself;
+              a count in place of the real memory, disk or processes.
             - Crash recovery: a command's ID stops a second run only if what
               happened was durably recorded. A side effect that can happen
               before its result is saved must end as "outcome unknown" after
