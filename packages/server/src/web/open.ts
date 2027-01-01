@@ -43,6 +43,7 @@ export function openOutside(home: Home, o: { names?: () => string[]; also?: { ad
     const port = Number(url.port || (url.protocol === "https:" ? 443 : 80)), name = url.hostname.replace(/^\[|\]$/g, "")
     if (!/^https?:$/.test(url.protocol)) throw new Refused("Only addresses that begin with http or https can be opened.")
     if (url.username || url.password) throw new Refused("An address with a name or a password in it isn't opened.")
+    if (url.port === "0") throw new Refused("There is no site at this address.") // the program would take the usual one instead
     if (o.names?.().includes(name.replace(/\.$/, "").toLowerCase())) throw new Refused("That is Fenir's own address, which isn't opened.")
     const ips = net.isIP(name) ? [{ address: name, family: net.isIP(name) }] : await resolve(name).catch(() => [])
     if (!ips.length) throw new Refused("There is no site at this address.")

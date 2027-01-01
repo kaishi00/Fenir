@@ -10,7 +10,7 @@ import { Refused } from "../commands.ts"
 import { forgotIn } from "../memory/readable.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { openThreads } from "../threads.ts"
-import { estimate, partOfAnswer, takenIn } from "../tokens.ts"
+import { estimate } from "../tokens.ts"
 import { known } from "../web/addresses.ts"
 import { tidy } from "../web/open.ts"
 import { didOnWeb, writingIn } from "../web/pages.ts"
@@ -58,8 +58,8 @@ function shown(r: Row, what: string, text: string, tokens: number, rest = "Cut h
   return top + clean.slice(0, fits(clean, room - Buffer.byteLength(cutHere))) + cutHere + end
 }
 
-/** `roomOf`: the tokens that the model of a chat has room for. `open`: opens the page at an address and saves it here, and gives its ID. */
-export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat: string) => number, now: () => number = Date.now, open?: (a: Access, chat: string, address: string, signal: AbortSignal) => Promise<string>) {
+/** `leftIn`: the tokens that the answer that is being written in a chat can still take in. `open`: opens the page at an address and saves it here, and gives its ID. */
+export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat: string) => number, now: () => number = Date.now, open?: (a: Access, chat: string, address: string, signal: AbortSignal) => Promise<string>) {
   const threads = openThreads<Asked | Shorten, Found[] | string | null>(new URL("./worker.ts", import.meta.url))
   chats.onOpen((db) => { db.prepare("DELETE FROM long WHERE whole = 0").run() }) // the server stopped while it was saved
 
@@ -122,13 +122,11 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
     throw new Refused(`${nothing}${some.length ? ` ${like.length ? "Several files are called something like it" : "Files that they gave you"}:\n${some.map((f) => `${codeOf(f.id)}: "${short(f.name)}"`).join("\n")}` : ""}`)
   }
   /** What the answer that is being written may still take in with one result. */
-  function left(db: Db, a: Access, chat: string): number {
-    return Math.min(mostInResult, Math.floor(partOfAnswer * roomOf(a, chat) - takenIn(db, writingIn(db, chat))))
-  }
+  const left = (a: Access, chat: string): number => Math.min(mostInResult, leftIn(a, chat))
 
   /** How much one more result may hold. Throws if that is next to nothing. */
   function room(a: Access, chat: string): number {
-    const n = left(chats.open(a), a, chat)
+    const n = left(a, chat)
     if (n < least) throw new Refused("There is no more room in this answer. Answer with what you have, and say what you didn't get to.")
     return n
   }
@@ -169,7 +167,7 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
       const db = chats.open(a), { bot } = chats.get(a, chat), address = open && known(db, chat, what)
       if (address === undefined) find(db, bot, chat, what)
       room(a, chat)
-      const r = find(db, bot, chat, address === undefined ? what : codeOf(await open!(a, chat, address, signal))), tokens = left(db, a, chat), did = address === undefined ? {} : didOnWeb(db, writingIn(db, chat))
+      const r = find(db, bot, chat, address === undefined ? what : codeOf(await open!(a, chat, address, signal))), tokens = left(a, chat), did = address === undefined ? {} : didOnWeb(db, writingIn(db, chat))
       const get = db.prepare("SELECT at, heading, page, text FROM pieces WHERE long = ? AND at = ?"), one = (at: number) => get.get(r.id, at) as Found | undefined
       if (piece !== undefined) {
         const p = one(piece as number)

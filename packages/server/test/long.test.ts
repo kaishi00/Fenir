@@ -124,6 +124,24 @@ describe("reading", () => {
     assert.ok(read() > 4000 && read() <= 5400, `${read()} tokens`) // two thirds of its 8,000
   })
 
+  test("what stands before it takes room too, and a model chosen meanwhile is for the next answer", async (t) => {
+    const h = await home(t, { small: 8000 }), read = () => Number(h.a.db(h.ana).prepare("SELECT total(tokens) AS n FROM step_counts WHERE failed = 0 AND message = (SELECT id FROM messages ORDER BY rowid DESC LIMIT 1)").get()!.n)
+    const choose = (chat: string) => h.a.ok(h.ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "stand-in-small" } })
+    const reads = async (chat: string, n: number) => { const { code } = await h.save({ kind: "page", chat, name: "A book", text: "The river was near the harbour. ".repeat(3000) }); for (let i = 1; i <= n; i++) h.a.ai.next.push({ name: "read", input: { what: code, piece: i } }) }
+    const chat = await h.open(), other = await h.open()
+    await choose(chat)
+    await reads(chat, 5)
+    const m = await h.say(chat, `Go on. ${"Look at the river. ".repeat(600)}`)
+    assert.deepEqual([m.state, m.problem], ["done", undefined])
+    assert.ok(read() > 500, `${read()} tokens`)
+    await reads(other, 8)
+    const { ask } = h.a.ai
+    let changed: Promise<unknown> | undefined
+    t.mock.method(h.a.ai, "ask", async (r: Parameters<typeof ask>[0]) => { await (changed ??= choose(other)); return ask(r) })
+    assert.equal((await h.say(other, "Go on")).state, "done")
+    assert.ok(read() > 12_000, `${read()} tokens`)
+  })
+
   test("twenty readings leave what was already there as it was", async (t) => {
     const h = await home(t), chat = await h.open(), { code } = await h.save({ kind: "page", chat, name: "A book", text: book(24, () => "") })
     for (let i = 1; i <= 20; i++) await h.read(chat, { what: code, piece: i })

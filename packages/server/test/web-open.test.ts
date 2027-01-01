@@ -67,6 +67,7 @@ test("nothing but a usual address of a website is opened", { tags: ["web.read"] 
   assert.equal(s.connections, 0)
   await assert.rejects(s.outside.check("http://10.0.0.1/"), { message: home })
   await s.outside.check(`http://good.test:${s.port}/`)
+  await assert.rejects(s.outside.check("http://good.test:0/"), /no site/) // it would go to port 80
   assert.equal(s.connections, 0)
 })
 
