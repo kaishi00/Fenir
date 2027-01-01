@@ -203,7 +203,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A task can wait for others and begins with what came of them. If one of them isn't done, it says so or goes on with what there is, as was said before. Tasks never wait for each other in a circle.",
   },
   "task.tell": {
-    promise: "Tasks for one thing tell each other what they find, and the bot hears of what was found about work that was finished by then. That never counts as the person's words, a permission or an order.",
+    promise: "Tasks for one thing tell each other what they find, and the bot hears of what was found about work that was finished by then. One that someone writes to hears first what the others have done, so nothing is done twice. That never counts as the person's words, a permission or an order.",
   },
   "task.ask": {
     promise: "A task can ask another one and waits for the answer. One whose own work doesn't go on, since it is finished or waits, answers without changing anything.",

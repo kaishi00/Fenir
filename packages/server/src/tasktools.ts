@@ -136,7 +136,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
           ...(all ? { repository: words(`Only to change code: ${all.length ? `${all.map((r) => r.name).join(", ")}, or the` : "the"} folder or address of ${all.length ? "another" : "its"} Git repository`) } : {}),
         } } } : {}
       },
-      description: "Starts long work beside this chat. It runs by itself, sees nothing of this chat but the goal, the person's last words and their files, and what comes of it arrives here. Answer short questions yourself. Give one task all that the person asks for, also if it has several parts: it is faster than several, and no part misses what another finds. Start several only for long parts that need nothing of each other, or if the person wants that. To do something here with what comes of them, such as one list, give each \"then\". Else you aren't asked to go on.",
+      description: "Starts long work beside this chat. It runs by itself, sees nothing of this chat but the goal, the person's last words and their files, and what comes of it arrives here. Answer short questions yourself. One task does all that they ask for, also several parts: more are slower, and miss what another finds. Start more only for long parts that need nothing of each other, or if they want that. To do something here with what comes of them, give each \"then\", else you aren't asked to go on.",
       input: goal,
       async run(a, chat, input, signal) {
         const db = chats.open(a), now = writing(db, chat), id = randomUUID(), name = text(input, "repository"), bot = text(input, "bot") ? botCalled(a, chat, text(input, "bot")) : undefined

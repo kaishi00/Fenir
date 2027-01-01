@@ -12,7 +12,7 @@ Eric approved the plan on 2026-12-30. Runs with real models (part 3 and the codi
 | --- | --- | --- |
 | 1. Waits, groups and history. Built | Once tasks are on main | New: `packages/server/src/together.ts`, `packages/server/test/together.test.ts`. Changes `tasks.ts`, `tasktools.ts`, `fromCard` in `context.ts` |
 | 2. Findings, questions and helpers. Built | After 1 | New: `packages/server/src/between.ts`, `packages/server/test/between.test.ts`. Changes `tasks.ts`, `tasktools.ts`, `context.ts`, and `runTool` and `send` in `answers.ts` |
-| 3. First measurement | After 2, and web search and files. With Eric's yes | `scripts/stage4/together/` |
+| 3. First measurement. Done without code | After 2, and web search and files. With Eric's yes | `scripts/stage4/together/` |
 | 4. Handing work to another bot. Built | After 2, and commands with approvals | New: `packages/server/src/handing.ts`, `routes/handing.ts`, `gate/cases/handing.ts` |
 | 5. Code. Built | After 2, and coding in a repository | New: `packages/server/src/code/beside.ts`. Changes the coding tasks' files |
 | 6. Screens | After 2, and the screens for tasks. The exceptions in Settings after 4 | `packages/web` |
@@ -234,7 +234,28 @@ Recorded for each run, all from what Fenir saves: work completed against the kno
 
 **Fixed before the first run:** a group has to be faster or more often right than one task, or bots are told to split less. A second look is built only if findings miss something that matters in more than 2 of the 12 jobs, a trial over the saved events catches at least half of that, and it raises fewer false alarms than it finds connections. It is then tried on the runs that missed something, and a sample of what it passed over is read too.
 
-About 2,000,000 tokens for one pass, an estimate. **Ask Eric first.**
+About 2,000,000 tokens for one pass, an estimate. Eric said yes on 2027-01-01, for up to that many and without the coding job, which needs its own yes.
+
+**What came of it,** on 2027-01-01 with GLM-5.4, each of the eleven jobs without code once each way, with the same words to the bot but whether to start one task or several:
+
+| | One task | Several |
+|---|---|---|
+| Right | 10 of 11 | 10 of 11 |
+| Seconds, all added up | 816 | 1,908 |
+| Tokens, new and reused | 209,281 | 795,666 |
+| Requests | 68 | 136 |
+| Written by the model, in tokens | 25,441 | 142,565 |
+
+One task was marked wrong by a check that was too strict, which is corrected. Several were wrong once for real: a task that the person wrote to did the other one's work a second time. In two more jobs the bot hadn't tied its tasks together, and a wrong text stood there for a while before the right one was saved. None of the 8 messages between tasks changed what the one that got it did. Each was tried once, so a single number can be chance.
+
+So by the rule above:
+
+- **Bots are told to split less.** `start_task` says that one task does all that is asked, and when several make sense.
+- **No second look.** One job missed something that mattered, and the rule asks for more than 2.
+- A task that someone writes to hears first what those that belong with it have done (`hearsOfDone` in `tasks.ts`).
+- A task that was started without `then` belongs with the others once another one is to begin `after` it. That was refused before, and then the bot did the work twice.
+
+**Seen beside it:** one answer's tool calls run one after the other (`packages/engine/src/loop.ts`), also those that only look something up. In the first job 64 of one task's 89 seconds were 12 such calls.
 
 # Part 4: Handing work to another bot
 
