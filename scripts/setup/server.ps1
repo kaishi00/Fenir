@@ -31,7 +31,9 @@ function Stop-Fenir {
 $before = $null
 $trying = Join-Path $programs 'trying.json'
 function Test-Answers($seconds) {
-  for ($i = 0; $i -lt $seconds; $i++) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "$at/v1/house" | Out-Null; return $true } catch { Start-Sleep 1 } }
+  # By the clock: to be refused takes Windows two seconds each time.
+  $end = (Get-Date).AddSeconds($seconds)
+  while ((Get-Date) -lt $end) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "$at/v1/house" | Out-Null; return $true } catch { Start-Sleep 1 } }
   $false
 }
 function Restore-Before {
