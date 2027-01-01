@@ -40,7 +40,7 @@ export function TaskBeside({ id, beside }: { id: string; beside: string | undefi
 
 /** What a task in the panel changed, in its place there. */
 export function ChangesBeside({ chat, bot }: { chat: Parameters<typeof CodeChanges>[0]["chat"]; bot: Bot | undefined }) {
-  const title = titleOf(chat, bot), back = say("Back to “{title}”", { title })
+  const inColorOf = useInColorOf(), title = titleOf(chat, bot), back = say("Back to “{title}”", { title })
   return <div className="side-task its" style={inColorOf(bot)}>
     <header className="task-top">
       <button className="tool" title={back} onClick={() => openTask(chat.id)}><Icon name="back" /><span className="unseen">{back}</span></button>
