@@ -23,6 +23,12 @@ words() {
 }
 fail() { words "$@" >&2; exit 1; }
 
+# Whether what is installed runs and has the browser for bots, so that another try can mend one that didn't get that far.
+whole() {
+  curl -fsS -m 5 -o /dev/null http://127.0.0.1:8420/v1/house 2>/dev/null || return 1
+  [ "$(uname -s)" != Linux ] || ls /opt/fenir-browsers/chromium-*/INSTALLATION_COMPLETE >/dev/null 2>&1
+}
+
 # All in a function, so that a script that was cut off on its way does nothing.
 main() {
   version=@VERSION@ from=${FENIR_FROM:-https://github.com/kaishi00/fenir/releases/download/v@VERSION@} again=${1:-}
@@ -41,7 +47,7 @@ main() {
   for tool in curl tar sudo; do command -v "$tool" >/dev/null || fail needs "$tool"; done
 
   has=$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' /opt/fenir/release.json 2>/dev/null || true)
-  if [ "$has" = "$version" ] && [ "$again" != --again ]; then words newest "$version"; exit 0; fi
+  if [ "$has" = "$version" ] && [ "$again" != --again ] && whole; then words newest "$version"; exit 0; fi
   if [ -e /opt/fenir ]; then
     words update "${has:-(from its source)}" "$version"
     # This script itself comes in where answers usually do.
@@ -52,7 +58,9 @@ main() {
   # A bare Linux may not have what opens the download.
   if [ "${system%%-*}" = linux ] && ! command -v xz >/dev/null; then
     words password
-    if command -v apt-get >/dev/null; then sudo apt-get update -q && sudo apt-get install -qy xz-utils
+    if command -v apt-get >/dev/null; then
+      sudo apt-get update -q || true # an old list can still do
+      sudo apt-get install -qy xz-utils
     elif command -v dnf >/dev/null; then sudo dnf install -y xz
     else fail needs xz
     fi

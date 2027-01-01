@@ -69,9 +69,13 @@ chmod -R u=rwX,go=rX "$app.new"
 browsers=/opt/fenir-browsers
 if [ "$system" = Linux ]; then
   echo "Getting the browser that bots use, which can take a minute."
-  get() { PLAYWRIGHT_BROWSERS_PATH=$browsers "$app.new/node" "$(ls -d "$app.new/packages/browser/node_modules/playwright-core/cli.js" "$app.new/node_modules/playwright-core/cli.js" 2>/dev/null | head -n 1)" install --no-shell "$@" chromium >/dev/null; }
-  # It knows what Chromium needs on Debian and Ubuntu only.
-  if command -v apt-get >/dev/null; then get --with-deps; else get; fi || echo "The browser couldn't be downloaded, so bots can't use one yet. Everything else works. Run this again to get it." >&2
+  # get <the program's folder> [more]
+  get() { in=$1; shift; PLAYWRIGHT_BROWSERS_PATH=$browsers "$in/node" "$(ls -d "$in/packages/browser/node_modules/playwright-core/cli.js" "$in/node_modules/playwright-core/cli.js" 2>/dev/null | head -n 1)" install --no-shell "$@" chromium >/dev/null; }
+  # The one before stays until the new Fenir runs, since bots may be using it. What Chromium needs is known on Debian and Ubuntu only.
+  export PLAYWRIGHT_SKIP_BROWSER_GC=1
+  got=1
+  if command -v apt-get >/dev/null; then get "$app.new" --with-deps; else get "$app.new"; fi || got=
+  [ -n "$got" ] || echo "The browser couldn't be downloaded, so bots can't use one yet. Everything else works. Run this again to get it." >&2
   if [ -d "$browsers" ]; then chmod -R u=rwX,go=rX "$browsers"; fi
 fi
 
@@ -223,5 +227,9 @@ fi
 
 "$app/node" --input-type=module -e 'const at = process.argv[1], end = Date.now() + 60_000
 while (!await fetch(`${at}/v1/house`).then((r) => r.ok, () => false)) { if (Date.now() > end) process.exit(1); await new Promise((r) => setTimeout(r, 500)) }' "$at" || { log | tail -n 20 >&2; fail "Fenir didn't start."; }
+if [ -n "${got:-}" ]; then
+  unset PLAYWRIGHT_SKIP_BROWSER_GC
+  get "$app" || true # it is there, so this only takes the older ones away
+fi
 echo "Fenir runs at $at"
 log | grep "Set-up code: " | tail -n 1
