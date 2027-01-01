@@ -2,7 +2,7 @@
 // chat: a chat only holds which skill went where, and the text is read when a
 // request is made. So once a skill has changed, no request has the old text.
 import type { Db } from "../storage.ts"
-import { estimate } from "../tokens.ts"
+import { aside, estimate } from "../tokens.ts"
 import { headerOf } from "./header.ts"
 import { filesIn, textOf } from "./store.ts"
 
@@ -60,24 +60,28 @@ export function resultOf(db: Db, ref: SkillRef, said: string): string {
 export type Picked = { message: string; per: number; nrs: number[]; /** From now on, all are. */ named?: true }
 /**
  * What goes with a person's message: the skills that they picked for it, in their order, and those that may fit. `room`: of the model, in tokens.
- * `taken`: what has to be in the request with this message, without them. They get what that leaves but for the room of one part, so that the work can go on beside them. `named`: none of them fits after all, so all are only named.
+ * `taken`: what has to be in the request with this message, without them. They get what that leaves but for the room of one part, so that the work can go on beside them. `named`: none of them fits after all, so all are only named. If even their names are too many, those that the bot has opened since make room for the next. `since`: whether it opened one after a message.
  */
-export const skillsWith = (db: Db) => {
+export const skillsWith = (db: Db, since: (message: string, skill: string) => boolean) => {
   const picks = db.prepare("SELECT nr, skill, per FROM skill_picks WHERE message = ? ORDER BY nr"), hints = db.prepare("SELECT s.name, s.description FROM skill_hints h JOIN skills s ON s.id = h.skill WHERE h.message = ? ORDER BY h.nr")
   return (message: string, room: number, taken: number, named = false): { text: string; picked?: Picked } => {
-    const all = picks.all(message) as { nr: number; skill: string | null; per: number | null }[], near = hints.all(message) as { name: string; description: string }[], per = perPart(room), shown: string[] = [], later: string[] = [], nrs: number[] = []
+    const all = picks.all(message) as { nr: number; skill: string | null; per: number | null }[], near = hints.all(message) as { name: string; description: string }[], per = perPart(room), shown: string[] = [], later: { skill: string; name: string }[] = [], nrs: number[] = []
     const only = named || all.some((p) => p.per === 0)
-    let left = only ? 0 : room - taken - per
+    // The names come out of what the beginnings may take, so that there is room to open one.
+    const size = (name: string) => estimate(`, ${name}`), forNames = Math.min(per / 4, (room - taken) / 2), called = new Map(all.flatMap(({ skill }) => skill === null ? [] : [[skill, plain(nameOf(db, skill)!.name)] as const]))
+    let left = only ? 0 : room - taken - per - aside - Math.min(forNames, called.values().reduce((n, name) => n + size(name), 0))
     for (const { nr, skill } of all) {
-      const text = (skill === null ? undefined : opened(db, skill, main, 1, per)) ?? isGone, size = estimate(text)
-      if (size > left && skill !== null) { later.push(plain(nameOf(db, skill)!.name)); continue }
-      left -= size
+      const text = (skill === null ? undefined : opened(db, skill, main, 1, per)) ?? isGone, takes = estimate(text)
+      if (takes > left && skill !== null) { later.push({ skill, name: called.get(skill)! }); continue }
+      left -= takes
       shown.push(text)
       nrs.push(nr)
     }
+    const some = (from: typeof later) => { let free = forNames; return from.filter(({ name }, i) => (free -= size(name)) >= 0 || i === 0) }
+    const next = some(later).length === later.length ? later : later.filter((x) => !since(message, x.skill)), names = some(next)
     const text = [
       ...(shown.length ? [`The person picked this for the message. ${how}`, ...shown] : []),
-      ...(later.length ? [`The person picked ${shown.length ? "these too" : "these for the message"}. They don't fit beside it at once, so open each with the tool skill when you come to it: ${later.join(", ")}`] : []),
+      ...(names.length ? [`The person picked ${shown.length ? "these too" : "these for the message"}. They don't fit beside it at once, so open each with the tool skill when you come to it: ${names.map((x) => x.name).join(", ")}${next.length > names.length ? `. There are ${next.length - names.length} more, which are named here once you have opened these` : ""}`] : []),
       ...(near.length ? [hinted, ...near.map((s) => lineOf(s))] : []),
     ].join("\n")
     return { text, ...(all.length ? { picked: { message, per, nrs, ...(only ? { named: true as const } : {}) } } : {}) }

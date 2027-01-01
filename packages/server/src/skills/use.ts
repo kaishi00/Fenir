@@ -172,7 +172,7 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
     },
     /** The same, for what it had of the skills that the person picked. What it no longer had of a message before that can be opened again. */
     keepPicked(db: Db, chat: string, all: Picked[]): void {
-      db.prepare("UPDATE skill_picks SET per = NULL WHERE per IS NOT NULL AND message IN (SELECT id FROM messages WHERE chat = ?)").run(chat)
+      db.prepare("UPDATE skill_picks SET per = NULL WHERE per > 0 AND message IN (SELECT id FROM messages WHERE chat = ?)").run(chat)
       for (const { message, per, nrs, named } of all) db.prepare("UPDATE skill_picks SET per = ? WHERE message = ? AND (? OR nr IN (SELECT value FROM json_each(?)))").run(named ? 0 : per, message, Number(named ?? false), JSON.stringify(nrs))
     },
     /** What stands out for a text, for `hint`. Undefined if all that the bot has are in the list, or nothing could say it in time. */
