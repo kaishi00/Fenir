@@ -76,7 +76,7 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 90_000, con
     const { here, there } = await two(t), over = new AbortController(), copies: Buffer[] = []
     t.after(() => over.abort())
     await go(here, "nova", "c1", at)
-    void here.follow("nova", async (data) => { copies.push(data) }, over.signal)
+    void here.follow("nova", async ({ data }) => { copies.push(data) }, over.signal)
     await until("the first", () => copies.length)
     await go(here, "nova", "c1", `${at}in`)
     await until("the sign-in", () => unpack(copies.at(-1)!).cookies.some((c) => c.name === "who"), 15_000)
@@ -84,7 +84,7 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 90_000, con
     const n = copies.length
     await pause(4000)
     assert.equal(copies.length, n, "nothing is sent when nothing changed")
-    await there.arrive("nova", copies.at(-1)!, 1)
+    await there.arrive("nova", { data: copies.at(-1)!, secrets: [] }, 1)
     assert.match((await there.act("nova", "c1", { do: "read" })).page!.text, /Hello Ana/)
   })
 

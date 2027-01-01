@@ -1,7 +1,8 @@
 // What the server asks of a person's browsers, wherever those are: in a process of this computer, or in Fenir's app.
 import type { Browsers, JoinedBrowsers } from "@fenir/browser"
 import { NoBrowser } from "@fenir/browser/place"
-import { integer, isId, text } from "@fenir/protocol"
+import { cut } from "@fenir/browser/lines"
+import { integer, isId, list, text } from "@fenir/protocol"
 import { CantDo, type Doing } from "./asks.ts"
 
 /** Until `signal`, as the other end expects it. */
@@ -28,6 +29,13 @@ export async function doInBrowser(b: Browsers | JoinedBrowsers, w: Record<string
       case "give": return await b.give(bot(), chat(), w.file as never, integer(w.from, "from"), Buffer.from(text(w.data, "data"), "base64"))
       case "dropBot": return await b.dropBot(bot())
       case "rest": return await b.rest(bot())
+      case "epoch": return await b.epoch(bot())
+      // All that it holds goes to the server, which keeps it for where the browser goes on.
+      case "leave": { const { data, secrets } = await b.leave(bot()); await cut(data, (p) => part({ piece: p.toString("base64") })); return secrets }
+      case "bring": return await b.bring(bot(), integer(w.epoch, "epoch"), { size: integer(w.size, "size"), from: integer(w.from, "from"), data: Buffer.from(text(w.data, "data"), "base64"), secrets: list(w.secrets, "secrets", (s) => text(s, "secret")) })
+      case "follow":
+        if (!("follow" in b)) throw new CantDo("This is only for Fenir's app")
+        return await b.follow(bot(), async ({ data, secrets }) => { await cut(data, (p) => part({ piece: p.toString("base64") })); await part({ whole: true, secrets }) }, signal)
       case "kept": return await b.kept()
       default: throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")
     }

@@ -9,7 +9,8 @@ export type ToBrowsers = { n: number } & (
   | { do: "input"; bot: string; chat: string; input: Input }
   | { do: "takeOver" | "handBack" | "turn" | "watch" | "hold" | "dropChat"; bot: string; chat: string }
   | { do: "rest"; bot: string }
-  | { do: "dropBot"; bot: string }
+  | { do: "dropBot" | "leave" | "epoch"; bot: string }
+  | { do: "bring"; bot: string; epoch: number; size: number; from: number; data: string; secrets: string[] }
   | { do: "take"; bot: string; chat: string; id: string }
   | { do: "give"; bot: string; chat: string; file: Given; from: number; data: string }
   | { do: "running" | "kept" }
@@ -26,7 +27,7 @@ export type ToBrowsers = { n: number } & (
   | { do: "go" }
 )
 export type FromBrowsers =
-  | { n: number; result: Done | boolean | string | string[] | Kept[] | null }
+  | { n: number; result: Done | boolean | number | string | string[] | Kept[] | null }
   /** No browser, and why, in words that people can be shown. */
   | { n: number; none: string }
   | { n: number; failed: true }
@@ -40,6 +41,9 @@ export type FromBrowsers =
   | { n: number; over: true }
   /** What was asked for waits until a browser may run, or doesn't anymore. */
   | { n: number; queued: boolean }
+
+/** Something large in pieces, each once the one before was taken. */
+export async function cut(data: Buffer, send: (piece: Buffer) => Promise<void>): Promise<void> { for (let at = 0; at < data.length; at += 1 << 20) await send(data.subarray(at, at + (1 << 20))) }
 
 /** The longest line. A picture is well below it. */
 const most = 16 * 1024 * 1024

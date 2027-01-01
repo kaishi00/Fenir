@@ -148,7 +148,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const names = openNames(server), pages: Pages = openPages(chats, long.save, openOutside(openHome({ networks: onWeb.home }), { names: names.all, also: o.openAt }), o.now, onWeb.draws)
   const appAsks = o.appAsks ?? openAppAsks(server, people)
   const jobs = openJobs(server, chats, commands, runnerAsks, o)
-  const browser = openBrowser(chats, commands, runnerAsks, onWeb.home, appAsks, o.now), approvals = openApprovals(chats, o.now), views = openViews({
+  const browser = openBrowser(chats, commands, runnerAsks, onWeb.home, appAsks, o.now, server.secrets), approvals = openApprovals(chats, o.now), views = openViews({
     // A picture can say that the browser was given back when the answer to that was lost.
     watch: (a, chat, send, signal) => browser.watch(a, chat, (p) => { if (p.turn === "bot") tasks.gaveBack(a, chat); return send(p) }, signal),
   }, o)

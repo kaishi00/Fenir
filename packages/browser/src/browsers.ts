@@ -6,7 +6,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { placesOf, startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page } from "./box.ts"
-import { cookiesOf, likeOf, openLedger, pack, put, putSession, sessionOf, siteOf as keptBy, unpack, type Ledger, type State } from "./state.ts"
+import { cookiesOf, likeOf, openLedger, pack, put, putSession, sessionOf, siteOf as keptBy, unpack, type Ledger, type Parcel, type State } from "./state.ts"
 import { openKept, type Kept as KeptTabs } from "./kept.ts"
 import { NoBrowser, type Place } from "./place.ts"
 import { openSecrets, valuesIn, wordsIn, type Secrets } from "./secrets.ts"
@@ -499,9 +499,9 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   async function stateOf(b: Browser): Promise<State> {
     b.moving++
     try {
-      const waiting = b.context ? undefined : b.ledger.arrived(), secrets = secretsOf(b.bot).all()
-      if (waiting) return { ...waiting, chats: b.kept.all(), secrets }
-      if (!b.context && !fs.existsSync(path.join(b.own, "data"))) return { cookies: [], sites: {}, chats: b.kept.all(), secrets }
+      const waiting = b.context ? undefined : b.ledger.arrived()
+      if (waiting) return { ...waiting, chats: b.kept.all() }
+      if (!b.context && !fs.existsSync(path.join(b.own, "data"))) return { cookies: [], sites: {}, chats: b.kept.all() }
       const context = await contextOf(b)
       b.changed = false
       const open = new Set([...b.chats.values()].flatMap((c) => c.tabs.map((t) => URL.parse(t.page.url())?.origin)))
@@ -517,7 +517,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         for (const c of b.chats.values()) if (chats[c.id] && c.open && !c.opening) chats[c.id] = { ...chats[c.id]!, sessions: await Promise.all(c.tabs.map(async (t) => (t.dialog ? null : await sessionOf(t.page) ?? null))) }
         // Whoever only touched a page has it no more where it goes on.
         for (const c of b.chats.values()) if (c.light && chats[c.id]) chats[c.id] = { ...chats[c.id]!, turn: "bot" }
-        return { cookies: await cookiesOf(page), sites: Object.fromEntries(Object.entries(b.read).filter(([, s]) => s.lost || s.dbs.length || Object.keys(s.local).length)), chats, secrets, ...(like ? { like } : {}) }
+        return { cookies: await cookiesOf(page), sites: Object.fromEntries(Object.entries(b.read).filter(([, s]) => s.lost || s.dbs.length || Object.keys(s.local).length)), chats, ...(like ? { like } : {}) }
       })
     } finally { b.moving-- }
   }
@@ -526,14 +526,14 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     await Promise.all([...b.followers].map((send) => send(s).catch(() => {})))
   }
   /** Sends a copy of all that a bot's browser holds whenever that has changed, until `signal`. So it can go on elsewhere if this computer is suddenly gone. */
-  async function follow(bot: string, send: (data: Buffer) => Promise<void>, signal: AbortSignal): Promise<void> {
+  async function follow(bot: string, send: (p: Parcel) => Promise<void>, signal: AbortSignal): Promise<void> {
     const b = browserOf(bot), end = AbortSignal.any([signal, over.signal])
     let last = "", cookies = "", size = 0
     const give = async (s: State) => {
-      const text = JSON.stringify(s)
+      const secrets = secretsOf(bot).all(), text = JSON.stringify([s, secrets])
       if (text === last) return
       const data = pack(s)
-      await send(data)
+      await send({ data, secrets })
       last = text
       size = data.length
     }
@@ -550,21 +550,32 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     } finally { b.followers.delete(give) }
   }
   /** Gives all that it holds, and ends here. */
-  async function leave(bot: string): Promise<Buffer> {
+  async function leave(bot: string): Promise<Parcel> {
     const b = browserOf(bot), s = await stateOf(b)
     b.followers.clear()
     await stop(b)
-    return pack(s)
+    return { data: pack(s), secrets: secretsOf(bot).all() }
+  }
+  const coming = new Map<string, Buffer[]>()
+  /** The same as `arrive`, in pieces that come in order. */
+  async function bring(bot: string, epoch: number, { size, from, data, secrets }: { size: number; from: number; data: Buffer; secrets: string[] }): Promise<void> {
+    const all = from ? coming.get(bot) ?? [] : []
+    if (all.reduce((n, p) => n + p.length, 0) !== from) throw new Error("A piece is missing")
+    all.push(data)
+    coming.set(bot, all)
+    if (from + data.length < size) return
+    coming.delete(bot)
+    await arrive(bot, { data: Buffer.concat(all), secrets }, epoch)
   }
   /** What another one held goes on here, in place of whatever was here before. `epoch`: which move this is. */
-  async function arrive(bot: string, data: Buffer, epoch: number): Promise<void> {
+  async function arrive(bot: string, { data, secrets }: Parcel, epoch: number): Promise<void> {
     const b = browserOf(bot), s = unpack(data)
     b.followers.clear()
     await stop(b)
     b.ledger.arrive(data, s, epoch)
     b.read = { ...s.sites }
     b.fresh.clear()
-    secretsOf(bot).add(...s.secrets)
+    secretsOf(bot).add(...secrets)
     // Nothing that was read here or there before counts anymore.
     const chats = Object.fromEntries(Object.entries(s.chats).map(([id, k]) => [id, { ...k, page: Math.max(k.page, b.chats.get(id)?.page ?? 0) + 1 }]))
     b.kept.replace(chats)
@@ -1120,7 +1131,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   idle.unref()
 
   return {
-    act, takeOver, handBack, input, touch, stand, watch, hold, take, give, follow, leave, arrive,
+    act, takeOver, handBack, input, touch, stand, watch, hold, take, give, follow, leave, arrive, bring,
     /** Which move brought this bot's browser here. */
     epoch: (bot: string) => browserOf(bot).ledger.epoch(),
     /** Who has the browser in a chat, also when it isn't running. */
@@ -1168,6 +1179,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       fs.rmSync(b.own, { recursive: true, force: true })
     },
     async close(): Promise<void> {
+      // Whoever keeps copies gets the last ones first.
+      await Promise.all([...browsers.values()].filter((b) => b.live && b.followers.size).map((b) => share(b).catch(() => {})))
       over.abort()
       clearInterval(idle)
       await Promise.all([...browsers.values()].map(stop))

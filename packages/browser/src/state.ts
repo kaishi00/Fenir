@@ -13,8 +13,9 @@ export type Like = { agent: string; platform: string; language: string; zone: st
 /** `lost`: a part of it couldn't be read. */
 type Site = { local: Record<string, string>; dbs: unknown[]; lost?: true }
 type Cookie = Record<string, unknown> & { name: string; domain: string; path: string; secure: boolean; session: boolean; expires: number }
-/** `secrets`: what the person typed, which the bot must not read there either. */
-export type State = { cookies: Cookie[]; sites: Record<string, Site>; chats: Record<string, KeptChat>; like?: Like; secrets: string[] }
+export type State = { cookies: Cookie[]; sites: Record<string, Site>; chats: Record<string, KeptChat>; like?: Like }
+/** As it travels. `secrets`: what the person typed, which the bot must not read there either. They are apart, since they are never written down. */
+export type Parcel = { data: Buffer; secrets: string[] }
 
 export const pack = (s: State): Buffer => gzipSync(JSON.stringify(s))
 export const unpack = (b: Buffer): State => JSON.parse(gunzipSync(b, { maxOutputLength: 1 << 30 }).toString("utf8")) as State

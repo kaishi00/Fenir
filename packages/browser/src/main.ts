@@ -5,7 +5,7 @@
 // uses joinBrowsers in join.ts.
 import { openBrowsers } from "./browsers.ts"
 import { NoBrowser } from "./place.ts"
-import { readLines, type FromBrowsers, type ToBrowsers } from "./lines.ts"
+import { cut, readLines, type FromBrowsers, type ToBrowsers } from "./lines.ts"
 
 const [folder, wayOut, waitMs] = process.argv.slice(2)
 if (!folder || !wayOut) throw new Error("Run as: node main.ts <folder> <socket>")
@@ -27,6 +27,13 @@ const browsers = openBrowsers({
   }),
 }, waitMs ? { waitMs: Number(waitMs) } : {})
 
+async function pieces(n: number, p: Buffer, signal: AbortSignal, call: { seen: (() => void) | undefined }): Promise<void> {
+  const seen = new Promise<void>((r) => { call.seen = r })
+  say({ n, piece: p.toString("base64") })
+  await seen
+  signal.throwIfAborted()
+}
+
 function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" | "queued" | "go" }>, signal: AbortSignal, call: { seen: (() => void) | undefined }): unknown {
   switch (m.do) {
     case "act": return browsers.act(m.bot, m.chat, m.act, signal, (queued) => say({ n: m.n, queued }))
@@ -40,17 +47,15 @@ function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" | "queued"
       if (!signal.aborted) await new Promise((r) => signal.addEventListener("abort", r, { once: true }))
     })()
     case "hold": return browsers.hold(m.bot, m.chat, signal)
-    case "take": return browsers.take(m.bot, m.chat, m.id, async (p) => {
-      const seen = new Promise<void>((r) => { call.seen = r })
-      say({ n: m.n, piece: p.toString("base64") })
-      await seen
-      signal.throwIfAborted()
-    })
+    case "take": return browsers.take(m.bot, m.chat, m.id, (p) => pieces(m.n, p, signal, call))
     case "give": return browsers.give(m.bot, m.chat, m.file, m.from, Buffer.from(m.data, "base64"))
     case "running": return browsers.running()
     case "spare": return browsers.spare(m.ms)
     case "kept": return browsers.kept()
     case "rest": return browsers.rest(m.bot)
+    case "epoch": return browsers.epoch(m.bot)
+    case "leave": return (async () => { const { data, secrets } = await browsers.leave(m.bot); await cut(data, (p) => pieces(m.n, p, signal, call)); return secrets })()
+    case "bring": return browsers.bring(m.bot, m.epoch, { ...m, data: Buffer.from(m.data, "base64") })
     case "dropBot": return browsers.dropBot(m.bot)
     default: return browsers[m.do](m.bot, m.chat)
   }
