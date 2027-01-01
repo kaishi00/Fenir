@@ -13,6 +13,9 @@ const awayMs = 600_000
 let is = false, touched = false, left = 0
 /** The fields that someone wrote in. */
 const wrote = new Set<Element>()
+/** When something last began that a reload would lose. */
+let began = 0
+for (const s of [recording, unkept]) s.on(() => { began = performance.now() })
 /** Whether any of them is still there. */
 const writes = () => { for (const e of wrote) if (!e.isConnected) wrote.delete(e); return wrote.size > 0 }
 /** Whether a new one is here and the page is still the old one, because someone is busy on it (old.tsx says so). */
@@ -25,15 +28,21 @@ const load = () => { if (is && !underway.get() && !recording.get() && !onlyHere(
 /** Someone is done with one thing and begins the next, without going to another place: a step of the set-up, or coming in. */
 export const moveOn = () => { if (is && !writes()) load() }
 
-/** Fetches the newest version now, and opens it. After 20 seconds the page loads again either way, with what there is. */
-export async function getNew(): Promise<void> {
+/** Whether someone was told that loading the page would lose something, and hasn't answered yet (old.tsx). */
+export const asks = store(false)
+/** Fetches the newest version now, and opens it. After 20 seconds the page loads again either way, with what there is. False if something
+ * would be lost: then it asks. `anyway`: they said yes to that. It counts for what was there then, so what begins while this waits is asked about too. */
+export async function getNew(anyway = false): Promise<boolean> {
+  const at = anyway && performance.now(), all = navigator.serviceWorker
   await settled()
-  if (is) return location.reload() // it is here already
-  const all = navigator.serviceWorker, came = new Promise((go) => { all?.addEventListener("controllerchange", go, { once: true }); setTimeout(go, 20_000) })
-  const r = await all?.getRegistration().catch(() => undefined)
-  if (r && await r.update().then(() => true, () => false)) await came
-  await settled()
+  if (!is) {
+    const came = new Promise((go) => { all?.addEventListener("controllerchange", go, { once: true }); setTimeout(go, 20_000) }), r = await all?.getRegistration().catch(() => undefined)
+    if (r && await r.update().then(() => true, () => false)) await came
+    await settled()
+  }
+  if (wouldLose() && (at === false || began > at)) { asks.set(true); return false }
   location.reload()
+  return true
 }
 
 export function keepNew(): void {
@@ -43,7 +52,7 @@ export function keepNew(): void {
   let had = !!all.controller // the first one ever is no newer than this page
   all.addEventListener("controllerchange", () => { if (!had) { had = true; return } is = true; if (touched) behind.set(true); else load() })
   // What is written in a message box is kept on the device. Anything else, such as half a reminder, is only on the page.
-  addEventListener("input", (e) => { if (e.target instanceof Element && !e.target.closest(".composer, [data-kept], [type=search]")) wrote.add(e.target) }, { passive: true, capture: true })
+  addEventListener("input", (e) => { began = performance.now(); if (e.target instanceof Element && !e.target.closest(".composer, [data-kept], [type=search]")) wrote.add(e.target) }, { passive: true, capture: true })
   // Someone who goes elsewhere is done with what was here. With several pages, another one still has it.
   place.on(() => { if (is && work.get().panes.length === 1) setTimeout(() => { if (!writes()) load() }) }) // once a message that goes with it is on its way
   document.addEventListener("visibilitychange", () => {
