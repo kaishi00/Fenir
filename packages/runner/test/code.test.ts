@@ -547,6 +547,18 @@ describe("what a copy begins from", { tags: ["code.newest"], skip: windows && "t
     assert.ok(has(h, "t1", "news.txt"))
   })
 
+  test("a branch that follows another one of the same folder begins with what that one has", async (t) => {
+    const h = kitchen(t), repository = { ...h.repository, base: "topic" }
+    github(t, h)
+    g(h.at, "branch", "--track", "topic", "main")
+    fs.writeFileSync(path.join(h.at, "news.txt"), "news\n")
+    g(h.at, "add", "news.txt")
+    g(h.at, "commit", "-q", "-m", "News")
+    const made = await h.run({ do: "make", repository, chat: "t1", nr: 1, branch: "fenir/t1", begin: "new" })
+    assert.ok(made.head && made.older === undefined)
+    assert.ok(has(h, "t1", "news.txt"))
+  })
+
   test("an address can be a path beside the folder's own files", async (t) => {
     const h = kitchen(t), { far } = github(t, h)
     pushed(t, far, { "news.txt": "news\n" })

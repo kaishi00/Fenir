@@ -179,8 +179,10 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
   }
   /** Where a branch of someone's folder gets what is new, and as which branch there: as Git knows it for that branch, or else the same one at "origin". */
   async function isFrom(folder: string, base: string, how: Signal): Promise<{ address: string; ref: string } | undefined> {
-    const set = async (k: string) => await maybe(near(folder, ["config", "--get", `branch.${base}.${k}`], how)) || undefined
-    const named = await set("remote"), own = named !== undefined && named !== ".", ref = own && await set("merge") || `refs/heads/${base}`
+    // Git says 1 if it isn't set.
+    const set = async (k: string) => { try { return (await near(folder, ["config", "--get", `branch.${base}.${k}`], how)).trim() || undefined } catch (e) { if (e instanceof Failed && e.code === 1) return undefined; throw e } }
+    const named = await set("remote"), own = named !== undefined, ref = own && await set("merge") || `refs/heads/${base}`
+    if (named === ".") return { address: folder, ref } // it follows another branch of the same folder
     let from: string
     try { from = (await near(folder, ["remote", "get-url", "--", own ? named : "origin"], how)).trim() } catch (e) {
       if (!(e instanceof Failed) || e.code !== 2) throw e
