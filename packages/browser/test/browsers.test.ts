@@ -669,6 +669,24 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
     assert.equal(d.done, "yes", d.why)
   })
 
+  test("another page that comes meanwhile has its own time", async (t) => {
+    let tell: undefined | (() => void), armed = false
+    const p = await person(t, (q, r) => {
+      if (q.url === "/armed") { armed = true; return void r.end() }
+      if (q.url === "/arm") { r.setHeader("content-type", "text/event-stream"); r.write(":\n\n"); tell = () => r.write("data: now\n\n"); return }
+      // The first never says what stands on it, and after 8 seconds the second comes, which doesn't for 4 seconds.
+      const fails = (ms: string) => `const all=document.querySelectorAll.bind(document),from=Date.now();document.querySelectorAll=(x)=>{if(Date.now()-from<${ms})throw Error("Not now");return all(x)}`
+      r.end(q.url === "/two" ? `<h1>Two</h1><script>${fails("4000")}</script>` : `<h1>One</h1><script>new EventSource("/arm").onmessage=()=>{${fails("1e9")};setTimeout(()=>{location="/two"},8000);fetch("/armed")}</script>`)
+    }), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await until("its line to the site", () => tell)
+    tell!()
+    await until("the page being ready to fail", () => armed)
+    const d = await b.act("nova", "c1", { do: "look" })
+    assert.equal(d.done, "yes", d.why)
+    assert.match(d.page!.text, /Two/)
+  })
+
   test("there is none while the person has the browser, or without a page", async (t) => {
     const p = await person(t, { "/": "<h1>Map</h1>" }), b = p.browsers
     assert.deepEqual(await b.act("nova", "c1", { do: "look" }), { done: "no", why: "No page is open." })
