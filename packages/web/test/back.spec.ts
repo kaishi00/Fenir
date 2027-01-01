@@ -222,6 +222,38 @@ test.describe("keys", () => {
     expect(path(page)).toBe("/chat/chat-4")
   })
 
+  test("what one person looked for never comes back for the next one on the same device", { tag: "@app.back" }, async ({ page, open }) => {
+    await open("bots", { ...four, path: "/" })
+    const finder = page.getByRole("dialog", { name: "Search" }), words = finder.getByRole("searchbox")
+    await expect(box(page)).toBeVisible()
+    await page.keyboard.press("Control+k")
+    await words.fill("Ana’s secret trip")
+    await page.goBack()
+    await expect(finder).toHaveCount(0)
+    // Ana is signed out and Ben signs in, without the page being loaded again.
+    await page.evaluate(() => Object.assign(window, { same: true }))
+    let here: object | undefined
+    await page.route("**/v1/me", (r) => r.fulfill(here ? { json: here } : { status: 401, json: { error: "Sign in first." } }))
+    await page.route("**/v1/house", (r) => r.fulfill({ json: { setUp: true } }))
+    await page.route("**/v1/sign-in", (r) => { here = { person: "person-2", name: "Ben", role: "member", session: "session-9" }; return r.fulfill({ json: {} }) })
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+    await expect(page.getByText("This device was signed out.")).toBeVisible()
+    await button(page, "Not you?").or(button(page, "Someone else")).first().click()
+    const name = page.getByLabel("Name")
+    await expect(name.or(button(page, "Someone else"))).toBeVisible()
+    if (!await name.isVisible()) await button(page, "Someone else").click()
+    await name.fill("Ben")
+    await page.getByLabel("Password", { exact: true }).fill("Ben's own password")
+    await page.keyboard.press("Enter")
+    await expect(page.getByRole("heading", { name: "What’s on your mind, Ben?" })).toBeVisible()
+    await page.goForward()
+    await page.waitForTimeout(300) // it would be there by now
+    await expect(finder).toHaveCount(0)
+    await page.keyboard.press("Control+k")
+    await expect(words).toHaveValue("")
+    expect(await page.evaluate(() => "same" in window)).toBe(true)
+  })
+
   test("keys open the next bot, a new session with it, the settings and their own list", { tag: "@app.keys" }, async ({ page, open }) => {
     await open("bots", { ...four, path: "/chat/chat-1" })
     await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^K?\s?Kiko/ })).toBeVisible()
