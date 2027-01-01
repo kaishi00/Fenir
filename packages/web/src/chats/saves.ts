@@ -60,7 +60,12 @@ export async function read(person: string): Promise<Saved | undefined> {
     const uploads = [...all].flatMap(([k, v]) => (k.startsWith("file ") && k === `file ${v?.id}` && (all.has(`bytes ${v.id}`) || (v.copy === null && v.has >= v.size)) ? [{ ...(v as Upload), ...(sent.has(v.id) ? { where: null } : {}) }] : [])).sort((x, y) => x.created - y.created)
     // Pictures stay as long as a message here shows them, and only so many.
     const shows = new Set([...Object.values(messages).flat().flatMap((m) => (m.from === "person" ? m.files?.map((f) => f.id) ?? [] : [])), ...sent, ...uploads.map((u) => u.id)])
-    const pictures = [...all].filter(([k]) => k.startsWith("picture ")).map(([k, v]) => ({ id: k.slice(8), at: (v as Picture).at })).sort((x, y) => y.at - x.at), over = pictures.filter((p, i) => i >= 200 || !shows.has(p.id))
+    // One of a page that a bot read, by its chat and as the answer has it.
+    const inAnswer = (id: string) => { const m = /^chats\/([^/]+)\/pictures\/(.+)$/.exec(id); return !!m && !!messages[m[1]!]?.some((x) => x.from === "model" && x.text.includes(`](${m[2]})`)) }
+    const pictures = [...all].filter(([k]) => k.startsWith("picture ")).map(([k, v]) => ({ id: k.slice(8), at: (v as Picture).at, size: (v as Picture).blob.size })).sort((x, y) => y.at - x.at)
+    // The server has them all. Here they must not take the room that unsent messages need.
+    let held = 0
+    const over = pictures.filter((p, i) => i >= 200 || !(shows.has(p.id) || inAnswer(p.id)) || (held += p.size) > 200e6)
     if (over.length) void shelfFor("readwrite", (s) => { for (const p of over) s.delete(`picture ${p.id}`) }).catch(() => {})
     return { head: head ?? empty(person), messages, unsent, uploads }
   } catch { return undefined } // it isn't allowed here, or is broken. The server has everything but what wasn't sent

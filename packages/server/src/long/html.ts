@@ -17,6 +17,10 @@ const around = set("nav header footer aside search"), aroundRoles = set("navigat
 /** As in browsers. What is nested deeper stays at that depth. */
 const deepest = 500
 const mostLinks = 5000, longestLink = 2000
+/** What a bot is told of a picture, in letters. */
+const longestWords = 100
+/** With a side shorter than this it is a sign or a button. */
+const smallest = 80, goodWide = 1000
 
 // ---- Characters
 
@@ -159,9 +163,51 @@ function* within(e: Element): Generator<Element> {
 /** Whether something starts a new line in there. */
 const holdsBlocks = (e: Element): boolean => within(e).some((c) => blocks.has(c.name))
 
-/** `loose`: menus and what else is around the text too, for a page that has nothing without them. */
-function writer(base: string | undefined, loose: boolean) {
-  const links = new Set<string>()
+/** `shows`: its pictures get a place in the text. `loose`: menus and what else is around the text too, for a page that has nothing without them. */
+function writer(base: string | undefined, loose: boolean, shows: boolean) {
+  const links = new Set<string>(), pictures: { address: string; words: string }[] = [], numbers = new Map<string, number>()
+  /** What is written under the picture that is being read. */
+  let under = ""
+  /** All of a picture's sizes. An address can hold commas and be very long, so this goes through it only once. */
+  function sizes(set: string, usual: number): { src: string; wide: number }[] {
+    const all: { src: string; wide: number }[] = [], next = /[\s,]*([^\s,]\S*)/y, size = /[^,]*/y
+    for (let m: RegExpExecArray | null; (m = next.exec(set));) {
+      const src = m[1]!.replace(/,$/, "")
+      let is = ""
+      if (src === m[1]) { size.lastIndex = next.lastIndex; is = size.exec(set)![0].trim(); next.lastIndex = size.lastIndex }
+      const n = /^(\d+(?:\.\d+)?)([wx])$/.exec(is)
+      all.push({ src, wide: n?.[2] === "w" ? Number(n[1]) : Number(n?.[1] ?? 1) * usual })
+    }
+    return all.sort((x, y) => x.wide - y.wide)
+  }
+  /** The smallest that is large enough, or else the largest that can be shown. */
+  function source(e: Element): string | undefined {
+    const get = (key: string) => e.attributes.get(key)?.trim() || undefined
+    const all = sizes(get("srcset") ?? get("data-srcset") ?? "", Number(get("width")) || 500), good = all.filter((s) => s.wide >= goodWide), rest = all.filter((s) => s.wide < goodWide).reverse()
+    for (const src of [...good.map((s) => s.src), ...rest.map((s) => s.src), get("data-src"), get("src")]) {
+      const u = src === undefined ? null : URL.parse(src, base)
+      if (u && /^https?:$/.test(u.protocol) && u.href.length <= longestLink && !/\.svgz?$/i.test(u.pathname)) return u.href
+    }
+    return undefined
+  }
+  /** What stands for a picture in the text, on a page: those of a file can't be shown. One that says nothing of itself goes by the name of its file. An empty `alt` is the page saying that it only decorates. */
+  function picture(e: Element): string {
+    if (!shows) return ""
+    const alt = e.attributes.get("alt")?.trim(), short = (key: string) => Number(e.attributes.get(key) || smallest) < smallest
+    if ((alt === "" && !under) || short("width") || short("height")) return ""
+    const from = source(e)
+    if (from === undefined) return ""
+    let words = alt || under
+    if ((words.match(/\p{L}/gu)?.length ?? 0) < 2) {
+      const file = /[^/]+\.(?:jpe?g|png|gif|webp)$/i.exec(new URL(from).pathname)?.[0]
+      if (!file) return ""
+      try { words = `file ${decodeURIComponent(file)}` } catch { words = `file ${file}` }
+    }
+    words = words.replace(/[[\]\s]+/g, " ").trim().slice(0, longestWords).trim().toWellFormed()
+    let nr = numbers.get(from)
+    if (nr === undefined) numbers.set(from, nr = pictures.push({ address: from, words }))
+    return `[picture ${nr}: ${words}]`
+  }
   function address(e: Element): string | undefined {
     const href = e.attributes.get("href")?.trim()
     if (!href || href.startsWith("#")) return
@@ -180,11 +226,12 @@ function writer(base: string | undefined, loose: boolean) {
       if (typeof c === "string") { text += squeeze(c); continue }
       if (left(c, inArticle)) continue
       if (c.name === "br") { text += "\n"; continue }
-      const inner = line(c, inArticle), bare = inner.trim()
+      if (c.name === "img") { const it = picture(c); if (it) text += ` ${it} `; continue }
+      const inner = c.name === "figure" ? captioned(c, () => line(c, inArticle)) : line(c, inArticle), bare = inner.trim()
       if (blocks.has(c.name)) text += ` ${inner} `
       else if (!bare) text += inner && " "
       else if (c.name === "a") {
-        const to = address(c), whole = bare.replace(/\s+/g, " ")
+        const to = said(c).trim() ? address(c) : undefined, whole = bare.replace(/\s+/g, " ") // around a picture alone it mostly leads to the same one, larger
         text += to === undefined ? inner : (inner.startsWith(" ") ? " " : "") + (whole === to ? to : `[${whole}](${to})`) + (inner.endsWith(" ") ? " " : "")
       } else if (/^(?:code|kbd|samp|tt)$/.test(c.name)) text += bare.includes("`") ? inner : `\`${bare}\``
       else if (c.name === "sup" && /^[\w+−-]+$/.test(bare)) text += `^${bare}` // 10⁶ isn't 106
@@ -222,6 +269,16 @@ function writer(base: string | undefined, loose: boolean) {
     return [...(name && !hidden(name) ? [tidy(line(name, inArticle)), ""] : []), as(rows[0]!), `|${" --- |".repeat(wide)}`, ...rows.slice(1).map(as)].join("\n")
   }
 
+  /** Only its words, without where they lead. */
+  const said = (e: Element): string => e.in.map((c) => (typeof c === "string" ? c : hidden(c) ? "" : c.name === "br" || blocks.has(c.name) ? ` ${said(c)} ` : said(c))).join("")
+  /** The words under a figure, not those of another one in it. */
+  const caption = (e: Element): Element | undefined => { for (const c of e.in) { if (typeof c === "string" || hidden(c) || c.name === "figure") continue; const it = c.name === "figcaption" ? c : caption(c); if (it) return it } return undefined }
+  function captioned<T>(figure: Element, read: () => T): T {
+    const words = caption(figure), before = under
+    under = words ? squeeze(said(words)) : ""
+    try { return read() } finally { under = before }
+  }
+
   /** The parts of an element that stand below each other. */
   function parts(e: Element, inArticle: boolean): string[] {
     const out: string[] = []
@@ -247,7 +304,8 @@ function writer(base: string | undefined, loose: boolean) {
         const card = parts(c, inside), to = card.length ? address(c) : undefined // one that leads somewhere, and shows it: each link that is kept is in the text
         all(card)
         if (to !== undefined) out.push(to)
-      } else all(parts(c, inside))
+      } else if (c.name === "figure") all(captioned(c, () => parts(c, inside)))
+      else all(parts(c, inside))
     }
     flush()
     return out
@@ -273,8 +331,11 @@ function writer(base: string | undefined, loose: boolean) {
     }
     return items.join("\n")
   }
-  return { parts, links }
+  return { parts, links, pictures }
 }
+
+/** What a page says besides its pictures. */
+export const withoutPictures = (text: string): string => text.replace(/\[picture \d+: [^\]]*\]/g, "").trim()
 
 export function read(bytes: Uint8Array<ArrayBuffer>, { address, charset }: About): Read {
   const top = treeOf(textOf(bytes, charset))
@@ -289,10 +350,10 @@ export function read(bytes: Uint8Array<ArrayBuffer>, { address, charset }: About
     }
   }
   find(top, false)
-  const get = (from: Element, loose: boolean, inArticle: boolean) => { const w = writer(base, loose), text = w.parts(from, inArticle).join("\n\n"); return { text, links: [...w.links] } }
+  const get = (from: Element, loose: boolean, inArticle: boolean) => { const w = writer(base, loose, address !== undefined), text = w.parts(from, inArticle).join("\n\n"); return { text, size: w.pictures.length ? withoutPictures(text).length : text.length, links: [...w.links], pictures: w.pictures } }
   const main = [...within(top)].filter((e) => e.name === "main" || role(e) === "main"), whole = get(top, false, false)
   let best = main.length === 1 ? get(main[0]!, false, true) : whole
-  if (best.text.length < whole.text.length / 4) best = whole // its text is somewhere else
-  if (best.text.length < 200) { const all = get(top, true, false); if (all.text.length > best.text.length * 2) best = all }
-  return { ...(title ? { title } : {}), texts: best.text ? [{ text: best.text }] : [], links: best.links }
+  if (best.size < whole.size / 4) best = whole // its text is somewhere else
+  if (best.size < 200) { const all = get(top, true, false); if (all.size > best.size * 2) best = all }
+  return { ...(title ? { title } : {}), texts: best.text ? [{ text: best.text }] : [], links: best.links, ...(best.pictures.length ? { pictures: best.pictures } : {}) }
 }

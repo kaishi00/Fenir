@@ -127,6 +127,19 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   }
   const changed = (a: Access, file: string): void => { const db = chats.open(a); say(a, transaction(db, () => showAgain(db, file))) }
 
+  /** What models showed of their thinking from there on in its chat can quote a file that was there. In a transaction. */
+  function dropThinking(db: Db, message: string): void {
+    for (const m of db.prepare("SELECT m.id FROM messages s JOIN messages m ON m.chat = s.chat AND m.created >= s.created WHERE s.id = ? AND m.state = 'writing'").all(message)) {
+      const live = chats.live.get(m.id as string)
+      if (live) live.private = true
+    }
+    const all = db.prepare("SELECT DISTINCT m.id, m.chat FROM messages s JOIN messages m ON m.chat = s.chat AND m.created >= s.created JOIN thoughts t ON t.message = m.id WHERE s.id = ?").all(message) as { id: string; chat: string }[]
+    for (const m of all) {
+      db.prepare("DELETE FROM thoughts WHERE message = ?").run(m.id)
+      db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), m.id)
+      touch(db, m.chat)
+    }
+  }
   /** Deletes these with all that was read of them, also what models got to see. In the caller's transaction. Gives what to do once that is saved. */
   function remove(db: Db, a: Access, asked: string[]): () => void {
     const disks: string[] = [], seen = new Set<string>(), ids = asked.flatMap((id) => db.prepare("SELECT id FROM files WHERE id = ?1 OR first = (SELECT first FROM files WHERE id = ?1) ORDER BY rowid").all({ 1: id }).map((r) => r.id as string))
@@ -134,8 +147,10 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       disks.push(...db.prepare("SELECT disk FROM files WHERE id = ?1 OR small_of = ?1").all({ 1: id }).map((r) => r.disk as string))
       for (const c of showAgain(db, id)) seen.add(c)
       for (const x of db.prepare("SELECT message, nr, name FROM message_files WHERE file = ? AND told IS NOT NULL").all(id)) db.prepare("UPDATE message_files SET told = ?, went = NULL, whole = NULL WHERE message = ? AND nr = ?").run(deleted(x.name as string), x.message!, x.nr!)
+      const had = db.prepare("SELECT message FROM message_files WHERE file = ?1 UNION SELECT made FROM files WHERE id = ?1 AND made IS NOT NULL").all({ 1: id }).map((m) => m.message as string)
       for (const l of db.prepare("SELECT id, bot FROM long WHERE file = ?").all(id))
-        db.prepare("UPDATE parts SET result = 'The person deleted this file.' WHERE name = 'read' AND instr(substr(result, 1, 300), ?) AND message IN (SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?)").run(`\n${codeOf(l.id as string)}, "`, l.bot!)
+        had.push(...db.prepare("UPDATE parts SET result = 'The person deleted this file.' WHERE name = 'read' AND instr(substr(result, 1, 300), ?) AND message IN (SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?) RETURNING message").all(`\n${codeOf(l.id as string)}, "`, l.bot!).map((m) => m.message as string))
+      for (const m of new Set(had)) dropThinking(db, m)
       const { made } = db.prepare("SELECT m.id AS made FROM files f LEFT JOIN messages m ON m.id = f.made AND m.state <> 'writing' WHERE f.id = ?").get(id)!
       db.prepare("DELETE FROM files WHERE id = ?").run(id)
       if (made !== null) forgetMade(db, made as string) // one that is still being written does it at its end

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
-import { largestFile, parseFile, parseFiles, parseSpaces, type AddedFile, type KeptFile, type Message } from "@fenir/protocol"
+import { largestFile, parseFile, parseFiles, parseSpaces, parseSteps, type AddedFile, type KeptFile, type Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { picturesWith } from "../src/kept/rows.ts"
 import { names } from "../src/kept/store.ts"
@@ -228,6 +228,27 @@ describe("a message with files", { tags: ["file.add"] }, () => {
       assert.equal(h.a.ai.asked.length, 1)
       assert.match(h.got(), /<from-file>\n"list\.txt", f-[0-9a-f]{8}\. This is all of it\.\n\nMilk, eggs !\n<\/from-file>/)
     })
+  test("what a model thought about a file goes with it, and what it thought before stays", { tags: ["chat.steps"] }, async (t) => {
+    const h = await home(t, { thinks: (_, n) => `Thought ${n}` }), chat = (await h.open()), ask = async (text: string, files: string[]) => { await h.send(chat, text, files); return h.a.answered(h.ana, chat) }
+    const before = await ask("say Hello", []), id = await h.add("list.txt", "Milk, eggs"), about = await ask("say Milk", [id]), after = await ask("say More", [])
+    const steps = (m: string) => h.a.ok(h.ana, "GET", `/v1/chats/${chat}/messages/${m}/steps`).then((s) => parseSteps(s).length)
+    assert.deepEqual([await steps(before.id), await steps(about.id), await steps(after.id)], [1, 1, 1])
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${id}`)
+    assert.deepEqual([await steps(before.id), await steps(about.id), await steps(after.id)], [1, 0, 0])
+    const now = await h.a.messages(h.ana, chat)
+    assert.ok([about, after].every((m) => now.find((x) => x.id === m.id)!.n > m.n) && now.find((x) => x.id === before.id)!.n === before.n)
+  })
+  test("nor is anything saved of what it thinks about one that is deleted while it still works", { tags: ["chat.steps"] }, async (t) => {
+    const at = Promise.withResolvers<void>(), go = Promise.withResolvers<void>()
+    const h = await home(t, { thinks: (_, n) => `Thought ${n}`, tools: [{ name: "note", description: "Writes something down.", input: { type: "object", properties: {} }, run: async () => { at.resolve(); await go.promise; return { text: "noted" } } }] }), chat = await h.open(), id = await h.add("list.txt", "Milk, eggs")
+    h.a.ai.next.push({ name: "note", input: {} })
+    await h.send(chat, "Go on", [id])
+    await at.promise
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${id}`)
+    go.resolve()
+    const m = await h.a.answered(h.ana, chat)
+    assert.deepEqual(parseSteps(await h.a.ok(h.ana, "GET", `/v1/chats/${chat}/messages/${m.id}/steps`)).filter((s) => s.kind === "thought"), [])
+  })
   test("if its file is deleted, nothing is sent until the person says so", async (t) => {
     const h = await waits(t)
     await h.a.ok(h.ana, "DELETE", `/v1/files/${h.id}`)
@@ -284,7 +305,7 @@ describe("reading", { tags: ["file.read"] }, () => {
     const elsewhere = await h.open(), others = await h.open(h.ana, h.a.bot(h.ana, "Moss").id)
     for (const what of [code, "book.md", "BOOK"]) assert.match(await read(elsewhere, { what, words: "key tile" }), /under the blue tile/)
     assert.match(await read(elsewhere, { what: "cook" }), /nothing here.*\n?.*book\.md/)
-    for (const what of [code, "book.md"]) assert.equal(await read(others, { what }), "There is nothing here with this code. An address is only opened if the person wrote it here, or a search or a page here gave it.")
+    for (const what of [code, "book.md"]) assert.equal(await read(others, { what }), "There is nothing here with this code or name. A web page needs its whole address, with https:// at its beginning.")
     // Given to the other bot too, each has its own.
     await h.send(others, "You too", [id])
     await h.a.answered(h.ana, others)

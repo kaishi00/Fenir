@@ -130,7 +130,11 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "web.read": {
-    promise: "A bot reads a page that the person links to or a search found, and never opens an address inside the home.",
+    promise: "A bot reads any public page, also at an address that it works out, and never opens one inside the home. After it read what others wrote, an address that carries something from its memories or the person's files is opened only on a site that the person named.",
+    joined: true,
+  },
+  "web.picture": {
+    promise: "A bot can show pictures of a page that it read. Fenir gets them from the site and keeps them, so that no site hears from the person's own device.",
     joined: true,
   },
   "web.outside": {
@@ -234,6 +238,11 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Every chat in a list shows whether Fenir is thinking or writing in it, and else how its last answer ended, on all of the person's devices.",
     joined: true,
   },
+  "chat.steps": {
+    promise: "A person can look at how an answer came about: what the bot said on the way, what it did and for how long, and what the model shows of its thinking. Nobody else sees it, no other model and no memory gets the thinking, and what they have forgotten is gone from it.",
+    joined: true,
+    open: "Only the server has it. No app shows it yet.",
+  },
   "chat.read": {
     promise: "A chat that was read on one device is read on all of the person's devices.",
     joined: true,
@@ -242,6 +251,12 @@ export const behaviors: Record<string, Behavior> = {
     promise: "When an answer ends and isn't read, Fenir tells each device the person chose, as far as its delivery service gets it there, and a tap opens that chat.",
     real: ["Phone"],
     joined: true,
+  },
+  "notify.iphone": {
+    promise: "An iPhone is told without anyone between it and the household's server being able to read it, a question comes with all that a yes would allow, and what was read or answered elsewhere is taken away again.",
+    real: ["Phone"],
+    joined: true,
+    open: "The app can't sign in to a server yet, and the relay isn't online.",
   },
   "app.saved-copy": {
     promise: "Opening Fenir, a bot or a chat shows the saved copy at once, and what changed since follows.",
@@ -412,5 +427,11 @@ export const behaviors: Record<string, Behavior> = {
   "browser.secrets": {
     promise: "A bot never reads what is in a field for a password, a code or a card, or what a person typed while they had the browser.",
     joined: true,
+  },
+  "desktop.open": {
+    promise: "Fenir's app for computers finds the person's Fenir by its address and shows the same as the web app. It goes on when its window is closed, and comes back by itself when Fenir didn't answer.",
+  },
+  "desktop.own": {
+    promise: "The app shows only the person's own Fenir. Every other link opens in the computer's browser, and no page gets at the computer.",
   },
 }

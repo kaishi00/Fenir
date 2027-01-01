@@ -1,6 +1,6 @@
 // Chats, their messages, and the connection that keeps an app current.
 import { pipeline, Readable } from "node:stream"
-import { hows, id, list, object, oneOf, parseChoice, text, type How } from "@fenir/protocol"
+import { bad, hows, id, list, object, oneOf, parseChoice, text, type How } from "@fenir/protocol"
 import { parseZone } from "../days.ts"
 import { onlyToSave, route, Stream, type Context } from "../http.ts"
 
@@ -71,6 +71,11 @@ route("chat-command-output", "GET", "/v1/chats/:chat/commands/:id/output", (c) =
     pipeline(Readable.from(text), res, () => {}) // whoever left doesn't get the rest
   })
 })
+/** A picture of a page that this chat read. `code`: the page's, as its bot has it. */
+route("page-picture", "GET", "/v1/chats/:chat/pictures/:code/:nr", async (c) => {
+  const nr = /^\d{1,6}$/.test(c.params.nr!) ? Number(c.params.nr) : bad("The number has to be a number"), { type, bytes } = await c.pages.picture(account(c), c.params.chat!, c.params.code!, nr)
+  return new Stream((res) => { res.writeHead(200, { "content-type": type, "content-length": bytes.length, "content-disposition": "attachment", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "cross-origin-resource-policy": "same-origin" }).end(bytes) })
+})
 route("chat-stop", "POST", "/v1/chats/:chat/stop", (c) => ({ message: c.answers.stop(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
 route("chat-again", "POST", "/v1/chats/:chat/again", (c) => ({ message: c.answers.again(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
 /** `how`: what a message does while the bot is working. `answer`: the one that an interrupt means, so that one that comes late doesn't stop the next. */
@@ -85,6 +90,8 @@ route("message-send", "POST", "/v1/chats/:chat/messages", (c) => {
   if (typeof b.zone === "string" && sent.created >= at) c.schedules.seen(a, zone) // one that is sent again says nothing new
   return "from" in sent ? { message: sent } : { waiting: sent, chat: c.chats.get(a, c.params.chat!) }
 })
+/** How an answer came about, step by step. */
+route("message-steps", "GET", "/v1/chats/:chat/messages/:message/steps", (c) => ({ steps: c.chats.steps(account(c), c.params.chat!, c.params.message!) }))
 /** One that waits for the bot to be done. With "queue" it goes on waiting, or goes now if the bot is done. */
 route("waiting-change", "PATCH", "/v1/chats/:chat/waiting/:message", (c) => ({ chat: c.answers.changeWaiting(account(c), c.params.chat!, c.params.message!, ...wayIn(object(c.body, "body"))) }))
 /** `files=drop`: its files go with it. */

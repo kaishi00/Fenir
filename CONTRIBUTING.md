@@ -42,6 +42,27 @@ what it is for.
     Don't merge it as a small engineering choice and mention it afterward. The
     PR's description links their answer. One that was built without it waits for
     that answer before it merges.
+- **What that means for a limit** (Eric decided on every one there was,
+  2027-01-01). A change that has one is checked against this:
+  - **Reaching it never ends the work.** The work goes on in parts, or it waits
+    with all it did and says what for. What doesn't fit is named, with the way to
+    get the rest. Nothing is dropped or ended without a word.
+  - **What can pass is tried again,** later each time, such as a model that is
+    busy or a connection that broke. What may have changed something outside is
+    never done again blindly.
+  - **Waiting for a person takes no place** from other work, for as long as it
+    takes. Control goes back only when they give it back, skip it or cancel it.
+  - **A real resource is measured,** such as memory, disk or processes, and not
+    guessed with a count. Its limit is a setting of the household that can be
+    off. Only what Fenir itself needs to keep running stays fixed.
+  - **How much a model reads follows its own room,** request by request, in parts
+    and with summaries. No sum of tokens that were read stops a task.
+  - **What is supported and permitted is on from the start.** The owner restricts
+    it, for each bot where that makes sense. Members and guests stay contained.
+  - **Access is judged by where something really goes and what goes there,** not
+    by who came up with the address.
+  - **Files belong to the person, memories to one bot.** A bot can use the files
+    that are authorized for its task, and giving it one is easy.
 - **Never retry an unknown outcome blindly.** A command ID stops a second run
   only when what happened was durably recorded. If a crash falls between a side
   effect and its record, the state is "outcome unknown", and it is shown as
@@ -134,7 +155,8 @@ checks. To contain commands, a computer is set up once with
 What people download is made by `scripts/release/bundle.ts`: one folder for each
 system with everything in it, Node too. The Release workflow makes all of them,
 installs each on a bare computer and leaves a signed draft on GitHub, which a
-person publishes. A new version of Node goes in `scripts/release/node.json` with
+person publishes. `install.sh` there gets and installs the one for a Linux or Mac
+computer, and `scripts/setup/fenir.sh` is the command `fenir`. A new version of Node goes in `scripts/release/node.json` with
 its sums from nodejs.org. `scripts/release/setup-keys.mjs`, run by Eric on their own
 computer, makes the keys that releases are signed with.
 
@@ -149,6 +171,13 @@ reader's rules, on a narrow screen and with large text. The first time,
 
     pnpm test:web       # the app in a browser, against recorded answers
     pnpm test:joined    # e2e/: the real server and the real app together
+
+The app for computers is in `packages/desktop`. It shows the same pages, in Electron, whose program a plain
+install leaves out because it is 100 MB. To get it, run the app and test it against a real server:
+
+    node packages/desktop/node_modules/electron/install.js
+    pnpm --filter @fenir/desktop start
+    pnpm test:desktop
 
 What clients are tested against is recorded from the server, in
 `contract/recordings/`. A change that alters it on purpose runs `pnpm record`
@@ -167,6 +196,10 @@ GLM-5.3-Flash when neither can. A model whose key isn't set is skipped. The
 second reviewer runs only when the first finds no blockers. A PR that only
 touches docs and config gets the first reviewer alone. The workflow runs main's
 copy, so a change to it is first exercised by the review after it merges.
+
+Editing a PR's description starts no review. After adding the link to Eric's
+approval of a restriction, someone who can push here runs the workflow by hand
+with the PR's number. For a fork's PR, that is a maintainer.
 
 A PR from a fork is reviewed after a maintainer reads it and adds the
 `run-review` label, and then on every push while it has the label.
