@@ -5,10 +5,10 @@ import type { AnswerStep, Work } from "@fenir/protocol"
 import type { Db } from "./storage.ts"
 
 /** What of a call says what exactly it was for. What a bot types into a page isn't shown, since that can be a password. */
-const signedIn = /^(?:([a-z][a-z\d+.-]*:[\\/]+)[^\\/?#]*|[^\\/?#\s]*:[^\\/?#]*)@/i // a name and a password in front of an address
+const signedIn = /^(?:([a-z][a-z\d+.-]*:[\\/]+)[^\\/?#]*|[^\\/?#\s]*:[^\\/?#]*)@/i // a name and a password in front of an address. What is read can also be a file, by its name
 const shown: Record<string, string> = { search_web: "words", read: "what", browser: "address", run: "command", make_file: "name", start_task: "title", search_memory: "words" }
 function ofCall(tool: string, input: string): string | null {
-  const key = shown[tool], x = key === undefined ? undefined : (JSON.parse(input) as Record<string, unknown>)[key], text = (Array.isArray(x) ? x : [x]).filter((y) => typeof y === "string").map((y) => (tool === "read" || tool === "browser" ? y.trim().replace(signedIn, "$1") : y)).join(", ").trim()
+  const key = shown[tool], x = key === undefined ? undefined : (JSON.parse(input) as Record<string, unknown>)[key], text = (Array.isArray(x) ? x : [x]).filter((y) => typeof y === "string").map((y) => (tool === "browser" || (tool === "read" && !/\s/.test(y.trim())) ? y.trim().replace(signedIn, "$1") : y)).join(", ").trim()
   return text || null
 }
 

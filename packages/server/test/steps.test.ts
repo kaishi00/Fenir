@@ -98,11 +98,11 @@ describe("how an answer came about", { tags: ["chat.steps"] }, () => {
   })
 
   test("a name and a password in an address aren't shown", async (t) => {
-    const { a, ana, chat } = await setup(t, { tools: [{ ...tool(), name: "browser" }] }), given = ["https://ana:hunter2@example.com/a?to=x@y.z", "ana:hunter2@example.com", "https://hunter2@example.com", "https://example.com/@ana"]
-    a.ai.next.push(given.map((address) => ({ name: "browser", input: { do: "open", address } })))
+    const { a, ana, chat } = await setup(t, { tools: [{ ...tool(), name: "browser" }, { ...tool(), name: "read" }] }), given = ["https://ana:hunter2@example.com/a?to=x@y.z", "ana:hunter2@example.com", "https://hunter2@example.com", "https://example.com/@ana"], file = "Re: invoice from a@b.com.pdf"
+    a.ai.next.push([...given.map((address) => ({ name: "browser", input: { do: "open", address } })), ...[given[0]!, file].map((what) => ({ name: "read", input: { what } }))])
     await a.send(ana, chat, "Go on")
     const m = await a.answered(ana, chat) as Answer
-    assert.deepEqual((await steps(a, ana, chat, m.id)).map((s) => s.kind === "tool" && s.of), ["https://example.com/a?to=x@y.z", "example.com", "https://example.com", "https://example.com/@ana"])
+    assert.deepEqual((await steps(a, ana, chat, m.id)).map((s) => s.kind === "tool" && s.of), ["https://example.com/a?to=x@y.z", "example.com", "https://example.com", "https://example.com/@ana", "https://example.com/a?to=x@y.z", file])
   })
 
   test("no other model ever gets what one thought, and what it types into a page isn't shown", async (t) => {
@@ -156,6 +156,23 @@ test("what a model at an address of one's own shows of its thinking comes apart 
   const got = { text: "", thought: "" }, ai = openEndpoint({ id: "home", name: "Home", address: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, style: "openai" } as Parameters<typeof openEndpoint>[0])
   await ai.ask({ model: "m", system: "", messages: [{ from: "person", text: "2+2" }], tools: [], signal: AbortSignal.timeout(10_000), write: (x) => { got.text += x }, think: (x) => { got.thought += x }, heard() {} })
   assert.deepEqual(got, { text: "Four", thought: "Two and two." })
+})
+
+test("a model gets its own thinking back, and another one that goes on from there gets none of it", { tags: ["chat.steps"] }, async (t) => {
+  const got: string[] = [], server = createServer(async (req, res) => {
+    got.push(Buffer.concat(await req.toArray()).toString())
+    res.writeHead(200, { "content-type": "text/event-stream" })
+    for (const delta of [{ reasoning_content: "Zanzibar" }, { content: "Four" }]) res.write(`data: ${JSON.stringify({ id: "x", choices: [{ index: 0, delta }] })}\n\n`)
+    res.end(`data: ${JSON.stringify({ id: "x", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 5, completion_tokens: 3 } })}\n\ndata: [DONE]\n\n`)
+  })
+  await new Promise<void>((go) => server.listen(0, "127.0.0.1", go))
+  t.after(() => server.close())
+  const ai = openEndpoint({ id: "home", name: "Home", address: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, style: "openai" } as Parameters<typeof openEndpoint>[0])
+  const ask = (model: string, messages: Parameters<typeof ai.ask>[0]["messages"]) => ai.ask({ model, system: "", messages, tools: [], signal: AbortSignal.timeout(10_000), write() {}, heard() {} })
+  const first = await ask("one", [{ from: "person", text: "2+2" }])
+  assert.ok("kept" in first && first.kept.includes("Zanzibar"))
+  for (const model of ["one", "two"]) await ask(model, [{ from: "person", text: "2+2" }, { from: "model", kept: first.kept }, { from: "person", text: "And 3?" }])
+  assert.deepEqual(got.slice(1).map((x) => [x.includes("Four"), x.includes("Zanzibar")]), [[true, true], [true, false]])
 })
 
 test("a model that goes from thinking straight to a tool says so", { tags: ["chat.steps"] }, async (t) => {
