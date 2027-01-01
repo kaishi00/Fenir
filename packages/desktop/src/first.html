@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'">
+<title>Fenir</title>
+<link rel="stylesheet" href="first.css">
+<script src="first.js" defer></script>
+</head>
+<body>
+<main>
+<img src="letter.png" alt="" width="72" height="72">
+<form>
+<h1 tabindex="-1">Where is your Fenir?</h1>
+<p id="about">Type the address that you open Fenir with in a browser. The person who runs it can tell you.</p>
+<label for="at">Address</label>
+<input id="at" name="at" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="fenir.local:8420" aria-describedby="about" required>
+<p class="problem" role="alert"></p>
+<button>Connect</button>
+</form>
+</main>
+</body>
+</html>

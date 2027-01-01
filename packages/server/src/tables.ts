@@ -796,6 +796,13 @@ ALTER TABLE comings ADD COLUMN old INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE comings ADD COLUMN tried INTEGER NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX comings_task ON comings (task) WHERE task IS NOT NULL;
 CREATE INDEX comings_inbox ON comings (inbox) WHERE inbox = 1;
+  ` },
+  // The pictures of a page that a chat read, which its bot can show. `bytes`: once someone looked at it, so that it stays when the site is gone.
+  { name: "page-pictures", sql: `
+CREATE TABLE page_pictures (
+  long TEXT NOT NULL REFERENCES long ON DELETE CASCADE, nr INTEGER NOT NULL, address TEXT NOT NULL, words TEXT NOT NULL,
+  type TEXT, bytes BLOB, PRIMARY KEY (long, nr)
+) STRICT;
 ` },
   // The model of a bot's tasks and how it is to answer, as JSON. Null: that of the chat each belongs to.
   { name: "task-model", sql: "ALTER TABLE bots ADD COLUMN task_model TEXT" },
@@ -810,6 +817,11 @@ CREATE TABLE thoughts (
   message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL,
   text TEXT NOT NULL, started INTEGER NOT NULL, ms INTEGER NOT NULL, PRIMARY KEY (message, nr)
 ) STRICT;
+` },
+  // What stands on a device that can take a notification away again, the last of each chat or reminder. `at`: when its answer was made. `asks`: the question in it.
+  // It stays without its chat, or nobody would know that there is something to take away.
+  { name: "notices-shown", sql: `
+CREATE TABLE notices_shown (device TEXT NOT NULL, place TEXT NOT NULL, notice TEXT NOT NULL, chat TEXT NOT NULL, at INTEGER NOT NULL, asks TEXT, PRIMARY KEY (device, notice)) STRICT;
 ` },
   // A bot's own picture, made small by the app: one that stands still, and one that moves if the person gave a GIF or a video. `id`: which one it is. `bot_picture_changes`: every time one was given or taken away, by the ID that the app gave it, so that none is done twice.
   { name: "bot-pictures", sql: `
