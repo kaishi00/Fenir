@@ -29,14 +29,16 @@ export function openWayOut(way: Way, o: { resolve?: (name: string) => Promise<Ip
   const closed = async (ips: Ip[], name: string, port: number) => Promise.all(ips.map((ip) => way.has(ip.address, name, port)))
   let round = 0
 
+  /** Nobody waits for it any more: they left, or were told that it took too long. */
+  const gone = (near: Duplex | http.ServerResponse) => near.destroyed || near.writableEnded
   /** A lookup that got no answer is tried again until the time is up. That there is no such name counts as an answer, but not at once for one that the person allowed: devices at home answer for themselves, and one can miss the question. */
   async function find(name: string, port: number, near: Duplex | http.ServerResponse): Promise<Ip[]> {
     for (let n = 1; ; n++) {
       try { return await resolve(name) } catch (e) {
-        if (near.destroyed || !((e as NodeJS.ErrnoException).code === "EAI_AGAIN" || (n < 4 && way.named?.(name, port)))) throw e
+        if (gone(near) || !((e as NodeJS.ErrnoException).code === "EAI_AGAIN" || (n < 4 && way.named?.(name, port)))) throw e
       }
       await wait(250 * n)
-      if (near.destroyed) throw new Closed()
+      if (gone(near)) throw new Closed()
     }
   }
 
@@ -46,7 +48,7 @@ export function openWayOut(way: Way, o: { resolve?: (name: string) => Promise<Ip
     for (;;) {
       const now = round, inside = await closed(ips, name, port), may = ips.filter((_, i) => !inside[i])
       if (now !== round) continue // what may be opened changed meanwhile
-      if (!may.length || near.destroyed) throw new Closed()
+      if (!may.length || gone(near)) throw new Closed()
       open.set(near, { name, port, ips: may })
       near.on("close", () => open.delete(near))
       return may

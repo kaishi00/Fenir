@@ -130,7 +130,13 @@ test("a lookup that got no answer is tried again, and one that says there is no 
   assert.deepEqual(await Promise.all(Object.keys(fails).map(ask)), [200, 200, 403, 403, 502])
   const times = (name: string) => looked.filter((n) => n === name).length
   assert.deepEqual(["busy.example", "nas", "unknown.example", "gone"].map(times), [2, 2, 1, 4])
+  // The same through a tunnel, where who asked can leave the connection open after that.
+  const s = net.connect({ port: out, host: "127.0.0.1", allowHalfOpen: true })
+  t.after(() => s.destroy())
+  s.write(`CONNECT never.example:${site} HTTP/1.1\r\n\r\n`)
+  const [said] = await once(s, "data") as [Buffer]
+  assert.match(String(said), /^HTTP\/1\.1 502 /)
   const until = times("never.example")
-  await new Promise((r) => setTimeout(r, 1500))
-  assert.ok(times("never.example") <= until + 1, "nobody waits for it any more")
+  await new Promise((r) => setTimeout(r, 2500))
+  assert.equal(times("never.example"), until, "nobody waits for it any more")
 })
