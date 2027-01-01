@@ -6,7 +6,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
 import { computer } from "./contained.ts"
-import { fixture, folder, windows } from "./helpers.ts"
+import { fixture, homeFolder, windows } from "./helpers.ts"
 
 const root = path.join(import.meta.dirname, "..", "..", "..")
 
@@ -14,7 +14,7 @@ const root = path.join(import.meta.dirname, "..", "..", "..")
 const inside = ["packages/protocol/test/*.test.ts", "packages/runner/test/records.test.ts", "packages/server/test/pairing.test.ts", "packages/server/test/commands.test.ts", "gate/imports.test.ts"]
 
 test("Fenir installs, checks and tests itself, with the package registry as its only site", async (t) => {
-  const dir = path.join(folder(t), "Zoë's projects")
+  const dir = path.join(homeFolder(t), "Zoë's projects")
   fs.mkdirSync(dir)
   const c = computer(t, dir)
   const work = c.work("j1")
