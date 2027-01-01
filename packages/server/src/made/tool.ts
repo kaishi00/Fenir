@@ -5,7 +5,7 @@ import type { Kept } from "../kept/store.ts"
 
 /** `kept`: comes later, since that needs what needs the tools. */
 export const makeTool = (kept: () => Pick<Kept, "make">): Tool => ({
-  name: "make_file", work: "too",
+  name: "make_file", work: "too", reads: false,
   description: "Makes a file that the person can open and download. Write Markdown for .docx and .pdf, CSV with formulas for .xlsx (`## Name` begins a sheet), and else its own text.",
   input: {
     type: "object", required: ["name", "content"],

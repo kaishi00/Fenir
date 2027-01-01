@@ -120,7 +120,7 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
     return answer === "declined" ? { ...now, done: "no", why: `The person won't do this. Go on without it, and say what is missing. ${now.why ?? ""}`.trim() } : { ...now, why: `The person says that it's done, and gave the browser back. Go by what the page shows now. ${now.why ?? ""}`.trim() }
   }
   return {
-    name: "browser", outside: true, work: true, aside: (input) => Object.keys(input).filter((k) => k !== "do" && !(does.includes(input.do as "ask") && uses[input.do as "ask"].includes(k))), watches: ({ do: what }) => looks(what), acts: ({ do: what }) => (looks(what) ? false : "again"), // a page can change by itself
+    name: "browser", outside: true, work: true, reads: false, aside: (input) => Object.keys(input).filter((k) => k !== "do" && !(does.includes(input.do as "ask") && uses[input.do as "ask"].includes(k))), watches: ({ do: what }) => looks(what), acts: ({ do: what }) => (looks(what) ? false : "again"), // a page can change by itself
     description: "A web browser of your own, for pages that need clicks or typing. It keeps sign-ins. To only read a page, use `read` or `search_web` if you have them. Pages come as numbered lines with references like [e12]. Give the page number that you read last with everything that changes something. Where a page wants a password, a code, card details or anything else that only the person can do, `ask` them: they get the browser, and you go on from there once they are done.",
     input: {
       type: "object", required: ["do"],

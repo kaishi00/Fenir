@@ -211,6 +211,62 @@ test("a task that begins after another opens what that one found", { tags: ["web
   assert.deepEqual(h.asked, ["/first", "/deep"])
 })
 
+test("a task opens what another one told it of", { tags: ["web.read", "task.tell"] }, async (t) => {
+  let go!: () => void
+  const wait = new Promise<void>((r) => { go = r }), h = await home(t, { "/first": '<p>It goes on <a href="/deep">here</a>.', "/deep": "<p>The well is dry." }, { tools: [{ name: "dig", description: "Digs.", input: { type: "object" }, work: true, run: async () => { await wait; return { text: "Dug" } } }] }), chat = await h.open()
+  h.a.ai.plans.set("One", [{ name: "read", input: { what: `${h.base}/first` } }, { name: "others", input: { to: ["all"], say: "The rest is on the next page", shows: `${h.base}/deep` } }, "say Told"])
+  h.a.ai.plans.set("Two", [{ name: "dig", input: {} }, { name: "read", input: { what: `${h.base}/deep` } }, "say Read"])
+  const all = Promise.withResolvers<void>()
+  h.a.ai.held.until = all.promise // so that each finds the other there
+  for (const title of ["One", "Two"]) h.a.ai.next.push({ name: "start_task", input: { title, goal: `follow ${title}`, then: "Say it" } })
+  await h.a.send(h.ana, chat, `Read ${h.base}/first`)
+  const ended = async (title: string) => (await h.a.messages(h.ana, chat)).some((m) => m.from === "fenir" && m.card?.kind === "task" && m.card.title === title && m.card.state === "done")
+  await until("both", async () => (await h.a.ok(h.ana, "GET", "/v1/tasks")).tasks.length === 2)
+  all.resolve()
+  await until("the first", () => ended("One"))
+  go()
+  await until("the second", () => ended("Two"))
+  assert.deepEqual(h.asked, ["/first", "/deep"])
+})
+
+test("a task reads by its code what another one names, and nobody can name what they can't read", { tags: ["web.read", "task.tell"] }, async (t) => {
+  const gates = new Map<string, () => void>(), dig = (text: string) => ({ name: "dig", input: { text } }), go = async (text: string) => { await until(text, () => gates.has(text)); gates.get(text)!() }
+  const h = await home(t, { "/first": "<p>The well is dry.<img src=/well.png alt='A well'>", "/other": "<p>Something else.<img src=/well.png alt='Another well'>", "/well.png": (_, r) => { r.writeHead(200, { "content-type": "image/png" }).end(Buffer.from("89504e470d0a1a0a", "hex")) } }, { tools: [{ name: "dig", description: "Digs.", input: { type: "object" }, work: true, run: async (_, __, { text }) => { await new Promise<void>((r) => gates.set(String(text), r)); return { text: "Dug" } } }] }), chat = await h.open(), db = h.a.db(h.ana)
+  const codeOf = (path: string) => `f-${(db.prepare("SELECT id FROM long WHERE address = ?").get(h.base + path)!.id as string).slice(0, 8)}`
+  // A file of another bot, and one of another person.
+  const file = (d: Device, bot: string) => { const id = randomUUID(); h.a.db(d).prepare("INSERT INTO files (id, disk, name, type, size, has, last, created, state) VALUES (?1, ?1, 'a.txt', 'text/plain', 1, 1, 1, 1, 'ready')").run({ 1: id }); h.a.db(d).prepare("INSERT INTO long (id, kind, bot, file, name, created, whole) VALUES (?1, 'file', ?2, ?1, 'a.txt', 1, 1)").run({ 1: id, 2: bot }); return `f-${id.slice(0, 8)}` }
+  const ben = h.a.person("Ben", "member"), theirs = [file(h.ana, h.a.bot(h.ana, "Moss").id), file(ben, h.a.bot(ben, "Reed").id)]
+  await h.read(await h.open(), `Read ${h.base}/other`, { what: `${h.base}/other` })
+  const tell = (code: string) => ({ name: "others", input: { to: ["all"], say: "The well is dry", shows: `${code}, piece 1` } }), none = [...theirs, codeOf("/other"), "f-00000000"]
+  const one: Parameters<typeof h.a.ai.plans.set>[1] = [{ name: "read", input: { what: `${h.base}/first` } }, dig("one"), ...none.map(tell)], two: typeof one = [dig("two")]
+  h.a.ai.plans.set("One", one)
+  h.a.ai.plans.set("Two", two)
+  const all = Promise.withResolvers<void>()
+  h.a.ai.held.until = all.promise
+  for (const title of ["One", "Two"]) h.a.ai.next.push({ name: "start_task", input: { title, goal: `follow ${title}`, then: "Say it" } })
+  await h.a.send(h.ana, chat, `Read ${h.base}/first`)
+  await until("both", async () => (await h.a.ok(h.ana, "GET", "/v1/tasks")).tasks.length === 2)
+  all.resolve()
+  await until("the page", () => gates.has("one"))
+  one.push(tell(codeOf("/first")), "say Told")
+  two.push({ name: "read", input: { what: codeOf("/first") } }, { name: "read", input: { what: codeOf("/other") } }, "say Read")
+  await go("one")
+  const results = (title: string, name: string) => db.prepare("SELECT p.result, p.failed FROM parts p JOIN messages m ON m.id = p.message JOIN chats c ON c.id = m.chat WHERE c.title = ? AND p.name = ? AND p.result IS NOT NULL ORDER BY m.created, p.nr").all(title, name) as { result: string; failed: number }[]
+  await until("what it told", () => results("One", "others").length === 5)
+  assert.deepEqual(results("One", "others").map((r) => r.result.split("\n")[0]), [...none.map((code) => `There is nothing here with the code ${code}.`), 'Told "Two".'])
+  await go("two")
+  await until("what it read", () => results("Two", "read").length === 2)
+  const [page, other] = results("Two", "read")
+  assert.match(page!.result, /The well is dry/)
+  assert.deepEqual([other!.failed, /There is nothing here/.test(other!.result)], [1, true])
+  assert.equal(db.prepare("SELECT count(*) AS n FROM messages WHERE card ->> 'kind' = 'finding'").get()!.n, 1)
+  assert.deepEqual(h.asked, ["/other", "/first"])
+  // A picture that it hears of there can be shown in it too, and no other.
+  assert.match(page!.result, /for picture 1[^]*\[picture 1: A well\]/)
+  const inTwo = db.prepare("SELECT id FROM chats WHERE title = 'Two'").get()!.id, picture = async (code: string) => (await fetch(`${h.a.base}/v1/chats/${inTwo}/pictures/${code}/1`, { headers: { authorization: `Bearer ${h.ana.secret}` } })).status
+  assert.deepEqual([await picture(codeOf("/first")), await picture(codeOf("/other"))], [200, 404])
+})
+
 test("a page can have any number of pictures, and a large one comes whatever its site calls it", { tags: ["web.picture"] }, async (t) => {
   const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(6 * 2 ** 20)]), n = 20_000
   const h = await home(t, { "/": `<h1>Beans</h1><p>Sow them in May.<p>${Array.from({ length: n }, (_, i) => `<img src=/${i + 1}.png alt="Bean">`).join("")}`, [`/${n}.png`]: (_, r) => { r.writeHead(200, { "content-type": "application/octet-stream" }).end(png) } }), chat = await h.open()

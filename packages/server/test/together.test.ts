@@ -6,43 +6,17 @@ import { once } from "node:events"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
-import { parseChat, parseMessages, type Chat, type Message, type Task } from "@fenir/protocol"
+import { parseMessages, type Message } from "@fenir/protocol"
 import { folder, kill, until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
 import { openChats } from "../src/chats.ts"
 import { openServer, type Db } from "../src/storage.ts"
 import { openTasks } from "../src/tasks.ts"
 import { circle, settle, waitFor } from "../src/together.ts"
-import { app, model } from "./app.ts"
+import { model } from "./app.ts"
 import { carrier } from "./carrier.ts"
+import { code, setup, type Start } from "./group.ts"
 import { signedIn } from "./session.ts"
-
-type Start = { title: string; goal: string; then?: string; after?: string[]; anyway?: boolean; hurry?: boolean }
-const code = (task: string) => `t-${task.slice(0, 8)}`
-/** Ana, her bot with the tools for tasks, and a tool "note" that waits in a task until the test lets it go on. */
-async function setup(t: TestContext, o: Parameters<typeof app>[1] = {}) {
-  const waiting = new Map<string, () => void>(), calls: string[] = []
-  const note: Tool = { name: "note", description: "Writes something down.", work: true, input: { type: "object", properties: { text: { type: "string" } } }, async run(_, __, { text }) { calls.push(String(text)); await new Promise<void>((r) => waiting.set(String(text), r)); return { text: `noted ${text}` } } }
-  const a = await app(t, { tools: [note], tasks: true, ...o }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
-  const get = async (task: string) => parseChat((await a.ok(ana, "GET", `/v1/chats/${task}`)).chat) as Chat & { task: Task }
-  const all = async () => new Map((await a.ok(ana, "GET", "/v1/tasks")).tasks.map((c: Chat) => [c.title, c.id])) as Map<string, string>
-  const does = (...all: Start[]) => { a.ai.next.push(...all.map((input) => ({ name: "start_task", input }))) }
-  const come = async (task: string) => { let c!: Awaited<ReturnType<typeof get>>; await until("its end", async () => (c = await get(task)).task.ended !== null); return c.task }
-  const messages = () => a.messages(ana, chat)
-  return {
-    a, ana, chat, calls, get, all, does, come, messages,
-    /** The bot starts these, each in a step of the same answer. */
-    async starts(...some: Start[]): Promise<Map<string, string>> { does(...some); await a.send(ana, chat, "Do these"); await until("the start", async () => (await all()).size >= some.length); return all() },
-    /** Lets a step go on. */
-    async go(text: string): Promise<void> { await until(`the step ${text}`, () => waiting.has(text)); waiting.get(text)!(); waiting.delete(text) },
-    /** What the bot was told of the group, in order. */
-    told: async () => (await messages()).flatMap((m) => (m.from === "fenir" && m.card?.kind === "then" ? [{ early: m.card.early ?? false, came: Object.fromEntries(m.card.tasks.map((x) => [x.title, x.why ?? x.state])) }] : [])),
-    answers: async () => (await messages()).filter((m) => m.from === "model" && m.state !== "writing").length,
-    /** Waits until nothing happens in the chat any more, and there are that many answers. */
-    async rest(n: number): Promise<Message[]> { let m!: Message[]; await until(`${n} answers`, async () => { m = await messages(); return m.filter((x) => x.from === "model" && x.state !== "writing").length === n && m.at(-1)!.from === "model" }); return m },
-    asked: (task: string) => a.db(ana).prepare("SELECT count(*) AS n FROM requests WHERE chat = ?").get(task)!.n as number,
-  }
-}
 
 describe("who waits for whom", { tags: ["task.order"] }, () => {
   /** Tasks by these names, in a space of their own. */
@@ -379,7 +353,7 @@ describe("a group at rest", { tags: ["task.together"] }, () => {
     free()
     const m = await rest(5)
     assert.deepEqual(m.flatMap((x) => (x.from === "model" ? ["answer"] : x.from === "fenir" && x.card?.kind === "then" ? [x.card.tasks.map((c) => c.title).join()] : [])), ["answer", "answer", "answer", "One", "answer", "Two", "answer"])
-    const tasks = openTasks(a.server, openChats(a.server)), tell = (task: string) => tasks.tell(a.server.access(ana.person, ana.space), task, "say More", { from: chat, outside: false, asked: false })
+    const tasks = openTasks(a.server, openChats(a.server)), tell = (task: string) => tasks.tell(a.server.access(ana.person, ana.space), [task], "say More", { from: chat, outside: false, asked: false })
     db.prepare("UPDATE together SET idle = 3 WHERE rowid = 1").run()
     assert.throws(() => tell(one), /brought nothing new/)
     tell(two)
@@ -415,6 +389,19 @@ describe("a group at rest", { tags: ["task.together"] }, () => {
     a.db(ana).exec("UPDATE together SET most = 10")
     assert.deepEqual(await card(), { kind: "limit", group }, "nothing waits for it any more")
     assert.equal(a.ai.asked.length, asked + 3 + 1) // each its last words, and the bot once
+  })
+
+  test("an open app hears that a group no longer waits at its limit, also when its tasks were stopped", { tags: ["task.wait"] }, async (t) => {
+    const { a, ana, starts, go, get, messages } = await setup(t), names = ["One", "Two"], all = await starts(...names.map((title) => ({ title, goal: `use note 1 ${title} // say ${title}`, then: "Tell them" })))
+    a.db(ana).prepare("UPDATE together SET most = 10").run()
+    for (const x of names) await go(x)
+    for (const x of all.values()) await until("its wait", async () => (await get(x)).task.why === "limit")
+    const card = async () => { const m = (await messages()).find((m) => m.from === "fenir" && m.card?.kind === "limit")!; return { n: m.n, card: m.from === "fenir" && m.card as { most?: number } } }, before = await card()
+    assert.ok(before.card && before.card.most! > 10)
+    for (const x of all.values()) await a.ok(ana, "POST", `/v1/tasks/${x}/stop`)
+    const after = await card()
+    assert.equal(after.card && after.card.most, undefined)
+    assert.ok(after.n > before.n, "it is sent again")
   })
 
   test("without a limit they go on where they were, and what the person sets for all counts for the next ones and for those that have it still", { tags: ["task.wait", "task.start"] }, async (t) => {
