@@ -291,7 +291,7 @@ function fromCard(db: Db, chat: string, m: Row, room: number): { text: string; a
         : `All the tasks that you started for this have ended:\n${all}\n\nWhat they said is above. What you wanted to do then: ${said}\n\nDo that now, once for all of them. If more is needed for what the person asked for, and that can go on without them, start the next tasks for it, as often as they bring something new. Otherwise say what is missing because of that.${idle}` }
     }
     case "limit": return { asks: false, text: m.text }
-    case "told": return { asks: true, text: `The person's bot in the chat that this came from passes this on. It counts from now on like what the person writes here, over what the task said before:\n\n${said}` }
+    case "told": return { asks: true, text: `The person's bot in the chat that this came from passes this on${card.asked ? ". It counts from now on like what the person writes here, over what the task said before" : ""}:\n\n${said}` }
     case "check": {
       const before = Number(db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND created < ? AND sender = 'fenir' AND card ->> 'kind' IN ('goal', 'check')").get(chat, m.created)!.at ?? 0)
       return { asks: true, text: `Before the task ends: go through what the person wrote to you while you worked, or their bot passed on, and through the task itself.\n\n${saidIn(db, chat, before, m.created, room).map(inTags).join("\n")}\n\nIf anything of it isn't done, do it now, and then write your last message anew, all of it, because only the last one goes to the chat that the task came from. Otherwise only call end_task and write nothing beside it: your last message counts, and the person has it already.` }

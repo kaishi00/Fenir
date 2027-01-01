@@ -46,7 +46,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     const { what, command } = JSON.parse(r.later!) as Later, { outside, stop } = what as Passes
     // It is gone, something in this was forgotten, or it went on meanwhile.
     if (r.goes || !tasks.is(db, r.value) || tasks.heldAt(a, r.value) !== stop) return undefined
-    return tasks.tell(a, r.value, command, { from: r.chat, outside, asked: true, yes: true })
+    return tasks.tell(a, r.value, command, { from: r.chat, outside, asked: true, yes: true, own: true }) // they saw the words with the button
   })
   /** Whether the person's own message led to this answer, and not one of Fenir's. `group`: else, what Fenir told the bot of. */
   function ledBy(db: Db, chat: string, before: number): { asked: boolean; group: string | null } {
@@ -118,7 +118,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
         const id = named(db, chat, code), what = text(input, "do") || "look"
         if (what === "stop") { tasks.stop(a, id, "bot"); return { text: line(chats.get(a, id)) } }
         if (what === "tell") {
-          const passes = text(input, "text"), outside = markOf(db, now.id) > 0
+          const passes = text(input, "text"), mark = markOf(db, now.id), outside = mark > 0, { asked } = ledBy(db, chat, now.created)
           const held = tasks.isHeld(a, id), says = held && passes ? wantsOn(a, db, chat, id, now.created) : "no"
           // What they wrote since then hasn't been read, and may say something else.
           if (held && db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND sender = 'person' AND created > ?2 UNION SELECT 1 FROM waiting WHERE chat = ?1 AND how = 'steer' AND held = 0 AND text IS NOT NULL LIMIT 1").get({ 1: chat, 2: now.created })) throw new Refused("It was stopped, and the person has just written again. Read that first.")
@@ -129,7 +129,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
             approvals.offer(a, chat, now.id, { of: "resume", value: id, title: "A task was stopped. Let it go on?", may: ["once"], later: { part, what: { outside, stop: tasks.heldAt(a, id)! } satisfies Passes, command: passes } })
             return { text: "It was stopped, so it hasn't got this. It isn't clear that the person wants it to go on, so they have a button for that here now. Tell them so in one line." }
           }
-          transaction(db, () => tasks.tell(a, id, passes, { from: chat, outside, asked: ledBy(db, chat, now.created).asked, ...(says === "asks" ? { yes: true } : {}) }))()
+          transaction(db, () => tasks.tell(a, id, passes, { from: chat, outside, asked, own: asked && mark < 2, ...(says === "asks" ? { yes: true } : {}) }))()
           return { text: `It has it. ${line(chats.get(a, id))}` }
         }
         if (what !== "look") throw new Refused('"do" has to be look, tell or stop.')

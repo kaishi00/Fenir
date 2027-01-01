@@ -40,11 +40,14 @@ test("\"that task\", without its name, gets a button in every language", { tags:
 
 test("\"that task\" is enough where no other is stopped", { tags: ["task.steer"] }, () => {
   const only = { only: true } as const
-  is("asks", ["Please go on with that task now", "Go on with the task", "Ok, can you continue that task?", "Continue the stopped task", "Go on with that task, and look at Grove too", "Mach mit der Aufgabe bitte weiter", "Kannst du mit dieser Aufgabe weitermachen?", "请继续刚才那个任务", "继续任务", "請繼續剛才那個任務", "Continúa con esa tarea", "Continue cette tâche", "Continua com essa tarefa", "Continua con quella attività", "さっきのタスクを続けて", "아까 그 작업 계속해주세요", "Продолжи эту задачу", "Продовжуй це завдання", "Ga door met die taak", "Kontynuuj to zadanie", "Fortsätt med den uppgiften", "Bu göreve devam et", "Lanjutkan tugas itu"], only)
+  is("asks", ["Please go on with that task now", "Go on with the task", "Ok, can you continue that task?", "Continue the stopped task", "Continue the previous task", "Continue the task from before", "Continua quel compito", "Go on with that task, and look at Grove too", "Mach mit der Aufgabe bitte weiter", "Kannst du mit dieser Aufgabe weitermachen?", "请继续刚才那个任务", "继续任务", "請繼續剛才那個任務", "Continúa con esa tarea", "Continue cette tâche", "Continua com essa tarefa", "Continua con quella attività", "さっきのタスクを続けて", "아까 그 작업 계속해주세요", "Продолжи эту задачу", "Продовжуй це завдання", "Ga door met die taak", "Kontynuuj to zadanie", "Fortsätt med den uppgiften", "Bu göreve devam et", "Lanjutkan tugas itu"], only)
   // It could mean what they talk about, or not now, or not them.
-  is("maybe", ["Continue", "Go on with it", "Keep going", "继续它", "Go on with that task tomorrow", "Should I continue the task?", "Did you continue the task?", "I will continue that task", "Maybe go on with that task"], only)
-  is("refuses", ["Don't go on with that task", "别继续刚才那个任务", "Go on with that task. Actually, never mind."], only)
-  is("no", ["Go on with the school task", "Continue the story", "I still need those prices", "那个任务怎么样了", "How is that task going?", "Go on with Boiler quotes", "Go on with that task when the audit is done", "Go on with that task at 5 pm", "今晚继续那个任务"], only)
+  is("maybe", ["Continue", "Go on with it", "Keep going", "继续它", "Go on with that task tomorrow", "Should I continue the task?", "Can you continue that task, or should I start over?", "Did you continue the task?", "I will continue that task", "Maybe go on with that task"], only)
+  is("refuses", ["Don't go on with that task", "别继续刚才那个任务", "Go on with that task. Actually, never mind.", "Continue that task. Actually, leave it alone."], only)
+  // The bot had just asked about another one, which runs.
+  is("maybe", ["Continue that task"], { only: true, before: "Shall I go on with Boiler quotes?" })
+  is("asks", ["Continue that task"], { only: true, before: "Ticket checks was stopped. Shall I go on with it?" })
+  is("no", ["Go on with the school task", "Continue the story", "I still need those prices", "那个任务怎么样了", "How is that task going?", "Go on with Boiler quotes", "Go on with that task when the audit is done", "Kannst du mit der Aufgabe weitermachen oder soll ich neu anfangen?", "Go on with that task at 5 pm", "今晚继续那个任务"], only)
   is("maybe", ["Please go on with that task now", "Mach mit der Aufgabe bitte weiter", "请继续刚才那个任务"])
 })
 

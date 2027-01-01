@@ -442,16 +442,16 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     /** Since when, if it is. */
     heldAt: (a: Access, chat: string): number | undefined => { const t = find(a, chat); return isHeld(t) ? t.held || (t.ended ?? 0) : undefined },
     /**
-     * Its bot passes something on, which counts like what the person writes to it. `from`: the chat where it does. `asked`: the person had just written there. `yes`: the person wants it to go on, though it was stopped.
+     * Its bot passes something on. `own`: it counts like what the person writes to it, since they saw it or had just asked for it. `from`: the chat where it does. `asked`: the person had just written there. `yes`: the person wants it to go on, though it was stopped.
      * In a transaction. Gives what to do once that is saved.
      */
-    tell(a: Access, chat: string, text: string, o: { from: string; outside: boolean; asked: boolean; yes?: true }): () => void {
+    tell(a: Access, chat: string, text: string, o: { from: string; outside: boolean; asked: boolean; yes?: true; own?: boolean }): () => void {
       const t = find(a, chat), db = chats.open(a)
       if (!text.trim()) throw new Refused("Say what to pass on.")
       if (!o.yes && isHeld(t)) throw new Refused("It was stopped, and goes on only if the person wants that. Ask them.")
       const together = db.prepare("SELECT together FROM tasks WHERE chat = ?").get(chat)!.together as string | null
       if (together !== null) (o.asked ? anew : repair)(db, together)
-      as("bot", () => takeUp(db, t, fenirSays(db, chat, { kind: "told", from: o.from }, { now: now(), text, wakes: true, outside: o.outside }).created))
+      as("bot", () => takeUp(db, t, fenirSays(db, chat, { kind: "told", from: o.from, ...(o.own ? { asked: true } : {}) }, { now: now(), text, wakes: true, outside: o.outside }).created))
       return () => { chats.saved(a.space); answers?.heard(a, chat); next(a) }
     },
     /** What it did stays, and a message goes on with it. */

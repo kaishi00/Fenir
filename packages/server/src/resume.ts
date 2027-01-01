@@ -9,9 +9,9 @@ const goOn = new RegExp(`${word("resume|continue|go on|carry on|keep going|keep 
 /** What can stand before that and changes nothing: "ok, can you please". */
 const polite = new RegExp(`${word("please|ok|okay|yes|yeah|yep|sure|now|then|so|and|also|just|again|alright|great|thanks|hey|hi|(?:can|could|would|will) you|i want(?: you)? to|i(?:'d| would) like(?: you)? to|you (?:can|may|should)|let'?s|let|the|task|my|go ahead|bitte|ja|jetzt|dann|und|kannst du|könntest du|mach|macht|machen sie|mit|der|die|das|den|dem|aufgabe|alsjeblieft|graag|kun je|met|de|het|por favor|sí|ahora|puedes|con|la|el|tarea|s'il te plaît|s'il vous plaît|stp|oui|peux tu|peux-tu|avec|le|tâche|sim|agora|podes|você pode|com|a|o|tarefa|per favore|puoi|proszę|tak|пожалуйста|да|можешь|будь ласка|так|snälla|vær så snill|kan du|lütfen|tolong|làm ơn|hãy")}|请|請|好的?|现在|現在|可以|帮我|幫我|让|讓|把|将|將|你|吧|那|就|任务|任務|の|を|タスク|좀|을|를`, "gu")
 /** What only points at it: "that task from before". */
-const points = new RegExp(`${word("before|dies(?:e[rmns]?)?|damit|eben|vorhin|von|letzten?|vorigen?|es[aeo]|est[aeo]|aquell[ao]|de|antes|anterior|últim[ao]|cet|cette|ça|cela|celui|celle|là|avant|précédente?|dernière|dernier|ess[ae]|iss[oa]|nisso|nessa|última|quell[ao]|quest[ao]|ciò|di|prima|precedente|ultima|attività|compito|die|dat|deze|dit|taak|daarmee|ermee|vorige|to|tę|tym|tamto|zadanie|zadaniem|poprzednie|эт[ауи]|эт(?:о|от|ой|им)|т[аоу]|тот|той|тем|над|с|задач[аиу]|задачей|задание|заданием|предыдущ\\p{L}+|ц[еяю]|цим|те|ту|завдання|завданням|задачу|den|det|denna|denne|dette|detta|uppgiften|oppgaven|opgaven|förra|forrige|se|sitä|tätä|tehtävää|bu|şu|o|bunu|şunu|onu|görev[ei]?|önceki|med|dengan|với|ile|itu|ini|tugas|tadi|yang|sebelumnya|đó|này|việc|nhiệm vụ|trước|المهمة|تلك|هذه|ذلك|السابقة|वह|उस|यह|इस|काम|कार्य|को|그|이|저|그거|그것|이거|이것|아까|방금|전에|하던|작업|작업을|주세요|주십시오|줘요?")}|刚才|剛才|刚刚|剛剛|之前|先前|上次|[那这這上]一?[个個]|它|做|的|さっき|先ほど|[こそあ][のれ]|前の|作業|ください|下さい`, "gu")
+const points = new RegExp(`${word("before|previous|earlier|dies(?:e[rmns]?)?|damit|eben|vorhin|von|letzten?|vorigen?|es[aeo]|est[aeo]|aquell[ao]|de|antes|anterior|últim[ao]|cet|cette|ça|cela|celui|celle|là|avant|précédente?|dernière|dernier|ess[ae]|iss[oa]|nisso|nessa|última|quell[ao]|quel|quest[ao]|ciò|di|prima|precedente|ultima|attività|compito|die|dat|deze|dit|taak|daarmee|ermee|vorige|to|tę|tym|tamto|zadanie|zadaniem|poprzednie|эт[ауи]|эт(?:о|от|ой|им)|т[аоу]|тот|той|тем|над|с|задач[аиу]|задачей|задание|заданием|предыдущ\\p{L}+|ц[еяю]|цим|те|ту|завдання|завданням|задачу|den|det|denna|denne|dette|detta|uppgiften|oppgaven|opgaven|förra|forrige|se|sitä|tätä|tehtävää|bu|şu|o|bunu|şunu|onu|görev[ei]?|önceki|med|dengan|với|ile|itu|ini|tugas|tadi|yang|sebelumnya|đó|này|việc|nhiệm vụ|trước|المهمة|تلك|هذه|ذلك|السابقة|वह|उस|यह|इस|काम|कार्य|को|그|이|저|그거|그것|이거|이것|아까|방금|전에|하던|작업|작업을|주세요|주십시오|줘요?")}|刚才|剛才|刚刚|剛剛|之前|先前|上次|[那这這上]一?[个個]|它|做|的|さっき|先ほど|[こそあ][のれ]|前の|作業|ください|下さい`, "gu")
 /** A task, called that. "It" can be anything that they talk about. */
-const aTask = new RegExp(`${word("task|aufgabe|taak|tarea|tâche|tarefa|attività|задач[аиу]|задачей|задание|заданием|завдання|завданням|zadanie|zadaniem|uppgiften|oppgaven|opgaven|tehtävää|görev[ei]?|tugas|nhiệm vụ|المهمة|कार्य|작업|작업을")}|任务|任務|タスク`, "u")
+const aTask = new RegExp(`${word("task|aufgabe|taak|tarea|tâche|tarefa|attività|compito|задач[аиу]|задачей|задание|заданием|завдання|завданням|zadanie|zadaniem|uppgiften|oppgaven|opgaven|tehtävää|görev[ei]?|tugas|nhiệm vụ|المهمة|कार्य|작업|작업을")}|任务|任務|タスク`, "u")
 /** What an ask can begin with where the name comes before "go on". Without one, "X keeps going wrong" says how it is. */
 const begins = new RegExp(`${word("mach|macht|machen sie|setze?|let|(?:can|could|would|will) you|i want|i(?:'d| would) like|kannst du|könntest du|kun je|kan du|puedes|puoi|podes|peux[ -]tu")}|请|請|让|讓|把|将|將|帮我|幫我|を|[을를]`, "u")
 /** What can stand between "go on" and the name. */
@@ -27,10 +27,12 @@ const agrees = new RegExp(`^(?:${word("yes|yeah|yep|sure|ok|okay|please|do|do it
 const starts = new RegExp(word("start|run|pick|get|bring|finish|starten|starte|lancer|relancer|avviare|iniciar|arrancar"), "u")
 /** What else is in such a question. */
 const asker = new RegExp(`${word("shall|should|do|you|want|me|to|i|may|soll|ich|darf|damit|möchtest|du|dass|quieres|que|lo|veux|je|dois|es|sie|ihn|kann|kan|zal|ik|nun|ermee|het|moet|them|up|back|going|running|wieder|erneut|nochmal|de nuevo|otra vez|à nouveau|like|can|right|away|here")}|要|我|想|吗|嗎|它|这个|這個`, "gu")
+/** In a question, this offers something else. */
+const either = new RegExp(`${word("or|oder|o|ou|или|або|albo|lub|eller|veya|atau")}|还是|還是|それとも|아니면`, "u")
 /** A time of day, a day, or after some time. */
 const at = new RegExp(`${word("(?:at|um|à|a las|às|alle|kl) \\d{1,2}|\\d{1,2}(?::\\d{2})?\\s?(?:am|pm|a\\.m|p\\.m|uhr|h|o'clock)|\\d{1,2}:\\d{2}|noon|midnight|(?:in|after|en|dans|em|tra|через) (?:\\d+|an?|one|two|half an|einer|una|une) \\p{L}+|(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:mon|diens|donners|frei|sams|sonn)tag|mittwoch")}|\\d+\\s?[点點时時시]|[一二三四五六七八九十]+[点點]|星期|[下这這]?[周週][一二三四五六日]|(?:小时|小時|分钟|分鐘|天)[后後]`, "u")
 /** Takes back what was just said: "never mind", "leave it stopped". */
-const back = new RegExp(`${word("cancel|never ?mind|scratch|hold off|hold on|wait|stop|(?:leave|keep) (?:it|that|this|them|taskthis)|(?:leave|keep|stay|stays) (?:it )?(?:stopped|paused)|abbrechen|lass es|doch nicht|déjalo|cancela|laisse|annule|deixa|lascia|отмена|оставь")}|算了|取消|等等|停|やめ|그만`, "u"), empty = new RegExp(word("actually|on second thought|or|rather|sorry|oh|hmm|it|that|this|do|stopped|paused|for|there|as|is|yet|doch"), "gu")
+const back = new RegExp(`${word("cancel|never ?mind|scratch|hold off|hold on|wait|stop|(?:leave|keep) (?:it|that|this|them|taskthis)|(?:leave|keep|stay|stays) (?:it )?(?:stopped|paused)|abbrechen|lass es|doch nicht|déjalo|cancela|laisse|annule|deixa|lascia|отмена|оставь")}|算了|取消|等等|停|やめ|그만`, "u"), empty = new RegExp(word("actually|on second thought|or|rather|sorry|oh|hmm|it|that|this|do|stopped|paused|for|there|as|is|yet|doch|alone"), "gu")
 /** Their own words can be beside ones that they show the bot. */
 const shown = /(`{3,}|~{3,})[\s\S]*?(?:\1|(?![\s\S]))|^\s*>.*$|^(?: {4}|\t).*$/gm
 
@@ -76,10 +78,10 @@ export function asksToGoOn(message: string, it: Named, others: Named[] = [], bef
     // "Resume it and don't change the prices" is still an ask, though not a plain one.
     if (not.test(part)) { if (which === "it") says = !not.test(part.slice(0, verb.index)) && part.indexOf(self) > verb.index && goesOn.test(part.slice(part.indexOf(self) + self.length)) ? "maybe" : "refuses"; continue }
     if (which === "other") continue
-    const now = !not.test(sentence) && !later.test(sentence) && !at.test(sentence) && (!/[?？]\s*$/.test(sentence) || asksYou.test(part.slice(0, verb.index)))
+    const now = !not.test(sentence) && !later.test(sentence.replace(/ from before(?! \p{L})/gu, " ")) && !at.test(sentence) && (!/[?？]\s*$/.test(sentence) || (asksYou.test(part.slice(0, verb.index)) && !either.test(sentence)))
     if (which !== "it") {
       const that = only && !which && aTask.test(part) && !letters.test([goOn, points, polite, between, empty].reduce((s, r) => s.replace(r, " "), part))
-      if (which || alone || some) says = that && now ? "asks" : "maybe"
+      if (which || alone || some) says = that && now && means(read(before)) !== "other" ? "asks" : "maybe"
       continue
     }
     const first = part.slice(0, verb.index), lead = [self, ...wordsOf(loose(it.title))].reduce((s, w) => s.replaceAll(w, " "), first).replace(polite, " ")
@@ -100,5 +102,5 @@ export function asksToGoOn(message: string, it: Named, others: Named[] = [], bef
   const again = goOn.exec(asked) ?? starts.exec(asked), rest = again && (/^(?:weitermachen|fortsetzen|fortfahren|doorgaan)$/.test(again[0]) ? asked : asked.slice(again.index + again[0].length))
   if (!which && rest !== null && !letters.test(rest.replace(goOn, " ").replace(starts, " ").replace(polite, " ").replace(between, " ").replace(empty, " ").replace(asker, " ")) && means(read(before)) === "it") return "maybe"
   if (!which || which === "other") return says
-  return goOn.test(asked) && which === "it" && !not.test(asked) && !back.test(asked) && !later.test(asked) && !at.test(asked) && !new RegExp(word("or|oder|o|ou|или"), "u").test(asked) ? "asks" : "maybe"
+  return goOn.test(asked) && which === "it" && !not.test(asked) && !back.test(asked) && !later.test(asked) && !at.test(asked) && !either.test(asked) ? "asks" : "maybe"
 }

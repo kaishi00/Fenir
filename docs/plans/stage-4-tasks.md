@@ -31,7 +31,7 @@ A task is a chat of the kind `task` that belongs to another one, its `parent`, a
 | --- | --- | --- | --- |
 | `goal` | the task | yes | It begins. The text is what it is to do |
 | `part` | the task, or a chat | yes | It goes on, in a new answer: so that none gets too long, or because an answer that waited for the person was ended by a restart |
-| `check` | the task | yes | Before it ends, it goes through what was written to it meanwhile. Only if it did something else since it answered that, or was written to again: words that directly answer it have just seen it. After what its bot passed on, what it did within that same answer counts too, since a model read such words and left them out. If nothing is missing it only ends, and its last words count as they are |
+| `check` | the task | yes | Before it ends, it goes through what was written to it meanwhile. Only if it did something else since it answered that, or was written to again: words that directly answer it have just seen it. After what its bot passed on while it worked, what it did within that same answer counts too, since a model read such words and left them out. Those count like the person's only if the bot answered the person and read nothing from outside in that answer. If nothing is missing it only ends, and its last words count as they are |
 | `how` | the task | yes | It ended without saying how it came out, and is asked once |
 | `told` | the task | yes | Its bot passes something on, from the chat in `from` |
 | `task` | the chat it belongs to | no | What came of it, or what it waits for |
