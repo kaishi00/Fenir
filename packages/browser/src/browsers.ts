@@ -154,8 +154,8 @@ function wentWrong(e: unknown, acted: boolean): { done: "no" | "unknown"; why: s
   return { done: "no", why: /intercepts pointer events/.test(said) ? "Something on the page covers this." : /not enabled/.test(said) ? "This can't be used now: it is switched off." : /not (visible|stable)/.test(said) ? "This can't be used now: it isn't in view." : "This isn't on the page anymore, or can't be used that way." }
 }
 
-/** `mostFile`: how many bytes a download can have. `most`: how many run at once. `idleMs`: how long one runs that nobody uses. `waitMs`: how long a bot waits for the person to hand the browser back. */
-export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; waitMs?: number; mostFile?: number; patienceMs?: number; restMs?: number; holdMs?: number; program?: string } = {}) {
+/** `mostFile`: how many bytes a download can have. `most`: how many run at once. `idleMs`: how long one runs that nobody uses. `waitMs`: how long a bot waits for the person to hand the browser back. `start`: what starts a bot's browser, if not Chromium in a box. */
+export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; waitMs?: number; mostFile?: number; patienceMs?: number; restMs?: number; holdMs?: number; program?: string; start?: (bot: string, own: string) => Promise<BrowserContext> } = {}) {
   const { mostFile = 25 << 20, most = 2, idleMs = 10 * 60_000, waitMs = 30 * 60_000, patienceMs: patience = patienceMs, restMs: rest = restMs, holdMs = 10 * 60_000 } = o
   const browsers = new Map<string, Browser>(), secrets = new Map<string, Secrets>()
   const over = new AbortController()
@@ -402,7 +402,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const left = await room(b, end)
       const context = await (async () => {
         if (over.signal.aborted || b.gone) throw new NoBrowser("Fenir is closing.")
-        return startChromium(place, b.own, o.program)
+        return o.start ? o.start(b.bot, b.own) : startChromium(place, b.own, o.program)
       })().catch((e) => { left(); throw e }), [first] = context.pages()
       // It was stopped before it was there. Whoever did that waits for it, and closes it.
       if (b.context === start) b.live = true
@@ -533,7 +533,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (!page || !before || c.turn !== "bot") return
       const jpeg = await page.screenshot({ type: "jpeg", quality: 70, scale: "css", mask: before.over, maskColor: "#000000", timeout: actMs }).catch(() => undefined), after = jpeg && await covers(b, page)
       if (!after || c.turn !== "bot") return
-      const size = page.viewportSize()
+      const size = page.viewportSize() ?? await page.evaluate(() => { const w = globalThis as unknown as { innerWidth: number; innerHeight: number }; return { width: w.innerWidth, height: w.innerHeight } }).catch(() => undefined)
       if (size && c.page === number && after.same === before.same) return { jpeg: jpeg.toString("base64"), ...size }
     }
     return

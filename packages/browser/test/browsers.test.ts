@@ -1,4 +1,4 @@
-// Real Chromium, in its box. Linux only, as the box is.
+// Real Chromium, in its box. Linux only, as the box is. In Fenir's app the same runs on its own pages, on every system.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
@@ -6,9 +6,9 @@ import path from "node:path"
 import { describe, test } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
 import { NoBrowser, type Picture } from "../src/index.ts"
-import { linux, person, ref, until } from "./rig.ts"
+import { inApp, linux, person, ref, until } from "./rig.ts"
 
-const real = { skip: !linux, concurrency: 3, timeout: 120_000 }
+const real = { skip: !linux && !inApp, concurrency: 3, timeout: 120_000 }
 const signIn = `<title>Shop</title><h1>Sign in</h1><form action="/in"><label>Name <input id=n name=n></label><label>Password <input type=password name=p id=p></label><label>Code <input name=c autocomplete=one-time-code></label><button>Sign in</button></form>`
 
 describe("a bot uses a page", real, () => {
@@ -258,7 +258,7 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
     end.abort()
   })
 
-  test("a page that asks for words gets them, and pasted lines don't send a form", async (t) => {
+  test("a page that asks for words gets them, and pasted lines don't send a form", { skip: inApp && "Electron has no prompt()" }, async (t) => {
     const p = await person(t, { "/": `<body style="margin:0"><form action="/sent"><input id=n autofocus></form><textarea id=l style="position:fixed;top:200px;left:0;width:300px;height:100px"></textarea><button style="position:fixed;top:400px;left:0;width:300px;height:100px" onclick="fetch('/named/'+prompt('Your name?','Ana')+'/'+l.value.split('\\n').length)">Name</button>` }), b = p.browsers
     const seen: Picture[] = [], end = new AbortController(), press = async (y: number) => { await b.input("nova", "c1", { do: "down", x: 100, y }); void b.input("nova", "c1", { do: "up", x: 100, y }) }
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
@@ -341,7 +341,7 @@ describe("starting and stopping", real, () => {
     assert.match((await b.act("remy", "c1", { do: "open", address: "http://site.test/" })).page!.text, /Stranger/)
   })
 
-  test("a killed browser leaves its action unknown, and the next one starts anew", { tags: ["browser.use"] }, async (t) => {
+  test("a killed browser leaves its action unknown, and the next one starts anew", { skip: inApp && "It ends with the app", tags: ["browser.use"] }, async (t) => {
     let asked = 0
     const p = await person(t, (q, r) => { if (q.url === "/hang") asked++; else r.end("<h1>Here</h1>") }), b = p.browsers
     const d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })

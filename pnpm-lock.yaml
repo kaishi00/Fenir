@@ -210,6 +210,9 @@ importers:
 
   packages/desktop:
     devDependencies:
+      '@fenir/browser':
+        specifier: workspace:*
+        version: link:../browser
       '@fenir/web':
         specifier: workspace:*
         version: link:../web

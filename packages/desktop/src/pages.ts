@@ -1,0 +1,94 @@
+// The pages of the bots' browsers in the app. They are real pages, each bot's with sign-ins of its own. What shows
+// them is a window; where no window does, they rest in one that nobody sees, and go on there.
+import { randomUUID } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
+import { BaseWindow, session, WebContentsView, type Rectangle, type Session, type WebContents } from "electron"
+import { joinPages, openBrowsers, type Browsers, type BrowserContext, type Place } from "@fenir/browser/pages"
+import { openWire, type Wire } from "./wire.ts"
+
+/** As large as the server's are, until something shows them. */
+const size = { width: 1280, height: 800 }
+/** macOS moves a window that lies outside the screens back into view, but lets a hidden one draw. The others don't. */
+const hides = process.platform === "darwin"
+
+/** `folder`: one person's, in the app's own. `wayOut`: the address and port that everything the pages fetch goes through. */
+export function openPages({ folder, wayOut }: Pick<Place, "folder" | "wayOut">, o: Parameters<typeof openBrowsers>[1] = {}) {
+  const views = new Map<WebContents, WebContentsView>(), wires = new Map<string, Wire>()
+  let resting: BaseWindow | undefined, closed = false
+
+  function rest(v: WebContentsView): void {
+    if (!resting) {
+      resting = new BaseWindow({ ...size, x: -30_000, y: -30_000, frame: false, skipTaskbar: true, focusable: false, show: false, hasShadow: false })
+      if (!hides) resting.showInactive()
+    }
+    resting.contentView.addChildView(v)
+    v.setBounds({ x: 0, y: 0, ...size })
+  }
+  function take(c: WebContentsView): WebContents {
+    const contents = c.webContents
+    views.set(contents, c)
+    // Before anything is loaded: otherwise a page could ask around the proxy.
+    contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp")
+    contents.on("destroyed", () => { views.delete(contents); for (const w of [resting, ...BaseWindow.getAllWindows()]) if (w && !w.isDestroyed()) w.contentView.removeChildView(c) })
+    rest(c)
+    return contents
+  }
+
+  async function profile(folder: string): Promise<Session> {
+    const own = session.fromPath(path.join(folder, "data"))
+    await own.setProxy({ proxyRules: wayOut, proxyBypassRules: "<-loopback>" })
+    // A page gets nothing of this computer.
+    own.setPermissionRequestHandler((_, _what, answer) => answer(false))
+    own.setPermissionCheckHandler(() => false)
+    return own
+  }
+
+  async function start(bot: string, folder: string): Promise<BrowserContext> {
+    const own = await profile(folder), downloads = path.join(folder, "downloads"), webPreferences = { session: own, sandbox: true, contextIsolation: true, backgroundThrottling: false }
+    fs.rmSync(downloads, { recursive: true, force: true }) // what nobody took before it was stopped
+    fs.mkdirSync(downloads, { recursive: true, mode: 0o700 })
+    const wire = openWire(own, async () => {
+      const contents = take(new WebContentsView({ webPreferences }))
+      opens(contents)
+      await contents.loadURL("about:blank")
+      return contents
+    })
+    /** A page that another one opens is one of the same bot's. */
+    const opens = (c: WebContents) => c.setWindowOpenHandler(() => ({
+      action: "allow", outlivesOpener: true,
+      createWindow: (options) => { const contents = take(new WebContentsView({ ...options, webPreferences: { ...options.webPreferences, ...webPreferences } })); opens(contents); void wire.add(contents, c).catch(() => {}); return contents },
+    }))
+    const offer = (_: unknown, item: Electron.DownloadItem, from: WebContents) => {
+      const guid = randomUUID()
+      item.setSavePath(path.join(downloads, guid))
+      wire.offered(from, guid, { url: item.getURL(), name: item.getFilename(), cancel: () => item.cancel() })
+      item.once("done", (_, state) => wire.arrived(guid, state === "completed"))
+    }
+    own.on("will-download", offer)
+    wires.set(bot, wire)
+    const context = await joinPages(wire.over, downloads)
+    context.on("close", () => { own.off("will-download", offer); wire.over.close(); if (wires.get(bot) === wire) wires.delete(bot) })
+    return context
+  }
+
+  const browsers: Browsers = openBrowsers({ folder, wayOut, check: async () => undefined }, { most: Infinity, ...o, start })
+  return {
+    browsers,
+    /** Shows a page in a window, or lets it rest again. */
+    show(bot: string, target: string, where?: { window: BaseWindow; at: Rectangle }): void {
+      const contents = wires.get(bot)?.of(target), v = contents && views.get(contents)
+      if (!v) return
+      if (!where) return rest(v)
+      where.window.contentView.addChildView(v)
+      v.setBounds(where.at)
+    },
+    async close(): Promise<void> {
+      if (closed) return
+      closed = true
+      await browsers.close()
+      if (resting && !resting.isDestroyed()) resting.destroy()
+    },
+  }
+}
+export type Pages = ReturnType<typeof openPages>
