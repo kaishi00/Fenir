@@ -48,6 +48,31 @@ async function home(t: TestContext, o: Parameters<typeof app>[1] = {}) {
 }
 const pieces = (text: string, n: number) => { const b = Buffer.from(text), size = Math.ceil(b.length / n); return Array.from({ length: n }, (_, i) => ({ at: i * size, bytes: b.subarray(i * size, (i + 1) * size) })) }
 
+test("several tasks for one thing get a file with the person's words, and it goes with them", { tags: ["file.read", "task.send-together"] }, async (t) => {
+  const h = await home(t), chat = await h.open(), db = h.a.db(h.ana), group = randomUUID(), tasks: string[] = []
+  db.prepare("INSERT INTO together (id, chat, next) VALUES (?, ?, 'Tell them')").run(group, chat)
+  for (const title of ["One", "Two"]) {
+    const id = randomUUID()
+    await h.a.ok(h.ana, "POST", "/v1/tasks", { id, from: chat, title, goal: "say Ready" })
+    await until("its end", async () => (await h.a.ok(h.ana, "GET", `/v1/chats/${id}`)).chat.task.ended !== null)
+    tasks.push(id)
+  }
+  db.prepare("UPDATE tasks SET together = ?").run(group)
+  db.prepare("UPDATE chats SET parent = ? WHERE id = ?").run(tasks[0]!, tasks[1]!) // as a helper of the first
+  const file = await h.add("colours.txt", "Blue, not green"), to = tasks.map((task) => ({ task, id: randomUUID() })), send = (files: string[]) => h.a.call(h.ana, "POST", `/v1/groups/${group}/messages`, { text: "say Seen", to, files })
+  const first = await send([file]), again = await send([file])
+  assert.equal(first.status, 200, JSON.stringify(first.body))
+  assert.equal(again.status, 200)
+  assert.equal((await send([])).status, 409)
+  for (const task of tasks) {
+    await until("its answer", async () => (await h.a.messages(h.ana, task)).at(-1)!.from === "model" && h.a.ai.notes.some((n) => n.join().includes("Blue, not green")))
+    assert.deepEqual((await h.said(task)).map((m) => [m.text, m.files!.map((f) => f.name)]), [["say Seen", ["colours.txt"]]])
+  }
+  assert.ok(h.onDisk().length)
+  await h.a.ok(h.ana, "DELETE", `/v1/chats/${chat}`)
+  await until("no file", () => !h.onDisk().length)
+})
+
 describe("adding", { tags: ["file.add"] }, () => {
   test("it is whole, and there once, whatever breaks at any piece", async (t) => {
     const h = await home(t), text = "Every line of this has to be here, once.\n".repeat(40), all = pieces(text, 5)
@@ -390,6 +415,16 @@ describe("reading", { tags: ["file.read"] }, () => {
     await change({ words: "Look at the list" })
     await change({ words: "Look at the list and at plan.md" })
     assert.deepEqual(await has(), [moss])
+    await back()
+    // One that waits gives it once it goes in, and not if it is taken back.
+    const queue = (id: string) => h.a.ok(h.ana, "POST", `/v1/chats/${others}/messages`, { id, text: "Look at plan.md", how: "queue" }), busy = await h.a.send(h.ana, others, "slow One two three four five six seven eight nine ten")
+    assert.ok(busy)
+    await queue("waits-1")
+    await queue("waits-2")
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${others}/waiting/waits-1`)
+    assert.deepEqual(await has(), [])
+    await until("the other", async () => (await h.said(others)).some((m) => m.id === "waits-2"))
+    assert.deepEqual(await has(), [moss])
   })
   test("what comes along isn't given in another version, and a name counts once, where it stands by itself", async (t) => {
     const all = ["report.pdf", "Q3 report.pdf", "README", "the"]
@@ -621,14 +656,17 @@ describe("a picture", { tags: ["file.read"] }, () => {
     await h.use(others, "seeing")
     assert.match(await look(), /nothing here/)
     await h.a.ok(h.ana, "PUT", `/v1/files/${id}/bots/${moss}`)
-    assert.match(await look(), /a picture that the person gave you: "bean\.heic"/)
+    assert.match(await look(), /a picture that the person gave you[^]*"bean\.heic"/)
     assert.equal(h.sees().length, 1)
+    assert.match(JSON.stringify(h.a.db(h.ana).prepare("SELECT result FROM parts WHERE name = 'read'").all()), /bean\.heic/)
     await h.use(others, "blind")
     assert.match(await look(), /you can't see pictures/)
     await h.use(others, "seeing")
     await h.a.ok(h.ana, "DELETE", `/v1/files/${id}/bots/${moss}`)
     assert.match(await look(), /nothing here/)
     assert.equal(h.sees().length, 0)
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${id}`)
+    assert.doesNotMatch(JSON.stringify(h.a.db(h.ana).prepare("SELECT result FROM parts WHERE name = 'read'").all()), /bean\.heic/)
   })
   test("a task gets no picture of another person, another bot or another chat", async (t) => {
     const h = await gallery(t, { tools: [work] }), ben = h.a.person("Ben", "member"), his = h.a.bot(ben, "Fern"), other = h.a.bot(h.ana, "Moss")

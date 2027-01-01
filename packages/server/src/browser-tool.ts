@@ -106,7 +106,7 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
     return undefined
   }
   return {
-    name: "browser", outside: true, work: true, aside: (input) => Object.keys(input).filter((k) => k !== "do" && !(does.includes(input.do as Act["do"]) && uses[input.do as Act["do"]].includes(k))), watches: ({ do: what }) => looks(what), acts: ({ do: what }) => (looks(what) ? false : "again"), // a page can change by itself
+    name: "browser", outside: true, work: true, reads: false, aside: (input) => Object.keys(input).filter((k) => k !== "do" && !(does.includes(input.do as Act["do"]) && uses[input.do as Act["do"]].includes(k))), watches: ({ do: what }) => looks(what), acts: ({ do: what }) => (looks(what) ? false : "again"), // a page can change by itself
     description: "A web browser of your own, for pages that need clicks or typing. It keeps sign-ins. To only read a page, use `read` or `search_web` if you have them. Pages come as numbered lines with references like [e12]. Give the page number that you read last with everything that changes something. The person can take over: ask them to when a page wants a password, a code or card details that you don't have.",
     input: {
       type: "object", required: ["do"],

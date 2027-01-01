@@ -17,7 +17,7 @@ test("Ana sets up Fenir, invites Ben, and each is signed in as themselves", { ta
   await home(ana, "Ana")
 
   await ana.getByRole("link", { name: /Settings$/ }).click()
-  await ana.getByRole("tab", { name: "People" }).click()
+  await ana.getByRole("link", { name: /^People/ }).click()
   await ana.getByRole("button", { name: "Invite someone" }).click()
   await ana.getByLabel("Their name").fill("Ben")
   await ana.getByRole("button", { name: "Make the link" }).click()

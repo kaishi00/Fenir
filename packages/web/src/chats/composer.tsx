@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { InBox, useDrop } from "../files/files.tsx"
 import { add, inBox } from "../files/uploads.ts"
-import { move, onPhone, spring } from "../motion.ts"
+import { move, onPhone, spring, touch } from "../motion.ts"
 import { go, pathOf, type Place } from "../places.ts"
 import { Choice } from "../settings/settings.tsx"
 import { useStore } from "../store.ts"
@@ -22,7 +22,6 @@ import { Waits } from "./waits.tsx"
 import { allWays, staysOut, useUsual, wayIn, ways, worksIn } from "./ways.ts"
 import { dayOf } from "./when.ts"
 
-const touch = matchMedia("(pointer: coarse)")
 /** What Home remembers while one looks elsewhere. */
 const home = { bot: undefined as string | undefined, fresh: false }
 
@@ -171,9 +170,9 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
         {/* While an answer comes in, a message that is written already can still go out. */}
         {busy && <button type="button" className="go halt" ref={press} aria-label="Stop" title="Stop" aria-disabled={wish === where || (stopping === writing && !!writing)} onClick={() => void halt()}><Icon name="stop" /></button>}
         {works ? <span className="also" ref={more}>
-          <button className="go worded" aria-label={`Send: ${ways[first].name}`} title={ways[first].does} {...hold}><Icon name="send" />{ways[first].name}</button>
+          <button className="go worded" aria-label={`Send: ${ways[first].name()}`} title={ways[first].does()} {...hold}><Icon name="send" />{ways[first].name()}</button>
           <Pop kind="menu" side="right" label="Other ways to send this" button={<Icon name="down" size={16} />} inside={(close) => <div role="menu" aria-label="Other ways to send this" onKeyDown={(e) => through(e, "button", "", () => {})}>
-            {others.map((w) => <button key={w} type="button" className="pick way-to" role="menuitem" tabIndex={-1} onClick={() => { close(false); submit(undefined, w); if (!touch.matches) text.current!.focus() }}><span>{ways[w].name}</span><span className="small muted">{ways[w].does}</span></button>)}
+            {others.map((w) => <button key={w} type="button" className="pick way-to" role="menuitem" tabIndex={-1} onClick={() => { close(false); submit(undefined, w); if (!touch.matches) text.current!.focus() }}><span>{ways[w].name()}</span><span className="small muted">{ways[w].does()}</span></button>)}
           </div>} />
         </span> : <button className="go" {...(busy ? {} : { ref: press })} aria-label="Send" title="Send"><Icon name="send" /></button>}
       </div>

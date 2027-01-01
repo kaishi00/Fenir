@@ -36,7 +36,7 @@ export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, command
 
   chats.onRemove((db, a, of) => {
     // A job has its chat's ID, also if a command was asked for without naming the chat, or that of a schedule of the bot.
-    const jobs = `WITH its AS (SELECT id FROM chats WHERE ${of.bot !== undefined ? "bot = ?1 UNION SELECT id FROM schedules WHERE bot = ?1" : "id = ?1 OR parent = ?1"})`
+    const jobs = `WITH RECURSIVE its (id) AS (SELECT id FROM chats WHERE ${of.bot !== undefined ? "bot = ?1 UNION SELECT id FROM schedules WHERE bot = ?1" : "id = ?1 UNION SELECT c.id FROM chats c JOIN its p ON c.parent = p.id"})`
     const open = db.prepare(`${jobs} SELECT id FROM commands WHERE state <> 'settled' AND command ->> 'job' IN its`).all((of.bot ?? of.chat)!).map((r) => r.id as string)
     const its = db.prepare(`${jobs}
       INSERT OR IGNORE INTO gone_jobs (job, runner) SELECT DISTINCT command ->> 'job', runner FROM commands

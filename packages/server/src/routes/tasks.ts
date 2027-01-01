@@ -1,5 +1,6 @@
 // Tasks. What is said in one, reading it, its model and deleting it go through the addresses of chats.
-import { bad, id, integer, object, text } from "@fenir/protocol"
+import { bad, id, integer, list, object, text } from "@fenir/protocol"
+import { parseZone } from "../days.ts"
 import { route, type Context } from "../http.ts"
 
 /** All of it is the asking person's own. */
@@ -41,4 +42,10 @@ route("task-begin", "POST", "/v1/tasks/:task/begin", (c) => { const a = account(
 route("task-history", "GET", "/v1/tasks/:task/history", (c) => c.tasks.history(account(c), c.params.task!))
 /** How many tokens the tasks for one thing may use together. */
 route("group-change", "PATCH", "/v1/groups/:group", (c) => ({ group: c.tasks.limitTogether(account(c), c.params.group!, most(object(c.body, "body").most)) }))
+/** What the person says to some of them, or all: the same words for each, and all have them or none. The app makes an ID for each message. `waiting`: those whose files are still on their way, where the task is working. */
+route("group-send", "POST", "/v1/groups/:group/messages", (c) => {
+  const a = account(c), b = object(c.body, "body"), to = list(b.to, "to", (x) => { const t = object(x, "to"); return { task: id(t.task, "task"), id: id(t.id) } })
+  const sent = c.answers.sendTogether(a, c.params.group!, to, text(b.text, "text"), parseZone(b.zone), b.files === undefined ? [] : list(b.files, "files", (x) => id(x, "file")))
+  return { messages: sent.filter((m) => "from" in m), waiting: sent.filter((m) => !("from" in m)) }
+})
 route("task-stop", "POST", "/v1/tasks/:task/stop", (c) => { const a = account(c), task = c.params.task!; c.tasks.stop(a, task); return { chat: c.chats.get(a, task) } })
