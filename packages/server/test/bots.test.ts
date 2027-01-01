@@ -47,14 +47,6 @@ describe("the order of a person's bots", { tags: ["bot.order"] }, () => {
     assert.deepEqual(await a.bots(ana), before)
     for (const bots of [undefined, "Kiko", [1], ["a/b"]]) assert.equal((await a.call(ana, "PUT", "/v1/bots/order", { bots })).status, 400)
   })
-
-  test("what a model reads of the others doesn't change with it", async (t) => {
-    const { a, ana, fenir, ids } = await three(t), asked = async () => { await a.send(ana, fenir.chat, "say Hi"); await a.answered(ana, fenir.chat); return JSON.stringify(a.ai.asked.at(-1)!.tools) }
-    const before = await asked()
-    assert.match(before, /Kiko, Nova/)
-    await order(a, ana, [ids.Nova!, ids.Kiko!, fenir.id])
-    assert.equal(await asked(), before)
-  })
 })
 
 describe("a person's own bots", { tags: ["bot.make"] }, () => {

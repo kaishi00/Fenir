@@ -27,7 +27,7 @@ export function useDrag(all: RefObject<HTMLElement | null>) {
     return area(r, (p) => moveTo(p, pane.id, f && w.panes[f.pane] === pane ? f.at : pane.tabs.length))
   }
   /** A bot is moved within its own list. */
-  const among = (e: DragEvent) => (bot.current ? (e.target as Element).closest?.(".bots") : undefined)
+  const among = (e: DragEvent) => (bot.current ? (e.target as Element).closest?.(".bot-rows") : undefined)
   const end = () => { what.current = bot.current = undefined; letGo(); setZone(undefined) }
   return {
     zone,
