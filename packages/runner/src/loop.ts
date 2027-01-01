@@ -2,7 +2,7 @@
 // because an answer from the server lists it, never from the record alone.
 import { randomUUID } from "node:crypto"
 import { parseSyncResponse, type Command, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
-import { away, letBegin, mayGoOn, seenThere, stopAsked } from "./far.ts"
+import { asks, away, letBegin, mayGoOn, seenThere, stopAsked } from "./far.ts"
 import { askToStop, inTheWay, probe, readOutput, startHolder } from "./holder.ts"
 import { wholeOutput } from "./output.ts"
 import type { Records } from "./records.ts"
@@ -90,7 +90,7 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
         }
       }
       if (stage === "ended") reports.push({ id, space, state: "settled", ...records.outcome(id)! })
-      else reports.push({ id, space, state: stage === "claimed" ? "running" : "received", ...(stage === "claimed" && unsure.has(id) ? { away: "ready" as const } : stage === "claimed" && awayOf(id) ? { away: awayOf(id)! } : {}), ...(stage === "claimed" && !unsure.has(id) && stopAsked(records.folder(id)) ? { stopping: true } : {}) })
+      else reports.push({ id, space, state: stage === "claimed" ? "running" : "received", ...(stage === "claimed" && unsure.has(id) ? { away: "ready" as const } : stage === "claimed" && awayOf(id) ? { away: awayOf(id)!, ...(awayOf(id) === "ready" && asks(records.folder(id)) ? { ask: asks(records.folder(id))! } : {}) } : {}), ...(stage === "claimed" && !unsure.has(id) && stopAsked(records.folder(id)) ? { stopping: true } : {}) })
     }
     return reports
   }
@@ -109,10 +109,10 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
   /** Aborts a waiting request as soon as there is something new to say. */
   function watch(reports: Report[]): AbortController & { done(): void } {
     const news = new AbortController() as AbortController & { done(): void }
-    const running = reports.filter((r) => r.state === "running").map((r) => r.id), was = new Map(reports.map((r) => [r.id, r.away]))
+    const running = reports.filter((r) => r.state === "running").map((r) => r.id), was = new Map(reports.map((r) => [r.id, `${r.away} ${r.ask}`])), nowOf = (id: string) => `${awayOf(id)} ${awayOf(id) === "ready" ? asks(records.folder(id)) : undefined}`
     let round = 0
     const timer = setInterval(async () => {
-      if (running.some((id) => records.stage(id) === "ended" || (!unsure.has(id) && awayOf(id) !== was.get(id)))) return news.abort()
+      if (running.some((id) => records.stage(id) === "ended" || (!unsure.has(id) && nowOf(id) !== was.get(id)))) return news.abort()
       if (++round % 10) return
       for (const id of running) if (!unsure.has(id) && (await probe(records.folder(id)).catch(() => "alive")) === "gone") news.abort()
     }, 300)
@@ -154,7 +154,7 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
       try { await askToStop(records.folder(id), "person") } catch (e) { o.log(`Couldn't stop a command yet: ${(e as Error).message}`) }
     }
     records.confirm(a.notFound) // those that have ended. The rest are asked about again
-    for (const id of a.go ?? []) if (!unsure.has(id) && records.stage(id) === "claimed") letBegin(records.folder(id))
+    for (const id of a.go?.length ? records.open() : []) if (records.stage(id) === "claimed" && a.go!.includes(asks(records.folder(id)) ?? "")) letBegin(records.folder(id), asks(records.folder(id))!)
     for (const id of unsure) if (records.stage(id) === "claimed") await takeUp(id)
     let later = false
     for (const c of a.run) {

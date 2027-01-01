@@ -28,6 +28,9 @@ export function sshTo(m: MachineAddress, o: { runner: string; known: string; set
 /** The file for `known`. */
 export function writeKnown(file: string, key: string): void { fs.writeFileSync(file, `fenir ${key}\n`, { mode: 0o600 }) }
 export const startSsh = (args: string[], env: Record<string, string> = {}): ChildProcess => spawn("ssh", args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, cwd: os.homedir(), env: { ...process.env, SSH_ASKPASS_REQUIRE: "never", LC_ALL: "C", ...env } })
+/** Whether the shell that `gated` needs starts here. */
+export const shellRuns = (shell = process.platform === "win32" ? process.env.ComSpec ?? "cmd.exe" : "/bin/sh"): Promise<boolean> =>
+  new Promise((r) => { const c = spawn(shell, process.platform === "win32" ? ["/c", "exit 0"] : ["-c", "exit 0"], { stdio: "ignore", windowsHide: true }); c.on("error", () => r(false)); c.on("exit", (code) => r(code === 0)) })
 /** For `set`: SSH runs gate.ts between being let in and sending the command. SSH goes on however that ends, so if it can't do its work,
     the shell itself holds SSH until its folder is gone. The paths come from `env`, so that no shell has to read them. */
 export const gated = (dir: string) => ({

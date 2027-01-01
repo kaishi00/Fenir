@@ -3,14 +3,15 @@ import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { test, type TestContext } from "node:test"
 import type { Command, MachineAt } from "@fenir/protocol"
 import { CantDo } from "../src/asks.ts"
-import { away, holdFar, letBegin } from "../src/far.ts"
+import { asks, away, holdFar, letBegin } from "../src/far.ts"
 import { askToStop, startHolder } from "../src/holder.ts"
 import { wholeOutput } from "../src/output.ts"
-import { gated, look, sshTo, startSsh, suggestions, writeKnown } from "../src/ssh.ts"
+import { gated, look, shellRuns, sshTo, startSsh, suggestions, writeKnown } from "../src/ssh.ts"
 import { folder, holderFile, kill, lines, received, tally, until } from "./helpers.ts"
 import { machine, noMachine } from "./machine.ts"
 
@@ -23,7 +24,7 @@ async function pair(t: TestContext, o: Parameters<typeof machine>[1] = {}) {
   assert.equal(first.key, m.key)
   m.let(first.line!)
   /** As the server does, unless a test is about that. */
-  const lets = { now: true }, server = setInterval(() => { if (lets.now) for (const id of fs.existsSync(path.join(dir, "records")) ? fs.readdirSync(path.join(dir, "records")) : []) if (away(path.join(dir, "records", id)) === "ready") letBegin(path.join(dir, "records", id)) }, 100)
+  const lets = { now: true }, server = setInterval(() => { if (lets.now) for (const id of fs.existsSync(path.join(dir, "records")) ? fs.readdirSync(path.join(dir, "records")) : []) if (away(path.join(dir, "records", id)) === "ready") letBegin(path.join(dir, "records", id), asks(path.join(dir, "records", id))!) }, 100)
   t.after(() => clearInterval(server))
   const give = (id: string, command: string, change: Partial<Command> = {}, at: MachineAt = m.at()) => received(dir, id, command, { machine: at, shell: "bash", ...change })
   return { m, dir, give, lets, run(...x: Parameters<typeof give>) { const c = give(...x); startHolder(c.at); return { ...c, end: async () => { await until("the end", () => c.records.stage(x[0]) === "ended"); return c.records.outcome(x[0])! } } } }
@@ -131,7 +132,23 @@ test("one that waited for its machine begins only once the server said again tha
   assert.deepEqual([lines(file).length, fs.existsSync(path.join(c.at, "sent.json"))], [0, false])
   await askToStop(stopped.at, "person")
   assert.deepEqual((await stopped.end()).outcome, { kind: "stopped", by: "person" })
-  letBegin(c.at)
+  letBegin(c.at, asks(c.at)!)
+  assert.deepEqual((await c.end()).outcome, { kind: "ended", exitCode: 0 })
+  assert.equal(lines(file).length, 1)
+})
+
+test("an answer to a connection that is gone lets no later one begin", { skip, tags: ["machine.lost", "machine.ask"] }, async (t) => {
+  const { m, dir, run, lets } = await pair(t), file = path.join(dir, "tally")
+  lets.now = false
+  const c = run("c1", tally(file))
+  await until("it to ask", () => away(c.at) === "ready")
+  const first = asks(c.at)!
+  m.cut()
+  await until("the next to ask", () => away(c.at) === "ready" && asks(c.at) !== first)
+  letBegin(c.at, first)
+  await new Promise((r) => setTimeout(r, 1000))
+  assert.deepEqual([lines(file).length, fs.existsSync(path.join(c.at, "sent.json"))], [0, false])
+  letBegin(c.at, asks(c.at)!)
   assert.deepEqual((await c.end()).outcome, { kind: "ended", exitCode: 0 })
   assert.equal(lines(file).length, 1)
 })
@@ -269,6 +286,10 @@ test("what SSH runs before it sends a command waits, whatever its folder is call
   await ended
 })
 
+test("it is known beforehand whether the shell that SSH waits in starts", async () => {
+  assert.deepEqual([await shellRuns(), await shellRuns(path.join(os.tmpdir(), "no such shell"))], [true, false])
+})
+
 test("nothing is sent to one without an ordinary shell if what has to wait here can't start", { skip, tags: ["machine.ask"] }, async (t) => {
   const dir = folder(t), shell = path.join(dir, "router"), file = path.join(dir, "ran"), at = path.join(dir, "gate")
   fs.writeFileSync(shell, `#!/bin/sh\necho "$SSH_ORIGINAL_COMMAND" >> "${file}"\n`, { mode: 0o755 })
@@ -297,15 +318,15 @@ test("one without an ordinary shell gets the command only once it let Fenir in a
   assert.equal(fs.existsSync(file), false)
   await askToStop(stopped.at, "person")
   assert.deepEqual((await stopped.end()).outcome, { kind: "stopped", by: "person" })
-  letBegin(c.at)
+  letBegin(c.at, asks(c.at)!)
   assert.deepEqual((await c.end()).outcome, { kind: "ended", exitCode: 0 })
   assert.equal(fs.readFileSync(file, "utf8"), "one\n")
   // Who asks is gone: SSH ends too, and sends nothing.
-  const wait = m.hold(), held = give("c3", "three", {}, at), asks = holder(held.at)
+  const wait = m.hold(), held = give("c3", "three", {}, at), its = holder(held.at)
   wait()
   await until("it to ask", () => away(held.at) === "ready")
   const ssh = Number(fs.readFileSync(path.join(held.at, "gate", "ssh"), "utf8"))
-  asks.kill("SIGKILL")
+  its.kill("SIGKILL")
   await until("SSH to end", () => { try { process.kill(ssh, 0); return false } catch { return true } })
   assert.equal(fs.readFileSync(file, "utf8"), "one\n")
 })

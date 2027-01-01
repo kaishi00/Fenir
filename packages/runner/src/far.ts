@@ -6,13 +6,13 @@
 //
 // Kept beside the command here: sent.json, from just before anything of it goes there,
 // and there.json, once it was seen there.
-import { randomBytes } from "node:crypto"
+import { randomBytes, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { isId, type Away, type Command, type MachineAt, type Outcome } from "@fenir/protocol"
 import { keptOfBeginning, keptOfEnd } from "./output.ts"
 import { writeDurable } from "./records.ts"
-import { gated, noSsh, sshTo, startSsh, whyNot, writeKnown } from "./ssh.ts"
+import { gated, noSsh, shellRuns, sshTo, startSsh, whyNot, writeKnown } from "./ssh.ts"
 
 type By = "person" | "timeout" | "shutdown" | "disk"
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -152,14 +152,18 @@ const setAway = (recordDir: string, how?: Away) => {
   const file = path.join(recordDir, "away")
   try { fs.writeFileSync(`${file}.new`, how); fs.renameSync(`${file}.new`, file) } catch { /* it is only for the person to read */ }
 }
-/** The server just said that it still may begin. */
-export const letBegin = (recordDir: string): void => { try { fs.writeFileSync(path.join(recordDir, "go.json"), "{}") } catch { /* the server says it again */ } }
+const textOf = (file: string): string | undefined => { try { return fs.readFileSync(file, "utf8") || undefined } catch { return undefined } }
+/** The connection that asks whether it may begin now. */
+export const asks = (recordDir: string) => textOf(path.join(recordDir, "asks"))
+/** The server just said that this one may. */
+export const letBegin = (recordDir: string, ask: string): void => { const file = path.join(recordDir, "go"); try { fs.writeFileSync(`${file}.new`, ask); fs.renameSync(`${file}.new`, file) } catch { /* the server says it again */ } }
 /** Waits until the server says so, once the machine is there. What the person allowed can have changed since it had it started. */
 async function untilAllowed(recordDir: string, over: () => boolean): Promise<void> {
-  const go = path.join(recordDir, "go.json")
-  fs.rmSync(go, { force: true })
-  while (!over() && !fs.existsSync(go)) {
-    setAway(recordDir, "ready") // again, if there was no room for it
+  const ask = randomUUID(), file = path.join(recordDir, "asks") // so that a late answer to a connection before this one counts for nothing
+  while (!over() && textOf(path.join(recordDir, "go")) !== ask) {
+    // Again, if there was no room for it.
+    if (asks(recordDir) !== ask) try { fs.writeFileSync(`${file}.new`, ask); fs.renameSync(`${file}.new`, file) } catch { /* later */ }
+    if (asks(recordDir) === ask) setAway(recordDir, "ready")
     await wait(50)
   }
 }
@@ -336,6 +340,7 @@ async function plainOnce(o: Far, m: MachineAt, known: string, stopping: (by: By)
     fs.rmSync(gate, { recursive: true, force: true })
     fs.mkdirSync(gate, { mode: 0o700 })
   } catch { return undefined } // no room here: it is tried again
+  if (!await shellRuns()) return undefined // SSH would send the command without having waited
   const child = startSsh(["-E", log, ...sshTo(m, { runner: o.runner, known, set: ["LogLevel=DEBUG1", ...g.set] }), o.command.command], g.env)
   if (child.pid) try { fs.writeFileSync(path.join(gate, "ssh"), String(child.pid)) } catch { child.kill() }
   let gone = false, waits = false
@@ -357,7 +362,7 @@ async function plainOnce(o: Far, m: MachineAt, known: string, stopping: (by: By)
   let met = false
   const clock = setInterval(() => { // its own time begins when it is sent
     look()
-    if (!met && fs.existsSync(path.join(gate, "met"))) { met = true; void meet() }
+    if (!met && fs.existsSync(path.join(gate, "met"))) { met = true; meet().catch(() => child.kill()) }
     if (waits) return
     if (sent ? Date.now() - from > (o.command.timeoutMs ?? Infinity) : Date.now() - from > answerMs) { if (sent) stopping("timeout"); else child.kill() }
   }, 300)

@@ -69,6 +69,8 @@ export type Report = {
   state: "received" | "running" | "settled"
   outcome?: Outcome; output?: Output
   away?: Away
+  /** With `ready`: which connection asks. Only an answer to this one lets it begin. */
+  ask?: string
   /** The runner knows that it is to be stopped, and goes on trying. */
   stopping?: true
 }
@@ -85,7 +87,7 @@ export type SyncRequest = {
  * `notFound`: reported commands this runner has no access to, or that don't exist. It isn't told which.
  * `send`: those of `settled` that the server wants the whole output of. The runner keeps them until it has sent that.
  */
-export type SyncResponse = { run: Command[]; stop: string[]; settled: string[]; send: string[]; notFound: string[]; /** Of those that are `ready`: these may begin. */ go?: string[] }
+export type SyncResponse = { run: Command[]; stop: string[]; settled: string[]; send: string[]; notFound: string[]; /** The `ask` of those that are `ready` and may begin. */ go?: string[] }
 
 export function parseCommand(x: unknown): Command {
   const c = object(x, "command")
@@ -126,9 +128,9 @@ function parseReport(x: unknown): Report {
   const state = oneOf(r.state, "state", ["received", "running", "settled"])
   if ((state === "settled") !== (r.outcome !== undefined)) bad("an outcome goes with a settled command only")
   if (state !== "settled" && r.output !== undefined) bad("output goes with a settled command only")
-  if ((r.away !== undefined || r.stopping !== undefined) && state !== "running") bad("away")
+  if ((r.away !== undefined || r.ask !== undefined || r.stopping !== undefined) && state !== "running") bad("away")
   return {
-    id: id(r.id), space: id(r.space, "space"), state, ...(r.away === undefined ? {} : { away: oneOf(r.away, "away", aways) }), ...(r.stopping === true ? { stopping: true } : {}),
+    id: id(r.id), space: id(r.space, "space"), state, ...(r.away === undefined ? {} : { away: oneOf(r.away, "away", aways) }), ...(r.ask === undefined ? {} : { ask: id(r.ask, "ask") }), ...(r.stopping === true ? { stopping: true } : {}),
     ...(r.outcome === undefined ? {} : { outcome: parseOutcome(r.outcome) }),
     ...(r.output === undefined ? {} : { output: parseOutput(r.output) }),
   }
