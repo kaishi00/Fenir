@@ -4,13 +4,14 @@ import { useEffect, useId, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { rise, useCalm } from "../motion.ts"
 import { useStore } from "../store.ts"
+import { number, say } from "../words.ts"
 import { make, open, smooth, Unusable, type Crop, type Source } from "./make.ts"
 import { give, given, letGo, useHasPicture } from "./pictures.ts"
 
 /** `held`: the bot isn't made yet. Called once it has one. */
 export function OwnPicture({ bot, held }: { bot: Pick<Bot, "id" | "name" | "picture">; held?: () => void }) {
   const has = useHasPicture(bot), g = useStore(given, (all) => all[bot.id]), [source, setSource] = useState<Source>(), [opening, setOpening] = useState(false), [problem, setProblem] = useState("")
-  const pick = useRef<HTMLInputElement>(null), button = useRef<HTMLButtonElement>(null), turn = useRef(0), who = bot.name || "your bot"
+  const pick = useRef<HTMLInputElement>(null), button = useRef<HTMLButtonElement>(null), turn = useRef(0), who = bot.name
   useEffect(() => () => { turn.current++ }, [])
   useEffect(() => () => source?.close(), [source])
   async function look(file: File | undefined) {
@@ -25,17 +26,17 @@ export function OwnPicture({ bot, held }: { bot: Pick<Bot, "id" | "name" | "pict
   if (source) return <div className="own-face"><Cut key={source.url} source={source} name={who} onBack={back} onMade={async (made) => { await give(bot.id, made, !!held); held?.(); back() }} /></div>
   return <div className="own-face">
     <div className="buttons">
-      <button type="button" className="button" ref={button} aria-disabled={opening} onClick={() => { if (!opening) pick.current!.click() }}>{opening ? "Opening it" : <>{!has && <Icon name="plus" size={16} />}{has ? "Another picture" : "Your own picture"}</>}</button>
-      {has && <button type="button" className="text-button" onClick={() => { void give(bot.id, null, !!held); button.current?.focus() }}>Go back to a drawn face</button>}
+      <button type="button" className="button" ref={button} aria-disabled={opening} onClick={() => { if (!opening) pick.current!.click() }}>{opening ? say("Opening it") : <>{!has && <Icon name="plus" size={16} />}{has ? say("Another picture") : say("Your own picture")}</>}</button>
+      {has && <button type="button" className="text-button" onClick={() => { void give(bot.id, null, !!held); button.current?.focus() }}>{say("Go back to a drawn face")}</button>}
       <input ref={pick} type="file" accept="image/*,video/*" hidden onChange={(e) => { void look(e.currentTarget.files?.[0]); e.currentTarget.value = "" }} />
     </div>
-    <p className="small muted" role="status">{g?.how === "saving" ? "Saving" : g?.how === "waits" ? "Not saved yet. It goes out when the connection is back." : has ? "" : "A photo, a GIF, or a part of a video."}</p>
-    <p className="problem small" role="alert">{problem || (g?.how === "refused" ? `${g.why} It stays as it was.` : "")}</p>
+    <p className="small muted" role="status">{g?.how === "saving" ? say("Saving", "what the app does now") : g?.how === "waits" ? say("Not saved yet. It goes out when the connection is back.") : has ? "" : say("A photo, a GIF, or a part of a video.")}</p>
+    <p className="problem small" role="alert">{problem || (g?.how === "refused" ? say("{why} It stays as it was.", { why: g.why }) : "")}</p>
   </div>
 }
 
 const within = (x: number, least: number, most: number) => Math.min(Math.max(x, least), Math.max(least, most))
-const seconds = (n: number) => `${n.toLocaleString("en-US", { maximumFractionDigits: 1 })} s`
+const seconds = (n: number) => number(n, { maximumFractionDigits: 1, style: "unit", unit: "second", unitDisplay: "short" })
 
 /** The part of it that will be the face, in the shape of one. Dragging, two fingers, the arrow keys and a slider all move it. */
 function Cut({ source: s, name, onBack, onMade }: { source: Source; name: string; onBack: () => void; onMade: (m: Awaited<ReturnType<typeof make>>) => Promise<void> }) {
@@ -75,24 +76,24 @@ function Cut({ source: s, name, onBack, onMade }: { source: Source; name: string
     try { await onMade(await make(s, c, { from, long }, (n) => { if (!mine.signal.aborted) setFar(n) }, mine.signal)) } catch (e) {
       if (mine.signal.aborted) return
       if (!(e instanceof Unusable)) console.error(e)
-      setProblem(e instanceof Unusable ? e.message : "That didn’t work. Try another one.")
+      setProblem(e instanceof Unusable ? e.message : say("That didn’t work. Try another one."))
       setFar(undefined)
     }
   }
-  const style = { width: `${(s.wide / size) * 100}%`, height: `${(s.high / size) * 100}%`, left: `${(-x / size) * 100}%`, top: `${(-y / size) * 100}%` }
+  const style = { width: `${(s.wide / size) * 100}%`, height: `${(s.high / size) * 100}%`, insetInlineStart: `${(-x / size) * 100}%`, top: `${(-y / size) * 100}%` }
   const slider = (label: string, value: number, least: number, most: number, step: number, says: string, set: (n: number) => void) => <div className="slider small"><label htmlFor={`${id}${label}`}>{label}</label><input id={`${id}${label}`} type="range" min={least} max={most} step={step} value={value} disabled={busy} aria-valuetext={says} onChange={(e) => set(Number(e.target.value))} /><span className="muted">{says}</span></div>
-  return <div className="crop" ref={all} role="group" aria-label={`Picture for ${name}`} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onBack() } }}>
-    <div className="stage" ref={stage} tabIndex={0} role="group" aria-label="What shows of it. Drag it, or move it with the arrow keys." onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY }) }} onPointerMove={drag} onPointerUp={lift} onPointerCancel={lift}
+  return <div className="crop" ref={all} role="group" aria-label={name ? say("Picture for {name}", { name }) : say("Picture for your bot")} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onBack() } }}>
+    <div className="stage" dir="ltr" /* what is in a picture doesn't turn around */ ref={stage} tabIndex={0} role="group" aria-label={say("What shows of it. Drag it, or move it with the arrow keys.")} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY }) }} onPointerMove={drag} onPointerUp={lift} onPointerCancel={lift}
       onKeyDown={(e) => { const to = { ArrowLeft: [-.05, 0], ArrowRight: [.05, 0], ArrowUp: [0, -.05], ArrowDown: [0, .05] }[e.key]; if (to) { e.preventDefault(); shift(to[0]!, to[1]!) } }}>
       {s.kind === "video" ? <video ref={film} src={s.url} muted playsInline preload="auto" style={style} /> : <img src={calm && s.first ? s.first : s.url} alt="" draggable={false} style={style} />}
     </div>
-    {slider("Zoom", at.zoom, 1, 6, .05, `${Math.round(at.zoom * 100)}%`, (z) => shift(0, 0, z / at.zoom))}
+    {slider(say("Zoom", "how large a part of a picture shows"), at.zoom, 1, 6, .05, number(at.zoom, { style: "percent", maximumFractionDigits: 0 }), (z) => shift(0, 0, z / at.zoom))}
     {s.kind === "video" && s.seconds > 1 && <>
-      {slider("Length", long, .5, s.seconds, .1, seconds(long), (n) => { setLong(n); setFrom((f) => within(f, 0, s.seconds - n)) })}
-      {s.seconds - long > .1 && slider("Begins at", from, 0, s.seconds - long, .1, seconds(from), setFrom)}
-      {long > smooth && <p className="small muted">The longer it is, the less smoothly it moves.</p>}
+      {slider(say("Length", "how long a part of a video is"), long, .5, s.seconds, .1, seconds(long), (n) => { setLong(n); setFrom((f) => within(f, 0, s.seconds - n)) })}
+      {s.seconds - long > .1 && slider(say("Begins at"), from, 0, s.seconds - long, .1, seconds(from), setFrom)}
+      {long > smooth && <p className="small muted">{say("The longer it is, the less smoothly it moves.")}</p>}
     </>}
-    <div className="buttons"><button type="button" className="button first" aria-disabled={busy} onClick={() => void use()}>{busy ? (s.kind === "still" ? "Making it" : `Making it, ${Math.round(far * 100)}%`) : "Use it"}</button><button type="button" className="text-button" onClick={onBack}>Not now</button></div>
+    <div className="buttons"><button type="button" className="button first" aria-disabled={busy} onClick={() => void use()}>{busy ? (s.kind === "still" ? say("Making it") : say("Making it, {part}", { part: number(far, { style: "percent", maximumFractionDigits: 0 }) })) : say("Use it")}</button><button type="button" className="text-button" onClick={onBack}>{say("Not now")}</button></div>
     <p className="problem small" role="alert">{problem}</p>
   </div>
 }

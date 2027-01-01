@@ -128,7 +128,7 @@ test("of a video one chooses the part", { tag: "@bot.picture" }, async ({ page, 
   await expect(page.getByRole("slider", { name: "Length" })).toHaveValue("10")
   await page.getByRole("slider", { name: "Length" }).fill("2")
   await page.getByRole("slider", { name: "Begins at" }).fill("7")
-  await expect(page.getByRole("slider", { name: "Begins at" })).toHaveAttribute("aria-valuetext", "7 s")
+  await expect(page.getByRole("slider", { name: "Begins at" })).toHaveAttribute("aria-valuetext", "7 sec")
   await button(page, "Use it").click()
   await expect.poll(() => s.given.length, { timeout: 15_000 }).toBe(1)
   const n = browserName === "webkit" ? 15 : 30 // Safari writes no WebP, and a PNG gets fewer
@@ -152,7 +152,7 @@ test("a part can be as long as one likes, and a long GIF is kept whole", { tag: 
   await expect(length).toHaveValue("10")
   await expect(less).toBeHidden()
   await length.press("End")
-  await expect(length).toHaveAttribute("aria-valuetext", "40 s")
+  await expect(length).toHaveAttribute("aria-valuetext", "40 sec")
   await expect(less).toBeVisible()
   await button(page, "Use it").click()
   await expect.poll(() => s.given.length, { timeout: 40_000 }).toBe(1)
