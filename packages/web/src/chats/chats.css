@@ -46,6 +46,15 @@
 .takes-over:empty { display: none; }
 .earlier { justify-self: center; }
 .said { justify-self: end; max-width: 84%; padding: 9px 15px; background: var(--c); color: var(--on-c); border-radius: var(--bubble); overflow-wrap: anywhere; white-space: pre-wrap; }
+/* Color means that Fenir has it. Until then it is only an outline. */
+.said[data-kept] { background: none; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--c); }
+.said.copy { position: absolute; inset: 0; max-width: none; z-index: 0; }
+.said.copy::before { content: attr(data-words); }
+.said.copy[data-plain] { background: none; color: var(--ink); }
+.mine-in { position: relative; }
+.mine-in > .copy { inset: auto; }
+.flight { position: fixed; z-index: 12; inset: 0 auto auto 0; pointer-events: none; }
+.flight > .copy:first-child { position: relative; }
 .way { justify-self: end; padding-top: 6px; }
 .not-sent { justify-self: end; display: grid; justify-items: end; gap: 12px; padding-top: 8px; text-align: right; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -61,10 +70,16 @@
 .empty > .lead { padding-bottom: 0; }
 .empty > section { width: 100%; padding-top: 16px; }
 
-.reply { display: grid; gap: 10px; justify-items: start; }
+.reply { position: relative; display: grid; gap: 10px; justify-items: start; }
 .reply > * { max-width: 100%; }
 .reply-name { display: flex; align-items: center; gap: 9px; }
 .now { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+/* The face under the words, as high as the line that takes its place. */
+.walker { display: flex; align-items: center; gap: 13px; min-height: 64px; }
+.walker .face { width: 64px; height: 64px; font-size: 1.75rem; }
+.walker[data-writes] { min-height: 34px; }
+.walker[data-writes] .face { width: 34px; height: 34px; font-size: 1rem; }
+.walker[data-writes] .now[data-s="writing"] { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
 .ended { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
 .ended .sign { margin-top: 4px; }
 .ended > div:first-child { grid-column: 1 / -1; }
@@ -162,7 +177,11 @@
 .written table { border-collapse: collapse; }
 .written :is(th, td) { padding: 7px 18px 7px 0; text-align: left; vertical-align: top; font-variant-numeric: tabular-nums; }
 .written th { font-weight: 600; font-size: 0.875rem; color: var(--muted); }
-.word-in { animation: word 0.32s cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+/* New words come in in the bot's color, and settle into the text. */
+:root { --lit: #fff 18%; }
+:root[data-brightness="light"] { --lit: #0b1121 42%; }
+.word-in { animation: word 0.24s both, glow 0.9s both; }
+@keyframes glow { from { color: color-mix(in oklab, var(--c), var(--lit)); } }
 @keyframes word { from { opacity: 0; } }
 
 /* The message box. Its edge carries a moving light while an answer is written. */
@@ -393,13 +412,13 @@
 /* What a bot remembers: under a message, and on its page. */
 .mine { display: flex; justify-content: end; align-items: center; gap: 4px; }
 .row:has([aria-expanded="true"]) { content-visibility: visible; } /* or it would cut off the menu */
-.by { display: flex; align-items: center; gap: 4px; min-height: 28px; }
+.by { display: flex; align-items: center; gap: 4px; min-height: 34px; }
 .message-menu { flex: none; transition: opacity 0.14s; }
 .message-menu .menu-from, .memory .menu-from { position: relative; display: block; }
 .message-menu .quiet, .memory .quiet { min-width: 36px; justify-content: center; }
 .by .quiet { min-height: 28px; }
 .quiet .icon:has([d^="M6 12h.01"]) { stroke-width: 3; }
-@media (hover: hover) { .row:not(:hover, :focus-within) .message-menu { opacity: 0; } }
+@media (hover: hover) { .on-hover { transition: opacity 0.14s; } .row:not(:hover, :focus-within) :is(.message-menu, .on-hover) { opacity: 0; } }
 .menu.little { min-width: min(220px, 100cqi - 16px); }
 .remembered { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; overflow-wrap: anywhere; }
 .remembered span { min-width: 0; flex: 0 1 auto; max-width: calc(100% - 24px); }
@@ -567,15 +586,15 @@
 .branch { font-size: 0.875rem; overflow-wrap: anywhere; }
 .changes-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .changed .added, .changed .removed { white-space: nowrap; }
-.files { display: grid; gap: 2px; margin: 0 -10px; }
-.files > li { min-width: 0; }
-.files > li > .pick { width: 100%; gap: 8px; color: var(--ink); }
-.files > li > .pick .words { flex: 1; min-width: 0; font-weight: 400; text-align: left; }
-.files b { font-weight: 600; }
-.files > li .pick .end-of { opacity: 1; }
-.files .words .small { color: var(--muted); }
-.files .code { margin: 2px 10px 10px; }
-.files .code pre { max-height: 70vh; }
+.changed-files { display: grid; gap: 2px; margin: 0 -10px; }
+.changed-files > li { min-width: 0; }
+.changed-files > li > .pick { width: 100%; gap: 8px; color: var(--ink); }
+.changed-files > li > .pick .words { flex: 1; min-width: 0; font-weight: 400; text-align: left; }
+.changed-files b { font-weight: 600; }
+.changed-files > li .pick .end-of { opacity: 1; }
+.changed-files .words .small { color: var(--muted); }
+.changed-files .code { margin: 2px 10px 10px; }
+.changed-files .code pre { max-height: 70vh; }
 .file-how { padding: 0 14px 8px 34px; overflow-wrap: anywhere; }
 .code > .file-how { padding: 12px 14px; }
 .in-repository { position: relative; display: flex; align-items: center; gap: 4px 10px; }
