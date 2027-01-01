@@ -65,6 +65,10 @@ test("its words can go into the box first, after what is written there", { tag: 
   await expect(added(page)).toContainText("Writing out what is said")
   await expect.poll(() => h.one()?.state).toBe("ready")
   h.tell({ heard: { state: "waits", through: 40 } })
+  // Send says that the words aren't there yet. Only a second press sends it without them.
+  await button(page, "Send").click()
+  await expect(problem(page)).toContainText("so that you can read it first")
+  await expect(box(page)).toHaveValue("For tomorrow:")
   await expect(added(page)).toContainText("Writing out what is said, 40%")
   h.tell({ heard: { state: "done", language: "en" }, words: "wake me at eight" })
   await expect(box(page)).toHaveValue("For tomorrow: wake me at eight")

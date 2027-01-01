@@ -97,12 +97,15 @@ export function Composer({ place, beside }: { place: Extract<Place, { id: "home"
   const usual = useUsual(), first = usual === "interrupt" && !writing ? "steer" : usual, others = allWays.filter((w) => w !== first && (w !== "interrupt" || writing))
   const works = useStore(app, (a) => !!chatId && worksIn(a, chatId)) || busy
   const more = useRef<HTMLSpanElement>(null), holding = useRef<{ timer?: ReturnType<typeof setTimeout>; held: boolean }>({ held: false })
+  const unread = useRef("") // a recording to read first, sent for all that
   function submit(e?: React.FormEvent, how?: How) {
     e?.preventDefault()
     const said = text.current!.value, files = inBox(where), bad = files.find((u) => u.state === "refused")
     if (!said.trim() && !files.length) return
     if (bad) { setProblem(`Take out “${bad.name}” first, or add it again.`); return }
     if (files.length > mostFiles) { setProblem(`A message can have up to ${mostFiles} files.`); return }
+    const reads = files.find((u) => u.write && (u.heard ? u.heard.state === "waits" : u.state !== "read"))
+    if (reads && unread.current !== reads.id) { unread.current = reads.id; setProblem(say("What you said is still being written out, so that you can read it first. Press Send once more to send it as it is.")); return }
     // A chat opened by its address can be written in before anything about it has come. The server knows its bot.
     if (!bot && !chatId) { setProblem("Your bots are still on their way. Try again in a moment."); return }
     if (bot && !model) { setProblem(models?.models.length ? `Choose a model for ${bot.name} first.` : "Fenir has no model yet, so it can’t answer."); return }
