@@ -180,6 +180,18 @@ describe("when something is in the way, an iPhone", { tags: ["notify.iphone"] },
     await until("it to go", () => p.got().at(-1)!.gone?.[0] === p.got()[0]!.id)
   })
 
+  test("isn't told to take away what never got there", async (t) => {
+    const { relay, a, ana, phone, read, chat } = await setting(t), p = await phone(ana)
+    relay.how = { status: 503 }
+    await a.send(ana, chat, "say One")
+    await until("a second try", () => p.got().length >= 2)
+    await read(chat)
+    relay.how = { status: 201 }
+    await until("nothing to be left", () => a.db(ana).prepare("SELECT 1 FROM notices_shown UNION ALL SELECT 1 FROM notices").get() === undefined)
+    await pause(300)
+    assert.ok(p.got().every((g) => !g.gone))
+  })
+
   test("isn't kept waiting for an hour because the relay was down", async (t) => {
     const { relay, a, ana, phone, read, chat } = await setting(t), p = await phone(ana)
     await a.send(ana, chat, "say One")
