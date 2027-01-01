@@ -362,6 +362,12 @@ describe("a bot whose commands are in a box", () => {
     assert.match((await h.a.answered(h.ana, h.chat)).text, /^Nobody knows how it ended, because the computer lost its record of it\..*look there before you run anything again/)
   })
 
+  test("it can ask for as many sites as it needs at once", { tags: ["commands.box"] }, async (t) => {
+    const h = await home(t, "contained", { real: false }), sites = Array.from({ length: 30 }, (_, i) => `s${i}.example.org`)
+    await h.use({ command: "x", sites })
+    assert.deepEqual((await h.open()).value.split(" "), sites.sort())
+  })
+
   test("a site that is taken back while another is asked about isn't reached", { tags: ["commands.box"] }, async (t) => {
     const h = await home(t, "contained", { real: false })
     await h.use({ command: "x", sites: ["one.test"] })

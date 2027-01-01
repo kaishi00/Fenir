@@ -22,7 +22,7 @@ type Order = { id: string; level: Level; command: string; hosts: string[]; asked
 /** A command that nobody knows the end of, and what it would be once more. */
 type Doubt = { of: string; again: Order }
 
-const minute = 60_000, longestCommand = 10_000, mostSites = 20
+const minute = 60_000, longestCommand = 10_000
 /** How long it may run if the bot doesn't say, and how long a bot waits for one before it hears that it still runs, at first and when it looks again. */
 const usual = 60, atFirst = 1, again = 10
 /** A long output comes a little after the result. */
@@ -196,7 +196,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
       } else {
         const command = input.command
         if (typeof command !== "string" || !command.trim() || command.length > longestCommand || command.includes("\0")) throw new Refused(`"command" is what to run, in at most ${longestCommand} characters. Put a longer script in a file first.`)
-        if (input.sites !== undefined && input.sites !== null && (!Array.isArray(input.sites) || input.sites.length > mostSites)) throw new Refused(`"sites" is a list of at most ${mostSites} names.`)
+        if (input.sites !== undefined && input.sites !== null && !Array.isArray(input.sites)) throw new Refused('"sites" is a list of names.')
         const level = levelOf(a, chat), bot = chats.bot(a, chats.get(a, chat).bot), boxed = level === "contained", wants = boxed ? [...new Set(((input.sites ?? []) as unknown[]).map(siteOf))].sort() : []
         const x: Order = { id: randomUUID(), level, command, hosts: wants, minutes: Number(minutes ?? usual) }, never = commands.refuses(a, sent(a, chat, x))
         if (level === "off") throw new Refused("This bot may not run commands.")
