@@ -1,19 +1,83 @@
 # Installs Fenir's server on Windows under an identity of its own, and beside it the runner that works for its
-# owner, under the owner's account. So what the owner's bots run can't read the household's data. The server starts
-# with the computer, and the runner when the owner signs in. Run it in an ordinary window of the owner's account, in a
-# release (scripts/release) or in the source after `pnpm install`, and again to update. remove.ps1 removes it. It asks for an administrator's approval:
+# owner, under the account that it is first run from. So what the owner's bots run can't read the household's data. The server starts
+# with the computer, and the runner when the owner signs in. Run it in an ordinary window of that account, in a
+# release (scripts/release) or in the source after `pnpm install`, and from any account to update. remove.ps1 removes it, and then another can install it for itself. It asks for an administrator's approval:
 #   powershell -ExecutionPolicy Bypass -File scripts\setup\server.ps1
-# -Owner, -Node and -Said are for the part that has the administrator's rights: the owner's SID, Node, and where it says how it went.
-param([string]$Owner, [string]$Node, [string]$Said)
+# -Who, -Node and -Said are for the part that has the administrator's rights: the SID of who runs it, Node, and where it says how it went.
+# -Owner is the SID of the account to install it for, also if that was another one before.
+# With -Idle it ends with 3, and nothing changed, if something is at work. It ends with 4 if it went back to the version before.
+param([string]$Owner, [string]$Who, [string]$Node, [string]$Said, [switch]$Idle)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $from = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $data = Join-Path $env:ProgramData 'Fenir'
 $programs = Join-Path $env:ProgramFiles 'Fenir'
 $at = 'http://127.0.0.1:8420'
+. (Join-Path $PSScriptRoot 'owner.ps1')
+
+function Get-Ours { Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { "$($_.ExecutablePath)".StartsWith("$programs\", 'OrdinalIgnoreCase') } }
+# What the runner has started goes on meanwhile, and the new one finds it. So only these two are ended, and not their tasks.
+function Stop-Fenir {
+  Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Disable-ScheduledTask | Out-Null
+  foreach ($p in Get-Ours) { if ($p.CommandLine -match '\\(server\\src\\main\.ts"? serve|runner\\src\\main\.ts"? run) ') { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue } }
+  for ($i = 0; ; $i++) {
+    $other = New-Object Net.Sockets.TcpClient
+    try { $other.Connect('127.0.0.1', 8420) } catch { break } finally { $other.Dispose() }
+    if ($i -ge 10) { throw "Another program already answers at $at. End it, then run this again." }
+    Start-Sleep 1
+  }
+}
+# The version before an update: its folder, its tasks and the copy of everyone's data that it made. Also in a file until the new one runs, for when that is cut off.
+$before = $null
+$trying = Join-Path $programs 'trying.json'
+# Whether it starts. It has a minute, and longer while the same program goes on, as when it changes large databases before it answers.
+# One that doesn't start ends, or answers with an error, or saves nothing for five minutes.
+function Test-Answers {
+  $began = $since = $moved = Get-Date
+  $was = $did = ''
+  while ($true) {
+    $wrong = $false
+    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "$at/v1/house" | Out-Null; return $true } catch { $wrong = $null -ne $_.Exception.Response; Start-Sleep 1 }
+    $now = Get-Date
+    $is = "$((Get-Ours | Where-Object { $_.CommandLine -match '\\server\\src\\main\.ts"? serve ' }).ProcessId)"
+    if ($is -ne $was) { $was = $is; $since = $now }
+    # Opened, since a folder can show an old size of a file that is in use.
+    $does = (Get-ChildItem (Join-Path $data 'server.db*'), (Join-Path $data 'spaces\*\space.db*') -ErrorAction SilentlyContinue | ForEach-Object {
+      try { $file = [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite, Delete'); try { "$($_.Name) $($file.Length)" } finally { $file.Dispose() } } catch { }
+      "$([IO.File]::GetLastWriteTimeUtc($_.FullName).Ticks)"
+    }) -join ' '
+    if ($does -ne $did) { $did = $does; $moved = $now }
+    if (($now - $began).TotalSeconds -ge 60 -and ($wrong -or -not $is -or ($now - $since).TotalSeconds -lt 20)) { return $false }
+    if (($now - $moved).TotalMinutes -ge 5) { return $false }
+  }
+}
+function Restore-Before {
+  Stop-Fenir
+  & (Join-Path $before.app 'node.exe') $before.change back $data $before.copy | Out-Null
+  if ($LASTEXITCODE) { throw "$why`nEveryone's data couldn't be put back. The copy is in $data\copies\$($before.copy), and the version before in $($before.app)." }
+  foreach ($task in $before.tasks) { Register-ScheduledTask -TaskPath '\Fenir\' -TaskName $task.name -Force -Xml $task.xml | Out-Null }
+  if (Test-Path (Join-Path $data 'household.json')) { & (Join-Path $before.app 'node.exe') (Join-Path $before.app 'packages\server\src\vm-make.ts') $data plan | Out-Null }
+  Remove-Item -Force $trying -ErrorAction SilentlyContinue
+}
+# An update that was cut off, as by a power cut, before it was seen that the new version runs. If it doesn't, there is the one before again.
+function Repair-CutOff {
+  if (-not (Test-Path $trying)) { return }
+  Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Enable-ScheduledTask | Start-ScheduledTask -ErrorAction SilentlyContinue
+  $was = Get-Content -Raw $trying | ConvertFrom-Json
+  $tried = Join-Path $data "copies\$($was.copy)"
+  # `ran`: it started since, so nothing that came then is taken back. Without the copy there is no way back.
+  if ((Test-Path (Join-Path $tried 'ran')) -or -not (Test-Path (Join-Path $tried 'copy.json')) -or (Test-Answers)) { Remove-Item -Force $trying; return }
+  $why = "An update was cut off and its version doesn't start."
+  $script:before = $was
+  Restore-Before
+  $script:before = $null
+}
+$busy = $false
+$wentBack = $false
 
 function Install-Fenir {
-  $theirs = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$Owner" -ErrorAction SilentlyContinue).ProfileImagePath
+  if (-not $Owner) { $script:Owner = Get-Owner; if (-not $Owner) { $script:Owner = $Who } }
+  $theirs = Get-Home $Owner
   if (-not $theirs) { throw 'This account has no folder of its own on this computer. Sign in with it once.' }
   # Windows makes this identity from the task's name. Only the server's task has it, and no other program of the system.
   $identity = [regex]::Match((& schtasks.exe /showsid /tn '\Fenir\Server' | Out-String), 'S-1-5-87-[\d-]+').Value
@@ -45,15 +109,23 @@ function Install-Fenir {
   }
   Assert-NoLinks
 
-  # What the runner has started goes on meanwhile, and the new one finds it. So only these two are ended, and not their tasks.
-  Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Disable-ScheduledTask | Out-Null
-  function Get-Ours { Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { "$($_.ExecutablePath)".StartsWith("$programs\", 'OrdinalIgnoreCase') } }
-  foreach ($p in Get-Ours) { if ($p.CommandLine -match '\\(server\\src\\main\.ts"? serve|runner\\src\\main\.ts"? run) ') { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue } }
-  for ($i = 0; ; $i++) {
-    $other = New-Object Net.Sockets.TcpClient
-    try { $other.Connect('127.0.0.1', 8420) } catch { break } finally { $other.Dispose() }
-    if ($i -ge 10) { throw "Another program already answers at $at. End it, then run this again." }
-    Start-Sleep 1
+  Repair-CutOff
+  $tasks = @(Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | ForEach-Object { @{ name = $_.TaskName; xml = (Export-ScheduledTask -TaskPath '\Fenir\' -TaskName $_.TaskName) } })
+  $old = "$((Get-ScheduledTask -TaskPath '\Fenir\' -TaskName Server -ErrorAction SilentlyContinue).Actions.WorkingDirectory)"
+  # The installed version copies everyone's data, since it knows its shape. An update that doesn't start goes back to both.
+  $change = if ($old) { Join-Path $old 'packages\server\src\newer\change.ts' }
+  # Before anything is ended, and below once more.
+  if ($Idle -and $change -and (Test-Path $change) -and (Test-Path (Join-Path $data 'server.db'))) {
+    & (Join-Path $old 'node.exe') $change may $data
+    if ($LASTEXITCODE) { Remove-Item -Recurse -Force $app; $script:busy = $true; throw "Something is at work or comes soon, or the hours for it are over, so Fenir wasn't updated." }
+  }
+  Stop-Fenir
+  if ($change -and (Test-Path $change) -and (Test-Path (Join-Path $data 'server.db'))) {
+    $copy = & (Join-Path $old 'node.exe') $change before $data @(if ($Idle) { 'idle' })
+    if ($LASTEXITCODE -eq 3) { Remove-Item -Recurse -Force $app; $script:busy = $true; throw "Something has begun, so Fenir wasn't updated." }
+    if ($LASTEXITCODE -or -not $copy) { throw "Everyone's data couldn't be copied, so Fenir wasn't updated." }
+    $script:before = @{ app = $old; change = $change; copy = "$copy"; tasks = $tasks }
+    [IO.File]::WriteAllText($trying, (ConvertTo-Json -Compress -Depth 4 $before))
   }
 
   # The old secret counts until there is a new one, so it is tried first whether that can be written.
@@ -83,7 +155,7 @@ function Install-Fenir {
   }
 
   $log = Join-Path $data 'server.log'
-  $before = Join-Path $data 'server.before.log' # what the one before it said last
+  $last = Join-Path $data 'server.before.log' # what the one before it said last
   $web = Join-Path $app 'packages\web\dist'
   $shows = if (Test-Path (Join-Path $web 'index.html')) { " --web `"$web`"" } else { '' }
   # A task isn't started again when its program ends, so both are asked for every minute, which does nothing while they run.
@@ -109,44 +181,46 @@ function Install-Fenir {
 </Task>
 "@ | Out-Null
     # The runner's can't start while its owner isn't signed in. It does when they are.
-    Start-ScheduledTask -TaskPath '\Fenir\' -TaskName $name -ErrorAction $(if ($name -eq 'Runner') { 'SilentlyContinue' } else { 'Stop' })
+    Start-ScheduledTask -TaskPath '\Fenir\' -TaskName $name -ErrorAction $(if ($name -eq 'Server') { 'Stop' } else { 'SilentlyContinue' })
   }
   $system = Join-Path $env:SystemRoot 'System32'
   Add-Task 'Server' '<UserId>S-1-5-19</UserId><ProcessTokenSidType>Unrestricted</ProcessTokenSidType>' '<BootTrigger />' "$system\cmd.exe" `
-    "/d /s /c `"move /y `"$log`" `"$before`" >nul 2>&1 & `"$run`" `"$app\packages\server\src\main.ts`" serve --dir `"$data`"$shows > `"$log`" 2>&1`"" $app
+    "/d /s /c `"move /y `"$log`" `"$last`" >nul 2>&1 & `"$run`" `"$app\packages\server\src\main.ts`" serve --dir `"$data`"$shows > `"$log`" 2>&1`"" $app
   # Without a window.
   Add-Task 'Runner' "<UserId>$Owner</UserId><LogonType>InteractiveToken</LogonType>" "<LogonTrigger><UserId>$Owner</UserId></LogonTrigger>" "$system\conhost.exe" `
     "--headless `"$run`" `"$app\packages\runner\src\main.ts`" run --dir `"$local`"" $theirs
+  # Installs what the server asks for, if Fenir signed it. An update makes this anew too, and the one that runs goes on.
+  Add-Task 'Update' '<UserId>S-1-5-18</UserId>' '<BootTrigger />' "$system\cmd.exe" `
+    "/d /s /c `"if exist `"$data\update\wanted.json`" `"$run`" `"$app\packages\server\src\newer\apply.ts`" `"$data`" $Owner`"" $app
 
-  for ($i = 0; ; $i++) {
-    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "$at/v1/house" | Out-Null; break } catch {
-      if ($i -ge 60) { throw "Fenir didn't start.`n$((Get-Content $log -Tail 20 -ErrorAction SilentlyContinue) -join "`n")" }
-      Start-Sleep 1
-    }
-  }
+  if (-not (Test-Answers)) { throw "Fenir didn't start.`n$((Get-Content $log -Tail 20 -ErrorAction SilentlyContinue) -join "`n")" }
+  Remove-Item -Force $trying -ErrorAction SilentlyContinue
   $used = Get-Ours | ForEach-Object { Split-Path $_.ExecutablePath }
-  Get-ChildItem $programs -Directory | Where-Object { $_.FullName -ne $app -and $_.FullName -notin $used } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+  Get-ChildItem $programs -Directory | Where-Object { $_.Name -ne 'update' -and $_.FullName -ne $app -and $_.FullName -notin $used -and $_.FullName -ne $before.app } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
   "Fenir runs at $at"
   if (-not $linux) { 'Only you can run commands here so far. For the others in your household, run "wsl --install --no-distribution" as an administrator, restart, then run this again.' }
   Get-Content $log | Where-Object { $_ -match 'Set-up code: ' } | Select-Object -Last 1
 }
 
-# If something goes wrong before the new tasks are there, the old ones start again.
+# If something goes wrong, the version before starts again, with everyone's data as it left it. The runner's newest secret stays good.
 function Install-OrGoBack {
   try { Install-Fenir } catch {
+    $why = $_
+    if ($before) { Restore-Before }
     Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Enable-ScheduledTask | Start-ScheduledTask -ErrorAction SilentlyContinue
+    if ($before) { $script:wentBack = $true; throw "$why`nThe version before is back, with everyone's data as it was." }
     throw
   }
 }
 
 if ($Said) {
-  try { $lines = Install-OrGoBack; $code = 0 } catch { $lines = $_.Exception.Message; $code = 1 }
+  try { $lines = Install-OrGoBack; $code = 0 } catch { $lines = $_.Exception.Message; $code = if ($busy) { 3 } elseif ($wentBack) { 4 } else { 1 } }
   [IO.File]::WriteAllLines($Said, [string[]]@($lines))
   exit $code
 }
 
-$who = [Security.Principal.WindowsIdentity]::GetCurrent()
-$admin = ([Security.Principal.WindowsPrincipal]$who).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$me = [Security.Principal.WindowsIdentity]::GetCurrent()
+$admin = ([Security.Principal.WindowsPrincipal]$me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $release = Test-Path (Join-Path $from 'release.json')
 if (-not $Node) { $Node = if ($release) { Join-Path $from 'node.exe' } else { & node -p process.execPath } }
 if (-not (Test-Path (Join-Path $from 'node_modules'))) { throw 'Run "pnpm install" in the Fenir folder first.' }
@@ -156,10 +230,10 @@ if ($release) { & $Node (Join-Path $PSScriptRoot 'links.ts') $from; if ($LASTEXI
 & $Node (Join-Path $from 'packages\runner\src\main.ts') check | Out-Null
 if ($LASTEXITCODE) { & (Join-Path $PSScriptRoot 'windows.ps1') -Node $Node }
 
-if (-not $Owner) { $Owner = $who.User.Value }
+if (-not $Who) { $Who = $me.User.Value }
 if ($admin) { Install-OrGoBack } else {
   $Said = [IO.Path]::GetTempFileName()
-  try { $asked = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Owner $Owner -Node `"$Node`" -Said `"$Said`""
+  try { $asked = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" $(if ($Owner) { "-Owner $Owner" } else { "-Who $Who" }) -Node `"$Node`" -Said `"$Said`""
     $lines = Get-Content $Said } finally { Remove-Item $Said }
   if ($asked.ExitCode) { throw "$lines" }
   $lines
