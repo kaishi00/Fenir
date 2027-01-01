@@ -14,7 +14,7 @@ import { usedIn } from "../tokens.ts"
 import { clockIn, dateIn, lastBy, momentInWords, nextAfter } from "./times.ts"
 
 /** So many of one person's can be on, so that a bot that goes wrong can't set them without an end. */
-const mostOn = 500, longest = 500
+const longest = 500
 /** So many runs in a row that fail pause what they are of. */
 const mostFails = 3
 /** One that comes later than that was missed. */
@@ -110,7 +110,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     const { values, next } = check(db, v), state = r.state === "over" ? "on" : r.state
     return { values, state, next: state === "on" ? next : null, last: null, again: null }
   }
-  function change(db: Db, r: Row, c: Change, byBot: boolean): void { const { values, state, ...at } = changed(db, r, c); put(db, r.id, values, state, at, wasOf(r, byBot)) }
+  function change(db: Db, r: Row, c: Change, byBot: boolean): void { const { values, state, ...at } = changed(db, r, c); put(db, r.id, values, state, at, wasOf(r, byBot)); if (!byBot) db.prepare("UPDATE schedules SET parent = NULL WHERE id = ?").run(r.id) }
   function turn(db: Db, r: Row, what: "cancel" | "pause" | "resume", byBot: boolean): void {
     if (what === "cancel") { if (r.state !== "canceled") put(db, r.id, valuesOf(r), "canceled", { next: null, last: r.last }, wasOf(r, byBot)); return }
     if (r.state !== "on" && r.state !== "paused") throw new Refused("This reminder doesn't come any more.")
@@ -256,25 +256,24 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     /** Those that can still come, the next one first, and those that wait for the person's yes. `all`: also what is over. */
     list(a: Access, all = false): Schedule[] {
       const db = chats.open(a)
-      return (db.prepare(`SELECT * FROM schedules WHERE ${all ? "state <> 'declined'" : "state IN ('proposed', 'on', 'paused')"} ORDER BY coalesce(min(next, again), next, again, 9e15), created DESC LIMIT 1000`).all() as Row[]).map((r) => shown(db, r))
+      return (db.prepare(`SELECT * FROM schedules WHERE ${all ? "state <> 'declined'" : "state IN ('proposed', 'on', 'paused')"} ORDER BY coalesce(min(next, again), next, again, 9e15), created DESC`).all() as Row[]).map((r) => shown(db, r))
     },
     get: (a: Access, id: string): Schedule => { const db = chats.open(a); return shown(db, rowOf(db, id)) },
     /** The times that it came, the last one first. */
     comings: (a: Access, id: string): Coming[] => { const db = chats.open(a); rowOf(db, id); return db.prepare(`SELECT ${comingCells} FROM comings WHERE schedule = ? ORDER BY due DESC LIMIT 50`).all(id).map((c) => comingOf(db, c as unknown as ComingRow)) },
 
-    /** The same ID again gives the one there is. `chat`: where it was asked for. `proposed`: it counts only once the person agrees. */
-    set(a: Access, id: string, p: Planned & { bot: string; chat?: string | undefined; proposed?: boolean; outside?: boolean }): Schedule {
+    /** The same ID again gives the one there is. `chat`: where it was asked for. `parent`: the one whose result led to it, see follow.ts. `proposed`: it counts only once the person agrees. */
+    set(a: Access, id: string, p: Planned & { bot: string; chat?: string | undefined; proposed?: boolean; outside?: boolean; parent?: string | undefined }): Schedule {
       const db = chats.open(a)
       const made = transaction(db, () => {
         const has = db.prepare("SELECT bot FROM schedules WHERE id = ?").get(id)
         if (has) { if (has.bot !== p.bot) throw new Refused("Another reminder already has this ID."); return false }
         findBot(db, p.bot)
         if (p.chat !== undefined && !db.prepare("SELECT 1 FROM chats WHERE id = ? AND bot = ?").get(p.chat, p.bot)) throw new NotFound()
-        if (Number(db.prepare("SELECT count(*) AS n FROM schedules WHERE state IN ('proposed', 'on', 'paused')").get()!.n) >= mostOn) throw new Refused(`There are ${mostOn} reminders already. Cancel some of them first.`)
         const { values: v, next } = check(db, p), uses = v.job && !v.job.model ? usual(a, p.bot, p.chat) : null
         if (uses && isPlan(uses.account)) throw new Refused("This bot uses a plan, and a scheduled task uses a plan only if it is picked for that. Pick a model for it.")
-        db.prepare("INSERT INTO schedules (id, bot, chat, words, at, zone, repeat, missed, job, state, next, outside, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-          .run(id, p.bot, p.chat ?? null, v.words, v.at, v.zone, v.repeat && JSON.stringify(v.repeat), v.missed, v.job && JSON.stringify(v.job), p.proposed ? "proposed" : "on", p.proposed ? null : next, Number(p.outside ?? false), now())
+        db.prepare("INSERT INTO schedules (id, bot, chat, words, at, zone, repeat, missed, job, state, next, outside, created, parent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(id, p.bot, p.chat ?? null, v.words, v.at, v.zone, v.repeat && JSON.stringify(v.repeat), v.missed, v.job && JSON.stringify(v.job), p.proposed ? "proposed" : "on", p.proposed ? null : next, Number(p.outside ?? false), now(), p.parent ?? null)
         return true
       })
       if (made) saved(a)
@@ -336,6 +335,8 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
       put(db, id, v, state, { next, last, again }, null)
     }),
     usual,
+    /** When it would come first, or next after a change. Refuses what can't be. */
+    nextOf: (a: Access, p: Planned): { next: number; zone: string } => { const db = chats.open(a), { values, next } = check(db, p); return { next, zone: zoneOf(db, values) } },
     /** What came of the runs that go to Inbox, and all that failed or wait for the person, those that nobody has read first, then the newest first. Each is the run itself. */
     inbox(a: Access, before?: string): { runs: InInbox[]; next: string | null } {
       const [, fresh, row] = /^([01])_(\d{1,15})$/.exec(before ?? "") ?? []

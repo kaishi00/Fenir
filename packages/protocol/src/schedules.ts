@@ -4,9 +4,7 @@ import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
 
 const units = ["minute", "day", "week", "month", "year"] as const, missings = ["once", "skip"] as const
 const scheduleStates = ["proposed", "on", "paused", "over", "canceled", "declined"] as const, wanted = ["change", "cancel", "pause", "resume"] as const, cameStates = ["came", "skipped"] as const
-/** At the least so many minutes are between two times. */
-export const leastMinutes = 15
-export const longestReminder = 500, longestJob = 4000
+export const longestReminder = 500, longestJob = 8000
 const tells = ["always", "news", "once"] as const, ends = ["done", "partly", "failed", "stopped", "nothing"] as const
 const places = ["inbox", "chat", "bot-chat", "history"] as const
 /**
@@ -43,7 +41,6 @@ export const parseAt = (x: unknown): string => { const t = text(x, "at"); return
 export function parseRepeat(x: unknown): Repeat | null {
   if (x === null || x === undefined) return null
   const r = object(x, "repeat"), unit = oneOf(r.unit, "unit", units), every = integer(r.every ?? 1, "every", 1, 1000)
-  if (unit === "minute" && every < leastMinutes) return bad("every")
   const days = r.days === undefined ? [] : [...new Set(list(r.days, "days", (d) => integer(d, "days", 1, 7)))].sort(), nth = r.nth === undefined ? undefined : integer(r.nth, "nth", -1, 4)
   if (days.length && unit !== "week" && !(unit === "month" && nth !== undefined && days.length === 1)) return bad("days")
   if (nth !== undefined && (nth === 0 || unit !== "month" || days.length !== 1)) return bad("nth")

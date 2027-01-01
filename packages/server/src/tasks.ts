@@ -26,8 +26,6 @@ import { mostPages } from "./web/pages.ts"
  * one that waits costs nothing. `one`, `together`: the tokens of a task on its own, and of all for one thing. 0: as many as they need.
  */
 type Limits = { n: number; one: number; together: number }
-/** Of the places, a schedule's runs take at most half, so that they leave room for what the person asks for. */
-const forRuns = (n: number) => Math.ceil(n / 2)
 const usual: Limits = { n: 8, one: 2_000_000, together: 4_000_000 }
 const longestGoal = 8000, page = 50
 /** Tokens that the steps of one answer come to before it ends and another goes on. Only what is before the last answer can be put in a summary. */
@@ -223,9 +221,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       // Each group is counted once, however many of its tasks wait for their turn.
       const full = db.prepare("SELECT DISTINCT together AS id FROM tasks WHERE state = 'queued' AND together IS NOT NULL").all().map((g) => groupRow(db, g.id as string)!).filter((g) => g.most && isUsedUp(usedInGroup(db, g), g.most)).map((g) => g.id)
       for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'queued' AND together IN (SELECT value FROM json_each(?))").all(JSON.stringify(full))) hold(db, rowOf(db, chat as string)!)
-      let runs = forRuns(limitsOf(db).n) - Number(db.prepare("SELECT count(*) AS n FROM tasks t JOIN comings c ON c.task = t.chat WHERE t.state = 'running'").get()!.n)
       // Those that had begun go first, and then the oldest. One whose file is still on its way has its turn once that is there.
-      for (const { chat } of db.prepare("SELECT chat, EXISTS (SELECT 1 FROM comings WHERE task = t.chat) AS run FROM tasks t WHERE state = 'queued' ORDER BY EXISTS (SELECT 1 FROM task_states WHERE chat = t.chat AND state = 'running') DESC, nr").all().filter((t) => !waitsForFiles(db, t.chat as string, true) && (!t.run || runs-- > 0)).slice(0, Math.max(0, free))) { put(db, chat as string, "running"); begin.push(chat as string) }
+      for (const { chat } of db.prepare("SELECT chat FROM tasks t WHERE state = 'queued' ORDER BY EXISTS (SELECT 1 FROM task_states WHERE chat = t.chat AND state = 'running') DESC, nr").all().filter((t) => !waitsForFiles(db, t.chat as string, true)).slice(0, Math.max(0, free))) { put(db, chat as string, "running"); begin.push(chat as string) }
     })
     // Other chats where Fenir told the bot something that nobody has begun to answer.
     const told = db.prepare("SELECT DISTINCT m.chat FROM messages m JOIN chats c ON c.id = m.chat WHERE m.wakes = 1 AND c.kind <> 'task' AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = m.chat AND created > m.created AND sender = 'model')").all().map((r) => r.chat as string)

@@ -44,8 +44,7 @@ Eric approved the plan on 2026-12-30, with changes that are in it. Runs with rea
 
 | What | Value |
 | --- | --- |
-| On at once, of one person | 500 |
-| Shortest repeat | 15 minutes |
+| Shortest repeat | 1 minute, since times are set by the minute |
 | Longest text | 500 characters |
 | The tool's description | at most 430 tokens |
 
@@ -93,11 +92,13 @@ A schedule with a `job` starts a task each time, and its `words` are what the ta
 - **One at a time.** While a run of a schedule is open, also while it waits for the person, the next time is left out and counts as `skipped`. So is one whose words were forgotten.
 - **Where it goes:** Inbox by default, the chat it was asked for in, the Bot Chat, or only its history, where it isn't news. One that failed or waits is in Inbox whatever was set. What the person has a run do later, in its own chat, stays there.
 - **Report only asks no model.** With `act`, a card `result` in the Bot Chat wakes the bot, once. It holds what was agreed, and in `for` the bot that did the run, which the server writes. The report has the outside mark 2 for good.
-- **That answer** can't set or change a schedule. It can start tasks for what was agreed, as in any chat, and rounds of them that bring nothing new end as `loops.ts` says. Whoever builds handing work to another bot adds `mayRun` with `for`, and only then can another bot be picked. If the person writes meanwhile, the next answer is theirs, with its normal rights.
+- **That answer goes on with the work.** It sets, changes and cancels schedules and starts tasks for what was agreed, without asking (Eric, 2027-01-01). What it is for comes from what the person set or agreed to, `covers` in `follow.ts`, however many follow-ups lie between, and never from the result. What only the result wants is refused, without a card. `parent` is the one whose result led to it, and its settings count unless the bot says otherwise, its model included. The person changing it makes it theirs. Whoever builds handing work to another bot adds `mayRun` with `for`, and only then can another bot be picked. If the person writes meanwhile, the next answer is theirs, with its normal rights.
+- **Nothing is set twice.** The same time for the same purpose, with the same words or the same name, is the one there is, also when another result asks for it again.
+- **Only looks that lead nowhere are held back.** There is no limit on how many follow-ups there are, how soon or for how long. When the last three found the same within a day, the next one waits twice as long as the one before, an hour at most, and there is one of them. Anything new ends that. Rounds of tasks that bring nothing new end as `loops.ts` says.
 - **It can stay quiet.** With `tell` other than always, a run may end with `nothing`. Then it stays in its history, read, without a notice, and its bot doesn't act on it. With once, the first run that ends as done ends the schedule. One that did only part of its work, or was only tried, doesn't.
 - **It knows its last report.** A run's first message holds what the one before had said, at most 4,000 letters, as a model may read it by then, without what was said there later. If that had an outside mark, so has the run.
 - **Three failures in a row pause it,** and the third says so in Inbox. A change, a pause or a good run begins the count anew. A tried one doesn't count.
-- **Runs take at most half of the places for tasks** that a person has (four of eight, unless they change it), and what a run asks leaves the last fifth of a limit on a shared model alone. Once the person writes to it, it is theirs and has all of it.
+- **Runs are work like any other** (Eric, 2027-01-01). They take all the places for tasks that a person has set, in the order in which they came, and all of a limit on a shared model. Nothing is kept aside for what the person starts themselves.
 - **A change or a pause** lets a run end under its old terms, and a cancel stops it. `act` is dropped in each case.
 - **A plan, Claude's or ChatGPT's, is only used if it was picked for that schedule.** A bot that sets one on a plan always proposes it, and the person picks the plan by agreeing. If the bot changes to a plan later, the run waits and says so. Anthropic's and OpenAI's pages, read on 2026-12-30, say nothing about scheduled runs in an app like this. OpenAI recommends a key for work by program.
 

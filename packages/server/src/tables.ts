@@ -797,4 +797,9 @@ ALTER TABLE comings ADD COLUMN tried INTEGER NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX comings_task ON comings (task) WHERE task IS NOT NULL;
 CREATE INDEX comings_inbox ON comings (inbox) WHERE inbox = 1;
 ` },
+  // What a bot set while it acted on the result of another one, `parent`. Null once the person changes it, since it is theirs then.
+  { name: "schedule-parents", sql: `
+ALTER TABLE schedules ADD COLUMN parent TEXT REFERENCES schedules ON DELETE SET NULL;
+CREATE INDEX schedules_parent ON schedules (parent) WHERE parent IS NOT NULL;
+` },
 ]
