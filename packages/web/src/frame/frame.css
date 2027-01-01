@@ -59,10 +59,11 @@
 .top.its { position: relative; z-index: 6; background: var(--c); border-end-end-radius: var(--foot); border-end-start-radius: var(--foot-start); }
 .with-about .page[data-on] .top.its { width: calc(100% + var(--about)); padding-inline-end: var(--about); }
 .top.its [aria-expanded="true"] { background: var(--on-c); color: var(--c); --muted: var(--c); --turn-text: var(--c); }
-.top-face { flex: none; align-self: flex-start; position: relative; width: 84px; height: 52px; }
-.top-face .face { position: absolute; inset-inline-start: 0; top: 10px; width: 80px; height: 80px; font-size: 2.125rem; transform-origin: calc(50% - 50% * var(--way)) 0; box-shadow: 0 0 0 5px var(--bg); transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1), box-shadow 0.28s; }
+.top-face { flex: none; align-self: flex-start; position: relative; width: 84px; height: 52px; transform-origin: calc(50% - 50% * var(--way)) 10px; transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1); }
+.top-face .face { position: absolute; inset-inline-start: 0; top: 10px; width: 80px; height: 80px; font-size: 2.125rem; box-shadow: 0 0 0 5px var(--bg); transition: box-shadow 0.28s; }
 .its-name { min-width: 0; transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1); }
-.page[data-down] .top-face .face { transform: scale(0.64); }
+/* Its place gets small and not the face itself, which moves with what its bot does. */
+.page[data-down] .top-face { transform: scale(0.64); }
 .page[data-down] .top-face + * { transform: translateX(calc(-26px * var(--way))); }
 .top.its h1 { font-size: 1.3125rem; line-height: 1.2; letter-spacing: -0.012em; transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1); }
 .its-state { display: flex; align-items: center; gap: 10px; line-height: 1.35; font-weight: 500; overflow: clip; overflow-clip-margin: 6px; }
@@ -73,22 +74,22 @@
 /* A narrow chat, on a phone or between two panels: the name needs the room more than the face. */
 @container page (max-width: 480px) {
   .top .to-split { display: none; }
-  .top-face { width: 52px; height: 40px; }
+  .top-face { width: 52px; height: 40px; transform-origin: calc(50% - 50% * var(--way)) 8px; }
   .top-face .face { top: 8px; width: 52px; height: 52px; font-size: 1.375rem; box-shadow: 0 0 0 4px var(--bg); }
-  .page[data-down] .top-face .face { transform: translateY(6px) scale(0.77); }
+  .page[data-down] .top-face { transform: translateY(6px) scale(0.77); }
   .page[data-down] .top-face + * { transform: translateX(calc(-10px * var(--way))); }
   .top.its h1 { font-size: 1.125rem; }
 }
 
-/* A face goes along with what its bot does. */
+/* A face goes along with what its bot does. A picture moves with its frame, or the corners would show what is behind it. */
 .face > :is(svg, img), .face[data-letter]::before { transition: transform 0.28s; }
-.own-picture:is([data-does="working"], [data-does="writing"]) > img, .face:is([data-does="working"], [data-does="writing"])[data-letter]::before { animation: face-busy 1.1s ease-in-out infinite; }
-.own-picture[data-does="thinking"] > img, .face[data-does="thinking"][data-letter]::before { animation: face-nod 1.9s ease-in-out infinite; }
-.own-picture[data-does="attention"] > img, .face[data-does="attention"][data-letter]::before { animation: face-lean 5s 1s ease-in-out infinite; }
+.own-picture:is([data-does="working"], [data-does="writing"]), .face:is([data-does="working"], [data-does="writing"])[data-letter]::before { animation: face-busy 1.1s ease-in-out infinite; }
+.own-picture[data-does="thinking"], .face[data-does="thinking"][data-letter]::before { animation: face-nod 1.9s ease-in-out infinite; }
+.own-picture[data-does="attention"], .face[data-does="attention"][data-letter]::before { animation: face-lean 5s 1s ease-in-out infinite; }
 @keyframes face-busy { 0%, 100% { transform: translateY(5%); } 50% { transform: translateY(-7%); } }
 @keyframes face-nod { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
 @keyframes face-lean { 0%, 78%, 100% { transform: none; } 84% { transform: scale(1.16); } 90% { transform: scale(1.16) rotate(-6deg); } 94% { transform: scale(1.16) rotate(5deg); } }
-.unwatched .face > :is(svg, img), .unwatched .face::before { animation-play-state: paused; }
+.unwatched :is(.face, .face > :is(svg, img)), .unwatched .face::before { animation-play-state: paused; }
 
 /* The page, or several beside each other. */
 .pages { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; }
