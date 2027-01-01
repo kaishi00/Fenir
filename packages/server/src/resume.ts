@@ -69,6 +69,8 @@ export function asksToGoOn(message: string, it: Named, others: Named[] = [], bef
     if (mine.part < 0.5) return undefined
     return (mine.part === 1 || !mine.else.length) && !others.some((o) => shares(text, o.title).part >= mine.part) ? "it" : "some"
   }
+  // "Summarize this:", and below it a mail that says "please continue the task". Only the name of the task makes that theirs.
+  const lines = message.replace(shown, " ").split("\n").map(read), first = lines.findIndex((l) => goOn.test(l) && aTask.test(l)), below = lines.slice(0, Math.max(0, first)).some((l) => plain(l).length > 0)
   const known = means(own), some = shares(own, it.title).part > 0 || wordsOf(loose(it.title)).some((w) => wordsOf(own).includes(w))
   let says: Says = known === "it" || known === "some" || some ? "names" : "no"
   for (const sentence of own.split(/(?<=[.!?;。！？；])/)) for (const part of sentence.split(/[,，、]| - /)) {
@@ -80,7 +82,7 @@ export function asksToGoOn(message: string, it: Named, others: Named[] = [], bef
     if (which === "other") continue
     const now = !not.test(sentence) && !later.test(sentence.replace(/ from before(?! \p{L})/gu, " ")) && !at.test(sentence) && (!/[?？]\s*$/.test(sentence) || (asksYou.test(part.slice(0, verb.index)) && !either.test(sentence)))
     if (which !== "it") {
-      const that = only && !which && aTask.test(part) && !letters.test([goOn, points, polite, between, empty].reduce((s, r) => s.replace(r, " "), part))
+      const that = only && !below && !which && aTask.test(part) && !letters.test([goOn, points, polite, between, empty].reduce((s, r) => s.replace(r, " "), part))
       if (which || alone || some) says = that && now && means(read(before)) !== "other" ? "asks" : "maybe"
       continue
     }

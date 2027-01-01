@@ -142,6 +142,12 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     WHERE w.chat = ?1 AND w.created > max(?2, coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'fenir' AND card ->> 'kind' = 'check'), 0)) AND (w.sender = 'person' OR w.card ->> 'kind' = 'told')
       AND x.created > (SELECT min(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created > w.created) - (w.sender = 'fenir')
       AND (x.sender = 'person' OR x.card ->> 'kind' = 'told' OR EXISTS (SELECT 1 FROM parts WHERE message = x.id AND call IS NOT NULL AND name <> ?3)) LIMIT 1`).get({ 1: chat, 2: began, 3: endTool }) !== undefined
+  /** Has it go through what was written to it before it ends, if it may have missed something. */
+  function goThrough(db: Db, t: Row): boolean {
+    if (stuck(db, t.chat) || !mayMiss(db, t.chat, t.began)) return false
+    fenirSays(db, t.chat, { kind: "check" }, { now: now(), wakes: true })
+    return true
+  }
   /** What one that had ended was before it was taken up again, for as long as it only answers and does nothing. */
   const asBefore = (db: Db, t: Row) => (t.was === null || db.prepare("SELECT 1 FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created > ? AND p.call IS NOT NULL AND p.name <> ? LIMIT 1").get(t.chat, t.began, endTool) ? undefined : JSON.parse(t.was) as Pick<Row, "state" | "why">)
   /** Stopped. If it had ended and has done nothing since, it is again what it was, and what waits for it has that. */
@@ -353,6 +359,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     said(db: Db, chat: string, created: number): void { const t = rowOf(db, chat); if (t) as("person", () => takeUp(db, t, created)) },
     /** Whether a task isn't over yet. */
     works: (db: Db, chat: string): boolean => isOpen(rowOf(db, chat)!),
+    /** Whether one that wants to end has to go through what was written to it first. A real model that was told "write your last words" took itself for finished then, and no longer did what it had left out. */
+    notYet(db: Db, chat: string): boolean { const t = rowOf(db, chat); return t !== undefined && isOpen(t) && transaction(db, () => goThrough(db, t)) },
     /** Whether it has asked the person something. */
     asks: (db: Db, chat: string): boolean => { const t = rowOf(db, chat); return t?.state === "waiting" && t.why === "person" },
     /** Whether an answer has to end before its next request. `context`: what its model has room for. */
@@ -388,7 +396,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       }
       if (owed(db, chat)) return true
       const lost = end.stray && stuck(db, chat), good = lost || end.state === "done" || end.state === "too-long"
-      if (good && !stuck(db, chat) && mayMiss(db, chat, t.began)) { fenirSays(db, chat, { kind: "check" }, { now: now(), wakes: true }); return true }
+      if (good && goThrough(db, t)) return true
       // One that got nowhere has said what is in its way, and waits like one that asks, also where it wanted another tool instead.
       const { canSay } = end, said = end.said ?? (good && stuck(db, chat) ? { how: "person", left: null } satisfies Said : undefined), was = asBefore(db, t)
       // A question to one that had ended is answered there, like in any other chat, and changes nothing.

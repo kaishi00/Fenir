@@ -21,7 +21,7 @@ const words = (description: string) => ({ type: "string", description })
 const writing = (db: Db, chat: string) => db.prepare("SELECT id, created FROM messages WHERE chat = ? AND state = 'writing'").get(chat) as { id: string; created: number }
 
 /** Only a task has it. What it says is read from the call, see `saidIn` in tasks.ts. */
-export const endTask = (chats: Chats): Tool => ({
+export const endTask = (chats: Chats, tasks: Pick<Tasks, "notYet">): Tool => ({
   name: endTool, work: "only",
   description: "Ends the task. Call it alone, in the same message as your last words, once you have seen what everything else gave. If the task had ended before and the person only asks about it, answer without this.",
   input: { type: "object", properties: { how: { type: "string", enum: ["done", "partly", "person", "nothing"], description: "done: all that was asked is done. partly: you can't do more, and something is missing. person: you can't go on without an answer from the person. nothing: only if this task says when to use it" }, left: words("With partly: what is missing, in one line") }, required: ["how"] },
@@ -33,6 +33,7 @@ export const endTask = (chats: Chats): Tool => ({
     if (Number(db.prepare("SELECT count(*) AS n FROM parts WHERE message = ?1 AND call IS NOT NULL AND nr > (SELECT max(nr) FROM parts WHERE message = ?1 AND call IS NULL)").get({ 1: id })!.n) > 1) throw new Refused("Call it alone, after you have seen what the others gave.")
     const runs = how === "person" ? undefined : db.prepare("SELECT id FROM commands WHERE chat = ? AND state <> 'settled' LIMIT 1").get(chat)
     if (runs) return { text: `A command of yours hasn't ended: ${longCode(runs.id as string)}. Wait for it, or stop it, before you end the task.`, failed: true, waits: true }
+    if (tasks.notYet(db, chat)) return { text: "The task isn't over yet. Go through what comes next first, and do what is left of it.", failed: true, waits: true }
     return { text: "Write your last words now." }
   },
 })
@@ -118,7 +119,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
         const id = named(db, chat, code), what = text(input, "do") || "look"
         if (what === "stop") { tasks.stop(a, id, "bot"); return { text: line(chats.get(a, id)) } }
         if (what === "tell") {
-          const passes = text(input, "text"), mark = markOf(db, now.id), outside = mark > 0, { asked } = ledBy(db, chat, now.created)
+          const passes = text(input, "text"), outside = markOf(db, now.id) > 0, { asked } = ledBy(db, chat, now.created)
           const held = tasks.isHeld(a, id), says = held && passes ? wantsOn(a, db, chat, id, now.created) : "no"
           // What they wrote since then hasn't been read, and may say something else.
           if (held && db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND sender = 'person' AND created > ?2 UNION SELECT 1 FROM waiting WHERE chat = ?1 AND how = 'steer' AND held = 0 AND text IS NOT NULL LIMIT 1").get({ 1: chat, 2: now.created })) throw new Refused("It was stopped, and the person has just written again. Read that first.")
@@ -129,7 +130,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
             approvals.offer(a, chat, now.id, { of: "resume", value: id, title: "A task was stopped. Let it go on?", may: ["once"], later: { part, what: { outside, stop: tasks.heldAt(a, id)! } satisfies Passes, command: passes } })
             return { text: "It was stopped, so it hasn't got this. It isn't clear that the person wants it to go on, so they have a button for that here now. Tell them so in one line." }
           }
-          transaction(db, () => tasks.tell(a, id, passes, { from: chat, outside, asked, own: asked && mark < 2, ...(says === "asks" ? { yes: true } : {}) }))()
+          transaction(db, () => tasks.tell(a, id, passes, { from: chat, outside, asked, own: asked && !outside, ...(says === "asks" ? { yes: true } : {}) }))()
           return { text: `It has it. ${line(chats.get(a, id))}` }
         }
         if (what !== "look") throw new Refused('"do" has to be look, tell or stop.')

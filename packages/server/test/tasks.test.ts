@@ -330,6 +330,10 @@ describe("steering a task", { tags: ["task.steer"] }, () => {
     const all = await a.messages(ana, task)
     assert.deepEqual([calls, all.flatMap((m) => (m.from === "fenir" ? [m.card?.kind] : [])), all.filter((m) => m.from === "model" && m.text).map((m) => m.text)], [["x", "y"], ["goal", "told", "check"], ["Verde"]])
     assert.match(heard.at(-1)!, /or their bot passed on[^]*use note 1 y/)
+    // It hears so where it wants to end, and not after it was told to write its last words: a real model took itself for finished then.
+    const ends = a.db(ana).prepare("SELECT p.failed, p.result FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.name = 'end_task' ORDER BY m.created, p.nr").all(task) as { failed: number; result: string }[]
+    assert.deepEqual(ends.map((e) => e.failed), [1, 0])
+    assert.match(ends[0]!.result, /isn't over yet/)
     assert.deepEqual(await reports(a, ana, chat), [[task, "done", "Verde"]])
   })
 
@@ -346,6 +350,17 @@ describe("steering a task", { tags: ["task.steer"] }, () => {
     await is(a, ana, task, "done")
     const heard = a.ai.asked.flatMap((r) => r.messages).flatMap((m) => (m.from === "person" && m.text.includes("passes this on") ? [m.text] : []))
     assert.ok(heard.length && heard.every((x) => x.includes("passes this on:\n\nsay Else")), heard[0])
+    // What the page said stands in the chat from then on, so a later answer can have it from there.
+    a.ai.next.push({ name: "start_task", input: { title: "Look again", goal: "use note 1 y // say Green" } })
+    await a.send(ana, chat, "Please look again")
+    const again = (await a.answered(ana, chat)).did!.flatMap((d) => (d.kind === "task" ? [d.task] : []))[0]!
+    a.ai.next.push({ name: "tasks", input: { ...tell.input, code: `t-${again.slice(0, 8)}`, text: "say Later" } })
+    await a.send(ana, chat, "How is it going?")
+    await until("the card", async () => (await a.messages(ana, again)).some((m) => m.from === "fenir" && m.card?.kind === "told"))
+    await g.next()
+    await is(a, ana, again, "done")
+    const later = a.ai.asked.flatMap((r) => r.messages).flatMap((m) => (m.from === "person" && m.text.includes("say Later") && m.text.includes("passes this on") ? [m.text] : []))
+    assert.ok(later.length && later.every((x) => x.includes("passes this on:\n\nsay Later")), later[0])
   })
 
   test("a message counts from the next step on, and nothing of it is forgotten before the end", async (t) => {
@@ -355,7 +370,7 @@ describe("steering a task", { tags: ["task.steer"] }, () => {
     await g.next(3)
     await is(task, "done")
     const all = await a.messages(ana, task)
-    assert.deepEqual(all.map((m) => (m.from === "model" ? `${m.state} ${m.text}` : m.from === "fenir" ? m.card?.kind : m.text)), ["goal", "steered ", "quiet I will", "done I will", "how", "done Everything is noted", "check", "done Everything is noted"])
+    assert.deepEqual(all.map((m) => (m.from === "model" ? `${m.state} ${m.text}` : m.from === "fenir" ? m.card?.kind : m.text)), ["goal", "steered ", "quiet I will", "done I will", "how", "steered Everything is noted", "check", "done Everything is noted"])
     assert.deepEqual(calls, ["step 1", "step 2", "step 3"])
     assert.deepEqual(await reports(), [[task, "done", "Everything is noted"]])
     // A question to one that is finished is answered there. More work is told of again.
