@@ -154,15 +154,14 @@ const setAway = (recordDir: string, how?: Away) => {
 }
 /** The server just said that it still may begin. */
 export const letBegin = (recordDir: string): void => { try { fs.writeFileSync(path.join(recordDir, "go.json"), "{}") } catch { /* the server says it again */ } }
-/** So long after the server had it started, or taken up again, the first try may begin it without asking once more. Every later one asks. */
-const freshMs = 5000
-/** Waits until the server says so, if that was longer ago. What the person allowed can have changed since. */
-async function untilAllowed(recordDir: string, begun: number, over: () => boolean): Promise<void> {
-  if (Date.now() - begun < freshMs) return
+/** Waits until the server says so, once the machine is there. What the person allowed can have changed since it had it started. */
+async function untilAllowed(recordDir: string, over: () => boolean): Promise<void> {
   const go = path.join(recordDir, "go.json")
   fs.rmSync(go, { force: true })
-  setAway(recordDir, "ready")
-  while (!over() && !fs.existsSync(go)) await wait(100)
+  while (!over() && !fs.existsSync(go)) {
+    setAway(recordDir, "ready") // again, if there was no room for it
+    await wait(50)
+  }
 }
 /** Whether it was seen there. Until then, one whose holder is gone goes on only if the server still wants it. */
 export const seenThere = (recordDir: string) => has(recordDir, "there.json")
@@ -175,14 +174,12 @@ export async function holdFar(o: Far): Promise<void> {
   const { command: c, recordDir } = o, m = c.machine!, known = path.join(recordDir, "known")
   writeKnown(known, m.key)
   if (m.plain) return holdPlain(o, m, known)
-  const begun = Date.now()
   setAway(recordDir)
-  let by: By | undefined = stopAsked(recordDir), heard = by !== undefined, again = false
+  let by: By | undefined = stopAsked(recordDir), heard = by !== undefined
   const asked = by ? Promise.resolve(by) : o.asked.then((x) => { if (x === "shutdown") return new Promise<never>(() => {}); by = x; askFarToStop(recordDir); return x })
   void asked.then(() => stopThere(o, m, known))
   for (let tries = 0; ; tries++) {
-    const r = await once(o, m, known, () => by !== undefined, again ? 0 : begun)
-    again = true
+    const r = await once(o, m, known, () => by !== undefined)
     if (r.done) return setAway(recordDir)
     const sent = has(recordDir, "sent.json"), no = whyNot(r.said, m.name)
     if (r.missing) return o.save({ kind: "refused", why: `${noSsh}.` })
@@ -209,7 +206,7 @@ const forgetLeft = (o: Far, id: string) => fs.rmSync(path.join(leftover(o), id),
 
 type Over = { done?: true; met: boolean; said: string; missing?: true }
 /** One connection. `done`: the result is saved. `met`: the machine answered. */
-async function once(o: Far, m: MachineAt, known: string, stopped: () => boolean, begun: number): Promise<Over> {
+async function once(o: Far, m: MachineAt, known: string, stopped: () => boolean): Promise<Over> {
   const { command: c, recordDir } = o, mark = `fenir-${randomBytes(12).toString("hex")}`
   const child = startSsh([...sshTo(m, { runner: o.runner, known }), "sh -s"]), over = Promise.withResolvers<Over>()
   let said = "", met = false, missing = false, rest: Buffer = Buffer.alloc(0), take: { outcome: Outcome; bytes: number; left: number; lines: number; kept: number; fd: number } | undefined, chain = Promise.resolve(), done = false
@@ -235,7 +232,7 @@ async function once(o: Far, m: MachineAt, known: string, stopped: () => boolean,
       if (!there) {
         clearTimeout(silent)
         silent = undefined // it has nothing to say meanwhile
-        await untilAllowed(recordDir, begun, () => stopped() || child.exitCode !== null || child.signalCode !== null)
+        await untilAllowed(recordDir, () => stopped() || child.exitCode !== null || child.signalCode !== null)
         if (child.exitCode !== null || child.signalCode !== null) return
         heard()
         if (!sent && stopped()) return settle({ kind: "stopped", by: "person" })
@@ -320,9 +317,8 @@ async function stopThere(o: Far, m: MachineAt, known: string): Promise<void> {
 async function holdPlain(o: Far, m: MachineAt, known: string): Promise<void> {
   let by: By | undefined, end = () => {}
   const stopping = (x: By) => { if (x !== "shutdown") { by ??= x; end() } }, asked = o.asked.then((x) => { stopping(x); return x === "shutdown" ? new Promise<never>(() => {}) : undefined })
-  const begun = Date.now()
   for (let tries = 0; ; tries++) {
-    const outcome = await plainOnce(o, m, known, tries ? 0 : begun, stopping, () => by, (kill) => { end = kill })
+    const outcome = await plainOnce(o, m, known, stopping, () => by, (kill) => { end = kill })
     if (outcome) { setAway(o.recordDir); return o.save(outcome) }
     setAway(o.recordDir, "before")
     await Promise.race([wait(pause(tries)), asked])
@@ -330,14 +326,18 @@ async function holdPlain(o: Far, m: MachineAt, known: string): Promise<void> {
   }
 }
 /** Nothing: it couldn't be reached, so nothing was sent. */
-async function plainOnce(o: Far, m: MachineAt, known: string, begun: number, stopping: (by: By) => void, by: () => By | undefined, ends: (kill: () => void) => void): Promise<Outcome | undefined> {
-  const log = path.join(o.recordDir, "ssh.log"), output = fs.openSync(path.join(o.recordDir, "output.log"), "w", 0o600), says = () => { try { return fs.readFileSync(log, "utf8") } catch { return "" } }
+async function plainOnce(o: Far, m: MachineAt, known: string, stopping: (by: By) => void, by: () => By | undefined, ends: (kill: () => void) => void): Promise<Outcome | undefined> {
+  const log = path.join(o.recordDir, "ssh.log"), says = () => { try { return fs.readFileSync(log, "utf8") } catch { return "" } }
   // It may send the command only once `send` is there, after the machine let it in and the server said that it still may.
   const gate = path.join(o.recordDir, "gate"), g = gated(gate)
-  fs.rmSync(gate, { recursive: true, force: true })
-  fs.mkdirSync(gate, { mode: 0o700 })
+  let output: number
+  try {
+    output = fs.openSync(path.join(o.recordDir, "output.log"), "w", 0o600)
+    fs.rmSync(gate, { recursive: true, force: true })
+    fs.mkdirSync(gate, { mode: 0o700 })
+  } catch { return undefined } // no room here: it is tried again
   const child = startSsh(["-E", log, ...sshTo(m, { runner: o.runner, known, set: ["LogLevel=DEBUG1", ...g.set] }), o.command.command], g.env)
-  if (child.pid) fs.writeFileSync(path.join(gate, "ssh"), String(child.pid))
+  if (child.pid) try { fs.writeFileSync(path.join(gate, "ssh"), String(child.pid)) } catch { child.kill() }
   let gone = false, waits = false
   child.on("exit", () => { gone = true; fs.rmSync(gate, { recursive: true, force: true }) }) // not before, or it would send it
   let missing = false, sent = false, from = Date.now()
@@ -348,9 +348,9 @@ async function plainOnce(o: Far, m: MachineAt, known: string, begun: number, sto
   const look = () => { if (!sent && /^debug1: Sending command/m.test(says())) { sent = true; from = Date.now(); setAway(o.recordDir) } }
   const meet = async () => {
     waits = true
-    await untilAllowed(o.recordDir, begun, () => gone || by() !== undefined)
+    await untilAllowed(o.recordDir, () => gone || by() !== undefined)
     if (gone || by()) return // who stopped it also ended SSH
-    fs.writeFileSync(path.join(gate, "send"), "")
+    try { fs.writeFileSync(path.join(gate, "send"), "") } catch { return void child.kill() } // no room here: nothing was sent, and it is tried again
     from = Date.now()
     waits = false
   }
