@@ -40,7 +40,7 @@ what it is for.
   - If a proposed restriction materially changes the product's behavior or
     conflicts with an earlier decision, bring it to Eric before implementation.
     Don't merge it as a small engineering choice and mention it afterward. The
-    PR links their answer.
+    PR's description links their answer.
 - **Never retry an unknown outcome blindly.** A command ID stops a second run
   only when what happened was durably recorded. If a crash falls between a side
   effect and its record, the state is "outcome unknown", and it is shown as
