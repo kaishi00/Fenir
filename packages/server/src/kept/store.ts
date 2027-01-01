@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto"
 import { readable as unforgotten } from "../memory/readable.ts"
 import fs from "node:fs"
 import path from "node:path"
-import { largestCopy, largestFile, longestSide, mostFiles, type KeptFile, type MadeText, type Writing, type Space } from "@fenir/protocol"
+import { firstLargest, isMedia, largestCopy, largestFile, longestSide, mediaOf, mostFiles, type KeptFile, type Largest, type MadeText, type Writing, type Space, saying } from "@fenir/protocol"
 import { roleAtHome } from "../accounts.ts"
 import { addDid, nextN, showAgain as didAgain, touch, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
@@ -26,7 +26,7 @@ import { emptyLog, NotFound, transaction, type Access, type Db, type Server } fr
 import { forgetMade } from "./forget.ts"
 import { chatsToLookAt, madeNow, newest, stallsAfter, stateOf } from "./rows.ts"
 import { deleted } from "./told.ts"
-import { bare, enoughToTell, harmless, isPicture, readers, typeOf, works } from "./types.ts"
+import { bare, enoughToTell, harmless, isPicture, played, readers, typeOf, withText, works } from "./types.ts"
 
 const day = 24 * 3600_000, page = 50, longestName = 200
 /** How many are read at once. Of one person it is one. */
@@ -57,6 +57,12 @@ function named(name: string): string {
   if (letters.length <= longestName) return line || "file"
   const end = /\.[\p{L}\p{N}]{1,16}$/u.exec(line)?.[0] ?? ""
   return `${letters.slice(0, longestName - end.length - 1).join("")}…${end}`
+}
+
+/** Its first bytes, which are enough to tell sound and video. */
+async function headOf(file: string): Promise<Buffer> {
+  const from = await fs.promises.open(file)
+  try { const b = Buffer.alloc(enoughToTell); return b.subarray(0, (await from.read(b, 0, b.length, 0)).bytesRead) } finally { await from.close() }
 }
 
 /** Whether a text has this file's whole name in it, or its code. A name without a dot could be any word, and a page can choose it, so that one isn't enough. */
@@ -225,6 +231,13 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const db = chats.open(a)
       f = any(db, id)
       if (f?.state === "reading") {
+        const media = f.small_of === null ? mediaOf(await headOf(at(a, f.disk))) : undefined
+        if (media) { // it can be large, and has no text
+          const type = await played(at(a, f.disk), media)
+          if (!still(db, f)) return
+          wipe(a, transaction(db, () => { db.prepare("UPDATE files SET state = 'ready', type = ? WHERE id = ?").run(type, id); return dropCopies(db, id) }))
+          return changed(a, id)
+        }
         const bytes = await fs.promises.readFile(at(a, f.disk)), looks = typeOf(bytes)
         if (f.small_of !== null) return await copied(a, f, f.small_of, looks === "image/jpeg" ? bytes : undefined)
         if (isPicture(looks)) {
@@ -239,7 +252,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         const { disk } = f, copies = transaction(db, () => (db.prepare("UPDATE files SET state = 'ready', type = ? WHERE id = ? AND disk = ?").run(type, id, disk).changes ? dropCopies(db, id) : undefined))
         if (copies) { wipe(a, copies); changed(a, id) }
       }
-      const without = db.prepare("SELECT b.bot FROM file_bots b JOIN files f ON f.id = b.file WHERE f.id = ? AND f.state = 'ready' AND f.type NOT LIKE 'image/%' AND NOT EXISTS (SELECT 1 FROM long WHERE file = b.file AND bot = b.bot AND whole = 1) LIMIT 1")
+      const without = db.prepare(`SELECT b.bot FROM file_bots b JOIN files f ON f.id = b.file WHERE f.id = ? AND f.state = 'ready' AND ${withText} AND NOT EXISTS (SELECT 1 FROM long WHERE file = b.file AND bot = b.bot AND whole = 1) LIMIT 1`)
       for (let to; f && (to = without.get(id));) {
         try { await long.save(a, { ...((f.maker ?? gotBy(chats.open(a), f)) === to.bot ? { id } : {}), kind: "file", bot: to.bot as string, name: f.name, file: id, texts: linesOf(textAt(a, f.disk)) }, signal) } catch (e) { if (e instanceof NotFound) continue; throw e }
         changed(a, id)
@@ -262,6 +275,11 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   }
 
   const usedBy = (db: Db): number => Number(db.prepare("SELECT total(size) AS n FROM files WHERE small_of IS NULL AND state <> 'failed'").get()!.n)
+  const largest = (): Largest => ({ bytes: JSON.parse(server.setting("largest", () => String(firstLargest))) as number | null })
+  const tooLarge = (): Refused => {
+    const { bytes } = largest(), mb = largestFile / 2 ** 20
+    return new Refused(bytes === null ? saying("This file is too large. One can have up to {mb} MB, and sound or video more.", { mb }) : saying("This file is too large. One can have up to {mb} MB, and sound or video up to {media} MB.", { mb, media: Math.round(bytes / 1e6) }))
+  }
   const limitOf = (person: string) => (server.db.prepare("SELECT bytes FROM file_limits WHERE person = ?").get(person)?.bytes ?? null) as number | null
 
   /** The bot that got it from a page, if its answer is still there. */
@@ -341,14 +359,15 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const db = chats.open(a), known = new Set(db.prepare("SELECT disk FROM files WHERE state <> 'failed'").all().map((r) => r.disk as string)), there = fs.existsSync(folder(a)) ? fs.readdirSync(folder(a)) : []
       wipe(a, [...new Set(there.map((n) => n.replace(/\.text$/, "")))].filter((n) => !known.has(n)))
       sweep(a)
-      for (const f of db.prepare("SELECT id FROM files f WHERE state = 'reading' OR (state = 'ready' AND type NOT LIKE 'image/%' AND EXISTS (SELECT 1 FROM file_bots b WHERE b.file = f.id AND NOT EXISTS (SELECT 1 FROM long WHERE file = f.id AND bot = b.bot AND whole = 1)))").all()) read(a, f.id as string)
+      for (const f of db.prepare(`SELECT id FROM files f WHERE state = 'reading' OR (state = 'ready' AND ${withText} AND EXISTS (SELECT 1 FROM file_bots b WHERE b.file = f.id AND NOT EXISTS (SELECT 1 FROM long WHERE file = f.id AND bot = b.bot AND whole = 1)))`).all()) read(a, f.id as string)
       for (const c of chatsToLookAt(db)) look(a, c)
     }),
     /** The app makes the ID, so that asking again begins nothing new. `smallOf`: the picture that this is the copy of. */
     begin(a: Access, id: string, name: string, size: number, smallOf: string | null = null): KeptFile {
       const db = chats.open(a), of = smallOf === null ? undefined : get(db, smallOf), as = of?.name ?? named(name)
       if (size < 1) throw new Refused("This file is empty.")
-      if (size > largestFile) throw new Refused(`This file is too large. One can have up to ${largestFile / 2 ** 20} MB.`)
+      const most = largest().bytes
+      if (most !== null && size > Math.max(most, largestFile)) throw tooLarge()
       const old: string[] = []
       const made = transaction(db, () => {
         const known = any(db, id)
@@ -380,7 +399,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (from + bytes.length > f.size) throw new Refused("This is more than the file was said to have.")
       const more = bytes.subarray(f.has - from)
       if (!more.length) return shown(db)(f)
-      if (!f.has && (more.length >= enoughToTell || more.length === f.size)) try { typeOf(more, more.length === f.size) } catch (e) { fail(a, id, (e as Refused).message); throw e }
+      if (!f.has && f.size > largestFile && more.length < enoughToTell) throw new Refused("The first piece of a large file has to say what kind it is.")
+      if (!f.has && (more.length >= enoughToTell || more.length === f.size)) try { if (!isMedia(typeOf(more, more.length === f.size)) && f.size > largestFile) throw tooLarge() } catch (e) { fail(a, id, (e as Refused).message); throw e }
       const file = at(a, f.disk)
       try {
         fs.mkdirSync(folder(a), { recursive: true, mode: 0o700 })
@@ -406,7 +426,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     content(a: Access, id: string): { file: string; name: string; size: number; type: string } {
       const f = get(chats.open(a), id)
       if (f.state === "failed" || f.state === "arriving") throw new Refused("This file isn't here.")
-      return { file: at(a, f.disk), name: f.name, size: f.size, type: harmless.has(f.type ?? "") ? f.type! : "application/octet-stream" }
+      return { file: at(a, f.disk), name: f.name, size: f.size, type: harmless(f.type ?? "") ? f.type! : "application/octet-stream" }
     },
     /** Where the small copy of a picture is, for showing it. Browsers can't show every kind, and on a slow connection nobody waits for the large one. */
     picture(a: Access, id: string): { file: string; size: number } {
@@ -462,12 +482,16 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       await inTurn(`${a.space}/making`, () => add(a, chat, f, stopped, async () => {
         await fs.promises.writeFile(at(a, disk), data, { mode: 0o600, flush: true })
         try {
-          type = typeOf(data)
-          if (isPicture(type)) return
-          const head = await readInto(textAt(a, disk), readers[type]!, data, {}, end, reading)
-          type = head.type ?? type
-          reads = !!head.texts && type !== "application/zip"
-          if (reads && secrets.length) await without(textAt(a, disk), secrets, end)
+          const media = mediaOf(data)
+          if (media) type = await played(at(a, disk), media)
+          else {
+            type = typeOf(data)
+            if (isPicture(type)) return
+            const head = await readInto(textAt(a, disk), readers[type]!, data, {}, end, reading)
+            type = head.type ?? type
+            reads = !!head.texts && type !== "application/zip"
+            if (reads && secrets.length) await without(textAt(a, disk), secrets, end)
+          }
         } catch (e) { if (!(e instanceof Refused)) throw e }
         if (!reads) await fs.promises.writeFile(textAt(a, disk), `{}\n${JSON.stringify({ text: "Fenir can't read what is in this file." })}\n`, { mode: 0o600, flush: true })
       }))
@@ -476,7 +500,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       return `Downloaded: ${codeOf(id)}, "${short(as, 200)}", ${data.length} bytes. The person sees it below your answer. ${picture ? "It is a picture, which you can't see." : reads ? "`read` gives you what is in it." : "You can't read what is in it."}`
     },
     /** A file that this chat's bot was given, or made, or got from a page: by its code or its name, the newest. `named`: the person sent it or wrote its name here, or where they asked for this task. Only what they wrote themselves counts. */
-    forPage(a: Access, chat: string, what: string): { id: string; name: string; type: string; named: boolean; data(): Promise<Buffer> } {
+    forPage(a: Access, chat: string, what: string): { id: string; name: string; type: string; size: number; named: boolean; data(): Promise<Buffer> } {
       const db = chats.open(a), { bot } = chats.get(a, chat), all = filesOf(db, bot, what), f = all.find((x) => x.name === what) ?? all[0], read = unforgotten(db)
       if (!f) throw new Refused("You have no file with this code or name.")
       // Where others have that name too, it doesn't say which one they mean. Versions of one file aren't others.
@@ -485,7 +509,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const theirs = db.prepare("SELECT id, text FROM messages WHERE sender = 'person' AND (chat = ?1 OR id IN (SELECT value FROM tasks, json_each(tasks.asked) WHERE tasks.chat = ?1))").all(chat) as { id: string; text: string }[]
       const sent = db.prepare("SELECT 1 FROM message_files WHERE message = ? AND file = ?"), long = db.prepare("SELECT id FROM long WHERE bot = ? AND file = ?").get(bot, f.id)?.id as string | undefined
       return {
-        id: f.id, name: f.name, type: f.type ?? "application/octet-stream", named: theirs.some((m) => sent.get(m.id, f.id) || names(read(m.id, m.text), only ? f.name : "", [codeOf(f.id), ...(long ? [codeOf(long)] : [])])),
+        id: f.id, name: f.name, type: f.type ?? "application/octet-stream", size: f.size, named: theirs.some((m) => sent.get(m.id, f.id) || names(read(m.id, m.text), only ? f.name : "", [codeOf(f.id), ...(long ? [codeOf(long)] : [])])),
         data: () => fs.promises.readFile(at(a, f.disk)),
       }
     },
@@ -512,6 +536,14 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (gone.length) transaction(db, () => remove(db, a, gone))()
     },
     /** How much everyone's files take, for the owner. Anyone else sees their own. */
+    largest,
+    /** It holds for files that are added from now on. */
+    allowLargest(a: Access, bytes: number | null): void {
+      if (roleAtHome(server, a) !== "owner") throw new Refused("Only the owner can change this.")
+      if (bytes !== null && bytes < largestFile) throw new Refused(saying("Every file can have {mb} MB, so this can't be less.", { mb: largestFile / 2 ** 20 }))
+      server.changeSetting("largest", String(bytes))
+      for (const b of everyone()) tell(b.person)
+    },
     space(a: Access): Space[] {
       const all = roleAtHome(server, a) === "owner" ? everyone() : [a]
       return all.map((b) => ({ person: b.person, name: server.db.prepare("SELECT name FROM people WHERE id = ?").get(b.person)!.name as string, used: usedBy(server.space(b)), limit: limitOf(b.person) }))

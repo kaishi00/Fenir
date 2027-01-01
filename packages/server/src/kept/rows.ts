@@ -4,12 +4,13 @@ import path from "node:path"
 import type { AddedFile, Did, Writing } from "@fenir/protocol"
 import type { Db } from "../storage.ts"
 import { emptied } from "./told.ts"
+import { withText } from "./types.ts"
 
 /** After this long without a byte, a file is still on the device that it comes from. */
 export const stallsAfter = 10 * 60_000
 
-/** `f`: a file, and `c`: a chat that has it. Its text is there for each bot by itself, and until this one has it, the message waits. A picture has none. */
-const pending = "(f.state IN ('arriving', 'reading') OR (f.state = 'ready' AND f.type NOT LIKE 'image/%' AND NOT EXISTS (SELECT 1 FROM long l WHERE l.file = f.id AND l.bot = c.bot AND l.whole = 1)))"
+/** `f`: a file, and `c`: a chat that has it. Its text is there for each bot by itself, and until this one has it, the message waits. A picture, sound and video have none. */
+const pending = `(f.state IN ('arriving', 'reading') OR (f.state = 'ready' AND ${withText} AND NOT EXISTS (SELECT 1 FROM long l WHERE l.file = f.id AND l.bot = c.bot AND l.whole = 1)))`
 
 /** Whether one of these can't be sent to a model yet. */
 export const arrives = (db: Db, chat: string, files: string[]): boolean => db.prepare(`SELECT 1 FROM json_each(?2) x JOIN files f ON f.id = x.value JOIN chats c ON c.id = ?1 WHERE ${pending} LIMIT 1`).get({ 1: chat, 2: JSON.stringify(files) }) !== undefined
