@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto"
 import { hasPublicName } from "@fenir/home"
 import { object, parseChanges, parseHanded, parsePatch, text, type Changes, type Did, type Handed, type Handing, type Repository } from "@fenir/protocol"
+import { closing as shutting } from "../approvals.ts"
 import { addDid, touch, type Chats } from "../chats.ts"
 import type { Level } from "../command-tool.ts"
 import { Refused, type Commands } from "../commands.ts"
@@ -18,7 +19,7 @@ export const usualSites = ["registry.npmjs.org", "registry.yarnpkg.com", "pypi.o
 const day = 24 * 3600_000, usualKeeps = 14
 
 type Row = Omit<Repository, "sites" | "files"> & { sites: string; files: string }
-/** `state`: "new" has to be made still, from what was `saved` or from the newest state. `setup`: the command that makes it ready, by its ID. `told`: whether the bot heard how that went. `now`: what came to where it belongs, and `ended` how. */
+/** `state`: "new" has to be made still, from what was `saved` or from the newest state. `setup`: the command that makes it ready, by its ID. `told`: 1 once the bot heard how that went, 2 if it only heard that the copy was made again. `now`: what came to where it belongs, and `ended` how. */
 type Copy = { chat: string; repository: string | null; name: string; branch: string; nr: number; state: "new" | "there"; saved: number; setup: string | null; told: number; url: string | null; now: string | null; ended: Changes["end"] }
 
 const nameOf = (x: string) => { const name = x.replace(/\s+/g, " ").trim(); if (!name || name.length > 60) throw new Refused("A repository's name has 1 to 60 characters."); return name }
@@ -108,9 +109,10 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     signal.addEventListener("abort", stop, { once: true })
     try { await Promise.race([one, gone.promise]) } finally { signal.removeEventListener("abort", stop) }
     const { db, c, r } = mine(a, chat)
-    if (c.told || tasks.mayRun(db, chat, false, {})) return "" // one that only answers a question runs nothing
-    const told = () => { db.prepare("UPDATE copies SET told = 1 WHERE chat = ?").run(chat) }
-    const again = c.nr === 1 ? "" : "Your copy was made again. Every change to the code is in it, or where it was brought. Files that Git ignores, and what was outside the repository, are gone."
+    if (c.told === 1) return ""
+    const told = (is = 1) => { db.prepare("UPDATE copies SET told = ? WHERE chat = ?").run(is, chat) }
+    const again = c.nr === 1 || c.told ? "" : "Your copy was made again. Every change to the code is in it, or where it was brought. Files that Git ignores, and what was outside the repository, are gone."
+    if (tasks.mayRun(db, chat, false, {})) { if (again) told(2); return again } // one that only answers a question runs nothing
     if (!c.setup) { told(); return again }
     if (!db.prepare("SELECT 1 FROM commands WHERE id = ?").get(c.setup)) {
       const message = writingIn(db, chat), boxed = o.levelOf(a, chat) !== "trusted" // it runs what is in the repository, which the bot can have changed, and nobody is asked
@@ -119,7 +121,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
       chats.saved(a.space)
     }
     const v = await commands.wait(a, c.setup, (x) => x.state === "settled", 7 * day, [signal])
-    if (signal.aborted) { commands.requestStop(a, c.setup); throw signal.reason }
+    if (signal.aborted) { if (signal.reason !== shutting) commands.requestStop(a, c.setup); throw signal.reason } // it goes on when only Fenir stops, and is there again after
     told()
     const end = v.outcome, tail = v.output ? `${v.output.head.slice(-600)}${v.output.tail ? `\n[…]\n${v.output.tail.slice(-1200)}` : ""}`.trim() : ""
     if (end?.kind === "ended" && end.exitCode === 0) return [again, `The set-up command of this repository has run: ${r.setup}`].filter(Boolean).join("\n")

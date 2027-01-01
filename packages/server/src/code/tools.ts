@@ -71,7 +71,8 @@ export function codeTools(chats: Chats, work: Work, approvals: Approvals, tasks:
         if (!now) throw new Refused("There are no changes yet.")
         const onto = how === "merge" && r.folder && !work.of(a, chat)!.url ? "bring" : how, of = how === "merge" ? "merge" : "push", to = onto === "bring" ? undefined : await work.where(a, chat, signal), what = of === "merge" ? "merge" : `${how} ${to}`
         if (onto !== "bring" && !to) throw new Refused("This repository has no address to push to. The person can bring the changes in, or you can with merge.")
-        if (levelOf(a, chat) !== "trusted" && !has(db, chat, what, now)) {
+        const level = levelOf(a, chat)
+        if (level !== "trusted" && !has(db, chat, what, now)) {
           const part = Number(db.prepare("SELECT min(nr) AS nr FROM parts WHERE message = ? AND call IS NOT NULL AND result IS NULL").get(message)!.nr)
           const said = await approvals.ask(a, chat, message, of === "push"
             ? { of: "push", value: to!, title: `${bot.name} wants to push its changes to ${r.name}${how === "pull" ? " and open a pull request" : ""}.`, may: ["once", "always"], later: { part, what: { now, what }, command: title } }
@@ -82,7 +83,7 @@ export function codeTools(chats: Chats, work: Work, approvals: Approvals, tasks:
           await tasks.placeFor(a, chat, signal)
           if (!yes(said)) return say(no(said), true)
         }
-        if (!there(a, chat)) throw new Refused("What this bot may do was changed meanwhile, so nothing was done.")
+        if (levelOf(a, chat) !== level) throw new Refused("What this bot may do was changed meanwhile, so nothing was done.")
         const x = await work.hand(a, chat, onto, now, { title, body, ...(of === "push" ? { to: to! } : {}) }, signal)
         if (how === "merge") return say(x.into === r.base ? `Your changes are in ${r.base} now. If you go on, you begin from its newest state.` : `The branch ${x.into} is there. ${x.why ?? ""}`)
         return say(how === "push" ? `Pushed as ${x.branch}.` : x.url ? `The pull request is ${x.url}` : `Pushed as ${x.branch}. ${x.by ? `The pull request couldn't be opened from here${x.why ? ` (${x.why})` : ""}. The person can open it: ${x.by}` : "Its address isn't on GitHub, so there is no pull request."}`)

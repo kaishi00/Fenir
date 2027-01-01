@@ -2,7 +2,7 @@
 // gets one request a line and answers with one. All it can reach is what the box lets it,
 // so nothing here has to keep anyone out. It uses nothing but Node and Git, since only
 // this one file of Fenir's is open in there.
-import { execFile } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { createInterface } from "node:readline"
@@ -16,10 +16,27 @@ const mostLines = 400, mostCharacters = 16_000, widest = 500, mostFound = 100, l
 
 function git(args: string[], env: Record<string, string> = {}, ok: number[] = [0]): Promise<string> {
   return new Promise((done, fail) => {
-    execFile("git", ["-c", "core.quotePath=false", "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], { cwd: work, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env }, maxBuffer: 64 << 20, timeout: 300_000, windowsHide: true }, (e, out, err) => {
+    execFile("git", ["-c", "core.quotePath=false", "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], { cwd: work, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env }, maxBuffer: 64 << 20, windowsHide: true }, (e, out, err) => {
       const code = e ? (typeof e.code === "number" ? e.code : -1) : 0
       ok.includes(code) ? done(out) : fail(new No(err.trim().slice(-1000) || e!.message.slice(0, 1000)))
     })
+  })
+}
+/** What ends a search that goes on, by the request's number. */
+const ends = new Map<number, () => void>()
+/** Each line, or whatever `end` ends, as it comes. There can be any number of them, each of any length. */
+function each(n: number, args: string[], end: string, take: (one: string) => void): Promise<void> {
+  return new Promise((done, fail) => {
+    const child = spawn("git", ["-c", "core.quotePath=false", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], { cwd: work, stdio: ["ignore", "pipe", "pipe"], windowsHide: true })
+    let rest = "", err = ""
+    ends.set(n, () => child.kill("SIGKILL"))
+    child.stdout.setEncoding("utf8").on("data", (text: string) => {
+      const [first, ...more] = text.split(end) as [string, ...string[]]
+      rest += first
+      for (const one of more) { if (rest) take(rest); rest = one }
+    })
+    child.stderr.on("data", (d) => { err = (err + d).slice(-1000) })
+    child.on("error", fail).on("close", (code) => { ends.delete(n); if (rest) take(rest); code === 0 || code === 1 ? done() : fail(new No(err.trim() || "It was stopped.")) })
   })
 }
 function place(p: unknown): string {
@@ -92,11 +109,15 @@ const does: Record<string, (x: Asked) => unknown> = {
   async search(x) {
     const files = typeof x.files === "string" && x.files ? [`:(glob)${x.files.includes("/") ? x.files : `**/${x.files}`}`] : []
     if (typeof x.text !== "string" || !x.text) {
-      const all = [...new Set((await git(["ls-files", "-z", "-co", "--exclude-standard", "--", ...files])).split("\0").filter(Boolean))].sort()
+      const names = new Set<string>()
+      await each(Number(x.n), ["ls-files", "-z", "-co", "--exclude-standard", "--", ...files], "\0", (name) => names.add(name))
+      const all = [...names].sort()
       return { text: all.slice(0, 200).join("\n"), found: all.length, shown: Math.min(200, all.length) }
     }
-    const all = (await git(["grep", "-nIE", "--untracked", "-e", x.text, "--", ...files], {}, [0, 1])).split(/\r?\n/).filter(Boolean)
-    return { text: all.slice(0, mostFound).map(cut).join("\n"), found: all.length, shown: Math.min(mostFound, all.length) }
+    const some: string[] = []
+    let found = 0
+    await each(Number(x.n), ["grep", "-nIE", "--untracked", "-e", x.text, "--", ...files], "\n", (one) => { if (++found <= mostFound) some.push(cut(one.replace(/\r$/, ""))) })
+    return { text: some.join("\n"), found, shown: some.length }
   },
 
   /** A new copy has no files yet. Whatever wasn't committed in the one before comes back as that. */
@@ -179,12 +200,17 @@ async function* follow(file: string): AsyncGenerator<Buffer> {
   }
 }
 let line = Promise.resolve()
+const stopped = new Set<number>()
 createInterface({ input: process.argv[2] ? Readable.from(follow(process.argv[2])) : process.stdin }).on("line", (l) => {
+  const x = JSON.parse(l) as Asked & { n: number; do: string }
+  // Nobody waits for it any more. Only a search ends then, since all else has to be whole.
+  if (x.do === "stop") { stopped.add(x.n); ends.get(x.n)?.(); return }
   // One after the other: two edits of one file must not cross.
   line = line.then(async () => {
-    const x = JSON.parse(l) as Asked & { n: number; do: string }
     let said: object
-    try { said = { result: await does[x.do]!(x) } } catch (e) { said = e instanceof No ? { none: e.message } : { none: `That didn't work: ${(e as Error).message}` } }
+    if (stopped.has(x.n) && x.do === "search") said = { none: "It was stopped." }
+    else try { said = { result: await does[x.do]!(x) } } catch (e) { said = e instanceof No ? { none: e.message } : { none: `That didn't work: ${(e as Error).message}` } }
+    stopped.delete(x.n)
     process.stdout.write(`${JSON.stringify({ n: x.n, ...said })}\n`)
   })
 }).on("close", () => { void line.then(() => process.exit(0)) })

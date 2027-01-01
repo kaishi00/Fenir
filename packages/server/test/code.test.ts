@@ -80,6 +80,46 @@ describe("a task in a repository", { skip }, () => {
     assert.match(h.results(task).at(-2)!, /The set-up command.*\n\nexit 0\n<outside>\nA\n\?\? b\.txt\nagain\s*<\/outside>/s)
   })
 
+  test("one that only answers a question hears that files are gone, and leaves the set-up to the work itself", { tags: ["code.rebuilt"] }, async (t) => {
+    const h = await home(t, { setup: "echo again >> .git/count" }), read = { name: "read_file", input: { path: "a.txt" } }
+    await h.add()
+    // Two for one thing, so that they can ask each other.
+    for (const title of ["Knows", "Asks"]) h.a.ai.next.push({ name: "start_task", input: { title, goal: "Say hello", then: "Tell them", ...(title === "Knows" ? { repository: "kitchen" } : {}) } })
+    await h.a.send(h.ana, h.chat, "Do these")
+    const of = async (title: string): Promise<string | undefined> => (await h.a.ok(h.ana, "GET", "/v1/tasks")).tasks.find((x: { title: string }) => x.title === title)?.id
+    await until("both", async () => await of("Knows") && await of("Asks"))
+    const task = (await of("Knows"))!, asks = (await of("Asks"))!
+    for (const x of [task, asks]) await h.ended(x)
+    await h.more(task, write("a.txt", "a\n"))
+    await until("the file", () => h.results(task).some((r) => /Made a\.txt/.test(r)))
+    await h.ended(task)
+    h.clock.ahead = 15 * day
+    await h.restart()
+    await until("its copy to go", () => !fs.existsSync(h.work(task)))
+    const ran = () => h.a.db(h.ana).prepare("SELECT count(*) AS n FROM commands WHERE chat = ?").get(task)!.n, before = ran()
+    await h.more(asks, { name: "others", input: { to: ["Knows"], ask: true, say: "What is in it?" } }, read, read, { name: "others", input: { answer: true, say: "a" } })
+    await until("what it read", () => h.results(task).filter((r) => /Lines 1/.test(r)).length === 2)
+    const [first, second] = h.results(task).filter((r) => /Lines 1/.test(r))
+    assert.match(first!, /^Your copy was made again/)
+    assert.match(second!, /^Lines 1 to 1/)
+    assert.equal(ran(), before)
+    await until("the answer", () => h.results(task).includes("It has your answer."))
+    await until("the one that asked", async () => (await h.of(asks)).state === "done" && h.results(asks).length >= 3)
+    await h.more(task, read)
+    await until("the set-up", () => h.results(task).some((r) => /^The set-up command of this repository has run.*\n\nLines 1/s.test(r)))
+  })
+
+  test("a set-up command goes on when Fenir stops", { tags: ["code.copy"] }, async (t) => {
+    const h = await home(t, { setup: "echo begun >> .git/count; sleep 4; echo done >> .git/count" }), count = () => { try { return fs.readFileSync(path.join(h.work(task), ".git", "count"), "utf8") } catch { return "" } }
+    await h.add()
+    const task = await h.task({ name: "read_file", input: { path: "tea.txt" } })
+    await until("it to begin", () => count() === "begun\n")
+    await h.a.stop()
+    await until("it to end", () => count() === "begun\ndone\n")
+    await h.a.start()
+    assert.equal(h.a.db(h.ana).prepare("SELECT stop FROM commands WHERE chat = ?").get(task)!.stop, 0) // its runner isn't told to end it
+  })
+
   test("stays as long as the person said that one nobody uses stays", { tags: ["code.rebuilt"] }, async (t) => {
     const h = await home(t), keep = (keeps: number | null) => h.a.call(h.ana, "PATCH", `/v1/repositories/${h.repository}`, { keeps })
     assert.equal((await h.add()).keeps, 14)

@@ -243,6 +243,16 @@ describe("what a task made", () => {
     assert.equal(g(h.at, "rev-parse", branch), mine)
   })
 
+  test("a search counts all that there is, however much", { tags: ["code.files"] }, async (t) => {
+    const h = kitchen(t)
+    await h.make("t1")
+    const long = `tea ${"x".repeat(200)}\n`
+    fs.writeFileSync(path.join(h.work("t1"), "many.txt"), long.repeat(400_000)) // more than 64 MB of matches
+    const all = await h.file("t1", { do: "search", text: "^tea" })
+    assert.deepEqual([all.found, all.shown], [400_000, 100])
+    assert.equal((await h.file("t1", { do: "search", text: "nowhere to be found" })).found, 0)
+  })
+
   test("a line that is too long for one answer is read in parts", { tags: ["code.copy"] }, async (t) => {
     const h = kitchen(t), long = Array.from({ length: 6000 }, (_, i) => String(i)).join(",")
     await h.make("t1")

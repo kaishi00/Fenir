@@ -53,7 +53,7 @@ export function openDesks(o: { dir: string; shared?: boolean; idleMs?: number })
       if (closed) throw new CantDo("This computer is shutting down")
       const key = `${space}/${job}`, d = all.getOrInsertComputed(key, () => start(space, job, key)), mine = ++n, done = Promise.withResolvers<unknown>()
       clearTimeout(d.idle)
-      const stop = () => done.reject(signal.reason)
+      const stop = () => { if (d.asked.has(mine)) d.child.stdin!.write(`${JSON.stringify({ do: "stop", n: mine })}\n`); done.reject(signal.reason) }
       signal.throwIfAborted()
       signal.addEventListener("abort", stop, { once: true })
       try {
