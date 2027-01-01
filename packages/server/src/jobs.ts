@@ -9,7 +9,7 @@ import type { Access, Server } from "./storage.ts"
 
 const againMs = 60_000, longestMs = 3_600_000, startsMs = 20_000
 
-export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, commands: Pick<Commands, "ready">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, o: { jobsAgainMs?: number } = {}) {
+export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, commands: Pick<Commands, "ready" | "gone">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, o: { jobsAgainMs?: number } = {}) {
   const isHousehold = (runner: string) => server.db.prepare("SELECT 1 FROM runners WHERE id = ? AND kind = 'household'").get(runner) !== undefined
   const line = new Map<string, Promise<void>>(), later = new Map<string, NodeJS.Timeout>()
 
@@ -35,11 +35,14 @@ export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, command
   }
 
   chats.onRemove((db, a, of) => {
-    // A job has its chat's ID, also if a command was asked for without naming the chat.
-    const its = db.prepare(`WITH its AS (SELECT id FROM chats WHERE ${of.bot !== undefined ? "bot = ?1" : "id = ?1 OR parent = ?1"})
+    // A job has its chat's ID, also if a command was asked for without naming the chat, or that of a schedule of the bot.
+    const jobs = `WITH its AS (SELECT id FROM chats WHERE ${of.bot !== undefined ? "bot = ?1 UNION SELECT id FROM schedules WHERE bot = ?1" : "id = ?1 OR parent = ?1"})`
+    const open = db.prepare(`${jobs} SELECT id FROM commands WHERE state <> 'settled' AND command ->> 'job' IN its`).all((of.bot ?? of.chat)!).map((r) => r.id as string)
+    const its = db.prepare(`${jobs}
       INSERT OR IGNORE INTO gone_jobs (job, runner) SELECT DISTINCT command ->> 'job', runner FROM commands
       WHERE state <> 'queued' AND command ->> 'job' IN its RETURNING runner`).all((of.bot ?? of.chat)!)
     return () => {
+      commands.gone(open)
       for (const runner of new Set(its.map((r) => r.runner as string))) {
         if (runnerAsks.connected(runner)) clear(runner, a.space)
         else if (isHousehold(runner))
