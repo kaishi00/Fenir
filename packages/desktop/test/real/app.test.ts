@@ -85,6 +85,23 @@ test("when Fenir doesn't answer it says so, and opens by itself once it does", {
   await expect(page.getByLabel("Name")).toBeVisible({ timeout: 20_000 })
 })
 
+test("it still opens by itself after someone tried again in vain", { tags: ["desktop.open"] }, async (t) => {
+  const f = await fenir(t), kept = folder(t), one = await start(t, kept)
+  await connect(one.page, f.at)
+  await expect(one.page.getByLabel("Name")).toBeVisible()
+  await quit(one.app)
+  await f.stop()
+  const broken = http.createServer((_, res) => void res.writeHead(502).end()).listen(f.port, "127.0.0.1")
+  await once(broken, "listening")
+  const { page } = await start(t, kept)
+  await page.getByRole("button", { name: "Try again" }).click()
+  await expect(page.getByText("There’s no Fenir at", { exact: false })).toBeVisible()
+  broken.close()
+  broken.closeAllConnections()
+  await f.start()
+  await expect(page.getByLabel("Name")).toBeVisible({ timeout: 20_000 })
+})
+
 test("whoever looks for another Fenir meanwhile isn't taken back when the old one answers after all", { tags: ["desktop.open"] }, async (t) => {
   const f = await fenir(t), kept = folder(t), one = await start(t, kept)
   await connect(one.page, f.at)
