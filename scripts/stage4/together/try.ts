@@ -7,7 +7,7 @@ import type { Call, Check, Job } from "./jobs.ts"
 
 export type Way = "one" | "group"
 export type Result = {
-  job: string; way: Way; n: number; right: boolean; checks: Check[]; problem?: string
+  model: string; job: string; way: Way; n: number; right: boolean; checks: Check[]; problem?: string
   /** Seconds until the last word, without `settle`. `handed`: from when the last task ended to when the bot went on, in milliseconds. */
   seconds: number; handed: number | null
   tasks: number; helpers: number; requests: number; input: number; cached: number; output: number
@@ -79,7 +79,7 @@ export async function tryJob(job: Job, way: Way, n: number, o: { asker: Asker; m
     // A task that was woken by another's words, and then neither did nor said anything new.
     const idle = messages.filter((m, i) => m.sender === "model" && m.did === 0 && card(messages.slice(0, i).findLast((x) => x.chat === m.chat) ?? {})?.kind === "told").length
     return {
-      job: job.id, way, n, right: !problem && checks.every((c) => c.ok), checks, ...(problem ? { problem } : {}),
+      model: o.model, job: job.id, way, n, right: !problem && checks.every((c) => c.ok), checks, ...(problem ? { problem } : {}),
       seconds: Math.round((last - t0) / 1000), handed: on && before ? on.created - before : null,
       tasks: all.filter((x) => x.parent !== "task").length, helpers: all.filter((x) => x.parent === "task").length,
       requests: used!.n, input: used!.input, cached: used!.cached, output: used!.output, stepped,

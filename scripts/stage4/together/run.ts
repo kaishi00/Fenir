@@ -1,6 +1,6 @@
 // Tries eleven everyday jobs with a real model in two ways: one task does all of a job, or several tasks do it together.
 //   node scripts/stage4/together/run.ts --dir <data folder> --account "Z.ai" --model glm-5.4 --out <folder> [--most 2000000] [--at-once 2] [--only weekend,six] [--ways one,group] [--times 1]
-// The data folder is only read, for the key. What was tried before, by what is in --out, isn't tried again.
+// The data folder is only read, for the key. What this model did before, by what is in --out, isn't tried again.
 import fs from "node:fs"
 import path from "node:path"
 import { parseArgs } from "node:util"
@@ -15,8 +15,9 @@ if (!v.out || (!v.dry && !(v.dir && v.account && v.model))) throw new Error("Usa
 const out = path.resolve(v.out), file = path.join(out, "results.jsonl"), most = Number(v.most), only = v.only?.split(",")
 if (!(most > 0) || !(Number(v["at-once"]) > 0) || !(Number(v.times) > 0)) throw new Error("--most, --at-once and --times take a number")
 fs.mkdirSync(out, { recursive: true })
-const results: Result[] = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []
 const model = v.dry ? "dry" : v.model!, slow = v.dry ? 0.02 : 1
+// What another model did in the same folder says nothing about this one.
+const results = (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Result) : []).filter((r) => r.model === model)
 const account = await counted(v.dry ? player(jobs[0]!, "one") : accountIn(path.resolve(v.dir!), v.account!), { log: path.join(out, "requests.jsonl"), most, atOnce: Number(v["at-once"]) })
 if (!account.models.some((m) => m.id === model)) throw new Error(`There is no model ${model}. There are: ${account.models.map((m) => m.id).join(", ")}`)
 
@@ -30,7 +31,7 @@ for (let n = 1; n <= Number(v.times); n++) for (const [i, job] of jobs.entries()
   fs.appendFileSync(path.join(out, "read.md"), `## ${run}: ${r.problem ?? (r.right ? "right" : "WRONG")}\n\n${r.checks.map((c) => `- ${c.ok ? "ok" : "**not**"}: ${c.name}${c.ok || !c.saw ? "" : ` (${c.saw.replace(/\s+/g, " ")})`}`).join("\n")}\n\n${r.script}\n\n`)
   console.log(`${run}: ${r.problem ?? (r.right ? "right" : `WRONG: ${r.checks.filter((c) => !c.ok).map((c) => c.name).join("; ")}`)}, ${r.seconds} s, ${r.requests} requests, ${account.spent() - before} tokens, ${account.spent()} in all`)
 }
-const asked: Asked[] = account.asked
+const asked: Asked[] = account.asked.filter((q) => q.model === model)
 fs.writeFileSync(path.join(out, "report.md"), report(results, asked, model))
 console.log(fs.readFileSync(path.join(out, "report.md"), "utf8"))
 process.exit(0)

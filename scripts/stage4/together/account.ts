@@ -8,7 +8,7 @@ import { EngineError, type Answer, type Asker, type AskRequest, type Model } fro
 import { openSecrets } from "../../../packages/server/src/secrets.ts"
 import { openToRead } from "../../../packages/server/src/storage.ts"
 
-export type Asked = { run: string; at: number; /** Milliseconds: until it could be sent, and then until the answer. */ waited: number; took: number; input: number; output: number; cached: number; end: string }
+export type Asked = { model: string; run: string; at: number; /** Milliseconds: until it could be sent, and then until the answer. */ waited: number; took: number; input: number; output: number; cached: number; /** What it took is our guess, as it was cut off or nobody said. */ guessed?: true; end: string }
 export type Account = { models: Model[]; asker(run: string): Asker; spent(): number; asked: Asked[] }
 
 /** The first account whose name has `name` in it. */
@@ -30,11 +30,15 @@ export function accountIn(dir: string, name: string): Asker {
   throw new Error(`No account there has "${name}" in its name and a key.`)
 }
 
-/** `most`: tokens in all, those of earlier runs in `log` too. `atOnce`: requests. Nothing was read when a provider says "too often", so that one is sent again. */
+/** More than an answer to one of these jobs takes. Ours, so that requests side by side can't go past the limit together. */
+const mostWritten = 10_000
+/** About what a request holds, and rather too much. */
+const sizeOf = (r: AskRequest) => Math.ceil(JSON.stringify([r.system, r.messages, r.tools]).length / 3)
+/** `most`: tokens in all, those of earlier runs in `log` too, and what is on its way now. `atOnce`: requests. Nothing was read when a provider says "too often", so that one is sent again. */
 export async function counted(from: Asker, o: { log: string; most: number; atOnce: number; pauses?: number[] }): Promise<Account> {
   const asked: Asked[] = fs.existsSync(o.log) ? fs.readFileSync(o.log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []
   const spent = () => asked.reduce((n, r) => n + r.input + r.output, 0), pauses = o.pauses ?? [10_000, 20_000, 40_000, 60_000, 90_000, 120_000]
-  let free = o.atOnce
+  let free = o.atOnce, held = 0
   const queue: (() => void)[] = []
   const enter = (signal: AbortSignal) => new Promise<void>((ok, no) => {
     if (free > 0) { free--; return ok() }
@@ -50,11 +54,14 @@ export async function counted(from: Asker, o: { log: string; most: number; atOnc
       models: async () => models,
       async ask(r: AskRequest) {
         const at = Date.now()
-        let sent = at, a: Answer | undefined, end = "done"
+        let sent = at, a: Answer | undefined, end = "done", holds = 0
         await enter(r.signal)
         try {
           for (let tries = 0; ; tries++) {
-            if (spent() >= o.most) throw new Error("The tokens for this are used up.")
+            const size = sizeOf(r) + mostWritten
+            if (spent() + held - holds + size > o.most) throw new Error("The tokens for this are used up.")
+            held += size - holds
+            holds = size
             sent = Date.now()
             try {
               const got = await from.ask(r)
@@ -67,7 +74,9 @@ export async function counted(from: Asker, o: { log: string; most: number; atOnc
           }
         } catch (e) { end = r.signal.aborted ? "stopped" : (e as Error).message.slice(0, 200); throw e } finally {
           leave()
-          const one: Asked = { run, at, waited: sent - at, took: Date.now() - sent, input: a?.tokens?.input ?? 0, output: a?.tokens?.output ?? 0, cached: a?.tokens?.cached ?? 0, end }
+          held -= holds
+          const known = a?.tokens, unsure = !known && holds > 0
+          const one: Asked = { model: r.model, run, at, waited: sent - at, took: Date.now() - sent, input: known?.input ?? (unsure ? sizeOf(r) : 0), output: known?.output ?? 0, cached: known?.cached ?? 0, ...(unsure ? { guessed: true } : {}), end }
           asked.push(one)
           fs.appendFileSync(o.log, `${JSON.stringify(one)}\n`)
         }
