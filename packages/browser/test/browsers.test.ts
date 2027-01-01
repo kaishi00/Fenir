@@ -162,6 +162,34 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
     assert.ok(!p.web.seen.includes("/late"))
   })
 
+  test("what they only still have after a move is given back for that move, unless they did something here", { tags: ["browser.app"] }, async (t) => {
+    const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus>` }), b = p.browsers, turn = () => b.turn("nova", "c1")
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.takeOver("nova", "c1", { move: "1" })
+    await b.handBack("nova", "c1", { move: "another" })
+    assert.equal(turn(), "person")
+    await b.handBack("nova", "c1", { move: "1" })
+    assert.equal(turn(), "bot")
+    await b.takeOver("nova", "c1", { move: "1" })
+    assert.equal(turn(), "bot", "that move was heard already")
+    const does: [string, () => unknown][] = [["typed", () => b.input("nova", "c1", { do: "text", text: "a" })], ["took it", () => b.takeOver("nova", "c1")], ["touched the page", () => b.touch("nova", "c1", { press: true })]]
+    for (const [how, run] of does) {
+      await b.takeOver("nova", "c1", { move: how })
+      const doing = run() // still under way
+      await b.takeOver("nova", "c1", { move: how })
+      await b.handBack("nova", "c1", { move: how })
+      await doing
+      assert.equal(turn(), "person", how)
+      await b.handBack("nova", "c1")
+    }
+    // Also after it was stopped and started again.
+    await b.takeOver("nova", "c1", { move: "2" })
+    await b.close()
+    const again = p.open()
+    await again.handBack("nova", "c1", { move: "2" })
+    assert.equal(again.turn("nova", "c1"), "bot")
+  })
+
   test("a key of the bot that hangs is over before the person can do anything", async (t) => {
     const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus onkeydown="for (const end = Date.now() + 25000; Date.now() < end;); fetch('/late')">` }), b = p.browsers
     const d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" }), begun = Date.now()
@@ -665,6 +693,28 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
     await until("the page being busy", () => busy)
     const d = await b.act("nova", "c1", { do: "look" })
     assert.equal(d.done, "yes", d.why)
+  })
+
+  test("one that fails again and again at first is still made, and has nothing that the bot must not read", { tags: ["browser.secrets"] }, async (t) => {
+    let shot = "", tell: undefined | (() => void), armed = false, failed = 0
+    const p = await person(t, (q, r) => {
+      if (q.url === "/shot") return void r.setHeader("content-type", "image/jpeg").end(Buffer.from(shot, "base64"))
+      if (q.url!.startsWith("/colors")) return void r.end(reader)
+      if (q.url === "/armed") { armed = true; return void r.end() }
+      if (q.url === "/failed") { failed++; return void r.end() }
+      if (q.url === "/arm") { r.setHeader("content-type", "text/event-stream"); r.write(":\n\n"); tell = () => r.write("data: now\n\n"); return }
+      // The next four times that it is asked what stands on it, it fails.
+      r.end(`<input type=password value=walnut42 style="position:absolute;top:700px"><p ${box(20)}>Nothing here</p><p ${box(70)}>walnut42</p><script>new EventSource("/arm").onmessage=()=>{const all=document.querySelectorAll.bind(document);let n=4;document.querySelectorAll=(x)=>{if(n-->0){fetch("/failed");throw Error("Not now")}return all(x)};fetch("/armed")}</script>`)
+    }), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await until("its line to the site", () => tell)
+    tell!()
+    await until("the page being ready to fail", () => armed)
+    const d = await b.act("nova", "c1", { do: "look" })
+    assert.equal(d.done, "yes", d.why)
+    await until("word of all four", () => failed === 4)
+    shot = d.picture!.jpeg
+    assert.match(await colors(b, "http://site.test/colors?35,85"), /35 yellow, 85 black/)
   })
 
   test("there is none while the person has the browser, or without a page", async (t) => {

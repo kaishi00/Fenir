@@ -7,7 +7,8 @@ import type { Act, Done, Given, Input, Kept, Picture, Waits } from "./browsers.t
 export type ToBrowsers = { n: number } & (
   | { do: "act"; bot: string; chat: string; act: Act }
   | { do: "input"; bot: string; chat: string; input: Input }
-  | { do: "takeOver" | "handBack" | "turn" | "watch" | "hold" | "dropChat"; bot: string; chat: string }
+  | { do: "turn" | "watch" | "hold" | "dropChat"; bot: string; chat: string }
+  | { do: "takeOver" | "handBack"; bot: string; chat: string; move?: string | undefined }
   | { do: "rest"; bot: string }
   | { do: "dropBot"; bot: string }
   | { do: "take"; bot: string; chat: string; id: string }

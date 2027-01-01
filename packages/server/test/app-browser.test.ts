@@ -147,14 +147,26 @@ test("an app that couldn't be told yet that the person has the browser hears it 
   assert.equal(turn, "person")
 })
 
-const theyHave = ["after the person went on with it there", "after they took it there first of all"]
-for (const late of ["before Fenir saw the browser move", "after that", "with its second try", "after something that didn't count there", ...theyHave]) test(`what was given back in the app counts although the app is gone: it is heard ${late}`, { tags: ["browser.app", "browser.takeover"] }, async (t) => {
-  const h = await home(t), { ana } = h, app = await h.app(ana.secret, async (_s, what: any) => (what.do === "kept" ? [] : what.do === "act" ? { done: "no", waits: true, page } : null))
-  let turn = "bot", fails = late === "with its second try"
-  h.runnerAsks.ask = async (_a, _r, _to, what) => {
-    if (what.do === "takeOver") turn = "person"
-    if (what.do === "handBack") { if (fails) { fails = false; throw new Error("not now") } turn = "bot" }
-    return what.do === "kept" ? [] : what.do === "turn" ? turn : what.do === "input" ? late !== "after something that didn't count there" : null
+/** A place where the person can have the browser, as packages/browser does it. */
+function holds() {
+  let turn = "bot", move: string | undefined, still = false
+  return (what: any): unknown => {
+    if (what.do === "takeOver") { if (what.move === undefined) still = false; else if (what.move === move) return null; else { move = what.move; still = true } turn = "person" }
+    if (what.do === "input") still = false
+    if (what.do === "handBack" && (what.move === undefined || (what.move === move && still))) turn = "bot"
+    return what.do === "kept" ? [] : what.do === "turn" ? turn : what.do === "act" ? { done: "no", waits: true, page } : what.do === "input" ? true : null
+  }
+}
+const theyHave = ["after the person went on with it there", "after they took it there first of all", "while they do something there, which Fenir hasn't heard yet"]
+for (const late of ["before Fenir saw the browser move", "after that", "with its second try", "after the move was told twice", ...theyHave]) test(`what was given back in the app counts although the app is gone: it is heard ${late}`, { tags: ["browser.app", "browser.takeover"] }, async (t) => {
+  const h = await home(t), { ana } = h, inApp = holds(), here = holds(), app = await h.app(ana.secret, async (_s, what) => inApp(what)), typed = Promise.withResolvers<void>()
+  let fails = late === "with its second try" ? "handBack" : late === "after the move was told twice" ? "takeOver" : ""
+  h.runnerAsks.ask = async (_a, _r, _to, what: any) => {
+    if (what.do === fails && fails === "handBack") { fails = ""; throw new Error("not now") }
+    const done = here(what)
+    if (what.do === fails) { fails = ""; throw new Error("Its answer is lost") }
+    if (what.do === "input" && late === theyHave[2]) await typed.promise
+    return done
   }
   const text = { do: "text", text: "a" } as const, given = () => h.browser.given(ana.a, ana.chat, ana.me.session)
   await until("the app", () => h.appAsks.connected(ana.me.session))
@@ -164,26 +176,26 @@ for (const late of ["before Fenir saw the browser move", "after that", "with its
   await app.close()
   await until("it is gone", () => !h.appAsks.connected(ana.me.session))
   const went = theyHave.includes(late)
-  if (late === "after they took it there first of all") await h.browser.takeOver(ana.a, ana.chat)
+  if (late === theyHave[1]) await h.browser.takeOver(ana.a, ana.chat)
+  else if (late === "after the move was told twice") await assert.rejects(h.browser.turn(ana.a, ana.chat))
   else if (late !== "before Fenir saw the browser move") assert.equal(await h.browser.turn(ana.a, ana.chat), "person")
-  if (late === "after the person went on with it there") assert.equal(await h.browser.input(ana.a, ana.chat, text), true)
-  if (late === "after something that didn't count there") assert.equal(await h.browser.input(ana.a, ana.chat, text), false)
+  const typing = late === theyHave[0] || late === theyHave[2] ? h.browser.input(ana.a, ana.chat, text) : undefined
+  if (late === theyHave[0]) assert.equal(await typing, true)
   if (late === "with its second try") await assert.rejects(given())
   assert.equal(await given(), went ? "person" : "bot")
-  assert.equal(turn, went ? "person" : "bot")
+  assert.equal(here({ do: "turn" }), went ? "person" : "bot")
+  typed.resolve()
+  await typing
 })
 
-test("what was given back in one app takes the browser from nobody in another, which may not have told Fenir what they do", { tags: ["browser.app", "browser.takeover"] }, async (t) => {
-  const h = await home(t), { ana } = h, other = await h.signIn("Ana", "Another computer"), session = (await h.call(other, "GET", "/v1/me")).body.session
-  let turn = "bot"
-  await h.app(other, async (_s, what: any) => { if (what.do === "takeOver") turn = "person"; if (what.do === "handBack") turn = "bot"; return what.do === "kept" ? [] : what.do === "turn" ? turn : null })
+test("what was given back in one app takes the browser from nobody who had it somewhere else since", { tags: ["browser.app", "browser.takeover"] }, async (t) => {
+  const h = await home(t), { ana } = h, other = await h.signIn("Ana", "Another computer"), session = (await h.call(other, "GET", "/v1/me")).body.session, there = holds()
+  await h.app(other, async (_s, what) => there(what))
   await until("the app", () => h.appAsks.connected(session))
   h.chats.open(ana.a).prepare("UPDATE chats SET waits = 1 WHERE id = ?").run(ana.chat)
   assert.equal(await h.browser.into(ana.a, ana.bot, session), true)
-  assert.equal(turn, "person")
-  assert.equal(await h.browser.given(ana.a, ana.chat, ana.me.session), "person")
-  assert.equal(turn, "person")
-  assert.equal(await h.browser.given(ana.a, ana.chat, session), "bot")
+  for (const from of [ana.me.session, session]) assert.equal(await h.browser.given(ana.a, ana.chat, from), "person", "it came from Fenir's own computer")
+  assert.equal(there({ do: "turn" }), "person")
 })
 
 test("it stays where it was if nobody knows whether it ended there, and can be asked for again", { tags: ["browser.app"] }, async (t) => {

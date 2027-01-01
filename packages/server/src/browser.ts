@@ -116,17 +116,20 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
   const busy = (a: Access, bot: string) => doing.getOrInsertComputed(keyOf(a, bot), () => ({ now: 0, last: 0 }))
   /** Where the person has the browser of a chat whose bot stopped for them, by space and chat: an app, or Fenir's own computer. */
   const theirs = new Map<string, string>(), here = "here"
-  /** Of those, the chats in which they only still have it, and did nothing since it moved. */
-  const brought = new Set<string>()
+  /** How it last moved while they had it. The browser it came to knows it by `id`, and whether they did something there since, which Fenir doesn't always hear. */
+  const lastMoves = new Map<string, { id: string; from: string; to: string; done: boolean }>()
   /** They still have it after it moved. Otherwise the bot would go on although nobody gave it back. */
   async function keeps(a: Access, what: What & { bot: string }, place: string, to: (what: What) => Promise<unknown>): Promise<void> {
     if (typeof what.chat !== "string") return
     const key = `${a.space} ${what.chat}`, was = theirs.get(key)
     if (was === undefined || was === place) return
     if (!chats.open(a).prepare("SELECT 1 FROM chats WHERE id = ? AND waits = 1").get(what.chat)) { theirs.delete(key); return }
-    await to({ do: "takeOver", bot: what.bot, chat: what.chat })
+    // The same again if nobody knows whether it was heard.
+    let move = lastMoves.get(key)
+    if (!move || move.done || move.from !== was || move.to !== place) lastMoves.set(key, move = { id: randomUUID(), from: was, to: place, done: false })
+    await to({ do: "takeOver", bot: what.bot, chat: what.chat, move: move.id })
+    move.done = true
     theirs.set(key, place)
-    brought.add(key)
   }
   async function ask(a: Access, what: What & { bot: string }, how: Parameters<RunnerAsks["ask"]>[4] = {}): Promise<unknown> {
     const inIt = async (app: string) => { await keeps(a, what, app, (x) => toApp(a, app, x)); return toApp(a, app, what, how) }
@@ -264,27 +267,24 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
       ask(a, { do: "hold", bot, chat }, { signal }).catch(() => {}).finally(() => { d.now--; d.last = now() })
     },
     /** The person has it from now on, and nothing of the bot's goes on. */
-    takeOver: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "takeOver", bot: uses(a, chat), chat }); brought.delete(`${a.space} ${chat}`) },
+    takeOver: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "takeOver", bot: uses(a, chat), chat }) },
     handBack: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "handBack", bot: botOf(a, chat), chat }) },
     /** Who has it. */
     turn: async (a: Access, chat: string): Promise<"bot" | "person"> => oneOf(await ask(a, { do: "turn", bot: botOf(a, chat), chat }), "turn", ["bot", "person"]),
-    /** They gave it back in the app `from`, which only tells it here, maybe late. It can have moved since, and then they didn't keep it there either. In another app they may have done something that this didn't hear of. Who has it now. */
+    /** They gave it back in the app `from`, which only tells it here, maybe late. If it moved on from there since, they only still have it where it is now, and give it back there too, unless they did something there. Who has it now. */
     async given(a: Access, chat: string, from: string): Promise<"bot" | "person"> {
       const key = `${a.space} ${chat}`, bot = botOf(a, chat), who = async () => oneOf(await ask(a, { do: "turn", bot, chat }), "turn", ["bot", "person"])
       let now = await who()
-      if (now === "person" && brought.has(key) && [here, from].includes(appOf(a, bot) ?? here)) {
-        await ask(a, { do: "handBack", bot, chat })
+      const move = lastMoves.get(key)
+      if (now === "person" && move?.from === from) {
+        await ask(a, { do: "handBack", bot, chat, move: move.id })
         now = await who()
       }
-      if (now === "bot") { theirs.delete(key); brought.delete(key) }
+      if (now === "bot") { theirs.delete(key); lastMoves.delete(key) }
       return now
     },
     /** False if it didn't count, because the person doesn't have the browser. */
-    input: async (a: Access, chat: string, input: Input): Promise<boolean> => {
-      const counts = await ask(a, { do: "input", bot: botOf(a, chat), chat, input }) === true
-      if (counts) brought.delete(`${a.space} ${chat}`)
-      return counts
-    },
+    input: async (a: Access, chat: string, input: Input): Promise<boolean> => await ask(a, { do: "input", bot: botOf(a, chat), chat, input }) === true,
     /** Until `signal`. The next picture comes when `send` is done with one. */
     watch: async (a: Access, chat: string, send: (p: Picture) => Promise<void> | void, signal: AbortSignal): Promise<void> => {
       const bot = botOf(a, chat), all = watched.getOrInsertComputed(keyOf(a, bot), () => new Set())
