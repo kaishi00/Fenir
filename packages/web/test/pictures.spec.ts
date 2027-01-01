@@ -271,7 +271,7 @@ test("a newer choice goes out also when the one before it is refused, and isn’
   await expect.poll(() => asked.length).toBe(1)
   await pick(page, photo(600, 900))
   await button(page, "Use it").click()
-  await expect(button(page, "Use it")).toHaveCount(0)
+  await expect(page.locator(".crop")).toHaveCount(0) // so it is chosen, and waits for the one before
   refuse()
   await expect.poll(() => s.given.length).toBe(1)
   expect(new Set(asked).size).toBe(2)

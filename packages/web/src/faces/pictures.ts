@@ -160,7 +160,7 @@ async function save(bot: string): Promise<void> {
     const g = given.get()[bot]
     if (e instanceof Over || mine !== whose || !g) return
     if (e instanceof Refused && e.status === 404) set(bot, undefined) // the bot is gone
-    else if (e instanceof Refused && e.status < 500 && g.id !== sent) later = setTimeout(sendPictures) // that was about the one before
+    else if (e instanceof Refused && e.status < 500 && g.id !== sent) setTimeout(() => { if (mine === whose) void save(bot) }) // that was about the one before
     else if (e instanceof Refused && e.status < 500) { set(bot, { ...g, made: null, how: "refused", why: e.message }); tidy() }
     else {
       if (!(e instanceof NoAnswer || e instanceof Refused)) console.error(e)
