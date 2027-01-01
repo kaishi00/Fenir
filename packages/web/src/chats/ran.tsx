@@ -7,10 +7,10 @@ import { Code } from "./rich/code.tsx"
 import { Slide } from "./slide.tsx"
 import { askMine, Over } from "./state.ts"
 
-type Command = Extract<Did, { kind: "command" }>
+export type Command = Extract<Did, { kind: "command" }>
 /** This many show at once. What runs always does. */
 const atOnce = 3
-const over = (c: Command): boolean => c.state !== "waiting" && c.state !== "running"
+export const over = (c: Command): boolean => c.state !== "waiting" && c.state !== "running"
 const says = (c: Command): string => ({
   waiting: "Waits to run", running: "Running", ended: c.code === 0 ? "Ran" : `Ended with error ${c.code}`, stopped: "Stopped", refused: "Didn’t run", unknown: "Nobody knows how it ended",
 })[c.state]
@@ -23,7 +23,7 @@ export function Ran({ chat, all }: { chat: string; all: Command[] }) {
   </div>
 }
 
-function One({ of: c, chat }: { of: Command; chat: string }) {
+export function One({ of: c, chat }: { of: Command; chat: string }) {
   const [open, setOpen] = useState(false), [asked, setAsked] = useState(false), [problem, setProblem] = useState(""), first = (c.text ?? "").trim().split("\n")[0]!
   async function stop(): Promise<void> {
     if (asked) return

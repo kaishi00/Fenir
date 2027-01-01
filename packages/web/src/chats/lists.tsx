@@ -12,6 +12,7 @@ import { moreChats } from "./load.ts"
 import { plain } from "./split.ts"
 import { app, inOrder, messagesIn, sessions } from "./state.ts"
 import { dayOf } from "./when.ts"
+import { lastTold } from "./work.tsx"
 
 export const useBots = (): Bot[] => {
   const bots = useStore(app, (a) => a.data.bots)
@@ -76,7 +77,7 @@ function Row({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   return <li data-glide={chat.id}><a {...linkTo({ id: "chat", chat: chat.id })}>
     <Face bot={bot} size="small" /><b>{titleOf(chat, bot)}</b>
     {s.doing === "idle" ? <span className="small muted">{dayOf(chat.active, true)}</span> : <span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>}
-    <span className="last muted">{last ? plain(nameDrawings(last.text.slice(0, 300))) : ""}</span>
+    <span className="last muted">{last ? plain(nameDrawings(lastTold(last).slice(0, 300))) : ""}</span>
   </a></li>
 }
 export function Rows({ of, label }: { of: string; label: string }) {

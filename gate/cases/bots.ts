@@ -36,6 +36,14 @@ export const cases: Cases = {
     await others(h, async (me, them) => { assert.ok(!JSON.stringify(await h.ok(me.key, "GET", "/v1/bots")).includes(them.bot)) })
     await closed(h, "GET", "/v1/bots")
   },
+  "room": async (h) => {
+    await others(h, async (me, them) => { assert.ok(!JSON.stringify(await h.ok(me.key, "GET", "/v1/room")).includes(them.bot)) })
+    // Nor does it say anything of a model that is only someone else's.
+    const { models } = await h.ok(h.people.ana.key, "GET", "/v1/models"), ben = (await h.ok(h.people.ben.key, "GET", "/v1/models")).models
+    for (const { ref } of models) if (!ben.some((m: any) => m.ref.account === ref.account && m.ref.model === ref.model)) assert.deepEqual((await h.ok(h.people.ben.key, "GET", `/v1/room?account=${encodeURIComponent(ref.account)}&model=${encodeURIComponent(ref.model)}`)).bots, [])
+    await others(h, async (me, them) => { for (const chat of [them.chat, h.madeUp]) assert.deepEqual(await h.call(me.key, "GET", `/v1/room?chat=${chat}`), { status: 404, body: { error: "not found" } }) })
+    await closed(h, "GET", "/v1/room")
+  },
   "bot-make": async (h) => {
     const before = await all(h)
     await others(h, async (me, them) => {
