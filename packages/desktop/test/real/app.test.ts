@@ -99,7 +99,7 @@ test("it finds the person's Fenir, shows their chats, and goes on without its wi
 
 test("its page goes up to the window's top edge, with nothing to press under the system's buttons", { tags: ["desktop.open"] }, async (t) => {
   const f = await fenir(t), { app, page } = await start(t, folder(t))
-  await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]!, all: unknown[] = (globalThis as any).marks = [], set = w.setTitleBarOverlay.bind(w); w.setTitleBarOverlay = (o) => { all.push(o.symbolColor); set(o) } })
+  if (process.platform !== "darwin") await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]!, all: unknown[] = (globalThis as any).marks = [], set = w.setTitleBarOverlay.bind(w); w.setTitleBarOverlay = (o) => { all.push(o.symbolColor); set(o) } })
   await connect(page, f.at)
   await signIn(page)
   await page.getByRole("link", { name: /^New session|^Fenir/ }).first().click()
