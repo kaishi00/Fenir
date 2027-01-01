@@ -155,7 +155,7 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
 
   return [
     {
-      ...described.search_memory, work: "learning",
+      ...described.search_memory, work: "learning", reads: true,
       async run(a, chat, input, signal) {
         const { bot } = chats.get(a, chat), code = given(input, "around"), words = given(input, "words")
         if (code === undefined && words === undefined) throw new Refused("Say which words to look for.")
@@ -163,7 +163,7 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
       },
     },
     {
-      ...described.remember, work: "learning",
+      ...described.remember, work: "learning", reads: false,
       as: (a, chat) => (notices(chats.open(a), chats.get(a, chat).bot) ? {} : whenAsked),
       async run(a, chat, input, signal) {
         const { bot } = chats.get(a, chat), db = chats.open(a), now = writing(db, chat)

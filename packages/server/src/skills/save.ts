@@ -96,7 +96,7 @@ export function openSkillSaves(chats: Chats, skills: Skills, use: SkillUse, mean
 
   return {
     /** Only for an answer to someone who asks for it. */
-    tool: { ...tool, work: "learning", there: (a, chat) => learnsNow(chats.open(a), chat), run: save } satisfies Tool as Tool,
+    tool: { ...tool, work: "learning", reads: false, there: (a, chat) => learnsNow(chats.open(a), chat), run: save } satisfies Tool as Tool,
     /** The person's answer to a card, which counts once: a second one gets the first. */
     answer(a: Access, id: string, answer: "done" | "declined"): Card {
       const db = chats.open(a), s = get(db, id)

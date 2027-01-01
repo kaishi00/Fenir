@@ -2,11 +2,16 @@
 // for as long as the page is open, and leave out whatever only the new one knows.
 import { line } from "./chats/connection.ts"
 import { app, unkept } from "./chats/state.ts"
+import { work } from "./frame/tabs.ts"
 import { place } from "./places.ts"
 
 /** For so long away, nobody is in the middle of something there, such as taking a photo for a message. */
 const awayMs = 600_000
-let is = false, touched = false, wrote = false, left = 0
+let is = false, touched = false, left = 0
+/** The fields that someone wrote in. */
+const wrote = new Set<Element>()
+/** Whether any of them is still there. */
+const writes = () => { for (const e of wrote) if (!e.isConnected) wrote.delete(e); return wrote.size > 0 }
 const load = () => { if (is && !unkept.get() && !app.get().unsent.some((u) => u.how === "sending")) location.reload() }
 
 /** Fetches the newest version now, and opens it. After 20 seconds the page loads again either way, with what there is. */
@@ -25,12 +30,12 @@ export function keepNew(): void {
   let had = !!all.controller // the first one ever is no newer than this page
   all.addEventListener("controllerchange", () => { if (!had) { had = true; return } is = true; if (!touched) load() })
   // What is written in a message box is kept on the device. Anything else, such as half a reminder, is only on the page.
-  addEventListener("input", (e) => { if (!(e.target instanceof Element && e.target.closest(".composer"))) wrote = true }, { passive: true, capture: true })
-  // Someone who goes elsewhere is done with what was here.
-  place.on(() => { wrote = false; if (is) setTimeout(load) }) // once a message that goes with it is on its way
+  addEventListener("input", (e) => { if (e.target instanceof Element && !e.target.closest(".composer")) wrote.add(e.target) }, { passive: true, capture: true })
+  // Someone who goes elsewhere is done with what was here. With several pages, another one still has it.
+  place.on(() => { if (is && work.get().panes.length === 1) setTimeout(() => { if (!writes()) load() }) }) // once a message that goes with it is on its way
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") left = Date.now()
-    else if (Date.now() - left > awayMs && !wrote && !["settings", "bot", "memory"].includes(place.get().id)) load()
+    else if (Date.now() - left > awayMs && !writes() && !["settings", "bot", "memory"].includes(place.get().id)) load()
   })
   // Once the page is there, since it only helps the next time.
   setTimeout(() => void all.register("/keep.js").then((r) => {

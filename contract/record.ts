@@ -292,7 +292,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("PATCH", `/v1/bots/${fenir.id}`, { model })
     await told()
     await ana.ask("POST", "/v1/bots", { id, name: "" })
-    const { bot } = await ana.ask("POST", "/v1/bots", { id, name: "Kiko", personality: "You are a fox.", instructions: "Help with the garden.", face: { shape: "fox", color: "amber" }, model })
+    const { bot } = await ana.ask("POST", "/v1/bots", { id, name: "Kiko", personality: "You are a fox.", instructions: "Help with the garden.", face: { shape: "frog", color: null }, model })
     await ana.updates(kind("chat")) // its Bot Chat, right after it
     await say(ana, `/v1/chats/${bot.chat}`, "say Hello from Kiko")
     await ana.updates(done)
@@ -302,7 +302,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await told()
     await ana.ask("PATCH", at, { instructions: "Help with the pond.", was: { instructions: "Help with the garden." } })
     await ana.ask("GET", `${at}/versions`)
-    await ana.ask("PATCH", at, { face: { shape: "owl", color: "amber" } })
+    await ana.ask("PATCH", at, { face: { shape: "ghost", color: null } })
     await told()
     await ana.ask("PATCH", at, { notices: false })
     await told()
@@ -981,6 +981,22 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("GET", "/v1/files")
     await ana.ask("GET", `${one}/messages`)
   },
+  "given-files": async (h, ana) => {
+    const [fenir, moss] = await home(h, ana, "Moss") as [Bot, Bot], one = await chat(ana, fenir), id = randomUUID(), text = Buffer.from("# The rent\n\nNine hundred.\n")
+    await ana.ask("POST", "/v1/files", { id, name: "Rent.md", size: text.length })
+    await ana.updates(changed("files"))
+    await ana.ask("PUT", `/v1/files/${id}/bytes?at=0`, text)
+    await ana.updates(changed("files"), 2)
+    await ana.ask("POST", `${one}/messages`, { id: randomUUID(), text: "say I keep it.", files: [id] })
+    await ana.updates(done)
+    await ana.ask("GET", "/v1/files")
+    await ana.ask("PUT", `/v1/files/${id}/bots/${moss.id}`)
+    await ana.updates(changed("files"), 2)
+    await ana.ask("GET", "/v1/files")
+    await ana.ask("DELETE", `/v1/files/${id}/bots/${moss.id}`)
+    await ana.updates(changed("files"))
+    await ana.ask("GET", "/v1/files")
+  },
   "files": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
     /** `news`: how often its state changes from its first byte on. */
@@ -1006,6 +1022,9 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("GET", "/v1/invites")
     const { person } = await ana.ask("GET", "/v1/me")
     await ana.ask("PUT", "/v1/space", { person, limit: 5_000_000_000 })
+    await ana.updates(changed("files"))
+    await ana.ask("GET", "/v1/largest")
+    await ana.ask("PUT", "/v1/largest", { bytes: null })
     await ana.updates(changed("files"))
     const { files: [{ id }] } = await ana.ask("GET", "/v1/files")
     await ana.ask("DELETE", `/v1/files/${id}`)

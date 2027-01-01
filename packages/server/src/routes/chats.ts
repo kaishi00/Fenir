@@ -1,6 +1,6 @@
 // Chats, their messages, and the connection that keeps an app current.
 import { pipeline, Readable } from "node:stream"
-import { hows, id, list, object, oneOf, parseChoice, text, type How } from "@fenir/protocol"
+import { bad, hows, id, list, object, oneOf, parseChoice, text, type How } from "@fenir/protocol"
 import { parseZone } from "../days.ts"
 import { onlyToSave, route, Stream, type Context } from "../http.ts"
 
@@ -70,6 +70,11 @@ route("chat-command-output", "GET", "/v1/chats/:chat/commands/:id/output", (c) =
     res.writeHead(200, { ...onlyToSave, "content-type": "text/plain; charset=utf-8", "content-disposition": 'attachment; filename="output.txt"' })
     pipeline(Readable.from(text), res, () => {}) // whoever left doesn't get the rest
   })
+})
+/** A picture of a page that this chat read. `code`: the page's, as its bot has it. */
+route("page-picture", "GET", "/v1/chats/:chat/pictures/:code/:nr", async (c) => {
+  const nr = /^\d{1,6}$/.test(c.params.nr!) ? Number(c.params.nr) : bad("The number has to be a number"), { type, bytes } = await c.pages.picture(account(c), c.params.chat!, c.params.code!, nr)
+  return new Stream((res) => { res.writeHead(200, { "content-type": type, "content-length": bytes.length, "content-disposition": "attachment", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "cross-origin-resource-policy": "same-origin" }).end(bytes) })
 })
 route("chat-stop", "POST", "/v1/chats/:chat/stop", (c) => ({ message: c.answers.stop(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
 route("chat-again", "POST", "/v1/chats/:chat/again", (c) => ({ message: c.answers.again(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))

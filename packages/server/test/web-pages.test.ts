@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test"
 import type { Did, Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { known } from "../src/web/addresses.ts"
+import { openNames } from "../src/web/names.ts"
 import { app, type Device } from "./app.ts"
 import { page, pdf } from "./made.ts"
 
@@ -37,10 +38,12 @@ test("a bot reads a page that the person links to, goes on to where it leads, an
   assert.equal(first.did!.length, 1)
   assert.deepEqual(h.asked, ["/", "/may"])
   assert.equal(h.a.db(h.ana).prepare("SELECT outside FROM messages WHERE id = ?").get(first.id)!.outside, 2)
-  // An address that the model made up, or added something to, is never asked for. Nor is any in another chat.
-  for (const what of [`${h.base}/maj`, `${h.base}/may?q=ana`, `${h.base}/june`]) assert.match((await h.read(chat, "Go on", { what })).text, /only opened if the person wrote it/)
-  assert.match((await h.read(await h.open(), "Go on", { what: `${h.base}/` })).text, /only opened if the person wrote it/)
-  assert.equal(h.asked.length, 2)
+  // One that it worked out by itself is opened too, here and in a chat where nobody wrote any.
+  h.pages["/june?from=3"] = "<p>Water them."
+  assert.match((await h.read(chat, "Go on", { what: `${h.base}/june?from=3` })).text, /Water them\./)
+  assert.match((await h.read(await h.open(), "Go on", { what: `${h.base}/may` })).text, /warm by then/)
+  assert.match((await h.read(chat, "Go on", { what: "june" })).text, /needs its whole address/)
+  assert.deepEqual(h.asked, ["/", "/may", "/june?from=3", "/may"])
 })
 
 test("the person sees which site is being read while it is, and no longer once it was, also if that failed", { tags: ["web.read"] }, async (t) => {
@@ -121,13 +124,20 @@ test("an answer opens as many addresses as it needs, also if some fail", { tags:
   assert.deepEqual([h.asked.length, h.web(said)!.pages.length, said.state], [12, 10, "done"])
 })
 
+test("many addresses that Fenir was opened with never push out its name", { tags: ["web.read"] }, async (t) => {
+  const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), names = openNames(a.server)
+  names.saw(ana.person, "fenir.example.com")
+  for (let n = 0; n < 30; n++) names.saw(ana.person, `192.168.1.5:${9000 + n}`)
+  assert.deepEqual([names.all(), names.doors().length, openNames(a.server).all()], [["fenir.example.com"], 21, ["fenir.example.com"]])
+})
+
 test("nothing at home is opened, and Fenir's own names aren't either", { tags: ["web.read"] }, async (t) => {
   const h = await home(t, {}, { openAt: undefined as never }), chat = await h.open(), { port } = new URL(h.a.base)
   await fetch(`${h.a.base}/v1/bots`, { headers: { authorization: `Bearer ${h.ana.secret}` } })
   const get = (host: string, d: Device) => new Promise((r) => http.get({ port, path: "/v1/bots", headers: { host, authorization: `Bearer ${d.secret}` } }, (res) => { res.resume(); res.on("end", r) }))
   await get("fenir.example.com", h.ana)
   await get("wikipedia.org", h.a.person("Ben"))
-  assert.equal(h.a.server.setting("own-names", () => "none"), '["fenir.example.com"]')
+  assert.match(h.a.server.setting("own-names", () => "none"), /^\["127\.0\.0\.1:\d+","fenir\.example\.com"\]$/)
   const say = async (what: string) => (await h.read(chat, `Read ${what}`, { what })).text
   assert.match(await say(`${h.base}/`), /inside the home/)
   assert.match(await say("http://127.0.0.1/"), /inside the home/)
@@ -162,11 +172,10 @@ test("a forget takes the pages about it from what the person sees, and from ever
   const now = (await h.a.messages(h.ana, chat)).at(-1) as typeof m
   assert.deepEqual(h.web(now)?.pages, [{ title: "Beans", address: `${h.base}/beans` }])
   assert.ok(now.n > m.n)
-  assert.match((await h.read(chat, "Go on", { what: `${h.base}/walnut-allergy` })).text, /only opened if the person wrote it/)
-  assert.equal(h.asked.length, 2)
+  assert.equal(known(h.a.db(h.ana), chat, `${h.base}/walnut-allergy`), undefined)
 })
 
-test("a task reads what the person linked to in the chat it came from, as much as it needs, and nothing that nobody gave it", { tags: ["web.read", "task.run"] }, async (t) => {
+test("a task reads what the person linked to in the chat it came from, as much as it needs, and what it works out itself", { tags: ["web.read", "task.run"] }, async (t) => {
   const h = await home(t, Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`/${i + 1}`, `<p>Page ${i + 1} is here.`]))), chat = await h.open(), elsewhere = await h.open()
   const start = async (from: string, goal: string) => {
     const { id } = (await h.a.ok(h.ana, "POST", "/v1/tasks", { id: randomUUID(), from, goal })).chat as { id: string }
@@ -179,15 +188,15 @@ test("a task reads what the person linked to in the chat it came from, as much a
   const all = await start(chat, `use read 12 ${what("/%n")} // say Read them`)
   assert.deepEqual(h.asked, Array.from({ length: 12 }, (_, i) => `/${i + 1}`))
   assert.deepEqual(all.answers.flatMap((m) => h.web(m)?.pages.length ?? []), [12])
-  assert.match((await start(elsewhere, `use read 1 ${what("/1")}`)).answers.at(-1)!.text, /only opened if the person wrote it/)
-  assert.equal(h.asked.length, 12)
+  assert.match((await start(elsewhere, `use read 1 ${what("/1")}`)).answers.at(-1)!.text, /Page 1 is here/)
+  assert.equal(h.asked.length, 13)
   // What the person gives it to do is as much their word as what they write in a chat.
   const own = await start(elsewhere, `say I know ${h.base}/2`)
   assert.equal(known(h.a.db(h.ana), own.id, `${h.base}/2`), `${h.base}/2`)
   assert.equal(known(h.a.db(h.ana), elsewhere, `${h.base}/2`), undefined)
 })
 
-test("a task that begins after another opens what that one found, and one that has nothing from it can't", { tags: ["web.read", "task.together"] }, async (t) => {
+test("a task that begins after another opens what that one found", { tags: ["web.read", "task.together"] }, async (t) => {
   const h = await home(t, { "/first": '<p>It goes on <a href="/deep">here</a>.', "/deep": "<p>The well is dry." }, { tools: [{ name: "dig", description: "Digs.", input: { type: "object" }, work: true, run: async () => ({ text: "" }) }] }), chat = await h.open()
   const reads = (path: string) => `use read 1 {"what":"${(h.base + path).replaceAll("/", "\\u002f")}"}`
   h.a.ai.next.push(
@@ -199,9 +208,109 @@ test("a task that begins after another opens what that one found, and one that h
   const ended = async (title: string) => (await h.a.messages(h.ana, chat)).find((m) => m.from === "fenir" && m.card?.kind === "task" && m.card.title === title)?.text
   await until("the bot, which was told of all", async () => (await h.a.messages(h.ana, chat)).slice(-2).map((m) => (m.from === "fenir" ? m.card?.kind : m.from === "model" && m.state)).join() === "then,done")
   assert.match((await ended("Read on"))!, /The well is dry/)
-  h.a.ai.next.push({ name: "start_task", input: { title: "Alone", goal: reads("/deep") } })
-  await h.a.send(h.ana, chat, "And now by itself")
-  await until("the one alone", async () => (await ended("Alone")) !== undefined)
-  assert.match((await ended("Alone"))!, /only opened if the person wrote it/)
   assert.deepEqual(h.asked, ["/first", "/deep"])
+})
+
+test("a task opens what another one told it of", { tags: ["web.read", "task.tell"] }, async (t) => {
+  let go!: () => void
+  const wait = new Promise<void>((r) => { go = r }), h = await home(t, { "/first": '<p>It goes on <a href="/deep">here</a>.', "/deep": "<p>The well is dry." }, { tools: [{ name: "dig", description: "Digs.", input: { type: "object" }, work: true, run: async () => { await wait; return { text: "Dug" } } }] }), chat = await h.open()
+  h.a.ai.plans.set("One", [{ name: "read", input: { what: `${h.base}/first` } }, { name: "others", input: { to: ["all"], say: "The rest is on the next page", shows: `${h.base}/deep` } }, "say Told"])
+  h.a.ai.plans.set("Two", [{ name: "dig", input: {} }, { name: "read", input: { what: `${h.base}/deep` } }, "say Read"])
+  const all = Promise.withResolvers<void>()
+  h.a.ai.held.until = all.promise // so that each finds the other there
+  for (const title of ["One", "Two"]) h.a.ai.next.push({ name: "start_task", input: { title, goal: `follow ${title}`, then: "Say it" } })
+  await h.a.send(h.ana, chat, `Read ${h.base}/first`)
+  const ended = async (title: string) => (await h.a.messages(h.ana, chat)).some((m) => m.from === "fenir" && m.card?.kind === "task" && m.card.title === title && m.card.state === "done")
+  await until("both", async () => (await h.a.ok(h.ana, "GET", "/v1/tasks")).tasks.length === 2)
+  all.resolve()
+  await until("the first", () => ended("One"))
+  go()
+  await until("the second", () => ended("Two"))
+  assert.deepEqual(h.asked, ["/first", "/deep"])
+})
+
+test("a task reads by its code what another one names, and nobody can name what they can't read", { tags: ["web.read", "task.tell"] }, async (t) => {
+  const gates = new Map<string, () => void>(), dig = (text: string) => ({ name: "dig", input: { text } }), go = async (text: string) => { await until(text, () => gates.has(text)); gates.get(text)!() }
+  const h = await home(t, { "/first": "<p>The well is dry.<img src=/well.png alt='A well'>", "/other": "<p>Something else.<img src=/well.png alt='Another well'>", "/well.png": (_, r) => { r.writeHead(200, { "content-type": "image/png" }).end(Buffer.from("89504e470d0a1a0a", "hex")) } }, { tools: [{ name: "dig", description: "Digs.", input: { type: "object" }, work: true, run: async (_, __, { text }) => { await new Promise<void>((r) => gates.set(String(text), r)); return { text: "Dug" } } }] }), chat = await h.open(), db = h.a.db(h.ana)
+  const codeOf = (path: string) => `f-${(db.prepare("SELECT id FROM long WHERE address = ?").get(h.base + path)!.id as string).slice(0, 8)}`
+  // A file of another bot, and one of another person.
+  const file = (d: Device, bot: string) => { const id = randomUUID(); h.a.db(d).prepare("INSERT INTO files (id, disk, name, type, size, has, last, created, state) VALUES (?1, ?1, 'a.txt', 'text/plain', 1, 1, 1, 1, 'ready')").run({ 1: id }); h.a.db(d).prepare("INSERT INTO long (id, kind, bot, file, name, created, whole) VALUES (?1, 'file', ?2, ?1, 'a.txt', 1, 1)").run({ 1: id, 2: bot }); return `f-${id.slice(0, 8)}` }
+  const ben = h.a.person("Ben", "member"), theirs = [file(h.ana, h.a.bot(h.ana, "Moss").id), file(ben, h.a.bot(ben, "Reed").id)]
+  await h.read(await h.open(), `Read ${h.base}/other`, { what: `${h.base}/other` })
+  const tell = (code: string) => ({ name: "others", input: { to: ["all"], say: "The well is dry", shows: `${code}, piece 1` } }), none = [...theirs, codeOf("/other"), "f-00000000"]
+  const one: Parameters<typeof h.a.ai.plans.set>[1] = [{ name: "read", input: { what: `${h.base}/first` } }, dig("one"), ...none.map(tell)], two: typeof one = [dig("two")]
+  h.a.ai.plans.set("One", one)
+  h.a.ai.plans.set("Two", two)
+  const all = Promise.withResolvers<void>()
+  h.a.ai.held.until = all.promise
+  for (const title of ["One", "Two"]) h.a.ai.next.push({ name: "start_task", input: { title, goal: `follow ${title}`, then: "Say it" } })
+  await h.a.send(h.ana, chat, `Read ${h.base}/first`)
+  await until("both", async () => (await h.a.ok(h.ana, "GET", "/v1/tasks")).tasks.length === 2)
+  all.resolve()
+  await until("the page", () => gates.has("one"))
+  one.push(tell(codeOf("/first")), "say Told")
+  two.push({ name: "read", input: { what: codeOf("/first") } }, { name: "read", input: { what: codeOf("/other") } }, "say Read")
+  await go("one")
+  const results = (title: string, name: string) => db.prepare("SELECT p.result, p.failed FROM parts p JOIN messages m ON m.id = p.message JOIN chats c ON c.id = m.chat WHERE c.title = ? AND p.name = ? AND p.result IS NOT NULL ORDER BY m.created, p.nr").all(title, name) as { result: string; failed: number }[]
+  await until("what it told", () => results("One", "others").length === 5)
+  assert.deepEqual(results("One", "others").map((r) => r.result.split("\n")[0]), [...none.map((code) => `There is nothing here with the code ${code}.`), 'Told "Two".'])
+  await go("two")
+  await until("what it read", () => results("Two", "read").length === 2)
+  const [page, other] = results("Two", "read")
+  assert.match(page!.result, /The well is dry/)
+  assert.deepEqual([other!.failed, /There is nothing here/.test(other!.result)], [1, true])
+  assert.equal(db.prepare("SELECT count(*) AS n FROM messages WHERE card ->> 'kind' = 'finding'").get()!.n, 1)
+  assert.deepEqual(h.asked, ["/other", "/first"])
+  // A picture that it hears of there can be shown in it too, and no other.
+  assert.match(page!.result, /for picture 1[^]*\[picture 1: A well\]/)
+  const inTwo = db.prepare("SELECT id FROM chats WHERE title = 'Two'").get()!.id, picture = async (code: string) => (await fetch(`${h.a.base}/v1/chats/${inTwo}/pictures/${code}/1`, { headers: { authorization: `Bearer ${h.ana.secret}` } })).status
+  assert.deepEqual([await picture(codeOf("/first")), await picture(codeOf("/other"))], [200, 404])
+})
+
+test("a page can have any number of pictures, and a large one comes whatever its site calls it", { tags: ["web.picture"] }, async (t) => {
+  const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(6 * 2 ** 20)]), n = 20_000
+  const h = await home(t, { "/": `<h1>Beans</h1><p>Sow them in May.<p>${Array.from({ length: n }, (_, i) => `<img src=/${i + 1}.png alt="Bean">`).join("")}`, [`/${n}.png`]: (_, r) => { r.writeHead(200, { "content-type": "application/octet-stream" }).end(png) } }), chat = await h.open()
+  const code = /f-[a-f0-9]{8}/.exec((await h.read(chat, `What is on ${h.base}/ ?`, { what: `${h.base}/` })).text)![0]
+  assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM page_pictures").get()!.n, n)
+  const r = await fetch(`${h.a.base}/v1/chats/${chat}/pictures/${code}/${n}`, { headers: { authorization: `Bearer ${h.ana.secret}` } })
+  assert.deepEqual([r.status, (await r.arrayBuffer()).byteLength], [200, png.length])
+})
+
+test("a picture of a page is loaded when someone looks at it, once, and stays when the site is gone", { tags: ["web.picture"] }, async (t) => {
+  const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from("a bean")]), as = (type: string, bytes: Buffer | string): Page => (_, r) => { r.writeHead(200, { "content-type": type }).end(bytes) }
+  const h = await home(t, { "/": `<title>Garden</title><h1>Beans</h1><p>Sow them in May.<p><img src=/bean.png alt="A bean"><img src=/page.png alt="No picture"><img src=/gone.png alt="It is gone"><img src=http://127.0.0.1:1/x.png alt="Something at home">`, "/bean.png": as("image/png", png), "/page.png": as("image/png", "<script>alert(1)</script>") }), chat = await h.open()
+  const text = (await h.read(chat, `What is on ${h.base}/ ?`, { what: `${h.base}/` })).text, code = /f-[a-f0-9]{8}/.exec(text)![0]
+  assert.match(text, new RegExp(`\\(${code}/1\\) for picture 1[^]*\\[picture 1: A bean\\]`))
+  const get = async (nr: number | string, from = chat, of = code) => { const r = await fetch(`${h.a.base}/v1/chats/${from}/pictures/${of}/${nr}`, { headers: { authorization: `Bearer ${h.ana.secret}` } }); return { status: r.status, type: r.headers.get("content-type"), bytes: Buffer.from(await r.arrayBuffer()) } }
+  assert.deepEqual(h.asked, ["/"]) // reading the page loads none of them
+  const two = await Promise.all([get(1), get(1)])
+  for (const r of two) assert.deepEqual([r.status, r.type, r.bytes], [200, "image/png", png])
+  h.pages["/bean.png"] = undefined as never
+  assert.deepEqual((await get(1)).bytes, png)
+  assert.deepEqual(h.asked, ["/", "/bean.png"])
+  for (const nr of [2, 3, 4]) assert.equal((await get(nr)).status, 409, String(nr))
+  // Only what was on a page that this chat read.
+  for (const r of [await get(5), await get(0), await get(1, await h.open()), await get(1, chat, "f-00000000")]) assert.equal(r.status, 404)
+  // A bot that may not use the web any more loads nothing new.
+  h.pages["/gone.png"] = as("image/png", png)
+  h.a.db(h.ana).prepare("UPDATE bots SET web = 0").run()
+  assert.deepEqual([(await get(3)).status, (await get(1)).status, h.asked.filter((x) => x === "/gone.png").length], [409, 200, 1])
+  // Whoever is signed out while one comes gets nothing of it.
+  h.a.db(h.ana).prepare("UPDATE bots SET web = 1").run()
+  let go = Promise.withResolvers<void>(), came = Promise.withResolvers<void>()
+  h.pages["/gone.png"] = (_, r) => { came.resolve(); void go.promise.then(() => r.writeHead(200, { "content-type": "image/png" }).end(png)) }
+  const other = h.a.device(h.ana.person), late = fetch(`${h.a.base}/v1/chats/${chat}/pictures/${code}/3`, { headers: { authorization: `Bearer ${other.secret}` } })
+  await came.promise
+  await h.a.ok(other, "DELETE", "/v1/sign-in")
+  go.resolve()
+  assert.deepEqual([(await late).status, (await (await late).text()).includes("a bean")], [401, false])
+  // They go with the chat, also one that is still coming.
+  h.a.db(h.ana).prepare("UPDATE page_pictures SET type = NULL, bytes = NULL").run()
+  go = Promise.withResolvers<void>(); came = Promise.withResolvers<void>()
+  const last = get(3)
+  await came.promise
+  await h.a.ok(h.ana, "DELETE", `/v1/chats/${chat}`)
+  go.resolve()
+  assert.equal((await last).status, 404)
+  assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM page_pictures").get()!.n, 0)
 })

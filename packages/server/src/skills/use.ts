@@ -129,7 +129,7 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
   }
 
   const tool: Tool = {
-    ...described, work: "too",
+    ...described, work: "too", reads: true,
     there: (a, chat) => usable(chats.open(a), chats.get(a, chat).bot).some(() => true),
     async run(a, chat, input) {
       if (input.do === "find") return find(a, chat, input.words, Number.isSafeInteger(input.part) && (input.part as number) > 0 ? input.part as number : 1)

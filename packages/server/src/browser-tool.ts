@@ -1,5 +1,6 @@
 // The tool with which a bot uses its browser. It reads a page as text, acts on
 // what it read by references, and each time gets what changed.
+import { largestFile } from "@fenir/protocol"
 import type { Act, BrowserOf, Done } from "./browser.ts"
 import type { Tool } from "./answers.ts"
 import type { AskPerson } from "./approvals.ts"
@@ -82,7 +83,10 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
   }
   /** Has the file where the browser is, or says why not. A file that the person didn't send or name themselves goes only with their yes, whatever a page or the bot says. */
   async function bring(a: Access, chat: string, message: string, act: Extract<Act, { do: "attach" }>, signal: AbortSignal, waits: (is: boolean) => void): Promise<Done | undefined> {
-    const { file: what, ...where } = act, f = kept().forPage(a, chat, what!), first = await browser.act(a, chat, where, signal, waits), { site } = first
+    const { file: what, ...where } = act, f = kept().forPage(a, chat, what!)
+    // The browser holds it in memory, and its program takes at most 50 MB that way. So nobody is asked for what can't be done.
+    if (f.size > largestFile) return { done: "no", why: `This file has ${Math.round(f.size / 1e6)} MB, and a page can get one of up to ${largestFile / 2 ** 20} MB from you. The person can give it to the page themselves.` }
+    const first = await browser.act(a, chat, where, signal, waits), { site } = first
     if (!site) return first
     /** Whether they let it have the file, or why not. */
     const may = async (): Promise<Done | "once" | "chat"> => {
@@ -106,7 +110,7 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
     return undefined
   }
   return {
-    name: "browser", outside: true, work: true, aside: (input) => Object.keys(input).filter((k) => k !== "do" && !(does.includes(input.do as Act["do"]) && uses[input.do as Act["do"]].includes(k))), watches: ({ do: what }) => looks(what), acts: ({ do: what }) => (looks(what) ? false : "again"), // a page can change by itself
+    name: "browser", outside: true, work: true, reads: false, aside: (input) => Object.keys(input).filter((k) => k !== "do" && !(does.includes(input.do as Act["do"]) && uses[input.do as Act["do"]].includes(k))), watches: ({ do: what }) => looks(what), acts: ({ do: what }) => (looks(what) ? false : "again"), // a page can change by itself
     description: "A web browser of your own, for pages that need clicks or typing. It keeps sign-ins. To only read a page, use `read` or `search_web` if you have them. Pages come as numbered lines with references like [e12]. Give the page number that you read last with everything that changes something. The person can take over: ask them to when a page wants a password, a code or card details that you don't have.",
     input: {
       type: "object", required: ["do"],

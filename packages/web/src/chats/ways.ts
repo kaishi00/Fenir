@@ -2,15 +2,16 @@
 import type { How } from "@fenir/protocol"
 import { me } from "../me.ts"
 import { kept, store, useStore } from "../store.ts"
+import { say } from "../words.ts"
 import type { Unsent } from "./saves.ts"
 import { app, chatIn, messagesIn, waitsFor, writingIn, type App } from "./state.ts"
 
 /** `answer`: the one that an interrupt means. A message without any steers. */
 export type Way = { how: "queue" } | { how: "interrupt"; answer: string }
-export const ways: Record<How, { name: string; does: string }> = {
-  steer: { name: "Steer", does: "Read at the next step. Nothing stops" },
-  interrupt: { name: "Interrupt", does: "Stops the answer now and answers this" },
-  queue: { name: "Queue", does: "Waits until the answer is done" },
+export const ways: Record<How, { name: () => string; does: () => string }> = {
+  steer: { name: () => say("Steer", "a way to send"), does: () => say("Read at the next step. Nothing stops.") },
+  interrupt: { name: () => say("Interrupt", "a way to send"), does: () => say("Stops the answer now and answers this.") },
+  queue: { name: () => say("Queue", "a way to send"), does: () => say("Waits until the answer is done.") },
 }
 export const allWays = Object.keys(ways) as How[]
 

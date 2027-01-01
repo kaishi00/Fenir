@@ -18,6 +18,31 @@ async function search(h: Household, p: Person): Promise<{ chat: string; text: st
 }
 
 export const cases: Cases = {
+  // A picture of a page belongs to the chat that read the page. Nobody else gets it, or makes Fenir load it.
+  "page-picture": async (h) => {
+    const png = (mark: string) => Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from(mark)]), all = Object.values(h.people), at = new Map<string, string>(), mine = new Map<string, Buffer>()
+    for (const p of all) {
+      const chat = randomUUID()
+      h.web.page = `<title>${p.name}</title><p>${"What it is about. ".repeat(20)}</p><img src="/bean.png" alt="A bean">`
+      await h.ok(p.key, "POST", "/v1/chats", { id: chat, bot: p.bot, model })
+      await h.ok(p.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: `use read 1 ${JSON.stringify({ what: `${h.web.base}/app` })}` })
+      let last: any
+      await until("the answer", async () => { last = (await h.ok(p.key, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1); return last.from === "model" && last.state !== "writing" })
+      at.set(p.id, `/v1/chats/${chat}/pictures/${/f-[a-f0-9]{8}/.exec(last.text)![0]}/1`)
+    }
+    const asked = () => h.web.asked.filter((q) => q.path === "/bean.png").length, before = asked()
+    const closed = () => others(h, async (me, them) => { await h.same(me.key, "GET", at.get(them.id)!, at.get(them.id)!.replace(/chats\/[^/]+/, `chats/${h.madeUp}`)); assert.equal((await h.call(me.key, "GET", at.get(them.id)!.replace(/chats\/[^/]+/, `chats/${me.chat}`))).status, 404) })
+    await closed()
+    assert.equal(asked(), before)
+    for (const p of all) {
+      mine.set(p.id, h.web.picture = png(h.mark(p.name, "picture of a page")))
+      assert.equal((await h.call(p.key, "GET", at.get(p.id)!)).status, 200)
+    }
+    h.web.picture = undefined
+    await closed()
+    for (const p of all) assert.ok(JSON.stringify((await h.call(p.key, "GET", at.get(p.id)!)).body).includes(mine.get(p.id)!.subarray(8).toString()), "it stays when the site is gone")
+    for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "GET", at.get(h.people.ana.id)!)).status, 401)
+  },
   "web": async (h) => {
     const all = Object.values(h.people), { ana, ben, gia } = h.people, count = async (p: Person) => (await h.ok(p.key, "GET", "/v1/web")).today as number
     for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "GET", "/v1/web")).status, 401)

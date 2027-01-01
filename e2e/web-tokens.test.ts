@@ -40,8 +40,9 @@ test("an answer that the provider cut off counts as an estimate, beside what it 
   await write(page, "end early Only the first half of it")
   await expect(answers(page).last()).toContainText("at least about")
   await page.goto(`${h.base}/settings/tokens`)
-  await expect(page.getByText("23 tokens, counted by the providers")).toBeVisible()
-  await expect(page.getByRole("listitem").filter({ hasText: "Home server" }).getByRole("definition")).toHaveText([/^23\d+% reused$/, /^At least about \d+$/, "None"])
+  await expect(page.getByText("23 tokens, in 14 days")).toBeVisible()
+  await expect(page.getByRole("listitem").filter({ hasText: "Home server" })).toHaveText(/^Home server23\d+% reused$/)
+  await expect(page.locator(".apart").getByRole("definition")).toHaveText([/^At least about \d+$/, /^Answers without a count/])
   assert.equal(p.asked.length, 2)
 })
 

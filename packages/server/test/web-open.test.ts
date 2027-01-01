@@ -106,7 +106,9 @@ test("what is packed small and large, never ends, or comes a byte at a time is g
     ...Object.fromEntries((["gzip", "br", "zstd", "deflate"] as const).map((how): [string, http.RequestListener] => [`/small-${how}`, (_, r) => { r.writeHead(200, { "content-encoding": how }).end({ gzip: zlib.gzipSync, br: zlib.brotliCompressSync, zstd: zlib.zstdCompressSync, deflate: zlib.deflateSync }[how]("Hello")) }])),
     "/endless": (_, r) => { const more = setInterval(() => { for (let i = 0; i < 16; i++) r.write(Buffer.alloc(65536, "x")) }, 5); r.on("close", () => clearInterval(more)) },
     "/slow": (_, r) => { const more = setInterval(() => r.write("x"), 100); r.on("close", () => clearInterval(more)) }, "/silent": () => {},
+    "/photo": (_, r) => { r.writeHead(200, { "content-type": "image/jpeg" }).end(Buffer.alloc(6 * 2 ** 20)) },
   }, {}, 1500)
+  assert.equal((await s.open("http://127.0.0.1:PORT/photo")).bytes.length, 6 * 2 ** 20) // a photo is often larger than any page
   for (const how of ["gzip", "br", "zstd", "deflate"]) assert.equal((await s.open(`http://127.0.0.1:PORT/small-${how}`)).bytes.toString(), "Hello")
   assert.deepEqual(await Promise.all(["gzip", "br", "zstd", "endless", "slow", "silent"].map((x) => s.why(`http://127.0.0.1:PORT/${x}`))), [...Array(4).fill("This is too large: more than 5 MB."), "The site took too long.", "The site took too long."])
 })

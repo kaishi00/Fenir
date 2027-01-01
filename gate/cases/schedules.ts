@@ -75,6 +75,12 @@ export const cases: Cases = {
     })
     for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "GET", "/v1/inbox")).status, 401)
   },
+  "schedule-fails": async (h) => {
+    const fails = { ana: 1, ben: 7, gia: null } as const
+    for (const p of own(h)) await h.ok(p.key, "PUT", "/v1/schedules/fails", { fails: fails[p.name as keyof typeof fails] })
+    for (const p of own(h)) assert.equal((await h.ok(p.key, "GET", "/v1/schedules")).fails, fails[p.name as keyof typeof fails])
+    for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "PUT", "/v1/schedules/fails", { fails: 1 })).status, 401)
+  },
   "zone": async (h) => {
     const zones = { ana: "Europe/Lisbon", ben: "Asia/Tokyo", gia: "America/New_York" } as const
     for (const p of own(h)) await h.ok(p.key, "PUT", "/v1/zone", { zone: zones[p.name as keyof typeof zones] })

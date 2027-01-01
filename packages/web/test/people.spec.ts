@@ -1,5 +1,5 @@
 // Who is here, who is invited, and each person's own devices and password.
-import { button, expect, invite, password, problem, secret, test } from "./app.ts"
+import { button, expect, invite, password, problem, secret, test, signOut } from "./app.ts"
 
 test("the owner invites someone, copies the link once, and withdraws one", { tag: "@account.sign-in" }, async ({ page, open, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
@@ -113,7 +113,7 @@ test("the next person on this browser sees nothing of these lists", { tag: "@app
   await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/account" })
   await expect(page.getByRole("listitem").filter({ hasText: "This device" })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem("fenir.lists"))).toContain("session-1")
-  await button(page, "Sign out").click()
+  await signOut(page)
   await expect(page.getByRole("heading", { name: "Who’s here?" })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem("fenir.lists"))).toBeNull()
 })
@@ -127,4 +127,30 @@ test("a list that changes while it is on its way is there at once, and is asked 
   server.tell({ kind: "changed", what: "devices" })
   await expect(page.getByRole("listitem").filter({ hasText: "Ana's PC" })).toBeVisible({ timeout: 900 })
   await expect.poll(() => server.asked.filter((a) => a === "GET /v1/devices").length).toBe(2)
+})
+
+test("the owner sees what others' commands may take, changes it, and takes a limit away", async ({ page, open }) => {
+  const server = await open("invite-and-join", { signedIn: true, path: "/settings/people" })
+  await page.route("**/v1/people", (r) => r.fulfill({ json: { people: [{ id: "person-1", name: "Ana", role: "owner" }, { id: "person-2", name: "Ben", role: "member" }] } }))
+  await page.reload()
+  const sent: unknown[] = []
+  await page.route("**/v1/portion", (r) => r.request().method() === "PUT" ? (sent.push(r.request().postDataJSON()), r.fulfill({ json: r.request().postDataJSON() })) : r.fallback())
+  await expect(page.getByText("Files of commands: at most 10 GB")).toBeVisible()
+  await button(page, "Change these limits").click()
+  const memory = page.getByLabel("Memory, in % of what all of them may use")
+  await expect(memory).toBeFocused()
+  await memory.fill("200")
+  await button(page, "Save these limits").click()
+  await expect(problem(page)).toHaveText("These are whole numbers from 1 on, and memory goes up to 100%.")
+  await memory.fill("25")
+  await page.getByLabel("GB for files of commands").fill("")
+  // Changed in another window meanwhile. What wasn't typed here is saved as it is now.
+  const other = { memory: 40, processes: 300, disk: 10, hours: 5 }
+  await page.route("**/v1/portion", (r) => r.request().method() === "GET" ? r.fulfill({ json: other }) : r.fallback())
+  server.tell({ kind: "changed", what: "people" })
+  await expect(page.getByLabel("Programs at once")).toHaveValue("300")
+  await button(page, "Save these limits").click()
+  await expect(page.getByText("Files of commands: no limit")).toBeVisible()
+  await expect(button(page, "Change these limits")).toBeFocused()
+  expect(sent).toEqual([{ memory: 25, processes: 300, disk: null, hours: 5 }])
 })

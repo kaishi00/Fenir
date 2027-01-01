@@ -121,13 +121,13 @@ function Remove({ name, shared = false, verb, path, onGone }: { name: string; sh
 }
 
 /** A switch that the owner turns for everyone, with what the server says about the risk. `trying`: said while it is being turned on, if that takes a moment. */
-export function Allow({ name, note, on: was, path, trying, onLost, onDone }: { trying?: string; name: string; note: string; on: boolean; path: string; onLost: () => void; onDone: (on: boolean) => void }) {
+export function Allow({ name, note, on: was, path, trying, onLost, onDone, body = (on) => ({ on }) }: { /** What is sent, if not only `on`. */ body?: (on: boolean) => Record<string, unknown>; trying?: string; name: string; note: string; on: boolean; path: string; onLost: () => void; onDone: (on: boolean) => void }) {
   const [asked, setAsked] = useState<boolean>(), [problem, setProblem] = useState(""), on = asked ?? was, id = useId()
   async function turn() {
     if (asked !== undefined) return
     setAsked(!on)
     setProblem("")
-    try { await ask("PUT", path, { on: !on }); onDone(!on) } catch (e) { if (e instanceof NoAnswer) onLost(); setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? "Whether it changed isn’t known yet." : "It stays as it was."}`) } finally { setAsked(undefined) }
+    try { await ask("PUT", path, body(!on)); onDone(!on) } catch (e) { if (e instanceof NoAnswer) onLost(); setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? "Whether it changed isn’t known yet." : "It stays as it was."}`) } finally { setAsked(undefined) }
   }
   return <div><div className="turn"><div><b id={id}>{name}</b><p className="small muted">{note.split(/(https:\/\/\S*[^\s.,])/).map((x, i) => (i % 2 ? <a key={i} className="text-button" href={x} target="_blank" rel="noopener noreferrer">{new URL(x).hostname}</a> : x))}</p></div>
       <button className="switch" role="switch" aria-checked={on} aria-disabled={asked !== undefined} aria-labelledby={id} onClick={() => void turn()} /></div>

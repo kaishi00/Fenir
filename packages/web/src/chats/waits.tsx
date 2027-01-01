@@ -7,7 +7,7 @@ import { Icon } from "../icon.tsx"
 import { rise } from "../motion.ts"
 import { pathOf } from "../places.ts"
 import { useStore } from "../store.ts"
-import { bringBack, intoBox } from "./back.ts"
+import { boxOf, bringBack, intoBox } from "./back.ts"
 import { Pop, through, typesHere } from "./menu.tsx"
 import { changeWaiting, dropWaiting } from "./send.ts"
 import { pickAgain, With } from "./skills.tsx"
@@ -35,7 +35,7 @@ export function Waits({ chat, name, onProblem }: { chat: string; name: string; o
         pickAgain(pathOf({ id: "chat", chat }), skills.flatMap((s) => (s.id !== null && s.name !== null ? [{ id: s.id, name: s.name }] : [])))
         intoBox(chat, text)
       }
-      else if (typesHere()) document.querySelector<HTMLElement>("#message")?.focus()
+      else if (typesHere()) boxOf(pathOf({ id: "chat", chat }))?.focus()
     } catch (e) { onProblem((e as Error).message) } finally { setActs(({ [id]: _, ...rest }) => rest) }
   }
   if (!all.length) return <p className="unseen" role="status" />
@@ -43,7 +43,7 @@ export function Waits({ chat, name, onProblem }: { chat: string; name: string; o
   return <div className="waits" data-whole={whole ? "" : undefined}>
     <p className="small muted" role="status">{held ? `${name[0]!.toUpperCase()}${name.slice(1)} didn’t get to ${all.length === 1 ? "this one. It goes" : "these. They go"} when you send ${all.length === 1 ? "it" : "them"}.` : all.every((w) => w.how === "steer") ? `Waiting for ${all.length === 1 && all[0]!.files?.length === 1 ? "its file" : "their files"}, while ${name} goes on` : `Waiting until ${name} is done`}</p>
     <ul aria-label="Messages that wait">{shown.map((w) => {
-      const does = acts[w.id], words = (w.text.trim() || w.files?.[0]?.name || "").slice(0, 40), empty = !w.text.trim() && !!w.files?.every((f) => "state" in f && (f.state === "gone" || f.state === "failed")), steers = w.how === "steer" && !w.held, choices: [Act, string, string?][] = empty ? [["remove", "Remove"]] : [...(works ? [steers ? ["queue", ways.queue.name, ways.queue.does] : ["steer", ways.steer.name, ways.steer.does], ...(writing === undefined ? [] : [["interrupt", ways.interrupt.name, ways.interrupt.does]])] as [Act, string, string][] : []), ["edit", "Edit", "Goes back into the message box"], ["remove", "Remove"]]
+      const does = acts[w.id], words = (w.text.trim() || w.files?.[0]?.name || "").slice(0, 40), empty = !w.text.trim() && !!w.files?.every((f) => "state" in f && (f.state === "gone" || f.state === "failed")), steers = w.how === "steer" && !w.held, choices: [Act, string, string?][] = empty ? [["remove", "Remove"]] : [...(works ? [steers ? ["queue", ways.queue.name(), ways.queue.does()] : ["steer", ways.steer.name(), ways.steer.does()], ...(writing === undefined ? [] : [["interrupt", ways.interrupt.name(), ways.interrupt.does()]])] as [Act, string, string][] : []), ["edit", "Edit", "Goes back into the message box"], ["remove", "Remove"]]
       return <Row key={w.id}>
         <div>{w.text.trim() && <p>{w.text}</p>}{w.files && <Beside files={w.files} />}{w.skills && <With skills={w.skills} />}</div>
         {does ? <span className="small muted" role="status">{doing[does]}</span> : "on" in w ? <span className="small muted" role="status">{w.on === "waiting" ? "Waits for the connection" : "Sending"}{w.on === "waiting" && <button type="button" className="text-button" onClick={() => bringBack(w.id)}>Take it back</button>}</span> : <>

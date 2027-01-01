@@ -30,12 +30,14 @@ export const problem = (page: Page) => page.getByRole("alert").filter({ visible:
 /** Writes into a password, whatever it is called on that screen. */
 export const secret = (page: Page, label = "Password") => page.getByLabel(label, { exact: true })
 
+/** What Home says of how things stand, to Ana. */
+export const atHome = /^(What’s on your mind, Ana\?|Nothing needs you right now\.|.+ needs? you\.)$/
 /** Ana, in on this browser. */
 export async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Name").fill("Ana")
   await secret(page).fill(password)
   await page.keyboard.press("Enter")
-  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: atHome })).toBeVisible()
 }
 /** The settings are at the side on a computer and at the bottom on a phone. */
 export const settings = (page: Page) => page.getByRole("link", { name: /Settings$/ })
@@ -46,6 +48,17 @@ export const says = (server: { next(): boolean }): Promise<void> => expect.poll(
 export const sent = (server: { asked: string[] }, n: number): Promise<void> => expect.poll(() => server.asked.filter((a) => a === "POST /v1/chats/chat-2/messages").length).toBe(n)
 /** The app is connected for updates. What is said before that, it finds only by loading. */
 export const listens = (server: { asked: string[] }): Promise<void> => expect.poll(() => server.asked).toContain("GET /v1/updates")
+/** One of the settings, in their list. */
+export const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: new RegExp(`^${name}`) })
+
+/** From any of them. On a phone the list is a page of its own. */
+export async function signOut(page: Page): Promise<void> {
+  const back = page.getByRole("link", { name: "Back to the settings" })
+  await expect(back.or(button(page, "Sign out")).filter({ visible: true }).first()).toBeVisible()
+  if (await back.isVisible()) await back.click()
+  await button(page, "Sign out").click()
+}
+
 /** Where one writes a message. */
 export const box = (page: Page) => page.getByLabel("Message", { exact: true })
 export async function write(page: Page, text: string): Promise<void> {

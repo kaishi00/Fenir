@@ -66,7 +66,7 @@ test("of what was missed only the last counts", { tags: ["remind.on-time"] }, ()
 
 test("what isn't a time or a repeat is refused, and models read the rest in words", () => {
   for (const at of ["2027-02-30T09:00", "2027-01-05T25:00"]) assert.throws(() => nextAfter({ at, zone: ny, repeat: null }, 0), /no such/)
-  for (const bad of [{ unit: "minute", every: 14 }, { unit: "day", days: [1] }, { unit: "month", nth: 2 }, { unit: "month", nth: 0, days: [1] }, { unit: "week", days: [8] }, { unit: "hour" }, { unit: "day", until: "soon" }]) assert.throws(() => parseRepeat(bad), JSON.stringify(bad))
+  for (const bad of [{ unit: "minute", every: 0 }, { unit: "day", days: [1] }, { unit: "month", nth: 2 }, { unit: "month", nth: 0, days: [1] }, { unit: "week", days: [8] }, { unit: "hour" }, { unit: "day", until: "soon" }]) assert.throws(() => parseRepeat(bad), JSON.stringify(bad))
   assert.equal(repeatInWords({ unit: "week", every: 2, days: [2] }), "every 2 weeks on Tuesday")
   assert.equal(repeatInWords({ unit: "month", every: 1, days: [5], nth: -1, until: "2027-06-30" }), "every month on the last Friday until 2027-06-30")
   assert.equal(momentInWords(Date.parse("2027-01-08T20:00:00Z"), ny), "Friday, January 8, 2027 at 3:00 PM (America/New_York)")

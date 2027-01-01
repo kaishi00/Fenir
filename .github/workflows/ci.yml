@@ -46,7 +46,7 @@ jobs:
           - { os: windows-latest, part: 1/2, name: windows-1 }
           - { os: windows-latest, part: 2/2, name: windows-2 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -85,6 +85,7 @@ jobs:
           node scripts/release/bundle.ts ${{ runner.os == 'Linux' && 'linux-x64' || 'mac-arm64' }} 0.0.1 "$RUNNER_TEMP"
           mkdir "$RUNNER_TEMP/files"
           name=$(cd "$RUNNER_TEMP" && ls -d fenir-0.0.1-*)
+          node scripts/stage4/try-update.ts key "$RUNNER_TEMP/$name"
           XZ_OPT=-1 tar -C "$RUNNER_TEMP" -cJf "$RUNNER_TEMP/files/$name.tar.xz" "$name"
           node scripts/release/list.ts 0.0.1 "$GITHUB_SHA" "$RUNNER_TEMP/files"
           # GitHub's Linux has a Node where sudo looks, which a person's computer hasn't.
@@ -98,7 +99,11 @@ jobs:
             if (why) throw new Error(why)'; fi
           test "$(fenir code)" = "$(sed -n 's/.*Set-up code: //p' <<<"$said")"
           curl -fsS http://127.0.0.1:8420/ | grep '<title>'
-          LEAVE=1 node scripts/stage4/own-account.ts "$(sed -n 's/.*Set-up code: //p' <<<"$said")"
+          mkdir "$RUNNER_TEMP/updates"
+          node scripts/stage4/try-update.ts go "$RUNNER_TEMP/$name" "$RUNNER_TEMP/updates"
+          fenir status | grep "Fenir 0.0.7 runs"
+          # Only now, since it leaves a command running, which an update by itself would wait for.
+          LEAVE=1 node scripts/stage4/own-account.ts "$(fenir code)"
           sudo sh scripts/setup/remove.sh
           if pgrep -fl "sleep 987"; then exit 1; fi
           sudo sh scripts/setup/remove.sh # again, as after one that was cut off
@@ -110,7 +115,7 @@ jobs:
           pgrep -u "$(id -un)" -f "^/opt/fenir/node .*/runner/src/main.ts run"
           if pgrep -fl -u nobody "^/opt/fenir/"; then exit 1; fi
           sudo env SUDO_USER=nobody sh scripts/setup/remove.sh --data
-          for left in /opt/fenir /opt/fenir-browsers /var/lib/fenir /var/lib/fenir-home "/Library/Application Support/Fenir" /usr/local/bin/fenir ~/.fenir /etc/systemd/system/fenir* /Library/LaunchDaemons/dev.fenir*; do
+          for left in /opt/fenir /opt/fenir.before /opt/fenir-update /opt/fenir-browsers /var/lib/fenir /var/lib/fenir-home "/Library/Application Support/Fenir" /usr/local/bin/fenir ~/.fenir /etc/systemd/system/fenir* /Library/LaunchDaemons/dev.fenir*; do
             if [ -e "$left" ]; then echo "$left is still there"; exit 1; fi
           done
           if pgrep -fl "^/opt/fenir/" || id fenir || id _fenir; then exit 1; fi
@@ -126,7 +131,7 @@ jobs:
   windows-server:
     name: The server's own identity (Windows)
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
         with:
@@ -139,9 +144,13 @@ jobs:
       # A release, which the last of the checks install.
       - run: pnpm --filter @fenir/web build
       - run: node scripts/release/bundle.ts windows-x64 0.0.1 release
-      - shell: pwsh
-        timeout-minutes: 20 # before the job's own, so that its log says where it stood
-        run: scripts/stage4/windows-owner.ps1
+      # Each in a step of its own: a computer of GitHub's that goes away leaves no log, only the name of the step. One that waits too long ends by itself and leaves its log.
+      - { name: 'windows-owner: install', shell: pwsh, timeout-minutes: 5, run: scripts/stage4/windows-owner.ps1 install }
+      - { name: 'windows-owner: household', shell: pwsh, timeout-minutes: 10, run: scripts/stage4/windows-owner.ps1 household }
+      - { name: 'windows-owner: failed-update', shell: pwsh, timeout-minutes: 7, run: scripts/stage4/windows-owner.ps1 failed-update }
+      - { name: 'windows-owner: another-account', shell: pwsh, timeout-minutes: 5, run: scripts/stage4/windows-owner.ps1 another-account }
+      - { name: 'windows-owner: remove', shell: pwsh, timeout-minutes: 3, run: scripts/stage4/windows-owner.ps1 remove }
+      - { name: 'windows-owner: release', shell: pwsh, timeout-minutes: 18, run: scripts/stage4/windows-owner.ps1 release }
 
   # The web app in a real browser, on a computer's and a phone's size. The answers are recorded ones.
   web:
@@ -192,12 +201,46 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # The desktop app itself, with the real server behind it.
+  desktop:
+    name: Desktop app (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ^26.15.1
+      - run: npm install --global pnpm@12.31.0
+      - run: pnpm install --frozen-lockfile
+      - run: node packages/desktop/node_modules/electron/install.js
+      # Ubuntu keeps ordinary programs from making a sandbox of their own, so Chromium's helper gets the right to, as it does when an app is installed.
+      - if: runner.os == 'Linux'
+        run: |
+          helper=$(readlink -f packages/desktop/node_modules/electron/dist/chrome-sandbox)
+          sudo chown root:root "$helper"
+          sudo chmod 4755 "$helper"
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}pnpm test:desktop
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: behaviors-desktop-${{ matrix.os }}
+          path: behaviors-desktop.jsonl
+          if-no-files-found: error
+          overwrite: true
+
   # What each promise in contract/behaviors.ts is backed by, at this commit
   # (CONTRIBUTING.md). The table is on the run's summary page.
   behaviors:
     name: Behaviors
     if: ${{ !cancelled() }}
-    needs: [test, web, joined]
+    needs: [test, web, joined, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -241,7 +284,7 @@ jobs:
   gate:
     name: CI Gate
     if: always()
-    needs: [config, test, windows-server, web, joined, crossing, behaviors]
+    needs: [config, test, windows-server, web, joined, desktop, crossing, behaviors]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

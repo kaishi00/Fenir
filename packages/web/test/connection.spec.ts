@@ -1,5 +1,5 @@
 // What someone notices of a slow connection, or of none.
-import { answers, box, button, chat, expect, listens, lists, says, sent, settings, test, write } from "./app.ts"
+import { answers, atHome, box, button, chat, expect, listens, lists, says, sent, settings, tab, test, write } from "./app.ts"
 
 const inChat = { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }
 const saved = (page: import("@playwright/test").Page) => page.evaluate(() => new Promise<unknown[]>((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => { if (!r.result.objectStoreNames.contains("saved")) return done([]); const k = r.result.transaction("saved").objectStore("saved").getAllKeys(); k.onsuccess = () => { r.result.close(); done(k.result) } } }))
@@ -167,6 +167,7 @@ test("the connection log says how long things took, and no word of a chat", asyn
   await expect(answers(page)).toContainText("Hello Ana")
   if (test.info().project.name === "phone") await button(page, "Back to the chats").or(page.getByRole("link", { name: "Back to the chats" })).click()
   await settings(page).click()
+  await tab(page, "Devices").click()
   await button(page, "Copy the connection log").click()
   await expect(page.getByText("Copied")).toBeVisible()
   const log = await page.evaluate(() => navigator.clipboard.readText())
@@ -187,7 +188,7 @@ test("copying works on a page without HTTPS too, as in most homes", async ({ pag
 
 test("one can write in a chat that is still loading", { tag: "@app.slow-connection" }, async ({ page, open }) => {
   const server = await open("first-chat", { ...inChat, after: "PATCH /v1/chats/chat-2", path: "/" })
-  await expect(page.getByRole("heading", { name: "Sessions" }).first()).toBeAttached()
+  await expect(page.getByRole("heading", { name: atHome })).toBeVisible()
   await page.evaluate(() => new Promise<void>((done) => { const r = indexedDB.deleteDatabase("fenir"); r.onsuccess = r.onblocked = () => done() }))
   server.slowMs = 1200
   await page.goto(`${server.url}/chat/chat-2`)
@@ -308,7 +309,11 @@ test.describe("with the app kept on the device", () => {
   for (const writes of [false, true]) test(`back after ten minutes, a page ${writes ? "with something half written stays as it is" : "moves to a new version"}`, { tag: "@app.saved-copy" }, async ({ page, open }) => {
     const server = await open("reminders", { signedIn: true, after: "POST /v1/schedules/schedule-2/answer", path: "/coming-up" }), old = () => page.evaluate(() => (window as any).old === true).catch(() => true), words = page.getByLabel("What to remind you of")
     await button(page, "Add a reminder").click()
-    if (writes) await words.pressSequentially("Water the")
+    if (writes) {
+      await words.pressSequentially("Water the")
+      // A field that one wrote in later, and that is gone again.
+      await page.evaluate(() => { const e = document.body.appendChild(document.createElement("input")); e.dispatchEvent(new Event("input", { bubbles: true })); e.remove() })
+    }
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
     await page.evaluate(() => { (window as any).old = true; navigator.serviceWorker.addEventListener("controllerchange", () => { (window as any).came = true }) })
     server.newer = true

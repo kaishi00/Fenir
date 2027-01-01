@@ -7,7 +7,7 @@ For whoever builds a part. The [plan](https://claude.ai/artifact/5AJY4RY8s2UMoeB
 | 1. Steer, Interrupt and Queue in every chat | After tasks brought the core of Steer to main. Below |
 | 2. Drawing | First, below |
 | 3. Pictures in answers | After pictures in files and page reading in web search |
-| 4. Sound and video | After files |
+| 4. Sound and video | After files. First step below |
 | 5. Files from a bot's working folder | After files that bots make |
 | 6. Recordings sent to a model as sound | After 4. The first try on Eric's plan needs a separate yes |
 | 7. Pages one can touch | Off until leak tests pass in Safari, Firefox and Chromium, WebRTC included |
@@ -66,3 +66,29 @@ Limits: 1,000 places and 8 series in a chart, 8 parts in a share, 20,000 charact
 Tests: `test/rich.test.ts` (reading), `test/drawn.spec.ts` (the app), `test/weight.spec.ts` (nothing over 50 ms), `e2e/web-drawn.test.ts` (with the real server, and without a connection).
 
 Not tried: how often real models use these well, and Safari and Firefox.
+
+# Part 3: Pictures in answers
+
+A page that a bot reads says where its pictures are, and the bot can show one: `![what it shows](f-1a2b3c4d/2)` is the second picture of that page.
+
+- **`long/html.ts` finds them.** All of them but signs, buttons, what the page marks as decoration, and SVGs, which can hold programs. It goes by its `alt`, the words under it, or the name of its file. In the text stands `[picture 2: A bean]`, and nothing of its address. The bot hears how to show one only with a piece that has some, so other requests cost nothing more.
+- **Fenir gets it from the site,** at `GET /v1/chats/:chat/pictures/:code/:nr`, by the same rules as a page: nothing at home, as large as any file here can be (25 MB), and only JPEG, PNG, GIF and WebP by their bytes. It is loaded when someone looks at it, and kept in `page_pictures` until the chat or the page goes.
+- **A bot can't name an address.** It can only pick a picture that the page had, so it can't put anything private into one. Any other address in an answer stays a link.
+- The app keeps the last ones on the device, like those in files.
+
+Not yet: pictures of pages that only Firecrawl can draw, those in a PDF, and what a task read, in the chat that it came from. Pictures that a bot makes as a file come with the files that bots make.
+
+Tests: `long-html.test.ts`, `web-pages.test.ts`, `gate/cases/web.ts`, `packages/web/test/drawn.spec.ts`, `e2e/web-search.test.ts`.
+
+# Part 4: Sound and video
+
+First step, sending and playing. What a bot gets of a recording comes next, and until then it gets the name and hears that it can't hear it. The message box says so before one sends.
+
+- **Told by the first bytes,** in `packages/protocol/src/media.ts`, by the app and the server alike. As large as the owner allows (`/v1/largest`, in the settings under People; 500 MB at first, or no limit), where other files stay at 25 MB, so a large file has to show what it is with its first piece. Once all is there, `played` in `kept/types.ts` looks whether an MP4 or WebM has a picture or only sound, and reads at most 4 MB for that.
+- **Played from `GET /v1/files/:file/content`,** which answers with the part that is asked for (`Range`). So it plays before all of it has loaded, and one can jump. Nobody but its owner gets any of it, as with every file.
+- **The player is the browser's own.** Only one that is near the screen asks for its length and first picture, and one that starts stops the others.
+- **A file with the least left goes first** when several upload, so a photo doesn't wait for a video. Those of a message that was sent go before the others.
+
+Not yet: what is said in it as text, stills from a video, voice messages. Not tried: Safari and an iPhone, and a real 500 MB file. A browser that can't play a kind offers to download it.
+
+Tests: `files.test.ts` ("sound and video"), `packages/web/test/files.spec.ts`, `e2e/web-play.test.ts`. The recordings are in `e2e/media/`.
