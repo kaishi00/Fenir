@@ -218,6 +218,28 @@ test("the list is as wide as one drags it, collapses, and stays so", async ({ pa
   await expect.poll(width).toBe(276)
 })
 
+test("a chat is in its bot's color, and beside a panel the panel gives way first, then the list", async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "there is one thing at a time")
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" })
+  const list = page.getByRole("navigation", { name: "Main" }), back = (e: Element) => getComputedStyle(e).backgroundColor, width = async (of: string) => (await page.locator(of).boundingBox())!.width
+  const header = page.locator("header.top"), face = page.locator(".top-face .face")
+  await expect(header).toHaveText(/with Kiko/)
+  await expect.poll(() => header.evaluate(back)).toBe(await face.evaluate(back)) // it turns into it
+  expect(await list.locator("a[data-chosen]").evaluate((e) => getComputedStyle(e, "::before").backgroundColor)).toBe(await header.evaluate(back))
+  await button(page, "Profile").click()
+  await expect.poll(async () => (await header.boundingBox())!.width).toBe(1280 - 252)
+  await expect.poll(() => width("main")).toBeLessThan(1280 - 252 - 300)
+  await page.setViewportSize({ width: 840, height: 800 })
+  await expect.poll(() => width("main")).toBe(340)
+  expect(await width("nav.list")).toBeGreaterThan(200)
+  await page.setViewportSize({ width: 790, height: 800 })
+  await expect.poll(() => width("nav.list")).toBe(88)
+  await expect.poll(() => width("main")).toBeGreaterThanOrEqual(340)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect.poll(() => width("nav.list")).toBe(252)
+})
+
 test("back goes back", async ({ page, open }) => {
   await open("sign-in", inside)
   await settings(page).click()
