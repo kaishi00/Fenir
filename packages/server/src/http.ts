@@ -8,6 +8,7 @@ import { openAccounts, type Accounts } from "./accounts.ts"
 import { asksOf, openAnswers, type Answers, type Tool } from "./answers.ts"
 import { askPerson, openApprovals, type Approvals } from "./approvals.ts"
 import { openViews, type Views } from "./views.ts"
+import { openReaches } from "./browser-reach.ts"
 import { openBrowser, type BrowserOf } from "./browser.ts"
 import { browserTool } from "./browser-tool.ts"
 import { openChats, type Chats } from "./chats.ts"
@@ -145,11 +146,14 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o)
   const remembers = (person: string) => { updates.tell("memory", person); reader.remembered(server.access(person, server.personalSpace(person))) }, meaning = openMeaning(server, o.meaning, () => updates.tell("models")), memory = openBoundary(openMemory(server, chats, o.now, remembers, meaning), chats, remembers, o.now, o.otherMemory)
   const onWeb = openWeb(server, { ...o, changed: () => updates.tell("web") })
-  const long = openLong(server, chats, (a, chat) => answers.left(a, chat), o.now, (a, chat, address, signal) => pages.open(a, chat, address, signal))
+  const long = openLong(server, chats, (a, chat) => answers.left(a, chat), o.now, (...of) => pages.open(...of))
   const names = openNames(server), pages: Pages = openPages(chats, long.save, openOutside(openHome({ networks: onWeb.home }), { names: names.all, also: o.openAt }), o.now, onWeb.draws)
   const appAsks = o.appAsks ?? openAppAsks(server, people)
   const jobs = openJobs(server, chats, commands, runnerAsks, o)
-  const browser = openBrowser(chats, commands, runnerAsks, onWeb.home, appAsks, o.now), approvals = openApprovals(chats, o.now), views = openViews({
+  const browser = openBrowser(chats, commands, runnerAsks, onWeb.home, openReaches(server, {
+    saved: () => ({ home: "closed", administer: false }), // nobody can set it yet
+    port: () => (web.address() as AddressInfo | null)?.port, doors: names.doors,
+  }), appAsks, o.now), approvals = openApprovals(chats, o.now), views = openViews({
     // A picture can say that the browser was given back when the answer to that was lost.
     watch: (a, chat, send, signal) => browser.watch(a, chat, (p) => { if (p.turn === "bot") tasks.gaveBack(a, chat); return send(p) }, signal),
   }, o)

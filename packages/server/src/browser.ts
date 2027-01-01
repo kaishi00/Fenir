@@ -2,12 +2,14 @@
 // computer or in Fenir's app on theirs, never in the server, and this asks for
 // what is done in it. Each bot's is in one place at a time. Whose it is comes
 // from the access and the chat, never from who asks.
+import { randomUUID } from "node:crypto"
 import { setTimeout as pause } from "node:timers/promises"
 import { integer, largestFile, list, object, oneOf, text } from "@fenir/protocol"
 import type { Act, Done, Given, Input, Picture, Shot } from "@fenir/browser"
 import type { Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
 import type { RunnerAsks } from "./runner-asks.ts"
+import type { openReaches } from "./browser-reach.ts"
 import { NotFound, type Access } from "./storage.ts"
 
 export type { Act, Done, Input, Picture }
@@ -45,9 +47,13 @@ function parsePicture(x: unknown): Picture {
   }
 }
 
-export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "preparing" | "platform">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[] = () => [], appAsks?: Pick<RunnerAsks, "ask" | "connected" | "of">, now: () => number = Date.now) {
+type What = { do: string; bot?: string; [more: string]: unknown }
+
+export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "preparing" | "platform">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[], far: ReturnType<typeof openReaches>, appAsks?: Pick<RunnerAsks, "ask" | "connected" | "of">, now: () => number = Date.now) {
   /** `home`: what else is home, as the owner says. */
-  const send = (a: Access, runner: string, what: object, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home() }, how)
+  const send = (a: Access, runner: string, what: What, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home(), ...(what.bot === undefined ? {} : { reach: { ...far(a, what.bot), run, at: ++sent } }) }, how)
+  let sent = 0
+  const run = randomUUID()
   /** The bots whose browser is in an app, by space and bot: which one. And what is known of how busy each is. */
   const inApp = new Map<string, string>(), doing = new Map<string, { now: number; last: number }>(), keyOf = (a: Access, bot: string) => `${a.space} ${bot}`
   const appOf = (a: Access, bot: string): string | undefined => {
@@ -90,7 +96,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
   }
   const known = (a: Access, bot: string) => chats.open(a).prepare("UPDATE bots SET browsed = 1 WHERE browsed = 0 AND id = ?").run(bot)
   const busy = (a: Access, bot: string) => doing.getOrInsertComputed(keyOf(a, bot), () => ({ now: 0, last: 0 }))
-  async function ask(a: Access, what: { bot: string; do: string; [more: string]: unknown }, how: Parameters<RunnerAsks["ask"]>[4] = {}): Promise<unknown> {
+  async function ask(a: Access, what: What & { bot: string }, how: Parameters<RunnerAsks["ask"]>[4] = {}): Promise<unknown> {
     const app = appOf(a, what.bot)
     if (app !== undefined) return toApp(a, app, what, how)
     const runner = await reach(a, how.signal)
@@ -107,7 +113,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
     doing.catch(() => tidied.delete(a.space))
     return doing
   }
-  async function clean(a: Access, to: (what: object) => Promise<unknown>): Promise<void> {
+  async function clean(a: Access, to: (what: What) => Promise<unknown>): Promise<void> {
     const db = chats.open(a)
     const kept = list(await to({ do: "kept" }), "kept", (x) => { const k = object(x, "bot"); return { bot: text(k.bot, "bot"), chats: list(k.chats, "chats", (c) => text(c, "chat")) } })
     for (const { bot, chats: its } of kept) {
@@ -179,6 +185,11 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
     /** Whether this person's bots can have a browser now, here or in the app that they have open. */
     there: (a: Access): boolean => isHere(a) || !!appAsks?.of(a.space).length,
     gone,
+    /** How far this bot may go was changed. What is open and may not be any more ends, if its browser runs, also one from before the server started. Otherwise it counts from the next start. Throws if that computer doesn't answer, since then nobody knows. */
+    async goes(a: Access, bot: string): Promise<void> {
+      try { commands.ready(a) } catch (e) { if (e instanceof Refused) return; throw e } // no such computer, so nothing is open there
+      await send(a, await reach(a), { do: "reach", bot }, {})
+    },
   }
 }
 export type BrowserOf = ReturnType<typeof openBrowser>
