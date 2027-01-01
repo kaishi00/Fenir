@@ -9,16 +9,17 @@ import { share } from "./list.ts"
 
 /** A switch for each bot. One that has it from its own chats keeps it until the file is deleted. */
 export function Given({ of: f }: { of: KeptFile }) {
-  const bots = useBots(), [turns, setTurns] = useState<Record<string, boolean>>({}), [problem, setProblem] = useState(""), under = useId(), busy = useRef(new Set<string>())
+  const bots = useBots(), [turns, setTurns] = useState<Record<string, boolean>>({}), [problem, setProblem] = useState(""), under = useId(), wanted = useRef(new Map<string, boolean>())
   async function turn(bot: string, on: boolean) {
-    if (busy.current.has(bot)) return
-    busy.current.add(bot)
+    const going = wanted.current.has(bot)
+    wanted.current.set(bot, on)
     setProblem("")
     setTurns((t) => ({ ...t, [bot]: on }))
-    try { await share(f.id, bot, on) } catch (e) {
+    if (going) return // the last tap counts, once the one before is through
+    try { for (let now: boolean | undefined; now !== wanted.current.get(bot);) await share(f.id, bot, now = wanted.current.get(bot)!) } catch (e) {
       if (e instanceof Over) return
       setProblem(e instanceof NoAnswer ? say("Fenir can’t be reached. Whether this was changed isn’t known yet.") : (e as Error).message)
-    } finally { busy.current.delete(bot); setTurns(({ [bot]: _, ...t }) => t) }
+    } finally { wanted.current.delete(bot); setTurns(({ [bot]: _, ...t }) => t) }
   }
   return <>
     <p className="muted">{say("A bot with this file can read it in all of its chats. What it remembers stays its own.")}</p>

@@ -1,4 +1,5 @@
 // Files: into a message by button, dropping and pasting, on their way with it, and on the page that has them all.
+import type { KeptFile } from "@fenir/protocol"
 import type { Page } from "@playwright/test"
 import { painted } from "../../../e2e/paint.ts"
 import { answers, blind, box, button, chat, expect, problem, taken, test, write } from "./app.ts"
@@ -397,6 +398,27 @@ test("one tap gives a file to another bot, and takes it back", { tag: "@file.rea
   await moss.click()
   await expect(moss).not.toBeChecked()
   expect(server.asked.filter((a) => a.includes("/bots/"))).toEqual([expect.stringMatching(/^PUT .*\/bots\/bot-2$/), expect.stringMatching(/^DELETE .*\/bots\/bot-2$/)])
+  // A second tap while the first is on its way counts too. In a search it is the same.
+  const kept = async () => (await page.evaluate(() => JSON.parse(localStorage.getItem("fenir.files")!)) as { files: KeptFile[] }).files.find((f) => f.name === "Rent.md")!
+  await expect.poll(async () => (await kept()).bots.length).toBe(1) // what was taken back is answered
+  const asked: string[] = [], rent = await kept()
+  let given = rent.bots
+  await page.route(/\/v1\/files(\?words=|\/[^/]+\/bots\/)/, async (r) => {
+    const how = r.request().method(), file = () => ({ ...rent, bots: given })
+    if (how === "GET") return r.fulfill({ json: { files: [file()], next: null } })
+    asked.push(how)
+    await new Promise((done) => setTimeout(done, 300))
+    given = how === "PUT" ? [...rent.bots, { id: "bot-2", given: true }] : rent.bots
+    return r.fulfill({ json: { file: file() } })
+  })
+  await page.getByRole("searchbox", { name: "Search your files by name" }).fill("Rent")
+  await expect(moss).not.toBeChecked()
+  await moss.click()
+  await expect(moss).toBeChecked()
+  await moss.click()
+  await expect(moss).not.toBeChecked()
+  await expect.poll(() => asked).toEqual(["PUT", "DELETE"])
+  await expect(moss).not.toBeChecked()
   await bots.click()
   await expect(moss).toBeHidden()
 })

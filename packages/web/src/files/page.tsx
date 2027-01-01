@@ -51,7 +51,7 @@ export function Files({ me }: { me: Me }) {
 
 const states = { arriving: "On its way", stalled: "Still on the device that it was added on", reading: "Fenir is reading it" }
 function One({ of: f, onGone }: { of: KeptFile; onGone: (goes: boolean) => void }) {
-  const many = useBots().length > 1, [shares, setShares] = useState(false), [sure, setSure] = useState(false), [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), opener = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null)
+  const many = useBots().length > 1 || f.bots.some((b) => b.given), [shares, setShares] = useState(false), [sure, setSure] = useState(false), [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), opener = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null)
   const up = useStore(app, (a) => a.uploads.find((u) => u.id === f.id && u.state === "going")), data = useStore(app, (a) => a.data), here = f.state === "ready" || f.state === "reading", chats = chatsOf(f.chats), versions = f.made?.versions.length ?? 0
   useLayoutEffect(() => { if (sure) box.current?.focus({ preventScroll: true }) }, [sure])
   const keep = () => { setSure(false); setProblem(""); opener.current?.focus() }

@@ -42,8 +42,8 @@ const onlyThere = `${uses} SELECT DISTINCT u.file AS id FROM uses u JOIN message
   AND NOT EXISTS (SELECT 1 FROM waiting_files x JOIN waiting w ON w.nr = x.waiting JOIN files f ON f.id = x.file WHERE coalesce(f.first, f.id) = u.file AND w.text IS NOT NULL AND w.chat NOT IN (${withTasks}))
   AND NOT EXISTS (SELECT 1 FROM file_bots b JOIN files f ON f.id = b.file WHERE coalesce(f.first, f.id) = u.file AND b.given = 1 AND b.bot <> (SELECT bot FROM chats WHERE id = ?1))`
 /** Of `file_bots b` and `files f`: whether this bot has the file, or a version of it, from a message or because it made it. */
-const ofItself = `EXISTS (SELECT 1 FROM files v LEFT JOIN message_files x ON x.file = v.id LEFT JOIN waiting_files y ON y.file = v.id LEFT JOIN waiting w ON w.nr = y.waiting AND w.text IS NOT NULL JOIN chats c ON c.id = w.chat OR c.id IN (SELECT chat FROM messages WHERE id = x.message OR id = v.made)
-  WHERE (v.id = f.id OR v.first = f.first) AND (c.bot = b.bot OR v.maker = b.bot))`
+const ofItself = `EXISTS (SELECT 1 FROM files v WHERE (v.id = f.id OR v.first = f.first) AND (v.maker = b.bot
+  OR EXISTS (SELECT 1 FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = b.bot AND (m.id = v.made OR m.id IN (SELECT message FROM message_files WHERE file = v.id)))))`
 /** Where paper has another size than in the rest of the world, by the time zone. */
 const letters = /^(?:US\/|Canada\/|Pacific\/Honolulu$|America\/(?!Argentina|Araguaina|Asuncion|Bahia|Belem|Boa_Vista|Buenos_Aires|Campo_Grande|Cuiaba|Eirunepe|Fortaleza|Guayaquil|La_Paz|Lima|Maceio|Manaus|Montevideo|Noronha|Porto_|Recife|Rio_Branco|Santarem|Sao_Paulo))/
 
@@ -63,10 +63,22 @@ function named(name: string): string {
   return `${letters.slice(0, longestName - end.length - 1).join("")}…${end}`
 }
 
+const flat = (x: string) => x.normalize("NFC").toLowerCase()
+/** One of these by itself in a flat text, and not as a part of something longer. */
+const alone = (these: string[]) => `(?<![\\p{L}\\p{N}\\p{M}_.-])(?:${these.map((x) => flat(x).replace(/[\\.*+?^${}()|[\]]/g, "\\$&")).join("|")})(?![\\p{L}\\p{N}\\p{M}_-]|\\.[\\p{L}\\p{N}_-])`
+const withDot = (name: string) => /[^.]\.[^.]+$/.test(name)
 /** Whether a text has this file's whole name in it, or its code. A name without a dot could be any word, and a page can choose it, so that one isn't enough. */
-export function names(text: string, name: string, codes: string[]): boolean {
-  const flat = (x: string) => x.normalize("NFC").toLowerCase(), exact = (x: string) => flat(x).replace(/[\\.*+?^${}()|[\]]/g, "\\$&"), wanted = [...codes, ...(/[^.]\.[^.]+$/.test(name) ? [name] : [])]
-  return new RegExp(`(?<![\\p{L}\\p{N}\\p{M}_.-])(?:${wanted.map(exact).join("|")})(?![\\p{L}\\p{N}\\p{M}_-]|\\.[\\p{L}\\p{N}_-])`, "u").test(flat(text))
+export const names = (text: string, name: string, codes: string[]): boolean => new RegExp(alone([...codes, ...(withDot(name) ? [name] : [])]), "u").test(flat(text))
+/** Which of these a text names, each once. "Q3 report.pdf" doesn't name "report.pdf" too, and neither does a link to one. One without a dot has to be in quotes. */
+export function namedIn(text: string, all: Iterable<string>): Set<string> {
+  let left = flat(text).replace(/\b[a-z][a-z\d+.-]*:\/\/\S+|(?<![\p{L}\p{N}])[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+\/\S*/gu, "\n")
+  const found = new Set<string>()
+  for (const name of [...new Set([...all].map(flat))].filter((n) => left.includes(n)).sort((a, b) => b.length - a.length)) {
+    const without = left.replace(new RegExp(withDot(name) ? alone([name]) : `(?<=["'\`“”„«‘’「『])${RegExp.escape(name)}(?=["'\`“”»‘’」』])`, "gu"), "\n")
+    if (without !== left) found.add(name)
+    left = without
+  }
+  return found
 }
 /** Takes these out of what was read of a file. A part at a time, since a long text takes a while and others wait for the server too. */
 async function without(file: string, secrets: string[], signal: AbortSignal): Promise<void> {
@@ -222,11 +234,14 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     transaction(db, () => { db.prepare("UPDATE files SET state = 'ready', type = 'image/jpeg', wide = ?, high = ? WHERE id = ?").run(good.wide, good.high, id); settle(db, of) })
     changed(a, of)
   }
+  /** By file: those whose text couldn't be saved for a bot, and when that is tried again. */
+  const later = new Map<string, { at: number; wait: number }>()
   /** Has its text read if that isn't done, and saves it for each bot that it was given to. */
   async function work(a: Access, id: string): Promise<void> {
+    const db = chats.open(a), key = `${a.space}/${id}`, wait = later.get(key)?.wait ?? 60_000
     let f: Row | undefined
+    later.delete(key)
     try {
-      const db = chats.open(a)
       f = any(db, id)
       if (f?.state === "reading") {
         const bytes = await fs.promises.readFile(at(a, f.disk)), looks = typeOf(bytes)
@@ -250,9 +265,11 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       }
     } catch (e) {
       if (signal.aborted) return // the next start does it
-      if (f && still(chats.open(a), f)) {
+      if (f && still(db, f)) {
         if (!(e instanceof Refused)) console.error(`A file couldn't be read: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
-        fail(a, id, e instanceof Refused ? e.message : "Something went wrong on the server. Add the file again.")
+        // It was there before, or another bot has it. So it is only saved for this one later.
+        if (f.state === "ready" || db.prepare("SELECT 1 FROM long WHERE file = ? AND whole = 1").get(id)) later.set(key, { at: now() + wait, wait: Math.min(2 * wait, day) })
+        else fail(a, id, e instanceof Refused ? e.message : "Something went wrong on the server. Add the file again.")
       }
     } finally { if (f && !signal.aborted && !still(chats.open(a), f)) wipe(a, [f.disk]) } // it was deleted meanwhile
   }
@@ -303,6 +320,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         if (limit !== null && usedBy(db) + f.size > limit) throw new Refused("There is no room left for this person's files. They can delete some, or ask the owner of this Fenir for more room.")
         db.prepare("INSERT INTO files (id, disk, name, type, size, has, last, created, sent, state, made, source, first, maker) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'ready', ?, ?, ?, ?)").run(f.id, f.disk, f.name, f.type, f.size, f.size, now(), now(), message, f.source, ...(f.source === null ? [null, null] : [f.before?.first ?? f.id, bot]))
         db.prepare("INSERT INTO file_bots (file, bot) VALUES (?, ?)").run(f.id, bot)
+        // Whoever the person gave it to gets the new version too.
+        if (f.before) db.prepare(`INSERT INTO file_bots (file, bot) SELECT ?1, b.bot FROM file_bots b JOIN files f ON f.id = b.file WHERE b.file = ?2 AND b.given = 1 AND b.bot <> ?3 AND NOT ${ofItself}`).run({ 1: f.id, 2: f.before.id, 3: bot })
         for (const v of f.before ? db.prepare("SELECT id FROM files WHERE first = ? AND id <> ?").all(f.before.first, f.id) : []) showTasks(db, v.id as string)
         addDid(db, message, { kind: "made", id: f.id, ...(f.source === null ? { page: true as const } : {}) }) // with the file, so that it is shown also if the answer is stopped now
       })
@@ -337,6 +356,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     }
     const old = db.prepare("SELECT id FROM files WHERE sent = 0 AND small_of IS NULL AND last < ? AND id NOT IN (SELECT x.file FROM waiting_files x JOIN waiting w ON w.nr = x.waiting WHERE x.file IS NOT NULL AND w.text IS NOT NULL)").all(now() - day).map((r) => r.id as string)
     if (old.length) transaction(db, () => remove(db, a, old))()
+    for (const [key, { at }] of later) if (at <= now() && key.startsWith(`${a.space}/`)) read(a, key.slice(a.space.length + 1))
   }
   /** Those who were here. `chats.open` would make the first bot of anyone else. */
   const everyoneBut = async (what: string, f: (a: Access) => void): Promise<void> => {
@@ -464,6 +484,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         await fs.promises.writeFile(textAt(a, disk), `{}\n${JSON.stringify({ text })}\n`, { mode: 0o600, flush: true })
       })
       if (!await readable(a, bot, { id, name: as }, [{ text }])) notes.push("You can't read it again yet.")
+      if (before) read(a, id)
       return [`Made: ${codeOf(id)}, "${short(as, 200)}"${before ? `, a new version of ${codeOf(before.id)}` : ""}. The person sees it below your answer, where they can open and download it.`, ...notes].join("\n")
     },
     /** Keeps what a page offered in the browser of a bot, below the answer that is being written in this chat. Of any kind, also if nobody here can read it. `secrets`: what the bot must not read. Only the person's own file still has them. Gives what the bot is told. */
@@ -516,29 +537,42 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       get(db, id)
       chats.bot(a, bot)
       transaction(db, () => {
-        if (shown(db)(get(db, id)).bots.some((b) => b.id === bot && !b.given)) throw new Refused("This bot has the file from one of its chats, or made it. Delete the file to take it away.")
-        const all = JSON.stringify(db.prepare("SELECT id FROM files WHERE id = ?1 OR first = (SELECT first FROM files WHERE id = ?1)").all({ 1: id }).map((r) => r.id))
-        for (const from of ["long", "file_bots"]) db.prepare(`DELETE FROM ${from} WHERE bot = ? AND file IN (SELECT value FROM json_each(?))`).run(bot, all)
+        if (db.prepare(`SELECT 1 FROM files f, (SELECT ?2 AS bot) b WHERE f.id = ?1 AND ${ofItself}`).get({ 1: id, 2: bot })) throw new Refused("This bot has the file from one of its chats, or made it. Delete the file to take it away.")
+        const all = { 1: bot, 2: JSON.stringify(db.prepare("SELECT id FROM files WHERE id = ?1 OR first = (SELECT first FROM files WHERE id = ?1)").all({ 1: id }).map((r) => r.id)) }, those = "WHERE bot = ?1 AND file IN (SELECT value FROM json_each(?2))"
+        // One that also waits with a message for this bot goes back to waiting.
+        db.prepare(`UPDATE file_bots SET given = 0 ${those}`).run(all)
+        db.prepare(`DELETE FROM file_bots ${those} AND file NOT IN (SELECT x.file FROM waiting_files x JOIN waiting w ON w.nr = x.waiting JOIN chats c ON c.id = w.chat WHERE x.file IS NOT NULL AND w.text IS NOT NULL AND c.bot = ?1)`).run(all)
+        db.prepare(`DELETE FROM long ${those} AND file NOT IN (SELECT file FROM file_bots WHERE bot = ?1)`).run(all)
       })
       emptyLog(db)
       tell(a.person)
       return shown(db)(get(db, id))
     },
-    /** The same for those that the person names to a bot which doesn't have them: by the whole name, the newest, or by a code. Only for what they wrote themselves. */
-    giveNamed(a: Access, bot: string, text: string): void {
-      const db = chats.open(a), has = "EXISTS (SELECT 1 FROM file_bots b WHERE b.file = f.id AND b.bot = ?2 AND b.given = 1)", low = text.normalize("NFC").toLowerCase()
-      const ids = (low.match(/(?<![\p{L}\p{N}-])f-[a-z0-9][a-z0-9-]{7}(?![\p{L}\p{N}-])/gu) ?? []).flatMap((code) => db.prepare(`SELECT f.id FROM files f WHERE f.state IN ('ready', 'reading') AND f.small_of IS NULL AND NOT ${has} AND (substr(f.id, 1, 8) = ?1 OR EXISTS (SELECT 1 FROM long WHERE file = f.id AND substr(id, 1, 8) = ?1)) LIMIT 1`).all({ 1: code.slice(2), 2: bot }).map((r) => r.id as string))
-      const seen = new Map<string, string | null>() // by name: the newest, or null if the bot has one
-      for (const f of db.prepare(`SELECT f.id, f.name, ${has} AS has FROM files f WHERE f.state IN ('ready', 'reading') AND f.small_of IS NULL AND ?1 <> '' ORDER BY f.rowid DESC`).iterate({ 1: low, 2: bot }) as Iterable<{ id: string; name: string; has: number }>) {
-        const name = f.name.toLowerCase()
-        if (/[^.]\.[^.]+$/.test(name) && low.includes(name) && names(text, f.name, []) && (f.has || !seen.has(name))) seen.set(name, f.has ? null : f.id)
+    /** The same for those that the person names to a bot which doesn't have them: by the whole name, the newest, or by a code. Only for what they wrote themselves, once it was accepted. `before`: what was there already, which gives nothing again. `files`: what comes along. In a transaction. Gives what to do once that is saved. */
+    giveNamed(db: Db, a: Access, bot: string, text: string, { before = "", files = [] }: { before?: string; files?: string[] } = {}): () => void {
+      const has = "(f.id IN (SELECT value FROM json_each(?2)) OR EXISTS (SELECT 1 FROM file_bots b WHERE b.file = f.id AND b.bot = ?1 AND b.given = 1))", of = { 1: bot, 2: JSON.stringify(files) }
+      const codes = (x: string) => new Set(flat(x).match(/(?<![\p{L}\p{N}-])f-[a-z0-9][a-z0-9-]{7}(?![\p{L}\p{N}-])/gu) ?? [])
+      const ids = [...codes(text).difference(codes(before))].flatMap((code) => db.prepare(`SELECT f.id FROM files f WHERE f.state IN ('ready', 'reading') AND f.small_of IS NULL AND NOT ${has} AND (substr(f.id, 1, 8) = ?3 OR EXISTS (SELECT 1 FROM long WHERE file = f.id AND substr(id, 1, 8) = ?3)) LIMIT 1`).all({ ...of, 3: code.slice(2) }).map((r) => r.id as string))
+      const all = db.prepare(`SELECT f.id, f.name, ${has} AS has FROM files f WHERE f.state IN ('ready', 'reading') AND f.small_of IS NULL ORDER BY f.rowid DESC`).all(of) as { id: string; name: string; has: number }[], called = all.map((f) => f.name)
+      for (const name of namedIn(text, called).difference(namedIn(before, called))) {
+        const same = all.filter((f) => flat(f.name) === name)
+        if (!same.some((f) => f.has)) ids.push(same[0]!.id)
       }
-      ids.push(...seen.values().filter((id) => id !== null))
-      if (ids.length) given(a, transaction(db, () => give(db, bot, ids)))
+      const some = give(db, bot, ids)
+      return () => given(a, some)
+    },
+    /** The same by itself. */
+    giveSaid(a: Access, bot: string, text: string, before = ""): void { const db = chats.open(a); transaction(db, () => this.giveNamed(db, a, bot, text, { before }))() },
+    /** A picture that this bot has, if this is the code or name of one, as a model gets it. */
+    async pictureFor(a: Access, bot: string, what: string): Promise<{ name: string; jpeg: string; width: number; height: number } | undefined> {
+      const db = chats.open(a), f = filesOf(db, bot, what)[0]
+      if (!f || !isPicture(f.type ?? "")) return undefined
+      const small = db.prepare("SELECT disk, wide, high FROM files WHERE small_of = ? AND state = 'ready'").get(f.id) as { disk: string; wide: number; high: number } | undefined
+      return small && { name: f.name, jpeg: (await fs.promises.readFile(at(a, small.disk))).toString("base64"), width: small.wide, height: small.high }
     },
     /** Waits until all that this bot was given can be read by it, if that is under way. */
     async ready(a: Access, bot: string, stopped: AbortSignal): Promise<void> {
-      const lacks = () => chats.open(a).prepare("SELECT 1 FROM file_bots b JOIN files f ON f.id = b.file WHERE b.bot = ? AND b.given = 1 AND f.state = 'ready' AND f.type NOT LIKE 'image/%' AND NOT EXISTS (SELECT 1 FROM long WHERE file = f.id AND bot = b.bot AND whole = 1) LIMIT 1").get(bot) !== undefined
+      const lacks = () => chats.open(a).prepare("SELECT 1 FROM file_bots b JOIN files f ON f.id = b.file WHERE b.bot = ? AND b.given = 1 AND (f.state = 'reading' OR (f.state = 'ready' AND f.type NOT LIKE 'image/%' AND NOT EXISTS (SELECT 1 FROM long WHERE file = f.id AND bot = b.bot AND whole = 1))) LIMIT 1").get(bot) !== undefined
       while (!stopped.aborted && (working.has(a.space) || waiting.some((w) => w.a.space === a.space)) && lacks()) await (working.get(a.space) ?? Promise.race(working.values()))
     },
     remove(a: Access, id: string): void {

@@ -543,9 +543,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       files = [...new Set(files)]
       if (!text.trim() && !files.length) throw new Refused("There is no text in this message.")
       const db = chats.open(a), { kind } = chats.get(a, chat), at = key(a.space, chat)
-      let first: Begun | undefined, attached: (() => void) | undefined, said = false
+      let first: Begun | undefined, attached: (() => void) | undefined, named: (() => void) | undefined, said = false
       if (how === "interrupt" && !(answer && means(db, a, chat, answer))) how = "steer" // that answer is over
-      kept?.giveNamed(a, chats.get(a, chat).bot, text)
       transaction(db, () => {
         const known = db.prepare("SELECT chat, text, sender FROM messages WHERE id = ?").get(id) as { chat: string; text: string; sender: Message["from"] } | undefined, waits = knownWaiting(db, id)
         // It can have fewer files than it was sent with: some never came, and the person let it go without.
@@ -567,15 +566,18 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         if ((how === "queue" && busy(db, a, chat)) || (how === "steer" && running.has(at) && arrives(db, chat, files))) {
           add(db, chat, { id, text, zone, how, now: now() })
           attached = kept?.attach(db, a, id, chats.get(a, chat).bot, files, true)
+          named = kept?.giveNamed(db, a, chats.get(a, chat).bot, text, { files })
           return
         }
         said = true
         attached = say(db, a, chat, { id, text, zone, files })
+        named = kept?.giveNamed(db, a, chats.get(a, chat).bot, text, { files })
         readTo(db, chat) // whoever goes on has read what was there
         if (!running.has(at) && kind !== "task" && waiting(db, chat)) first = begin(db, a, chat, zone)
         else fits(db, a, chat)
       })
       attached?.()
+      named?.()
       if (said) heardNow(db, a, chat, how === "interrupt" ? answer : undefined)
       if (first) void answerAll(db, a, chat, first)
       else chats.saved(a.space)
