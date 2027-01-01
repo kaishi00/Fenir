@@ -15,8 +15,9 @@
 .status[data-s="failed"] { color: var(--broken-text); }
 
 .rows { display: grid; gap: 2px; margin: 6px -14px 0; }
-.rows a { display: grid; grid-template-columns: 22px minmax(0, max-content) minmax(max-content, 1fr) auto; align-items: center; gap: 0 12px; padding: 10px 14px; border-radius: calc(12px * var(--k)); transition: background-color 0.14s; }
+.rows a { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 0 12px; padding: 10px 14px; border-radius: calc(12px * var(--k)); transition: background-color 0.14s; }
 .rows a:hover { background: var(--raised); }
+.rows.inbox a { grid-template-columns: 22px minmax(0, max-content) minmax(max-content, 1fr) auto; }
 .rows b, .whose, .last { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .whose { max-width: 9rem; }
 .last { grid-column: 2 / -1; width: 0; min-width: 100%; }
@@ -493,7 +494,6 @@
 
 /* Tasks: each with its sign, and what it wrote last under it. */
 .status[data-s="working"] { color: var(--work-text); }
-.rows.tasks a { grid-template-columns: 16px minmax(0, max-content) minmax(0, 1fr) auto; }
 .rows.tasks a[data-here] { background: var(--raised); }
 .rows.tasks .when { font-weight: 400; color: var(--muted); }
 .about .rows.tasks .last:not(:empty) { display: block; }
@@ -501,7 +501,6 @@
 .about .rows.tasks a { display: flex; flex-wrap: wrap; padding: 9px 14px 9px 42px; }
 .about .rows.tasks a > :first-child { flex: none; width: 16px; margin-left: -28px; }
 .about .rows.tasks b { flex: 1 1 7em; }
-.about .rows.tasks .whose { display: none; }
 .about .rows.tasks .last { flex: 0 0 100%; min-width: 0; }
 .at-once { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .at-once > p { grid-column: 1 / -1; }
