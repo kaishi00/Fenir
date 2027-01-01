@@ -8,11 +8,13 @@ import fs from "node:fs"
 import path from "node:path"
 import { Told, type Command, type Gap, type Outcome, type Output, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
 import { refusal } from "./limits.ts"
+import { portionOf } from "./portion.ts"
 import { codeOf, type Long } from "./long/store.ts"
 import { forgotIn } from "./memory/readable.ts"
 import { householdSays, householdWanted } from "./pairing.ts"
 import { showAgain } from "./chats.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
+import { mayUseWeb } from "./web/pages.ts"
 
 export type State = "queued" | "sent" | "received" | "running" | "settled"
 export type Seen = "same" | "replaced"
@@ -136,7 +138,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       // Named, it is only the owner's to know about.
       if (runner === undefined ? isOff(runner = place(a)) : isOff(runner) && db.prepare("SELECT 1 FROM runners WHERE id = ? AND person = ?").get(runner, a.person)) throw new Refused(withoutLocal)
       server.runnerAccess(runner, a.space)
-      const why = refusal(server, a.person, c)
+      const why = refusal(server, a.person, c, kindOf(runner) === "household")
       if (why) throw new Refused(why)
       const command: Command = { ...c, id: asked?.id ?? randomUUID(), space: a.space }
       want(runner) // first, so that a command isn't saved if this fails and the person tries again
@@ -174,8 +176,10 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       }
     },
 
+    /** What each person but the owner may take of Fenir's own computer. */
+    portion: () => portionOf(server),
     /** Why this may not run there for this person, before anyone is asked about it. */
-    refuses: (a: Access, c: Pick<Command, "level" | "hosts" | "timeoutMs">): string | undefined => refusal(server, a.person, c),
+    refuses: (a: Access, c: Pick<Command, "level" | "hosts" | "timeoutMs">): string | undefined => refusal(server, a.person, c, true),
     /** These were deleted, so whoever waits for one is told at once. */
     gone(ids: string[]): void { for (const id of ids) for (const f of [...watching.get(id) ?? []]) f() },
     /** Its state, as soon as `enough` says so, but no later than after `ms`, or once one of `ends` says that nobody waits any more. It asks no model and nobody's computer. */
@@ -226,10 +230,13 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                 else if (row.stop) answer.stop.push(row.id)
                 else if (!r.closing) {
                   // Asked again, since what its person may do can have changed while it waited. One that may have been sent is left to the runner.
-                  const c = JSON.parse(row.command) as Command, why = row.state === "queued" && !report ? refusal(server, row.person, c) : undefined
+                  const c = JSON.parse(row.command) as Command, waits = row.state === "queued" && !report, shared = before.kind === "household"
+                  const why = !waits ? undefined : c.web && row.chat !== null && !mayUseWeb(s, row.chat) ? "The person turned the web off for this bot meanwhile" : refusal(server, row.person, c, shared)
                   if (why) { end(s, row.id, { kind: "refused", why }); break }
                   set(report ? "received" : "sent")
-                  answer.run.push(before.kind === "household" ? { ...c, home: o.home?.() ?? [] } : c)
+                  // What is in the home is the owner's to know, so it goes to Fenir's own computer and to theirs.
+                  const told = shared || (c.web && db.prepare("SELECT role FROM people WHERE id = ?").get(row.person)?.role === "owner")
+                  answer.run.push(told ? { ...c, home: o.home?.() ?? [], ...(shared ? { portion: this.portion() } : {}) } : c)
                 } else if (report) set("received")
                 break
               case "take":

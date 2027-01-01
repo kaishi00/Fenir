@@ -16,12 +16,27 @@ export { personalities } from "./personalities.ts"
 export { bad, id, integer, isId, list, object, oneOf, text, type Fields } from "./parse.ts"
 
 export type Level = "contained" | "ask" | "trusted"
+/** What one person's commands may take of a computer that several use. Null: no limit. `memory`: percent of what everyone's have there together. `disk`: GB for their files. `hours`: how long one may run. */
+export type Portion = { memory: number | null; processes: number | null; disk: number | null; hours: number | null }
+/** Until the owner says otherwise. */
+export const usualPortion: Portion = { memory: 50, processes: 1024, disk: 10, hours: null }
+const most: Portion = { memory: 100, processes: 4_000_000, disk: 1_000_000, hours: 24 * 365 }
+export function parsePortion(x: unknown): Portion {
+  const p = object(x, "portion"), one = (k: keyof Portion) => (p[k] === null ? null : integer(p[k], k, 1, most[k]!))
+  return { memory: one("memory"), processes: one("processes"), disk: one("disk"), hours: one("hours") }
+}
+/** Why a command of someone else may not take this long there. */
+export const tooLong = (hours: number): string => `Fenir's owner lets a command run for ${hours} ${hours === 1 ? "hour" : "hours"} at most`
 export type Command = {
   id: string; space: string; job: string
   command: string; shell: "bash" | "powershell"
   level: Level; hosts: string[]; timeoutMs: number
+  /** Contained, it reaches every site outside the home too, and not only `hosts`. */
+  web?: true
   /** Networks that are home besides those the runner sees for itself, as Fenir's owner says. */
   home?: string[]
+  /** What its person may take, where several use that computer. */
+  portion?: Portion
 }
 export type Outcome =
   | { kind: "ended"; exitCode: number }
@@ -68,7 +83,9 @@ export function parseCommand(x: unknown): Command {
     level: oneOf(c.level, "level", ["contained", "ask", "trusted"]),
     hosts: list(c.hosts, "hosts", (h) => text(h, "host")),
     timeoutMs: integer(c.timeoutMs, "timeoutMs", 1, 2 ** 31 - 1), // the longest a timer can wait, 24 days
+    ...(c.web === true ? { web: true as const } : {}),
     ...(c.home === undefined ? {} : { home: list(c.home, "home", (n) => text(n, "network")) }),
+    ...(c.portion === undefined ? {} : { portion: parsePortion(c.portion) }),
   }
 }
 

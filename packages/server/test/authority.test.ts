@@ -342,16 +342,19 @@ describe("information is not authority", { tags: ["authority.person"] }, () => {
       await h.a.send(h.ana, chat, "Look at the page")
       await until("the question", () => asks().length === n + 1)
     }
-    // In a box it reaches no site that only the page allowed.
+    // In a box it reaches nothing in the home that only the page allowed, and without the web no site either.
+    await calls({ command: "curl 192.168.1.5", sites: ["192.168.1.5"] })
+    assert.deepEqual([asks(), started()], [[{ of: "site", value: "192.168.1.5", answer: null }], 0])
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { web: false })
     await calls({ command: "curl a.test", sites: ["a.test"] })
-    assert.deepEqual([asks(), started()], [[{ of: "site", value: "a.test", answer: null }], 0])
+    assert.deepEqual([asks(), started()], [[{ of: "site", value: "192.168.1.5", answer: "withdrawn" }, { of: "site", value: "a.test", answer: null }], 0])
     await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { commands: "ask" })
     await calls({ command: "make clean" })
-    assert.deepEqual([asks().map((x) => x.answer), started()], [["withdrawn", null], 0])
+    assert.deepEqual([asks().map((x) => x.answer), started()], [["withdrawn", "withdrawn", null], 0])
     // Turned off, there is nothing to call.
     await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { commands: "off" })
     await h.does(chat, [["read_page", {}], ["run", { command: "make clean" }]], "Look again")
-    assert.deepEqual([asks().map((x) => x.answer), started(), h.opened(), h.memories()], [["withdrawn", "withdrawn"], 0, 0, []])
+    assert.deepEqual([asks().map((x) => x.answer), started(), h.opened(), h.memories()], [["withdrawn", "withdrawn", "withdrawn"], 0, 0, []])
     assert.ok(!h.sent.at(-1)!.tools?.some((x) => x.name === "run"))
   })
 
