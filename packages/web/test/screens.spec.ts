@@ -87,6 +87,13 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   },
   "a task beside its chat": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-2" }); await page.getByRole("link", { name: "Open the task" }).first().click(); await expect(page.getByText("Done", { exact: true }).last()).toBeVisible() },
   "a task beside Home": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }); await page.getByRole("link", { name: /Find a plumber/ }).click(); await expect(page.getByText("Needs you", { exact: true }).last()).toBeVisible() },
+  "two chats beside each other": async (page, open) => {
+    await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" })
+    if (page.viewportSize()!.width <= 760) return // there is one thing at a time
+    await page.getByRole("link", { name: /^Fenir/ }).click({ modifiers: ["ControlOrMeta"] })
+    await button(page, "Open something beside this").click()
+    await page.getByRole("menuitem", { name: "Home" }).click()
+  },
   "Home with tasks": (_, open) => open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }),
   "messages that wait": async (page, open) => {
     const server = await open("while-working", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/chat/chat-2" })
@@ -350,6 +357,21 @@ test("in a narrow chat beside a panel, what its header says stays clear of its b
   }
 })
 
+test("a window that gets narrower or wider keeps the focus in the settings", async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "its width stays")
+  const wide = page.viewportSize()!, narrow = { width: 500, height: wide.height }, look = page.getByRole("link", { name: "Appearance" })
+  await open("sign-in", { ...inside, path: "/settings" })
+  await page.locator(".set-page").getByRole("textbox").first().focus()
+  await page.setViewportSize(narrow)
+  await expect(page.getByRole("link", { name: "About you" })).toBeFocused()
+  await page.setViewportSize(wide)
+  await look.click()
+  await look.focus()
+  await page.setViewportSize(narrow)
+  await expect(page.getByRole("link", { name: "Back to the settings" })).toBeFocused()
+  await page.setViewportSize(wide)
+  await expect(look).toBeFocused()
+})
 test("where only the list or one of the settings fits, the focus goes along, and only what is there is the chosen one", async ({ page, open }, { project }) => {
   await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/settings" })
   if (project.name === "computer") {

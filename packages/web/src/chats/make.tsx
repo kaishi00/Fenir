@@ -1,7 +1,7 @@
 // Making a bot. What is filled in stays on this device until it is made.
 import { most, object, parseBot, personalities, shapes, type Bot, type Choice, type Look } from "@fenir/protocol"
 import { useId, useRef, useState } from "react"
-import { go, place } from "../places.ts"
+import { become } from "../frame/tabs.ts"
 import { NoAnswer } from "../server.ts"
 import { arrows } from "../settings/settings.tsx"
 import { useGlide } from "../motion.ts"
@@ -63,7 +63,7 @@ function Form({ bots }: { bots: Bot[] }) {
       putBots([bot])
       sendPictures() // which shows already
       letGoOf("new")
-      if (place.get().id === "bot") go({ id: "chat", chat: bot.chat })
+      become({ id: "bot" }, { id: "chat", chat: bot.chat })
     } catch (e) {
       if (e instanceof Over) return
       setProblem(e instanceof NoAnswer ? `${e.message} What you wrote is kept here. Try again when it’s back.` : (e as Error).message)

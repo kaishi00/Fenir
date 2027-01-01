@@ -409,7 +409,7 @@ describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
     assert.equal(parseFile((await a.ok(ana, "GET", `/v1/files/${m.made[0]!.file}`)).file).type, "audio/mpeg")
     for (const [i, bytes] of [media("voice.mp3"), media("clip.mp4").subarray(0, 60)].entries()) assert.ok(bytes.equals(Buffer.from(await (await get(ana, m.made[i]!.file)).arrayBuffer())))
     a.db(ana).prepare("UPDATE files SET size = 60000000 WHERE id = ?").run(m.made[0]!.file)
-    assert.match((await use("read", { what: /f-[0-9a-f]{8}/.exec(m.text)![0] })).text, /can't read what is in this file/)
+    assert.match((await use("read", { what: /f-[0-9a-f]{8}/.exec(m.text)![0] })).text, /sound recording, and you can't hear or watch it/)
     const said = await use("browser", { do: "attach", ref: "e1", page: 3, text: "song.mp3" })
     assert.match(said.text, /60 MB, and a page can get one of up to 25 MB/)
   })

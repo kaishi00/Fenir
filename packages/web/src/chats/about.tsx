@@ -3,7 +3,8 @@ import { commandLevels, integer, list, most, object, parseChat, parseFiles, text
 import { useEffect, useId, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
-import { go, linkTo, place } from "../places.ts"
+import { closeGone } from "../frame/tabs.ts"
+import { linkTo } from "../places.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { unfolds } from "../settings/adder.tsx"
 import { useList } from "../settings/lists.ts"
@@ -87,8 +88,7 @@ function Remove({ bot }: { bot: Bot }) {
     const { chats } = app.get().data // the news that it is gone can be here before the answer
     try {
       await askMine("DELETE", `/v1/bots/${bot.id}`, { name }).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
-      const at = place.get()
-      if (at.id === "chat" && (app.get().data.chats[at.chat] ?? chats[at.chat])?.bot === bot.id) go({ id: "home" })
+      closeGone((p) => ("bot" in p ? p.bot === bot.id : p.id === "chat" && (app.get().data.chats[p.chat] ?? chats[p.chat])?.bot === bot.id), { id: "home" })
       take([{ update: { kind: "bot-gone", bot: bot.id } }])
     } catch (e) {
       if (e instanceof Over) return
@@ -231,8 +231,7 @@ function Session({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
       const x = await askMine("DELETE", `/v1/chats/${chat.id}${also || keeps ? `?${[also && "forget=true", keeps && "files=keep"].filter(Boolean).join("&")}` : ""}`).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
       const { problem: still } = (x ?? {}) as { problem?: unknown }
       if (typeof still === "string") left.set(`The ${what} is deleted, but maybe not everything that ${name} remembers from it. ${still}`)
-      const at = place.get()
-      if (at.id === "chat" && at.chat === chat.id) go(chat.task ? { id: "chat", chat: chat.task.from } : { id: "home" })
+      closeGone((p) => p.id === "chat" && p.chat === chat.id, chat.task ? { id: "chat", chat: chat.task.from } : { id: "home" })
       take([{ update: { kind: "gone", chat: chat.id } }])
     } catch (e) { setProblem(`${(e as Error).message} The ${what} is still here.`); setSaying("") }
   }

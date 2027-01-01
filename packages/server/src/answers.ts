@@ -38,7 +38,7 @@ const saveEveryMs = 1000
 const longStep = 5 * 60_000
 
 /** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `acts`, `looks`, `watches` and `aside`: see `Does` in loops.ts. `there`: whether a model gets it in this chat now. Without that it always does. `work`: a task has it, and no others. A bot can start tasks as long as one of them would be there with `true`. With "too" it isn't worth one by itself, and with "only" nothing else has it. "lead": only a task that may have helpers. `reads`: it changes nothing, opens no address and asks nobody, or not with this input. Without that, a task that only answers a question can't use it, see `mayRun` in tasks.ts. `about`: what else a model is told of it in this chat. `news`: something came to the chat, so whoever only waits stops waiting, and ends nothing. `sees`: whether its model is known to see pictures. */
-export type Tool = Described & { outside?: true; as?(a: Access, chat: string, sees: boolean): Partial<Described>; there?(a: Access, chat: string): boolean; work?: true | "too" | "only" | "lead"; reads?: boolean | ((input: Record<string, unknown>) => boolean); acts?(input: Record<string, unknown>): Does["acts"]; looks?: true; watches?(input: Record<string, unknown>): boolean; aside?(input: Record<string, unknown>): string[]; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal, news?: AbortSignal, sees?: boolean): Promise<Given> }
+export type Tool = Described & { outside?: true; as?(a: Access, chat: string, sees: boolean): Partial<Described>; there?(a: Access, chat: string): boolean; work?: true | "too" | "only" | "lead"; reads?: boolean | ((input: Record<string, unknown>) => boolean); acts?(input: Record<string, unknown>): Does["acts"]; looks?: true; watches?(input: Record<string, unknown>): boolean; aside?(input: Record<string, unknown>): string[]; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal, news?: AbortSignal, sees?: boolean | null): Promise<Given> }
 /** `picture`: for this answer only. */
 type Given = Gave & { did?: DidId; picture?: { jpeg: string; width: number; height: number } }
 const waits: Record<Wait["wait"], string> = {
@@ -76,7 +76,7 @@ export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: 
   return { bot: { name, personality, instructions, profile: profileOf(db) }, ...task, ref, context: models.known(a, ref).context, blind: seen === false, tools: able ? mine.map((t) => { const { name, description, input } = { ...t, ...t.as?.(a, chat, seen === true) }; return { name, description, input } }) : [] }
 }
 
-export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, tasks: Tasks, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, kept?: Pick<Kept, "attach" | "dropUnsent">) {
+export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, tasks: Tasks, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, kept?: Pick<Kept, "attach" | "dropUnsent" | "giveNamed">) {
   /** Apps make the IDs of chats, so two spaces can have the same one. */
   const key = (space: string, chat: string) => `${space}/${chat}`
   /** By `key`: the chats that are being answered. `writing`: the answer that is on its way, and what gives up on it. */
@@ -202,10 +202,6 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   /** Whether there is something to answer now, and all that came with it is there. */
   const waiting = (db: Db, chat: string) => owed(db, chat) && !waitsForFiles(db, chat, tasks.is(db, chat)) && tasks.may(db, chat)
 
-  /** Whether a schedule led to this answer, and nothing that the person wrote. */
-  const unasked = (db: Db, chat: string, began: number): boolean => db.prepare("SELECT 1 FROM comings WHERE task = ?").get(chat) ? !db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'person' LIMIT 1").get(chat)
-    : db.prepare("SELECT card ->> 'kind' AS kind FROM messages WHERE chat = ? AND created < ? AND (sender = 'person' OR wakes = 1) ORDER BY created DESC LIMIT 1").get(chat, began)?.kind === "result"
-
   /** Refuses if what is in the chat now can't be sent. What is still being written isn't in it yet, or a file isn't. A summary that leaves no room for it won't be sent. */
   function fits(db: Db, a: Access, chat: string): void {
     const ref = chats.modelOf(a, chat)
@@ -217,10 +213,10 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     const ended = ends.late(a, chat), { kind, bot } = chats.get(a, chat), created = nextTime(db, chat)
     // What is in a file wasn't written by the person, or nobody knows.
     db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, day, zone, outside, written) VALUES (?, ?, ?, ?, ?, 'person', ?, ?, ?, ?)").run(id, chat, nextN(db), created, text, dayIn(zone, written ?? now()), zone, files.length ? 2 : 0, written ?? null)
-    const attached = kept?.attach(db, a, id, bot, files)
+    const attached = kept?.attach(db, a, id, bot, files), named = kept?.giveNamed(db, a, bot, text, files)
     db.prepare("UPDATE chats SET n = ?, active = ?, title = CASE title WHEN '' THEN ? ELSE title END WHERE id = ?").run(nextN(db), now(), kind === "session" ? titleOf(text.trim() ? text : db.prepare("SELECT name FROM message_files WHERE message = ? AND nr = 0").get(id)!.name as string) : "", chat)
     if (kind === "task") tasks.said(db, chat, created)
-    return () => { attached?.(); ended() }
+    return () => { attached?.(); named?.(); ended() }
   }
   /** Lets those in that `take` gives. If they can't be sent now, all of this chat stays and is held, so the person hears why when they send it themselves. */
   function goIn(db: Db, a: Access, chat: string, take: (db: Db, chat: string) => Waits[]): void {
@@ -269,7 +265,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     try {
       // Whoever stops it can go on at once, however long the provider takes to let go.
       return await Promise.race([stopped.promise, models.ask(a, b.ref, {
-        ...request, id: b.id, about: chat, signal, beside: unasked(db, chat, b.began),
+        ...request, id: b.id, about: chat, signal,
         think(text) {
           if (closed || signal.aborted) return
           const live = chats.live.get(b.message)
@@ -400,7 +396,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   }
 
   /** Runs one tool. What went wrong in it is told to the model, and to the log only what kind of thing it was. */
-  async function runTool(a: Access, chat: string, c: ToolCall, signal: AbortSignal, news: AbortSignal, sees: boolean): Promise<Given> {
+  async function runTool(a: Access, chat: string, c: ToolCall, signal: AbortSignal, news: AbortSignal, sees: boolean | null): Promise<Given> {
     try {
       const tool = toolOf(c)!, db = chats.open(a)
       if (!has(db, a, chat, whereOf(db, chat), tool)) throw new Refused(`You can't use ${c.name} here any more.`)
@@ -477,7 +473,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         signal.addEventListener("abort", stop, { once: true })
         // What a stopped one still gives is dropped: the model hears that nobody knows how it ended.
         try {
-          const given = await Promise.race([stopped.promise, runTool(a, chat, c, signal, r.news.signal, models.sees(a, b.ref) === true)])
+          const given = await Promise.race([stopped.promise, runTool(a, chat, c, signal, r.news.signal, models.sees(a, b.ref))])
           if (given.did?.kind === "forgot") { b.forgot = forgotIn(db, chat); looks.drop(b.message) } // it did that itself, so what else it asked for still goes
           return given
         } finally { signal.removeEventListener("abort", stop) }

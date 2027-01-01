@@ -16,8 +16,8 @@ export type Plan = { allowed: boolean; signedIn: boolean; others: boolean; note:
 export type Claude = { on: boolean; signedIn: boolean; note: string }
 /** Which model reads the chats beside them. Null: each chat's own. */
 export type Reader = { model: ModelRef | null }
-/** What can still come, the next one first, and the person's time zone. */
-export type Reminders = { schedules: Schedule[]; zone: Zones }
+/** What can still come, the next one first, the person's time zone, and after how many failures in a row a scheduled task is paused. */
+export type Reminders = { schedules: Schedule[]; zone: Zones; fails: number | null }
 type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; profile: string; meaning: MeaningState; newer: NewerState; schedules: Reminders; web: Web; space: Space[]; largest: Largest; inbox: { runs: InInbox[]; next: string | null } }
 type Name = keyof All
 
