@@ -48,7 +48,11 @@ export const atPage = (path: string): void => put({ at: now.at, who, side: now.s
 function turned(): void {
   const to = side.get()
   if (going || same(to, now.side)) return
-  if (quiet || withIt()) return put({ ...now, side: to })
+  if (quiet || withIt()) {
+    // Going back from here takes it away again, as it did before the page was loaded again.
+    const { spare, ...e } = now
+    return put({ ...e, side: to, ...(spare && !(to.open && now.under && !same(now.under, to)) ? { spare } : {}) })
+  }
   if (!to.open) {
     closed = Math.max(closed, now.at - 1)
     return put({ ...now, side: to, ...(now.under ? { spare: true } : {}) })

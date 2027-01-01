@@ -59,7 +59,7 @@ export function go(p: Place): void {
   if (pathOf(to) !== location.pathname) toPage(pathOf(to))
   if (pathOf(to) !== pathOf(place.get())) place.set(to)
 }
-onBack(() => { const to = placeOf(location.pathname), other = pathOf(to) !== pathOf(place.get()); place.set(to); return other })
+onBack(() => { const to = placeOf(location.pathname), other = pathOf(to) !== pathOf(place.get()); if (other) place.set(to); return other })
 /** Opens it in a tab of Fenir's own, where there is room for them. False if there isn't. */
 export const elsewhere: { open: (to: Place) => boolean } = { open: () => false }
 /** Whether that click is for another tab. With Shift it is the browser's. */

@@ -4,7 +4,7 @@ import { useBots, useSessions } from "../chats/lists.tsx"
 import { through } from "../chats/menu.tsx"
 import { Icon, type IconName } from "../icon.tsx"
 import { move } from "../motion.ts"
-import { go, pathOf, type Place } from "../places.ts"
+import { go, pathOf, place, type Place } from "../places.ts"
 import { forBack, useOver } from "../steps.ts"
 import { store, useStore } from "../store.ts"
 import { forward, say } from "../words.ts"
@@ -39,7 +39,8 @@ function Shown({ asked: a }: { asked: Asked }) {
     const outside = (e: Event) => { if (!forBack(e) && !(e.target instanceof Node && (menu.current?.contains(e.target) || a.from.contains(e.target)))) close(false) }
     addEventListener("pointerdown", outside, true)
     addEventListener("resize", outside)
-    return () => { removeEventListener("pointerdown", outside, true); removeEventListener("resize", outside) }
+    const off = place.on(() => close(false)) // such as by a key
+    return () => { off(); removeEventListener("pointerdown", outside, true); removeEventListener("resize", outside) }
   })
   useOver(true, () => close(true), () => { if (a.from.isConnected) asked.set(a) })
   const label = a.kind === "place" ? say("Ways to open it") : a.kind === "tab" ? say("Open in a new tab") : say("Open beside this")

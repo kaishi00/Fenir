@@ -24,11 +24,11 @@ function toBot(by: 1 | -1): void {
 export const shortcuts: readonly Shortcut[] = [
   { id: "find", name: () => say("Search chats, bots and pages"), press: { main: true, key: "k", code: "KeyK" }, run: () => finding.set(true) },
   { id: "new", name: () => say("New session"), press: { main: true, shift: true, key: "o", code: "KeyO" }, run: () => { const bot = botNow(); go({ id: "new", ...(bot ? { bot: bot.id } : {}) }); focusPage(true) } },
-  { id: "next", name: () => say("Next bot"), press: { alt: true, key: "ArrowDown", shown: "↓" }, run: () => toBot(1) },
-  { id: "before", name: () => say("Previous bot"), press: { alt: true, key: "ArrowUp", shown: "↑" }, run: () => toBot(-1) },
+  { id: "next", name: () => say("Next bot"), press: { alt: true, key: "ArrowDown", code: "ArrowDown", shown: "↓" }, run: () => toBot(1) },
+  { id: "before", name: () => say("Previous bot"), press: { alt: true, key: "ArrowUp", code: "ArrowUp", shown: "↑" }, run: () => toBot(-1) },
   { id: "settings", name: () => say("Settings", "the page with all of them"), press: { main: true, key: "," }, run: () => { go({ id: "settings" }); focusPage(true) } },
   { id: "list", name: () => say("Open or collapse the list"), press: { main: true, key: "b", code: "KeyB" }, run: turnList },
-  { id: "profile", name: () => say("Open or close what is known about a chat"), press: { main: true, alt: true, key: "b", code: "KeyB" }, run: () => resize({ open: panels.get().open === "profile" ? "" : "profile" }) },
+  { id: "profile", name: () => say("Open or close what is known about a chat"), press: { main: true, alt: true, key: "b", code: "KeyB" }, run: () => { if (place.get().id === "chat") resize({ open: panels.get().open === "profile" ? "" : "profile" }) } },
   { id: "keys", name: () => say("Show this list"), press: { main: true, key: "/" }, run: () => { go({ id: "settings", tab: "keys" }); focusPage(true) } },
 ]
 /** As they are written on the keyboard. */

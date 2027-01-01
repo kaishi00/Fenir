@@ -188,4 +188,7 @@ test("a person starts a task in a repository, and one who has none sees no choic
   await button(page, "Start").click()
   await expect(problem(page)).toHaveText("Choose a model first.")
   expect(sent).toMatchObject({ goal: "Offer more tea", repository: kitchen.id })
+  await page.goBack()
+  await page.getByRole("button", { name: /^Tasks/ }).click()
+  await expect(button(page, "kitchen, change")).toBeVisible()
 })
