@@ -2,23 +2,31 @@
 # Installs Fenir's server on Linux or a Mac under an account of its own, and beside it the runner that works for
 # its owner, under the account that ran sudo. So what the owner's bots run can't read the household's data.
 # Both start with the computer. On Linux a third account runs the commands of everyone else in the household,
-# always contained, and only while someone needs it. On a Mac a small Linux machine does. Run it in this folder after `pnpm install`, and again to update. remove.sh removes it:
+# always contained, and only while someone needs it. On a Mac a small Linux machine does. Run it again to update. remove.sh removes it.
+# In a release (scripts/release), which has all it needs:
+#   sudo sh scripts/setup/server.sh
+# In the source, after `pnpm install`:
 #   sudo sh scripts/setup/server.sh "$(command -v node)"
 set -eu
 
 fail() { echo "$1" >&2; exit 1; }
+from=$(cd "$(dirname "$0")/../.." && pwd) app=/opt/fenir at=http://127.0.0.1:8420
 node=${1:-} owner=${SUDO_USER:-} system=$(uname -s)
+if [ -z "$node" ] && [ -f "$from/release.json" ]; then node=$from/node; fi
 [ "$(id -u)" -eq 0 ] || fail "Run this with sudo."
 [ -n "$node" ] || fail 'Usage: sudo sh scripts/setup/server.sh "$(command -v node)"'
 [ -n "$owner" ] && [ "$(id -u "$owner")" -ne 0 ] || fail "Run this with sudo from the account that Fenir's owner uses here, not from root."
 home=$(sudo -H -u "$owner" sh -c 'echo "$HOME"')
-from=$(cd "$(dirname "$0")/../.." && pwd) app=/opt/fenir at=http://127.0.0.1:8420
+case $node in /*) ;; *) node=$PWD/$node ;; esac
+cd / # the other accounts may not open the folder that this was started in
 [ -d "$from/node_modules" ] || fail "Run pnpm install first."
+if [ "$system" = Linux ]; then
+  [ -d /run/systemd/system ] || fail "This needs systemd, which starts Fenir with the computer."
+  sh "$from/scripts/setup/linux.sh" # with what Node itself needs, so before it is used
+fi
 "$node" -e 'const [a, b, c] = process.versions.node.split(".").map(Number); process.exit(a > 26 || (a === 26 && (b > 15 || (b === 15 && c >= 1))) ? 0 : 1)' || fail "Fenir needs Node 26.15.1 or later."
 
 if [ "$system" = Linux ]; then
-  [ -d /run/systemd/system ] || fail "This needs systemd, which starts Fenir with the computer."
-  sh "$from/scripts/setup/linux.sh"
   account=fenir data=/var/lib/fenir
   getent passwd fenir >/dev/null || useradd --system --user-group --home-dir "$data" --shell /usr/sbin/nologin fenir
   others=/var/lib/fenir-home
@@ -47,12 +55,12 @@ install -d -o "$account" -g "$account" -m 700 "$data"
 rm -rf "$app.new"
 mkdir -p "$app.new"
 cp -R -P "$from/packages" "$from/node_modules" "$from/package.json" "$app.new/"
-if [ "$system" = Darwin ]; then
-  mkdir "$app.new/scripts"
-  cp -R "$from/scripts/setup" "$app.new/scripts/"
-  cp "$from/pnpm-lock.yaml" "$from/pnpm-workspace.yaml" "$app.new/"
-fi
+if [ -f "$from/release.json" ]; then cp "$from/release.json" "$from/LICENSE" "$from/LICENSE.node" "$app.new/"; fi
+mkdir "$app.new/scripts"
+cp -R "$from/scripts/setup" "$app.new/scripts/"
+cp "$from/pnpm-lock.yaml" "$from/pnpm-workspace.yaml" "$app.new/"
 install -m 755 "$node" "$app.new/node"
+if [ -f "$from/release.json" ]; then "$node" "$app.new/scripts/setup/links.ts" "$app.new"; fi
 chown -R -h 0:0 "$app.new"
 chmod -R u=rwX,go=rX "$app.new"
 "$app.new/node" --version >/dev/null 2>&1 || fail "This Node doesn't work outside its own folder. Install the one from nodejs.org and use that."

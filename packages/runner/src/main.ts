@@ -99,7 +99,9 @@ if (action === "pair") {
   process.exit(0)
 } else if (action === "leave") {
   if (fs.existsSync(path.join(dir, "records"))) {
-    const records = openRecords(path.join(dir, "records")), run = records.open().filter((id) => records.stage(id) !== "ended") // also one that was only just given a holder
+    const records = openRecords(path.join(dir, "records")), open = records.open()
+    const lost = open.some((id) => { const how = records.outcome(id)?.outcome; return how?.kind === "unknown" && how.why === "stop-unconfirmed" })
+    const run = open.filter((id) => records.stage(id) !== "ended") // also one that was only just given a holder
     await Promise.all(run.map((id) => askToStop(records.folder(id), "person").catch((e) => { console.error(`Couldn't stop a command: ${(e as Error).message}`) })))
     // Their holders end what doesn't end when it is asked to, which takes some seconds.
     const over = await Promise.all(run.map(async (id) => {
@@ -108,7 +110,7 @@ if (action === "pair") {
       return records.outcome(id)?.outcome.kind !== "unknown"
     }))
     await forgetGrants(dir)
-    if (over.includes(false)) process.exit(1)
+    if (lost || over.includes(false)) process.exit(1)
   }
   process.exit(0)
 } else if (action === "check") {
