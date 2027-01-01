@@ -6,7 +6,7 @@ import path from "node:path"
 import { describe, test } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
 import { startChromium } from "../src/box.ts"
-import { NoBrowser, type Picture } from "../src/index.ts"
+import type { Picture, Waits } from "../src/index.ts"
 import { inApp, linux, person, ref, until } from "./rig.ts"
 
 const real = { skip: !linux && !inApp, concurrency: 3, timeout: 120_000 }
@@ -137,6 +137,58 @@ describe("a bot uses a page", real, () => {
     const back = await b.act("nova", "c1", { do: "close", tab: 2, page: popped.page!.number })
     assert.match(back.page!.text, /First/)
   })
+
+  test("a bot opens as many tabs as it wants, and they are all there after a restart, but a page can't go on opening them", { tags: ["browser.use"] }, async (t) => {
+    const p = await person(t, (q, r) => { r.end(q.url === "/many" ? `<title>Many</title><button onclick="for (let i = 0; i < 12; i++) window.open('/pop' + i)">Open</button>` : `<title>Page ${q.url}</title>`) })
+    let b = p.browsers
+    let d = await b.act("nova", "c1", { do: "open", address: "http://site.test/t1" })
+    for (let i = 2; i <= 10; i++) d = await b.act("nova", "c1", { do: "open", address: `http://site.test/t${i}`, tab: "new", page: d.page!.number })
+    assert.match(d.page!.text, /Page \/t10[^]*Tabs: 1 [^]*, 10 http:\/\/site\.test\/t10 \(in front\)/)
+    await b.close()
+    b = p.open()
+    d = await b.act("nova", "c1", { do: "read" })
+    d = await b.act("nova", "c1", { do: "tab", tab: 2, page: d.page!.number })
+    assert.match(d.page!.text, /Page \/t2\n[^]*, 10 http:\/\/site\.test\/t10/)
+    d = await b.act("nova", "c2", { do: "open", address: "http://site.test/many" })
+    await b.act("nova", "c2", { do: "click", ref: ref(d.page!.text, /Open/), page: d.page!.number })
+    await pause(1500)
+    const after = (await b.act("nova", "c2", { do: "read" })).page!.text
+    assert.match(after, /, 9 http/)
+    assert.doesNotMatch(after, /, 10 http/)
+  })
+
+  test("a long text is typed in one step, into a field and into an editor", { tags: ["browser.use"] }, async (t) => {
+    const p = await person(t, { "/": `<textarea aria-label=Text oninput="document.title = this.value.length + this.value.slice(-9, -1)"></textarea>`, "/editor": `<div contenteditable role=textbox aria-label=Text oninput="document.title = this.innerText.replaceAll('\\n', '').length + this.innerText.trim().slice(-5)"></div>` }), b = p.browsers
+    const d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    const typed = await b.act("nova", "c1", { do: "type", ref: ref(d.page!.text, /Text/), text: "Grüße ☕\n".repeat(25_000), page: d.page!.number })
+    assert.match(typed.page!.text, /^Page \d+: 200000 ?Grüße ☕/)
+    const e = await b.act("nova", "c1", { do: "open", address: "http://site.test/editor", page: typed.page!.number })
+    const long = await b.act("nova", "c1", { do: "type", ref: ref(e.page!.text, /Text/), text: `${"Grüße ☕ ".repeat(2500)}Ende.`, page: e.page!.number })
+    assert.match(long.page!.text, /^Page \d+: 20005Ende\./)
+  })
+})
+
+test("a text that doesn't fit into its field isn't sent cut off, and the bot hears how much is in it", { ...real, tags: ["browser.use"] }, async (t) => {
+  const p = await person(t, { "/": `<form onsubmit="event.preventDefault(); document.title = 'Sent'"><textarea aria-label=Long maxlength=3002></textarea><input aria-label=Short maxlength=5></form>` }), b = p.browsers
+  for (const [name, text, fits] of [["Long", "☕🍰".repeat(1500), 3001], ["Short", "Hello you", 5]] as const) {
+    let d = await b.act("nova", name, { do: "open", address: "http://site.test/" })
+    d = await b.act("nova", name, { do: "type", ref: ref(d.page!.text, new RegExp(name)), text, enter: true, page: d.page!.number })
+    assert.equal(d.done, "no")
+    assert.match(d.why!, new RegExp(`first ${fits} of ${text.length} characters`))
+    assert.doesNotMatch(d.page!.text, /Sent|\ufffd/)
+  }
+  // Lines that end as on Windows take one sign each there.
+  const q = await person(t, { "/": `<textarea aria-label=Long maxlength=3002 oninput="document.title = 'Has ' + this.value.length"></textarea>` })
+  let d = await q.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" })
+  d = await q.browsers.act("nova", "c1", { do: "type", ref: ref(d.page!.text, /Long/), text: "a\r\n".repeat(1450), page: d.page!.number })
+  assert.deepEqual([d.done, /Has \d+/.exec(d.page!.text)?.[0]], ["yes", "Has 2900"])
+})
+
+test("a long text arrives whole also when the page is busy for a while with its beginning", { ...real, tags: ["browser.use"] }, async (t) => {
+  const { browsers: b } = await person(t, { "/": `<textarea aria-label=Long oninput="if (!this.busy) setTimeout(() => { for (const end = Date.now() + 6000; Date.now() < end;); }); this.busy = true; document.title = 'Has ' + this.value.length"></textarea>` })
+  let d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+  d = await b.act("nova", "c1", { do: "type", ref: ref(d.page!.text, /Long/), text: "ab ".repeat(1500), page: d.page!.number })
+  assert.deepEqual([d.done, /Has \d+/.exec(d.page!.text)?.[0]], ["yes", "Has 4500"], d.why)
 })
 
 describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
@@ -326,12 +378,15 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
     assert.equal(b.turn("nova", "c2"), "bot")
   })
 
-  test("a bot that waits too long hears that the person still has it", async (t) => {
-    const p = await person(t, { "/": "<h1>One</h1>" }, { waitMs: 300 }), b = p.browsers
+  test("a bot waits for as long as the person has it, says so, and hears that they still do once it is let go", { tags: ["browser.takeover"] }, async (t) => {
+    const p = await person(t, { "/": "<h1>One</h1>" }), b = p.browsers, go = new AbortController(), said: (Waits | null)[] = []
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await b.takeOver("nova", "c1")
-    const d = await b.act("nova", "c1", { do: "read" })
-    assert.deepEqual([d.done, d.waits, d.page], ["no", true, undefined])
+    const first = b.act("nova", "c1", { do: "read" }, go.signal, (on) => { said.push(on) })
+    await until("word of it", () => said.length)
+    go.abort()
+    const d = await first
+    assert.deepEqual([d.done, d.waits, d.page, said], ["no", true, undefined, ["person", null]])
   })
 
   test("a question of the page goes to the person", async (t) => {
@@ -448,15 +503,16 @@ describe("starting and stopping", real, () => {
   })
 
   test("whose turn it is survives a stop", { tags: ["browser.takeover"] }, async (t) => {
-    const p = await person(t, { "/": "<h1>One</h1>" }, { waitMs: 200 })
+    const p = await person(t, { "/": "<h1>One</h1>" })
     await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await p.browsers.takeOver("nova", "c1")
     await p.browsers.close()
     const b = p.open()
     assert.equal(b.turn("nova", "c1"), "person")
-    assert.equal((await b.act("nova", "c1", { do: "read" })).waits, true)
+    const said: (Waits | null)[] = [], read = b.act("nova", "c1", { do: "read" }, undefined, (on) => { said.push(on) })
+    await until("that it waits", () => said.length)
     await b.handBack("nova", "c1")
-    assert.match((await b.act("nova", "c1", { do: "read" })).page!.text, /One/)
+    assert.match((await read).page!.text, /One/)
   })
 
   test("two that start together get their turn when only one can run", async (t) => {
@@ -466,32 +522,31 @@ describe("starting and stopping", real, () => {
     assert.equal(b.running().length, 1)
   })
 
-  test("one that finds no room for too long is told so", { tags: ["browser.turns"] }, async (t) => {
-    const p = await person(t, (q, r) => { if (q.url !== "/slow") r.end("<h1>One</h1>") }, { most: 1, patienceMs: 1000, restMs: 0 }), b = p.browsers, said: boolean[] = []
+  test("one that finds no room waits until there is some, and says so", { tags: ["browser.turns"] }, async (t) => {
+    const p = await person(t, (q, r) => { if (q.url !== "/slow") r.end("<h1>One</h1>") }, { most: 1, restMs: 0 }), b = p.browsers, said: (Waits | null)[] = []
     const slow = b.act("nova", "c1", { do: "open", address: "http://site.test/slow" })
     await until("the page", () => p.web.seen.includes("/slow"))
-    await assert.rejects(b.act("remy", "c1", { do: "open", address: "http://site.test/" }, undefined, (is) => { said.push(is) }), (e) => e instanceof NoBrowser && /none became free/.test(e.message))
-    assert.deepEqual(said, [true, false])
+    assert.equal((await b.act("remy", "c1", { do: "open", address: "http://site.test/" }, undefined, (on) => { said.push(on) })).done, "yes")
+    assert.deepEqual(said, ["turn", null])
     await slow
-    assert.equal((await b.act("remy", "c1", { do: "open", address: "http://site.test/" })).done, "yes")
   })
 
   test("one that was used a moment ago is let be until it has rested, and whoever waits is told only once", { tags: ["browser.turns"] }, async (t) => {
-    const p = await person(t, { "/": "<h1>One</h1>" }, { most: 1, restMs: 2000 }), b = p.browsers, address = "http://site.test/", said: boolean[] = [], begun = Date.now()
+    const p = await person(t, { "/": "<h1>One</h1>" }, { most: 1, restMs: 2000 }), b = p.browsers, address = "http://site.test/", said: (Waits | null)[] = [], begun = Date.now()
     await b.act("nova", "c1", { do: "open", address })
-    const second = b.act("remy", "c1", { do: "open", address }), third = b.act("mira", "c1", { do: "open", address }, undefined, (is) => { said.push(is) })
+    const second = b.act("remy", "c1", { do: "open", address }), third = b.act("mira", "c1", { do: "open", address }, undefined, (on) => { said.push(on) })
     assert.equal((await second).done, "yes")
     assert.ok(Date.now() - begun >= 2000)
     assert.equal((await third).done, "yes")
-    assert.deepEqual(said, [true, false])
+    assert.deepEqual(said, ["turn", null])
   })
 
   test("one whose person is asked something is let be until they answered, or for as long as that may take", { tags: ["browser.turns", "browser.attach"] }, async (t) => {
-    const p = await person(t, { "/": "<h1>One</h1>" }, { most: 1, restMs: 200, holdMs: 4000 }), b = p.browsers, address = "http://site.test/", answered = new AbortController(), said: boolean[] = []
+    const p = await person(t, { "/": "<h1>One</h1>" }, { most: 1, restMs: 200, holdMs: 4000 }), b = p.browsers, address = "http://site.test/", answered = new AbortController(), said: (Waits | null)[] = []
     await b.act("nova", "c1", { do: "open", address })
-    const held = b.hold("nova", "c1", answered.signal), second = b.act("remy", "c1", { do: "open", address }, undefined, (is) => { said.push(is) })
+    const held = b.hold("nova", "c1", answered.signal), second = b.act("remy", "c1", { do: "open", address }, undefined, (on) => { said.push(on) })
     await pause(1500)
-    assert.deepEqual(said, [true])
+    assert.deepEqual(said, ["turn"])
     answered.abort()
     await held
     assert.equal((await second).done, "yes")
@@ -502,16 +557,18 @@ describe("starting and stopping", real, () => {
   })
 
   test("two that wait one behind the other are both told in time, and one that was given up on doesn't start", { tags: ["browser.turns"] }, async (t) => {
-    const p = await person(t, (q, r) => { if (q.url !== "/slow") r.end("<h1>One</h1>") }, { most: 1, patienceMs: 4000, restMs: 0 }), b = p.browsers, address = "http://site.test/", stop = new AbortController()
-    const slow = b.act("nova", "c1", { do: "open", address: "http://site.test/slow" }), behind = b.act("mira", "c1", { do: "open", address }, stop.signal)
+    const p = await person(t, (q, r) => { if (q.url !== "/slow") r.end("<h1>One</h1>") }, { most: 1, restMs: 0 }), b = p.browsers, address = "http://site.test/", stop = new AbortController()
+    const slow = b.act("nova", "c1", { do: "open", address: "http://site.test/slow" }), said: string[] = [], behind = b.act("mira", "c1", { do: "open", address }, stop.signal)
     stop.abort()
     await until("the page", () => p.web.seen.includes("/slow"))
     assert.match((await behind).why!, /stopped/)
     const begun = Date.now() // not before: how long a browser takes to start says nothing about the wait
-    await Promise.all(["remy", "sol"].map((bot) => assert.rejects(b.act(bot, "c1", { do: "open", address }), /none became free/)))
-    assert.ok(Date.now() - begun < 7700)
+    const both = ["remy", "sol"].map((bot) => b.act(bot, "c1", { do: "open", address }, undefined, (on) => { said.push(`${bot} ${on}`) }))
+    await until("both to be told", () => said.length === 2)
+    assert.ok(Date.now() - begun < 3700)
     await slow
-    assert.deepEqual(b.running(), ["nova"])
+    assert.deepEqual((await Promise.all(both)).map((d) => d.done), ["yes", "yes"])
+    assert.ok(!b.running().includes("mira"))
   })
 
   test("only so many run at once, and the one that was idle longest makes room", async (t) => {
@@ -578,16 +635,28 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
     await until("nothing of it", () => fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")).length === 0)
   })
 
+  test("ends when the disk fills up meanwhile, and the bot hears of it", async (t) => {
+    const p = await person(t, files), real = fs.statfsSync
+    let asked = 0
+    t.mock.method(fs, "statfsSync", ((at: string) => { const s = real(at); if (!at.startsWith(p.dir)) return s /* the other tests run beside this one */; return asked++ ? { ...s, bsize: 4096, bavail: 1000 } : { ...s, bsize: 4096, bavail: 1 << 30 } }) as never)
+    const d = await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/endless" })
+    assert.equal(d.files, undefined)
+    assert.match(d.page?.text ?? d.why ?? "", /almost no room left/)
+    await until("nothing of it", () => fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")).length === 0)
+  })
+
   test("of too many at once some are kept, the bot hears it once, and nothing of the rest stays", async (t) => {
-    const p = await person(t, (q, r) => { if (q.url!.startsWith("/f")) return void r.setHeader("content-disposition", "attachment; filename=f.txt").end("x"); r.end(`<script>for (let i = 0; i < 40; i++) setTimeout(() => { const a = document.createElement("a"); a.href = "/f" + i; a.download = "f" + i + ".txt"; a.click() }, i * 30)</script><p>Many</p>`) }), b = p.browsers
+    const p = await person(t, (q, r) => { if (q.url!.startsWith("/f")) return void r.setHeader("content-disposition", "attachment; filename=f.txt").end("x"); r.end(`<script>for (let i = 0; i < 140; i++) setTimeout(() => { const f = document.createElement("iframe"); f.src = "/f" + i; document.body.append(f) }, i * 20)</script><p>Many</p>`) }), b = p.browsers
     const first = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
-    await pause(2500)
+    const kept = () => fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")).length
+    await until("the first hundred", () => kept() >= 100, 30_000)
+    await pause(1500)
     const d = await b.act("nova", "c1", { do: "read" })
-    assert.equal(d.files?.length, 10)
+    assert.equal(d.files?.length, 100)
     // On a slow computer all of them came before the page was shown, so that answer said it.
     const told = [first, d].map((x) => x.page!.text.split("too many files").length - 1)
     assert.ok(Math.max(...told) === 1, `it was told ${told.join(" and ")} times`)
-    await until("only those", () => fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")).length === 10)
+    await until("only those", () => fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")).length === 100)
   })
 
   test("a name is hidden as soon as it is known to be secret, and a browser with files waiting isn't stopped for another", async (t) => {
@@ -604,8 +673,8 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
   })
 
   test("the bot hears that the person has the browser, also if they took it while a file came", async (t) => {
-    const p = await person(t, (q, r) => { if (q.url !== "/slow") return void r.end("<a href=/slow>Slow</a>"); r.setHeader("content-disposition", "attachment; filename=slow.txt").write("one "); setTimeout(() => r.end("two"), 9000).unref() }, { waitMs: 200 }), b = p.browsers, { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
-    const slow = b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Slow/), page: page!.number })
+    const p = await person(t, (q, r) => { if (q.url !== "/slow") return void r.end("<a href=/slow>Slow</a>"); r.setHeader("content-disposition", "attachment; filename=slow.txt").write("one "); setTimeout(() => r.end("two"), 9000).unref() }), b = p.browsers, { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    const go = new AbortController(), slow = b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Slow/), page: page!.number }, go.signal, (on) => { if (on === "person") go.abort() })
     await until("the file", () => p.web.seen.includes("/slow"))
     await pause(6000) // the click itself is done by then
     await b.takeOver("nova", "c1")
