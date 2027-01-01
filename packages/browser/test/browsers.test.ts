@@ -5,6 +5,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { describe, test } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
+import { startChromium } from "../src/box.ts"
 import { NoBrowser, type Picture } from "../src/index.ts"
 import { inApp, linux, person, ref, until } from "./rig.ts"
 
@@ -52,6 +53,14 @@ describe("a bot uses a page", real, () => {
   test("what a page fetches while it opens is waited for", { tags: ["browser.use"] }, async (t) => {
     const p = await person(t, (q, r) => { if (q.url === "/late") setTimeout(() => r.end("Arrived"), 900); else r.end(`<p id=x>Loading</p><script>fetch("/late").then(r=>r.text()).then(t=>x.textContent=t)</script>`) })
     assert.match((await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" })).page!.text, /Arrived/)
+  })
+
+  test("a tab that a click opens is waited for, and the bot hears of one that doesn't answer", { tags: ["browser.use"] }, async (t) => {
+    const p = await person(t, (q, r) => { if (q.url === "/slow") setTimeout(() => r.end("<title>Slow</title>It came"), 1200); else if (q.url !== "/never") r.end(`<title>First</title><button onclick="window.open('/slow')">Soon</button><a href=/never target=_blank>Never</a>`) }), b = p.browsers
+    const d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" }), page = d.page!.number
+    const never = await b.act("nova", "c1", { do: "click", ref: ref(d.page!.text, /Never/), page })
+    assert.match(never.page!.text, /another tab[^]*hasn't answered yet/)
+    assert.match((await b.act("nova", "c1", { do: "click", ref: ref(d.page!.text, /Soon/), page })).page!.text, /It came/)
   })
 
   test("what was asked of a closed tab opens nothing, and what can't be done starts nothing", { tags: ["browser.use"] }, async (t) => {
@@ -504,6 +513,18 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
     // An address that is a file itself, too.
     const direct = await b.act("nova", "c1", { do: "open", address: "http://site.test/report", page: d.page!.number })
     assert.deepEqual([direct.done, direct.files?.length], ["yes", 1])
+  })
+
+  test("one that is announced late, as on a busy computer, still comes with the click", { skip: inApp }, async (t) => {
+    const p = await person(t, files, { start: async (bot, own) => {
+      const context = await startChromium({ ...p.place, wayOut: typeof p.place.wayOut === "string" ? p.place.wayOut : p.place.wayOut(bot) }, own)
+      context.on("page", (page) => {
+        const own = page as unknown as { emit(...a: unknown[]): boolean }, emit = own.emit.bind(own)
+        own.emit = (...a) => (a[0] === "download" ? !!setTimeout(() => emit(...a), 800) : emit(...a))
+      })
+      return context
+    } }), b = p.browsers, { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    assert.equal((await b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Report/), page: page!.number })).files?.length, 1)
   })
 
   test("another chat or bot can't take it, and it goes with its chat", async (t) => {

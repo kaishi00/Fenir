@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
-import { placesOf, startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page, type Response } from "./box.ts"
+import { placesOf, startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page, type Request, type Response } from "./box.ts"
 import { openKept, type Kept as KeptTabs, type Moved } from "./kept.ts"
 import { NoBrowser, type Place } from "./place.ts"
 import { openSecrets, valuesIn, wordsIn, type Secrets } from "./secrets.ts"
@@ -576,18 +576,26 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
 
   // What the bot does
 
-  /** Waits for what an action set off: another page, or what the page fetches for it. */
-  async function settle(page: Page, run: () => Promise<unknown>, signal: AbortSignal): Promise<void> {
-    const open = new Set<object>()
-    let last = Date.now()
+  /** Waits for what an action set off: another page, what the page fetches for it, a tab it opens, or a file. */
+  async function settle(c: Chat, { page, cdp }: Tab, run: () => Promise<unknown>, signal: AbortSignal): Promise<void> {
+    const open = new Set<object>(), opened: Page[] = []
+    /** `opens`: how many tabs are on their way. One is there only once its site has answered. `ended`: when it last stopped going to another page without getting there. That is how a file begins, which is announced after that, on a busy computer some time after. */
+    let last = Date.now(), opens = 0, ended = 0
     const begin = (r: { resourceType(): string }) => { if (/document|xhr|fetch|script/.test(r.resourceType())) { open.add(r); last = Date.now() } }
     const end = (r: object) => { if (open.delete(r)) last = Date.now() }
-    page.on("request", begin); page.on("requestfinished", end); page.on("requestfailed", end)
+    const failed = (r: Request) => { end(r); if (r.isNavigationRequest() && r.failure()?.errorText === "net::ERR_ABORTED") ended = Date.now() }
+    const another = () => { opens++ }, came = (p: Page) => { opens--; opened.push(p); last = Date.now() }, there = () => { ended = 0 }, went = (f: Frame) => { if (f === page.mainFrame()) ended = 0 }
+    page.on("request", begin); page.on("requestfinished", end); page.on("requestfailed", failed); page.on("popup", came); page.on("download", there); page.on("framenavigated", went)
+    cdp?.on("Page.windowOpen", another)
     try {
       await run()
-      for (const until = Date.now() + 4000; Date.now() < until && !signal.aborted && !page.isClosed() && (open.size > 0 || Date.now() - last < 250);) await pause(50)
-      await page.waitForLoadState("domcontentloaded", { timeout: loadMs, signal }).catch(() => {})
-    } finally { page.off("request", begin); page.off("requestfinished", end); page.off("requestfailed", end) }
+      for (const until = Date.now() + 4000; Date.now() < until && !signal.aborted && !page.isClosed() && (open.size > 0 || opens > 0 || Date.now() - last < 250 || Date.now() - ended < 2000);) await pause(50)
+      if (opens > 0 && !signal.aborted) c.notes.push("This opens another tab, whose site hasn't answered yet. Read again later to see it.")
+      await Promise.all([page, ...opened].map((p) => p.waitForLoadState("domcontentloaded", { timeout: loadMs, signal }).catch(() => {})))
+    } finally {
+      page.off("request", begin); page.off("requestfinished", end); page.off("requestfailed", failed); page.off("popup", came); page.off("download", there); page.off("framenavigated", went)
+      cdp?.off("Page.windowOpen", another)
+    }
   }
 
   async function perform(b: Browser, c: Chat, context: BrowserContext, a: Act, signal: AbortSignal): Promise<Pick<Done, "done" | "why" | "site">> {
@@ -604,7 +612,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       let answered = false
       page.once("download", heard)
       page.on("response", answer)
-      try { await settle(page, async () => {
+      try { await settle(c, tab, async () => {
         for (let end = Date.now() + loadMs, next = 250; ; next *= 2) try { return await page.goto(webAddress(a.address)!, { waitUntil: "domcontentloaded", timeout: loadMs, signal }) } catch (e) {
           // The filter is away for a moment. While no site has answered, nothing has left this computer, so asking again repeats nothing.
           if (answered || Date.now() + next > end || signal.aborted || !/ERR_PROXY_CONNECTION_FAILED/.test((e as Error).message)) throw e
@@ -642,7 +650,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         if (site !== a.site) return no("This was not done, because another site is there now.")
         if (c.given?.id !== a.file || c.given.has !== c.given.size) return no("This was not done, because the file didn't arrive.")
       }
-      await settle(page, async () => {
+      await settle(c, tab, async () => {
         switch (a.do) {
           case "click": return page.locator(`aria-ref=${a.ref}`).click(options)
           case "type": {
