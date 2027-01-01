@@ -40,7 +40,7 @@ async function put(id: string, now: saves.Kept, at?: number): Promise<void> {
 const write = (faces: Record<string, saves.Kept | undefined>, g?: Parameters<typeof saves.writeFaces>[2]): void => { if (whose) void saves.writeFaces(whose, faces, g).then(() => { if (g) unkept.set(false) }, () => { if (g?.now) unkept.set(true) }) }
 /** What no bot has any more goes. */
 function tidy(): void {
-  const { listed, data } = app.get(), used = new Set([...Object.values(data.bots).map((b) => b.picture?.id), ...Object.values(given.get()).map((g) => g.id)]), over = Object.keys(here.get()).filter((id) => !used.has(id))
+  const { listed, data } = app.get(), used = new Set([...Object.values(data.bots).map((b) => b.picture?.id), ...Object.values(given.get()).flatMap((g) => (g.how === "refused" ? [] : [g.id]))]), over = Object.keys(here.get()).filter((id) => !used.has(id))
   if (!listed || !over.length) return
   const left = { ...here.get() }
   for (const id of over) { for (const u of Object.values(left[id]!)) URL.revokeObjectURL(u.url); delete left[id]; delete blobs[id] }
@@ -161,7 +161,7 @@ async function save(bot: string): Promise<void> {
     if (e instanceof Over || mine !== whose || !g) return
     if (e instanceof Refused && e.status === 404) set(bot, undefined) // the bot is gone
     else if (e instanceof Refused && e.status < 500 && g.id !== sent) later = setTimeout(sendPictures) // that was about the one before
-    else if (e instanceof Refused && e.status < 500) set(bot, { ...g, how: "refused", why: e.message })
+    else if (e instanceof Refused && e.status < 500) { set(bot, { ...g, made: null, how: "refused", why: e.message }); tidy() }
     else {
       if (!(e instanceof NoAnswer || e instanceof Refused)) console.error(e)
       set(bot, { ...g, how: "waits" })
