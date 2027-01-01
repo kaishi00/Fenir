@@ -31,14 +31,12 @@ import { momentInWords } from "./schedules/times.ts"
 import { askShorter, lastRound, plainly, shorten, stepsNow } from "./shorter.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 import { cameSince, failsMost, quietly, type End, type Tasks } from "./tasks.ts"
-import { estimate, settle, sumOf, type How } from "./tokens.ts"
+import { estimate, partOfAnswer, roomUnknown, settle, sumOf, takenIn, type How } from "./tokens.ts"
 import type { Updates } from "./updates.ts"
 import { addedTo, joined, turnsOf } from "./turns.ts"
 import { add, filesIn, goodFilesIn, hold, holdAll, known as knownWaiting, letGo, readyToSteer, take, takeBack, takeNext, takeSteers, waitingIn, type Kept as Waits } from "./waiting.ts"
 
 const saveEveryMs = 1000
-/** What the steps of an answer in a chat may take of what its model has room for. Then the older ones are put in short, and it goes on. A task goes on in another answer. */
-const partOfAnswer = 2 / 3, roomUnknown = 100_000
 /** An answer in a chat asks again after a failure that can pass, later each time. */
 export const againIn = (failed: number): number => Math.min(15 * 60_000, 2000 * 4 ** (failed - 1))
 /** When a provider says that it takes longer than this, the person is told instead of waiting. */
@@ -66,7 +64,7 @@ function close(db: Db, message: string, o: { text: string; state: State; problem
 }
 
 /** An answer that is being written. `id`: its last request, and `sent`: whether that is still open. `text`: all that the person sees, and `before`: what of it was there before that request. `forgot`: how often its bot had forgotten something when that request was made, and `began`: when the answer began. `looking`: what is remembered about it, until that is there and the first request is made. `step`: the one that runs, by its number in `step_counts`. `until`: when it asks its model again, while it waits for that. `shortens`: its request asks for its steps up to there in short, so nothing of that is an answer. */
-type Begun = { looking?: () => Promise<Looked>; forgot: number; began: number; id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; step?: number; until?: number; shortens?: { upto: number; most: number } | undefined }
+type Begun = { looking?: () => Promise<Looked>; forgot: number; began: number; id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; step?: number; until?: number; shortens?: { upto: number; most: number } | undefined; /** What its last request had room for, and what it had taken in by then. */ spare: number; taken: number }
 
 /** Whether a chat has a tool now. Asked when a request is made and again when the tool runs, since the person can have changed it. */
 const has = (db: Db, a: Access, chat: string, kind: string, t: Tool): boolean => (kind === "task" ? t.work !== undefined || t.name === "search_memory" && db.prepare("SELECT 1 FROM comings WHERE task = ?").get(chat) !== undefined /* the bot itself does that */ : t.work !== "only") && (t.there?.(a, chat) ?? true)
@@ -124,7 +122,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       if (!m) continue // its chat was deleted
       const ref = now?.account === m.account && now.model === m.model ? now : { account: m.account, model: m.model }
       chats.live.set(message, { space: a.space, chat, text: m.text })
-      void answerAll(db, a, chat, undefined, { message, ref, text: m.text, before: m.text, forgot, began: forgot, id: "", sent: false, request: { model: ref.model, system: "", messages: [], tools: [] } })
+      void answerAll(db, a, chat, undefined, { message, ref, text: m.text, before: m.text, forgot, began: forgot, id: "", sent: false, spare: 0, taken: 0, request: { model: ref.model, system: "", messages: [], tools: [] } })
     }
     return db
   }
@@ -186,6 +184,9 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     db.exec("SAVEPOINT look")
     try { return run() } finally { db.exec("ROLLBACK TO look; RELEASE look") }
   }
+  /** For a little of what the model says and calls itself. */
+  const aside = 600
+  const roomFor = (db: Db, message: string, fit: Fit) => ({ spare: fit.spare - aside, taken: takenIn(db, message) })
   /** The person sees it at the answer, whatever the bot makes of it. */
   const says = (db: Db, message: string, left: number) => { if (left) addDid(db, message, { kind: "left-out", id: String(left) }) }
   /** Saves an answer that is still empty, and the request for it unless that waits for what is remembered. Then a message that is too long is refused all the same. */
@@ -200,7 +201,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     const { fit, request, left } = looking ? { ...wouldBe(db, () => next(db, a, chat, ref, message)), left: 0 } : withMemory(db, a, chat, ref, undefined, message), forgot = forgotIn(db, chat)
     if (!looking) db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(fit.since ?? null, message)
     says(db, message, left)
-    const b = { message, ref, request, before: "", text: "", forgot, began: forgot }
+    const b = { message, ref, request, before: "", text: "", forgot, began: forgot, ...roomFor(db, message, fit) }
     return looking ? { ...b, id: "", sent: false, looking } : { ...b, id: enter(db, chat, message, ref, fit), sent: true }
   }
   /** Saves the first request of an answer that waited for it. What was found before something was forgotten isn't used. */
@@ -209,7 +210,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     says(db, b.message, left)
     delete b.looking
     db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(fit.since ?? null, b.message)
-    Object.assign(b, { id: enter(db, chat, b.message, b.ref, fit), sent: true, request, forgot, began: forgot })
+    Object.assign(b, { id: enter(db, chat, b.message, b.ref, fit), sent: true, request, forgot, began: forgot, ...roomFor(db, b.message, fit) })
   }
   /** Saves the next request of the same answer, which has what the tools gave. */
   function goOn(db: Db, a: Access, chat: string, b: Begun): void {
@@ -217,11 +218,13 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     const context = models.known(a, b.ref).context ?? roomUnknown, most = Math.min(4000, Math.floor(context / 10)), last = tasks.is(db, chat) ? undefined : lastRound(db, b.message)
     const begins = (got: ReturnType<typeof next>, shortens?: number) => {
       db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(got.fit.since ?? null, b.message)
-      Object.assign(b, { id: enter(db, chat, b.message, b.ref, got.fit), sent: true, forgot: forgotIn(db, chat), request: got.request, shortens: shortens === undefined ? undefined : { upto: shortens, most } })
+      Object.assign(b, { id: enter(db, chat, b.message, b.ref, got.fit), sent: true, ...roomFor(db, b.message, got.fit), forgot: forgotIn(db, chat), request: got.request, shortens: shortens === undefined ? undefined : { upto: shortens, most } })
     }
     const fitsIn = (before?: number) => { try { return next(db, a, chat, b.ref, b.message, before) } catch (e) { if (!(e instanceof Refused) || !last) throw e; return undefined } }
     let all = fitsIn()
-    if (last?.older && (!all || stepsNow(db, b.message) > partOfAnswer * context)) {
+    const steps = stepsNow(db, b.message)
+    // Also if hardly anything more could be read, as long as that gives room.
+    if (last?.older && (!all || steps > partOfAnswer * context || (steps > most && all.fit.spare - aside < most))) {
       // It is asked from what it has read already, without what came last. That stays as it is.
       const read = fitsIn(last.nr)
       if (read) {
@@ -758,6 +761,14 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       ended?.()
       void answerAll(db, a, chat, first)
       return chats.message(a, chat, first.message)
+    },
+    /** How many tokens the answer that is being written there can still take in before its next request, by the model that writes it. */
+    left(a: Access, chat: string): number {
+      const db = chats.open(a), b = running.get(key(a.space, chat))?.writing
+      if (!b) throw new Refused("Nothing is being answered here.")
+      const taken = takenIn(db, b.message), spare = b.spare - (taken - b.taken)
+      // An answer in a chat puts its older steps in short when they fill too much of it. One of a task goes on in another.
+      return Math.floor(tasks.is(db, chat) ? Math.min(partOfAnswer * (models.known(a, b.ref).context ?? roomUnknown) - taken, spare) : spare)
     },
     /** Stops what is being written in a chat that was just deleted. */
     drop(a: Access, chat: string): void {

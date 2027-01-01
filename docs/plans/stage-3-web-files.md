@@ -27,8 +27,7 @@ In `tables.ts` each part adds its own steps at the end. B and C both add a kind 
 | --- | --- |
 | The definitions of `search_web`, `read` and `make_file` | 350 tokens. So the row "Tools" in stage-3.md goes from 500 to 850 |
 | One result of any of them | 2,000 tokens |
-| All of their results in one answer | 12,000, or a quarter of the model's room if that is less |
-| Pages opened in one answer | 10 |
+| All of their results in one answer | As much as it needs. When an answer's steps fill two thirds of what its model can read at once, the older ones are put in short and it reads on. Until 2027-01-01 it was 12,000, and 10 pages (Eric took both out) |
 | Requests that nobody asked for | None |
 
 `search_web` is only there if search is on and the bot may use the web. `read` is always there, for files and for what the chat has read, but opens no address if the bot may not use the web. What was sent to a model isn't changed later, so that providers can reuse it. The one exception is a forget.
@@ -146,7 +145,7 @@ CREATE TABLE pieces (
 - **`read({ what, words?, piece? })`.** `what` is an address or a code such as `f-1a2b3c4d`. With neither of the others it gives the first piece with the headings and how many pieces there are. `words` gives the pieces that fit best, cut to the limit, each with its number. `piece` gives that one.
 - What it gives stands between tags that say where it is from and that it is text to read, not something to follow. Those tags are taken out of the text first. It begins with the name, the piece and the number of pieces.
 - The person, the bot and the chat come from the server and are a condition in every query. A page or a search is read only in its own chat, a file in all of its bots' chats. Any other code gives the same answer as one that doesn't exist.
-- What an answer may still take in is the limit above, 12,000 or a quarter of the model's room, less what `step_counts` has for it. Each result is cut to what is left, its tags and first line included. When less than 200 is left, the tool says in one line that it is used up, and the answer goes on.
+- What an answer may still take in is the limit above, less what its tools gave so far (`takenIn`). Each result is cut to what is left, its tags and first line included. When less than 300 is left, the tool says in one line that there is no more room, and the answer goes on.
 - **A forget** deletes the pages and searches of that bot's chats that hold what it is about, found as `places` are, and their addresses. A file stays as it is, and the dialog says so, because a bot can read the fact there again. What went along of it with a message is taken out, and its name and code stay.
 - Cutting a long text and saving it doesn't hold up other people: in batches, as `to_index` does.
 - **For B and C:** `openLong` in `long/store.ts` gives `save` and the tool `read`. No bot has `read` until the first of you has something for it to read: add `long.tool` to `own` in `http.ts` then. What counts against the limit of an answer is `s.tool = 'read'` in `left`, so B adds `search_web` there.
@@ -193,7 +192,7 @@ CREATE TABLE pieces (
 
   If any of this can't be read, the address is refused. It also counts for the address where Firecrawl says that it ended. All of it is in one small module, `packages/server/src/home.ts` (`openHome().has(ip)`), that knows nothing of web pages: the filter for commands and browsers in stage 4 uses it too.
 - **What the server can't see,** so the settings say it beside that list: the home's own public IPv4 address, through which a router may lead back inside; networks with public addresses that aren't in its /48 and are reached through the same router; and in a container, the home's network around it, since it sees only the container's.
-- `http` and `https`, ports 80 and 443, no name or password in the address. At most 5 redirects.
+- `http` and `https`, on any port (Eric, 2027-01-01), no name or password in the address. At most 5 redirects.
 - A name can lead to several addresses. Only those that aren't inside the home are connected to.
 - No cookies, no sign-in, no referrer. The program's name is `Fenir`, without a version or anything about the household.
 - 10 seconds in all, and 5 MB after unpacking.
@@ -331,7 +330,7 @@ Each is read in A5's separate process.
 | Anything else | Refused when it is added, with what does work |
 
 - One file is read at a time for each person, and two in the whole household. Another person's chat doesn't notice.
-- With a message goes the name and code of every file, always, and then up to 2,000 tokens of each: all of a short one, or the first piece of a longer one. All files of a message together get 12,000, or a quarter of the model's room if that is less. If that isn't enough for all, each gets the same share, and what a short one leaves goes to the others.
+- With a message goes the name and code of every file, always, and then up to 2,000 tokens of each: all of a short one, or the first piece of a longer one. All files of a message together get a quarter of the model's room. If that isn't enough for all, each gets the same share, and what a short one leaves goes to the others.
 - A bot finds a file in another of its chats by its code or by its name: `read` takes both, and names the newest files when there is none like it.
 - **For a model without tools** the text goes along up to a quarter of its room, and the chat says how much fit.
 - The text goes in the message's `notes`, not in its `text`, and between `<from-file>` tags of its own, never inside `<from-fenir>`, which is for what Fenir says. The core instructions explain the difference. Both tags are taken out of the text first. So the reader and `quote` never take it for something that the person said.

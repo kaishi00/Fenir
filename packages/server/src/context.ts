@@ -146,6 +146,8 @@ export type Fit = Omit<Request, "model"> & {
   needs: number
   /** Our estimate before it was corrected by what the provider counted. */
   raw: number
+  /** What could still come, by the same estimate, if only the last thing the person said and what came after it is kept. */
+  spare: number
   parts: Parts
   /** Of all that stands in front, so that a provider that has read this can use that again if the next one has the same. */
   began: string
@@ -380,7 +382,8 @@ const systemSize = (system: string, tools: Tool[]) => estimate(system, ...(tools
 export function contextOf(db: Db, chat: string, to: For, o: With = {}): Fit {
   const { bot, ref, tools = [], context = null } = to, { summary } = o, room = roomIn(context), said = to.task && summary ? saidIn(db, chat, -1, summary.upto, room) : [], system = to.task ? taskSystem(bot, to.task, summary?.text, said) : systemOf(bot, summary?.text)
   const found = read(db, chat, to, room, o), { items, whole, goesOn } = found, front = systemSize(system, tools), { size, raw } = sizes(db, chat, front, found, ref, summary)
-  const needs = whole ? size(0) : Infinity
+  const needs = whole ? size(0) : Infinity, newest = Math.max(0, items.findLastIndex((p) => p.said.from === "person" && !p.told)) // an empty chat has only the instructions
+  const spare = Math.floor((room - size(newest)) * Math.min(1, raw(newest) / size(newest)))
   function given(i: number, full?: true): Fit {
     const from = items.slice(i)
     const messages = from.map(({ said }, at): Said => {
@@ -390,10 +393,9 @@ export function contextOf(db: Db, chat: string, to: For, o: With = {}): Fit {
       return { ...said, ...(notes.length ? { notes: notes.join("\n") } : {}), ...(shown.length ? { pictures: shown.map(sent) } : {}) }
     })
     const began = fingerprint(JSON.stringify([system, tools, items[i]?.id, ref.effort, ref.fast]))
-    return { system, messages, tools, estimate: size(i), needs, raw: raw(i), parts: partsOf(frontOf(front, to, summary?.text, said), from), began, ...(i || !whole ? { since: items[i]!.id } : {}), ...(full ? { full } : {}) }
+    return { system, messages, tools, estimate: size(i), needs, raw: raw(i), spare, parts: partsOf(frontOf(front, to, summary?.text, said), from), began, ...(i || !whole ? { since: items[i]!.id } : {}), ...(full ? { full } : {}) }
   }
   if ((whole || goesOn) && size(0) <= room) return given(0)
-  const newest = Math.max(0, items.findLastIndex((p) => p.said.from === "person" && !p.told)) // an empty chat has only the instructions
   if (size(newest) > room) return given(newest, true)
   const start = items.findIndex((p, i) => p.said.from === "person" && !p.again && size(i) <= refill * room)
   return given(start < 0 ? newest : start)

@@ -13,13 +13,13 @@ import { openThreads } from "../threads.ts"
 import { estimate } from "../tokens.ts"
 import { known } from "../web/addresses.ts"
 import { tidy } from "../web/open.ts"
-import { didOnWeb, writingIn } from "../web/pages.ts"
+import { didOnWeb, pageIn, writingIn } from "../web/pages.ts"
 import type { Asked, Found } from "./find.ts"
 import { cut, fits } from "./pieces.ts"
 import type { Shorten } from "./worker.ts"
 
-/** Tokens of one result, and of all of them in one answer, which is also at most this part of the model's room. */
-export const mostInResult = 2000, mostInAnswer = 12_000, partOfRoom = 0.25
+/** Tokens of one result. A bot reads on with the next one for as long as its model has room. */
+export const mostInResult = 2000
 /** With less than this left, reading says no more than that. */
 const least = 300
 /** What the headings of a whole text may take, in tokens. */
@@ -58,8 +58,8 @@ function shown(r: Row, what: string, text: string, tokens: number, rest = "Cut h
   return top + clean.slice(0, fits(clean, room - Buffer.byteLength(cutHere))) + cutHere + end
 }
 
-/** `roomOf`: the tokens that the model of a chat has room for. `open`: opens the page at an address and saves it here, and gives its ID. */
-export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat: string) => number, now: () => number = Date.now, open?: (a: Access, chat: string, address: string, signal: AbortSignal) => Promise<string>) {
+/** `leftIn`: the tokens that the answer that is being written in a chat can still take in. `open`: opens the page at an address and saves it here, and gives its ID. */
+export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat: string) => number, now: () => number = Date.now, open?: (a: Access, chat: string, address: string, signal: AbortSignal) => Promise<string>) {
   const threads = openThreads<Asked | Shorten, Found[] | string | null>(new URL("./worker.ts", import.meta.url))
   chats.onOpen((db) => { db.prepare("DELETE FROM long WHERE whole = 0").run() }) // the server stopped while it was saved
 
@@ -122,15 +122,12 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
     throw new Refused(`${nothing}${some.length ? ` ${like.length ? "Several files are called something like it" : "Files that they gave you"}:\n${some.map((f) => `${codeOf(f.id)}: "${short(f.name)}"`).join("\n")}` : ""}`)
   }
   /** What the answer that is being written may still take in with one result. */
-  function left(db: Db, a: Access, chat: string): number {
-    const used = Number(db.prepare("SELECT total(s.tokens) AS n FROM step_counts s JOIN messages m ON m.id = s.message WHERE m.chat = ? AND m.state = 'writing' AND s.tool IN ('read', 'search_web')").get(chat)!.n)
-    return Math.min(mostInResult, Math.floor(Math.min(mostInAnswer, partOfRoom * roomOf(a, chat))) - used)
-  }
+  const left = (a: Access, chat: string): number => Math.min(mostInResult, leftIn(a, chat))
 
   /** How much one more result may hold. Throws if that is next to nothing. */
   function room(a: Access, chat: string): number {
-    const n = left(chats.open(a), a, chat)
-    if (n < least) throw new Refused("This answer has read as much as it can. Answer with what you have, and say what you didn't get to.")
+    const n = left(a, chat)
+    if (n < least) throw new Refused("There is no room for more right now. If your older steps are put in short before your next one, read on then. Otherwise answer with what you have, and say what you didn't get to.")
     return n
   }
   /** What a model gets first of something that was just saved. `text`: makes it, in about so many bytes. */
@@ -170,7 +167,9 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
       const db = chats.open(a), { bot } = chats.get(a, chat), address = open && known(db, chat, what)
       if (address === undefined) find(db, bot, chat, what)
       room(a, chat)
-      const r = find(db, bot, chat, address === undefined ? what : codeOf(await open!(a, chat, address, signal))), tokens = left(db, a, chat), did = address === undefined ? {} : didOnWeb(db, writingIn(db, chat))
+      // A page is opened once in an answer, so reading it again there isn't waiting for it to change.
+      const again = address !== undefined && pageIn(db, writingIn(db, chat), address) !== undefined
+      const r = find(db, bot, chat, address === undefined ? what : codeOf(await open!(a, chat, address, signal))), tokens = left(a, chat), did = address === undefined ? {} : { ...didOnWeb(db, writingIn(db, chat)), ...(again ? { kept: true as const } : {}) }
       const get = db.prepare("SELECT at, heading, page, text FROM pieces WHERE long = ? AND at = ?"), one = (at: number) => get.get(r.id, at) as Found | undefined
       if (piece !== undefined) {
         const p = one(piece as number)

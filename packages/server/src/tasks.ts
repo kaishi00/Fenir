@@ -16,10 +16,9 @@ import { madeIn, waitsForFiles } from "./kept/rows.ts"
 import { handOn } from "./kept/told.ts"
 import { stuck } from "./loops.ts"
 import { anew, atLimit, beforeIt, begun, groupOf, groupRow, historyOf, isUsedUp, ready, repair, settle, toTell, usedInGroup, waitAgain, waitFor, waitNoMore } from "./together.ts"
-import { usedIn } from "./tokens.ts"
+import { takenIn, usedIn } from "./tokens.ts"
 import { lastWords, turnsOf } from "./turns.ts"
 import { hold as holdWaiting } from "./waiting.ts"
-import { mostPages } from "./web/pages.ts"
 
 /**
  * What holds until a person says otherwise. `n`: so many of theirs run at once, and the others wait for their turn. How many there can be has no end:
@@ -32,8 +31,6 @@ const usual: Limits = { n: 8, one: 2_000_000, together: 4_000_000 }
 const longestGoal = 8000, page = 50
 /** Tokens that the steps of one answer come to before it ends and another goes on. Only what is before the last answer can be put in a summary. */
 const longestAnswer = 8000
-/** What an answer took in with its tools, about, in tokens. */
-export const takenIn = (db: Db, message: string): number => Number(db.prepare("SELECT total(octet_length(text) + coalesce(octet_length(input), 0) + coalesce(octet_length(result), 0)) AS bytes FROM parts WHERE message = ?").get(message)!.bytes) / 4
 /** How long it waits at least until it asks a model again that was at its limit, and at most until it looks at the time again. */
 const minute = 60_000, longestWait = 3600_000
 /** After a failure that can pass it asks again, later each time. The person hears of it once that takes longer than a moment. */
@@ -376,7 +373,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       if (saidIn(db, chat, message) && (turnsOf(db, message).at(-1) || wasAsked(db, chat, t.began) || onlyEnds(db, chat, message, t.began))) return "end"
       if (isFull(db, t)) return "limit"
       if (stuck(db, chat)) return undefined // its last words come next
-      return takenIn(db, message) > Math.min(longestAnswer, (context ?? Infinity) / 5) || Number(db.prepare("SELECT count(*) AS n FROM web WHERE message = ? AND kind = 'page'").get(message)!.n) >= mostPages ? "part" : undefined
+      return takenIn(db, message) > Math.min(longestAnswer, (context ?? Infinity) / 5) ? "part" : undefined
     },
     /** An answer of a task ended. In that transaction. False if it isn't one, or if the person should hear of this answer as of any other. */
     ended(db: Db, chat: string, message: string, end: End): boolean {
