@@ -24,7 +24,9 @@ function placeOf(e: HTMLElement | null): { x: number; y: number; width: number; 
   const r = e.getBoundingClientRect(), x = Math.max(0, r.x), y = Math.max(0, r.y), width = Math.min(innerWidth, r.right) - x, height = Math.min(innerHeight, r.bottom) - y
   if (width < 40 || height < 40) return null
   const over = [[0.5, 0.5], [0.05, 0.05], [0.95, 0.05], [0.05, 0.95], [0.95, 0.95]].some(([a, b]) => { const at = document.elementFromPoint(x + width * a!, y + height * b!); return at && !e.contains(at) })
-  return over ? null : { x, y, width, height }
+  // A small one can lie between those.
+  const menu = over || [...document.querySelectorAll("[role=menu], [role=dialog], dialog[open]")].some((m) => { const r = m.getBoundingClientRect(); return !m.contains(e) && r.width > 0 && r.left < x + width && r.right > x && r.top < y + height && r.bottom > y })
+  return menu ? null : { x, y, width, height }
 }
 
 export function AppBrowser({ app, chat, bot }: { app: App; chat: string; bot: Bot }) {
