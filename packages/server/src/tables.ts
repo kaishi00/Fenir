@@ -797,6 +797,8 @@ ALTER TABLE comings ADD COLUMN tried INTEGER NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX comings_task ON comings (task) WHERE task IS NOT NULL;
 CREATE INDEX comings_inbox ON comings (inbox) WHERE inbox = 1;
 ` },
+  // The model of a bot's tasks and how it is to answer, as JSON. Null: that of the chat each belongs to.
+  { name: "task-model", sql: "ALTER TABLE bots ADD COLUMN task_model TEXT" },
   // What stands on a device that can take a notification away again, the last of each chat or reminder. `at`: when its answer was made. `asks`: the question in it.
   // It stays without its chat, or nobody would know that there is something to take away.
   { name: "notices-shown", sql: `

@@ -44,6 +44,8 @@ const isOwner = (server: Server, a: Access) => server.db.prepare("SELECT role FR
 /** Whether commands without a box have the same account here as the server, and so could read everyone's data. Its computer refuses them then (runner/src/holder.ts). */
 const oneAccount = (own: Own) => !own.handed("local")
 const onlyBoxed = "On this computer Fenir and its commands have the same account, so they have to stay in a box. Installed with its own account, it can do more."
+/** How far a bot's commands go now, of what is saved for it. Nobody but the owner gets more than a box, whatever that is. */
+export const levelFor = (server: Server, own: Own, a: Access, saved: Level): Level => saved === "off" || (isOwner(server, a) && !oneAccount(own)) ? saved : "contained"
 /** What a person can allow their bots here. `why`: why it isn't more, for the owner. */
 export function mayRun(server: Server, commands: Pick<Commands, "platform">, own: Own, a: Access): { levels: Level[]; why?: string } {
   if (commands.platform(a) === undefined) return { levels: [] }
@@ -58,7 +60,7 @@ export function mayChoose(server: Server, own: Own, a: Access, level: Level): vo
 }
 
 /** A site's name from what a model wrote, which can be an address. */
-function siteOf(x: unknown): string {
+export function siteOf(x: unknown): string {
   const name = typeof x === "string" ? URL.parse(x.includes("://") ? x : `https://${x}`)?.hostname.toLowerCase() : undefined
   if (!name || !/^[a-z0-9.-]+$/.test(name)) throw new Refused(`"sites" are names such as registry.npmjs.org, one for each site.`)
   return name
@@ -66,10 +68,7 @@ function siteOf(x: unknown): string {
 
 export function commandTool(server: Server, chats: Chats, commands: Commands, own: Own, approvals: Approvals, tasks: Tasks, long: () => Pick<Long, "shortened">, o: { atFirstMs?: number } = {}): Tool {
   /** What its person allows a chat's bot now. This is the one place that says so. */
-  function levelOf(a: Access, chat: string): Level {
-    const level = chats.bot(a, chats.get(a, chat).bot).commands
-    return level === "off" || (isOwner(server, a) && !oneAccount(own)) ? level : "contained"
-  }
+  const levelOf = (a: Access, chat: string): Level => levelFor(server, own, a, chats.bot(a, chats.get(a, chat).bot).commands)
   const sent = (a: Access, chat: string, x: Order): Omit<Command, "id" | "space"> => ({
     job: chat, command: x.command, shell: commands.platform(a) === "win32" ? "powershell" : "bash",
     level: x.level === "contained" ? "contained" : "trusted", hosts: x.hosts, timeoutMs: x.minutes * minute,

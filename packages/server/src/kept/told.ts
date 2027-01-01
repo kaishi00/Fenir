@@ -1,7 +1,8 @@
 // What a model gets of the files that come with a message: the name and the code
 // of each, always, and as much of the text as there is room for. It is saved with
 // the message and stays the same, so that a provider can reuse what it has read.
-import { codeOf, mostInAnswer, mostInResult, partOfRoom, plain, short } from "../long/store.ts"
+import { codeOf, mostInResult, plain, short } from "../long/store.ts"
+import { roomUnknown } from "../tokens.ts"
 import { fits } from "../long/pieces.ts"
 import type { Db } from "../storage.ts"
 
@@ -35,13 +36,15 @@ export function handOn(db: Db, chat: string, from: string[], to: string): void {
   }
 }
 
+/** What the files of one message take at once at most, of the model's room. */
+const partOfRoom = 0.25
 type Row = { message: string; nr: number; name: string; file: string | null; type: string | null; state: string | null; problem: string | null; long: string | null; tokens: number; copied: number }
 /** Saves it for each file in the chat that no model has got yet. `reads`: the model can read on by itself. `room`: how many tokens it has room for, if that is known. In the caller's transaction. */
 export function tell(db: Db, chat: string, { reads, room }: { reads: boolean; room: number | null }): void {
   const rows = db.prepare(`SELECT x.message, x.nr, x.name, x.file, f.type, f.state, f.problem, EXISTS (SELECT 1 FROM files c WHERE c.small_of = f.id AND c.state = 'ready') AS copied, l.id AS long, coalesce(l.tokens, 0) AS tokens FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
     LEFT JOIN files f ON f.id = x.file LEFT JOIN long l ON l.file = f.id AND l.bot = c.bot AND l.whole = 1 WHERE m.chat = ? AND x.told IS NULL ORDER BY x.message, x.nr`).all(chat) as Row[]
   const save = db.prepare("UPDATE message_files SET told = ?, went = ?, whole = ? WHERE message = ? AND nr = ?"), pieces = db.prepare("SELECT page, text FROM pieces WHERE long = ? ORDER BY at")
-  const most = Math.floor(Math.min(reads || room === null ? mostInAnswer : Infinity, partOfRoom * (room ?? Infinity))), around = (r: Row) => 80 + Math.ceil(Buffer.byteLength(nameOf(r.name)) / 4) // tokens of what is said beside the text
+  const most = Math.floor(partOfRoom * (room ?? roomUnknown)), around = (r: Row) => 80 + Math.ceil(Buffer.byteLength(nameOf(r.name)) / 4) // tokens of what is said beside the text
   for (const all of Map.groupBy(rows, (r) => r.message).values()) {
     const got = shares(all.map((r) => (r.long === null ? 0 : Math.min(reads ? mostInResult : Infinity, r.tokens + around(r)))), most)
     for (const [i, r] of all.entries()) {
