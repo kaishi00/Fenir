@@ -1387,7 +1387,7 @@
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 29,
+       "n": 28,
        "created": 1767604740001,
        "text": "I’ll look.",
        "from": "model",
@@ -1439,7 +1439,7 @@
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 30,
+       "n": 29,
        "created": 1767604740001,
        "text": "I’ll look.",
        "from": "model",
@@ -1496,7 +1496,7 @@
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 32,
+       "n": 30,
        "created": 1767604740001,
        "text": "I’ll look.",
        "from": "model",
@@ -1548,7 +1548,7 @@
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 33,
+       "n": 31,
        "created": 1767604740001,
        "text": "I’ll look.",
        "from": "model",
@@ -1605,7 +1605,7 @@
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 35,
+       "n": 32,
        "created": 1767604740001,
        "text": "I’ll look.",
        "from": "model",
@@ -1639,7636 +1639,6 @@
          {
           "tool": "read",
           "times": 6
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-26",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 36,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 7
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-27",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 38,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 7
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-28",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 39,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 8
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-29",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 41,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 8
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-30",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 42,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 9
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-31",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 44,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 9
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-32",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 45,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 10
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-33",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 47,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 10
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-34",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 48,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 11
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-35",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 50,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 11
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-36",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 51,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 12
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-37",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 53,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 12
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-38",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 54,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 13
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-39",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 56,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 13
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-40",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 57,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 14
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-41",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 59,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 14
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-42",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 60,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 15
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-43",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 62,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 15
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-44",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 63,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 16
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-45",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 65,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 16
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-46",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 66,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 17
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-47",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 68,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 17
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-48",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 69,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 18
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-49",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 71,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 18
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-50",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 72,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 19
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-51",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 74,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 19
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-52",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 75,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 20
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-53",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 77,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 20
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-54",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 78,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 21
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-55",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 80,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 21
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-56",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 81,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 22
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-57",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 83,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 22
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-58",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 84,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 23
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-59",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 86,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 23
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-60",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 87,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 24
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-61",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 89,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 24
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-62",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 90,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 25
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-63",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 92,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 25
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-64",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 93,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 26
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-65",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 95,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 26
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-66",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 96,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 27
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-67",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 98,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 27
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-68",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 99,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 28
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-69",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 101,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 28
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-70",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 102,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 29
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-71",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 104,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 29
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-72",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 105,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 30
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-73",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 107,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 30
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-74",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 108,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 31
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-75",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 110,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 31
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-76",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 111,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 32
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-77",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 113,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 32
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-78",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 114,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 33
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-79",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 116,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 33
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-80",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 117,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 34
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-81",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 119,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 34
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-82",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 120,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 35
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-83",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 122,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 35
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-84",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 123,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 36
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-85",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 125,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 36
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-86",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 126,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 37
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-87",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 128,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 37
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-88",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 129,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 38
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-89",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 131,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 38
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-90",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 132,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 39
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-91",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 134,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 39
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-92",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 135,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 40
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-93",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 137,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 40
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-94",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 138,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 41
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-95",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 140,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 41
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-96",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 141,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 42
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-97",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 143,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 42
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-98",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 144,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 43
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-99",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 146,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 43
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-100",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 147,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 44
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-101",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 149,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 44
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-102",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 150,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 45
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-103",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 152,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 45
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-104",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 153,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 46
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-105",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 155,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 46
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-106",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 156,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 47
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-107",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 158,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 47
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-108",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 159,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 48
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-109",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 161,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 48
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-110",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 162,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 49
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-111",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 164,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 49
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-112",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 165,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 50
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-113",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 167,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 50
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-114",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 168,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 51
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-115",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 170,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 51
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-116",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 171,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 52
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-117",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 173,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 52
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-118",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 174,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 53
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-119",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 176,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 53
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-120",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 177,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 54
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-121",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 179,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 54
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-122",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 180,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 55
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-123",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 182,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 55
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-124",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 183,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 56
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-125",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 185,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 56
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-126",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 186,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 57
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-127",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 188,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 57
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-128",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 189,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 58
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-129",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 191,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 58
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-130",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 192,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 59
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-131",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 194,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 59
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-132",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 195,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 60
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-133",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 197,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 60
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-134",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 198,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 61
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-135",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 200,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 61
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-136",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 201,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 62
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-137",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 203,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 62
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-138",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 204,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 63
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-139",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 206,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 63
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-140",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 207,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 64
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-141",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 209,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 64
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-142",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 210,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 65
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-143",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 212,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 65
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-144",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 213,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 66
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-145",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 215,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 66
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-146",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 216,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 67
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-147",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 218,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 67
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-148",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 219,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 68
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-149",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 221,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 68
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-150",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 222,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 69
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-151",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 224,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 69
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-152",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 225,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 70
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-153",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 227,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 70
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-154",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 228,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 71
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-155",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 230,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 71
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-156",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 231,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 72
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-157",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 232,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 72
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-158",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 233,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 73
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-159",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 234,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 73
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-160",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 235,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 74
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-161",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 236,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 74
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-162",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 237,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 75
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-163",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 238,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 75
-         }
-        ],
-        "ms": 0
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-164",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 239,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 76
-         }
-        ],
-        "ms": 0,
-        "now": {
-         "tool": "read",
-         "of": "http://garden.example/app",
-         "started": 1767604740000
-        }
-       },
-       "said": [
-        0,
-        12
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-165",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 240,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
-        }
-       ],
-       "work": {
-        "tools": [
-         {
-          "tool": "search_web",
-          "times": 1
-         },
-         {
-          "tool": "read",
-          "times": 76
          }
         ],
         "ms": 0
@@ -9452,14 +1822,14 @@
      }
     },
     {
-     "place": "place-166",
+     "place": "place-26",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 241,
+       "n": 33,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -9475,13 +1845,13 @@
      }
     },
     {
-     "place": "place-167",
+     "place": "place-27",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 242,
+       "n": 34,
        "created": 1767604740001,
        "text": "I’ll look.\n\nFrom the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)",
        "from": "model",
@@ -9493,8 +1863,8 @@
        "count": {
         "kind": "final",
         "tokens": {
-         "input": 1560,
-         "output": 409,
+         "input": 160,
+         "output": 59,
          "cached": 0
         }
        },
@@ -9522,7 +1892,7 @@
          },
          {
           "tool": "read",
-          "times": 76
+          "times": 6
          }
         ],
         "ms": 0
@@ -9555,7 +1925,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 242,
+      "n": 34,
       "created": 1767604740001,
       "text": "I’ll look.\n\nFrom the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)",
       "from": "model",
@@ -9567,8 +1937,8 @@
       "count": {
        "kind": "final",
        "tokens": {
-        "input": 1560,
-        "output": 409,
+        "input": 160,
+        "output": 59,
         "cached": 0
        }
       },
@@ -9596,7 +1966,7 @@
         },
         {
          "tool": "read",
-         "times": 76
+         "times": 6
         }
        ],
        "ms": 0
@@ -9654,7 +2024,7 @@
     "message": {
      "id": "message-3",
      "chat": "chat-2",
-     "n": 243,
+     "n": 35,
      "created": 1767604920000,
      "text": "Remember that",
      "from": "person"
@@ -9664,13 +2034,13 @@
   {
    "updates": [
     {
-     "place": "place-168",
+     "place": "place-28",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-3",
        "chat": "chat-2",
-       "n": 243,
+       "n": 35,
        "created": 1767604920000,
        "text": "Remember that",
        "from": "person"
@@ -9678,14 +2048,14 @@
      }
     },
     {
-     "place": "place-169",
+     "place": "place-29",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 245,
+       "n": 37,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -9701,13 +2071,13 @@
      }
     },
     {
-     "place": "place-170",
+     "place": "place-30",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 246,
+       "n": 38,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -9720,13 +2090,13 @@
      }
     },
     {
-     "place": "place-171",
+     "place": "place-31",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 247,
+       "n": 39,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -9753,13 +2123,13 @@
      }
     },
     {
-     "place": "place-172",
+     "place": "place-32",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 249,
+       "n": 41,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -9786,13 +2156,13 @@
      }
     },
     {
-     "place": "place-173",
+     "place": "place-33",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 250,
+       "n": 42,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -9828,13 +2198,13 @@
      }
     },
     {
-     "place": "place-174",
+     "place": "place-34",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 252,
+       "n": 44,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -9873,13 +2243,13 @@
      }
     },
     {
-     "place": "place-175",
+     "place": "place-35",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 253,
+       "n": 45,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -9923,13 +2293,13 @@
      }
     },
     {
-     "place": "place-176",
+     "place": "place-36",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 254,
+       "n": 46,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -9968,13 +2338,13 @@
      }
     },
     {
-     "place": "place-177",
+     "place": "place-37",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 255,
+       "n": 47,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -10018,13 +2388,13 @@
      }
     },
     {
-     "place": "place-178",
+     "place": "place-38",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 256,
+       "n": 48,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -10063,13 +2433,13 @@
      }
     },
     {
-     "place": "place-179",
+     "place": "place-39",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 257,
+       "n": 49,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -10113,13 +2483,13 @@
      }
     },
     {
-     "place": "place-180",
+     "place": "place-40",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 258,
+       "n": 50,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -10158,13 +2528,13 @@
      }
     },
     {
-     "place": "place-181",
+     "place": "place-41",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 259,
+       "n": 51,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -10208,13 +2578,13 @@
      }
     },
     {
-     "place": "place-182",
+     "place": "place-42",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 260,
+       "n": 52,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -10253,13 +2623,13 @@
      }
     },
     {
-     "place": "place-183",
+     "place": "place-43",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 261,
+       "n": 53,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -10303,13 +2673,13 @@
      }
     },
     {
-     "place": "place-184",
+     "place": "place-44",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 262,
+       "n": 54,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -10348,14 +2718,14 @@
      }
     },
     {
-     "place": "place-185",
+     "place": "place-45",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 263,
+       "n": 55,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -10407,14 +2777,14 @@
      }
     },
     {
-     "place": "place-186",
+     "place": "place-46",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 264,
+       "n": 56,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -10430,13 +2800,13 @@
      }
     },
     {
-     "place": "place-187",
+     "place": "place-47",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 265,
+       "n": 57,
        "created": 1767604920001,
        "text": "Shall I keep that?",
        "from": "model",
@@ -10503,7 +2873,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 242,
+      "n": 34,
       "created": 1767604740001,
       "text": "I’ll look.\n\nFrom the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)",
       "from": "model",
@@ -10515,8 +2885,8 @@
       "count": {
        "kind": "final",
        "tokens": {
-        "input": 1560,
-        "output": 409,
+        "input": 160,
+        "output": 59,
         "cached": 0
        }
       },
@@ -10544,7 +2914,7 @@
         },
         {
          "tool": "read",
-         "times": 76
+         "times": 6
         }
        ],
        "ms": 0
@@ -10557,7 +2927,7 @@
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 243,
+      "n": 35,
       "created": 1767604920000,
       "text": "Remember that",
       "from": "person"
@@ -10565,7 +2935,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 265,
+      "n": 57,
       "created": 1767604920001,
       "text": "Shall I keep that?",
       "from": "model",
@@ -10642,13 +3012,13 @@
      }
     },
     {
-     "place": "place-188",
+     "place": "place-48",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 266,
+       "n": 58,
        "created": 1767604920001,
        "text": "Shall I keep that?",
        "from": "model",
@@ -10695,14 +3065,14 @@
      }
     },
     {
-     "place": "place-189",
+     "place": "place-49",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 267,
+       "n": 59,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -10761,7 +3131,7 @@
     "message": {
      "id": "message-5",
      "chat": "chat-2",
-     "n": 268,
+     "n": 60,
      "created": 1767605160000,
      "text": "Please remember this",
      "from": "person"
@@ -10771,13 +3141,13 @@
   {
    "updates": [
     {
-     "place": "place-190",
+     "place": "place-50",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-5",
        "chat": "chat-2",
-       "n": 268,
+       "n": 60,
        "created": 1767605160000,
        "text": "Please remember this",
        "from": "person"
@@ -10785,14 +3155,14 @@
      }
     },
     {
-     "place": "place-191",
+     "place": "place-51",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 270,
+       "n": 62,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -10808,13 +3178,13 @@
      }
     },
     {
-     "place": "place-192",
+     "place": "place-52",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 271,
+       "n": 63,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -10827,13 +3197,13 @@
      }
     },
     {
-     "place": "place-193",
+     "place": "place-53",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 272,
+       "n": 64,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -10860,13 +3230,13 @@
      }
     },
     {
-     "place": "place-194",
+     "place": "place-54",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 274,
+       "n": 66,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -10893,13 +3263,13 @@
      }
     },
     {
-     "place": "place-195",
+     "place": "place-55",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 275,
+       "n": 67,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -10935,13 +3305,13 @@
      }
     },
     {
-     "place": "place-196",
+     "place": "place-56",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 277,
+       "n": 69,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -10982,13 +3352,13 @@
      }
     },
     {
-     "place": "place-197",
+     "place": "place-57",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 278,
+       "n": 70,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -11034,13 +3404,13 @@
      }
     },
     {
-     "place": "place-198",
+     "place": "place-58",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 279,
+       "n": 71,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -11081,13 +3451,13 @@
      }
     },
     {
-     "place": "place-199",
+     "place": "place-59",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 280,
+       "n": 72,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -11133,13 +3503,13 @@
      }
     },
     {
-     "place": "place-200",
+     "place": "place-60",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 281,
+       "n": 73,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -11180,13 +3550,13 @@
      }
     },
     {
-     "place": "place-201",
+     "place": "place-61",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 282,
+       "n": 74,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -11232,13 +3602,13 @@
      }
     },
     {
-     "place": "place-202",
+     "place": "place-62",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 283,
+       "n": 75,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -11279,13 +3649,13 @@
      }
     },
     {
-     "place": "place-203",
+     "place": "place-63",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 284,
+       "n": 76,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -11331,13 +3701,13 @@
      }
     },
     {
-     "place": "place-204",
+     "place": "place-64",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 285,
+       "n": 77,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -11378,13 +3748,13 @@
      }
     },
     {
-     "place": "place-205",
+     "place": "place-65",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 286,
+       "n": 78,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -11430,13 +3800,13 @@
      }
     },
     {
-     "place": "place-206",
+     "place": "place-66",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 287,
+       "n": 79,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -11477,14 +3847,14 @@
      }
     },
     {
-     "place": "place-207",
+     "place": "place-67",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 288,
+       "n": 80,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -11536,14 +3906,14 @@
      }
     },
     {
-     "place": "place-208",
+     "place": "place-68",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 289,
+       "n": 81,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -11559,13 +3929,13 @@
      }
     },
     {
-     "place": "place-209",
+     "place": "place-69",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 290,
+       "n": 82,
        "created": 1767605160001,
        "text": "Shall I change it?",
        "from": "model",
@@ -11634,7 +4004,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 242,
+      "n": 34,
       "created": 1767604740001,
       "text": "I’ll look.\n\nFrom the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)",
       "from": "model",
@@ -11646,8 +4016,8 @@
       "count": {
        "kind": "final",
        "tokens": {
-        "input": 1560,
-        "output": 409,
+        "input": 160,
+        "output": 59,
         "cached": 0
        }
       },
@@ -11675,7 +4045,7 @@
         },
         {
          "tool": "read",
-         "times": 76
+         "times": 6
         }
        ],
        "ms": 0
@@ -11688,7 +4058,7 @@
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 243,
+      "n": 35,
       "created": 1767604920000,
       "text": "Remember that",
       "from": "person"
@@ -11696,7 +4066,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 266,
+      "n": 58,
       "created": 1767604920001,
       "text": "Shall I keep that?",
       "from": "model",
@@ -11743,7 +4113,7 @@
      {
       "id": "message-5",
       "chat": "chat-2",
-      "n": 268,
+      "n": 60,
       "created": 1767605160000,
       "text": "Please remember this",
       "from": "person"
@@ -11751,7 +4121,7 @@
      {
       "id": "message-6",
       "chat": "chat-2",
-      "n": 290,
+      "n": 82,
       "created": 1767605160001,
       "text": "Shall I change it?",
       "from": "model",
@@ -11826,13 +4196,13 @@
   {
    "updates": [
     {
-     "place": "place-210",
+     "place": "place-70",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 291,
+       "n": 83,
        "created": 1767605160001,
        "text": "Shall I change it?",
        "from": "model",
@@ -11881,14 +4251,14 @@
      }
     },
     {
-     "place": "place-211",
+     "place": "place-71",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 292,
+       "n": 84,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -11919,7 +4289,7 @@
     "message": {
      "id": "message-7",
      "chat": "chat-2",
-     "n": 293,
+     "n": 85,
      "created": 1767605340000,
      "text": "Please forget that",
      "from": "person"
@@ -11929,13 +4299,13 @@
   {
    "updates": [
     {
-     "place": "place-212",
+     "place": "place-72",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-7",
        "chat": "chat-2",
-       "n": 293,
+       "n": 85,
        "created": 1767605340000,
        "text": "Please forget that",
        "from": "person"
@@ -11943,14 +4313,14 @@
      }
     },
     {
-     "place": "place-213",
+     "place": "place-73",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 295,
+       "n": 87,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -11966,13 +4336,13 @@
      }
     },
     {
-     "place": "place-214",
+     "place": "place-74",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 296,
+       "n": 88,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -11985,13 +4355,13 @@
      }
     },
     {
-     "place": "place-215",
+     "place": "place-75",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 297,
+       "n": 89,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -12018,13 +4388,13 @@
      }
     },
     {
-     "place": "place-216",
+     "place": "place-76",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 299,
+       "n": 91,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -12051,13 +4421,13 @@
      }
     },
     {
-     "place": "place-217",
+     "place": "place-77",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 300,
+       "n": 92,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -12093,13 +4463,13 @@
      }
     },
     {
-     "place": "place-218",
+     "place": "place-78",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 302,
+       "n": 94,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -12140,13 +4510,13 @@
      }
     },
     {
-     "place": "place-219",
+     "place": "place-79",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 303,
+       "n": 95,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -12192,13 +4562,13 @@
      }
     },
     {
-     "place": "place-220",
+     "place": "place-80",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 304,
+       "n": 96,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -12239,13 +4609,13 @@
      }
     },
     {
-     "place": "place-221",
+     "place": "place-81",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 305,
+       "n": 97,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -12291,13 +4661,13 @@
      }
     },
     {
-     "place": "place-222",
+     "place": "place-82",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 306,
+       "n": 98,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -12338,13 +4708,13 @@
      }
     },
     {
-     "place": "place-223",
+     "place": "place-83",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 307,
+       "n": 99,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -12390,13 +4760,13 @@
      }
     },
     {
-     "place": "place-224",
+     "place": "place-84",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 308,
+       "n": 100,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -12437,13 +4807,13 @@
      }
     },
     {
-     "place": "place-225",
+     "place": "place-85",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 309,
+       "n": 101,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -12489,13 +4859,13 @@
      }
     },
     {
-     "place": "place-226",
+     "place": "place-86",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 310,
+       "n": 102,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -12536,13 +4906,13 @@
      }
     },
     {
-     "place": "place-227",
+     "place": "place-87",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 311,
+       "n": 103,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -12588,13 +4958,13 @@
      }
     },
     {
-     "place": "place-228",
+     "place": "place-88",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 312,
+       "n": 104,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -12635,14 +5005,14 @@
      }
     },
     {
-     "place": "place-229",
+     "place": "place-89",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 313,
+       "n": 105,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -12694,14 +5064,14 @@
      }
     },
     {
-     "place": "place-230",
+     "place": "place-90",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 314,
+       "n": 106,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -12717,13 +5087,13 @@
      }
     },
     {
-     "place": "place-231",
+     "place": "place-91",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 315,
+       "n": 107,
        "created": 1767605340001,
        "text": "Shall I forget it?",
        "from": "model",
@@ -12792,7 +5162,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 242,
+      "n": 34,
       "created": 1767604740001,
       "text": "I’ll look.\n\nFrom the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)",
       "from": "model",
@@ -12804,8 +5174,8 @@
       "count": {
        "kind": "final",
        "tokens": {
-        "input": 1560,
-        "output": 409,
+        "input": 160,
+        "output": 59,
         "cached": 0
        }
       },
@@ -12833,7 +5203,7 @@
         },
         {
          "tool": "read",
-         "times": 76
+         "times": 6
         }
        ],
        "ms": 0
@@ -12846,7 +5216,7 @@
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 243,
+      "n": 35,
       "created": 1767604920000,
       "text": "Remember that",
       "from": "person"
@@ -12854,7 +5224,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 266,
+      "n": 58,
       "created": 1767604920001,
       "text": "Shall I keep that?",
       "from": "model",
@@ -12901,7 +5271,7 @@
      {
       "id": "message-5",
       "chat": "chat-2",
-      "n": 268,
+      "n": 60,
       "created": 1767605160000,
       "text": "Please remember this",
       "from": "person"
@@ -12909,7 +5279,7 @@
      {
       "id": "message-6",
       "chat": "chat-2",
-      "n": 291,
+      "n": 83,
       "created": 1767605160001,
       "text": "Shall I change it?",
       "from": "model",
@@ -12958,7 +5328,7 @@
      {
       "id": "message-7",
       "chat": "chat-2",
-      "n": 293,
+      "n": 85,
       "created": 1767605340000,
       "text": "Please forget that",
       "from": "person"
@@ -12966,7 +5336,7 @@
      {
       "id": "message-8",
       "chat": "chat-2",
-      "n": 315,
+      "n": 107,
       "created": 1767605340001,
       "text": "Shall I forget it?",
       "from": "model",
@@ -13039,13 +5409,13 @@
   {
    "updates": [
     {
-     "place": "place-232",
+     "place": "place-92",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 319,
+       "n": 111,
        "created": 1767605340001,
        "text": "Shall I forget it?",
        "from": "model",
@@ -13092,13 +5462,13 @@
      }
     },
     {
-     "place": "place-233",
+     "place": "place-93",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 321,
+       "n": 113,
        "created": 1767604740001,
        "text": "I’ll look.\n\nFrom the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)",
        "from": "model",
@@ -13110,8 +5480,8 @@
        "count": {
         "kind": "final",
         "tokens": {
-         "input": 1560,
-         "output": 409,
+         "input": 160,
+         "output": 59,
          "cached": 0
         }
        },
@@ -13139,7 +5509,7 @@
          },
          {
           "tool": "read",
-          "times": 76
+          "times": 6
          }
         ],
         "ms": 0
@@ -13152,13 +5522,13 @@
      }
     },
     {
-     "place": "place-234",
+     "place": "place-94",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 323,
+       "n": 115,
        "created": 1767604920001,
        "text": "Shall I keep that?",
        "from": "model",
@@ -13197,13 +5567,13 @@
      }
     },
     {
-     "place": "place-235",
+     "place": "place-95",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 325,
+       "n": 117,
        "created": 1767605160001,
        "text": "Shall I change it?",
        "from": "model",
@@ -13242,14 +5612,14 @@
      }
     },
     {
-     "place": "place-236",
+     "place": "place-96",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 326,
+       "n": 118,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -13271,13 +5641,13 @@
      }
     },
     {
-     "place": "place-237",
+     "place": "place-97",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 327,
+       "n": 119,
        "created": 1767605340001,
        "text": "Shall I forget it?",
        "from": "model",
@@ -13324,14 +5694,14 @@
      }
     },
     {
-     "place": "place-238",
+     "place": "place-98",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 328,
+       "n": 120,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -13367,7 +5737,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 321,
+      "n": 113,
       "created": 1767604740001,
       "text": "I’ll look.\n\nFrom the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)",
       "from": "model",
@@ -13379,8 +5749,8 @@
       "count": {
        "kind": "final",
        "tokens": {
-        "input": 1560,
-        "output": 409,
+        "input": 160,
+        "output": 59,
         "cached": 0
        }
       },
@@ -13408,7 +5778,7 @@
         },
         {
          "tool": "read",
-         "times": 76
+         "times": 6
         }
        ],
        "ms": 0
@@ -13421,7 +5791,7 @@
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 243,
+      "n": 35,
       "created": 1767604920000,
       "text": "Remember that",
       "from": "person"
@@ -13429,7 +5799,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 323,
+      "n": 115,
       "created": 1767604920001,
       "text": "Shall I keep that?",
       "from": "model",
@@ -13468,7 +5838,7 @@
      {
       "id": "message-5",
       "chat": "chat-2",
-      "n": 268,
+      "n": 60,
       "created": 1767605160000,
       "text": "Please remember this",
       "from": "person"
@@ -13476,7 +5846,7 @@
      {
       "id": "message-6",
       "chat": "chat-2",
-      "n": 325,
+      "n": 117,
       "created": 1767605160001,
       "text": "Shall I change it?",
       "from": "model",
@@ -13515,7 +5885,7 @@
      {
       "id": "message-7",
       "chat": "chat-2",
-      "n": 293,
+      "n": 85,
       "created": 1767605340000,
       "text": "Please forget that",
       "from": "person"
@@ -13523,7 +5893,7 @@
      {
       "id": "message-8",
       "chat": "chat-2",
-      "n": 327,
+      "n": 119,
       "created": 1767605340001,
       "text": "Shall I forget it?",
       "from": "model",
