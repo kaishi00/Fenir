@@ -40,7 +40,7 @@ async function put(id: string, now: saves.Kept, at?: number): Promise<void> {
 const write = (faces: Record<string, saves.Kept | undefined>, g?: Parameters<typeof saves.writeFaces>[2]): void => { if (whose) void saves.writeFaces(whose, faces, g).then(() => { if (g) unkept.set(false) }, () => { if (g?.now) unkept.set(true) }) }
 /** What no bot has any more goes. */
 function tidy(): void {
-  const { listed, data } = app.get(), used = new Set([...Object.values(data.bots).map((b) => b.picture?.id), ...Object.values(given.get()).map((g) => g.id)]), over = Object.keys(here.get()).filter((id) => !used.has(id))
+  const { listed, data } = app.get(), used = new Set([...Object.values(data.bots).map((b) => b.picture?.id), ...Object.values(given.get()).flatMap((g) => (g.how === "refused" ? [] : [g.id]))]), over = Object.keys(here.get()).filter((id) => !used.has(id))
   if (!listed || !over.length) return
   const left = { ...here.get() }
   for (const id of over) { for (const u of Object.values(left[id]!)) URL.revokeObjectURL(u.url); delete left[id]; delete blobs[id] }
@@ -142,13 +142,13 @@ async function save(bot: string): Promise<void> {
   if (running.has(bot)) return // it goes on with the newest one
   running.add(bot)
   const mine = whose, ask = asMe()
+  let sent = ""
   try {
     for (let g: saves.Given | undefined; (g = given.get()[bot]) && g.how !== "refused";) {
-      // Asked again, it says what there was the first time, so it doesn't undo what another device did since.
-      const again = g.was === undefined ? "" : `was=${g.was ?? ""}`
-      set(bot, g = { ...g, how: "saving", was: g.was === undefined ? app.get().data.bots[bot]?.picture?.id ?? null : g.was })
+      if (g.how !== "saving") set(bot, g = { ...g, how: "saving" })
+      sent = g.id
       const { id, made } = g
-      const said = made ? await ask("PUT", `/v1/bots/${bot}/picture?id=${id}&still=${made.still.size}${again && `&${again}`}`, await new Blob([made.still, ...(made.moving ? [made.moving] : [])]).arrayBuffer(), 600_000) : await ask("DELETE", `/v1/bots/${bot}/picture${again && `?${again}`}`)
+      const said = made ? await ask("PUT", `/v1/bots/${bot}/picture?id=${id}&still=${made.still.size}`, await new Blob([made.still, ...(made.moving ? [made.moving] : [])]).arrayBuffer(), 600_000) : await ask("DELETE", `/v1/bots/${bot}/picture?id=${id}`)
       if (mine !== whose) return
       if (made) write({ [id]: blobs[id] })
       putBots([parseBot(object(said, "answer").bot)])
@@ -160,7 +160,8 @@ async function save(bot: string): Promise<void> {
     const g = given.get()[bot]
     if (e instanceof Over || mine !== whose || !g) return
     if (e instanceof Refused && e.status === 404) set(bot, undefined) // the bot is gone
-    else if (e instanceof Refused && e.status < 500) set(bot, { ...g, how: "refused", why: e.message })
+    else if (e instanceof Refused && e.status < 500 && g.id !== sent) later = setTimeout(sendPictures) // that was about the one before
+    else if (e instanceof Refused && e.status < 500) { set(bot, { ...g, made: null, how: "refused", why: e.message }); tidy() }
     else {
       if (!(e instanceof NoAnswer || e instanceof Refused)) console.error(e)
       set(bot, { ...g, how: "waits" })

@@ -178,7 +178,11 @@ export async function make(s: Source, crop: Crop, part: { from: number; long: nu
     } else {
       const v = await film(s.url), n = Math.max(2, Math.min(mostAtOnce, Math.floor(part.long * often)))
       // The middle of each picture's time: right where one ends, a browser may show the one before again.
-      try { for (let i = 0; i < n; i++) { await seek(v, Math.min(part.from + ((i + .5) * part.long) / n, Math.max(0, v.duration - .02))); draw(v); await keep((part.long * 1000) / n); far(((i + 1) / n) * .6) } } finally { v.removeAttribute("src"); v.load() }
+      try { for (let i = 0; i < n; i++) {
+        const to = Math.min(part.from + ((i + .5) * part.long) / n, Math.max(0, v.duration - .02))
+        if (!i || Math.abs(to - v.currentTime) > .001) await seek(v, to) // where it is already, a browser may say nothing
+        draw(v); await keep((part.long * 1000) / n); far(((i + 1) / n) * .6)
+      } } finally { v.removeAttribute("src"); v.load() }
     }
     const still = await stillOf(frames[0]!.image)
     if (frames.length < 2) return { still, moving: null }

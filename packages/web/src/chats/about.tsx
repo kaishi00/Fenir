@@ -11,14 +11,15 @@ import { Choice } from "../settings/settings.tsx"
 import { store, useStore } from "../store.ts"
 import { OwnPicture } from "../faces/chooser.tsx"
 import { useHasPicture } from "../faces/pictures.ts"
+import { say } from "../words.ts"
 import { Face, Faces } from "./bot.tsx"
-import { choose, faceAs, faceIn, save, type, useEdit } from "./edits.ts"
+import { choose, faceAs, faceIn, modelAs, modelIn, save, type, useEdit } from "./edits.ts"
 import { Rows } from "./lists.tsx"
 import { plain } from "./split.ts"
 import { Download } from "./memory.tsx"
 import { ModelMenu } from "./model.tsx"
 import { Slide } from "./slide.tsx"
-import { app, askMine, left, Over, putChat, sessions, take } from "./state.ts"
+import { app, askMine, left, Over, putChat, same, sessions, take } from "./state.ts"
 import { AboutTask, isTask } from "./tasks.tsx"
 import { costs, Fate, hints, LongText, tokensIn } from "./texts.tsx"
 
@@ -31,6 +32,7 @@ export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
     <Texts key={`texts ${bot.id}`} bot={bot} />
     <Web key={`web ${bot.id}`} bot={bot} />
     <Default key={`model ${bot.id}`} bot={bot} />
+    <ForTasks key={`task model ${bot.id}`} bot={bot} />
     <Browses key={`browser ${bot.id}`} bot={bot} />
     <Left key={`left ${chat.id}`} chat={chat} bot={bot} />
     <Rows of={bot.id} label={`Sessions with ${bot.name}`} />
@@ -153,13 +155,13 @@ function Browses({ bot }: { bot: Bot }) {
 /** By chat, also while its profile is closed. `cleared`: the chat's `n` then, because what came after that can have made new ones. */
 const cleaning = store<Record<string, { now?: true; cleared?: number | undefined; problem?: string }>>({})
 async function clean(chat: string): Promise<void> {
-  const say = (x: ReturnType<typeof cleaning.get>[string]) => cleaning.set({ ...cleaning.get(), [chat]: x })
+  const note = (x: ReturnType<typeof cleaning.get>[string]) => cleaning.set({ ...cleaning.get(), [chat]: x })
   if (cleaning.get()[chat]?.now) return
-  say({ now: true })
-  try { await askMine("DELETE", `/v1/chats/${chat}/commands/files`); say({ cleared: app.get().data.chats[chat]?.n }) } catch (e) {
-    if (e instanceof Over) return say({})
+  note({ now: true })
+  try { await askMine("DELETE", `/v1/chats/${chat}/commands/files`); note({ cleared: app.get().data.chats[chat]?.n }) } catch (e) {
+    if (e instanceof Over) return note({})
     const { message } = e as Error
-    say({ problem: `${message}${/[.!?]$/.test(message) ? "" : "."}${e instanceof NoAnswer ? " Whether they are cleared isn’t known. You can clear them again." : ""}` })
+    note({ problem: `${message}${/[.!?]$/.test(message) ? "" : "."}${e instanceof NoAnswer ? " Whether they are cleared isn’t known. You can clear them again." : ""}` })
   }
 }
 /** What its commands left on the computer they ran on, which can go without the chat. */
@@ -184,6 +186,19 @@ function Default({ bot }: { bot: Bot }) {
     <div className="all-models"><ModelMenu bot={bot} chat={undefined} everywhere onProblem={setProblem} /></div>
     <p className="problem small" role="alert">{problem}</p>
     <p className="small muted">Every chat with {bot.name} uses it, unless you pick another one there.</p>
+  </section>
+}
+/** Its tasks can have another one, such as a cheaper one. */
+function ForTasks({ bot }: { bot: Bot }) {
+  const key = `${bot.id} taskModel` as const, { value, edit, saved } = useEdit(key), models = useStore(app, (a) => a.models), [problem, setProblem] = useState(""), all = useRef<HTMLElement>(null)
+  const model = modelIn((edit?.why ? saved : value) ?? ""), gone = !!model && !!models && !models.loading.includes(model.account) && !models.models.some((m) => same(m.ref, model))
+  return <section ref={all}><h2 className="label">{say("Model for tasks")}</h2>
+    <div className="all-models"><ModelMenu bot={undefined} chat={undefined} picked={model} otherwise={say("Same as the chat")} tunes goes={`for ${bot.name}’s tasks`} side="left" onPick={(c) => { if (c) choose(key, modelAs(c)) }} onProblem={setProblem} /></div>
+    {gone && <p className="small muted">{say("It can’t be used right now, so new tasks use the chat’s model.")}</p>}
+    {edit?.how === "waits" && <p className="small muted" role="status">{say("Not saved yet. Until the connection is back, it stays as it was.")}</p>}
+    <p className="problem small" role="alert">{edit?.why ? say("{why} It stays as it was.", { why: edit.why }) : problem}</p>
+    <p className="small muted">{say("A cheaper model can do {name}’s tasks for much less, but may miss details in careful work. Scheduled tasks use it too, unless you chose a model for them. A change counts from the next task.", { name: bot.name })}</p>
+    {model && <div><button type="button" className="text-button" onClick={() => { choose(key, ""); all.current?.querySelector<HTMLElement>(".all-models button")?.focus() }}>{say("Use the chat’s model again")}</button></div>}
   </section>
 }
 function Session({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {

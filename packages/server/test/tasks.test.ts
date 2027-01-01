@@ -862,3 +862,32 @@ test("a space from before tasks keeps all it had", { tags: ["task.run"] }, (t) =
   db.close()
   assert.equal(apply(emptyState, { kind: "gone", chat: "x" }).gone.length, 1)
 })
+
+test("a bot's tasks use the model that was chosen for them, and else their chat's", { tags: ["models.tasks"] }, async (t) => {
+  const { a, ana, chat, start, is } = await setup(t), bot = (await a.bots(ana))[0]!, of = `/v1/bots/${bot.id}`, small = { account: "stand-in", model: "stand-in-2", effort: "low" }
+  const used = async () => { const task = await start("say Done"); await is(task, "done"); return [(await get(a, ana, task)).model, a.ai.asked.at(-1)!.model, a.ai.asked.at(-1)!.effort] }
+  assert.equal(bot.taskModel, undefined)
+  assert.deepEqual(await used(), [model, model.model, undefined])
+  assert.deepEqual((await a.ok(ana, "PATCH", of, { taskModel: small })).bot.taskModel, small)
+  assert.deepEqual(await used(), [small, small.model, "low"])
+  // It is only for tasks, and one that the chat has for itself doesn't come before it.
+  assert.deepEqual((await a.bots(ana))[0]!.model, bot.model)
+  await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "stand-in-small" } })
+  assert.deepEqual(await used(), [small, small.model, "low"])
+  // Another change of the bot leaves it alone, and what can't be used is refused.
+  assert.deepEqual((await a.ok(ana, "PATCH", of, { name: "Nova" })).bot.taskModel, small)
+  for (const wrong of [{ account: "stand-in", model: "gone" }, { ...small, model: "stand-in-small" }]) assert.equal((await a.call(ana, "PATCH", of, { taskModel: wrong })).status, 409)
+  assert.deepEqual((await a.bots(ana))[0]!.taskModel, small)
+  // Its account can go later. Then a task works with what its chat has.
+  a.server.space(a.server.access(ana.person, ana.space)).prepare("UPDATE bots SET task_model = ?").run(JSON.stringify({ account: "gone", model: "gone" }))
+  assert.deepEqual((await used())[1], "stand-in-small")
+  assert.equal((await a.ok(ana, "PATCH", of, { taskModel: null })).bot.taskModel, undefined)
+  assert.deepEqual((await used())[1], "stand-in-small")
+  // It is enough, also where neither the chat nor its bot has one.
+  a.server.space(a.server.access(ana.person, ana.space)).exec("UPDATE bots SET account = NULL, model = NULL; UPDATE chats SET account = NULL, model = NULL")
+  assert.equal((await a.call(ana, "POST", "/v1/tasks", { id: randomUUID(), from: chat, goal: "say Done" })).status, 409)
+  await a.ok(ana, "PATCH", of, { taskModel: small })
+  assert.equal((await used())[1], small.model)
+  // A new bot can have one from the start.
+  assert.deepEqual((await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Kiko", taskModel: small })).bot.taskModel, small)
+})

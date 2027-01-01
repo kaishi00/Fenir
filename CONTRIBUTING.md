@@ -20,6 +20,28 @@ what it is for.
   (`packages/server/src/outside.ts`). Reading is never by itself a reason to ask:
   within what the person allowed, a bot goes on alone. A new tool or a new way for
   text to reach a model gets a case in `packages/server/test/authority.test.ts`.
+- **No arbitrary restrictions; autonomy by design** (Eric, 2027-01-01). This is
+  part of the acceptance criteria of every change, and reviewers check it.
+  - Fenir is a personal assistant intended to complete work without constant
+    supervision. Do not introduce fixed round counts, task counts, concurrency
+    partitions, token budgets, blanket capability restrictions or unnecessary
+    approval steps simply as a precaution.
+  - Where a real resource constraint exists, use a sensible default that the
+    owner can configure or disable where practical. Explain what necessitates any
+    non-configurable limit.
+  - Prefer detecting actual runaway behavior, repeated failures, duplicate
+    execution and lack of progress over stopping legitimate work at a
+    predetermined threshold.
+  - Apply permissions and task scope consistently. A bot acting on an authorized
+    result should retain the ability to perform legitimate follow-up work.
+    External information does not grant additional authority.
+  - Do not weaken household isolation, authentication, data integrity or explicit
+    user permission boundaries in the name of autonomy.
+  - If a proposed restriction materially changes the product's behavior or
+    conflicts with an earlier decision, bring it to Eric before implementation.
+    Don't merge it as a small engineering choice and mention it afterward. The
+    PR's description links their answer. One that was built without it waits for
+    that answer before it merges.
 - **Never retry an unknown outcome blindly.** A command ID stops a second run
   only when what happened was durably recorded. If a crash falls between a side
   effect and its record, the state is "outcome unknown", and it is shown as

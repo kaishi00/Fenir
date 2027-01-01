@@ -80,7 +80,12 @@ function Cut({ source: s, name, making, onBack, onMade }: { source: Source; name
     const c: Crop = { x, y, size }, mine = stop.current = new AbortController()
     setProblem("")
     setFar(0)
-    try { await onMade(await make(s, c, { from, long }, (n) => { if (!mine.signal.aborted) setFar(n) }, mine.signal)); return true } catch (e) {
+    try {
+      const m = await make(s, c, { from, long }, (n) => { if (!mine.signal.aborted) setFar(n) }, mine.signal)
+      mine.signal.throwIfAborted() // they left while its last part was made
+      await onMade(m)
+      return true
+    } catch (e) {
       if (mine.signal.aborted) return true
       if (!(e instanceof Unusable)) console.error(e)
       setProblem(e instanceof Unusable ? e.message : say("That didn’t work. Try another one."))

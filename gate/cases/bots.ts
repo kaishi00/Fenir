@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
+import { until } from "../../packages/runner/test/helpers.ts"
 import { movingPng, png } from "../../packages/server/test/made.ts"
 import { others, type Cases, type Household } from "../household.ts"
 
@@ -23,7 +24,7 @@ async function withPictures(h: Household, f: (them: Household["people"]["ana"], 
   for (const { p, id } of given) {
     assert.match((await h.call(p.key, "GET", `/v1/bots/${p.bot}/picture/${id}`)).body, new RegExp(`the still of ${p.id}`))
     assert.match((await h.call(p.key, "GET", `/v1/bots/${p.bot}/picture/${id}?moving=true`)).body, new RegExp(`what moves of ${p.id}`))
-    await h.ok(p.key, "DELETE", `/v1/bots/${p.bot}/picture`)
+    await h.ok(p.key, "DELETE", `/v1/bots/${p.bot}/picture?id=${randomUUID()}`)
   }
   const bare = (x: string) => x.replace(/"n":\d+/g, "")
   assert.equal(bare(await all(h)), bare(before))
@@ -55,6 +56,18 @@ export const cases: Cases = {
       await closed(h, "PATCH", `/v1/bots/${h.people.ana.bot}`, body)
     }
     assert.equal(await all(h), before)
+    // Nor can anyone have their tasks use a model that isn't theirs to use.
+    const { ana, ben, gia } = h.people, as = (p: typeof ana, account: string, model: string) => h.call(p.key, "PATCH", `/v1/bots/${p.bot}`, { taskModel: { account, model } })
+    let hers: any
+    await until("the address's list", async () => hers = (await h.ok(ana.key, "GET", "/v1/models")).models.find((m: any) => m.ref.account === h.address))
+    const { model } = hers.ref
+    assert.equal((await as(ana, h.address, model)).status, 200)
+    await h.ok(ana.key, "PATCH", `/v1/bots/${ana.bot}`, { taskModel: null })
+    for (const p of [ben, gia]) {
+      const tried = await as(p, h.address, model)
+      assert.equal(tried.status, 409)
+      assert.deepEqual(tried, await as(p, h.madeUp, model))
+    }
   },
   "bot-picture-put": (h) => withPictures(h, async (them) => {
     const body = png("mine"), rest = `picture?id=${randomUUID()}&still=${body.length}`
@@ -62,8 +75,9 @@ export const cases: Cases = {
     await closed(h, "PUT", `/v1/bots/${them.bot}/${rest}`, body)
   }),
   "bot-picture-remove": (h) => withPictures(h, async (them) => {
-    await others(h, async (me, p) => { if (p === them) await h.same(me.key, "DELETE", `/v1/bots/${p.bot}/picture`, `/v1/bots/${h.madeUp}/picture`) })
-    await closed(h, "DELETE", `/v1/bots/${them.bot}/picture`)
+    const rest = `picture?id=${randomUUID()}`
+    await others(h, async (me, p) => { if (p === them) await h.same(me.key, "DELETE", `/v1/bots/${p.bot}/${rest}`, `/v1/bots/${h.madeUp}/${rest}`) })
+    await closed(h, "DELETE", `/v1/bots/${them.bot}/${rest}`)
   }),
   "bot-picture": (h) => withPictures(h, async (them, id) => {
     for (const rest of ["", "?moving=true"]) {

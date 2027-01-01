@@ -254,6 +254,30 @@ test("without a connection it shows, survives a reload, and goes out by itself",
   await expect.poll(() => s.given.length, { timeout: 15_000 }).toBe(1)
 })
 
+test("a newer choice goes out also when the one before it is refused, and isn’t said to be", { tag: "@bot.picture" }, async ({ page, open }) => {
+  await open("own-bots", kiko)
+  const s = await start(page), asked: string[] = []
+  let refuse = () => {}
+  const held = new Promise<void>((done) => { refuse = done })
+  await page.route(/\/v1\/bots\/[^/]+\/picture\?/, async (r) => {
+    asked.push(new URL(r.request().url()).searchParams.get("id")!)
+    if (asked.length > 1) return r.fallback()
+    await held
+    await r.fulfill({ status: 409, json: { error: "This can't be a bot's picture." } })
+  })
+  await pick(page, photo())
+  await button(page, "Use it").click()
+  await expect.poll(() => asked.length).toBe(1)
+  await pick(page, photo(600, 900))
+  await button(page, "Use it").click()
+  await expect(button(page, "Use it")).toHaveCount(0)
+  refuse()
+  await expect.poll(() => s.given.length).toBe(1)
+  expect(new Set(asked).size).toBe(2)
+  await expect(page.getByText("It stays as it was.")).toHaveCount(0)
+  await expect(face(page).locator("img")).toBeVisible()
+})
+
 test("a moving one stands still for whoever wants no motion, and isn’t even fetched", { tag: "@bot.picture" }, async ({ page, open }) => {
   await page.emulateMedia({ reducedMotion: "reduce" })
   const server = await open("own-bots", kiko), s = await start(page)
