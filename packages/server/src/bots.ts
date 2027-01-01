@@ -88,18 +88,21 @@ function looks(b: Buffer): { type: string; moves: boolean } | undefined {
   if (at(0, 4) === "RIFF" && at(8, 12) === "WEBP") return { type: "image/webp", moves: at(30, 34) === "ANIM" }
   return undefined
 }
-/** Takes the place of the one before. `id`: made by the app, so that asking again changes nothing. False if it was there already. */
-export function putPicture(db: Db, bot: string, id: string, still: Buffer, moving: Buffer | null): boolean {
-  if (findBot(db, bot).picture === id) return false
+/** `was`, for one that is asked again because its answer was lost: what there was before. If that has changed, the first time counted or another device was later, and it stays. */
+const passed = (now: string | null, was: string | null | undefined) => was !== undefined && now !== was
+/** Takes the place of the one before. `id`: made by the app, so that asking again changes nothing. False if it changed nothing. */
+export function putPicture(db: Db, bot: string, { id, still, moving, was }: { id: string; still: Buffer; moving: Buffer | null; was?: string | null | undefined }): boolean {
+  const now = findBot(db, bot).picture
+  if (now === id || passed(now, was)) return false
   if (still.length > largestStill || (moving && moving.length > largestMoving)) throw new Refused("This picture is too large for a bot.")
   if (looks(still)?.moves !== false || (moving && !looks(moving)?.moves)) throw new Refused("This can't be a bot's picture.")
   db.prepare("INSERT OR REPLACE INTO bot_pictures (bot, id, still, moving) VALUES (?, ?, ?, ?)").run(bot, id, still, moving)
   db.prepare("UPDATE bots SET n = ? WHERE id = ?").run(nextN(db), bot)
   return true
 }
-/** It has its face again. False if it had no picture. */
-export function dropPicture(db: Db, bot: string): boolean {
-  findBot(db, bot)
+/** It has its face again. False if it changed nothing. */
+export function dropPicture(db: Db, bot: string, was?: string | null): boolean {
+  if (passed(findBot(db, bot).picture, was)) return false
   if (!db.prepare("DELETE FROM bot_pictures WHERE bot = ?").run(bot).changes) return false
   db.prepare("UPDATE bots SET n = ? WHERE id = ?").run(nextN(db), bot)
   return true

@@ -37,8 +37,22 @@ describe("a bot's own picture", { tags: ["bot.picture"] }, () => {
     assert.deepEqual([bare.bot.picture, bare.bot.face], [undefined, bot.face])
     assert.deepEqual(await a.ok(ana, "DELETE", `/v1/bots/${bot.id}/picture`), bare)
   })
+  test("one that is asked again after its answer was lost leaves what another device did since", async (t) => {
+    const { a, ana, bot } = await setup(t), one = randomUUID(), two = randomUUID(), at = `/v1/bots/${bot.id}/picture`, now = async () => (await a.bots(ana))[0]!.picture?.id
+    const again = (id: string, was: string) => ask(a, ana, "PUT", `${at}?id=${id}&still=${png(id).length}&was=${was}`, png(id))
+    assert.equal((await again(one, "")).json().bot.picture.id, one) // the first time never came
+    await give(a, ana, bot.id, two, png("two"))
+    assert.equal((await again(one, "")).json().bot.picture.id, two)
+    await a.ok(ana, "DELETE", `${at}?was=${one}`)
+    assert.equal(await now(), two)
+    await a.ok(ana, "DELETE", `${at}?was=${two}`)
+    assert.equal(await now(), undefined)
+    assert.equal((await again(two, one)).json().bot.picture, undefined)
+    assert.equal((await again(one, "../up")).status, 400)
+  })
   test("the person's other devices hear of it, and other changes leave it", async (t) => {
     const { a, ana, bot } = await setup(t), id = randomUUID(), other = follow(a.base, ana), sees = () => other.state.bots[bot.id]?.picture?.id
+    await other.has("start")
     await give(a, ana, bot.id, id, png("one"))
     await until("the picture", () => sees() === id)
     assert.deepEqual((await a.ok(ana, "PATCH", `/v1/bots/${bot.id}`, { name: "Kiko", face: null })).bot.picture, { id, moves: false })

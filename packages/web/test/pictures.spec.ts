@@ -143,6 +143,45 @@ test("of a video one chooses the part", { tag: "@bot.picture" }, async ({ page, 
   expect(kinds).toBeGreaterThan(n * .8)
 })
 
+test("a new bot waits for the picture that is still being made, and keeps what was written meanwhile", { tag: ["@bot.picture", "@bot.make"] }, async ({ page, open }) => {
+  await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-1", path: "/bot/new" })
+  const s = await keeps(page), field = (name: string) => page.getByRole("textbox", { name, exact: true })
+  await field("Name").fill("Ki")
+  await page.getByRole("radio", { name: "Letter" }).click()
+  await page.getByRole("radio", { name: "Amber" }).click()
+  await pick(page, at("long.webm"))
+  await button(page, "Use it").click()
+  await field("Name").fill("Kiko")
+  await field("What it’s for").fill("Help with the garden.")
+  await field("Personality, in words").fill("You are a fox.")
+  await expect(page.getByRole("button", { name: /^Making it, / })).toBeVisible() // it isn't ready
+  await button(page, "Make Kiko").click()
+  await expect(page).toHaveURL(/\/chat\//, { timeout: 20_000 })
+  await expect(page.getByRole("heading", { level: 1, name: "Kiko" })).toBeVisible()
+  await expect.poll(() => s.given.length).toBe(1)
+})
+
+test("a video can be used to its very end, also when that is between two steps", { tag: "@bot.picture" }, async ({ page, open }) => {
+  await open("own-bots", kiko)
+  await start(page)
+  await page.evaluate(() => Object.defineProperty(HTMLMediaElement.prototype, "duration", { get: () => 11.07 }))
+  await pick(page, at("video.webm"))
+  await page.getByRole("slider", { name: "Length" }).press("End")
+  await expect(page.getByRole("slider", { name: "Length" })).toHaveAttribute("aria-valuetext", "11.1 sec")
+  await expect(page.getByRole("slider", { name: "Begins at" })).toBeHidden()
+})
+
+test("a picture that couldn’t be fetched is asked for again while the connection stands", { tag: "@bot.picture" }, async ({ page, open }) => {
+  const server = await open("own-bots", kiko), s = await keeps(page)
+  s.last = { still: Buffer.from("no picture"), moving: Buffer.alloc(0) }
+  const bot = (await page.evaluate(async () => (await (await fetch("/v1/bots")).json()).bots)).find((b: any) => b.name === "Kiko")
+  server.tell({ kind: "bot", bot: { ...bot, n: 900, picture: { id: "picture-1", moves: false } } })
+  await expect.poll(() => s.got.length).toBe(1)
+  await expect(page.locator(".own-picture")).toHaveCount(0) // its face stays
+  s.last.still = painted(8, 8)
+  await expect(page.locator(".own-picture img").filter({ visible: true }).first()).toBeVisible({ timeout: 10_000 })
+})
+
 test("a part can be as long as one likes, and a long GIF is kept whole", { tag: "@bot.picture" }, async ({ page, open }) => {
   test.slow()
   await open("own-bots", kiko)

@@ -30,7 +30,7 @@ const alike = (a: unknown, b: unknown): boolean => a === b || (!!a && !!b && typ
 function Form({ bots }: { bots: Bot[] }) {
   const { value } = useEdit("new"), [empty] = useState((): Draft => ({ id: newId(), name: "", face: unused(bots), instructions: "", start: "fenir", texts: {}, model: null })), d = read(value) ?? empty
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), [modelProblem, setModelProblem] = useState(""), name = useRef<HTMLInputElement>(null), starts = useRef<HTMLDivElement>(null), id = useId()
-  const has = useHasPicture({ id: d.id })
+  const has = useHasPicture({ id: d.id }), making = useRef<Promise<boolean>>(undefined)
   useGlide(starts)
   const put = (o: Partial<Draft>) => { setProblem(""); type("new", JSON.stringify({ ...d, ...o })) }
   const start = personalities.find((p) => p.id === d.start) ?? personalities[0], who = d.texts[start.id] ?? start.text, model = d.model ?? bots[0]?.model ?? null, called = d.name.trim()
@@ -43,6 +43,8 @@ function Form({ bots }: { bots: Bot[] }) {
     setBusy(true)
     setProblem("")
     try {
+      // A picture that was chosen and is still being made goes with it. If it can’t be, the person sees that first.
+      if (await making.current === false) { setBusy(false); return }
       // With the same id each time, so that one whose answer was lost isn't made twice.
       const ask = asMe()
       let bot = parseBot((await ask("POST", "/v1/bots", { id: d.id, name: called, personality: who, instructions: d.instructions, face: d.face, ...(model ? { model } : {}) }) as { bot: unknown }).bot)
@@ -70,7 +72,7 @@ function Form({ bots }: { bots: Bot[] }) {
     <div className="make-who">
       <Face bot={{ id: d.id, name: called, face: d.face }} size="huge" moves />
       <input ref={name} className="input bare" aria-label="Name" placeholder="Name your bot" value={d.name} maxLength={most.name} autoComplete="off" onChange={(e) => put({ name: e.target.value })} />
-      <div className="make-face">{!has && <Faces name={called} face={d.face} onChoose={(face) => put({ face })} />}<OwnPicture bot={{ id: d.id, name: called }} held={() => put({})} /></div>
+      <div className="make-face">{!has && <Faces name={called} face={d.face} onChoose={(face) => put({ face })} />}<OwnPicture bot={{ id: d.id, name: called }} making={making} held={() => type("new", JSON.stringify(read(written("new")) ?? d)) /* as it is by now */} /></div>
     </div>
     <section className="long"><label className="label" htmlFor={`${id}-what`}>What it’s for</label>
       <textarea id={`${id}-what`} className="input" value={d.instructions} placeholder={hints.instructions} onChange={(e) => put({ instructions: e.target.value })} />

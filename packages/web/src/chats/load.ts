@@ -13,6 +13,9 @@ export const missing = store<readonly string[]>([])
 /** The chats whose messages are on their way. */
 export const loading = store<readonly string[]>([])
 
+/** How many things that someone waits for in a chat are on their way: its messages, earlier ones, or the chat itself. */
+export const awaited = store(0)
+
 const running = new Map<string, Promise<void>>()
 /** Further pages that someone asked for and that didn't come. */
 const failed = new Map<string, () => Promise<void>>()
@@ -20,7 +23,9 @@ const failed = new Map<string, () => Promise<void>>()
 function once(what: string, f: () => Promise<void>, page = false): Promise<void> {
   const have = running.get(what)
   if (have) return have
-  const p = f().catch((e) => { if (e instanceof Over) return; if (!(e instanceof NoAnswer || e instanceof Refused)) console.error(e); if (page) failed.set(what, f); again() }).finally(() => { if (running.get(what) === p) running.delete(what) })
+  const waits = /^(messages|older|chat) /.test(what) ? 1 : 0
+  awaited.set(awaited.get() + waits)
+  const p = f().catch((e) => { if (e instanceof Over) return; if (!(e instanceof NoAnswer || e instanceof Refused)) console.error(e); if (page) failed.set(what, f); again() }).finally(() => { awaited.set(awaited.get() - waits); if (running.get(what) === p) running.delete(what) })
   running.set(what, p)
   return p
 }

@@ -57,7 +57,8 @@ async function film(url: string): Promise<HTMLVideoElement> {
   v.muted = true
   v.playsInline = true
   v.preload = "auto"
-  await says(v, "loadeddata", () => { v.src = url })
+  // Not its first picture: a phone that saves data gives that only once one goes somewhere in it, as `make` does.
+  await says(v, "loadedmetadata", () => { v.src = url; v.load() })
   // What a browser recorded itself doesn't say how long it is, until one has been at its end.
   if (!Number.isFinite(v.duration)) await says(v, "seeked", () => { v.currentTime = 1e9 })
   if (!v.videoWidth || !Number.isFinite(v.duration)) throw new Unusable(cant())
@@ -100,12 +101,18 @@ async function* pictures(file: Blob, type: string): AsyncGenerator<{ image: Canv
     }
   } finally { d.close() }
 }
+/** By what it says of itself: a WebP at its beginning, and a PNG in a block of its own before the first picture. */
+export function saysItMoves(b: Uint8Array, type: string): boolean {
+  const name = (at: number) => String.fromCharCode(...b.subarray(at, at + 4)), v = new DataView(b.buffer, b.byteOffset, b.length)
+  if (type === "image/webp") return name(12) === "VP8X" && (b[20]! & 2) > 0
+  for (let at = 8; at + 8 <= b.length && name(at + 4) !== "IDAT"; at += v.getUint32(at) + 12) if (name(at + 4) === "acTL") return true
+  return false
+}
 async function moves(file: Blob, type: string): Promise<boolean> {
   if (type === "image/gif") { let n = 0; for (const _ of gif(new Uint8Array(await file.arrayBuffer())).all) if (++n > 1) return true; return false }
   if (!("ImageDecoder" in window)) {
-    // Enough to tell. A moving one would come out still, and nobody would know why.
-    const b = new TextDecoder("latin1").decode(await file.slice(0, 4096).arrayBuffer())
-    if (type === "image/avif" || b.includes("acTL") || b.includes("ANIM")) throw new Unusable(old())
+    // A moving one would come out still, and nobody would know why.
+    if (type === "image/avif" || saysItMoves(new Uint8Array(await file.arrayBuffer()), type)) throw new Unusable(old())
     return false
   }
   if (!await ImageDecoder.isTypeSupported(type)) return false
@@ -192,6 +199,7 @@ export async function make(s: Source, crop: Crop, part: { from: number; long: nu
         far(1 - .4 / (i + 1) + (.4 / (i + 1) - .4 / (i + 2)) * (j / some.length))
       }
       const all = parts.length === some.length ? (type === "webp" ? webp : png)(parts, size) : undefined
+      signal.throwIfAborted()
       if (all && all.size <= largest) return { still, moving: all }
     }
     throw new Error("too-large")
