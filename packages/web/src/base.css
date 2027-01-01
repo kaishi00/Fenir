@@ -50,7 +50,7 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 [data-chosen] { color: var(--ink); }
 .pick[data-chosen]:hover { background: none; }
 [data-chosen]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--raised-more); transform-origin: 0 0; }
-.list, .bar, .tabs, .choice, .schemes { isolation: isolate; }
+.list, .bar, .choice, .schemes { isolation: isolate; }
 
 .button {
   flex: none; max-width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 14px; border-radius: calc(9px * var(--k));

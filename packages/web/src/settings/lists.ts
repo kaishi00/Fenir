@@ -1,6 +1,6 @@
 // What the settings show from the server: devices, people, invitations, the web, how much room files take, where models come from and what they took. The copy from
 // last time is there at once, and the server is asked only while one looks at it, and again only when it says that something changed.
-import { id, integer, list, object, parseAccounts, parseInbox, parseMeaning, parseModel, parseSchedules, parseSpaces, parseSpent, parseWeb, text, type Account, type InInbox, type MeaningState, type ModelRef, type Schedule, type Space, type Spent, type Web, type Zones } from "@fenir/protocol"
+import { id, integer, list, object, parseAccounts, parseInbox, parseMeaning, parseModel, parseNewer, parseSchedules, parseSpaces, parseSpent, parseWeb, text, type Account, type InInbox, type MeaningState, type ModelRef, type NewerState, type Schedule, type Space, type Spent, type Web, type Zones } from "@fenir/protocol"
 import { useEffect } from "react"
 import { line, onUpdate } from "../chats/connection.ts"
 import { getting, me } from "../me.ts"
@@ -18,7 +18,7 @@ export type Claude = { on: boolean; signedIn: boolean; note: string }
 export type Reader = { model: ModelRef | null }
 /** What can still come, the next one first, the person's time zone, and after how many failures in a row a scheduled task is paused. */
 export type Reminders = { schedules: Schedule[]; zone: Zones; fails: number | null }
-type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; profile: string; meaning: MeaningState; schedules: Reminders; web: Web; space: Space[]; inbox: { runs: InInbox[]; next: string | null } }
+type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; profile: string; meaning: MeaningState; newer: NewerState; schedules: Reminders; web: Web; space: Space[]; inbox: { runs: InInbox[]; next: string | null } }
 type Name = keyof All
 
 const person = (x: unknown): Person => { const p = object(x, "person"); return { id: id(p.id), name: text(p.name, "name"), role: text(p.role, "role") } }
@@ -34,6 +34,7 @@ const read: { [N in Name]: (x: unknown) => All[N] } = {
   profile: (x) => { const p = object(x, "answer"); return text(p.text ?? p.profile, "text") },
   meaning: parseMeaning,
   web: parseWeb,
+  newer: parseNewer,
   space: (x) => { const s = object(x, "answer"); return parseSpaces({ people: s.space ?? s.people }) },
   schedules: parseSchedules,
   inbox: parseInbox,
@@ -46,7 +47,7 @@ function saved(): Partial<All> {
   try {
     const copy = object(JSON.parse(kept.get(file)!), "lists")
     if (copy.person !== me()?.person) return {}
-    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "claude" || n === "reader" || n === "meaning" || n === "web" || n === "schedules" || n === "inbox" ? copy[n] : copy)]])))
+    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "claude" || n === "reader" || n === "meaning" || n === "web" || n === "newer" || n === "schedules" || n === "inbox" ? copy[n] : copy)]])))
   } catch { return {} }
 }
 export const lists = store<Partial<All>>(saved())
@@ -108,7 +109,7 @@ export function useList<N extends Name>(name: N, wanted = true): All[N] | undefi
   useEffect(() => {
     if (!wanted) return
     shown.set(name, (shown.get(name) ?? 0) + 1)
-    refresh(name) // not everything that changes them is told
+    if (!running.has(name)) refresh(name) // not everything that changes them is told. One that is on its way, for another place that shows it, is as new.
     return () => { shown.set(name, shown.get(name)! - 1) }
   }, [name, wanted])
   return useStore(lists, (all) => all[name])

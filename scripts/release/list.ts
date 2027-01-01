@@ -2,7 +2,7 @@
 //   node scripts/release/list.ts <version> <commit> <folder with the files>
 import fs from "node:fs"
 import path from "node:path"
-import { sumOf, type Release } from "../setup/release.ts"
+import { sumOf, type Release } from "../../packages/server/src/newer/release.ts"
 import { systems } from "./bundle.ts"
 
 export async function list(version: string, commit: string, folder: string): Promise<Release> {

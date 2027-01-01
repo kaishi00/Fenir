@@ -1,6 +1,7 @@
 // The tables of every database, as steps. Each runs once per database, in order,
 // inside a transaction, and the table `steps` says which have run. A step that
-// was merged never changes: a new one goes at the end.
+// was merged never changes: a new one goes at the end. What is saved can also get another meaning that an older Fenir
+// would read wrongly. Then a step says so too, if need be with no SQL, or going back to that Fenir would keep the data.
 export type Step = { name: string; sql: string }
 
 /** server.db */
@@ -825,6 +826,11 @@ CREATE TABLE notices_shown (device TEXT NOT NULL, place TEXT NOT NULL, notice TE
 ` },
   // `heard`: for a question, the one that asked has the answer. `gone`: what a task's helpers that were deleted had used. From here on `wakes` can be 2 and 3 too, see `fenirSays` in chats.ts.
   { name: "questions", sql: "ALTER TABLE waits ADD COLUMN heard INTEGER NOT NULL DEFAULT 0; ALTER TABLE tasks ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;" },
+  // A bot's own picture, made small by the app: one that stands still, and one that moves if the person gave a GIF or a video. `id`: which one it is. `bot_picture_changes`: every time one was given or taken away, by the ID that the app gave it, so that none is done twice.
+  { name: "bot-pictures", sql: `
+CREATE TABLE bot_pictures (bot TEXT PRIMARY KEY REFERENCES bots ON DELETE CASCADE, id TEXT NOT NULL, still BLOB NOT NULL, moving BLOB) STRICT;
+CREATE TABLE bot_picture_changes (bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, id TEXT NOT NULL, PRIMARY KEY (bot, id)) STRICT, WITHOUT ROWID;
+` },
   // What a bot set while it acted on the result of another one, `parent`. Null once the person changes it, since it is theirs then.
   // `agreed`: what the person had agreed to, as JSON, where a bot changed it since on a result. `ended`: they paused or canceled it, not a result.
   { name: "schedule-parents", sql: `

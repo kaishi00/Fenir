@@ -22,7 +22,7 @@ import { Mark, Word } from "../mark/mark.tsx"
 import type { Me } from "../me.ts"
 import { arrive, move, onPhone, useGlide, usePhone } from "../motion.ts"
 import { linkTo, pathOf, place, places, type Place } from "../places.ts"
-import { Settings, SettingsTabs } from "../settings/settings.tsx"
+import { Settings } from "../settings/settings.tsx"
 import { Sign, Status } from "../status.tsx"
 import { useStore } from "../store.ts"
 import { dateOf } from "../chats/when.ts"
@@ -48,7 +48,7 @@ export function Frame({ me }: { me: Me }) {
     if (before.now !== now) {
       if (now.id !== "chat") page.current!.scrollTop = 0
       if (panels.get().open && onPhone()) resize({ open: "" }, false)
-      arrive(page.current!.firstElementChild, depth(now) < depth(before.now) ? -20 : 20)
+      if (now.id !== "settings" || before.now.id !== "settings") arrive(page.current!.firstElementChild, depth(now) < depth(before.now) ? -20 : 20)
     }
     if (before.collapsed !== collapsed) move(frame.current, [{ "--list": `${before.width}px` } as Keyframe, { "--list": `${width}px` } as Keyframe], 280)
   })
@@ -73,11 +73,11 @@ export function Frame({ me }: { me: Me }) {
     <List me={me} now={now} />
     <ListEdge />
     <main className="page" data-page={now.id} inert={covered}>
-      <header className={its ? "top its" : "top"}><div className={now.id === "home" ? "in wide-in" : "in"}><Top now={now} chat={chat} bot={bot} open={about ? open : ""} /></div></header>
-      <div className="scroll" ref={page} onScroll={small} tabIndex={now.id === "chat" ? 0 : undefined} {...(now.id === "chat" ? { role: "region", "aria-label": say("Chat", "the messages of one") } : {})}><div className={now.id === "home" ? "in wide-in" : "in"} key={pathOf(now).replace(/^\/new.*/, "/new")}>
-        {now.id === "home" ? <Home me={me} /> : now.id === "settings" ? <Settings tab={now.tab!} me={me} /> : now.id === "chat" ? <Chat id={now.chat} /> : now.id === "new" ? <New bot={now.bot} /> : now.id === "bot" ? <Make /> : now.id === "files" ? <Files me={me} /> : now.id === "memory" ? <WhatItRemembers id={now.bot} /> : now.id === "soon" ? now.schedule ? <OneSchedule id={now.schedule} /> : <ComingUp /> : now.id === "inbox" ? <Inbox /> : <div className="as-page"><Beside now={now} /></div>}
+      {now.id !== "settings" && <header className={its ? "top its" : "top"}><div className={now.id === "home" ? "in wide-in" : "in"}><Top now={now} chat={chat} bot={bot} open={about ? open : ""} /></div></header>}
+      <div className="scroll" ref={page} onScroll={small} tabIndex={now.id === "chat" ? 0 : undefined} {...(now.id === "chat" ? { role: "region", "aria-label": say("Chat", "the messages of one") } : {})}><div className={now.id === "home" ? "in wide-in" : "in"} key={pathOf(now).replace(/^\/(new|settings).*/, "$1")}>
+        {now.id === "home" ? <Home me={me} /> : now.id === "settings" ? <Settings tab={now.tab} me={me} /> : now.id === "chat" ? <Chat id={now.chat} /> : now.id === "new" ? <New bot={now.bot} /> : now.id === "bot" ? <Make /> : now.id === "files" ? <Files me={me} /> : now.id === "memory" ? <WhatItRemembers id={now.bot} /> : now.id === "soon" ? now.schedule ? <OneSchedule id={now.schedule} /> : <ComingUp /> : now.id === "inbox" ? <Inbox /> : <div className="as-page"><Beside now={now} /></div>}
       </div></div>
-      <div className="dock"><div className={now.id === "home" ? "in wide-in home" : "in"}><div className="home-main"><Told /><Left />{chat && bot && <Taken chat={chat.id} bot={bot} />}{writes && <Composer place={now} />}</div></div></div>
+      <div className="dock"><div className={now.id === "home" ? "in wide-in" : "in"}><div className="home-main"><Told /><Left />{chat && bot && <Taken chat={chat.id} bot={bot} />}{writes && <Composer place={now} />}</div></div></div>
     </main>
     <Side open={about ? open : ""} width={aboutWidth} browser={bot ? say("{bot}’s browser", { bot: bot.name }) : ""} edge={<AboutEdge />}>{(view) => chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && <BotBrowser key={chat.id} chat={chat.id} bot={bot} /> : <About chat={chat} bot={bot} />)}</Side>
     <Bar now={now} covered={covered} />
@@ -87,7 +87,6 @@ export function Frame({ me }: { me: Me }) {
 type Known = ReturnType<typeof chatIn>
 function Top({ now, chat, bot, open }: { now: Place; chat: Known; bot: Parameters<typeof About>[0]["bot"]; open: Panels["open"] }) {
   const of = useStore(app, (a) => (now.id === "memory" ? a.data.bots[now.bot] : undefined)), slow = useSlow(now.id === "chat" ? now.chat : undefined)
-  if (now.id === "settings") return <SettingsTabs tab={now.tab!} />
   if (now.id === "home") return <h1>{dateOf(Date.now())}</h1>
   if (now.id === "chats" || now.id === "files") return <h1>{now.id === "chats" ? say("Chats", "the page with all of them") : say("Files", "the page with all of them")}</h1>
   const from = chat?.task?.from
@@ -97,7 +96,7 @@ function Top({ now, chat, bot, open }: { now: Place; chat: Known; bot: Parameter
   if (now.id === "inbox") return <h1>{say("Inbox", "the page with what is new")}</h1>
   if (now.id === "soon") return <><a className="tool back always" title={say("Home", "the first page")} {...linkTo({ id: "home" })}><Icon name="back" /><span className="unseen">{say("Back to Home")}</span></a><h1>{say("Coming up")}</h1></>
   if (now.id === "memory") return <><a className="tool back always" title={of?.name ?? say("Chats", "the page with all of them")} {...linkTo(of ? { id: "chat", chat: of.chat } : { id: "chats" })}><Icon name="back" /><span className="unseen">{of ? say("Back to {bot}", { bot: of.name }) : say("Back to the chats")}</span></a>{of && <span className="top-face"><Face bot={of} /></span>}<h1 className="cut">{of ? say("What {bot} remembers", { bot: of.name }) : say("What it remembers")}</h1></>
-  return <>{back}{chat && <span className="top-face"><BusyFace bot={bot} chat={chat.id} /></span>}<div className="its-name"><h1 className="cut" data-task={chat?.task ? "" : undefined}>{chat ? titleOf(chat, bot) : say("Chat", "one that isn't loaded yet")}</h1>
+  return <>{back}{chat && <span className="top-face"><BusyFace bot={bot} chat={chat.id} moves /></span>}<div className="its-name"><h1 className="cut" data-task={chat?.task ? "" : undefined}>{chat ? titleOf(chat, bot) : say("Chat", "one that isn't loaded yet")}</h1>
     {chat && <div className="its-state small">{slow ? <span className="slow" role="status">{say("Updating", "a chat that new messages are still coming for")}</span> : <>{chat.kind === "session" && <span className="with">{say("with {bot}", { bot: bot?.name ?? "Fenir" })}</span>}<Status chat={chat.id} /></>}</div>}</div>
     <span className="space" />
     {chat && bot?.browser && <button className="tool" data-panel="browser" aria-expanded={open === "browser"} title={say("{bot}’s browser", { bot: bot.name })} onClick={() => resize({ open: open === "browser" ? "" : "browser" }, false)}><Icon name="globe" /><span className="unseen">{say("{bot}’s browser", { bot: bot.name })}</span></button>}

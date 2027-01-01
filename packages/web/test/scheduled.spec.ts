@@ -9,26 +9,26 @@ const item = (page: Page, name: string) => page.locator(".inbox").getByRole("lin
 
 const menu = (page: Page, name: string) => page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true })
 
-test("Home shows what came, what is new in it stands out until it was read, and one opens as a conversation", { tag: "@schedule.run" }, async ({ page, open }) => {
+test("Home shows what came and nobody has read, and one opens as a conversation", { tag: "@schedule.run" }, async ({ page, open }) => {
   await on(page)
-  const server = await open("scheduled", ran)
-  await expect(page.getByRole("heading", { name: "Inbox, 1 new" })).toBeVisible()
+  const server = await open("scheduled", ran), fresh = page.locator("section").filter({ has: page.getByRole("heading", { name: "New", exact: true }) })
   await expect(menu(page, "Inbox, 1 new").locator(".count")).toBeVisible()
-  await expect(item(page, "New: Kettle prices").locator('[data-s="unread"]').first()).toBeVisible()
-  await expect(item(page, "New: Kettle prices")).toContainText("Two shops have it for less.")
-  await expect(item(page, "New: Kettle prices")).toContainText("Done") // also once the list of chats came
-  await expect(item(page, "Morning weather")).toContainText("It stays dry until Thursday.")
-  await expect(item(page, "New: Morning weather")).toHaveCount(0)
-  await item(page, "Kettle prices").click()
+  const prices = fresh.getByRole("link", { name: "Kettle prices" })
+  await expect(prices).toContainText("Two shops have it for less.")
+  await expect(prices.locator('[data-s="unread"]').first()).toBeVisible()
+  await expect(fresh.getByRole("link", { name: "Morning weather" })).toHaveCount(0) // it was read
+  await prices.click()
   await expect(page).toHaveURL(/\/chat\/chat-4$/)
   await expect(chat(page)).toContainText("Two shops have it for less.")
   await expect(page.locator("#message")).toBeVisible() // it can be gone on with
   await expect.poll(() => server.asked).toContain("PUT /v1/chats/chat-4/read")
   await page.goBack()
-  await expect(page.getByRole("heading", { name: "Inbox", exact: true })).toBeVisible()
-  await expect(item(page, "Kettle prices")).toBeVisible()
-  await expect(item(page, "New: Kettle prices")).toHaveCount(0)
   await expect(menu(page, "Inbox")).toBeVisible()
+  await expect(prices).toHaveCount(0)
+  await menu(page, "Inbox").click()
+  await expect(item(page, "Morning weather")).toContainText("It stays dry until Thursday.")
+  await expect(item(page, "Kettle prices")).toContainText("Two shops have it for less.")
+  await expect(item(page, "New: Kettle prices")).toHaveCount(0)
 })
 
 test("Inbox shows its saved copy without a connection, and leads from a run to its schedule and back to each run", { tag: "@schedule.run" }, async ({ page, open }) => {

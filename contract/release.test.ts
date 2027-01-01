@@ -1,4 +1,4 @@
-// What a release is made of and who is believed about it: scripts/release and scripts/setup.
+// What a release is made of and who is believed about it: scripts/release and packages/server/src/newer.
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
 import { generateKeyPairSync } from "node:crypto"
@@ -8,7 +8,7 @@ import path from "node:path"
 import { test } from "node:test"
 import node from "../scripts/release/node.json" with { type: "json" }
 import { list } from "../scripts/release/list.ts"
-import { believed, signed } from "../scripts/setup/release.ts"
+import { believed, signed } from "../packages/server/src/newer/release.ts"
 
 const root = path.join(import.meta.dirname, "..")
 

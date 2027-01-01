@@ -6,6 +6,7 @@ import { longestJob, type Coming, type Did, type InInbox, type Choice, type Job,
 import { findBot } from "../bots.ts"
 import { fenirSays, isUnread, nextN, nextTime, readTo, showAgain, touch, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
+import { wentBack } from "../newer/copies.ts"
 import { noMore, note, noteReminder } from "../notices/store.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import type { Outcome, Tasks } from "../tasks.ts"
@@ -167,6 +168,8 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     return true
   }
 
+  /** After an older copy of the data was put back and nobody could say what came since: until when all counts as if it had. */
+  const cameBefore = Number(server.db.prepare("SELECT value FROM settings WHERE name = ?").get(wentBack)?.value ?? 0)
   /** One that is due comes, or is left out because Fenir was off. In the caller's transaction. */
   function come(a: Access, db: Db, r: Row, at: number): void {
     const { job } = valuesOf(r)
@@ -179,10 +182,10 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     }
     const row = db.prepare("INSERT INTO comings (schedule, due, state, more, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING"), told = db.prepare("UPDATE comings SET message = ? WHERE schedule = ? AND due = ?")
     const all: { due: number; say: () => string }[] = []
-    if (r.again !== null && r.again <= at && row.run(r.id, r.again, "came", 0, at).changes) all.push({ due: r.again, say: () => say(r.again!, 0, true) })
+    if (r.again !== null && r.again <= at && row.run(r.id, r.again, r.again <= cameBefore ? "skipped" : "came", 0, at).changes && r.again > cameBefore) all.push({ due: r.again, say: () => say(r.again!, 0, true) })
     let { next, last } = r
     if (next !== null && next <= at) {
-      const w = { at: r.at, zone: zoneOf(db, r), repeat: valuesOf(r).repeat }, { due, before } = lastBy(w, next, at), skip = r.missed === "skip" && at - due > lateMs
+      const w = { at: r.at, zone: zoneOf(db, r), repeat: valuesOf(r).repeat }, { due, before } = lastBy(w, next, at), skip = (r.missed === "skip" && at - due > lateMs) || due <= cameBefore
       if (row.run(r.id, due, skip ? "skipped" : "came", before, at).changes && !skip) { if (!job) all.push({ due, say: () => say(due, before, false) }); else if (!run(a, db, r, due, at)) db.prepare("UPDATE comings SET state = 'skipped' WHERE schedule = ? AND due = ?").run(r.id, due) }
       last = dateIn(due, w.zone)
       next = nextAfter(w, at, last) ?? null
