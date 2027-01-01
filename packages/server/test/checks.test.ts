@@ -15,7 +15,8 @@ import { openChats } from "../src/chats.ts"
 import { openChecks, type Check } from "../src/checks.ts"
 import { openCommands } from "../src/commands.ts"
 import { openPairing } from "../src/pairing.ts"
-import type { Role } from "../src/storage.ts"
+import { openJobs as openServerJobs } from "../src/jobs.ts"
+import { NotFound, type Role } from "../src/storage.ts"
 import { app } from "./app.ts"
 
 /** Ana's Fenir on a computer that runs commands, with a schedule of her bot. */
@@ -70,12 +71,23 @@ describe("a check without a model", () => {
     for (const n of ["1", "2"]) { const end = await h.run(add); assert.equal(end.kind === "ended" && end.printed.trim(), n) }
     await h.run(windows ? `Set-Content -LiteralPath '${outside}' x` : `echo x > '${outside}'`)
     assert.equal(fs.existsSync(outside), false)
-    assert.match(JSON.stringify(await h.run("echo x", { sites: ["127.0.0.1"] })), /"person"|"refused"/)
+    assert.match(JSON.stringify(await h.run("echo x", { sites: ["127.0.0.1"] })), /"refused".*public name/)
     const at = path.join(h.dir, "jobs", h.ana.space, h.schedule)
     assert.ok(fs.existsSync(at))
     await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.bot.id}`, { name: "Fern" })
     await until("its folder to go", () => !fs.existsSync(at))
     assert.equal(h.ran(), 0)
+  })
+
+  test("whoever waits for one hears at once that its bot was deleted", { tags: ["work.files-go"] }, async (t) => {
+    const h = await home(t, "trusted"), chats = openChats(h.a.server), pairing = openPairing(h.a.server)
+    openServerJobs(h.a.server, chats, h.commands, { connected: () => false, ask: async () => undefined })
+    // It would look by itself only after an hour.
+    const over = openChecks(h.a.server, chats, h.commands, pairing, openApprovals(chats)).run(h.at, h.check(pause(60)), new AbortController().signal)
+    const ended = assert.rejects(over, NotFound)
+    await until("it to run", () => h.ran() === 1)
+    chats.removeBot(h.at, h.bot.id, "Fern")
+    await ended
   })
 
   test("stopping what the Bot Chat does leaves it alone, and it can be stopped itself", async (t) => {

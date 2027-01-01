@@ -27,18 +27,20 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
   function start(a: Access, c: Check): Extract<Checked, { why: string }> | undefined {
     const db = chats.open(a), level = levelFor(server, own, a, chats.bot(a, c.bot).commands), hosts = level === "contained" ? [...new Set((c.sites ?? []).map(siteOf))].sort() : []
     if (level === "off") return { kind: "person", why: "Its bot may not run commands." }
+    const timeoutMs = (c.minutes ?? usual) * 60_000, never = commands.refuses(a, { level: level === "contained" ? "contained" : "trusted", hosts, timeoutMs })
+    if (never) return { kind: "refused", why: never } // no yes could change that
     const chat = db.prepare("SELECT id FROM chats WHERE bot = ? AND kind = 'bot-chat'").get(c.bot)!.id as string, always = (of: "command" | "site", value: string) => approvals.allowed(a, chat, of, value) === "always"
     if (level === "ask" && !always("command", c.command)) return { kind: "person", why: "Its bot asks before each command, and this one isn't always allowed." }
     const open = hosts.filter((h) => !always("site", h))
     if (open.length) return { kind: "person", why: `It isn't always allowed to reach ${open.join(", ")}.` }
     commands.queue(a, undefined, {
       job: c.schedule, command: c.command, shell: commands.platform(a) === "win32" ? "powershell" : "bash",
-      level: level === "contained" ? "contained" : "trusted", hosts, timeoutMs: (c.minutes ?? usual) * 60_000,
+      level: level === "contained" ? "contained" : "trusted", hosts, timeoutMs,
     }, chat, { id: c.id })
     return undefined
   }
   return {
-    /** What came of it, once it has ended. `signal`: nobody waits any more. Then it goes on, and the same call hears of its end later. */
+    /** What came of it, once it has ended. `signal`: nobody waits any more. Then it goes on, and the same call hears of its end later. Throws NotFound once its bot is deleted. */
     async run(a: Access, c: Check, signal: AbortSignal): Promise<Checked> {
       if (!isThere(a, c.id)) try {
         const why = start(a, c)

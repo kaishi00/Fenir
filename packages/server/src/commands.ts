@@ -176,6 +176,8 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
 
     /** Why this may not run there for this person, before anyone is asked about it. */
     refuses: (a: Access, c: Pick<Command, "level" | "hosts" | "timeoutMs">): string | undefined => refusal(server, a.person, c),
+    /** These were deleted, so whoever waits for one is told at once. */
+    gone(ids: string[]): void { for (const id of ids) for (const f of [...watching.get(id) ?? []]) f() },
     /** Its state, as soon as `enough` says so, but no later than after `ms`, or once one of `ends` says that nobody waits any more. It asks no model and nobody's computer. */
     async wait(a: Access, id: string, enough: (v: View) => boolean, ms: number, ends: AbortSignal[]): Promise<View> {
       const over = AbortSignal.any([...ends, AbortSignal.timeout(Math.max(0, Math.round(ms)))])
