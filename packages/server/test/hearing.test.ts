@@ -443,9 +443,22 @@ describe("hearing itself", { tags: ["file.heard"] }, () => {
     const problem = async () => parseHearing(await h.a.ok(h.ana, "GET", "/v1/hearing")).problem
     await until("the download to fail", problem)
     assert.match((await problem())!, /couldn't be downloaded.* tries again by itself/)
-    assert.deepEqual((await h.get(id)).heard, { state: "waits" })
+    assert.match((await h.get(id)).heard!.problem!, /couldn't be downloaded/)
     sent.it = right
     await until("the words", async () => (await h.get(id)).words === "a model")
+    assert.equal(await problem(), undefined)
+  })
+  test("that something couldn't be downloaded is said only where it is missing", async (t) => {
+    const e = ears(), file = { name: "model", from: "http://127.0.0.1:1/", size: 7, sha256: "0" }
+    const h = await home(t, { hears: { ...e.o.hears!, needs: (languages) => (languages.includes("de") ? [file] : []) } }), id = await h.add("voice.m4a")
+    const problem = async () => parseHearing(await h.a.ok(h.ana, "GET", "/v1/hearing")).problem
+    await until("the first to be heard", () => e.all.length === 1)
+    await h.a.ok(h.ana, "PUT", `/v1/files/${id}/heard`, { language: "de" })
+    await until("the download to fail", problem)
+    await h.a.ok(h.ana, "PUT", `/v1/files/${id}/heard`, { language: null })
+    const other = await h.add("voice.ogg")
+    await until("the other to be heard", () => e.all.length === 2)
+    assert.deepEqual((await h.get(other)).heard, { state: "waits" })
     assert.equal(await problem(), undefined)
   })
 })
