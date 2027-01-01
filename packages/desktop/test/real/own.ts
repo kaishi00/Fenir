@@ -37,6 +37,15 @@ describe("the app's pages", { timeout: 60_000 }, () => {
     assert.equal(web.seen.filter((u) => u === "/").length, 1, "it was never opened again")
   })
 
+  test("a key counts also while a page hasn't drawn anything yet", async (t) => {
+    const dir = folder(t), web = await site(t, (q, r) => r.end(q.url === "/next" ? `<body onkeydown="fetch('/pressed')">` : "<h1>Page</h1>")), f = await filter(t, dir, { "site.test": web.port }), p = openPages({ folder: dir, wayOut: f.at })
+    t.after(() => p.close())
+    const { page } = await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    const next = await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/next", page: page!.number })
+    assert.equal((await p.browsers.act("nova", "c1", { do: "key", key: "a", page: next.page!.number })).done, "yes")
+    await until("the key", () => web.seen.includes("/pressed"), 2000)
+  })
+
   test("nothing that a page does gets around the way out", async (t) => {
     const dir = folder(t), web = await site(t, (_, r) => r.end("<h1>Page</h1>")), home = await site(t, (_, r) => { r.setHeader("access-control-allow-origin", "*"); r.end("home") }, "0.0.0.0"), f = await filter(t, dir, { "site.test": web.port }), p = openPages({ folder: dir, wayOut: f.at })
     t.after(() => p.close())
