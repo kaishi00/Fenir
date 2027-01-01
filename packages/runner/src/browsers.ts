@@ -23,7 +23,7 @@ type WayOut = net.Server & { closeAllConnections(): void }
 type One = { browsers: JoinedBrowsers; child: ChildProcess; open: number; used: number; end(): void; gone: Promise<unknown> }
 
 /** `answerMs`: how long one has to say whether it can end, so that one that hangs holds nobody up. `restMs`: how long nobody may have used a browser before it is stopped for someone else's: longer than a bot thinks between two steps. `dir`: the runner's folder. `shared`: people who aren't its owner use this computer too. `wayOut`: what stands between them and the internet, for tests. */
-export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number; waitMs?: number; restMs?: number; answerMs?: number; wayOut?: (networks: () => string[]) => WayOut }) {
+export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number; restMs?: number; answerMs?: number; wayOut?: (networks: () => string[]) => WayOut }) {
   const all = new Map<string, Promise<One>>(), wayOut = o.wayOut ?? ((networks): WayOut => openWayOut(openHome({ networks })))
   /** What else is home, as Fenir's owner says. It comes with whatever the server asks. */
   let home: string[] = []
@@ -66,7 +66,7 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
     outsides.add(outside)
     filter.listen(at)
     await once(filter, "listening")
-    const child = spawn(process.execPath, [main, folder, at, ...(o.waitMs ? [String(o.waitMs)] : [])], { stdio: ["pipe", "pipe", "inherit"], cwd: folder })
+    const child = spawn(process.execPath, [main, folder, at], { stdio: ["pipe", "pipe", "inherit"], cwd: folder })
     child.on("error", () => {})
     if (o.shared && child.pid) takeShare(space, child.pid)
     // What keeps people apart is the box, which is tried before every start. This only shares out the memory, as for commands.

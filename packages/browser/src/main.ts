@@ -1,5 +1,5 @@
 // One person's browsers as a process of their own, so that it can run inside
-// that person's limits. Run as: node main.ts <the person's folder> <the filter's socket> [<how long a bot waits for the person, in ms>]
+// that person's limits. Run as: node main.ts <the person's folder> <the filter's socket>
 //
 // It takes its orders from its input and ends when that ends. Whoever starts it
 // uses joinBrowsers in join.ts.
@@ -7,7 +7,7 @@ import { openBrowsers } from "./browsers.ts"
 import { NoBrowser } from "./place.ts"
 import { readLines, type FromBrowsers, type ToBrowsers } from "./lines.ts"
 
-const [folder, wayOut, waitMs] = process.argv.slice(2)
+const [folder, wayOut] = process.argv.slice(2)
 if (!folder || !wayOut) throw new Error("Run as: node main.ts <folder> <socket>")
 
 const say = (line: FromBrowsers) => { process.stdout.write(`${JSON.stringify(line)}\n`) }
@@ -25,11 +25,11 @@ const browsers = openBrowsers({
     over.addEventListener("abort", () => { turns.delete(n); say({ n, over: true }) }, { once: true })
     say({ n, turn: true })
   }),
-}, waitMs ? { waitMs: Number(waitMs) } : {})
+})
 
 function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" | "queued" | "go" }>, signal: AbortSignal, call: { seen: (() => void) | undefined }): unknown {
   switch (m.do) {
-    case "act": return browsers.act(m.bot, m.chat, m.act, signal, (queued) => say({ n: m.n, queued }))
+    case "act": return browsers.act(m.bot, m.chat, m.act, signal, (waits) => say({ n: m.n, waits }))
     case "input": return browsers.input(m.bot, m.chat, m.input)
     case "watch": return (async () => {
       await browsers.watch(m.bot, m.chat, async ({ jpeg, ...rest }) => {

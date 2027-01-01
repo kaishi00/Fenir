@@ -14,7 +14,7 @@ export async function doInBrowser(b: Browsers | JoinedBrowsers, w: Record<string
     switch (w.do) {
       case "act": {
         let told = Promise.resolve()
-        const done = await b.act(bot(), chat(), w.act as never, signal, (queued) => { told = told.then(() => part({ queued })).catch(() => {}) })
+        const done = await b.act(bot(), chat(), w.act as never, signal, (waits) => { told = told.then(() => part({ waits })).catch(() => {}) })
         await told
         return done
       }

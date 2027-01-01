@@ -5,7 +5,7 @@ import { describe, test } from "node:test"
 import type { Stand } from "../src/pages.ts"
 import { inApp, linux, person, ref, until } from "./rig.ts"
 
-const one = { "/": `<title>Shop</title><h1>Shop</h1><p>For walnut42</p><button onclick="fetch('/clicked')">Buy</button>`, "/two": "<title>Two</title><h1>Two</h1>" }
+const one = { "/": `<title>Shop</title><h1>Shop</h1><p>For walnut42</p><button onclick="fetch('/clicked')">Buy</button>`, "/two": "<title>Two</title><h1>Two</h1>", "/in": `<title>Sign in</title><form action=/code><input id=p type=password autofocus><button>Next</button></form>`, "/code": "<title>Code</title><p>Look at your phone</p>" }
 const at = "http://site.test/"
 
 describe("one browser for both", { skip: !linux && !inApp, timeout: 60_000, concurrency: 2, tags: ["browser.shared"] }, () => {
@@ -58,6 +58,23 @@ describe("one browser for both", { skip: !linux && !inApp, timeout: 60_000, conc
     // And a touch after that is only a touch again.
     await b.touch("nova", "c1", { press: true })
     assert.match((await b.act("nova", "c1", { do: "read" })).page!.text, /Shop/)
+  })
+
+  test("while they sign in it never goes on by itself, also on the pages after that", { tags: ["browser.waits"] }, async (t) => {
+    const { b, told } = await both(t, 300)
+    await b.touch("nova", "c1", { press: true })
+    await b.input("nova", "c1", { do: "go", address: `${at}in` })
+    await until("the page", () => told.at(-1)!.title === "Sign in")
+    let back = false
+    const waiting = b.act("nova", "c1", { do: "read" }).then((r) => { back = true; return r })
+    await until("the pause", () => told.at(-1)!.paused)
+    await b.input("nova", "c1", { do: "go", address: `${at}code` })
+    await until("the next page", () => told.at(-1)!.title === "Code")
+    await b.touch("nova", "c1", { press: true })
+    await pause(1200)
+    assert.deepEqual([back, told.at(-1)!.paused, told.at(-1)!.goesOn], [false, true, undefined])
+    await b.handBack("nova", "c1")
+    assert.match((await waiting).page!.text, /your phone/)
   })
 
   test("the bot never reads what they typed or pasted", { tags: ["browser.secrets"] }, async (t) => {

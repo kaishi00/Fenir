@@ -393,6 +393,9 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
     open: "Tested in a phone's size. It hasn't been tried on a real phone yet.",
   },
+  "browser.waits": {
+    promise: "A bot that needs its person in the browser, or whose browser they have, waits for as long as it takes and holds up no other task. It goes on when they are done, or without it when they say so, and never by itself while they sign in.",
+  },
   "browser.app": {
     promise: "In Fenir's app a bot's browser is made of real pages beside the chat, which both use, also with the window closed. Each bot's is in one place at a time, and never moves while the bot is in the middle of something.",
   },

@@ -19,11 +19,15 @@ route("browser-turn", "PUT", "/v1/chats/:chat/browser/turn", async (c) => {
   const { a, chat } = mine(c), turn = oneOf(object(c.body, "body").turn, "turn", ["bot", "person"])
   if (turn === "person") await c.browser.takeOver(a, chat)
   else {
+    const waited = c.browser.waited(a, chat)
     await c.browser.handBack(a, chat)
-    c.tasks.gaveBack(a, chat)
+    // What waits for it goes on by itself. Otherwise its bot may have stopped for that.
+    if (!c.approvals.did(a, chat)) c.tasks.gaveBack(a, chat, () => waited)
   }
   return { turn }
 })
+/** The bot goes on without its browser, which the person keeps. `went`: false if it didn't wait for that. */
+route("browser-without", "POST", "/v1/chats/:chat/browser/without", (c) => { const { a, chat } = mine(c); return { went: c.browser.without(a, chat) } })
 /** What the person does, in order. `done`: false once one didn't count, because the bot has the browser or the page didn't take it. What came after that isn't done. */
 route("browser-input", "POST", "/v1/chats/:chat/browser/input", async (c) => {
   const { a, chat } = mine(c)

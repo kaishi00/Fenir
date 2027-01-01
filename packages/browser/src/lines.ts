@@ -1,7 +1,7 @@
 // What the browsers' process and whoever started it say to each other: one JSON
 // value in each line.
 import type { Readable } from "node:stream"
-import type { Act, Done, Given, Input, Kept, Picture } from "./browsers.ts"
+import type { Act, Done, Given, Input, Kept, Picture, Waits } from "./browsers.ts"
 
 /** `n` is the number of a call, and everything about it carries that. */
 export type ToBrowsers = { n: number } & (
@@ -38,8 +38,8 @@ export type FromBrowsers =
   | { n: number; turn: true }
   /** The one that got this turn has ended, or doesn't want it anymore. */
   | { n: number; over: true }
-  /** What was asked for waits until a browser may run, or doesn't anymore. */
-  | { n: number; queued: boolean }
+  /** What was asked for waits, or doesn't anymore. */
+  | { n: number; waits: Waits | null }
 
 /** The longest line. A picture is well below it. */
 const most = 16 * 1024 * 1024

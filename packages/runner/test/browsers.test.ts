@@ -46,7 +46,7 @@ describe("the household's browsers", { skip: process.platform !== "linux", concu
     assert.equal((await ben.act({ do: "read" })).done, "yes")
     assert.match((await third).page!.text, /Shop/)
     assert.ok(Date.now() - begun > 3000, "nobody lost it in the middle of something")
-    assert.deepEqual([cem.parts, ana.parts, ben.parts], [[{ queued: true }, { queued: false }], [], []])
+    assert.deepEqual([cem.parts, ana.parts, ben.parts], [[{ waits: "turn" }, { waits: null }], [], []])
     // Ana's is there again with its page, once another has rested.
     assert.match((await ana.act({ do: "read" })).page!.text, /closed since[\s\S]*Shop/)
   })

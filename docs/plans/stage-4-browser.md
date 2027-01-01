@@ -73,15 +73,21 @@ Profiles and pages of deleted bots and chats are removed at once, or before the 
   is dropped, because the page may be another one by then. Whoever closes the view still has the browser, and the line
   above the message box says so.
 
-- An answer waits at most 30 minutes for the browser. Then the bot says that it waits, and its chat remembers that
-  (`chats.waits`). Giving the browser back lets it go on by itself, in a chat and in a task: Fenir tells it to read the
-  page first and to decide again. What it had asked for before is never done, and it counts as no word of the person's.
-  It doesn't go on if the person stopped it or turned its browser off meanwhile, or if its task has ended.
+- An answer waits for the browser for as long as the person has it. Nothing is asked of a model meanwhile, and a task
+  leaves its place to another (`waiting`, `browser`). It ends when the person gives the browser back, lets the bot go on
+  without it, writes to it, or stops it. If the connection breaks, it waits on and looks again afterwards.
+- A bot asks for what only the person can do, such as signing in, with `ask`: they get the browser and a question in the
+  chat, and it goes on when they say that it's done or give the browser back. It never takes the browser back by itself
+  while they sign in, in the app neither.
+- What it had asked for before is never done. It decides again from a new look at the page. If its answer ended
+  meanwhile, as when the server stopped, its chat remembers that it waited (`chats.waits`), and giving the browser back
+  lets it go on: Fenir tells it to read the page first, which counts as no word of the person's. It doesn't go on if the
+  person stopped it or turned its browser off meanwhile, or if its task has ended.
 
 - Two browsers run at once for everyone who shares Fenir's own computer, and two more for its owner, whose bots have a runner
   of their own. The next one waits its turn, first come first served. One that nobody has used for a minute is stopped for
-  it, and its pages are there again when it is next used. Whoever waits sees why, in the chat and in the live view. After ten
-  minutes the bot hears that none became free. A page that someone watches counts as used.
+  it, and its pages are there again when it is next used. Whoever waits sees why, in the chat and in the live view, and
+  waits until one is free. A page that someone watches counts as used.
 
 ## Still to come
 

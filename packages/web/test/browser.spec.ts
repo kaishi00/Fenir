@@ -189,6 +189,29 @@ test("whoever waits for a browser sees why, in the chat and where its page will 
   await expect(page.getByText("Waiting for a browser")).toHaveCount(0)
 })
 
+test("a bot that waits for its browser says so, and goes on without it when told to", { tag: "@browser.waits" }, async ({ page, open }) => {
+  const s = await switched(page, open)
+  s.did([{ kind: "browsed", yours: true }], true)
+  const card = page.getByRole("group", { name: "Kiki waits for its browser" })
+  await expect(card).toContainText("waits for as long as you need it")
+  const told = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/browser/without"))
+  await card.getByRole("button", { name: "Go on without it" }).click()
+  await told
+  s.did([{ kind: "browsed" }], true)
+  await expect(card).toHaveCount(0)
+})
+
+test("a bot asks for what only its person can do in the browser", { tag: "@browser.waits" }, async ({ page, open }) => {
+  const s = await switched(page, open)
+  s.did([{ kind: "approval", id: "need-1", of: "browser", value: "chat-2", title: "Kiki needs you in its browser: Sign in to the shop", may: ["once"], answer: "open" }], true)
+  const card = page.getByRole("group", { name: "Kiki asks first" })
+  await expect(card).toContainText("Sign in to the shop")
+  await expect(card.getByRole("button", { name: "Go on without it" })).toBeVisible()
+  await expect(card.getByRole("button", { name: "It’s done" })).toBeVisible()
+  await card.getByRole("button", { name: "Open the browser" }).click()
+  await expect(page.getByRole("button", { name: "Open the browser" })).toBeVisible()
+})
+
 test("a chat says when its bot goes on because it got its browser back", { tag: "@browser.takeover" }, async ({ page, open }) => {
   const s = await switched(page, open), last = await page.evaluate(async () => (await (await fetch("/v1/chats/chat-2/messages")).json()).messages.at(-1))
   s.tell({ kind: "message", message: { id: "back-1", chat: "chat-2", n: last.n + 2000, created: last.created + 1, text: "", from: "fenir", card: { kind: "back" } } })

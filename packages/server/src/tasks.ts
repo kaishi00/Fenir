@@ -55,6 +55,8 @@ export type Outcome = { title: string; state: Task["state"]; why: Task["why"]; t
 export type Next = { together: string; what: string; repair?: boolean; after?: string[]; anyway?: boolean; hurry?: boolean }
 
 const many = (tokens: number) => (tokens >= 1e6 ? `${(tokens / 1e6).toLocaleString("en-US", { maximumFractionDigits: 1 })} million` : tokens.toLocaleString("en-US"))
+/** It waits for the person inside a tool, and its answer goes on after that. */
+const inStep = (t: Row) => t.state === "waiting" && (t.why === "approval" || t.why === "browser")
 const isOpen = (t: Row) => t.state === "queued" || t.state === "running" || t.state === "waiting"
 /** Also one that had ended, was taken up again and then stopped, which is what it was before. */
 const isHeld = (t: Row) => t.state === "stopped" || t.held > 0 || t.why === "stopped-twice"
@@ -153,7 +155,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       for (const chat of waitAgain(db, t.chat)) touch(db, chat)
     } else if (t.why === "person") db.prepare("UPDATE tasks SET began = ? WHERE chat = ?").run(created, t.chat)
     if (!begun(db, t.chat)) db.prepare("UPDATE tasks SET began = ? WHERE chat = ?").run(created, t.chat) // it reads that when it begins
-    if (t.state === "running" || t.state === "queued" || t.why === "others" || t.why === "approval") return // it reads that once it goes on
+    if (t.state === "running" || t.state === "queued" || t.why === "others" || inStep(t)) return // it reads that once it goes on
     if (isFull(db, t)) (t.why === "limit" ? put(db, t.chat, "waiting", "limit") : hold(db, t)) // one that waited for that had said so
     else put(db, t.chat, "queued")
   }
@@ -164,7 +166,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     // One that had its answer and only waited for a place goes on too, with nothing cut off.
     for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'queued'").all() as { chat: string }[]) if (!owed(db, chat)) transaction(db, () => { goOn(db, chat); touch(db, chat) })
     // One whose question ended with the server goes on like one that ran, and hears that nobody answered.
-    for (const { chat } of db.prepare("SELECT chat FROM tasks t WHERE state = 'running' OR (state = 'waiting' AND why = 'approval' AND NOT EXISTS (SELECT 1 FROM approvals x JOIN messages m ON m.id = x.message WHERE m.chat = t.chat AND x.answer IS NULL AND x.later IS NOT NULL))").all() as { chat: string }[]) transaction(db, () => {
+    for (const { chat } of db.prepare("SELECT chat FROM tasks t WHERE state = 'running' OR (state = 'waiting' AND why IN ('approval', 'browser') AND NOT EXISTS (SELECT 1 FROM approvals x JOIN messages m ON m.id = x.message WHERE m.chat = t.chat AND x.answer IS NULL AND x.later IS NOT NULL))").all() as { chat: string }[]) transaction(db, () => {
       const last = db.prepare("SELECT problem, (SELECT count(*) FROM parts WHERE message = m.id AND result IS NOT NULL) AS steps, (SELECT json_array(name, input) FROM parts WHERE message = m.id AND call IS NOT NULL AND result IS NULL ORDER BY nr LIMIT 1) AS at FROM messages m WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 2").all(chat) as { problem: string | null; steps: number; at: string | null }[]
       const twice = !owed(db, chat) && last.length === 2 && last.every((m) => m.problem === cutOff) && !last[0]!.steps && last[0]!.at === last[1]!.at
       if (!owed(db, chat)) goOn(db, chat)
@@ -319,11 +321,11 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       transaction(db, () => hold(db, t))
       return false
     },
-    /** It asked the person something in the middle of a step. Until they answer, another one has its place. */
-    holds(a: Access, chat: string): void {
+    /** It waits for the person in the middle of a step: for what they say, or for its browser, which they have. Until then, another one has its place. */
+    holds(a: Access, chat: string, why: "approval" | "browser" = "approval"): void {
       const db = chats.open(a)
       if (rowOf(db, chat)?.state !== "running") return
-      transaction(db, () => put(db, chat, "waiting", "approval"))
+      transaction(db, () => put(db, chat, "waiting", why))
       next(a)
     },
     /** They answered. It goes on as soon as there is a place. */
@@ -335,7 +337,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       places.set(at, place.resolve)
       signal.addEventListener("abort", stop, { once: true })
       try {
-        if (t.state === "waiting" && t.why === "approval") transaction(db, () => put(db, chat, "queued"))
+        if (inStep(t)) transaction(db, () => put(db, chat, "queued"))
         next(a)
         if (rowOf(db, chat)?.state !== "running") await place.promise
       } finally { places.delete(at); signal.removeEventListener("abort", stop) }
@@ -369,8 +371,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     ended(db: Db, chat: string, message: string, end: End): boolean {
       const t = rowOf(db, chat)
       if (!t) return false
-      // The person interrupted what waited for their yes, which is gone with it. What they wrote gets its turn.
-      if (end.pause === "steer" && t.why === "approval") { put(db, chat, "queued"); return true }
+      // The person interrupted what waited for them, and that is gone with it. What they wrote gets its turn.
+      if (end.pause === "steer" && inStep(t)) { put(db, chat, "queued"); return true }
       if (t.state !== "running") return true // it was stopped before
       if (end.state === "stopped" && end.pause !== "steer") { as(doer === "fenir" ? "person" : doer, () => stopped(db, t)); return true }
       if (waitsForFiles(db, chat, true)) { put(db, chat, "queued"); return true }
@@ -420,10 +422,10 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       chats.saved(a.space)
       next(a)
     },
-    /** The person gave a chat's browser back. Its bot goes on if it had stopped for that, unless its task has ended or it may not use one any more. Stopping an answer or turning the browser off ends the waiting. Once, however often this is said. */
-    gaveBack(a: Access, chat: string): void {
+    /** The person gave a chat's browser back. Its bot goes on if it had stopped for that, unless its task has ended or it may not use one any more. Stopping an answer or turning the browser off ends the waiting. Once, however often this is said. `waited`: whether something in an answer still waits for it, and goes on by itself. */
+    gaveBack(a: Access, chat: string, waited: () => boolean): void {
       const db = chats.open(a)
-      if (!db.prepare("SELECT 1 FROM chats WHERE id = ? AND waits = 1").get(chat)) return
+      if (!db.prepare("SELECT 1 FROM chats WHERE id = ? AND waits = 1").get(chat) || waited()) return
       const goes = transaction(db, () => {
         if (!db.prepare("UPDATE chats SET waits = 0 WHERE id = ? AND waits = 1").run(chat).changes) return false
         const t = rowOf(db, chat)
