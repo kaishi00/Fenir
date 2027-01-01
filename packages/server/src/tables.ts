@@ -831,4 +831,7 @@ CREATE TABLE notices_shown (device TEXT NOT NULL, place TEXT NOT NULL, notice TE
 CREATE TABLE bot_pictures (bot TEXT PRIMARY KEY REFERENCES bots ON DELETE CASCADE, id TEXT NOT NULL, still BLOB NOT NULL, moving BLOB) STRICT;
 CREATE TABLE bot_picture_changes (bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, id TEXT NOT NULL, PRIMARY KEY (bot, id)) STRICT, WITHOUT ROWID;
 ` },
+  // Nothing new to keep, but from here on a task can wait for its person at the browser (`why` is 'browser'), and a bot whose person never said has a browser (`browser` is null).
+  // An older Fenir would leave such a task where it is for good.
+  { name: "waits-at-browser", sql: "" },
 ]
