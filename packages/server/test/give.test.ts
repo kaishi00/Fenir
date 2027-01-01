@@ -1,6 +1,7 @@
 // What a bot gives its person from the folder of its commands, with a real runner and its live connection.
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
@@ -51,6 +52,10 @@ describe("a file from a bot's folder", { tags: ["file.give"] }, () => {
     h.a.ai.next.push({ name: "read", input: { what: /(f-[0-9a-f]{8}), "notes/.exec(text)![1]! } })
     await h.a.send(h.ana, h.chat, "Read it")
     assert.match((await h.a.answered(h.ana, h.chat)).text, /<outside>[^]*two cups/)
+    await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text: "Look again", files: [chart!.file] })
+    await h.a.answered(h.ana, h.chat)
+    const again = (await h.a.messages(h.ana, h.chat)).flatMap((m) => (m.from === "person" ? m.files ?? [] : []))[0] as { wide?: number }
+    assert.equal(again.wide, 3)
     await h.a.ok(h.ana, "DELETE", `/v1/files/${chart!.file}`)
     assert.deepEqual((await h.made())[0], { kind: "made", file: chart!.file, name: null, size: 0, source: null })
   })

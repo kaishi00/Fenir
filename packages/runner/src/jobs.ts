@@ -28,9 +28,14 @@ type Open = { size: number; read(from: number): Promise<Buffer>; close(): Promis
  */
 async function openInBox(desks: Pick<Desks, "ask" | "keep">, space: string, job: string, file: string, signal: AbortSignal): Promise<Open> {
   const done = desks.keep(space, job) // the server can take its time with a part
-  const { id, size } = object(await desks.ask(space, job, { do: "hand", path: file }, signal).catch((e) => { done(); throw e }), "file")
+  let id: unknown, size: number
+  try {
+    const is = object(await desks.ask(space, job, { do: "hand", path: file }, signal), "file")
+    id = is.id
+    size = integer(is.size, "size")
+  } catch (e) { done(); throw e }
   return {
-    size: integer(size, "size"),
+    size,
     read: async (from) => Buffer.from(text(object(await desks.ask(space, job, { do: "piece", id, from }, signal), "piece").bytes, "bytes"), "base64"),
     close: () => desks.ask(space, job, { do: "handed", id }, AbortSignal.timeout(10_000)).catch(() => {}).finally(done), // it ends with the box as well
   }

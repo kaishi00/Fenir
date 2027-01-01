@@ -25,7 +25,7 @@ export const videoTool = (kept: () => Pick<Kept, "films" | "glance">): Tool => (
     const start = momentOf(from), end = to === undefined || to === null || to === "" ? undefined : momentOf(to)
     if (end !== undefined && end <= start) throw new Refused("`to` comes after `from`.")
     const { at, picture } = await kept().glance(a, chat, name, end === undefined ? [start] : Array.from({ length: some }, (_, i) => start + ((end - start) * i) / (some - 1)), signal)
-    const say = (s: number) => (end !== undefined && end - start < some ? `${clock(s)}${(s % 1).toFixed(1).slice(1)}` : clock(s))
+    const say = (s: number) => { const tenths = Math.round(s * 10); return end !== undefined && end - start < some ? `${clock(Math.floor(tenths / 10))}.${tenths % 10}` : clock(s) }
     return { text: `The picture shows ${at.length === 1 ? `the video at ${say(at[0]!)}` : `it at ${at.map(say).join(", ")}, row by row`}. You have it only for a while, so note what matters.`, picture }
   },
 })

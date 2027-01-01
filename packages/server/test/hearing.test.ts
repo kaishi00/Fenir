@@ -340,6 +340,8 @@ describe("a video that is sent", { tags: ["file.seen"] }, () => {
     h.e.state.stills = [10, 12, 14].map((at, i) => ({ at, wide: 1544, high: 580, size: i ? 0 : 5 }))
     assert.match(await see({ name: "clip.webm", from: 10, to: "0:20" }), /at 0:10, 0:12, 0:14, row by row/)
     assert.deepEqual(h.e.state.asked[1], [10, 12, 14, 16, 18, 20])
+    h.e.state.stills = [0.999, 1.96, 2.5].map((at, i) => ({ at, wide: 1544, high: 580, size: i ? 0 : 5 }))
+    assert.match(await see({ name: "clip.webm", from: 0, to: 5 }), /at 0:01\.0, 0:02\.0, 0:02\.5, row by row/)
     h.e.state.stills = []
     assert.match(await see({ name: "clip.webm", from: "9:00" }), /no picture at that moment/)
     assert.match(await see({ name: "other.webm", from: "0:01" }), /There is "clip\.webm"/)
