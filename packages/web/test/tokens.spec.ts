@@ -50,9 +50,39 @@ test("each answer says what it took, or that nobody knows", { tag: "@tokens.ever
   for (const [i, words] of ["23 tokens", "200 tokens", "at least about", "at least about", "tokens not known"].entries()) await expect(answers(page).nth(i)).toContainText(words)
 })
 
+/** What the server would say of each month, as far as it has any. */
+const monthly = (all: Record<string, number>) => Object.entries(all).map(([day, n]) => ({ day, account: "stand-in", purpose: "chat", totals: { final: { input: n - 10, output: 10, cached: 0 }, estimated: { input: 0, output: 0, cached: null }, unknown: { requests: 0, input: 0 } }, made: { parts: { chat: n - 10 }, split: n - 10, told: n - 10, thought: 0 } }))
+
+test("all that was ever counted is there by month, back to the first one, and a month sets the whole page", { tag: "@tokens.every-request" }, async ({ page, open }) => {
+  await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12))
+  await page.route(/\/v1\/tokens\?.*by=month/, (r) => r.fulfill({ json: { days: monthly({ "2026-01": 300, "2025-12": 1200, "2025-02": 500, "2023-11": 7000 }) } }))
+  const server = await open("tokens", there), main = page.getByRole("main"), months = main.getByRole("slider", { name: "Tokens a month" })
+  await expect(main.getByText("223 tokens, in 14 days")).toBeVisible()
+  expect(server.asked.filter((a) => a.includes("by=month")), "nobody looked that far back yet").toEqual([])
+  await main.getByRole("radio", { name: "12 months" }).click()
+  await expect(main.getByText("2,000 tokens, in 12 months")).toBeVisible()
+  await expect(months).toHaveAttribute("aria-valuemax", "12")
+  await main.getByRole("radio", { name: "All" }).click()
+  await expect(main.getByText("9,000 tokens, since November 2023")).toBeVisible()
+  await expect(months).toHaveAttribute("aria-valuemax", "27")
+  await months.press("Home")
+  await expect(months).toHaveAttribute("aria-valuetext", "November 2023: 7,000 counted")
+  await expect(main.getByText("7,000 tokens, in November 2023")).toBeVisible()
+  await months.press("Escape")
+  await main.getByText("Every month as a table").click()
+  await expect(main.getByRole("row")).toHaveText([/^Month/, /^January 2026300/, /^December 20251,200/, /^February 2025500/, /^November 20237,000/])
+})
+
+test("someone who used nothing lately sees what there was before", async ({ page, open }) => {
+  await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12))
+  await page.route(/\/v1\/tokens\?.*by=month/, (r) => r.fulfill({ json: { days: monthly({ "2025-06": 800 }) } }))
+  await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/tokens" })
+  await expect(page.getByText("800 tokens, since June 2025")).toBeVisible()
+})
+
 test("without any requests the page says what will be there", async ({ page, open }) => {
   await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/tokens" })
-  await expect(page.getByText("No tokens in the last 30 days.")).toBeVisible()
+  await expect(page.getByText("No tokens yet.")).toBeVisible()
 })
 
 test("with two accounts of one name each row says what nobody counted for it, and a day without a count says which it is", { tag: "@tokens.every-request" }, async ({ page, open }) => {

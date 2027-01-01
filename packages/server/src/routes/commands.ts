@@ -6,7 +6,7 @@ import { portionOf, setPortion } from "../portion.ts"
 route("command-queue", "POST", "/v1/spaces/:space/commands", (c) => {
   const a = c.server.access(c.person(), c.params.space!)
   const b = object(c.body, "body")
-  const { id: _, space: __, home: ___, portion: ____, web: _____, ...command } = parseCommand({ ...b, id: "new", space: a.space })
+  const { id: _, space: __, home: ___, portion: ____, web: _____, key: ______, ...command } = parseCommand({ ...b, id: "new", space: a.space })
   return { id: c.commands.queue(a, b.runner === undefined ? undefined : id(b.runner, "runner"), command) }
 })
 route("command", "GET", "/v1/spaces/:space/commands/:id", (c) =>

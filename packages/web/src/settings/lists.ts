@@ -1,6 +1,6 @@
 // What the settings, the page for skills and others show from the server: devices, people, invitations, the web, repositories, how much room files take, where models come from and what they took. The copy from
 // last time is there at once, and the server is asked only while one looks at it, and again only when it says that something changed.
-import { id, integer, list, object, parseAccounts, parseHearing, parseInbox, parseLargest, parseMeaning, parseModel, parseNewer, parsePortion, parseRepositories, parseSchedules, parseSkills, parseSpaces, parseSpent, parseWeb, text, type Account, type HearingState, type InInbox, type Largest, type MeaningState, type ModelRef, type NewerState, type Portion, type Repository, type Schedule, type Skill, type Space, type Spent, type Web, type Zones } from "@fenir/protocol"
+import { id, integer, list, object, parseAccounts, parseHearing, parseInbox, parseLargest, parseMeaning, parseModel, parseNewer, parsePortion, parseRepositories, parseSchedules, parseSkillLimits, parseSkills, parseSpaces, parseSpent, parseWeb, text, type Account, type HearingState, type InInbox, type Largest, type MeaningState, type ModelRef, type NewerState, type Portion, type Repository, type Schedule, type Skill, type SkillLimits, type Space, type Spent, type Web, type Zones } from "@fenir/protocol"
 import { useEffect } from "react"
 import { line, onUpdate } from "../chats/connection.ts"
 import { getting, me } from "../me.ts"
@@ -18,7 +18,7 @@ export type Claude = { on: boolean; signedIn: boolean; note: string }
 export type Reader = { model: ModelRef | null }
 /** What can still come, the next one first, the person's time zone, and after how many failures in a row a scheduled task is paused. */
 export type Reminders = { schedules: Schedule[]; zone: Zones; fails: number | null }
-type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; profile: string; meaning: MeaningState; hearing: HearingState; newer: NewerState; schedules: Reminders; repositories: Repository[]; web: Web; space: Space[]; largest: Largest; portion: Portion; skills: Skill[]; inbox: { runs: InInbox[]; next: string | null } }
+type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; months: Spent[]; profile: string; meaning: MeaningState; hearing: HearingState; newer: NewerState; schedules: Reminders; repositories: Repository[]; web: Web; space: Space[]; largest: Largest; portion: Portion; skills: Skill[]; "skill-limits": SkillLimits; inbox: { runs: InInbox[]; next: string | null } }
 type Name = keyof All
 
 const person = (x: unknown): Person => { const p = object(x, "person"); return { id: id(p.id), name: text(p.name, "name"), role: text(p.role, "role") } }
@@ -31,6 +31,7 @@ const read: { [N in Name]: (x: unknown) => All[N] } = {
   accounts: parseAccounts,
   reader: (x) => { const { model } = object(x, "answer"); return { model: model === null ? null : parseModel(model) } },
   tokens: (x) => { const t = object(x, "answer"); return parseSpent({ days: t.days ?? t.tokens }) },
+  months: (x) => { const m = object(x, "answer"); return parseSpent({ days: m.days ?? m.months }) },
   profile: (x) => { const p = object(x, "answer"); return text(p.text ?? p.profile, "text") },
   meaning: parseMeaning,
   hearing: parseHearing,
@@ -40,6 +41,7 @@ const read: { [N in Name]: (x: unknown) => All[N] } = {
   portion: parsePortion,
   largest: parseLargest,
   skills: parseSkills,
+  "skill-limits": parseSkillLimits,
   schedules: parseSchedules,
   inbox: parseInbox,
   repositories: parseRepositories,
@@ -52,7 +54,7 @@ function saved(): Partial<All> {
   try {
     const copy = object(JSON.parse(kept.get(file)!), "lists")
     if (copy.person !== me()?.person) return {}
-    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "claude" || n === "reader" || n === "meaning" || n === "hearing" || n === "web" || n === "newer" || n === "schedules" || n === "inbox" || n === "largest" || n === "portion" ? copy[n] : copy)]])))
+    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "claude" || n === "reader" || n === "meaning" || n === "hearing" || n === "web" || n === "newer" || n === "schedules" || n === "inbox" || n === "largest" || n === "portion" || n === "skill-limits" ? copy[n] : copy)]])))
   } catch { return {} }
 }
 export const lists = store<Partial<All>>(saved())
@@ -69,8 +71,8 @@ export function put<N extends Name>(name: N, f: (now: All[N]) => All[N]): void {
   const now = lists.get()[name] as All[N] | undefined
   if (now !== undefined) show(name, f(now))
 }
-export const get = async <N extends Name>(name: N): Promise<All[N]> => read[name](await ask("GET", name === "tokens" ? `/v1/tokens?since=${daysAgo(longest - 1)}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}` : `/v1/${name}`)) as All[N]
-/** How many days of tokens the settings can show. */
+export const get = async <N extends Name>(name: N): Promise<All[N]> => read[name](await ask("GET", name === "tokens" || name === "months" ? `/v1/tokens?since=${name === "tokens" ? daysAgo(longest - 1) : "0&by=month"}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}` : `/v1/${name}`)) as All[N]
+/** How many days of tokens the settings have day by day. All from before come by month, in `months`, and only when somebody looks that far back. */
 export const longest = 30
 /** When that day began here. */
 export const daysAgo = (n: number): number => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - n).getTime() }
@@ -104,7 +106,7 @@ onUpdate((u) => {
   if (u.kind === "message" && u.message.from === "model" && u.message.state !== "writing") { refresh("tokens"); refresh("web") } // how often it searched
   if (u.kind === "bot-gone") for (const name of ["schedules", "inbox"] as const) refresh(name)
   if (u.kind !== "changed") return
-  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "repositories" ? ["repositories"] : u.what === "skills" ? ["skills"] : u.what === "web" ? ["web"] : u.what === "files" ? ["space", "largest", "hearing"] : []
+  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "repositories" ? ["repositories"] : u.what === "skills" ? ["skills", "skill-limits"] : u.what === "web" ? ["web"] : u.what === "files" ? ["space", "largest", "hearing"] : []
   for (const name of now) refresh(name)
 })
 line.on(() => { if (line.get().on) for (const name of names) void load(name) })

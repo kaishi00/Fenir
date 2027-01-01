@@ -37,7 +37,7 @@ export function CodeChanges({ chat }: { chat: Has }) {
     <section aria-label="Files">
       {c && <div className="changes-top"><p className="muted" role="status">{c.now === null || !c.files.length ? (state === "running" ? "Nothing is changed yet." : "Nothing is changed.") : <>{count(c.files.length + c.more, "file")} <span className="changed"><span className="added">+{lines![0]}<span className="unseen"> lines</span></span> <span className="removed">−{lines![1]}<span className="unseen"> lines</span></span></span></>}</p>
         <button type="button" className="text-button small" aria-disabled={of?.busy} onClick={() => void look(chat.id)}>{of?.busy ? "Looking" : "Look again"}</button></div>}
-      {c?.now && <ul className="files">{c.files.map((f) => <OneFile key={f.path} task={chat.id} now={c.now!} of={f} has={of!.patches[f.path]} open={shown.includes(f.path)} onOpen={(is) => setOpen(is ? [...shown, f.path] : shown.filter((p) => p !== f.path))} />)}</ul>}
+      {c?.now && <ul className="changed-files">{c.files.map((f) => <OneFile key={f.path} task={chat.id} now={c.now!} of={f} has={of!.patches[f.path]} open={shown.includes(f.path)} onOpen={(is) => setOpen(is ? [...shown, f.path] : shown.filter((p) => p !== f.path))} />)}</ul>}
       {!!c?.more && <p className="small muted">{count(c.more, "more file")} changed. The download has all of them.</p>}
       {!c && <p className="muted" role="status">{of?.why ? "" : "Looking at what changed"}</p>}
       {of?.why && <><p className="problem small" role="alert">{of.why}</p>{!c && <div><button type="button" className="button" onClick={() => void look(chat.id)}>Try again</button></div>}</>}

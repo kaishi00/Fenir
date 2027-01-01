@@ -26,6 +26,17 @@ export const cases: Cases = {
     }
     await signedOut(h, "GET", "/v1/skills")
   },
+  "skill-limits": async (h) => {
+    for (const p of own(h)) assert.deepEqual(await h.ok(p.key, "GET", "/v1/skill-limits"), { files: 200, mb: 5, versions: 5 })
+    await signedOut(h, "GET", "/v1/skill-limits")
+  },
+  "skill-limits-set": async (h) => {
+    const { ana, ben, gia } = h.people, more = { files: null, mb: null, versions: null }
+    for (const p of [ben, gia]) assert.equal((await h.call(p.key, "PUT", "/v1/skill-limits", more)).status, 409)
+    await signedOut(h, "PUT", "/v1/skill-limits", more)
+    for (const body of [{ ...more, mb: 51 }, { ...more, files: 0 }, { ...more, versions: 1 }, {}]) assert.equal((await h.call(ana.key, "PUT", "/v1/skill-limits", body)).status, 400)
+    assert.deepEqual(await h.ok(ana.key, "GET", "/v1/skill-limits"), { files: 200, mb: 5, versions: 5 })
+  },
   "skill": (h) => closed(h, "GET", ""),
   "skill-file": async (h) => { for (const rest of ["/file?path=notes.md", "/file?path=SKILL.md&version=1"]) await closed(h, "GET", rest) },
   "skill-export": (h) => closed(h, "GET", "/export"),

@@ -112,7 +112,7 @@ test("what it looks up shows while it does, and what was sent and read under its
   const reply = answers(page).last()
   await expect(reply.getByText("Searching the web")).toBeVisible()
   await expect(reply.locator(".now .sign")).toHaveAttribute("data-s", "working")
-  await expect(reply.locator(".reply-name .face")).toHaveAttribute("data-does", "working") // the face says the same
+  await expect(reply.locator(".walker .face")).toHaveAttribute("data-does", "working") // the face says the same
   say(1001, { did: [{ ...did, now: { site: "garden.example" } }] })
   await expect(reply.getByText("Reading garden.example")).toBeVisible()
   say(1002, { did: [did] })

@@ -66,7 +66,8 @@
       "notices": true,
       "web": true,
       "browser": true,
-      "commands": "contained"
+      "commands": "contained",
+      "administers": false
      }
     ]
    }
@@ -607,7 +608,8 @@
      "notices": true,
      "web": false,
      "browser": true,
-     "commands": "contained"
+     "commands": "contained",
+     "administers": false
     }
    }
   },
@@ -633,7 +635,8 @@
        "notices": true,
        "web": false,
        "browser": true,
-       "commands": "contained"
+       "commands": "contained",
+       "administers": false
       }
      }
     }
@@ -665,7 +668,8 @@
      "notices": true,
      "web": true,
      "browser": true,
-     "commands": "contained"
+     "commands": "contained",
+     "administers": false
     }
    }
   },
@@ -691,7 +695,8 @@
        "notices": true,
        "web": true,
        "browser": true,
-       "commands": "contained"
+       "commands": "contained",
+       "administers": false
       }
      }
     }
