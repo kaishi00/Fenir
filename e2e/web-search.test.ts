@@ -25,7 +25,7 @@ test("Ana turns on searching, sees what her bot looks up while it does, and deci
 
   // Only a search that worked turns it on, and it counts from the next message, without a restart.
   await page.getByRole("link", { name: /Settings$/ }).click()
-  await page.getByRole("tab", { name: "Web" }).click()
+  await page.getByRole("link", { name: /^Web search/ }).click()
   const on = page.getByRole("switch", { name: "Bots may search the web" })
   await expect(page.getByText(/^Parallel gets what a bot searches for/)).toBeVisible()
   await on.click()

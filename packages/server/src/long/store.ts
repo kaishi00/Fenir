@@ -11,7 +11,7 @@ import { forgotIn } from "../memory/readable.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { openThreads } from "../threads.ts"
 import { estimate } from "../tokens.ts"
-import { known } from "../web/addresses.ts"
+import { known, near } from "../web/addresses.ts"
 import { whyHeld } from "../web/carries.ts"
 import { tidy } from "../web/open.ts"
 import { didOnWeb, pageIn, writingIn } from "../web/pages.ts"
@@ -41,6 +41,9 @@ export type Saved = { id: string; code: string; tokens: number; pieces: number }
 
 export const codeOf = (id: string): string => `f-${id.slice(0, 8)}`
 const nothing = "There is nothing here with this code or name. A web page needs its whole address, with https:// at its beginning."
+/** The first code in what a task says to another that it can't read itself. */
+export const unreadable = (db: Db, chat: string, text: string): string | undefined => [...text.matchAll(/(?<![\w-])f-([0-9a-f]{8})(?![\w-])/g)].find(([, start]) => !db.prepare(`SELECT 1 FROM long l WHERE l.id >= ?1 AND l.id < ?1 || '~' AND l.bot = (SELECT bot FROM chats WHERE id = ?2)
+  AND (l.kind = 'file' OR l.chat IN (SELECT value FROM json_each(?3))) AND l.whole = 1 AND ${given}`).get({ 1: start!, 2: chat, 3: JSON.stringify(near(db, chat)) }))?.[0]
 export const idOf = (code: string): string | undefined => /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(code.trim())?.[1]
 
 /** Without the tags that say where it begins and ends, or that Fenir's own words are in. Never longer than before. */
@@ -123,7 +126,7 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
   function find(db: Db, bot: string, chat: string, what: string): Row {
     const start = idOf(what), [by, value] = start === undefined ? ["l.address = ?1", what.trim()] : ["l.id >= ?1 AND l.id < ?1 || '~'", start]
     const rows = db.prepare(`SELECT l.id, l.kind, l.name, l.address, l.tokens, l.gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l
-      WHERE ${by} AND l.bot = ?2 AND (l.chat = ?3 OR l.kind = 'file') AND l.whole = 1 AND ${given} ORDER BY l.created DESC, l.rowid DESC LIMIT 2`).all({ 1: value!, 2: bot, 3: chat }) as Row[]
+      WHERE ${by} AND l.bot = ?2 AND (l.kind = 'file' OR l.chat IN (SELECT value FROM json_each(?3))) AND l.whole = 1 AND ${given} ORDER BY l.created DESC, l.rowid DESC LIMIT 2`).all({ 1: value!, 2: bot, 3: JSON.stringify(near(db, chat)) }) as Row[]
     if (rows.length === 1 || (rows.length && start === undefined)) return rows[0]!
     // A file is known by its name too, since the message that it came with can be in another chat.
     const files = db.prepare(`SELECT id, kind, name, address, tokens, gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l WHERE bot = ? AND kind = 'file' AND whole = 1 AND ${given} ORDER BY created DESC, rowid DESC`).all(bot) as Row[], low = (x: string) => short(x, 1000).toLowerCase()
@@ -167,7 +170,8 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
   }
 
   const tool: Tool = {
-    name: "read", outside: true, work: "too", looks: true, watches: (input) => /^https?:/i.test(String(input.what).trim()), // a page can change, such as that of a build
+    name: "read", outside: true, work: "too", looks: true, watches: ({ what }) => /^https?:/i.test(String(what).trim()), // a page can change, such as that of a build
+    reads: ({ what }) => typeof what === "string" && tidy(what) === undefined, // an address would be opened
     description: "Reads a web page, file or long text in pieces. With only `what`: its beginning and headings.",
     input: {
       type: "object", required: ["what"],
