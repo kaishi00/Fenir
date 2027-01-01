@@ -23,7 +23,7 @@ async function change(body: Record<string, unknown>): Promise<void> {
 const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n.toLocaleString("en-US")} times`)
 const often = (n: { today: number; month: number }) => (n.month ? `${n.today ? `Searched ${times(n.today)} today` : "Not today"}, ${times(n.month)} in the last 30 days` : "Not in the last 30 days")
 const who = (w: Web) => (w.service === "parallel" ? w.note : "The SearXNG that was set up here gets what a bot searches for, and passes it on to the search engines it is set to ask. They don’t get who asked.")
-const always = "Whether this is on or not, a bot can open a page whose address you give it. The site then sees where Fenir runs, as it sees a browser, but not who asked. Under each answer you see what was sent and read."
+const always = "Whether this is on or not, a bot that may use the web can open a page whose address you give it. The site then sees where Fenir runs, as it sees a browser, but not who asked. Under each answer you see what was sent and read."
 
 export function WebPage({ me }: { me: Me }) {
   const w = useList("web")
@@ -32,7 +32,7 @@ export function WebPage({ me }: { me: Me }) {
     <section className="part">
       {w.owner ? <Allow name="Bots may search the web" note={who(w)} on={w.on} path="/v1/web" trying="Trying one search first" onLost={() => refresh("web")} onDone={(on) => { put("web", (now) => ({ ...now, on })); refresh("web") }} />
         : <><p><b>{w.on ? "Your bots may search the web." : "Searching the web is turned off here."}</b>{!w.on && <span className="muted"> Whoever looks after this Fenir can turn it on.</span>}</p>{w.on && <p className="small muted">{who(w)}</p>}</>}
-      <div className="with-why"><p className="small muted">{say("A bot can always open a page whose address you give it.")}</p><Why about={say("Opening pages")}>{always}</Why></div>
+      <div className="with-why"><p className="small muted">{say("Also without searching, a bot that may use the web can open a page whose address you give it. That site sees where Fenir runs.")}</p><Why about={say("Opening pages")}>{always}</Why></div>
       {me.role !== "owner" && (w.on || w.month > 0) && <p className="small">{often(w)}{w.limit === null ? "" : `. At most ${times(w.limit)} a day`}</p>}
     </section>
     {w.owner && <><Services of={w} owner={w.owner} /><Limits of={w} owner={w.owner} /><Home owner={w.owner} /></>}
@@ -131,7 +131,7 @@ function Home({ owner: { home } }: { owner: Owner }) {
   const [adds, setAdds] = useState(false), [said, setSaid] = useState(""), opener = useRef<HTMLButtonElement>(null), more = useId()
   const done = (words: string) => { flushSync(() => { setAdds(false); setSaid(words) }); requestAnimationFrame(() => opener.current?.focus()) }
   return <section className="part"><Titled name={say("Your home stays closed")}>Fenir finds the networks it is on by itself. If there are others, such as one for guests or behind a VPN, add them here.</Titled>
-    <p className="muted" id={more}>{say("No bot opens an address in your home, such as the router’s page.")}</p>
+    <p className="muted" id={more}>{say("No bot opens an address in your home, such as the router’s page. Add networks that Fenir isn’t on itself, such as one for guests.")}</p>
     {home.length > 0 && <ul className="lines">{home.map((n) => <li key={n}><div><b>{n}</b></div><Do quiet label={`Remove ${n}`} go={() => networks((all) => all.filter((x) => x !== n))} busy="Removing it" onDone={() => done(`${n} is removed.`)}>Remove</Do></li>)}</ul>}
     {adds ? <Network onDone={() => done("The network is added.")} onClose={() => done("")} /> : <div><button type="button" className="button" ref={opener} aria-describedby={more} onClick={() => { setAdds(true); setSaid("") }}><Icon name="plus" size={16} />Add a network</button></div>}
     <Said>{said}</Said>

@@ -72,8 +72,8 @@ export function ModelsPage({ me }: { me: Me }) {
     </section>
     <Beside />
     {owner && (plan || claude) && <section className="part"><h2>{say("People’s own plans")}</h2>
-      {plan && <Allow name="ChatGPT" brief={say("OpenAI could end a person’s access.")} note={plan.note} on={plan.others} path="/v1/chatgpt/others" onLost={() => refresh("chatgpt")} onDone={(on) => put("chatgpt", (p) => ({ ...p, others: on }))} />}
-      {claude && <Allow name="Claude" brief={say("It runs in Claude Code, Anthropic’s own program.")} note={claude.note} on={claude.on} path="/v1/claude/plans" onLost={() => refresh("claude")} onDone={(on) => put("claude", (c) => ({ ...c, on }))} />}
+      {plan && <Allow name="ChatGPT" brief={say("Others may use their own plan. OpenAI could end a person’s access.")} note={plan.note} on={plan.others} path="/v1/chatgpt/others" onLost={() => refresh("chatgpt")} onDone={(on) => put("chatgpt", (p) => ({ ...p, others: on }))} />}
+      {claude && <Allow name="Claude" brief={say("It runs in Claude Code, Anthropic’s own program. Anthropic could end a person’s access.")} note={claude.note} on={claude.on} path="/v1/claude/plans" onLost={() => refresh("claude")} onDone={(on) => put("claude", (c) => ({ ...c, on }))} />}
     </section>}
     {owner && <Meaning />}
     {owner && <Hearing />}

@@ -679,9 +679,9 @@
 .to-task .icon { flex: none; color: var(--muted); rotate: -90deg; }
 .to-task .icon:dir(rtl) { rotate: 90deg; }
 .more-of { margin-block: -6px; }
-.limits-of-all { width: 100%; }
-.limits-of-all b { margin-inline-start: auto; }
-.limits-of-all .icon { transition: rotate 0.24s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.limits-of-all { width: 100%; white-space: normal; text-align: start; }
+.limits-of-all b { margin-inline-start: auto; text-align: end; }
+.limits-of-all .icon { flex: none; transition: rotate 0.24s cubic-bezier(0.2, 0.9, 0.25, 1); }
 .limits-of-all[aria-expanded="true"] .icon { rotate: 180deg; }
 .slide > .at-once { display: grid; gap: 10px 14px; padding: 8px 9px; }
 @media (max-width: 760px) { .why .quiet, .more-of .quiet { min-width: 44px; } .to-task { min-height: 44px; } .why { margin-block: -12px; } }
