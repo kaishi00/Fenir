@@ -969,6 +969,21 @@ describe("a stop of the server", { tags: ["task.recover"] }, () => {
   })
 })
 
+test("one whose model is gone when its turn comes says so, and leaves its place to the next", { tags: ["task.run", "task.wait"] }, async (t) => {
+  const g = gate(), { a, ana, start, is, reports, calls } = await setup(t, { go: g.go }), db = a.server.space(a.server.access(ana.person, ana.space))
+  await a.ok(ana, "PUT", "/v1/tasks/at-once", { n: 1 })
+  const first = await start("use note 1 first // say Done")
+  await until("the first", () => calls.length === 1)
+  const gone = await start("say Done"), next = await start("say Done")
+  db.prepare("UPDATE chats SET account = NULL, model = NULL WHERE id = ?").run(gone)
+  db.exec("UPDATE bots SET account = NULL, model = NULL")
+  await g.next()
+  await is(first, "done")
+  assert.equal((await is(gone, "waiting")).task.why, "model")
+  assert.match((await reports()).find(([task]) => task === gone)![2] as string, /no model/)
+  await is(next, "done")
+})
+
 test("a space from before tasks keeps all it had", { tags: ["task.run"] }, (t) => {
   const db = new DatabaseSync(path.join(folder(t), "old.db"))
   db.exec("PRAGMA foreign_keys = ON")

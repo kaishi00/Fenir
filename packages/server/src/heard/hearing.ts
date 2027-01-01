@@ -68,8 +68,8 @@ async function run(name: string, asked: Opens | Listens, reads: string[], writes
     clearTimeout(still)
     signal.removeEventListener("abort", stop)
     if (why === undefined && status === 0) resolve()
-    else if (why === undefined && (status === noRoom || killed)) reject(new Passes(status === noRoom ? "The disk is full" : `${name} was ended by ${killed}`)) // as the system does when memory runs out
-    else reject(why ?? new Error(`${name} ended with ${status}`))
+    else if (why === undefined && (status === noRoom || killed === "SIGKILL" || killed === "SIGTERM")) reject(new Passes(status === noRoom ? "The disk is full" : `${name} was ended by ${killed}`)) // as the system does when memory runs out
+    else reject(why ?? new Error(`${name} ended with ${killed ?? status}`)) // one that crashes at a recording will again
   })
   return promise
 }
@@ -163,8 +163,8 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       all.throwIfAborted()
       if (!isBroken(job, e)) throw new Passes(`No stills of a video: ${(e as Error).message}`)
       console.error(`No stills of a video: ${(e as Error).message}`) // what is said in it still counts
-      job.bad = 0
     }
+    if (look) job.bad = 0 // the sound has its own tries
     job.look = undefined
     try {
       const long = await opener.open(fs.realpathSync(dir), at, sound, all, start)
