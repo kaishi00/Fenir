@@ -127,7 +127,7 @@ test("nothing at home is opened, and Fenir's own names aren't either", { tags: [
   const get = (host: string, d: Device) => new Promise((r) => http.get({ port, path: "/v1/bots", headers: { host, authorization: `Bearer ${d.secret}` } }, (res) => { res.resume(); res.on("end", r) }))
   await get("fenir.example.com", h.ana)
   await get("wikipedia.org", h.a.person("Ben"))
-  assert.equal(h.a.server.setting("own-names", () => "none"), '["fenir.example.com"]')
+  assert.match(h.a.server.setting("own-names", () => "none"), /^\["127\.0\.0\.1:\d+","fenir\.example\.com"\]$/)
   const say = async (what: string) => (await h.read(chat, `Read ${what}`, { what })).text
   assert.match(await say(`${h.base}/`), /inside the home/)
   assert.match(await say("http://127.0.0.1/"), /inside the home/)

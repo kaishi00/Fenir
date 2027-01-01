@@ -30,6 +30,13 @@ test("receiving the same command twice keeps one", (t) => {
   assert.deepEqual(openRecords(dir).open(), ["command-1"])
 })
 
+test("a command that comes back is the same one when other networks are home by then", (t) => {
+  const records = openRecords(folder(t))
+  records.receive({ ...command("command-1"), home: ["203.0.113.0/24"] })
+  assert.equal(records.receive({ ...command("command-1"), home: [] }), "known")
+  assert.equal(records.receive(command("command-1")), "known")
+})
+
 test("an id that comes back with another command is refused", (t) => {
   const records = openRecords(folder(t))
   records.receive(command("command-1"))

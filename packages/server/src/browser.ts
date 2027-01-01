@@ -7,6 +7,7 @@ import type { Act, Done, Given, Input, Picture, Shot } from "@fenir/browser"
 import type { Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
 import type { RunnerAsks } from "./runner-asks.ts"
+import type { openReaches } from "./browser-reach.ts"
 import type { Access } from "./storage.ts"
 
 export type { Act, Done, Input, Picture }
@@ -42,9 +43,12 @@ function parsePicture(x: unknown): Picture {
   }
 }
 
-export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "preparing">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[] = () => []) {
+type What = { do: string; bot?: string; [more: string]: unknown }
+
+export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "preparing">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[], far: ReturnType<typeof openReaches>) {
   /** `home`: what else is home, as the owner says. */
-  const send = (a: Access, runner: string, what: object, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home() }, how)
+  const send = (a: Access, runner: string, what: What, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home(), ...(what.bot === undefined ? {} : { reach: { ...far(a, what.bot), at: sent = Math.max(sent + 1, Date.now()) } }) }, how)
+  let sent = 0
   /** By space: what was kept of bots and chats that are gone is removed. */
   const tidied = new Map<string, Promise<void>>()
   /** The spaces whose browser was used since the server started. */
@@ -67,7 +71,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
     chats.open(a).prepare("UPDATE bots SET browsed = 1 WHERE browsed = 0 AND id = ?").run(bot)
     return bot
   }
-  async function ask(a: Access, what: object, how: Parameters<RunnerAsks["ask"]>[4] = {}): Promise<unknown> {
+  async function ask(a: Access, what: What, how: Parameters<RunnerAsks["ask"]>[4] = {}): Promise<unknown> {
     const runner = await reach(a, how.signal)
     used.add(a.space)
     await tidy(a, runner)
@@ -77,7 +81,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
   /** Removes what was kept of bots and chats that were deleted while that computer couldn't be told. */
   function tidy(a: Access, runner: string): Promise<void> {
     const doing = tidied.getOrInsertComputed(a.space, async () => {
-      const to = (what: object) => send(a, runner, what, { most: 1 << 22 }), db = chats.open(a)
+      const to = (what: What) => send(a, runner, what, { most: 1 << 22 }), db = chats.open(a)
       const kept = list(await to({ do: "kept" }), "kept", (x) => { const k = object(x, "bot"); return { bot: text(k.bot, "bot"), chats: list(k.chats, "chats", (c) => text(c, "chat")) } })
       for (const { bot, chats: its } of kept) {
         if (!db.prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) { await to({ do: "dropBot", bot }); continue }
@@ -123,6 +127,10 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
     /** Until `signal`. The next picture comes when `send` is done with one. */
     watch: async (a: Access, chat: string, send: (p: Picture) => Promise<void> | void, signal: AbortSignal): Promise<void> => { await ask(a, { do: "watch", bot: botOf(a, chat), chat }, { signal, part: (p) => send(parsePicture(p)) }) },
     gone,
+    /** How far this bot may go was changed. What is open and may not be any more ends, if its browser runs. Otherwise it counts from the next start. */
+    async goes(a: Access, bot: string): Promise<void> {
+      if (used.has(a.space)) await send(a, commands.ready(a), { do: "reach", bot }, {})
+    },
   }
 }
 export type BrowserOf = ReturnType<typeof openBrowser>
