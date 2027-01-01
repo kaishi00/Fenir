@@ -64,7 +64,7 @@ export type Touch = { text: string } | { key: string } | { press: true }
 type Stander = { send(s: Stand): void; busy: boolean; late: boolean }
 type Watcher = { send(p: Picture): Promise<void> | void; busy: boolean; late: boolean }
 /** `wants`: what it is about to open again. `at`: the screen it is on, which a page can change without another document. */
-type Tab = { page: Page; target: string | undefined; cdp: CDPSession | undefined; dialog: Dialog | undefined; wants: string | undefined; at: string }
+type Tab = { /** Someone closed it, whatever Chromium makes of that. */ shut?: true; page: Page; target: string | undefined; cdp: CDPSession | undefined; dialog: Dialog | undefined; wants: string | undefined; at: string }
 type Chat = {
   id: string; tabs: Tab[]; at: number; page: number; turn: "bot" | "person"
   /** Goes up at every takeover, so that whatever waited knows of it, also if the browser was given back since. */
@@ -231,7 +231,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     if (c.tabs.length >= mostTabs) { c.notes.push(`A page wanted to open another tab, but ${mostTabs} are open already.`); await page.close().catch(() => {}); return }
     const tab: Tab = { page, target: undefined, cdp: undefined, dialog: undefined, wants, at: screen(page.url()) }
     c.tabs.push(tab)
-    page.on("popup", (p) => void adopt(b, c, p))
+    page.on("popup", (p) => void (tab.shut ? p.close().catch(() => {}) : adopt(b, c, p)))
     // When the whole browser ends, its tabs close first. Those are opened again, so this waits to see which it is.
     page.on("close", () => { setTimeout(() => lose(b, c, tab), 50) })
     page.on("framenavigated", (f) => {
@@ -244,9 +244,10 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       show(c)
     })
     page.on("domcontentloaded", () => show(c))
-    page.on("filechooser", () => { if (c.turn === "bot" && !c.choosing) c.notes.push("The page asks for a file. `attach` gives it one, with the reference of what you pressed.") })
-    page.on("download", (d) => load(b, c, d))
+    page.on("filechooser", () => { if (!tab.shut && c.turn === "bot" && !c.choosing) c.notes.push("The page asks for a file. `attach` gives it one, with the reference of what you pressed.") })
+    page.on("download", (d) => tab.shut ? void d.cancel().catch(() => {}) : load(b, c, d))
     page.on("dialog", (d) => {
+      if (tab.shut) return void d.dismiss().catch(() => {})
       if (d.type() === "beforeunload") return void d.accept().catch(() => {})
       if (c.turn === "person") { tab.dialog = d; return show(c) }
       c.notes.push(`The page asked: ${JSON.stringify(d.message())}. ${d.type() === "alert" ? "It was closed." : "It was answered with no."}`)
@@ -346,8 +347,13 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     show(c)
   }
 
-  /** Closes one. Nobody waits for it, since Chromium can take long over a page that is just loading, and whatever comes next would wait too. */
-  function shut(b: Browser, c: Chat, tab: Tab): void { lose(b, c, tab); void tab.page.close().catch(() => {}) }
+  /** Closes one. Nobody waits for it, since Chromium can take long over a page that is just loading, and whatever comes next would wait too. What its page does until then is nobody's (`adopt`), and if it stays, it is emptied. */
+  function shut(b: Browser, c: Chat, tab: Tab): void {
+    const { page } = tab
+    tab.shut = true
+    lose(b, c, tab)
+    void Promise.race([page.close().then(() => true), pause(actMs, false)]).then(async (ended) => { if (!ended) { await page.goto("about:blank", { timeout: loadMs }); await page.close() } }).catch(() => {})
+  }
 
   async function stop(b: Browser): Promise<void> {
     const { context } = b
