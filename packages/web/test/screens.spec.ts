@@ -8,6 +8,7 @@ import { blind, button, expect, invite, password, secret, settings, signIn, take
 import { switched, watched, type Open } from "./browsing.ts"
 
 const inside = { after: "PUT /v1/me/password", signedIn: true }
+const ran = { signedIn: true, after: "POST /v1/chats/chat-2/messages" }
 const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a new server": (_, open) => open("set-up"),
   "who you are": async (page, open) => { await open("set-up"); await page.getByLabel("Set-up code").fill("code-1"); await button(page, "Continue").click() },
@@ -108,6 +109,11 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a reminder that a bot would like to set": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/chat/chat-2" }),
   "a reminder that came": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/schedules", path: "/chat/chat-1" }),
   "what is coming up": async (page, open) => { await open("reminders", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/coming-up" }); await button(page, "Change: Water the tomatoes").click(); await button(page, "Add a reminder").click(); await button(page, "Change your time zone").click() },
+  "Home with something in Inbox": (_, open) => open("scheduled", ran),
+  "Inbox": (_, open) => open("scheduled", { ...ran, path: "/inbox" }),
+  "a scheduled task and what came of it": (_, open) => open("scheduled", { ...ran, path: "/coming-up/schedule-1" }),
+  "a scheduled task being set": async (page, open) => { await open("scheduled", { ...ran, path: "/coming-up" }); await button(page, "Add a scheduled task").click(); await page.getByLabel("Let Fenir act").check() },
+  "what a bot does with what came of one": (_, open) => open("scheduled", { ...ran, path: "/chat/chat-1" }),
   "Look": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/look" }); await page.getByRole("radio", { name: "Your own" }).click(); await page.getByText("Share this theme").click() },
 }
 
@@ -192,10 +198,11 @@ test("the list is as wide as one drags it, collapses, and stays so", async ({ pa
   // What a heading names stands right below it.
   const under = await page.getByRole("heading", { name: "Bots" }).evaluate((h) => h.nextElementSibling!.getBoundingClientRect().top - h.getBoundingClientRect().bottom)
   expect(under).toBeLessThan(10)
-  const box = (await edge.boundingBox())!
-  await page.mouse.move(box.x + 6, 300)
+  // Also where a link reaches up to it.
+  const box = (await edge.boundingBox())!, link = (await page.locator(".list .label-row a").first().boundingBox())!, y = link.y + link.height / 2
+  await page.mouse.move(box.x + 6, y)
   await page.mouse.down()
-  await page.mouse.move(box.x + 66, 300, { steps: 4 })
+  await page.mouse.move(box.x + 66, y, { steps: 4 })
   await page.mouse.up()
   expect(await width()).toBe(312)
   await page.reload()

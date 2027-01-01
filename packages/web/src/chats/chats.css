@@ -493,3 +493,16 @@
 .about h3.label { font: inherit; font-size: 0.875rem; font-weight: 600; }
 @media (max-width: 760px) { .top .quiet-button { padding-inline: 8px; } .top:has([data-task]) .face { display: none; } .top button:has(.sign) > .muted { display: none; } }
 .goal { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Scheduled tasks and Inbox. */
+.does-what { white-space: pre-wrap; overflow-wrap: anywhere; }
+.reminder summary, .suggested summary { cursor: pointer; color: var(--muted); width: max-content; }
+.as-label { font-size: 0.875rem; font-weight: 600; color: var(--muted); }
+.buttons a.text-button, .label-row a.text-button { display: inline-flex; align-items: center; text-decoration: none; }
+.home .label-row { align-items: center; margin-bottom: -6px; }
+.links { gap: 4px 18px; }
+.rows.inbox { margin-top: 0; }
+.rows.inbox b { font-weight: 500; }
+.rows.inbox .unread b { font-weight: 700; }
+.runs { display: grid; gap: 10px; }
+.runs li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }

@@ -132,6 +132,9 @@ function drop(db: Db, forget: string, memories: Full[]): void {
   db.prepare("UPDATE forgotten SET forget = ? WHERE id IN (SELECT value FROM json_each(?))").run(forget, gone)
 }
 
+/** All that a reminder or a scheduled task says in words. */
+const toldBy = (s: { words?: string; job?: { title: string; act: string | null } | null } | null | undefined): string[] => [s?.words, s?.job?.title, s?.job?.act].filter((x) => !!x) as string[]
+
 /**
  * Hides it in all that was said, whichever memory has it, and deletes it from Fenir's own. In the caller's transaction.
  * `asked`: the chat it was asked for in. `keep`: places that aren't about it. `ask`: the card that the person agreed to. Undefined if there is nothing to forget.
@@ -149,8 +152,8 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   // A task has a title beside what it is to do, which goes with it.
   const titled = could<{ message: string; title: string; length: number }>(db, "SELECT m.id AS message, c.title, length(m.text) AS length FROM chats c JOIN messages m ON m.chat = c.id AND m.sender = 'fenir' AND m.card ->> 'kind' = 'goal' WHERE c.bot = ? AND c.kind = 'task'", "c.title", facts, bot), inTitle = about(db, facts, titled.map((x) => x.title)), titles = titled.filter((_, i) => inTitle[i]).map(({ message, length }) => ({ message, start: 0, length }))
   // A reminder still comes, since the person asked for that. No model gets what it says.
-  const reminders = could<{ id: string; words: string; was: string | null; wants: string | null }>(db, "SELECT id, words, was, wants FROM schedules s WHERE s.bot = ?", "(s.words || coalesce(s.was, '') || coalesce(s.wants, ''))", facts, bot)
-  const reminded = reminders.filter((r) => about(db, facts, [r.words, ...(r.was === null ? [] : [JSON.parse(r.was).words]), ...(r.wants === null ? [] : [JSON.parse(r.wants).set?.words ?? ""])]).includes(true)).map((r) => r.id) // also what it said before, or would say
+  const reminders = could<{ id: string; words: string; job: string | null; was: string | null; wants: string | null }>(db, "SELECT id, words, job, was, wants FROM schedules s WHERE s.bot = ?", "(s.words || coalesce(s.was, '') || coalesce(s.wants, '') || coalesce(s.job, ''))", facts, bot)
+  const reminded = reminders.filter((r) => about(db, facts, [{ words: r.words, job: r.job && JSON.parse(r.job) }, r.was && JSON.parse(r.was), r.wants && JSON.parse(r.wants).set].flatMap(toldBy)).includes(true)).map((r) => r.id) // also what it said before, or would say
   const came = db.prepare("SELECT m.id AS message, m.text FROM comings c JOIN messages m ON m.id = c.message WHERE c.schedule IN (SELECT value FROM json_each(?))").all(JSON.stringify(reminded)).map((m) => ({ message: m.message as string, start: 0, length: (m.text as string).length }))
   // What the bot means to come back to can say it in its own words.
   const follows = followsIn(db, bot, (texts) => about(db, facts, texts))

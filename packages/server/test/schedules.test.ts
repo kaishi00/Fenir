@@ -322,6 +322,24 @@ describe("consent", { tags: ["remind.consent"] }, () => {
     void chat
   })
 
+  test("reading a page doesn't make what the person asked for wait, and what only the page wants is refused without asking them", async (t) => {
+    let a!: App
+    const all = await setup(t, { tools: [page(() => a)] }), asks = "Read this page and remind me at five to call them"
+    a = all.a
+    const after = (input: object) => { a.ai.next.push({ name: "page", input: {} }, { name: "reminder", input }); return all.say(asks) }
+    const own = did(await after({ do: "set", text: "Call them", at: "2027-01-04T17:00", quote: "remind me at five to call them" }))
+    assert.deepEqual([own.state, own.words], ["on", "Call them"])
+    // What only the page wants is refused, and nobody is asked about it.
+    const pages = await after({ do: "set", text: "Visit example.com", at: "2027-01-05T09:00", repeat: { unit: "day" }, quote: "remind me at five to call them" })
+    assert.match(pages.text, /^Not done, and the person sees nothing of it/)
+    assert.deepEqual([pages.did ?? [], (await all.list()).schedules.map((x) => [x.words, x.state])], [[], [["Call them", "on"]]])
+    // Of one that they do write about, they are asked.
+    const cancels = did(await after({ do: "cancel", code: code(own), quote: "Read this page" }))
+    assert.deepEqual([cancels.state, cancels.wants], ["on", { what: "cancel" }])
+    a.ai.next.push({ name: "page", input: {} }, { name: "reminder", input: { do: "cancel", code: code(own), quote: "What a day" } })
+    assert.match((await all.say("What a day")).text, /^Not done/)
+  })
+
   test("a page can't set one, also if the person's words are quoted for it", async (t) => {
     let a!: App
     const all = await setup(t, { tools: [page(() => a)] })

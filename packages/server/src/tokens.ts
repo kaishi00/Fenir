@@ -33,8 +33,8 @@ export function settle(db: Db, id: string, text: string, { state, ended, tokens,
   return count
 }
 
-/** What a chat's requests took, for a limit. What a provider had kept counts a tenth, which is about what it costs. What nobody knows counts as we estimated it. */
-export const usedIn = (db: Db, chat: string): number => Math.round(Number(db.prepare("SELECT total(CASE counted WHEN 'none' THEN 0 WHEN 'unknown' THEN estimate ELSE input + output - 0.9 * min(input, coalesce(cached, 0)) END) AS n FROM requests WHERE chat = ?").get(chat)!.n))
+/** What a chat's requests took, for a limit. What a provider had kept counts a tenth, which is about what it costs. What nobody knows counts as we estimated it. `until`: only what began by then. */
+export const usedIn = (db: Db, chat: string, until: number | null = null): number => Math.round(Number(db.prepare("SELECT total(CASE counted WHEN 'none' THEN 0 WHEN 'unknown' THEN estimate ELSE input + output - 0.9 * min(input, coalesce(cached, 0)) END) AS n FROM requests WHERE chat = ?1 AND started <= coalesce(?2, started)").get({ 1: chat, 2: until })!.n))
 
 /** The same of all tasks of a group that there are, in one look. */
 export const usedByGroup = (db: Db, group: string): number => Number(db.prepare("SELECT total(n) AS n FROM (SELECT round(total(CASE counted WHEN 'none' THEN 0 WHEN 'unknown' THEN estimate ELSE input + output - 0.9 * min(input, coalesce(cached, 0)) END)) AS n FROM requests WHERE chat IN (SELECT chat FROM tasks WHERE together = ?) GROUP BY chat)").get(group)!.n)
