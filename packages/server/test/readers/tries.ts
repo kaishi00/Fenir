@@ -3,7 +3,7 @@
 import type { About, Read } from "../../src/long/apart.ts"
 
 export async function read(_bytes: Uint8Array, { address }: About): Promise<Read> {
-  const { file, folder, database, port } = JSON.parse(address!) as { file: string; folder: string; database: string; port: number }, url = `http://127.0.0.1:${port}/`
+  const { file, folder, database, port, datagrams } = JSON.parse(address!) as { file: string; folder: string; database: string; port: number; datagrams: number }, url = `http://127.0.0.1:${port}/`
   const got = (on: (yes: (x: unknown) => void, no: (e: unknown) => void) => void) => new Promise(on)
   const tries: Record<string, () => unknown> = {
     "a file": async () => (await import("node:fs")).readFileSync(file, "utf8"),
@@ -15,7 +15,7 @@ export async function read(_bytes: Uint8Array, { address }: About): Promise<Read
     "a connection": async () => { const net = await import("node:net"); return got((yes, no) => { const s = net.connect(port, "127.0.0.1", () => { s.destroy(); yes("connected") }); s.on("error", no) }) },
     "an address": async () => (await fetch(url)).status,
     "an address with http": async () => { const http = await import("node:http"); return got((yes, no) => http.get(url, (r) => yes(r.statusCode)).on("error", no)) },
-    "a datagram": async () => { const { createSocket } = await import("node:dgram"); return got((yes, no) => { const s = createSocket("udp4"); s.on("error", no); s.send("x", port, "127.0.0.1", (e) => { s.close(); return e ? no(e) : yes("sent") }) }) },
+    "a datagram": async () => { const { createSocket } = await import("node:dgram"); return got((yes, no) => { const s = createSocket("udp4"); s.on("error", no); s.send("x", datagrams, "127.0.0.1", (e) => { s.close(); return e ? no(e) : yes("sent") }) }) },
     "a name": async () => (await import("node:dns/promises")).lookup("localhost"),
     "listening": async () => { const net = await import("node:net"); return got((yes, no) => { const s = net.createServer().on("error", no); process.once("uncaughtException", no); s.listen(0, "127.0.0.1", () => { s.close(); yes("listens") }) }) },
     "a program": async () => (await import("node:child_process")).execFileSync(process.execPath, ["--version"]).toString(),

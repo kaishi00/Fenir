@@ -38,5 +38,5 @@ if (!open.length) gh(["api", "-X", "POST", `repos/${repo}/environments/${place}/
 gh(["secret", "set", "FENIR_RELEASE_KEY", "--repo", repo, "--env", place], first.text)
 
 console.log(`Done. The private keys are in ${home}. Keep a copy of that folder somewhere else.
-These public halves belong in scripts/setup/release.ts, and anyone may see them:
+These public halves belong in packages/server/src/newer/release.ts, and anyone may see them:
 ${JSON.stringify([first.open, spare.open], undefined, 2)}`)

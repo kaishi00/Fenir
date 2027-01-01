@@ -1,10 +1,10 @@
 // Signs a release's list, once its files are still what the list says:
 //   FENIR_RELEASE_KEY=<private key, PEM> node scripts/release/sign.ts <folder with fenir.json and the files>
-// The key's public half has to be in scripts/setup/release.ts already, or nobody would believe the list.
+// The key's public half has to be in packages/server/src/newer/release.ts already, or nobody would believe the list.
 import { createPrivateKey } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { believed, signed, sumOf } from "../setup/release.ts"
+import { believed, signed, sumOf } from "../../packages/server/src/newer/release.ts"
 import { systems } from "./bundle.ts"
 
 const folder = process.argv[2], key = process.env.FENIR_RELEASE_KEY

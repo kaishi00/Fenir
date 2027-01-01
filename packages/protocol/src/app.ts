@@ -602,6 +602,24 @@ export function parseMeaning(x: unknown): MeaningState {
   const m = object(x, "meaning")
   return { on: m.on === true, ready: m.ready === true, size: integer(m.size, "size"), got: integer(m.got, "got"), ...(m.problem === undefined ? {} : { problem: text(m.problem, "problem") }) }
 }
+/** Which Fenir is installed, null if it runs from its source. `owner`: what only the owner gets, and only of a release. */
+export type NewerState = { version: string | null; owner: null | {
+  newest: string | null; hours: UpdateHours; asked: boolean; waits: "off" | "hours" | "work" | "soon" | null; work: { tasks: number; answers: number; commands: number; browsers: number }
+  noQuiet: boolean; busy: boolean; problem: string | null; failed: "back" | "failed" | null
+} }
+/** When Fenir may update itself, and how long it keeps what it copied. */
+export type UpdateHours = { alone: boolean; from: string; to: string; zone: string; soon: number; copies: number | null; aside: number | null }
+export function parseNewer(x: unknown): NewerState {
+  const s = object(x, "newer"), maybe = <T>(x: unknown, read: (x: unknown) => T): T | null => (x === null ? null : read(x)), version = maybe(s.version, (v) => text(v, "version"))
+  if (s.owner === null) return { version, owner: null }
+  const o = object(s.owner, "owner"), h = object(o.hours, "hours"), w = object(o.work, "work"), n = (k: string) => integer(w[k], k)
+  return { version, owner: {
+    newest: maybe(o.newest, (v) => text(v, "newest")), asked: o.asked === true, waits: maybe(o.waits, (v) => oneOf(v, "waits", ["off", "hours", "work", "soon"] as const)),
+    hours: { alone: h.alone === true, from: text(h.from, "from"), to: text(h.to, "to"), zone: text(h.zone, "zone"), soon: integer(h.soon, "soon"), copies: maybe(h.copies, (v) => integer(v, "copies")), aside: maybe(h.aside, (v) => integer(v, "aside")) },
+    work: { tasks: n("tasks"), answers: n("answers"), commands: n("commands"), browsers: n("browsers") },
+    noQuiet: o.noQuiet === true, busy: o.busy === true, problem: maybe(o.problem, (v) => text(v, "problem")), failed: maybe(o.failed, (v) => oneOf(v, "failed", ["back", "failed"] as const)),
+  } }
+}
 export function parseForgetPlaces(x: unknown): ForgetPlaces {
   const a = object(x, "answer")
   return {
