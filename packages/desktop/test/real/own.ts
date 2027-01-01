@@ -2,6 +2,8 @@
 import assert from "node:assert/strict"
 import dgram from "node:dgram"
 import { once } from "node:events"
+import http from "node:http"
+import type { AddressInfo } from "node:net"
 import { describe, test } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
 import { BaseWindow, webContents } from "electron"
@@ -45,6 +47,19 @@ describe("the app's pages", { timeout: 60_000 }, () => {
     const next = await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/next", page: page!.number })
     assert.equal((await p.browsers.act("nova", "c1", { do: "key", key: "a", page: next.page!.number })).done, "yes")
     await until("the key", () => web.seen.includes("/pressed"), 2000)
+  })
+
+  test("a filter that is away for a moment is asked again", async (t) => {
+    const early = http.createServer(), late = http.createServer((_, r) => { r.setHeader("content-type", "text/html"); r.end("<h1>One</h1>") }).on("connect", (_, c) => c.destroy())
+    early.listen(0, "127.0.0.1")
+    await once(early, "listening")
+    const { port } = early.address() as AddressInfo, p = openPages({ folder: folder(t), wayOut: `127.0.0.1:${port}` })
+    early.close()
+    t.after(async () => { await p.close(); late.closeAllConnections(); late.close() })
+    const d = p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await until("the page", () => webContents.getAllWebContents().some((c) => c.getURL() === "http://site.test/" || c.getURL() === "chrome-error://chromewebdata/"))
+    late.listen(port, "127.0.0.1")
+    assert.match((await d).page!.text, /One/)
   })
 
   test("what the bot presses and types is never taken for the person's hand", async (t) => {

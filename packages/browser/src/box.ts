@@ -73,7 +73,7 @@ export async function joinPages(over: ConnectOverCDPTransport, downloads: string
 }
 
 /** `own`: the folder of this one profile. */
-export async function startChromium(place: Place, own: string, program = process.env.FENIR_CHROMIUM ?? chromium.executablePath()): Promise<BrowserContext> {
+export async function startChromium(place: Place & { wayOut: string }, own: string, program = process.env.FENIR_CHROMIUM ?? chromium.executablePath()): Promise<BrowserContext> {
   const why = await cannot(place, program)
   if (why) throw new NoBrowser(why)
   // A filter that ended can leave its socket behind.

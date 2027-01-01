@@ -428,7 +428,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const left = await room(b)
       const context = await (async () => {
         if (over.signal.aborted || b.gone) throw new NoBrowser("Fenir is closing.")
-        return o.start ? o.start(b.bot, b.own) : startChromium(place, b.own, o.program)
+        return o.start ? o.start(b.bot, b.own) : startChromium({ ...place, wayOut: typeof place.wayOut === "string" ? place.wayOut : place.wayOut(b.bot) }, b.own, o.program)
       })().catch((e) => { left(); throw e }), [first] = context.pages()
       // It was stopped before it was there. Whoever did that waits for it, and closes it.
       if (b.context === start) b.live = true
@@ -591,7 +591,13 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (signal.aborted) return no("This was stopped.")
       const offered = Promise.withResolvers<void>(), heard = () => offered.resolve()
       page.once("download", heard)
-      try { await settle(page, () => page.goto(webAddress(a.address)!, { waitUntil: "domcontentloaded", timeout: loadMs, signal }), signal) } catch (e) {
+      try { await settle(page, async () => {
+        for (let tries = 1; ; tries++) try { return await page.goto(webAddress(a.address)!, { waitUntil: "domcontentloaded", timeout: loadMs, signal }) } catch (e) {
+          // The filter was away for a moment. Nothing has left this computer, so asking again repeats nothing.
+          if (tries > 4 || signal.aborted || !/ERR_PROXY_CONNECTION_FAILED/.test((e as Error).message)) throw e
+          await pause(250)
+        }
+      }, signal) } catch (e) {
         // The address is a file, and no page. The file itself is announced a moment after this.
         if (/Download is starting/.test((e as Error).message)) { await Promise.race([offered.promise, pause(2000)]); return yes }
         // So that it doesn't come later, into whatever the person does then.

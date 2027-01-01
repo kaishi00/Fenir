@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net"
 import { test, type TestContext } from "node:test"
 import { openAsks, type Doing } from "../../runner/src/asks.ts"
 import { folder, until } from "../../runner/test/helpers.ts"
+import { openReaches } from "../src/browser-reach.ts"
 import { openBrowser, type Done } from "../src/browser.ts"
 import { openChats } from "../src/chats.ts"
 import { Refused } from "../src/commands.ts"
@@ -38,12 +39,13 @@ async function home(t: TestContext, aliveMs = 100) {
   // Fenir's own computer, which notes what it is asked.
   const chats = openChats(server), clock = { now: Date.now(), system: "linux" }, own: any[] = []
   const runnerAsks = { connected: () => true, ask: async (_a: unknown, _r: string, _to: string, what: any, _how?: any): Promise<any> => { own.push(what); return what.do === "kept" ? [] : what.do === "act" ? { done: "yes", page } : null } }
-  const browser = openBrowser(chats, { ready: () => "own", runnerOf: () => undefined, preparing: () => undefined, platform: () => clock.system }, runnerAsks, () => [], appAsks, () => clock.now)
+  const far = openReaches(server, { saved: () => ({ home: "closed", administer: false }), port: () => undefined, doors: () => [] })
+  const browser = openBrowser(chats, { ready: () => "own", runnerOf: () => undefined, preparing: () => undefined, platform: () => clock.system }, runnerAsks, () => [], far, appAsks, () => clock.now)
   async function of(secret: string) {
     const me = (await call(secret, "GET", "/v1/me")).body, a = server.access(me.person, me.space), bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id
     return { secret, me, a, bot, chat: chats.make(a, randomUUID(), bot).id, here: async (as = secret) => (await call(as, "PUT", `/v1/bots/${bot}/browser/here`)) }
   }
-  return { server, people, base, call, app, signIn, join, chats, browser, clock, own, appAsks, runnerAsks, ana: await of(owner.secret), of }
+  return { server, people, base, call, app, signIn, join, chats, browser, clock, own, appAsks, runnerAsks, far, ana: await of(owner.secret), of }
 }
 const read = { do: "read" } as const
 const acts = (all: any[]) => all.filter((x) => x.do === "act").length
@@ -177,7 +179,7 @@ test("a deleted bot's sign-ins go from the app too if only the person used its b
   assert.equal(await h.browser.into(ana.a, other, ana.me.session), true)
   assert.equal(h.chats.open(ana.a).prepare("SELECT browsed FROM bots WHERE id = ?").get(other)!.browsed, 1)
   // This one never brought anything to the app since it started.
-  const again = openBrowser(h.chats, { ready: () => "own", runnerOf: () => undefined, preparing: () => undefined, platform: () => "linux" }, h.runnerAsks, () => [], h.appAsks)
+  const again = openBrowser(h.chats, { ready: () => "own", runnerOf: () => undefined, preparing: () => undefined, platform: () => "linux" }, h.runnerAsks, () => [], h.far, h.appAsks)
   h.chats.removeBot(ana.a, other, "Remy")
   again.gone(ana.a)
   await until("its end", dropped)

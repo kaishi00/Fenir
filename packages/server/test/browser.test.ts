@@ -7,10 +7,12 @@ import type { AddressInfo } from "node:net"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { ref, site } from "../../browser/test/rig.ts"
+import type { Reach } from "@fenir/home"
 import { openAsks } from "../../runner/src/asks.ts"
 import { openBrowsing } from "../../runner/src/browsers.ts"
 import { folder, until } from "../../runner/test/helpers.ts"
 import { browserTool } from "../src/browser-tool.ts"
+import { openReaches } from "../src/browser-reach.ts"
 import { openBrowser, type Picture } from "../src/browser.ts"
 import { openChats } from "../src/chats.ts"
 import { Refused } from "../src/commands.ts"
@@ -23,20 +25,21 @@ import { randomUUID } from "node:crypto"
 const real = { skip: process.platform !== "linux", concurrency: 2, timeout: 120_000 }
 
 /** Ana owns Fenir and has its computer's own runner. Ben uses the one for everyone else, if there is one. */
-async function home(t: TestContext, page: (q: IncomingMessage, r: ServerResponse) => void, o: { idleMs?: number } = {}) {
+async function home(t: TestContext, page: (q: IncomingMessage, r: ServerResponse) => void, o: { idleMs?: number; /** With the filter that people have. */ real?: boolean } = {}) {
   const dir = folder(t), server = openServer(path.join(dir, "server")), runnerAsks = openRunnerAsks(server), web = serve(server, { runnerAsks }), out = await site(t, page)
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   // Stands in for the way to the internet: every site is the one of this test.
   let networks: () => string[] = () => []
+  const set = new Map<string, Reach>()
   const wayOut = (home: () => string[]) => { networks = home; return http.createServer((q, r) => { const u = new URL(q.url!); q.pipe(http.request({ port: out.port, host: "127.0.0.1", path: u.pathname, method: q.method!, headers: q.headers }, (x) => { r.writeHead(x.statusCode!, x.headers); x.pipe(r) }).on("error", () => r.destroy())) }) }
   const pairing = openPairing(server), chats = openChats(server), address = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
   const ana = server.addPerson("Ana", "owner"), ben = server.addPerson("Ben", "member")
-  const made = pairing.local(ana, "here", "linux"), runnerDir = path.join(dir, "runner"), browsing = openBrowsing({ dir: runnerDir, wayOut, ...o })
+  const made = pairing.local(ana, "here", "linux"), runnerDir = path.join(dir, "runner"), browsing = openBrowsing({ dir: runnerDir, ...(o.real ? {} : { wayOut }), ...o })
   server.db.prepare("UPDATE runners SET seen = ?").run(Date.now()) // as its sync does
   const asks = openAsks({ address, secret: made.secret!, can: { browser: browsing.doing } })
   const commands = { ready: (a: { person: string }) => { if (a.person !== ana) throw new Refused("No browser for Ben"); return made.runner }, runnerOf: () => made.runner, preparing: () => undefined, platform: () => "linux" }
-  const browser = openBrowser(chats, commands, runnerAsks, () => ["198.51.100.0/24"])
+  const browser = openBrowser(chats, commands, runnerAsks, () => ["198.51.100.0/24"], openReaches(server, { saved: (_, bot) => set.get(bot) ?? { home: "closed", administer: false }, port: () => (web.address() as AddressInfo).port, doors: () => ["fenir.test"] }))
   t.after(async () => {
     await asks.close(); await browsing.close()
     const closed = once(web, "close")
@@ -51,7 +54,7 @@ async function home(t: TestContext, page: (q: IncomingMessage, r: ServerResponse
     chats.open(a).prepare("INSERT INTO messages (id, chat, n, created, text, sender, state) VALUES (?, ?, 0, 1, '', 'model', 'writing')").run(randomUUID(), chat)
     return { a, bot, chat }
   }
-  return { networks: () => networks(), server, chats, browser, browsing, asks, out, ana: of(ana), ben: of(ben), profiles: path.join(runnerDir, "browsers", server.personalSpace(ana), "browser") }
+  return { set, port: (web.address() as AddressInfo).port, networks: () => networks(), server, chats, browser, browsing, asks, out, ana: of(ana), ben: of(ben), profiles: path.join(runnerDir, "browsers", server.personalSpace(ana), "browser") }
 }
 const shop = (q: IncomingMessage, r: ServerResponse) => { r.end(q.url === "/" ? `<title>Shop</title><label>Name <input id=n></label><a href="/bought">Buy ☕</a>` : "<h1>Thanks</h1>") }
 
@@ -59,6 +62,21 @@ const shop = (q: IncomingMessage, r: ServerResponse) => { r.end(q.url === "/" ? 
 const nobody = { holds: () => {}, placeFor: async () => {} }
 
 describe("a person's browser, asked for by the server", real, () => {
+  test("a bot opens what its owner lets it at home, Fenir only if it may administer it, and nothing once that is taken back", { tags: ["browser.box"] }, async (t) => {
+    const { browser: b, set, port, out, ana: { a, bot, chat } } = await home(t, (_, r) => r.end("<h1>The NAS</h1>"), { real: true })
+    let page: number | undefined
+    const see = async (address: string) => { const r = await b.act(a, chat, { do: "open", address, ...(page === undefined ? {} : { page }) }); page = r.page!.number; return r.page!.text }
+    const nas = `http://localhost:${out.port}/`, fenir = `http://127.0.0.1:${port}/v1/house`
+    assert.doesNotMatch(await see(nas), /The NAS/)
+    set.set(bot, { home: "all", administer: false })
+    assert.match(await see(nas), /The NAS/)
+    assert.match(await see(fenir), /leads to Fenir/)
+    set.set(bot, { home: "all", administer: true })
+    assert.match(await see(fenir), /setUp/)
+    set.set(bot, { home: "closed", administer: false })
+    await b.goes(a, bot)
+    for (const address of [nas, fenir]) assert.doesNotMatch(await see(address), /The NAS|setUp/)
+  })
   test("a bot acts, the person watches, takes over and gives it back", { tags: ["browser.use", "browser.takeover"] }, async (t) => {
     const { browser: b, chats, networks, ana: { a, bot, chat }, out } = await home(t, shop)
     const first = await b.act(a, chat, { do: "open", address: "http://shop.test/" }), page = first.page!.number
