@@ -616,12 +616,12 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
     assert.match(await colors(b, "http://site.test/colors?35,85,135,185,235,285,335,385,615"), /35 black, 85 black, 135 black, 185 yellow, 235 black, 285 black, 335 black, 385 black, 615 yellow/)
   })
 
-  test("a page that is slow for a moment still has one", async (t) => {
+  test("a page that answers only after the first try ran out of time still has one", async (t) => {
     let tell: undefined | (() => void), busy = false
     const p = await person(t, (q, r) => {
       if (q.url === "/busy") { busy = true; return void r.end() }
       if (q.url === "/slow") { r.setHeader("content-type", "text/event-stream"); r.write(":\n\n"); tell = () => r.write("data: now\n\n"); return }
-      r.end(`<h1>Map</h1><script>new EventSource("/slow").onmessage=()=>{const x=new XMLHttpRequest();x.open("GET","/busy",false);x.send();const end=Date.now()+2500;while(Date.now()<end);}</script>`)
+      r.end(`<h1>Map</h1><script>new EventSource("/slow").onmessage=()=>{const x=new XMLHttpRequest();x.open("GET","/busy",false);x.send();const end=Date.now()+6000;while(Date.now()<end);}</script>`)
     }), b = p.browsers
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await until("its line to the site", () => tell)
@@ -651,6 +651,23 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
     await until("word of all four", () => failed === 4)
     shot = d.picture!.jpeg
     assert.match(await colors(b, "http://site.test/colors?35,85"), /35 yellow, 85 black/)
+  })
+
+  test("one that gets further than before is tried for as long again", async (t) => {
+    let tell: undefined | (() => void), armed = false, half = 0
+    const p = await person(t, (q, r) => {
+      if (q.url === "/armed") { armed = true; return void r.end() }
+      if (q.url === "/half") { half++; return void r.end() }
+      if (q.url === "/arm") { r.setHeader("content-type", "text/event-stream"); r.write(":\n\n"); tell = () => r.write("data: now\n\n"); return }
+      // For 9 seconds it can't say what stands on it, then once, and then again not for 4 seconds.
+      r.end(`<h1>Map</h1><script>new EventSource("/arm").onmessage=()=>{const all=document.querySelectorAll.bind(document),from=Date.now();let once=0;document.querySelectorAll=(x)=>{const ms=Date.now()-from;if(ms<9000)throw Error("Not now");if(!once){once=ms;fetch("/half")}else if(ms>once+20&&ms<once+4000)throw Error("Not now");return all(x)};fetch("/armed")}</script>`)
+    }), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await until("its line to the site", () => tell)
+    tell!()
+    await until("the page being ready to fail", () => armed)
+    const d = await b.act("nova", "c1", { do: "look" })
+    assert.deepEqual([half, d.done], [1, "yes"], d.why)
   })
 
   test("there is none while the person has the browser, or without a page", async (t) => {
