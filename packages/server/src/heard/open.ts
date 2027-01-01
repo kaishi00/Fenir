@@ -21,14 +21,21 @@ Object.assign(process, { binding: () => ({ fs: fs.constants }) })
 const { default: make } = await import(pathToFileURL(o.decoder.code).href) as { default(o: object): Promise<Decoder> }
 const decoder = await make({ wasmBinary: fs.readFileSync(o.decoder.program), print: () => {}, printErr: () => {} })
 
+let told = 0
+/** So that whoever waits knows that this didn't hang. Written at once, since nothing else happens while the decoder works. */
+function works(): void {
+  if (Date.now() - told < 10_000) return
+  told = Date.now()
+  try { fs.writeSync(1, '{"works":true}\n') } catch { /* then the next time */ }
+}
 /** A file of this computer as one of the decoder's. It is read and written as it goes, so a large one takes no memory. */
 function lend(name: string, file: number): void {
   const n = decoder.FS.createFile("/", name, {}, true, true), size = () => fs.fstatSync(file).size
   Object.defineProperty(n, "usedBytes", { get: size, set: () => {} })
   n.stream_ops = {
     ...n.stream_ops,
-    read: (_: Place, into: Uint8Array, at: number, length: number, from: number) => fs.readSync(file, into, at, length, from),
-    write: (_: Place, from: Uint8Array, at: number, length: number, to: number) => fs.writeSync(file, from, at, length, to),
+    read: (_: Place, into: Uint8Array, at: number, length: number, from: number) => { works(); return fs.readSync(file, into, at, length, from) },
+    write: (_: Place, from: Uint8Array, at: number, length: number, to: number) => { works(); return fs.writeSync(file, from, at, length, to) },
     llseek: (s: Place, by: number, whence: number) => (whence === 1 ? s.position : whence === 2 ? size() : 0) + by,
   }
 }
@@ -69,7 +76,7 @@ function stills({ side, points }: { side: number; points: number }): void {
     heard = (m) => { long = seconds(m, /time=(\d+):(\d+):([\d.]+)/) ?? long }
     decoder.exec("-nostdin", "-i", "/in", "-map", "0:v:0", "-c", "copy", "-f", "null", "-")
   }
-  const all = long || 1, first = still(Math.min(0.5, all / 2))
+  const all = long || 1, first = still(Math.min(0.5, all / 2)) || still(0) // the only one of a short video can be its first
   if (!first) { say({ ok: false }); return }
   // The first says how large they are, and so how many fit.
   const most = Math.max(1, Math.floor(points / (first.wide * first.high))), n = Math.min(most, Math.max(1, Math.round(all)))

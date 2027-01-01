@@ -72,7 +72,8 @@ function whichOf(all: Listens["languages"]): Listens["languages"][number] | unde
   const m = withBytes(fs.readFileSync(o.which), (at, n) => p.tinylid_load!(at, n)), into = p.tinyasr_alloc!(32)
   withBytes(fs.readFileSync(o.voice), (at, n) => p.tinylid_set_vad!(m, at, n))
   // Somebody may only begin to speak after a while.
-  for (let from = 0; from < Math.min(size, 600 * second); from += 60 * second) {
+  for (let from = 0; from < size; from += 60 * second) {
+    say({ done: 0 }) // so that nobody takes it for hanging
     if (withBytes(part(from, 60), (at, n) => p.tinylid_detect!(m, at, n / 4, words(all.map((l) => l.code).join(",")), into, 32, 0)) === 1) { const code = read(into); p.tinylid_free!(m); return all.find((l) => l.code === code) ?? all[0] }
   }
   return undefined

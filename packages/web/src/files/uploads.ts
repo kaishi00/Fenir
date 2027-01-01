@@ -7,7 +7,7 @@ import * as saves from "../chats/saves.ts"
 import type { Attached, Upload } from "../chats/saves.ts"
 import { app, askMine, change, Over, unkept } from "../chats/state.ts"
 import { newId } from "../ids.ts"
-import { Refused } from "../server.ts"
+import { entered, Refused } from "../server.ts"
 import { firstLanguages } from "../settings/languages.ts"
 import { say } from "../words.ts"
 import { copyOf, forgetPicture, isPicture, keepPicture, Unreadable } from "./pictures.ts"
@@ -93,7 +93,7 @@ async function bytesOf(id: string): Promise<Blob> {
 export function add(where: string, files: File[], spoken?: { write: boolean }): string {
   const { person } = app.get(), problems: string[] = [], fit: { u: Upload; f: File }[] = []
   // Right after signing in, what is kept here is still being read.
-  if (!person) { const off = app.on(() => { if (app.get().person) { off(); queueMicrotask(() => add(where, files, spoken)) } }); return "" }
+  if (!person) { const { times } = entered, off = app.on(() => { if (times !== entered.times) off(); else if (app.get().person) { off(); queueMicrotask(() => { if (times === entered.times) add(where, files, spoken) }) } }); return "" }
   let room = mostFiles - inBox(where).length
   for (const f of files) {
     const name = f.name || "File"

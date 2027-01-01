@@ -631,7 +631,7 @@ describe("a picture", { tags: ["file.read"] }, () => {
       await h.a.answered(h.ana, chat)
     }
     assert.equal(h.sees().length, 44)
-    assert.deepEqual(h.a.ai.notes.at(-1)!.flatMap((n) => /You can't see .*?pictures/.exec(n) ?? []), ["You can't see the pictures", "You can't see the first of the pictures"])
+    assert.deepEqual(h.a.ai.notes.at(-1)!.flatMap((n) => /You can't see .*?pictures/.exec(n) ?? []), ["You can't see the pictures", "You can't see the first 1 of the 9 pictures"])
   })
   test("large ones stay out before a provider refuses them all, and the newest always goes", async (t) => {
     const h = await gallery(t), chat = await h.open(), ids: string[] = [], large = jpeg(1600, 1200, "", "x".repeat(2.9 * 2 ** 20))

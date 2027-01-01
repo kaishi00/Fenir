@@ -21,21 +21,21 @@ export function Hearing() {
     <Allow name={say("Write out what is said in recordings")} note={say("For voice messages, and for sound and video that people add. Bots also get a few pictures out of a video with it. It runs on Fenir’s computer, so no recording goes elsewhere for it. What it needs is downloaded with the first recording, about 40 MB and 30 to 40 MB more for each language.")} on={h.on} path="/v1/hearing"
       onLost={() => refresh("hearing")} onDone={(on) => { put("hearing", (now) => ({ ...now, on })); refresh("hearing") }} />
     {h.fetching && <p className="small muted">{say("Downloading, {got} of {all} MB.", { got: mb(h.fetching.got), all: mb(h.fetching.size) })}</p>}
-    {h.on && h.problem && <p className="small broken" role="alert">{h.problem} {say("Fenir tries it again with the next recording.")}</p>}
+    {h.on && h.problem && <p className="small broken" role="alert">{h.problem}</p>}
   </section>
 }
 
 /** Each person's own. */
 export function Speaks() {
-  const h = useList("hearing"), [asked, setAsked] = useState<string[]>(), [problem, setProblem] = useState(""), list = useRef<HTMLUListElement>(null), more = useRef<HTMLSelectElement>(null)
+  const h = useList("hearing"), [asked, setAsked] = useState<string[]>(), [problem, setProblem] = useState(""), list = useRef<HTMLUListElement>(null), more = useRef<HTMLSelectElement>(null), turn = useRef<Promise<void>>(Promise.resolve())
   useGlide(list)
   if (!h?.on) return null
   const mine = asked ?? h.mine, others = h.languages.filter((l) => !mine.includes(l)).map((l) => [l, languageOf(l)] as const).sort((a, b) => a[1].localeCompare(b[1], localeNow()))
   async function set(next: string[]) {
-    if (asked) return
     setAsked(next)
     setProblem("")
-    try { await speak(next) } catch (e) { setProblem(`${(e as Error).message} ${say("Your languages stay as they were.")}`); refresh("hearing") } finally { setAsked(undefined) }
+    const saved = turn.current.then(() => speak(next)), last = turn.current = saved.catch(() => {}) // one after the other, as they were pressed
+    try { await saved } catch (e) { setProblem(`${(e as Error).message} ${say("Your languages stay as they were.")}`); refresh("hearing") } finally { if (turn.current === last) setAsked(undefined) }
   }
   return <section className="part"><h2>{say("Languages you speak")}</h2>
     <p className="muted">{say("When you speak a message or add a recording, Fenir finds out which of these it is in, and writes out what is said. The fewer there are, the surer it is.")}</p>

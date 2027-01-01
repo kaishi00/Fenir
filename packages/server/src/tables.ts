@@ -837,6 +837,8 @@ CREATE TABLE bot_picture_changes (bot TEXT NOT NULL REFERENCES bots ON DELETE CA
   { name: "sound-and-video", sql: "" },
   // `heard`: what is said in a recording. 'waits': it is still being written out, `through` of 100. 'done': bots read it like any file's text.
   // 'said': it was the person speaking, and `words` are in their message. 'none': nobody speaks. 'failed': `unheard` says why. Null: nobody listens.
+  // While it is heard once more, `was` is what it was before, which holds again if that fails. `wants`: the language that the person said it is in.
+  // `words` of a message's file: those that its text has, also once the file is gone. `text` of `waiting` is only what was typed.
   { name: "heard", sql: `
 ALTER TABLE files ADD COLUMN voice INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE files ADD COLUMN heard TEXT CHECK (heard IN ('waits', 'done', 'said', 'none', 'failed'));
@@ -844,6 +846,10 @@ ALTER TABLE files ADD COLUMN through INTEGER;
 ALTER TABLE files ADD COLUMN language TEXT;
 ALTER TABLE files ADD COLUMN words TEXT;
 ALTER TABLE files ADD COLUMN unheard TEXT;
+ALTER TABLE files ADD COLUMN was TEXT;
+ALTER TABLE files ADD COLUMN wants TEXT;
+ALTER TABLE message_files ADD COLUMN words TEXT;
+ALTER TABLE waiting_files ADD COLUMN words TEXT;
 ` },
   // Pictures out of a video, for models. `at`: the moment, in seconds. They stand one after the other in a file beside it, from byte `start` on.
   { name: "stills", sql: `

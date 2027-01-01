@@ -1,6 +1,5 @@
 // What someone was writing, for each chat. It outlives a reload and a lost connection.
 import { me } from "../me.ts"
-import { pathOf, place } from "../places.ts"
 import { kept } from "../store.ts"
 
 /** Only where the browser keeps nothing. Otherwise another tab may have written since. */
@@ -21,12 +20,11 @@ export function giveBack(where: string, text: string): string {
   keep(where, both)
   return both
 }
-/** What was spoken goes after what is written already, also into the box if it is on the screen. */
+/** What was spoken goes after what is written already, also into its box if that is on the screen. */
 export function addWords(where: string, words: string): void {
   const now = draft(where).trimEnd()
   keep(where, now ? `${now} ${words}` : words)
-  if (pathOf(place.get()) !== where) return
-  const box = document.querySelector<HTMLTextAreaElement>("#message")
+  const box = document.querySelector<HTMLTextAreaElement>(`textarea[data-where="${CSS.escape(where)}"]`)
   if (box) { box.value = draft(where); box.dispatchEvent(new Event("input", { bubbles: true })); box.focus() }
 }
 export const drop = (): void => { here = undefined }

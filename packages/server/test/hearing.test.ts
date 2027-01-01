@@ -12,6 +12,9 @@ import { parseFile, parseHearing, type KeptFile, type Message } from "@fenir/pro
 import { clip as media } from "../../../e2e/clips.ts"
 import { until } from "../../runner/test/helpers.ts"
 import type { Hears, Options, Said } from "../src/heard/hearing.ts"
+import { emptied, handOn } from "../src/kept/told.ts"
+import { readable } from "../src/memory/readable.ts"
+import { unreadChats } from "../src/reader/notice.ts"
 import { app, type Device } from "./app.ts"
 
 type Hearing = { languages: string[]; done: (part: number) => void; end: PromiseWithResolvers<Said>; signal: AbortSignal }
@@ -19,7 +22,7 @@ type Hearing = { languages: string[]; done: (part: number) => void; end: Promise
 function ears() {
   const all: Hearing[] = [], opened: string[] = [], state = { silent: false, stills: [] as { at: number; wide: number; high: number; size: number }[] }
   const hears: Hears = {
-    languages: ["en", "yue", "de"], needs: () => [],
+    languages: ["yue", "en", "de"], needs: () => [],
     hear(_, sound, languages, signal, done) { assert.ok(fs.existsSync(sound)); const end = Promise.withResolvers<Said>(); signal.addEventListener("abort", () => end.reject(signal.reason)); all.push({ languages, done, end, signal }); return end.promise },
   }
   const o: Options = { first: true, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent }, async look(_, from, to) { fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
@@ -101,7 +104,7 @@ describe("a recording that is sent", { tags: ["file.heard"] }, () => {
     assert.match(h.got(), /\[0:00\] 聽朝見/)
     assert.equal((await h.a.call(h.ana, "PUT", `/v1/files/${id}/heard`, { language: "tlh" })).status, 409)
   })
-  test("one of many hours is heard to its end, an hour at a time, and who just said something goes in between", async (t) => {
+  test("one of many hours is heard to its end, an hour at a time, and lets others go in between", async (t) => {
     const hours = [3600, 3600, 1800], starts: number[] = [], e = ears(), h = await home(t, { hears: e.o.hears!, opens: { ...e.o.opens!, async open(_, from, to, __, start) {
       if (from !== (e.opened[0] ??= from)) { fs.writeFileSync(to, "sound"); return true }
       starts.push(start); fs.writeFileSync(to, ""); fs.truncateSync(to, hours[start / 3600]! * 32_000); return 9000
@@ -111,16 +114,64 @@ describe("a recording that is sent", { tags: ["file.heard"] }, () => {
     const one = await nth(1)
     one.done(0.5)
     await until("how far it is", async () => (await h.get(id)).heard?.through === 20)
-    const own = await h.add("voice.webm", true)
-    one.end.resolve(lines([5, "We begin."]))
+    const own = await h.add("voice.webm", true), other = await h.add("voice.ogg")
     ;(await nth(2)).end.resolve(lines([0, "Buy milk."]))
     await until("what was just said", async () => (await h.get(own)).heard?.state === "done")
+    assert.equal(e.all.length, 2)
+    one.end.resolve(lines([5, "We begin."]))
+    ;(await nth(3)).end.resolve(lines([0, "Somebody else."]))
+    await until("the other one", async () => (await h.get(other)).heard?.state === "done")
     assert.equal((await h.get(id)).heard?.state, "waits")
-    ;(await nth(3)).end.resolve(lines([0, "The second hour."]))
-    ;(await nth(4)).end.resolve(lines([1799, "Good night."]))
+    ;(await nth(4)).end.resolve(lines([0, "The second hour."]))
+    ;(await nth(5)).end.resolve(lines([1799, "Good night."]))
     await h.a.answered(h.ana, chat)
     assert.deepEqual(starts, [0, 3600, 7200])
     assert.equal((await h.a.ok(h.ana, "GET", `/v1/files/${id}/heard`)).text, "[0:05] We begin.\n[1:00:00] The second hour.\n[2:29:59] Good night.")
+  })
+  test("if it can't be heard anew, what was heard before still holds", async (t) => {
+    const h = await home(t), chat = await h.open(), id = await h.add("voice.m4a"), code = () => h.db().prepare("SELECT id FROM long WHERE file = ?").get(id)!.id, heard = async () => (await h.get(id)).heard
+    await h.send(chat, "Listen", [id])
+    ;(await h.nth(1)).end.resolve(lines([0, "Call me."]))
+    await h.a.answered(h.ana, chat)
+    const was = code()
+    await h.a.ok(h.ana, "PUT", `/v1/files/${id}/heard`, { language: "de" })
+    ;(await h.nth(2)).end.reject(new Error("broken"))
+    await until("the end", async () => (await heard())?.state !== "waits")
+    assert.deepEqual(await heard(), { state: "done", language: "en", problem: "Something went wrong while it was written out." })
+    await h.a.ok(h.ana, "PUT", `/v1/files/${id}/heard`, { language: "de" })
+    await h.nth(3)
+    await h.a.ok(h.ana, "PUT", `/v1/files/${id}/heard`, { language: null })
+    assert.deepEqual(await heard(), { state: "done", language: "en" })
+    assert.equal((await h.a.ok(h.ana, "GET", `/v1/files/${id}/heard`)).text, "[0:00] Call me.")
+    // Its bot finds it under the same code, and what it had to forget of it stays away.
+    h.db().prepare("UPDATE message_files SET told = ? WHERE file = ?").run(emptied("voice.m4a", was as string), id)
+    await h.a.ok(h.ana, "PUT", `/v1/files/${id}/heard`, { language: "de" })
+    ;(await h.nth(4)).end.resolve(lines([0, "Ruf mich an."]))
+    await until("the new words", async () => (await heard())?.state === "done" && h.db().prepare("SELECT 1 FROM long WHERE file = ? AND whole = 1").get(id) !== undefined)
+    assert.equal(code(), was)
+    assert.match(h.db().prepare("SELECT told FROM message_files WHERE file = ?").get(id)!.told as string, /was taken out/)
+  })
+  test("how far it is isn't said where nobody knows how long it is", async (t) => {
+    const e = ears(), h = await home(t, { hears: e.o.hears!, opens: { ...e.o.opens!, async open(_, __, to) { fs.writeFileSync(to, ""); fs.truncateSync(to, 3600 * 32_000); return true } } }), id = await h.add("voice.webm")
+    await until("somebody to listen", () => e.all.length === 1)
+    e.all[0]!.done(0.9)
+    assert.deepEqual((await h.get(id)).heard, { state: "waits" })
+  })
+  test("after a restart it is heard as the language that was asked for, and not at all if that was turned off", async (t) => {
+    const h = await home(t), id = await h.add("voice.m4a")
+    await h.a.ok(h.ana, "PUT", `/v1/files/${id}/heard`, { language: "de" })
+    await until("somebody to listen", () => h.e.all.some((x) => x.languages[0] === "de"))
+    h.db().prepare("UPDATE files SET through = 80 WHERE id = ?").run(id)
+    const before = h.e.all.length
+    await h.a.stop()
+    await h.a.start()
+    assert.deepEqual((await h.nth(before + 1)).languages, ["de"])
+    assert.deepEqual((await h.get(id)).heard, { state: "waits" })
+    h.a.server.changeSetting("hearing", "off")
+    await h.a.stop()
+    await h.a.start()
+    await until("the end", async () => (await h.get(id)).heard?.state === "failed")
+    assert.equal(h.e.all.length, before + 1)
   })
   test("a restart goes on where it was", async (t) => {
     const h = await home(t), chat = await h.open()
@@ -155,6 +206,20 @@ describe("a video that is sent", { tags: ["file.seen"] }, () => {
     await h.send(chat, "Still there?", [])
     await until("the answer", () => h.a.ai.pictures.length === 3)
     assert.deepEqual(h.a.ai.pictures.at(-1), [])
+  })
+  test("it is seen also if what hearing needs can't be fetched, and a task gets its words once", async (t) => {
+    const e = ears(), h = await home(t, { hears: { ...e.o.hears!, needs: () => [{ name: "no", from: "http://127.0.0.1:9/", size: 1, sha256: "" }] } }), chat = await h.open()
+    h.e.state.stills = [{ at: 0.5, wide: 100, high: 100, size: 3 }]
+    const id = await h.add("clip.webm")
+    await h.send(chat, "What is it?", [id])
+    await until("the download to fail", async () => parseHearing(await h.a.ok(h.ana, "GET", "/v1/hearing")).problem)
+    await h.a.ok(h.ana, "PUT", `/v1/files/${id}/heard`, { language: null })
+    await h.a.answered(h.ana, chat)
+    assert.match(h.got(), /You can't hear what is said in it\. A picture out of it comes with this message/)
+    const db = h.db(), from = (await h.said(chat))[0]!.id, to = db.prepare("SELECT id FROM messages WHERE chat = ? AND sender = 'model'").get(chat)!.id as string
+    db.exec("UPDATE files SET heard = 'done'") // as if it had been heard
+    handOn(db, chat, [from], to)
+    assert.deepEqual(db.prepare("SELECT told, seen FROM message_files WHERE message = ?").all(to).map((r) => ({ ...r })), [{ told: null, seen: 1 }])
   })
   test("one where nobody speaks is seen all the same, and heard in another language it isn't looked at again", async (t) => {
     const h = await home(t), chat = await h.open()
@@ -199,10 +264,59 @@ describe("a voice message", { tags: ["chat.voice"] }, () => {
     ;(await h.nth(2)).end.resolve({ language: "de", lines: [{ at: 0, text: "Sieben Uhr." }] })
     await until("the other words", async () => (await h.said(chat))[0]!.text === "For the table:\n\nSieben Uhr.")
   })
+  test("of two in one message that waits, each has its own words, also when one is heard anew", async (t) => {
+    const h = await home(t), chat = await h.open()
+    const gate = Promise.withResolvers<void>()
+    h.a.ai.held.until = gate.promise
+    h.a.ai.plans.set("one", ["say Hello"])
+    await h.send(chat, "follow one", [])
+    await until("the answer to begin", () => h.a.ai.notes.length === 1)
+    const two = [await h.add("voice.webm", true), await h.add("voice.m4a", true)], id = randomUUID(), text = async () => (await h.said(chat)).find((m) => m.id === id)?.text
+    for (const [i, words] of ["First.", "Second."].entries()) { (await h.nth(i + 1)).end.resolve(lines([0, words])); await until("the words", async () => (await h.get(two[i]!)).words === words) }
+    const send = async () => (await h.a.call(h.ana, "POST", `/v1/chats/${chat}/messages`, { id, text: "Note:", files: two, how: "queue" })).status
+    assert.equal(await send(), 200)
+    const waits = h.db().prepare("SELECT text FROM waiting").get()
+    assert.equal(waits!.text, "Note:")
+    assert.equal(await send(), 200)
+    gate.resolve()
+    await until("it to go in", async () => await text() === "Note:\n\nFirst.\n\nSecond.")
+    await h.a.answered(h.ana, chat)
+    await h.a.ok(h.ana, "PUT", `/v1/files/${two[0]}/heard`, { language: "de" })
+    ;(await h.nth(3)).end.resolve(lines([0, "Erstens."]))
+    await until("the new words", async () => await text() === "Note:\n\nErstens.\n\nSecond.")
+    await h.a.ok(h.ana, "PUT", `/v1/files/${two[0]}/heard`, { language: "yue" })
+    ;(await h.nth(4)).end.resolve({ lines: [] })
+    await until("no words", async () => await text() === "Note:\n\nSecond.")
+    // The same message once more, when one of them is gone.
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${two[1]}`)
+    assert.deepEqual([await send(), await text()], [200, "Note:\n\nSecond."])
+  })
+  test("what was forgotten of it stays so when it is heard anew", async (t) => {
+    const h = await home(t), chat = await h.open(), id = await h.add("voice.webm", true)
+    ;(await h.nth(1)).end.resolve(lines([0, "Buy a red canoe."]))
+    await h.send(chat, "A note:", [id])
+    await h.a.answered(h.ana, chat)
+    const m = (await h.said(chat))[0]!, db = h.db()
+    db.prepare("INSERT INTO forgets (id, bot, at) VALUES ('f', ?, 1)").run(h.bot.id)
+    db.prepare("INSERT INTO hidden (message, start, length, forget) VALUES (?, 15, 9, 'f')").run(m.id)
+    await h.a.ok(h.ana, "PUT", `/v1/files/${id}/heard`, { language: "de" })
+    ;(await h.nth(2)).end.resolve(lines([0, "So buy the red canoe."]))
+    await until("the new words", async () => (await h.said(chat))[0]!.text === "A note:\n\nSo buy the red canoe.")
+    assert.equal(readable(db)(m.id, "A note:\n\nSo buy the red canoe."), "A note:[removed by the person]")
+  })
+  test("a bot doesn't look for what is worth remembering before the words are there", async (t) => {
+    const h = await home(t), chat = await h.open(), db = h.db(), id = await h.add("voice.webm", true)
+    const unread = () => unreadChats(db, h.bot.id).map((c) => c.chat)
+    await h.send(chat, "", [id])
+    assert.deepEqual(unread(), [])
+    db.prepare("UPDATE chats SET noticed = 9e15 WHERE id = ?").run(chat) // it read on meanwhile
+    ;(await h.nth(1)).end.resolve(lines([0, "I have a boat."]))
+    await until("the words", async () => (await h.said(chat))[0]!.text !== "")
+    assert.deepEqual(unread(), [chat])
+  })
   test("it goes ahead of long recordings, and a file that is no recording is none of the person's words", async (t) => {
     const h = await home(t), long = [await h.add("voice.mp3"), await h.add("voice.ogg")], own = await h.add("voice.webm", true)
-    ;(await h.nth(1)).end.resolve({ lines: [] })
-    await h.nth(2)
+    await h.nth(2) // while the first is still being heard
     assert.ok(h.e.opened[1]!.endsWith(h.db().prepare("SELECT disk FROM files WHERE id = ?").get(own)!.disk as string))
     assert.equal(long.length, 2)
     const video = await h.add("clip.webm", true)
@@ -215,6 +329,8 @@ describe("hearing itself", { tags: ["file.heard"] }, () => {
     const h = await home(t), ben = h.a.person("Ben", "member"), of = async (d: Device) => parseHearing(await h.a.ok(d, "GET", "/v1/hearing"))
     await h.a.ok(ben, "PUT", "/v1/hearing", { mine: ["de"] })
     assert.deepEqual([(await of(ben)).mine, (await of(h.ana)).mine], [["de"], []])
+    assert.equal((await h.a.call(ben, "PUT", "/v1/hearing", { mine: ["en"], on: false })).status, 400)
+    assert.deepEqual((await of(ben)).mine, ["de"])
     for (const mine of [[], ["tlh"]]) assert.equal((await h.a.call(ben, "PUT", "/v1/hearing", { mine })).status, 409)
     assert.equal((await h.a.call(ben, "PUT", "/v1/hearing", { on: false })).status, 409)
     const id = await h.add("voice.m4a")
@@ -223,17 +339,19 @@ describe("hearing itself", { tags: ["file.heard"] }, () => {
     await until("the end", async () => (await h.get(id)).heard?.state === "failed")
     assert.equal((await h.get(await h.add("voice.mp3"))).heard, undefined)
   })
-  test("what it needs is fetched when somebody needs it, and a wrong file is never used", async (t) => {
+  test("what it needs is fetched when somebody needs it, again if that failed, and a wrong file is never used", async (t) => {
     const right = Buffer.from("a model"), sent = { it: Buffer.from("not it") }, web = createServer((_, res) => res.end(sent.it)).listen(0, "127.0.0.1")
     await once(web, "listening")
     t.after(() => web.close())
     const e = ears(), file = { name: "model", from: `http://127.0.0.1:${(web.address() as AddressInfo).port}/`, size: right.length, sha256: createHash("sha256").update(right).digest("hex") }
-    const h = await home(t, { hears: { ...e.o.hears!, needs: () => [file], hear: async (dir) => ({ language: "en", lines: [{ at: 0, text: fs.readFileSync(`${dir}/model`, "utf8") }] }) } })
+    const h = await home(t, { againMs: 20, hears: { ...e.o.hears!, needs: () => [file], hear: async (dir) => ({ language: "en", lines: [{ at: 0, text: fs.readFileSync(`${dir}/model`, "utf8") }] }) } })
     const id = await h.add("voice.m4a", true)
-    await until("the end", async () => (await h.get(id)).heard?.state === "failed")
-    assert.match((await h.get(id)).heard!.problem!, /couldn't be downloaded/)
+    const problem = async () => parseHearing(await h.a.ok(h.ana, "GET", "/v1/hearing")).problem
+    await until("the download to fail", problem)
+    assert.match((await problem())!, /couldn't be downloaded.* tries again by itself/)
+    assert.deepEqual((await h.get(id)).heard, { state: "waits" })
     sent.it = right
-    await h.a.ok(h.ana, "PUT", `/v1/files/${id}/heard`, {})
     await until("the words", async () => (await h.get(id)).words === "a model")
+    assert.equal(await problem(), undefined)
   })
 })

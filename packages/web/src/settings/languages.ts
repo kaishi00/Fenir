@@ -1,6 +1,6 @@
 // The languages that a person speaks, by which Fenir hears their recordings. Their browser gives the first guess.
 import { parseHearing } from "@fenir/protocol"
-import { ask } from "../server.ts"
+import { ask, entered } from "../server.ts"
 import { get, lists, put } from "./lists.ts"
 import { localeNow, say } from "../words.ts"
 
@@ -22,12 +22,13 @@ export function guessed(browser: readonly string[], known: string[]): string[] {
 /** Before the first recording of a person who chose none. Without an answer the server goes by English. */
 export async function firstLanguages(): Promise<void> {
   if (lists.get().hearing?.mine.length) return
+  const { times } = entered
   try {
     const now = await get("hearing"), mine = now.on && !now.mine.length ? guessed(navigator.languages, now.languages) : []
-    if (mine.length) await speak(mine)
+    if (mine.length && times === entered.times) await speak(mine)
   } catch { /* the recording goes all the same */ }
 }
 export async function speak(mine: string[]): Promise<void> {
-  const now = parseHearing(await ask("PUT", "/v1/hearing", { mine }))
-  put("hearing", () => now)
+  const { times } = entered, now = parseHearing(await ask("PUT", "/v1/hearing", { mine }))
+  if (times === entered.times) put("hearing", () => now)
 }

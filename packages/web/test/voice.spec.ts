@@ -194,3 +194,27 @@ test("the owner turns writing out recordings off and on, and sees what is downlo
   await page.getByRole("switch", { name: "Write out what is said in recordings" }).click()
   await expect.poll(() => h.asked).toEqual([{ on: false }])
 })
+
+test("with ten files in the box nothing is recorded, and it says why", { tag: "@chat.voice" }, async ({ page, open }) => {
+  await hears(page, await open("files", inChat))
+  await page.locator("input[type=file]").setInputFiles(Array.from({ length: 10 }, (_, i) => ({ name: `${i}.txt`, mimeType: "text/plain", buffer: Buffer.from("a") })))
+  await expect(added(page).getByRole("listitem")).toHaveCount(10)
+  await button(page, "Speak a message").click()
+  await expect(problem(page)).toContainText("A message can have up to 10 files")
+  await expect(page.getByRole("group", { name: "Voice message" })).toHaveCount(0)
+})
+
+test("one that couldn’t be written out can be heard as another language", { tag: "@file.heard" }, async ({ page, open }) => {
+  const server = await open("files", inChat), h = await hears(page, server)
+  await speak(page)
+  await button(page, "Send voice message").click()
+  await expect.poll(() => h.sent.length).toBe(1)
+  const f = h.one(), comes = (n: number, text: string, heard: KeptFile["heard"] & {}) => server.tell({ kind: "message", message: { id: h.sent[0]!.id, chat: "chat-2", n, created: 1767704620000, text, from: "person", files: [{ id: f.id, name: f.name, type: "audio/webm", size: f.size, state: "ready", voice: true, heard }] } })
+  comes(60, "", { state: "failed", problem: "Something went wrong while it was written out." })
+  await expect(chat(page).getByText("Something went wrong while it was written out.")).toBeVisible()
+  await chat(page).getByLabel(`Language of ${f.name}`).selectOption("yue")
+  // It fails once more with words from before: both are there.
+  comes(61, "Wake me at eight", { state: "done", language: "en", problem: "Something went wrong while it was written out." })
+  await expect(chat(page).getByText("Wake me at eight")).toBeVisible()
+  await expect(chat(page).getByText("Something went wrong while it was written out.")).toBeVisible()
+})

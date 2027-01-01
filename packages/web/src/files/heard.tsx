@@ -16,7 +16,7 @@ type Sound = Extract<AddedFile, { id: string }>
 /** What it was heard as, and any other to hear it as once more. */
 export function Language({ of: f }: { of: Sound }) {
   const h = f.heard, all = useList("hearing"), [asked, setAsked] = useState<string>(), [problem, setProblem] = useState("")
-  if (!all?.on || (h?.state !== "done" && h?.state !== "none")) return null
+  if (!all?.on || !h || h.state === "waits") return null
   async function change(to: string) {
     setAsked(to)
     setProblem("")
@@ -37,7 +37,7 @@ export function Heard({ of: f }: { of: Sound }) {
     const timer = setTimeout(() => refresh("hearing"), 2000)
     return () => clearTimeout(timer)
   }, [fetching])
-  if (!h || (h.state === "done" && f.voice)) return null
+  if (!h || (h.state === "done" && f.voice && !h.problem)) return null
   async function press(language?: null) {
     if (asked) return
     setAsked(true)
@@ -46,7 +46,7 @@ export function Heard({ of: f }: { of: Sound }) {
   }
   const skip = (inside: ReactNode) => <button type="button" className="text-button" onClick={() => void press(null)}>{inside}</button>
   return <div className="small">
-    {h.state === "done" ? <Words of={f} /> : <p className="muted" role="status">{h.state === "waits" ? fetching ? rich("{writing}. Fenir first downloads what it needs for that, {got}. <skip>Go on without it</skip>", { writing: writingOut(h.through), got: part(Math.floor((fetching.got / fetching.size) * 100)), skip }) : rich("{writing}. <skip>Go on without it</skip>", { writing: writingOut(h.through), skip })
+    {h.state === "done" ? <>{h.problem && <p className="muted" role="status">{h.problem}</p>}{!f.voice && <Words of={f} />}</> : <p className="muted" role="status">{h.state === "waits" ? fetching ? rich("{writing}. Fenir first downloads what it needs for that, {got}. <skip>Go on without it</skip>", { writing: writingOut(h.through), got: part(Math.floor((fetching.got / fetching.size) * 100)), skip }) : <>{all?.problem ? `${all.problem} ` : ""}{rich("{writing}. <skip>Go on without it</skip>", { writing: writingOut(h.through), skip })}</>
       : h.state === "none" ? say("Nobody was heard in it.")
       : <>{h.problem} {all?.on !== false && <button type="button" className="text-button" aria-label={say("Write it out: {name}", { name: f.name })} onClick={() => void press()}>{say("Write it out")}</button>}</>}</p>}
     {problem && <p className="problem" role="alert">{problem}</p>}

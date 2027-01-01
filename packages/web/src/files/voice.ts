@@ -24,12 +24,16 @@ const why: Record<string, () => string> = {
 export async function record(cut: () => void): Promise<Recording> {
   let sound: MediaStream
   try { sound = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }) } catch (e) { throw new Error(why[(e as Error).name]?.() ?? say("The microphone couldn’t be used.")) }
+  let hears: AudioContext | undefined
+  const close = () => { for (const t of sound.getTracks()) t.stop(); void hears?.close().catch(() => {}) }
+  try { return begin(sound, hears = new AudioContext(), close, cut) } catch { close(); throw new Error(say("The microphone couldn’t be used.")) }
+}
+function begin(sound: MediaStream, hears: AudioContext, close: () => void, cut: () => void): Recording {
   const type = kinds.find((k) => MediaRecorder.isTypeSupported(k)), r = new MediaRecorder(sound, type ? { mimeType: type, audioBitsPerSecond: 48_000 } : {}), parts: Blob[] = [], done = Promise.withResolvers<void>()
-  const hears = new AudioContext(), now = hears.createAnalyser(), wave = new Uint8Array(now.fftSize = 512)
+  const now = hears.createAnalyser(), wave = new Uint8Array(now.fftSize = 512)
   void hears.resume().catch(() => {})
   hears.createMediaStreamSource(sound).connect(now)
   let over = false
-  const close = () => { for (const t of sound.getTracks()) t.stop(); void hears.close().catch(() => {}) }
   r.ondataavailable = (e) => { if (e.data.size) parts.push(e.data) }
   r.onstop = () => { close(); done.resolve(); if (!over) { over = true; cut() } }
   // A call takes the microphone without ending it, and what follows would be silence.

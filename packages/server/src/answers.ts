@@ -31,6 +31,7 @@ import { estimate, partOfAnswer, roomUnknown, settle, sumOf, takenIn, type How }
 import type { Updates } from "./updates.ts"
 import { dropSteps, keepThought, type Thought } from "./steps.ts"
 import { addedTo, joined, turnsOf } from "./turns.ts"
+import { withSaid } from "./kept/spoken.ts"
 import { add, filesIn, goodFilesIn, hold, holdAll, known as knownWaiting, letGo, readyToSteer, take, takeBack, takeNext, takeSteers, waitingIn, type Kept as Waits } from "./waiting.ts"
 
 const saveEveryMs = 1000
@@ -76,7 +77,7 @@ export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: 
   return { bot: { name, personality, instructions, profile: profileOf(db) }, ...task, ref, context: models.known(a, ref).context, blind: seen === false, tools: able ? mine.map((t) => { const { name, description, input } = { ...t, ...t.as?.(a, chat, seen === true) }; return { name, description, input } }) : [] }
 }
 
-export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, tasks: Tasks, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, kept?: Pick<Kept, "attach" | "dropUnsent" | "withWords" | "ownVoice">) {
+export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, tasks: Tasks, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, kept?: Pick<Kept, "attach" | "dropUnsent" | "saidIn" | "ownVoice">) {
   /** Apps make the IDs of chats, so two spaces can have the same one. */
   const key = (space: string, chat: string) => `${space}/${chat}`
   /** By `key`: the chats that are being answered. `writing`: the answer that is on its way, and what gives up on it. */
@@ -213,8 +214,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     fitting(a, ref, contextOf(db, chat, by(a, chat, ref)))
   }
   /** What a person says is in the chat from here on. `written`: when, if it waited. In a transaction. Gives what to do once that is saved. */
-  function say(db: Db, a: Access, chat: string, { id, text: typed, zone, written, files = [] }: { id: string; text: string; zone: string; written?: number; files?: string[] }): () => void {
-    const ended = ends.late(a, chat), { kind, bot } = chats.get(a, chat), created = nextTime(db, chat), text = kept?.withWords(db, files, typed) ?? typed
+  function say(db: Db, a: Access, chat: string, { id, text: typed, zone, written, files = [], said = kept?.saidIn(db, files) ?? [] }: { id: string; text: string; zone: string; written?: number; files?: string[]; said?: string[] }): () => void {
+    const ended = ends.late(a, chat), { kind, bot } = chats.get(a, chat), created = nextTime(db, chat), text = withSaid(typed, said)
     // What is in a file wasn't written by the person, or nobody knows. What they spoke into Fenir themselves is theirs.
     db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, day, zone, outside, written) VALUES (?, ?, ?, ?, ?, 'person', ?, ?, ?, ?)").run(id, chat, nextN(db), created, text, dayIn(zone, written ?? now()), zone, files.length && !kept?.ownVoice(db, files) ? 2 : 0, written ?? null)
     const attached = kept?.attach(db, a, id, bot, files)
@@ -534,20 +535,20 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     const lost = (f: string) => !db.prepare("SELECT 1 FROM files WHERE id = ? AND state <> 'failed'").get(f)
     const same = (had: unknown[]) => { let i = 0; return files.every((f) => (had[i] === f || (had[i] === null && lost(f)) ? ++i > 0 : lost(f))) && i === had.length }
     if (known) {
-      const had = db.prepare("SELECT file FROM message_files WHERE message = ? ORDER BY nr").all(id) // one that was deleted since has no ID any more
-      if (known.chat !== chat || (known.text !== text && known.text !== kept?.withWords(db, files, text)) || known.sender !== "person" || !same(had.map((f) => f.file))) throw new Refused("Another message already has this ID.")
+      const had = db.prepare("SELECT file, words FROM message_files WHERE message = ? ORDER BY nr").all(id) // one that was deleted since has no ID any more
+      if (known.chat !== chat || known.text !== withSaid(text, had.flatMap((f) => (f.words as string | null) ?? [])) || known.sender !== "person" || !same(had.map((f) => f.file))) throw new Refused("Another message already has this ID.")
       return { said: false }
     }
     if (waits) {
       if (waits.text === null && waits.chat === chat) throw new Refused("This message was taken back.")
       const had = filesIn(db, id)
-      if (waits.chat !== chat || (waits.text !== text && waits.text !== kept?.withWords(db, files, text)) || !same(had)) throw new Refused("Another message already has this ID.")
+      if (waits.chat !== chat || waits.text !== text || !same(had)) throw new Refused("Another message already has this ID.")
       return { said: false }
     }
     if (!chats.modelOf(a, chat)) throw new Refused("Choose a model first.")
     // One that steers doesn't hold up what is under way for a file that is still coming.
     if ((how === "queue" && busy(db, a, chat)) || (how === "steer" && running.has(at) && arrives(db, chat, files))) {
-      add(db, chat, { id, text: kept?.withWords(db, files, text) ?? text, zone, how, now: now() })
+      add(db, chat, { id, text, zone, how, now: now() })
       return { said: false, attached: kept?.attach(db, a, id, bot, files, true) }
     }
     const attached = say(db, a, chat, { id, text, zone, files })

@@ -5,8 +5,8 @@
 //
 // Whatever deletes files goes through `remove` here: the row first, then the
 // bytes. Bytes that stayed behind when the server stopped go at the next start.
-import { randomUUID } from "node:crypto"
-import { readable as unforgotten } from "../memory/readable.ts"
+import { createHash, randomUUID } from "node:crypto"
+import { readable as unforgotten, whole as allOfIt } from "../memory/readable.ts"
 import fs from "node:fs"
 import path from "node:path"
 import { firstLargest, isMedia, isSound, isVideo, largestCopy, largestFile, longestSide, mediaOf, mostFiles, type KeptFile, type Largest, type MadeText, type Writing, type Space, saying } from "@fenir/protocol"
@@ -26,7 +26,8 @@ import { hereZone, ownZone } from "../schedules/store.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { forgetMade } from "./forget.ts"
 import { chatsToLookAt, heardOf, madeNow, newest, stallsAfter, stateOf } from "./rows.ts"
-import { deleted } from "./told.ts"
+import { typedOf, withSaid } from "./spoken.ts"
+import { deleted, isEmptied } from "./told.ts"
 import { bare, enoughToTell, harmless, isPicture, played, readers, typeOf, withText, works } from "./types.ts"
 
 const day = 24 * 3600_000, page = 50, longestName = 200
@@ -44,7 +45,7 @@ const onlyThere = `${uses} SELECT DISTINCT u.file AS id FROM uses u JOIN message
 /** Where paper has another size than in the rest of the world, by the time zone. */
 const letters = /^(?:US\/|Canada\/|Pacific\/Honolulu$|America\/(?!Argentina|Araguaina|Asuncion|Bahia|Belem|Boa_Vista|Buenos_Aires|Campo_Grande|Cuiaba|Eirunepe|Fortaleza|Guayaquil|La_Paz|Lima|Maceio|Manaus|Montevideo|Noronha|Porto_|Recife|Rio_Branco|Santarem|Sao_Paulo))/
 
-type Row = { id: string; disk: string; name: string; type: string | null; size: number; has: number; last: number; small_of: string | null; sent: number; created: number; state: "arriving" | "reading" | "ready" | "failed"; problem: string | null; source: Writing | null; first: string | null; maker: string | null; voice: number; heard: "waits" | "done" | "said" | "none" | "failed" | null; through: number | null; language: string | null; words: string | null; unheard: string | null }
+type Row = { id: string; disk: string; name: string; type: string | null; size: number; has: number; last: number; small_of: string | null; sent: number; created: number; state: "arriving" | "reading" | "ready" | "failed"; problem: string | null; source: Writing | null; first: string | null; maker: string | null; voice: number; heard: "waits" | "done" | "said" | "none" | "failed" | null; through: number | null; language: string | null; words: string | null; unheard: string | null; was: string | null; wants: string | null }
 
 /** A piece that doesn't go on from what is here. `has`: from where the file does. */
 export class Gap extends Refused {
@@ -64,8 +65,8 @@ function named(name: string): string {
 const stamp = ({ at, text }: Line): string => `[${at >= 3600 ? `${Math.floor(at / 3600)}:${String(Math.floor(at / 60) % 60).padStart(2, "0")}` : Math.floor(at / 60)}:${String(at % 60).padStart(2, "0")}] ${text}`
 /** All of it as one text. Some languages have nothing between two sentences. */
 const joined = ({ language = "", lines }: { language?: string; lines: Line[] }): string => lines.map((l) => l.text).join(/^(?:zh|yue|ja|th|lo|km|my)\b/.test(language) ? "" : " ")
-/** What was typed, and then what was said. */
-const added = (text: string, words: string): string => (text.endsWith(words) ? text : text.trim() ? `${text}\n\n${words}` : words)
+/** What a bot knows the words of a recording by. It stays the same when it is heard once more. */
+const wordsId = (file: string, bot: string): string => createHash("sha256").update(`${file} ${bot}`).digest("hex").replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, "$1-$2-$3-$4-$5")
 
 /** Its first bytes, which are enough to tell sound and video. */
 async function headOf(file: string): Promise<Buffer> {
@@ -265,7 +266,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       }
       const without = db.prepare(`SELECT b.bot FROM file_bots b JOIN files f ON f.id = b.file WHERE f.id = ? AND f.state = 'ready' AND ${withText} AND NOT EXISTS (SELECT 1 FROM long WHERE file = b.file AND bot = b.bot AND whole = 1) LIMIT 1`)
       for (let to; f && (to = without.get(id));) {
-        try { await long.save(a, { ...((f.maker ?? gotBy(chats.open(a), f)) === to.bot ? { id } : {}), kind: "file", bot: to.bot as string, name: f.name, file: id, texts: linesOf(textAt(a, f.disk)) }, signal) } catch (e) { if (e instanceof NotFound) continue; throw e }
+        try { await long.save(a, { ...((f.maker ?? gotBy(chats.open(a), f)) === to.bot ? { id } : f.heard === "done" ? { id: wordsId(id, to.bot as string) } : {}), kind: "file", bot: to.bot as string, name: f.name, file: id, texts: linesOf(textAt(a, f.disk)) }, signal) } catch (e) { if (e instanceof NotFound) continue; throw e }
         changed(a, id)
       }
     } catch (e) {
@@ -280,7 +281,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   /** Those that are heard now, or wait for it. */
   const heeded = new Map<string, AbortController>()
   /** Has what is said in it written out. A long one takes minutes, and holds up nothing but the messages that it came with. */
-  async function listen(a: Access, id: string, language?: string): Promise<void> {
+  async function listen(a: Access, id: string): Promise<void> {
     const db = chats.open(a), f = find(db, id), key = `${a.space}/${id}`
     if (!f || f.heard !== "waits" || !hearing || signal.aborted) return
     heeded.get(key)?.abort()
@@ -289,7 +290,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     const here = () => db.isOpen && !signal.aborted && !mine.signal.aborted && still(db, f) && find(db, id)?.heard === "waits"
     let shownAt = 0
     try {
-      const said = await hearing.hear(a.person, at(a, f.disk), { language, first: !!f.voice, signal: AbortSignal.any([signal, mine.signal]), look: !isVideo(f.type) || db.prepare("SELECT 1 FROM stills WHERE file = ?").get(id) ? undefined : { to: `${at(a, f.disk)}.stills`, took(all) {
+      const said = await hearing.hear(a.person, at(a, f.disk), { language: f.wants ?? undefined, first: !!f.voice, signal: AbortSignal.any([signal, mine.signal]), look: !isVideo(f.type) || db.prepare("SELECT 1 FROM stills WHERE file = ?").get(id) ? undefined : { to: `${at(a, f.disk)}.stills`, took(all) {
         if (!here()) return
         const put = db.prepare("INSERT INTO stills (file, at, wide, high, start, size) VALUES (?, ?, ?, ?, ?, ?)")
         let start = 0
@@ -305,30 +306,41 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (!f.voice && said.lines.length) await fs.promises.writeFile(textAt(a, f.disk), `{}\n${said.lines.map((l) => JSON.stringify({ text: `${stamp(l)}\n` })).join("\n")}\n`, { mode: 0o600 })
       if (!here()) return
       transaction(db, () => {
-        const was = db.prepare("SELECT words FROM files WHERE id = ?").get(id)!.words as string | null, words = f.voice && said.lines.length ? joined(said) : null
-        // Heard once more, models get it anew.
+        const words = f.voice && said.lines.length ? joined(said) : null
+        // Heard once more, models get it anew, except where the person had that forgotten.
         db.prepare("DELETE FROM long WHERE file = ?").run(id)
-        db.prepare("UPDATE message_files SET told = NULL, went = NULL, whole = NULL WHERE file = ?").run(id)
-        db.prepare("UPDATE files SET heard = ?, through = NULL, language = ?, words = ?, unheard = NULL WHERE id = ?").run(said.lines.length ? (f.voice ? "said" : "done") : "none", said.language ?? null, words, id)
-        if (words !== null) speak(db, id, was, words)
+        db.prepare(`UPDATE message_files AS x SET told = NULL, went = NULL, whole = NULL WHERE file = ? AND NOT ${isEmptied}`).run(id)
+        db.prepare("UPDATE files SET was = NULL, wants = NULL, heard = ?, through = NULL, language = ?, words = ?, unheard = NULL WHERE id = ?").run(said.lines.length ? (f.voice ? "said" : "done") : "none", said.language ?? null, words, id)
+        if (f.voice) speak(db, id, words)
       })
       changed(a, id)
       read(a, id)
     } catch (e) {
       if (!here()) return
       if (!(e instanceof Refused)) console.error(`A recording couldn't be heard: ${(e as Error).name} ${(e as Error).message}`)
-      db.prepare("UPDATE files SET heard = 'failed', through = NULL, unheard = ? WHERE id = ?").run(e instanceof Refused ? e.message : "Something went wrong while it was written out.", id)
+      unheard(db, id, e instanceof Refused ? e.message : "Something went wrong while it was written out.")
       changed(a, id)
     } finally { if (heeded.get(key) === mine) heeded.delete(key) }
   }
-  /** What the person said aloud is in their message like what they type. In a transaction. */
-  function speak(db: Db, id: string, was: string | null, words: string): void {
-    const now = (text: string) => (was !== null && text.endsWith(was) ? text.slice(0, -was.length) + words : added(text, words))
-    for (const m of db.prepare("SELECT m.id, m.text, m.chat, x.name FROM message_files x JOIN messages m ON m.id = x.message WHERE x.file = ?").all(id)) {
-      db.prepare("UPDATE messages SET text = ? WHERE id = ?").run(now(m.text as string), m.id!)
-      db.prepare("UPDATE chats SET title = ? WHERE id = ? AND kind = 'session' AND title IN (?, ?)").run(titleOf(words), m.chat!, titleOf(m.name as string), was === null ? "" : titleOf(was))
+  /** Nobody hears it now. If it was heard before, that holds again. */
+  const unheard = (db: Db, id: string, why: string | null) => db.prepare("UPDATE files SET heard = coalesce(was, 'failed'), was = NULL, wants = NULL, through = NULL, unheard = ? WHERE id = ?").run(why, id)
+  /** What the person said aloud is in their message like what they type. Null: nobody speaks after all. In a transaction. */
+  function speak(db: Db, id: string, words: string | null): void {
+    const saidIn = db.prepare("SELECT words FROM message_files WHERE message = ? AND words IS NOT NULL ORDER BY nr"), all = (m: string) => saidIn.all(m).map((r) => r.words as string)
+    for (const m of db.prepare("SELECT m.id, m.text, m.chat, m.created, x.name, x.words FROM message_files x JOIN messages m ON m.id = x.message WHERE x.file = ? AND m.sender = 'person'").all(id) as { id: string; text: string; chat: string; created: number; name: string; words: string | null }[]) {
+      const typed = typedOf(m.text, all(m.id))
+      db.prepare("UPDATE message_files SET words = ? WHERE message = ? AND file = ?").run(words, m.id, id)
+      const text = withSaid(typed, all(m.id))
+      db.prepare("UPDATE messages SET text = ? WHERE id = ?").run(text, m.id)
+      // What was forgotten of what they said could be anywhere in the new words.
+      if (m.words !== null) db.prepare("UPDATE OR REPLACE hidden SET start = min(start, ?), length = ? WHERE message = ? AND start + length > ?").run(typed.length, allOfIt, m.id, typed.length)
+      // Bots may have looked for what is worth remembering while there were no words yet.
+      else if (words !== null) db.prepare("UPDATE chats SET noticed = min(noticed, ?) WHERE id = ?").run(m.created - 1, m.chat)
+      // The chat is called by its first message, unless the person gave it a name.
+      const was = m.text.trim() ? m.text : m.name
+      db.prepare("UPDATE chats SET title = ? WHERE id = ? AND kind = 'session' AND title = ? AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = chats.id AND sender = 'person' AND created < ?)").run(titleOf(text.trim() ? text : m.name), m.chat, titleOf(was), m.created)
     }
-    for (const w of db.prepare("SELECT w.nr, w.text FROM waiting_files x JOIN waiting w ON w.nr = x.waiting WHERE x.file = ? AND w.text IS NOT NULL").all(id)) db.prepare("UPDATE waiting SET text = ? WHERE nr = ?").run(now(w.text as string), w.nr!)
+    db.prepare("UPDATE waiting_files SET words = ? WHERE file = ?").run(words, id)
   }
 
   /** By file: the last piece that is being written. Two devices can send the same one at once. */
@@ -424,6 +436,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const db = chats.open(a), known = new Set(db.prepare("SELECT disk FROM files WHERE state <> 'failed'").all().map((r) => r.disk as string)), there = fs.existsSync(folder(a)) ? fs.readdirSync(folder(a)) : []
       wipe(a, [...new Set(there.map((n) => n.replace(/\.(?:text|sound|stills)$/, "")))].filter((n) => !known.has(n)))
       sweep(a)
+      db.exec("UPDATE files SET through = NULL WHERE heard = 'waits' AND through IS NOT NULL") // it begins anew
       for (const f of db.prepare("SELECT id FROM files WHERE heard = 'waits'").all()) void listen(a, f.id as string)
       for (const f of db.prepare(`SELECT id FROM files f WHERE state = 'reading' OR (state = 'ready' AND ${withText} AND EXISTS (SELECT 1 FROM file_bots b WHERE b.file = f.id AND NOT EXISTS (SELECT 1 FROM long WHERE file = f.id AND bot = b.bot AND whole = 1)))`).all()) read(a, f.id as string)
       for (const c of chatsToLookAt(db)) look(a, c)
@@ -493,18 +506,18 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const db = chats.open(a), f = get(db, id)
       if (f.state !== "ready" || !isMedia(f.type)) throw new Refused("There is nothing to hear in this file.")
       if (language === null) {
-        if (f.heard === "waits") { heeded.get(`${a.space}/${id}`)?.abort(); db.prepare("UPDATE files SET heard = 'failed', through = NULL, unheard = 'You went on without it.' WHERE id = ?").run(id); changed(a, id) }
+        if (f.heard === "waits") { heeded.get(`${a.space}/${id}`)?.abort(); unheard(db, id, f.was === null ? "You went on without it." : null); changed(a, id) }
         return shown(db)(get(db, id))
       }
       if (!hearing?.on()) throw new Refused("Hearing is turned off on this Fenir.")
       if (language !== undefined && !hearing.knows(language)) throw new Refused("Fenir doesn't know this language.")
-      db.prepare("UPDATE files SET heard = 'waits', through = NULL, unheard = NULL WHERE id = ?").run(id)
+      db.prepare("UPDATE files SET was = CASE WHEN heard = 'waits' THEN was WHEN heard <> 'failed' THEN heard END, heard = 'waits', wants = ?, through = NULL, unheard = NULL WHERE id = ?").run(language ?? null, id)
       changed(a, id)
-      void listen(a, id, language)
+      void listen(a, id)
       return shown(db)(get(db, id))
     },
-    /** What a person wrote, with what they said aloud in these files, as far as it is known. */
-    withWords: (db: Db, ids: string[], text: string): string => ids.reduce((t, id) => { const f = find(db, id); return f?.words ? added(t, f.words) : t }, text),
+    /** What a person said aloud in these files, as far as it is known. */
+    saidIn: (db: Db, ids: string[]): string[] => ids.flatMap((id) => find(db, id)?.words ?? []),
     /** Whether a person made all of these themselves, by speaking. */
     ownVoice: (db: Db, ids: string[]): boolean => ids.every((id) => find(db, id)?.voice === 1),
     /** Where its bytes are, once all are there. `type`: what a browser is told that it is. */
@@ -614,8 +627,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       for (const [nr, id] of ids.entries()) {
         const f = get(db, id)
         if (f.state === "failed") throw new Refused(`"${f.name}" can't be sent. ${f.problem}`)
-        if (waits) db.prepare("INSERT INTO waiting_files (waiting, nr, file, name) SELECT nr, ?, ?, ? FROM waiting WHERE id = ?").run(nr, id, f.name, message)
-        else db.prepare("INSERT INTO message_files (message, nr, file, name) VALUES (?, ?, ?, ?)").run(message, nr, id, f.name)
+        if (waits) db.prepare("INSERT INTO waiting_files (waiting, nr, file, name, words) SELECT nr, ?, ?, ?, ? FROM waiting WHERE id = ?").run(nr, id, f.name, f.words, message)
+        else db.prepare("INSERT INTO message_files (message, nr, file, name, words) VALUES (?, ?, ?, ?, ?)").run(message, nr, id, f.name, f.words)
         db.prepare("INSERT INTO file_bots (file, bot, given) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET given = max(given, excluded.given)").run(id, bot, Number(!waits))
         if (!waits) db.prepare("UPDATE files SET sent = 1 WHERE id = ?").run(id)
       }

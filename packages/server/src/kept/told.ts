@@ -15,6 +15,9 @@ export const deleted = (name: string) => between(`${nameOf(name)}: the person de
 /** Without its text, which has something that the person had the bot forget. */
 export const emptied = (name: string, long?: string) => between(`${nameOf(name)}${long === undefined ? "" : `, ${codeOf(long)}`}. What was here of it was taken out.`)
 
+/** `x`: a file of a message that this was done to. */
+export const isEmptied = "coalesce(x.told LIKE '<from-file>%What was here of it was taken out.%</from-file>', 0)"
+
 /** Shares out what there is. Each gets the same at most, and what one doesn't need goes to the others. */
 export function shares(needs: number[], all: number): number[] {
   const given = needs.map(() => 0)
@@ -31,13 +34,13 @@ const kindOf = (type: string) => (isVideo(type) ? "video" : "sound recording")
 export const codesOf = (db: Db, message: string): string[] => db.prepare(`SELECT x.name, f.type, l.id, EXISTS (SELECT 1 FROM stills WHERE file = f.id) AS seen FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat JOIN files f ON f.id = x.file LEFT JOIN long l ON l.file = x.file AND l.bot = c.bot AND l.whole = 1 WHERE x.message = ? AND (l.id IS NOT NULL OR (f.state = 'ready' AND f.voice = 0 AND NOT (${withText}))) ORDER BY x.nr`).all(message)
   .map((f) => (f.id === null ? `[With it came ${isMedia(f.type as string) ? `the ${kindOf(f.type as string)} ${nameOf(f.name as string)}, ${f.seen ? "of which you get some pictures" : "which you can't hear or watch"}` : `the picture ${nameOf(f.name as string)}`}]` : `[With it came the file ${nameOf(f.name as string)}, ${codeOf(f.id as string)}]`))
 
-/** Puts what a task can't read with a tool at its first message: the pictures of the messages in this chat that it came from, and what didn't come or isn't there yet. What a forget took from models stays away until that is taken back. In the caller's transaction. */
+/** Puts what a task can't read with a tool at its first message: the pictures of the messages in this chat that it came from, and what didn't come or isn't there yet. What a forget took from models stays away until that is taken back. A video that the task can also read is told anew, as far as its own model has room. In the caller's transaction. */
 export function handOn(db: Db, chat: string, from: string[], to: string): void {
   const all = db.prepare(`SELECT x.message, x.nr FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
     WHERE m.chat = ? AND m.id IN (SELECT value FROM json_each(?)) AND (EXISTS (SELECT 1 FROM stills WHERE file = x.file) OR NOT EXISTS (SELECT 1 FROM long WHERE file = x.file AND bot = c.bot AND whole = 1)) ORDER BY m.created, x.nr`).all(chat, JSON.stringify(from))
   // Of one that hadn't come when this chat was answered, the task hears what holds when it begins.
   for (const [nr, x] of all.entries()) {
-    db.prepare("INSERT INTO message_files (message, nr, file, name, told, seen) SELECT ?, ?, x.file, x.name, CASE WHEN x.seen = 1 OR f.id IS NULL OR f.state = 'failed' THEN x.told END, x.seen FROM message_files x LEFT JOIN files f ON f.id = x.file WHERE x.message = ? AND x.nr = ?").run(to, nr, x.message!, x.nr!)
+    db.prepare(`INSERT INTO message_files (message, nr, file, name, told, seen) SELECT ?, ?, x.file, x.name, CASE WHEN f.id IS NULL OR f.state = 'failed' OR (x.seen = 1 AND f.heard IS NOT 'done') OR ${isEmptied} THEN x.told END, x.seen FROM message_files x LEFT JOIN files f ON f.id = x.file WHERE x.message = ? AND x.nr = ?`).run(to, nr, x.message!, x.nr!)
     db.prepare("INSERT INTO unseen (message, nr, forget) SELECT ?, ?, forget FROM unseen WHERE message = ? AND nr = ?").run(to, nr, x.message!, x.nr!)
   }
 }

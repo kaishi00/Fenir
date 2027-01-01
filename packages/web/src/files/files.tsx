@@ -25,7 +25,7 @@ const goes = (u: Upload, told: boolean) => (told ? "Waits for the connection" : 
 const Way = ({ of: u }: { of: Upload }) => <span className="ribbon" aria-hidden="true"><i style={{ width: `${wayOf(u) * 100}%` }} /></span>
 
 /** Of one that is all there. */
-const about = ({ heard: h, write, size }: Upload) => (h?.state === "waits" || (write && !h) ? writingOut(h?.through) : write && h ? h.state === "none" ? say("Nobody was heard in it. You can still send it") : `${h.problem ?? ""} ${say("You can still send it")}` : sizeOf(size))
+const about = ({ heard: h, write, size, state }: Upload) => (h?.state === "waits" || (write && !h && state !== "read") ? writingOut(h?.through) : write && h ? h.state === "none" ? say("Nobody was heard in it. You can still send it") : `${h.problem ?? ""} ${say("You can still send it")}` : sizeOf(size))
 /** Those in the message box. Each says how far it is, and can be taken out. */
 export function InBox({ where, onEmpty }: { where: string; onEmpty: () => void }) {
   const uploads = useStore(app, (a) => a.uploads), all = uploads.filter((u) => u.where === where), told = useStore(line, (l) => l.told), list = useRef<HTMLUListElement>(null)

@@ -29,8 +29,9 @@ export async function fetchInto(dir: string, f: File, signal: AbortSignal, got: 
     await out.sync()
     if (n !== f.size || hash.digest("hex") !== f.sha256) throw new Error("not the right file")
     signal.throwIfAborted()
+    clearTimeout(timer)
+    await out.close()
+    if (f.packed) await fs.promises.writeFile(part, gunzipSync(await fs.promises.readFile(part)), { flush: true })
+    fs.renameSync(part, to)
   } catch (e) { await out.close().catch(() => {}); fs.rmSync(part, { force: true }); throw e } finally { clearTimeout(timer) }
-  await out.close()
-  if (f.packed) await fs.promises.writeFile(part, gunzipSync(await fs.promises.readFile(part)), { flush: true })
-  fs.renameSync(part, to)
 }

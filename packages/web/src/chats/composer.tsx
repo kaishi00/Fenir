@@ -5,6 +5,7 @@ import { Icon } from "../icon.tsx"
 import { InBox, useDrop } from "../files/files.tsx"
 import { Speaking } from "../files/speak.tsx"
 import { add, inBox } from "../files/uploads.ts"
+import { entered } from "../server.ts"
 import { canRecord, record, type Recording } from "../files/voice.ts"
 import { move, onPhone, spring, touch } from "../motion.ts"
 import { go, pathOf, type Place } from "../places.ts"
@@ -123,13 +124,14 @@ export function Composer({ place, beside }: { place: Extract<Place, { id: "home"
       if (place.id === "home") go({ id: "chat", chat: to })
     }
   }
-  const latest = useRef(submit), [spoken, setSpoken] = useState<{ where: string; by?: Recording }>(), speaks = useRef(spoken)
+  const latest = useRef(submit), [spoken, setSpoken] = useState<{ where: string; times: number; by?: Recording }>(), speaks = useRef(spoken)
   latest.current = submit
   const setSpeaks = (s: typeof spoken) => { speaks.current = s; setSpoken(s) }
   async function speak() {
     if (speaks.current) return
+    if (inBox(where).length >= mostFiles) return setProblem(say("{n, plural, one {A message can have # file} other {A message can have up to # files}}, so there is no room for what you say. Take one out first.", { n: mostFiles }))
     setProblem("")
-    const mine: NonNullable<typeof spoken> = { where }, still = () => speaks.current === mine
+    const mine: NonNullable<typeof spoken> = { where, times: entered.times }, still = () => speaks.current === mine
     setSpeaks(mine)
     try {
       const by = await record(() => void done("keep"))
@@ -138,15 +140,16 @@ export function Composer({ place, beside }: { place: Extract<Place, { id: "home"
   }
   /** "keep": it stays in the message box where it began. */
   async function done(how: "send" | "write" | "keep" | "drop") {
-    const s = speaks.current
+    const s = speaks.current, send = latest.current // to where it goes now, whatever one presses meanwhile
     if (!s) return
     setSpeaks(undefined)
     if (!touch.matches) text.current?.focus()
     if (!s.by || how === "drop") return s.by?.drop()
     const said = await s.by.end()
+    if (s.times !== entered.times) return // they signed out, and it is nobody else's
     if (!said.size) return how === "keep" ? undefined : tell(say("Nothing was recorded yet. Speak, and press after that."))
     const why = add(s.where, [said], { write: how === "write" })
-    if (why) tell(why); else if (how === "send" && now.current === s.where) latest.current()
+    if (why) tell(why); else if (how === "send" && now.current === s.where && text.current) send()
   }
   // Whoever goes elsewhere finds what they said when they come back.
   useEffect(() => () => void done("keep"), [where])
