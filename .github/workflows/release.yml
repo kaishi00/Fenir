@@ -89,6 +89,9 @@ jobs:
       - name: Install and remove it (Linux and Mac)
         if: runner.os != 'Windows'
         run: |
+          # GitHub's Linux has a Node where sudo looks, which a person's computer hasn't.
+          if [ -e /usr/local/bin/node ] && [ "$RUNNER_OS" = Linux ]; then sudo mv /usr/local/bin/node /usr/local/bin/node.away; fi
+          if PATH=/usr/bin:/bin:/usr/sbin:/sbin sudo sh -c 'command -v node'; then echo "A Node is in reach, so this wouldn't show that Fenir brings its own"; exit 1; fi
           PATH=/usr/bin:/bin:/usr/sbin:/sbin FENIR_FROM="file://$PWD" sh < install.sh
           fenir status
           curl -fsS http://127.0.0.1:8420/ | grep '<title>'
@@ -134,4 +137,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-        run: gh release create "v$VERSION" files/* --draft --target "$GITHUB_SHA" --title "Fenir $VERSION" --notes ""
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "There is a release or a draft v$VERSION already. Delete the draft first, or choose another version."; exit 1; fi
+          gh release create "v$VERSION" files/* --draft --target "$GITHUB_SHA" --title "Fenir $VERSION" --notes ""
