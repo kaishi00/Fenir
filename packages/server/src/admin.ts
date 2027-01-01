@@ -255,7 +255,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
     const unknown = Object.keys(input).filter((k) => k !== "do" && !Object.hasOwn(what.takes, k) && input[k] !== null && input[k] !== "")
     if (unknown.length) throw new Refused(`\`${input.do as string}\` doesn't take ${unknown.map((k) => `"${k}"`).join(", ")}.`)
     const said = await what.run(w, input, { signal, check, room })
-    if (input.do !== "set" && Buffer.byteLength(JSON.stringify(said)) > room + 300) throw new Refused(`That is more than there is room for in this answer. Ask ${input.do === "problems" ? "for less, with days or most" : input.do === "models" ? "for less, with words" : "again in the next answer"}, or run \`fenir admin ${input.do as string}\`.`)
+    if (input.do !== "set" && Buffer.byteLength(JSON.stringify(said)) > room + 300) throw new Refused(`That is more than there is room for in this answer. Ask ${input.do === "problems" ? "for less, with days or most" : input.do === "models" ? "for less, with words" : "again in the next answer"}, or run \`fenir admin ${[input.do, ...["name", "bot"].filter((k) => input[k]).map((k) => `"${k}=${String(input[k])}"`)].join(" ")}\`, if you can run commands outside a box.${input.do === "settings" ? " The person can read it in the bot's profile, too." : ""}`)
     return said
   }
   const botOf = (a: Access, chat: string) => chats.get(a, chat).bot
