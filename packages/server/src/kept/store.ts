@@ -38,7 +38,7 @@ const leastFree = 1e9
 const leastMemory = 256 * 2 ** 20
 const noSpace = "There is no space left on Fenir's computer."
 /** Of a file that is here and waits to be read. */
-const waitsForSpace = `${noSpace} It is read once there is some.`
+const waitsForSpace = `${noSpace} It is read once there is some.`, waitsForMemory = "Fenir's computer has too little memory to read it now. Fenir tries again by itself."
 const isFull = (e: unknown): boolean => e instanceof NoSpace || ["ENOSPC", "EDQUOT"].includes((e as NodeJS.ErrnoException).code ?? "") || (e as { errcode?: number }).errcode === 13 // SQLite's
 const inMb = (bytes: number) => `${Number((bytes / 2 ** 20).toFixed(bytes < 10 * 2 ** 20 ? 1 : 0))} MB`
 
@@ -266,7 +266,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   /** Has its text read if that isn't done, and saves it for each bot that it was given to. */
   async function work(a: Access, id: string): Promise<void> {
     const db = chats.open(a), key = `${a.space}/${id}`, wait = later.get(key)?.wait ?? 60_000
-    let f: Row | undefined, full = false
+    let f: Row | undefined, waits: string | undefined
     later.delete(key)
     try {
       f = any(db, id)
@@ -287,7 +287,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
           return failWith(a, id)
         }
         roomFor(0)
-        const { type, left } = await readFile(textAt(a, f.disk), from, looks, signal, { memory: memory(), room, again: wait < 240_000, limits: reading })
+        const { type, left } = await readFile(textAt(a, f.disk), from, looks, signal, { memory: memory(), room, again: true, limits: reading })
         if (type === "application/zip" && left === undefined) throw new Refused(works)
         const { disk } = f, copies = transaction(db, () => (db.prepare("UPDATE files SET state = 'ready', type = ?, problem = ? WHERE id = ? AND disk = ?").run(type, left ?? null, id, disk).changes ? dropCopies(db, id) : undefined))
         if (copies) { wipe(a, copies); changed(a, id) }
@@ -302,16 +302,17 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (f && still(db, f)) {
         if (!(e instanceof Refused)) console.error(`A file couldn't be read: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
         // It was read, and only isn't saved for a bot yet, or its text has no place on a full disk.
-        full = isFull(e)
-        if (any(db, id)!.state === "ready" || full || (isTooMuch(e) && e.of === "ended")) later.set(key, { at: now() + (full ? Math.min(wait, 600_000) : wait), wait: Math.min(2 * wait, day), full })
+        const full = isFull(e)
+        waits = full ? waitsForSpace : isTooMuch(e) && e.of === "ended" ? waitsForMemory : undefined
+        if (any(db, id)!.state === "ready" || waits) later.set(key, { at: now() + wait, wait: Math.min(2 * wait, full ? 600_000 : waits ? 3600_000 : day), full })
         else fail(a, id, e instanceof Refused ? e.message : "Something went wrong on the server. Add the file again.")
-        if (full) try { if (db.prepare("UPDATE files SET problem = ? WHERE id = ? AND problem IS NULL").run(waitsForSpace, f.small_of ?? id).changes) changed(a, f.small_of ?? id) } catch { /* not even this has space now */ }
+        if (waits) try { if (db.prepare("UPDATE files SET problem = ?1 WHERE id = ?2 AND (problem IS NULL OR problem IN (?3, ?4) AND problem <> ?1)").run({ 1: waits, 2: f.small_of ?? id, 3: waitsForSpace, 4: waitsForMemory }).changes) changed(a, f.small_of ?? id) } catch { /* not even this has space now */ }
       }
     } finally {
       if (f && !signal.aborted) {
         const db = chats.open(a), of = f.small_of ?? id
         if (!still(db, f)) wipe(a, [f.disk]) // it was deleted meanwhile
-        if (!full && db.prepare("UPDATE files SET problem = NULL WHERE id = ? AND problem = ?").run(of, waitsForSpace).changes) changed(a, of)
+        if (!waits && db.prepare("UPDATE files SET problem = NULL WHERE id = ? AND problem IN (?, ?)").run(of, waitsForSpace, waitsForMemory).changes) changed(a, of)
       }
     }
   }
@@ -399,8 +400,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   const stalled = new Set<string>()
   function sweep(a: Access): void {
     const db = chats.open(a)
-    // What only waits for space doesn't get older.
-    for (const [key, { full }] of later) if (full && key.startsWith(`${a.space}/`)) fresh(db, key.slice(a.space.length + 1))
+    // What only waits for the computer doesn't get older.
+    for (const key of later.keys()) if (key.startsWith(`${a.space}/`)) fresh(db, key.slice(a.space.length + 1))
     for (const f of db.prepare("SELECT id, last FROM files WHERE state = 'arriving' AND last < ?").all(now() - stallsAfter) as { id: string; last: number }[]) {
       if (f.last < now() - day) fail(a, f.id, "Not all of it arrived. Add the file again.")
       else if (!stalled.has(`${a.space}/${f.id}`)) { stalled.add(`${a.space}/${f.id}`); changed(a, f.id) }
@@ -476,7 +477,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         const to = await fs.promises.open(file, f.has ? "r+" : "w", 0o600)
         try { for (let n = 0; n < more.length;) n += (await to.write(more, n, more.length - n, f.has + n)).bytesWritten; await to.datasync() } finally { await to.close() }
       } catch (e) {
-        if (isFull(e)) throw new NoSpace(noSpace)
+        if (isFull(e)) { fresh(db, id); throw new NoSpace(noSpace) }
         if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e
         fail(a, id, "What was here of this file is gone. Add it again.", f.disk)
         throw new Refused("What was here of this file is gone. Add it again.")

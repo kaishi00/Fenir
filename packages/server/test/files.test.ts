@@ -3,14 +3,16 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
+import { pathToFileURL } from "node:url"
 import { firstLargest, parseFile, parseFiles, parseSpaces, parseSteps, type AddedFile, type KeptFile, type Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { picturesWith } from "../src/kept/rows.ts"
 import { namedIn, names } from "../src/kept/store.ts"
 import { handOn, shares, tell } from "../src/kept/told.ts"
-import { bare, typeOf } from "../src/kept/types.ts"
+import { bare, readers, typeOf } from "../src/kept/types.ts"
 import { zipped } from "../src/zip.ts"
 import { app, model, type Device } from "./app.ts"
 import { clip as media } from "../../../e2e/clips.ts"
@@ -207,6 +209,28 @@ describe("adding", { tags: ["file.add"] }, () => {
     t.mock.restoreAll()
     free = real
     h.forward(61_000)
+    await h.over(id)
+    const { state, problem } = await h.get(id)
+    assert.deepEqual([state, problem], ["ready", undefined])
+  })
+  test("one whose reader the computer ends again and again waits, says so, and is read once that is over", { skip: process.platform === "win32" }, async (t) => {
+    const h = await home(t), dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-killed-")), killed = path.join(dir, "reader.ts"), usual = readers["text/plain"]!
+    fs.writeFileSync(killed, `export const read = () => process.kill(process.pid, "SIGKILL")`)
+    const back = () => Object.defineProperty(readers, "text/plain", { configurable: true, enumerable: true, writable: true, value: usual })
+    t.after(() => { back(); fs.rmSync(dir, { recursive: true, force: true }) })
+    let times = 0
+    Object.defineProperty(readers, "text/plain", { configurable: true, enumerable: true, get: () => { times++; return pathToFileURL(killed) } })
+    const { id } = await h.begin("notes.txt", 30)
+    await h.put(id, 0, "The key hangs behind the door.")
+    for (let n = 1; n <= 5; n++) {
+      await until("another try", () => times >= n)
+      await until("what it waits for", async () => /too little memory to read it now/.test((await h.get(id)).problem ?? ""))
+      assert.equal((await h.get(id)).state, "reading")
+      if (n < 5) { await new Promise((r) => setTimeout(r, 200)); h.forward(3600_000) }
+    }
+    back()
+    await new Promise((r) => setTimeout(r, 300))
+    h.forward(3600_000)
     await h.over(id)
     const { state, problem } = await h.get(id)
     assert.deepEqual([state, problem], ["ready", undefined])

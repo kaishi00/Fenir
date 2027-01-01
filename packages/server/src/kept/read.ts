@@ -70,6 +70,7 @@ export async function readFile(to: string, file: string, type: string, signal: A
           at = end
         } catch (e) {
           if (!isTooMuch(e)) throw e
+          if (e.of === "ended" && again && most <= parts.text / smallest) throw e
           if (e.of === "room" || most <= parts.text / smallest) return { type, left: leave(at ? `Fenir could read only the first ${Math.floor(at / size * 100)}% of it` : "Fenir couldn't read what is in it", e) }
           most = Math.ceil(most / 2)
         }
