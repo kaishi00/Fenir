@@ -46,7 +46,7 @@ export function AppBrowser({ app, chat, bot }: { app: App; chat: string; bot: Bo
     look()
     return () => cancelAnimationFrame(next)
   }, [app])
-  const s = now.stand, who = !s ? "" : s.paused ? "paused" : s.turn === "bot" ? "bot" : s.waits ? "soon" : "person", was = useRef(who)
+  const s = now.stand, who = !s ? "" : s.paused ? "paused" : s.turn === "bot" ? "bot" : s.waits && s.asks === undefined ? "soon" : "person", was = useRef(who)
   useLayoutEffect(() => { if (was.current !== who) { was.current = who; rise(bar.current) } }, [who])
   /** Says what didn't count, until the next thing that does. */
   const ask = (what: object) => void app.browser(what).then((done) => setTrouble(done === false), () => setTrouble(true)), act = (input: object) => ask({ do: "input", input }), turn = (to: "bot" | "person") => ask({ do: "turn", turn: to })

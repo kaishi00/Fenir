@@ -34,8 +34,8 @@ function place(holds = "", typed: string[] = []) {
   return p
 }
 
-async function home(t: TestContext) {
-  const server = openServer(folder(t)), people = openPeople(server), appAsks = openAppAsks(server, people, { aliveMs: 100 }), web = serve(server, { people, appAsks }), owner = await people.setUp(people.setUpCode()!, "Ana", password, "The start")
+async function home(t: TestContext, aliveMs = 100) {
+  const server = openServer(folder(t)), people = openPeople(server), appAsks = openAppAsks(server, people, { aliveMs }), web = serve(server, { people, appAsks }), owner = await people.setUp(people.setUpCode()!, "Ana", password, "The start")
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   const base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
@@ -173,6 +173,14 @@ test("only the device that was asked can answer", { tags: ["browser.app", "house
   assert.ok(await acting instanceof OutcomeUnknown)
   await held.promise
   assert.equal((await h.call(ana.secret, "POST", "/v1/app/answers", { asks, n, result: { done: "yes", page } })).status, 401)
+})
+
+test("signing out ends an app at once, also right after it came", { tags: ["browser.app", "household.isolation"] }, async (t) => {
+  const h = await home(t, 3_600_000), { ana } = h // nobody looks at its session before the test is over
+  await h.app(ana.secret)
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  await h.call(ana.secret, "DELETE", `/v1/devices/${ana.me.session}`)
+  await until("the end of it", () => !h.appAsks.connected(ana.me.session))
 })
 
 test("a new password ends the other devices' apps, and a paired computer's secret opens none", { tags: ["browser.app"] }, async (t) => {
