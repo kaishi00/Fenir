@@ -53,9 +53,17 @@ export function openLog(dir: string, o: { now?: () => number; part?: number; mb?
     },
     /** Its lines, one file after the other, the newest first, each with the oldest line first. So a large log never has to be in memory at once, and others get their turn in between. `words`: only lines that have them. */
     async *read(words?: string): AsyncGenerator<string[]> {
-      const all = ["said.log", ...(fs.existsSync(dir) ? older().reverse() : [])], has = words?.toLowerCase()
-      // One that is the newest now can be an older one by then, and the oldest can be gone.
-      for (const f of all) yield (await fs.promises.readFile(path.join(dir, f), "utf8").catch(() => "")).split("\n").filter((l) => l && (!has || l.toLowerCase().includes(has)))
+      const has = words?.toLowerCase(), newest = () => parseInt((fs.existsSync(dir) && older().at(-1)?.slice(5)) || "0")
+      const linesOf = async (f: string): Promise<string[]> => {
+        try { return (await fs.promises.readFile(path.join(dir, f), "utf8")).split("\n").filter((l) => l && (!has || l.toLowerCase().includes(has))) }
+        catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" ? [] : [`(A part of the log couldn't be read: ${whatFailed(e)})`] } // the oldest can be gone by now
+      }
+      // While the newest is read, it can become an older one. Then once more, so that none is missed.
+      let last: number, lines: string[]
+      do { last = newest(); lines = await linesOf("said.log") } while (newest() !== last)
+      const rest = fs.existsSync(dir) ? older().filter((f) => parseInt(f.slice(5)) <= last).reverse() : []
+      yield lines
+      for (const f of rest) yield await linesOf(f)
     },
     /** Whether something older was taken away, because there was no more room for it. */
     gone: (): boolean => fs.existsSync(dir) && parseInt(older()[0]?.slice(5) ?? "1") > 1,

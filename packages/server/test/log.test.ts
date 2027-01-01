@@ -53,3 +53,15 @@ test("no line of the log has an error's own words where it is about something of
   assert.ok(lines.length > 5)
   assert.deepEqual(lines.filter((l) => !known.some((k) => l.startsWith(k)) && !l.includes("e instanceof Passes ? e.message : whatFailed(e)")), [])
 })
+
+test("a log that goes on while it is read loses no line, and a part that can't be read is named", async (t) => {
+  const dir = folder(t), log = openLog(dir, { part: 200, mb: () => null })
+  log.add("the first")
+  const reading = read(log, {})
+  log.add("x".repeat(160)) // no more room, so the first one is in an older file now
+  assert.deepEqual((await reading).map((l) => l.slice(25, 34)), ["the first", "xxxxxxxxx"])
+  fs.mkdirSync(path.join(dir, "said-2.log"))
+  const all = await read(log, { words: "first" })
+  assert.equal(all.length, 2)
+  assert.ok(all.some((l) => l.endsWith("the first")) && all.some((l) => /couldn't be read: Error E[A-Z]+\)$/.test(l)))
+})

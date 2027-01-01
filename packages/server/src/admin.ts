@@ -195,14 +195,14 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
     },
     logs: {
       says: "The last lines of Fenir's own log", takes: { lines: "How many, 50 if left out. A command can take up to 16 MB at once", words: "Only lines that have this in them", skip: "How many of the last ones to leave out, to read on further back" },
-      async run(_, input, { room: free, signal }) {
+      async run(_, input, { room: free, check }) {
         const lines = number(input.lines, "lines", 50), words = maybe(input.words, "words"), skip = number(input.skip, "skip", 0, undefined, 0), room = Math.min(free, mostAtOnce)
         if (!o.log) throw new Refused("This Fenir keeps no log.")
         // From the newest line back, and only counted once there are enough, so that a large log is never in memory.
         const some: string[] = []
         let seen = 0, size = 0, full = false, cut = false
         for await (const part of o.log.read(words)) {
-          signal.throwIfAborted()
+          check() // it can have been switched off meanwhile
           for (const line of part.reverse()) {
             if (seen++ < skip || full || (full = some.length >= lines)) continue
             if (!(full = (size += Buffer.byteLength(JSON.stringify(line)) + 1) > room)) some.push(line)
@@ -216,8 +216,9 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
     },
     models: {
       says: "The models there are, and accounts whose list couldn't be read", takes: { words: "Only models that have this in their name" },
-      async run({ a }, input) {
+      async run({ a }, input, { check }) {
         const words = maybe(input.words, "words")?.toLowerCase() ?? "", { models, problems, loading } = await has.models.list(a)
+        check()
         return { models: models.filter((m) => `${nameOf(a, m.ref)} ${m.name}`.toLowerCase().includes(words)).map((m) => ({ model: nameOf(a, m.ref), name: m.name, from: m.accountName, ...(m.efforts.length ? { efforts: m.efforts } : {}), ...(m.fast ? { fast: true } : {}) })), problems, loading }
       },
     },

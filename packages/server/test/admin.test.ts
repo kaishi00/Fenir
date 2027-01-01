@@ -148,6 +148,24 @@ describe("a bot that may administer Fenir", () => {
     assert.equal((await h.admin(key!, { do: "logs", lines: 100_000 })).body.answer.lines.length, 9001)
   })
 
+  test("who may no longer look gets nothing of a log that is being read", { tags: ["admin.allow"] }, async (t) => {
+    let go = () => {}, reading = 0
+    const log = { async *read() { reading++; await new Promise<void>((done) => { go = done }); yield ["the walnut line"] }, gone: () => false } as unknown as Log
+    const h = await home(t, { log }), sent = await h.sent(), key = sent.key!
+    const ask = async (meanwhile: () => Promise<unknown>) => {
+      const before = reading, r = h.admin(key, { do: "logs" })
+      await until("the reading", async () => reading > before)
+      await meanwhile()
+      go()
+      return JSON.stringify((await r).body)
+    }
+    assert.match(await ask(async () => {}), /walnut/)
+    assert.doesNotMatch(await ask(() => h.allow(false)), /walnut/)
+    await h.allow(true)
+    assert.match(await ask(async () => {}), /walnut/)
+    assert.doesNotMatch(await ask(() => h.sync([{ id: sent.id, space: sent.space, state: "settled", outcome: { kind: "ended", exitCode: 0 } }])), /walnut/)
+  })
+
   test("a very large log is read in parts, and it hears when something older is gone", { tags: ["admin.do"] }, async (t) => {
     const dir = folder(t), log = openLog(dir, { mb: () => null }), h = await home(t, { log }), { key } = await h.sent()
     for (let n = 3; n < 23; n++) fs.writeFileSync(path.join(dir, `said-${n}.log`), Array.from({ length: 10_000 }, (_, i) => `${String(n * 10_000 + i).padStart(6)} ${"x".repeat(92)}\n`).join(""))
