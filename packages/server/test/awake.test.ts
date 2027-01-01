@@ -66,7 +66,7 @@ test("the system's own way starts, and ends when it is told to", { skip: !holds(
   p.on("close", () => { closed = true })
   try {
     await new Promise((go) => setTimeout(go, 8000))
-    assert.equal(p.exitCode, null, said)
+    assert.deepEqual([p.exitCode, p.signalCode, closed], [null, null, false], said)
     p.kill()
     await until("its process to end", () => p.exitCode !== null || p.signalCode !== null, 20_000)
     await until("what it says to end", () => closed, 20_000)
