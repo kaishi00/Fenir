@@ -21,7 +21,7 @@ import { handOn } from "./kept/told.ts"
 import { handFiles, handText, worksFor } from "./handing.ts"
 import { nameTo, unreadable } from "./long/store.ts"
 import { came, stuck } from "./loops.ts"
-import { anew, askedAtRest, atLimit, beforeIt, begun, circle, goOnNow, groupOf, groupRow, hasAsked, historyOf, isUsedUp, leftOpen, questionsTo, readBy, ready, repair, settle, toTell, usedInGroup, waitAgain, waitFor, waitNoMore } from "./together.ts"
+import { anew, askedAtRest, atLimit, beforeIt, begun, circle, goOnNow, groupOf, groupRow, hasAsked, historyOf, isUsedUp, leftOpen, questionsTo, readBy, ready, repair, settle, toldIn, toTell, usedInGroup, waitAgain, waitFor, waitNoMore } from "./together.ts"
 import { takenIn, usedByTask } from "./tokens.ts"
 import { lastWords, turnsOf } from "./turns.ts"
 import { hold as holdWaiting } from "./waiting.ts"
@@ -735,6 +735,12 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       next(a)
     },
     history(a: Access, chat: string): ReturnType<typeof historyOf> { find(a, chat); return historyOf(chats.open(a), chat) },
+    /** Those that a bot started for one thing, and a page of what they told each other. */
+    group(a: Access, group: string, before?: string): { group: Group } & ReturnType<typeof toldIn> {
+      const db = chats.open(a), g = groupRow(db, group)
+      if (!g) throw new NotFound()
+      return { group: groupOf(db, g), ...toldIn(db, group, before) }
+    },
     /** How many tokens those of a group may use together. Those that waited for more go on. */
     limitTogether(a: Access, group: string, most: number | null): Group {
       const db = chats.open(a), g = groupRow(db, group)

@@ -143,14 +143,17 @@ const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", 
  * `why`: what it waits for: more tokens, a model that is at its limit, an answer from the person, their yes to something that it asked first, their word after the server stopped twice in the same step, or other tasks that it begins after. "unsaid", with "partly": it ended without saying how it came out. "before", with "failed": it never began, since one of those isn't done. "nothing", with "done": a run of a scheduled task that had nothing to tell.
  * `until`: when it goes on by itself, if it does. `used` of at most `most` tokens, as far as anybody knows. `most`: null for as many as it needs, or for what its group may use. `ended`: null while it isn't.
  * `schedule`: only for a run of a scheduled task, which one it is.
- * `last`: how the last thing that it wrote begins, for a list. `group`: what its bot started for one thing, if it is one of several. `waits`: the tasks that it waits for now. `begun`: it waits for them in the middle of its work, for an answer or for what its helpers do. `used` is with its helpers. `giver`: the bot that handed it over, if that isn't the one that does it. `allowed`: what it used that only the person's exception let it use.
+ * `last`: how the last thing that it wrote begins, for a list. `group`: what its bot started for one thing, if it is one of several. `topic`: how what the person wrote begins that led to that, if they wrote something. `waits`: the tasks that it waits for now. `begun`: it waits for them in the middle of its work, for an answer or for what its helpers do. `used` is with its helpers. `giver`: the bot that handed it over, if that isn't the one that does it. `allowed`: what it used that only the person's exception let it use.
  */
-export type Task = { from: string; goal: string; state: (typeof taskStates)[number]; why: (typeof reasons)[number] | null; until: number | null; most: number | null; used: number; ended: number | null; last: string; group: string | null; waits: string[]; begun?: true; schedule?: string; code?: { repository: string | null; name: string; branch: string }; giver?: string; allowed?: Exception["of"][] }
+export type Task = { from: string; goal: string; state: (typeof taskStates)[number]; why: (typeof reasons)[number] | null; until: number | null; most: number | null; used: number; ended: number | null; last: string; group: string | null; topic?: string; waits: string[]; begun?: true; schedule?: string; code?: { repository: string | null; name: string; branch: string }; giver?: string; allowed?: Exception["of"][] }
 export const handedRights = ["web", "browser", "commands"] as const
 /** The person's word that `doer` may use this for `giver`, although `giver` may not. It never lets it do more than it may do itself. */
 export type Exception = { id: string; giver: string; doer: string; of: (typeof handedRights)[number]; at: number }
 /** Tasks that a bot started for one thing. Together they may use `most` tokens, or as many as they need if that is null. `from`: the chat they belong to. */
 export type Group = { id: string; from: string; tasks: string[]; most: number | null; used: number }
+const between = ["finding", "question", "answer"] as const
+/** What one of them told or asked another. `from`: null once that is deleted. */
+export type Between = { id: string; kind: (typeof between)[number]; from: string | null; to: string; text: string; created: number }
 /** What a task was from `at` on, and whose doing that was. */
 export type Step = { at: number; state: Task["state"]; why: Task["why"]; by: "person" | "bot" | "fenir" }
 /**
@@ -395,12 +398,13 @@ function parseTask(x: unknown): Task {
   return {
     from: id(t.from, "from"), goal: text(t.goal, "goal"), state: oneOf(t.state, "state", taskStates), why: reasons.find((r) => r === t.why) ?? null,
     until: or0(t.until, "until"), most: or0(t.most, "most"), used: integer(t.used, "used"), ended: or0(t.ended, "ended"), last: t.last === undefined ? "" : text(t.last, "last"),
-    group: t.group === undefined || t.group === null ? null : id(t.group, "group"), waits: t.waits === undefined ? [] : list(t.waits, "waits", (x) => id(x, "waits")), ...(t.begun === true ? { begun: true as const } : {}), ...(t.schedule === undefined ? {} : { schedule: id(t.schedule, "schedule") }),
+    group: t.group === undefined || t.group === null ? null : id(t.group, "group"), ...(t.topic === undefined ? {} : { topic: text(t.topic, "topic") }), waits: t.waits === undefined ? [] : list(t.waits, "waits", (x) => id(x, "waits")), ...(t.begun === true ? { begun: true as const } : {}), ...(t.schedule === undefined ? {} : { schedule: id(t.schedule, "schedule") }),
     ...(t.code === undefined || t.code === null ? {} : { code: parseCode(t.code) }),
     ...(t.giver === undefined ? {} : { giver: id(t.giver, "giver"), allowed: list(t.allowed, "allowed", (x) => handedRights.find((r) => r === x)).filter((r) => r !== undefined) }), // an older server has neither
   }
 }
 
+export const parseBetween = (x: unknown): Between => { const m = object(x, "told"); return { id: id(m.id), kind: oneOf(m.kind, "kind", between), from: m.from === null ? null : id(m.from, "from"), to: id(m.to, "to"), text: text(m.text, "text"), created: integer(m.created, "created") } }
 export const parseException = (x: unknown): Exception => { const h = object(x, "handing"); return { id: id(h.id, "id"), giver: id(h.giver, "giver"), doer: id(h.doer, "doer"), of: oneOf(h.of, "of", handedRights), at: integer(h.at, "at") } }
 /** What a newer server knows can always be shown as text. */
 const sourceOf = (x: unknown): Writing => writings.find((s) => s === x) ?? "text"

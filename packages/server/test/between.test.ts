@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
-import type { Message } from "@fenir/protocol"
+import { parseBetween, type Between, type Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
 import { openChats } from "../src/chats.ts"
@@ -70,6 +70,30 @@ describe("what one found", { tags: ["task.tell"] }, () => {
     assert.match(heard, /nobody has dealt with it:\\n- About \\"Ended\\", from \\"Prices\\": The shop closes in May/)
     assert.equal(heard.split("The shop closes in May").length, 2) // of the others it was read
     assert.ok((await messages()).every((x) => x.from !== "person" || x.text === "Do these"))
+  })
+
+  test("the person sees what they said to each other, the latest first, and what of theirs led to it", async (t) => {
+    const { a, ana, plans, go, get, rest } = await setup(t)
+    const all = await plans({ Asks: [note("a"), others({ to: ["Tells"], say: "Which key?", ask: true }), "say Done"], Tells: [note("t"), others({ to: ["Asks"], say: "It is the other key", shows: "door.txt" }), note("t2"), "say The red one"] })
+    await go("t")
+    await until("its next step", async () => (await a.messages(ana, all.Asks!)).some((m) => m.from === "fenir" && m.card?.kind === "finding"))
+    await go("a")
+    await until("the question", async () => (await get(all.Asks!)).task.waits.length === 1)
+    await go("t2")
+    await rest(2)
+    const { group, topic } = (await get(all.Asks!)).task, seen = await a.ok(ana, "GET", `/v1/groups/${group}`)
+    assert.equal(topic, "Do these")
+    assert.deepEqual([seen.group.tasks, seen.next], [[all.Asks, all.Tells], null])
+    assert.deepEqual(seen.told.map(parseBetween).map((m: Between) => [m.kind, m.from, m.to]), [["answer", all.Tells, all.Asks], ["question", all.Asks, all.Tells], ["finding", all.Tells, all.Asks]])
+    assert.match(seen.told[2].text, /^It is the other key/)
+    // A page at a time, and one that is gone has no name any more.
+    const db = a.db(ana), add = db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, card) VALUES (?, ?, 1, ?, ?, 'fenir', json_object('kind', 'finding', 'task', ?, 'title', 'Tells'))")
+    for (let i = 0; i < 60; i++) add.run(randomUUID(), all.Asks!, 1e13 + i, `Number ${i}`, all.Tells!)
+    const first = await a.ok(ana, "GET", `/v1/groups/${group}`), second = await a.ok(ana, "GET", `/v1/groups/${group}?before=${first.next}`)
+    assert.deepEqual([first.told.length, first.told[0].text, second.told.length, second.told[0].text, second.next], [50, "Number 59", 13, "Number 9", null])
+    await a.ok(ana, "DELETE", `/v1/chats/${all.Tells}`, { title: "Tells" })
+    assert.equal((await a.ok(ana, "GET", `/v1/groups/${group}`)).told[0].from, null)
+    assert.equal((await a.call(ana, "GET", `/v1/groups/${randomUUID()}`)).status, 404)
   })
 
   test("what comes while it writes its last words costs no further request, and the bot hears of it", async (t) => {

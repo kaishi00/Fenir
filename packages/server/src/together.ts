@@ -1,7 +1,7 @@
 // Which task waits for which, and what holds for all that a bot started for one thing. Only this
 // file writes who waits, so every wait goes through the same look for a circle, whatever it is for.
 // Nothing here answers or lets anything run: that is in tasks.ts. All of it is in the caller's transaction.
-import type { Group, Step, Task } from "@fenir/protocol"
+import type { Between, Group, Step, Task } from "@fenir/protocol"
 import { titleFor } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { idleMost } from "./loops.ts"
@@ -94,6 +94,20 @@ const membersOf = (db: Db, group: string) => db.prepare("SELECT t.chat FROM task
 export const usedInGroup = (db: Db, g: GroupRow): number => usedByGroup(db, g.id) + g.gone
 export function groupOf(db: Db, g: GroupRow): Group {
   return { id: g.id, from: g.chat, tasks: membersOf(db, g.id), most: g.most || null, used: usedInGroup(db, g) }
+}
+/** How the message of the person begins that the bot started it for. Undefined if something else led to it, such as what Fenir said. */
+export function topicOf(db: Db, group: string): string | undefined {
+  const m = db.prepare("SELECT m.sender, substr(m.text, 1, 400) AS text FROM messages g JOIN messages m ON m.chat = g.chat AND m.created < g.created AND m.sender <> 'model' WHERE g.id = ? ORDER BY m.created DESC LIMIT 1").get(group) as { sender: string; text: string } | undefined
+  return m?.sender === "person" && m.text.trim() ? [...m.text.trim()].slice(0, 200).join("") : undefined
+}
+const page = 50
+/** What they told and asked each other, helpers too, the latest first. A question that one was reminded of is there once. */
+export function toldIn(db: Db, group: string, before?: string): { told: Between[]; next: string | null } {
+  const at = before === undefined ? Number.MAX_SAFE_INTEGER : Number(db.prepare("SELECT rowid AS at FROM messages WHERE id = ?").get(before)?.at ?? 0)
+  const all = db.prepare(`SELECT m.id, m.card ->> 'kind' AS kind, t.chat AS "from", m.chat AS "to", m.text, m.created FROM messages m LEFT JOIN tasks t ON t.chat = m.card ->> 'task'
+    WHERE m.chat IN (SELECT chat FROM tasks WHERE together = ?) AND m.sender = 'fenir' AND m.card ->> 'kind' IN ('finding', 'question', 'answer') AND m.rowid < ?
+    AND (m.card ->> 'kind' <> 'question' OR EXISTS (SELECT 1 FROM waits WHERE message = m.id)) ORDER BY m.rowid DESC LIMIT ?`).all(group, at, page + 1) as Between[]
+  return { told: all.slice(0, page), next: all.length > page ? all[page - 1]!.id : null }
 }
 /** The group of a task, if that has used all that it may use together. That also holds for one that goes on after its bot was told. */
 export function atLimit(db: Db, chat: string): GroupRow | undefined {

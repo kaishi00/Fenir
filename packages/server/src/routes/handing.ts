@@ -5,7 +5,8 @@ import { route, type Context } from "../http.ts"
 /** All of it is the asking person's own. */
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
 
-route("handing", "GET", "/v1/handing", (c) => ({ handing: c.handing.list(account(c)) }))
+/** `always`: what one may do for another without asking. That is taken back at the one that does it. */
+route("handing", "GET", "/v1/handing", (c) => { const a = account(c); return { handing: c.handing.list(a), always: c.approvals.forOthers(a) } })
 /** `giver` hands the work over, and `doer` does it. Only a person can make one: no tool leads here. */
 route("handing-allow", "POST", "/v1/handing", (c) => {
   const a = account(c), b = object(c.body, "body"), of = handedRights.find((r) => r === b.of) ?? bad("of")

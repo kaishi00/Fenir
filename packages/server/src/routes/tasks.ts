@@ -40,6 +40,8 @@ route("task-without", "POST", "/v1/tasks/:task/without", (c) => { const a = acco
 route("task-begin", "POST", "/v1/tasks/:task/begin", (c) => { const a = account(c), task = c.params.task!; c.tasks.begin(a, task); return { chat: c.chats.get(a, task) } })
 /** What it was when, and what it waited for. */
 route("task-history", "GET", "/v1/tasks/:task/history", (c) => c.tasks.history(account(c), c.params.task!))
+/** The tasks for one thing, and what they told and asked each other, the latest first. */
+route("group", "GET", "/v1/groups/:group", (c) => c.tasks.group(account(c), c.params.group!, c.query.get("before") ?? undefined))
 /** How many tokens the tasks for one thing may use together. */
 route("group-change", "PATCH", "/v1/groups/:group", (c) => ({ group: c.tasks.limitTogether(account(c), c.params.group!, most(object(c.body, "body").most)) }))
 /** What the person says to some of them, or all: the same words for each, and all have them or none. The app makes an ID for each message. `waiting`: those whose files are still on their way, where the task is working. */

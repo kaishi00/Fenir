@@ -128,6 +128,9 @@ describe("a bot hands work to another one", handing, () => {
     const third = await hand("Third", goal("Third"))
     await come(third)
     assert.deepEqual([acts, await questions(third)], [[second, third], []])
+    // All such yeses are in one place, whichever bot they are for, and are taken back at the one that does the work.
+    const always = async () => (await a.ok(ana, "GET", "/v1/handing")).always.map((x: { of: string; value: string; doer: string; giver: string }) => [x.of, x.value, x.doer, x.giver])
+    assert.deepEqual(await always(), [["browser", own.id, nova.id, own.id]])
     // That yes is about her sign-ins. It doesn't let a bot hand on what it may no longer do itself.
     const { ask } = a.ai
     a.ai.ask = async (r) => { if (r.system.startsWith("You are Nova")) may(own.id, "browser", false); return ask(r) } // a bot that may use none can't start one
