@@ -409,11 +409,12 @@ describe("starting and stopping", real, () => {
   })
 
   test("two that wait one behind the other are both told in time, and one that was given up on doesn't start", { tags: ["browser.turns"] }, async (t) => {
-    const p = await person(t, (q, r) => { if (q.url !== "/slow") r.end("<h1>One</h1>") }, { most: 1, patienceMs: 2000, restMs: 0 }), b = p.browsers, address = "http://site.test/", stop = new AbortController(), begun = Date.now()
+    const p = await person(t, (q, r) => { if (q.url !== "/slow") r.end("<h1>One</h1>") }, { most: 1, patienceMs: 2000, restMs: 0 }), b = p.browsers, address = "http://site.test/", stop = new AbortController()
     const slow = b.act("nova", "c1", { do: "open", address: "http://site.test/slow" }), behind = b.act("mira", "c1", { do: "open", address }, stop.signal)
     stop.abort()
     await until("the page", () => p.web.seen.includes("/slow"))
     assert.match((await behind).why!, /stopped/)
+    const begun = Date.now() // the first browser has started by now, however long that took
     await Promise.all(["remy", "sol"].map((bot) => assert.rejects(b.act(bot, "c1", { do: "open", address }), /none became free/)))
     assert.ok(Date.now() - begun < 3700)
     await slow
