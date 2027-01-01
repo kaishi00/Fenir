@@ -8,11 +8,14 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Every day, and by hand before a release: all of it, also what scripts/stage4/try-update.ts leaves out where nothing about updates changed.
+  schedule:
+    - cron: '17 9 * * *'
   workflow_dispatch:
 
 # A push to a PR takes the place of the one before. Main's own run always ends, and only the newest one waits behind it.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && github.event_name || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -83,6 +86,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 2 # try-update.ts looks at what changed
       - uses: actions/setup-node@v7
         with:
           node-version: ^26.15.1
@@ -121,7 +125,7 @@ jobs:
           mkdir "$RUNNER_TEMP/files"
           name=$(cd "$RUNNER_TEMP" && ls -d fenir-0.0.1-*)
           node scripts/stage4/try-update.ts key "$RUNNER_TEMP/$name"
-          XZ_OPT=-1 tar -C "$RUNNER_TEMP" -cJf "$RUNNER_TEMP/files/$name.tar.xz" "$name"
+          XZ_OPT=-1 tar ${{ runner.os == 'macOS' && '--options xz:compression-level=1' || '' }} -C "$RUNNER_TEMP" -cJf "$RUNNER_TEMP/files/$name.tar.xz" "$name"
           node scripts/release/list.ts 0.0.1 "$GITHUB_SHA" "$RUNNER_TEMP/files"
           # GitHub's Linux has a Node where sudo looks, which a person's computer hasn't.
           if [ -e /usr/local/bin/node ] && [ "$RUNNER_OS" = Linux ]; then sudo mv /usr/local/bin/node /usr/local/bin/node.away; fi
@@ -240,6 +244,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 2 # try-update.ts looks at what changed
       - uses: actions/setup-node@v7
         with:
           node-version: ^26.15.1
