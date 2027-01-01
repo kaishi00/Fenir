@@ -51,12 +51,12 @@
 
 /* A bot's place has its color: the header, over the panel beside the page too, what is chosen in the list, and what the person wrote. */
 .its { transition: --c 0.34s; }
-.top.its, :is(.list, .which) .its[data-chosen] {
+.top.its, :is(.list, .which) .its[data-chosen], .need.its {
   color: var(--on-c); --ink: var(--on-c); --muted: var(--on-c); --turn-text: var(--on-c); --work-text: var(--on-c); --broken-text: var(--on-c);
   --raised-more: color-mix(in srgb, var(--on-c) 12%, var(--c)); --edge: color-mix(in srgb, var(--on-c) 22%, var(--c));
 }
 :is(.list, .which) .its[data-chosen]::before { background: var(--c); }
-.top.its { position: relative; z-index: 6; background: var(--c); border-radius: var(--foot); }
+.top.its { position: relative; z-index: 6; background: var(--c); border-end-end-radius: var(--foot); border-end-start-radius: var(--foot-start); }
 .with-about .top.its { width: calc(100% + var(--about)); padding-inline-end: var(--about); }
 .top.its [aria-expanded="true"] { background: var(--on-c); color: var(--c); --muted: var(--c); --turn-text: var(--c); }
 .top-face { flex: none; align-self: flex-start; position: relative; width: 84px; height: 52px; }
@@ -115,14 +115,11 @@
 .told { padding: 0 4px 10px; overflow: hidden; }
 .told b { color: var(--ink); }
 
-.home { display: grid; grid-template-columns: minmax(0, 1fr) 224px; gap: 0 44px; align-content: start; }
-.home > .lead { grid-column: 1 / -1; }
+.home { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 30px 56px; align-content: start; }
+.home > .soon { align-self: start; gap: 8px; }
+.home h2 { color: var(--ink); font: 600 1.25rem/1.2 "Red Hat Display Variable", sans-serif; letter-spacing: -0.012em; padding-bottom: 8px; }
 .home-main { display: grid; gap: 28px; align-content: start; }
 .dock .home-main { gap: 0; }
-.aside { display: grid; gap: 28px; align-content: start; }
-.narrow { display: none; }
-.aside ul { display: grid; gap: 14px; padding-top: 10px; }
-.aside b, .aside span { display: block; }
 
 .side { display: flex; flex-direction: column; overflow: hidden; padding-top: 72px; }
 .side-top { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 60px; padding: 0 16px 0 20px; }
@@ -132,6 +129,34 @@
 .edge.about-edge { inset-inline: auto calc(var(--about) - 7px); }
 
 .lead { font: 600 1.6875rem/1.25 "Red Hat Display Variable", sans-serif; letter-spacing: -0.015em; text-wrap: balance; padding: 4px 0 26px; overflow-wrap: anywhere; }
+[data-page="home"] .lead { font-size: clamp(2.25rem, 4.7cqw, 3.625rem); line-height: 1.02; letter-spacing: -0.034em; padding-bottom: 30px; }
+
+/* What waits for the person: in its bot's color, and answered there. */
+.needs:not(:empty) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 14px; margin-bottom: 34px; }
+.need { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 20px 24px 24px; border-radius: var(--cut); background: var(--c); }
+.need-top { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.need-top .face { width: 64px; height: 64px; box-shadow: 0 0 0 3px var(--on-c); }
+.need-top b { min-width: 2em; }
+.need-top time { margin-inline-start: auto; white-space: nowrap; }
+.need-says, .need .suggested > p[role="alert"]:first-child { font: 600 1.5rem/1.15 "Red Hat Display Variable", sans-serif; letter-spacing: -0.018em; text-wrap: balance; overflow-wrap: anywhere; }
+.need-says { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+.need .suggested { flex: 1; align-content: start; grid-template-rows: auto; max-width: none; padding: 0; background: none; border-radius: 0; }
+.need .button { background: var(--raised-more); }
+.need .button.first { background: var(--on-c); color: var(--c); }
+.need .problem:empty { display: none; }
+.need .suggested .code { background: var(--on-c); --ink: #eef2ff; --muted: #a9b3cf; --turn-text: #eef2ff; color: var(--ink); }
+.need .code :is([data-is], button) { color: inherit; }
+.need-answer .button { min-height: 44px; }
+.need-answer { display: flex; align-items: end; gap: 8px; margin-top: auto; }
+.need-answer .input { flex: 1; min-width: 0; height: auto; max-height: 10em; padding: 10px 14px; font-size: 1rem; line-height: 1.4; resize: none; field-sizing: content; background: var(--raised-more); }
+.need-answer .input::placeholder { color: inherit; opacity: 0.8; }
+
+.things { margin: 0 -12px; }
+.things a { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 0 14px; min-height: 62px; padding: 8px 12px; border-radius: calc(14px * var(--k)); transition: background-color 0.14s; }
+.things a:hover { background: var(--raised); }
+.things .face { grid-row: 1 / 3; width: 42px; height: 42px; font-size: 1.125rem; }
+.things b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.things .status { grid-column: 2 / -1; min-width: 0; }
 .todo { margin: 0 -14px; }
 .todo a { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 0 16px; width: 100%; padding: 10px 14px; border-radius: calc(12px * var(--k)); transition: background-color 0.14s; }
 .todo a:hover { background: var(--raised); }
@@ -140,8 +165,6 @@
 .bar { display: none; }
 @container page (max-width: 700px) {
   .home { grid-template-columns: minmax(0, 1fr); }
-  .home > .aside { display: none; }
-  .narrow:has(section) { display: block; }
 }
 @media (max-width: 760px) {
   .app, .app.collapsed { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }

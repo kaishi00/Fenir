@@ -1,5 +1,5 @@
 // Who is here, who is invited, and each person's own devices and password.
-import { button, expect, invite, password, problem, secret, test } from "./app.ts"
+import { button, expect, invite, password, problem, secret, test, signOut } from "./app.ts"
 
 test("the owner invites someone, copies the link once, and withdraws one", { tag: "@account.sign-in" }, async ({ page, open, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
@@ -113,7 +113,7 @@ test("the next person on this browser sees nothing of these lists", { tag: "@app
   await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/account" })
   await expect(page.getByRole("listitem").filter({ hasText: "This device" })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem("fenir.lists"))).toContain("session-1")
-  await button(page, "Sign out").click()
+  await signOut(page)
   await expect(page.getByRole("heading", { name: "Who’s here?" })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem("fenir.lists"))).toBeNull()
 })

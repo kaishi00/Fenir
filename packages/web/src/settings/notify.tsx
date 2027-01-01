@@ -5,17 +5,18 @@ import { rise } from "../motion.ts"
 import { cannot, sendTest, showPreview, telling, turnOff, turnOn, type Cannot } from "../notices.ts"
 import { NoAnswer } from "../server.ts"
 import { useStore } from "../store.ts"
+import { say } from "../words.ts"
 import { Said } from "./settings.tsx"
 
-const reasons: Record<Exclude<Cannot, "home-screen">, string> = {
-  insecure: "Browsers allow notifications only at an address that begins with https. Open Fenir at such an address to turn them on.",
-  blocked: "Notifications from Fenir are blocked in this browser. Allow them in its settings for this site, and then come back here.",
-  unsupported: "This browser can’t show notifications. Another one on this device may.",
+const reasons: Record<Exclude<Cannot, "home-screen">, () => string> = {
+  insecure: () => say("Browsers allow notifications only at an address that begins with https. Open Fenir at such an address to turn them on."),
+  blocked: () => say("Notifications from Fenir are blocked in this browser. Allow them in its settings for this site, and then come back here."),
+  unsupported: () => say("This browser can’t show notifications. Another one on this device may."),
 }
 type What = "on" | "off" | "preview" | "test"
-const results: Record<string, string> = {
-  "handed-over": "It’s on its way.", gone: "This browser’s address for notifications has expired. Turn them off and on again.", refused: "The browser’s service refused it. Turn notifications off and on again.",
-  again: "The browser’s service is busy. Try again in a while.", unknown: "The browser’s service didn’t answer. It may still come.",
+const results: Record<string, () => string> = {
+  "handed-over": () => say("It’s on its way."), gone: () => say("This browser’s address for notifications has expired. Turn them off and on again."), refused: () => say("The browser’s service refused it. Turn notifications off and on again."),
+  again: () => say("The browser’s service is busy. Try again in a while."), unknown: () => say("The browser’s service didn’t answer. It may still come."),
 }
 
 export function Notify({ me }: { me: Me }) {
@@ -38,7 +39,7 @@ export function Notify({ me }: { me: Me }) {
       if (all.size > 1) await last // Safari asks only right after the click, so the first one never waits
       setProblem("")
       setSaid("")
-      try { setSaid(await f() ?? "") } catch (e) { setProblem(`${(e as Error).message}${e instanceof NoAnswer ? " Try again when it’s back." : ""}`) }
+      try { setSaid(await f() ?? "") } catch (e) { setProblem(e instanceof NoAnswer ? say("{problem} Try again when it’s back.", { problem: e.message }) : (e as Error).message) }
       all.delete(what)
       setGoing([...all])
       setWhy(cannot())
@@ -48,17 +49,16 @@ export function Notify({ me }: { me: Me }) {
   }
   const busy = (what: What) => going.includes(what), on = busy("on") || (!!now && !busy("off")), preview = busy("preview") ? goal : now?.preview ?? true
   return <section className="part">
-    <h2>Notifications</h2>
     {why === "home-screen" ? <>
-      <p className="muted">On an iPhone or iPad, only an app on the Home Screen can show notifications. Fenir can be one:</p>
-      <ol className="steps"><li>Tap the Share button in Safari.</li><li>Choose “Add to Home Screen”.</li><li>Open Fenir from there, sign in, and come back to this page.</li></ol>
-    </> : why && !now ? <p className="muted">{reasons[why as keyof typeof reasons]}</p> : <>
-      <Switch name="Tell me on this device" on={on} busy={busy("on") || busy("off")} onTurn={() => void (now ? run("off", turnOff) : run("on", async () => { if (!await turnOn(me)) return cannot() ? "" : "Your browser has to allow it first. Nothing changed." }))}>
-        When an answer is there that you haven’t read on any device, or when one broke off. Never for one that you stopped.</Switch>
+      <p className="muted">{say("On an iPhone or iPad, only an app on the Home Screen can show notifications. Fenir can be one:")}</p>
+      <ol className="steps"><li>{say("Tap the Share button in Safari.")}</li><li>{say("Choose “Add to Home Screen”.")}</li><li>{say("Open Fenir from there, sign in, and come back to this page.")}</li></ol>
+    </> : why && !now ? <p className="muted">{reasons[why as keyof typeof reasons]()}</p> : <>
+      <Switch name={say("Tell me on this device")} on={on} busy={busy("on") || busy("off")} onTurn={() => void (now ? run("off", turnOff) : run("on", async () => { if (!await turnOn(me)) return cannot() ? "" : say("Your browser has to allow it first. Nothing changed.") }))}>
+        {say("When an answer is there that you haven’t read on any device, or when one broke off. Never for one that you stopped.")}</Switch>
       {now && !busy("off") && !busy("on") && <div className="telling" ref={(e) => { if (e && !e.dataset.open) { e.dataset.open = ""; rise(e) } }}>
-        <Switch name="Show the beginning of the answer" on={preview} busy={busy("preview")} onTurn={() => { if (busy("preview")) return; setGoal(!now.preview); void run("preview", () => showPreview(!now.preview)) }}>
-          Anyone who sees this screen can read it, also while it’s locked. Without it, a notification only names the bot.</Switch>
-        <div><button className="button" aria-disabled={busy("test")} onClick={() => void run("test", async () => results[await sendTest()])}>{busy("test") ? "Sending" : "Send a test"}</button></div>
+        <Switch name={say("Show the beginning of the answer")} on={preview} busy={busy("preview")} onTurn={() => { if (busy("preview")) return; setGoal(!now.preview); void run("preview", () => showPreview(!now.preview)) }}>
+          {say("Anyone who sees this screen can read it, also while it’s locked. Without it, a notification only names the bot.")}</Switch>
+        <div><button className="button" aria-disabled={busy("test")} onClick={() => void run("test", async () => results[await sendTest()]?.())}>{busy("test") ? say("Sending", "a test notification") : say("Send a test")}</button></div>
       </div>}
     </>}
     <p className="problem" role="alert">{problem}</p>
