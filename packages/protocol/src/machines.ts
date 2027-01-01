@@ -5,7 +5,7 @@ import { bad, id, integer, list, object, text } from "./parse.ts"
 /** How to get there. `host` can be a name from the owner's SSH settings, which then say the rest. */
 export type MachineAddress = { host: string; user?: string; port?: number }
 /** `key`: the machine's own public key, which it has to show each time. `plain`: it has no ordinary shell, as a router, so a command there doesn't outlive the connection. */
-export type MachineAt = MachineAddress & { name: string; key: string; plain?: true }
+export type MachineAt = MachineAddress & { /** So that another one of the same name isn't taken for it. */ id?: string; name: string; key: string; plain?: true }
 /** A machine that the owner added. `system`: what it says it runs. */
 /** `here`: the computer that Fenir runs on. Only bots that may run commands outside the box there use it. */
 export type Machine = MachineAt & { id: string; here?: true; system: string | null; fingerprint: string }
@@ -39,7 +39,7 @@ export function parseMachineKey(x: unknown): string {
 export function parseMachineAt(x: unknown): MachineAt {
   const m = object(x, "machine")
   if (m.plain !== undefined && m.plain !== true) bad("plain")
-  return { ...parseMachineAddress(m), name: text(m.name, "name"), key: parseMachineKey(m.key), ...(m.plain ? { plain: true } : {}) }
+  return { ...(m.id === undefined ? {} : { id: id(m.id) }), ...parseMachineAddress(m), name: text(m.name, "name"), key: parseMachineKey(m.key), ...(m.plain ? { plain: true } : {}) }
 }
 export function parseMachine(x: unknown): Machine {
   const m = object(x, "machine")

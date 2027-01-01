@@ -86,12 +86,12 @@ function One({ of: m, onGone }: { of: Machine; onGone: () => void }) {
 /** First it is looked at, so that a person sees who answers. The ID is made once, so that asking again after no answer adds no second one. */
 function Add({ onClose }: { onClose: (m?: Machine) => void }) {
   const [host, setHost] = useState(""), [user, setUser] = useState(""), [port, setPort] = useState(""), [name, setName] = useState(""), [id] = useState(newId), [look, setLook] = useState<MachineLook>(), [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), [ideas, setIdeas] = useState<MachineSuggestion[]>([])
-  const first = useRef<HTMLInputElement>(null), named = useRef<HTMLInputElement>(null), found = useRef<HTMLDivElement>(null)
+  const first = useRef<HTMLInputElement>(null), named = useRef<HTMLInputElement>(null), found = useRef<HTMLDivElement>(null), edits = useRef(0)
   useEffect(() => { void askMine("GET", "/v1/machine-suggestions").then((x) => setIdeas(list(object(x, "answer").suggestions, "suggestions", (y) => { const s = object(y, "suggestion"); return { host: text(s.host, "host"), ...(s.at === undefined ? {} : { at: text(s.at, "at") }) } }))).catch(() => {}) }, [])
   useEffect(() => { if (look) { rise(found.current); (look.in ? named.current : found.current?.querySelector<HTMLElement>("button"))?.focus() } }, [look])
   const address = { host: host.trim(), ...(user.trim() ? { user: user.trim() } : {}), ...(port.trim() ? { port: Number(port) } : {}) }
   /** What was seen was of the address before. */
-  const change = (set: (x: string) => void) => (x: string) => { set(x); setLook(undefined); setProblem("") }
+  const change = (set: (x: string) => void) => (x: string) => { edits.current++; set(x); setLook(undefined); setProblem("") }
   async function ask(f: () => Promise<void>): Promise<void> {
     if (busy) return
     if (!host.trim()) return first.current?.focus()
@@ -106,7 +106,8 @@ function Add({ onClose }: { onClose: (m?: Machine) => void }) {
     setBusy(false)
   }
   const see = () => void ask(async () => {
-    const l = lookOf(await askMine("POST", "/v1/machine-looks", address))
+    const before = edits.current, l = lookOf(await askMine("POST", "/v1/machine-looks", address))
+    if (edits.current !== before) return
     setLook(l)
     setName((n) => n || (/^[\d.:[\]]+$/.test(address.host) ? "" : address.host.split(".")[0]!.slice(0, 40)))
   })

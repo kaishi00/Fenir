@@ -1,5 +1,6 @@
 // Other machines that the owner's bots run commands on, with a real SSH server on this computer as one.
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
@@ -203,9 +204,89 @@ describe("other machines", { skip }, () => {
     const q = await h.open()
     await h.a.ok(h.ana, "DELETE", `/v1/machines/${nas.id}`)
     await h.add()
-    await h.say(q, "once")
+    await h.say(q, "always")
     assert.match(await h.said(), /was removed from Fenir meanwhile/)
+    assert.deepEqual([h.count(), await h.allowed()], [0, []])
+  })
+
+  test("a name that isn't one never means Fenir's own computer, and names that differ only in their case are one", { tags: ["machine.ask"] }, async (t) => {
+    const h = await home(t, "trusted")
+    await h.add("Étage")
+    for (const machine of ["", " ", 5]) assert.match(await h.run({ command: tally(h.tally), machine }), /"machine" is the name of one/)
     assert.equal(h.count(), 0)
+    assert.match(await h.run({ command: tally(h.tally), machine: "étage" }), /^exit 0/)
+    await assert.rejects(h.add("E\u0301TAGE"), /already/)
+  })
+
+  test("one that is away gets its command once it is back, unless the machine was removed or the command stopped", { tags: ["machine.lost"] }, async (t) => {
+    const h = await home(t, "trusted"), nas = await h.add(), last = async () => (await h.cards("command")).at(-1)!
+    const waits = async () => {
+      h.m.cut(true)
+      await h.use({ command: tally(h.tally), machine: "nas" })
+      await until("it to wait", async () => /nas is out of reach\. It begins there/.test((await h.cards("command")).at(-1)?.why ?? ""))
+      return last()
+    }
+    // Its watcher is lost, and the person stops it before the next one is there.
+    const first = await waits()
+    execFileSync("pkill", ["-KILL", "-f", path.join(h.at, "records", first.id)])
+    await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/commands/${first.id}/stop`, {})
+    h.m.back()
+    await until("its end", async () => (await last()).state === "stopped")
+    await h.said()
+    await waits()
+    await h.a.ok(h.ana, "DELETE", `/v1/machines/${nas.id}`)
+    h.m.back()
+    await until("its end", async () => (await last()).state === "stopped")
+    await h.said()
+    assert.equal(h.count(), 0)
+    await h.add()
+    const third = await waits()
+    execFileSync("pkill", ["-KILL", "-f", path.join(h.at, "records", third.id)])
+    h.m.back()
+    await until("its end", async () => (await last()).state === "ended")
+    assert.equal(h.count(), 1)
+  })
+
+  test("a stop that a machine hasn't confirmed stays open until the person doesn't wait for it any more, and still goes there", { tags: ["machine.lost"] }, async (t) => {
+    const h = await home(t, "trusted"), card = async () => (await h.cards("command"))[0]!
+    await h.add()
+    await h.use({ command: `${tally(h.tally)}; sleep 300`, machine: "nas" })
+    await until("it to run", () => h.count() === 1)
+    const { id } = await card(), stop = (body: object) => h.a.call(h.ana, "POST", `/v1/chats/${h.chat}/commands/${id}/stop`, body)
+    await until("it to be known here", () => fs.existsSync(path.join(h.at, "records", id, "there.json")))
+    const pid = Number(fs.readFileSync(path.join(h.m.folder(id), "run", "pid"), "utf8"))
+    h.m.cut(true)
+    await until("it to be away", async () => /out of reach/.test((await card()).why ?? ""))
+    assert.equal((await stop({ wait: false })).status, 409)
+    await stop({})
+    assert.match((await card()).why!, /It is stopped there as soon as it is back/)
+    assert.deepEqual([(await card()).state, (await card()).stopping], ["running", true])
+    await until("the runner to know", () => fs.existsSync(path.join(h.at, "records", id, "stop.json")))
+    assert.equal((await stop({ wait: false })).status, 200)
+    assert.equal((await card()).state, "unknown")
+    process.kill(pid, 0)
+    h.m.back()
+    await until("it to end there", () => { try { process.kill(pid, 0); return false } catch { return true } })
+  })
+
+  test("one that nobody knows the end of isn't offered again where the bot may run nothing now, or another machine has its name", { tags: ["machine.lost", "commands.unknown"] }, async (t) => {
+    for (const change of ["off", "replaced"]) {
+      const h = await home(t, "trusted"), nas = await h.add()
+      await h.use({ command: `${tally(h.tally)}; sleep 3`, machine: "nas" })
+      await until("it to run", () => h.count() === 1)
+      const [c] = await h.cards("command")
+      await until("it to be known here", () => fs.existsSync(path.join(h.at, "records", c!.id, "there.json")))
+      h.m.cut(true)
+      fs.rmSync(h.m.folder(c!.id), { recursive: true })
+      if (change === "off") await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { commands: "off" })
+      h.m.back()
+      if (change === "replaced") { await h.a.ok(h.ana, "DELETE", `/v1/machines/${nas.id}`); await h.add() }
+      const q = await h.open()
+      assert.deepEqual([q.of, q.may], ["doubt", ["happened"]], change)
+      await h.say(q, "happened")
+      await h.said()
+      assert.equal(h.count(), 1)
+    }
   })
 
   test("a trusted one runs them there without a question, and one that shows another identity gets nothing until the person confirms it", { tags: ["machine.ask", "machine.identity"] }, async (t) => {
@@ -263,8 +344,8 @@ describe("other machines", { skip }, () => {
     assert.deepEqual((await h.a.ok(h.ana, "GET", "/v1/machines")).machines, [])
     assert.match(await h.run({ command: tally(h.tally), machine: "nas" }), /no machine of this name/)
     // Nor by asking for the command itself.
-    const { id } = await h.a.ok(h.ana, "POST", `/v1/spaces/${h.ana.space}/commands`, { job: h.chat, command: "true", shell: "bash", level: "contained", hosts: [], timeoutMs: 1000, machine: { name: "nas", ...h.address, key } })
-    assert.equal(JSON.parse(h.a.db(h.ana).prepare("SELECT command FROM commands WHERE id = ?").get(id)!.command as string).machine, undefined)
+    assert.equal((await h.a.call(h.ana, "POST", `/v1/spaces/${h.ana.space}/commands`, { job: h.chat, command: "true", shell: "bash", level: "contained", hosts: [], timeoutMs: 1000, machine: { name: "nas", ...h.address, key } })).status, 400)
+    assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM commands").get()!.n, 0)
     assert.deepEqual([h.m.met(), h.count()], [met, 0])
   })
 })

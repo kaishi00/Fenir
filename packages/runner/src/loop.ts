@@ -1,10 +1,8 @@
 // Keeps the server and this computer's record in step. A command starts only
 // because an answer from the server lists it, never from the record alone.
 import { randomUUID } from "node:crypto"
-import fs from "node:fs"
-import path from "node:path"
 import { parseSyncResponse, type Command, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
-import { mayGoOn } from "./far.ts"
+import { away, mayGoOn, seenThere, stopAsked } from "./far.ts"
 import { askToStop, inTheWay, probe, readOutput, startHolder } from "./holder.ts"
 import { wholeOutput } from "./output.ts"
 import type { Records } from "./records.ts"
@@ -61,12 +59,19 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
     }
   }
 
-  /** Its machine can't be reached for now (far.ts). */
-  const isAway = (id: string) => fs.existsSync(path.join(records.folder(id), "away"))
+  const awayOf = (id: string) => away(records.folder(id))
+  /** Commands for another machine that weren't seen there yet when their holder was lost. They could start, so the server is asked first whether they still may. */
+  const unsure = new Set<string>()
+  /** It goes on where it runs, so another holder takes it up. */
+  async function takeUp(id: string): Promise<void> {
+    startHolder(records.folder(id), true)
+    for (const end = Date.now() + 5000; Date.now() < end && records.stage(id) !== "ended" && (await probe(records.folder(id)).catch(() => "gone")) === "gone";) await wait(100)
+  }
 
   /** What became of every unconfirmed command, by its record and its holder. */
   async function survey(): Promise<Report[]> {
     const reports: Report[] = [...refused.values()]
+    unsure.clear()
     for (const id of records.open()) {
       if (refused.has(id) || sending.has(id) || !records.known(id)) continue // or it was removed meanwhile
       const { space } = records.command(id)
@@ -76,9 +81,8 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
         const holder = await probe(records.folder(id)).catch(() => "alive")
         stage = records.stage(id)
         if (stage === "claimed" && holder === "gone" && mayGoOn(records.command(id))) {
-          // It goes on where it runs, so another holder takes it up. Nothing starts a second time from that.
-          startHolder(records.folder(id), true)
-          for (const end = Date.now() + 5000; Date.now() < end && records.stage(id) !== "ended" && (await probe(records.folder(id)).catch(() => "gone")) === "gone";) await wait(100)
+          if (seenThere(records.folder(id))) await takeUp(id) // nothing starts a second time from that
+          else unsure.add(id)
           stage = records.stage(id)
         } else if (stage === "claimed" && holder === "gone") {
           records.settle(id, { kind: "unknown", why: "holder-lost" }, readOutput(records.folder(id)))
@@ -86,7 +90,7 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
         }
       }
       if (stage === "ended") reports.push({ id, space, state: "settled", ...records.outcome(id)! })
-      else reports.push({ id, space, state: stage === "claimed" ? "running" : "received", ...(stage === "claimed" && isAway(id) ? { away: true } : {}) })
+      else reports.push({ id, space, state: stage === "claimed" ? "running" : "received", ...(stage === "claimed" && awayOf(id) ? { away: awayOf(id)! } : {}), ...(stage === "claimed" && !unsure.has(id) && stopAsked(records.folder(id)) ? { stopping: true } : {}) })
     }
     return reports
   }
@@ -105,12 +109,12 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
   /** Aborts a waiting request as soon as there is something new to say. */
   function watch(reports: Report[]): AbortController & { done(): void } {
     const news = new AbortController() as AbortController & { done(): void }
-    const running = reports.filter((r) => r.state === "running").map((r) => r.id), away = reports.filter((r) => r.away).map((r) => r.id)
+    const running = reports.filter((r) => r.state === "running").map((r) => r.id), was = new Map(reports.map((r) => [r.id, r.away]))
     let round = 0
     const timer = setInterval(async () => {
-      if (running.some((id) => records.stage(id) === "ended" || isAway(id) !== away.includes(id))) return news.abort()
+      if (running.some((id) => records.stage(id) === "ended" || awayOf(id) !== was.get(id))) return news.abort()
       if (++round % 10) return
-      for (const id of running) if ((await probe(records.folder(id)).catch(() => "alive")) === "gone") news.abort()
+      for (const id of running) if (!unsure.has(id) && (await probe(records.folder(id)).catch(() => "alive")) === "gone") news.abort()
     }, 300)
     const close = () => news.abort()
     o.closing.addEventListener("abort", close)
@@ -150,6 +154,7 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
       try { await askToStop(records.folder(id), "person") } catch (e) { o.log(`Couldn't stop a command yet: ${(e as Error).message}`) }
     }
     records.confirm(a.notFound) // those that have ended. The rest are asked about again
+    for (const id of unsure) if (records.stage(id) === "claimed") await takeUp(id)
     let later = false
     for (const c of a.run) {
       if (o.closing.aborted) return

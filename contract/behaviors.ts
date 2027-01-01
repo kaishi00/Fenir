@@ -492,7 +492,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Fenir's own computer can be one of the owner's machines, with any account that lets Fenir in. Only bots that may run commands outside the box there can use it, and one that is put back in the box loses it at once.",
   },
   "machine.lost": {
-    promise: "A command on another machine goes on when the connection is lost or Fenir starts anew. It runs once, and its result is picked up. When that can't be known, nobody runs it again without the person.",
+    promise: "A command on another machine goes on when the connection is lost or Fenir starts anew. It runs once, and its result is picked up. One for a machine that is away begins once it is back, and a stop goes there then too. When that can't be known, nobody runs it again without the person.",
     open: "Tested with an SSH server on the same computer. It hasn't been tried with another machine yet.",
     real: ["Server"],
     joined: true,

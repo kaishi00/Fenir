@@ -211,15 +211,18 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - **Keys stay with the runner on Fenir's own computer.** It uses the owner's SSH as it is. When none of their keys is let in, it makes one of its own in its folder and gives the line to add. The server only has a machine's address and its public key.
 - **A machine has to show the key that the owner saw,** whatever else that computer's SSH knows of its name. Another key gets no command until the owner confirms exactly that one.
 - **Fenir's own computer can be one of them** (Eric, 2027-01-01), for bots that may run commands outside the box there, which is the same setting as without SSH. It can be another account, such as root, so the page says what that means. A bot that stays in the box has no use of it, also where "always" was given before, and where Fenir and its commands have one account it can't be added. It is known by its SSH key, looked at when it is added and when another identity is confirmed.
-- **A command goes on there by itself** in `~/.fenir/commands/<its ID>`. Every connection tries to start it, and the folder `run` in there, which can be made only once, lets one start count. Its time limit is kept there too. Once the result is saved here, the folder goes.
-- **Nothing is started again on a guess.** `sent.json` is written before anything goes there. If the folder is gone after that, though it was seen there or the machine started anew meanwhile, how it ended is unknown, and the person is asked.
-- **A runner that comes back** gives such a command a new holder, which follows it. Nothing starts from that.
+- **A command goes on there by itself** in `~/.fenir/commands/<its ID>`. Every connection tries to start it, and the folder `run` in there, which can be made only once, lets one start count. Its time limit is kept there too.
+- **Nothing is started again on a guess.** `sent.json` is written before anything goes there, with which start of the machine it was. If `run` is gone after that, though it was seen there or the machine started anew meanwhile, how it ended is unknown, and the person is asked. `run` is on the disk there before the command begins.
+- **A machine that is away ends nothing.** Fenir tries again, later each time. What wasn't sent begins once the machine is back, if the person still allows it. What was sent is picked up whenever that is. Only another identity ends it, or the person.
+- **A stop stays** until the machine says that it is over there, also after Fenir started anew. The card says that it isn't confirmed. The person can stop waiting for it: then how it ended is unknown, and Fenir still goes on trying.
+- **A folder there goes only once its result is saved here.** If the connection is lost just then, the next command there removes it.
+- **A runner that comes back** gives such a command a new holder, which follows it. One that wasn't seen there yet could still start, so the server is asked first.
 - **A machine without an ordinary shell,** such as a router, gets the command as it is. If the connection is lost there, how it ended is unknown.
 - **A question names the machine and shows the command.** "Always on this machine" counts for one bot until it is taken back or the machine is removed.
 
 ### Values
 
-20 seconds until a machine that can't be reached is given up, if nothing was sent. A day after a command's own time limit, if something was. A minute for a stop. Folders there that nobody picked up go after 40 days.
+Between two tries 1, 2, 4 seconds and so on, at most a minute, without an end. A connection on which the machine says nothing for a minute is made anew.
 
 ### Left open
 
@@ -230,7 +233,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 ### Tests
 
 - [x] The connection cut at many moments, Fenir started again, a holder killed: it runs once and its result comes. `packages/runner/test/machines.test.ts`, `packages/server/test/machines.test.ts`, `e2e/web-machines.test.ts`
-- [x] Another identity, a machine out of reach, and a folder that is gone there.
+- [x] Another identity, a machine that is away before the command is sent, while it runs and while it is to be stopped, and a folder that is gone there or has lost its `run`, as after a power cut.
 - [x] Nobody but the owner reaches a machine or hears of one. `gate/cases/machines.ts`
 - [x] Tried by hand with BusyBox in place of the usual programs, as many a NAS has them, and without `setsid`, as on a Mac.
 - [x] From a real PC to a real Mac, by `scripts/stage4/other-machine.ts`: ten minutes long, with the connection cut twice and Fenir started again meanwhile.

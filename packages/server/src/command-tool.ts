@@ -86,7 +86,7 @@ export const levelsIn = (server: Server, chats: Chats, own: Own) => (a: Access, 
 export const narrowest = (all: Level[]): Level => (["off", "contained", "ask", "trusted"] as const).find((l) => all.includes(l)) ?? "off"
 
 /** `work`: the repository that a task works in, whose copy has to be there first. */
-export function commandTool(server: Server, chats: Chats, commands: Commands, levels: (a: Access, chat: string) => Level[], approvals: Approvals, tasks: Tasks, long: () => Pick<Long, "shortened">, work: () => Pick<Work, "of" | "ready" | "sites">, machines: Pick<Machines, "names" | "namesBoxed" | "named">, o: { atFirstMs?: number } = {}): Tool {
+export function commandTool(server: Server, chats: Chats, commands: Commands, levels: (a: Access, chat: string) => Level[], approvals: Approvals, tasks: Tasks, long: () => Pick<Long, "shortened">, work: () => Pick<Work, "of" | "ready" | "sites">, machines: Pick<Machines, "names" | "namesBoxed" | "named" | "has">, o: { atFirstMs?: number } = {}): Tool {
   const levelOf = (a: Access, chat: string) => narrowest(levels(a, chat))
   /** Whether each command needs a yes. Also in the box, if that is what one of two bots may use and the other one has to ask. */
   const mustAsk = (a: Access, chat: string): boolean => levels(a, chat).includes("ask")
@@ -104,7 +104,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
   })
   /** Saves it, and shows it. Throws if the person changed their mind about the bot since it was asked for. `seen`: they said yes to the command itself, not only to its sites. */
   function start(a: Access, chat: string, message: string, part: number, x: Order, seen: boolean): void {
-    if (levelOf(a, chat) !== x.level || (!seen && mustAsk(a, chat))) throw new Refused("What this bot may do with commands was changed meanwhile, so this didn't run.")
+    if (x.level === "off" || levelOf(a, chat) !== x.level || (!seen && mustAsk(a, chat))) throw new Refused("What this bot may do with commands was changed meanwhile, so this didn't run.")
     const db = chats.open(a), own = x.hosts.length ? work().sites(a, chat) : [], back = x.hosts.filter((h) => !own.includes(h) && !x.asked?.includes(h) && !approvals.allowed(a, chat, "site", h))
     if (back.length) throw new Refused(`The person took back that it may reach ${back.join(", ")}, so this didn't run.`)
     if (x.web && !mayUseWeb(db, chat)) throw new Refused("The person turned the web off for this bot meanwhile, so this didn't run.")
@@ -123,7 +123,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
     const c = JSON.parse(row.command as string) as Command & { command: string | null }, v = commands.view(a, id), end = v.outcome
     return {
       kind: "command", id, text: c.command, ...(c.machine ? { machine: c.machine.name } : {}), boxed: c.level === "contained", sites: c.hosts, ...(c.web ? { web: true as const } : {}), state: end?.kind ?? (v.state === "running" ? "running" : "waiting"),
-      code: end?.kind === "ended" ? end.exitCode : null, output: v.output ?? null, ...(v.whole === "lost" || v.whole === "saved" ? { rest: v.whole } : {}),
+      code: end?.kind === "ended" ? end.exitCode : null, output: v.output ?? null, ...(v.whole === "lost" || v.whole === "saved" ? { rest: v.whole } : {}), ...(v.stopping ? { stopping: true as const } : {}),
       why: end?.kind === "refused" ? end.why : end?.kind === "stopped" && end.by === "timeout" ? `It ran longer than the ${Math.round(c.timeoutMs / minute)} minutes it had.` : end?.kind === "stopped" && end.by === "disk" ? "There was no room left for its files. Its output says how to make some." : end?.kind === "unknown" ? `Nobody knows how it ended, because ${lostBy[end.why]}.` : v.waiting ?? null,
     }
   })
@@ -198,8 +198,8 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
 
   const what = "Runs a command on Fenir's own computer and gives what it prints. This chat has a folder there, where it starts and where files stay."
   const shellOf = (a: Access) => commands.platform(a) === "win32" ? "powershell" : "bash"
-  /** Without an ID it is gone, and nothing can run there again. */
-  const nowOf = (a: Access, name: string) => ({ id: machines.names(a).includes(name) ? machines.named(a, name).id : "", name })
+  /** Without an ID it is gone, and nothing can run there again, whatever has its name now. */
+  const nowOf = (a: Access, { id, name }: MachineAt) => ({ id: machines.has(a, id) ? id! : "", name })
   /** Only where there are any, since each request carries it. */
   const withMachines = (a: Access, chat: string) => {
     const names = levelOf(a, chat) === "contained" ? machines.namesBoxed(a) : machines.names(a)
@@ -236,7 +236,9 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
         const command = input.command
         if (typeof command !== "string" || !command.trim() || command.length > longestCommand || command.includes("\0")) throw new Refused(`"command" is what to run, in at most ${longestCommand} characters. Put a longer script in a file first.`)
         if (input.sites !== undefined && input.sites !== null && !Array.isArray(input.sites)) throw new Refused('"sites" is a list of names.')
-        const level = levelOf(a, chat), bot = chats.bot(a, chats.get(a, chat).bot), there = typeof input.machine === "string" && input.machine ? machines.named(a, input.machine) : undefined, boxed = level === "contained" && !there, own = boxed ? work().sites(a, chat) : []
+        // Left out is Fenir's own computer. Anything else that names none is a mistake, and isn't run here instead.
+        if (input.machine !== undefined && input.machine !== null && (typeof input.machine !== "string" || !input.machine.trim())) throw new Refused('"machine" is the name of one of the person\'s machines. Leave it out to run this on Fenir\'s own computer.')
+        const level = levelOf(a, chat), bot = chats.bot(a, chats.get(a, chat).bot), there = typeof input.machine === "string" ? machines.named(a, input.machine) : undefined, boxed = level === "contained" && !there, own = boxed ? work().sites(a, chat) : []
         const to = reachOf(mayUseWeb(db, chat), there ? "trusted" : level, [...(input.sites ?? []) as unknown[], ...own], boxed && carriesIn(db, chat, command)), wants = to.hosts
         const x: Order = { id: randomUUID(), level, command, ...to, minutes: Number(minutes ?? usual), ...(there ? { machine: { id: there.id, name: there.at.name } } : {}) }, never = commands.refuses(a, sent(a, chat, x))
         if (level === "off") throw new Refused("This bot may not run commands.")
@@ -274,8 +276,8 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
         if (newer) { id = newer.id as string; continue } // it was run again, and that is what counts
         if (before) return { text: toDoubt(before), failed: true }
         if (c.command === null) return { text: "Nobody knows how it ended, and what it was is forgotten. So it can't be run again.", failed: true }
-        const now = levelOf(a, chat), next: Order = { id: randomUUID(), level: now, command: c.command, hosts: c.hosts, minutes: Math.round(c.timeoutMs / minute), ...(c.machine ? { machine: nowOf(a, c.machine.name) } : {}) }
-        const said = await ask(a, chat, message, { of: "doubt", value: of, title: `Nobody knows how this command${c.machine ? ` on ${c.machine.name}` : ""} ended, because ${lostBy[v.outcome.why]}.`, may: now === "ask" || now === "trusted" || (c.machine && next.machine?.id) ? ["happened", "again"] : ["happened"], later: { part, what: { of, again: next } satisfies Doubt, command: c.command } }, signal, next.id,
+        const now = levelOf(a, chat), next: Order = { id: randomUUID(), level: now, command: c.command, hosts: c.hosts, minutes: Math.round(c.timeoutMs / minute), ...(c.machine ? { machine: nowOf(a, c.machine) } : {}) }
+        const said = await ask(a, chat, message, { of: "doubt", value: of, title: `Nobody knows how this command${c.machine ? ` on ${c.machine.name}` : ""} ended, because ${lostBy[v.outcome.why]}.`, may: (c.machine ? now !== "off" && next.machine?.id : now === "ask" || now === "trusted") ? ["happened", "again"] : ["happened"], later: { part, what: { of, again: next } satisfies Doubt, command: c.command } }, signal, next.id,
           (x) => { if (x === "again") { start(a, chat, message, part, next, true); chats.saved(a.space) } })
         if (said !== "again") return { text: toDoubt(said), failed: true }
         id = next.id

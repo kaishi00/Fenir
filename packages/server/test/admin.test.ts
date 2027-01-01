@@ -49,10 +49,11 @@ async function home(t: TestContext, o: { log?: Log; small?: number; role?: Role;
     },
     /** What the runner is sent when the bot runs a command. */
     async sent(more: object = {}) {
+      const before = new Set((await h.sync()).run.map((x) => x.id))
       a.ai.next.push({ name: "run", input: { command: "echo x", ...more } })
       await a.send(ana, chat, "Go on")
       let c: SyncResponse["run"][number] | undefined
-      await until("the command", async () => (c = (await h.sync()).run.at(-1)) !== undefined)
+      await until("the command", async () => (c = (await h.sync()).run.find((x) => !before.has(x.id))) !== undefined)
       return c!
     },
     admin: (key: string, body?: object) => a.call({ secret: key } as Device, body ? "POST" : "GET", "/v1/admin", body),

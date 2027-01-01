@@ -1,13 +1,13 @@
 // Commands on a computer.
 import { id, object, parseCommand, parsePortion } from "@fenir/protocol"
-import { route } from "../http.ts"
+import { BadRequest, route } from "../http.ts"
 import { portionOf, setPortion } from "../portion.ts"
 
 route("command-queue", "POST", "/v1/spaces/:space/commands", (c) => {
   const a = c.server.access(c.person(), c.params.space!)
   const b = object(c.body, "body")
-  // Another machine only comes from a bot, by the name that the owner gave it.
-  const { id: _, space: __, home: ___, portion: ____, web: _____, key: ______, machine: _______, ...command } = parseCommand({ ...b, id: "new", space: a.space })
+  if (b.machine !== undefined) throw new BadRequest("A command on another machine only comes from a bot, by the name that the owner gave it")
+  const { id: _, space: __, home: ___, portion: ____, web: _____, key: ______, ...command } = parseCommand({ ...b, id: "new", space: a.space })
   return { id: c.commands.queue(a, b.runner === undefined ? undefined : id(b.runner, "runner"), command) }
 })
 route("command", "GET", "/v1/spaces/:space/commands/:id", (c) =>

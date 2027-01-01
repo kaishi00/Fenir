@@ -186,6 +186,7 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     },
     /** What it was for is gone, so nobody's yes to it counts any more. In the transaction of whoever removes it. */
     forget(db: Db, of: Shown["of"], value: string): void {
+      db.prepare("UPDATE approvals SET goes = 1 WHERE of = ? AND value = ? AND answer IS NULL").run(of, value) // a yes to what is asked just now is for this once
       const bots = db.prepare("DELETE FROM allowed WHERE of = ? AND value = ? RETURNING bot").all(of, value)
       for (const bot of new Set(bots.map((r) => r.bot as string))) news(db, bot)
     },

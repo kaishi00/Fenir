@@ -240,7 +240,7 @@ export type Did =
   /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. A "site" is what a contained command wants to reach, several with a space between them. A "file" goes to a page: `value` has the site, the file's ID and its name. "doubt": nobody knows how a command ended. `command`: the one that those two are about. `web`: that one also reaches every site outside the home. "resume": it wants a task that was stopped to go on. `value`: that task, `command`: what it passes on to it. "push": to a repository's address, a pull request too. "merge": exactly the changes that there are now. "repository": it adds one that the person didn't name, by its folder or address. "machine": a command on another machine of the owner's, by its name. */
   | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; command?: string; boxed?: true; web?: true; giver?: string; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
   /** It ran a command on Fenir's computer, or wants to. As that is now. `text`: exactly what, null once it was forgotten. `boxed`: it could only change its chat's own folder, and reach the `sites`, with `web` also every one outside the home. `code`: how it ended, once it did. `why`: why it was refused, or what it waits for. `machine`: the other machine that it ran on, by its name. `output`: of a long one the beginning and the end, `tail`. `rest`: whether all of it can be had, or nobody can read more than that. */
-  | { kind: "command"; id: string; text: string | null; machine?: string; boxed: boolean; sites: string[]; web?: true; state: (typeof commandStates)[number]; code: number | null; why: string | null; output: { head: string; tail: string; bytes: number } | null; rest?: "saved" | "lost" }
+  | { kind: "command"; id: string; text: string | null; machine?: string; boxed: boolean; sites: string[]; web?: true; state: (typeof commandStates)[number]; code: number | null; why: string | null; output: { head: string; tail: string; bytes: number } | null; rest?: "saved" | "lost"; /** It is to be stopped on a machine that hasn't said yet that it did. */ stopping?: true }
   /** It changed files of its task's repository, by their paths there. */
   | { kind: "edited"; files: string[] }
   /** It started one. As it is now. */
@@ -428,7 +428,7 @@ export function parseDid(x: unknown): Did | undefined {
       return {
         kind: d.kind, id: id(d.id), text: d.text === null ? null : text(d.text, "text"), ...(d.machine === undefined ? {} : { machine: text(d.machine, "machine") }), boxed: d.boxed === true, sites: list(d.sites, "sites", (x) => text(x, "site")), ...(d.web === true ? { web: true as const } : {}), state: oneOf(d.state, "state", commandStates),
         code: d.code === null ? null : integer(d.code, "code", Number.MIN_SAFE_INTEGER), why: d.why === null ? null : text(d.why, "why"), output: o && { head: text(o.head, "head"), tail: text(o.tail, "tail"), bytes: integer(o.bytes, "bytes") },
-        ...(d.rest === "saved" || d.rest === "lost" ? { rest: d.rest } : {}),
+        ...(d.rest === "saved" || d.rest === "lost" ? { rest: d.rest } : {}), ...(d.stopping === true ? { stopping: true as const } : {}),
       }
     }
     case "left-out": return { kind: d.kind, count: integer(d.count, "count") }

@@ -93,6 +93,7 @@ export async function look(runner: string, m: MachineAddress, signal: AbortSigna
     const mark = randomBytes(9).toString("hex"), second = await run("ssh", [...sshTo(m, { runner, known }), "sh -s"], { signal, input: `echo "${mark} $(uname -sm 2>/dev/null)"\n` })
     const said = second.out.split("\n").find((l) => l.startsWith(`${mark} `))
     if (said !== undefined) { const system = said.slice(mark.length + 1).trim().slice(0, 100); return { ...found, in: true, ...(system ? { system } : {}) } }
+    if (second.code === null) throw new CantDo(`${m.host} answers, but didn't say in time whether it lets Fenir in. Look at it again.`)
     if (second.code === 255) {
       const no = whyNot(second.said, m.host)
       if (!no.denied) throw new CantDo(no.why)

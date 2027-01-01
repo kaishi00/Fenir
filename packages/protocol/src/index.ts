@@ -61,12 +61,16 @@ export function notKept({ from, to, bytes }: Gap): string {
   const n = (x: number) => x.toLocaleString("en-US")
   return `NOT KEPT: ${from === undefined || to === undefined ? `${n(bytes)} bytes` : `${n(to - from + 1)} lines (${n(from)} to ${n(to)}, ${n(bytes)} bytes)`} from the middle. Nobody can read or search them.`
 }
+/** Of a command on another machine: that can't be reached, and nothing was sent yet (`before`) or it goes on there (`during`), or it can't end it (`left`). */
+export type Away = (typeof aways)[number]
+const aways = ["before", "during", "left"] as const
 export type Report = {
   id: string; space: string
   state: "received" | "running" | "settled"
   outcome?: Outcome; output?: Output
-  /** It runs on another machine, which can't be reached for now. */
-  away?: true
+  away?: Away
+  /** The runner knows that it is to be stopped, and goes on trying. */
+  stopping?: true
 }
 /**
  * `reports` lists every command the server hasn't confirmed as settled.
@@ -122,9 +126,9 @@ function parseReport(x: unknown): Report {
   const state = oneOf(r.state, "state", ["received", "running", "settled"])
   if ((state === "settled") !== (r.outcome !== undefined)) bad("an outcome goes with a settled command only")
   if (state !== "settled" && r.output !== undefined) bad("output goes with a settled command only")
-  if (r.away !== undefined && (r.away !== true || state !== "running")) bad("away")
+  if ((r.away !== undefined || r.stopping !== undefined) && state !== "running") bad("away")
   return {
-    id: id(r.id), space: id(r.space, "space"), state, ...(r.away ? { away: true } : {}),
+    id: id(r.id), space: id(r.space, "space"), state, ...(r.away === undefined ? {} : { away: oneOf(r.away, "away", aways) }), ...(r.stopping === true ? { stopping: true } : {}),
     ...(r.outcome === undefined ? {} : { outcome: parseOutcome(r.outcome) }),
     ...(r.output === undefined ? {} : { output: parseOutput(r.output) }),
   }

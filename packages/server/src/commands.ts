@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { Told, type Command, type Gap, type Outcome, type Output, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
+import { type Away, Told, type Command, type Gap, type Outcome, type Output, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
 import { refusal } from "./limits.ts"
 import { portionOf } from "./portion.ts"
 import { codeOf, type Long } from "./long/store.ts"
@@ -23,7 +23,7 @@ export type Connection = "connected" | "disconnected" | "shut-down"
 /** Of a command from a chat: `shown` in its `output`, still `coming`, `saved` for the tool `read`, or `lost`, which is for good. */
 export type Whole = "shown" | "coming" | "saved" | "lost"
 /** `code`: what the tool `read` knows the whole output by, once it is saved. */
-export type View = { id: string; state: State; outcome?: Outcome; output?: Output; whole?: Whole; code?: string; connection: Connection; waiting?: string }
+export type View = { id: string; state: State; outcome?: Outcome; output?: Output; whole?: Whole; code?: string; connection: Connection; waiting?: string; stopping?: true }
 
 /** What a chat's command says of its place in there. `id`: made by whoever asks, so that the same one never starts a second. `part`: the call in the answer `message` that it came from, if one asked for it. */
 export type Asked = { id: string; message?: string; part?: number }
@@ -51,10 +51,10 @@ export function decide(state: State, record: Seen, report?: Report["state"]): De
   return "send" // it never started. The runner starts an ID only once
 }
 
-type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null; chat: string | null; forgot: number | null; whole: Whole | null; away: number }
+type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null; chat: string | null; forgot: number | null; whole: Whole | null; away: Away | null }
 
-/** `save`: keeps a long text for the tool `read`. `key`: what opens Fenir's administration to a command of the owner's, if anything does. `changed`: something is different about a command that a chat shows. */
-export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[]; key?: (a: Access, c: Command, chat: string | null) => string | undefined; changed?: (space: string) => void } = {}) {
+/** `save`: keeps a long text for the tool `read`. `far`: why a command may not begin on another machine any more. `key`: what opens Fenir's administration to a command of the owner's, if anything does. `changed`: something is different about a command that a chat shows. */
+export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[]; key?: (a: Access, c: Command, chat: string | null) => string | undefined; far?: (a: Access, c: Command, chat: string) => string | undefined; changed?: (space: string) => void } = {}) {
   const { goneAfterMs = 60_000, now = Date.now } = o
   /** A waiting runner still has to be heard from in time. */
   const holdMs = Math.min(longestHoldMs, goneAfterMs / 2)
@@ -102,6 +102,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
   }
 
   /** The household's runner only runs while someone needs it. The system starts it when this file is there (scripts/setup/server.sh). */
+  const notFar = (space: string, row: Row, c: Command) => (c.machine && row.chat !== null ? o.far?.(server.access(row.person, space), c, row.chat) : undefined)
   const says = () => db.prepare("SELECT value FROM settings WHERE name = ?").get(householdSays)?.value as string | undefined
   const wanted = path.join(server.dir, householdWanted)
   const want = (runner: string) => { if (kindOf(runner) === "household") fs.writeFileSync(wanted, "") }
@@ -162,23 +163,36 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       if (!row || (chat !== undefined && row.chat !== chat)) throw new NotFound()
       if (row.state === "settled") return
       if (row.state === "queued") { transaction(s, () => settle(s, id, { kind: "stopped", by: "person" })); return changed(a.space, [id]) }
-      s.prepare("UPDATE commands SET stop = 1 WHERE id = ?").run(id)
+      transaction(s, () => { s.prepare("UPDATE commands SET stop = 1 WHERE id = ?").run(id); if (row.away) showAgain(s, id) })
+      if (row.away) changed(a.space, [id])
       want(row.runner)
       wake(row.runner)
     },
+    /** The person no longer waits for a machine to say that it stopped this. Their computer goes on trying. */
+    giveUp(a: Access, id: string, chat: string): void {
+      const s = server.space(a), row = find(s, id)
+      if (!row || row.chat !== chat) throw new NotFound()
+      if (row.state === "settled") return
+      if (!row.stop || !row.away) throw new Refused("Stop it first.")
+      transaction(s, () => settle(s, id, { kind: "unknown", why: "stop-unconfirmed" }))
+      changed(a.space, [id])
+    },
+    /** What may run on other machines was changed, so one that waits for its machine is looked at again. */
+    lookAgainAt(a: Access): void { for (const r of server.space(a).prepare("SELECT DISTINCT runner FROM commands WHERE state <> 'settled'").all()) wake(r.runner as string) },
 
     view(a: Access, id: string): View {
       const s = server.space(a), row = find(s, id)
       if (!row) throw new NotFound()
       const whole = row.whole === "saved" && !s.prepare("SELECT 1 FROM long WHERE id = ? AND whole = 1").get(id) ? "lost" : row.whole // it was forgotten since
       const c = connection(row.runner)
-      const started = row.state !== "queued" && row.state !== "settled", machine = row.away && row.state === "running" ? (JSON.parse(row.command) as Command).machine?.name : undefined
+      const started = row.state !== "queued" && row.state !== "settled", away = row.state === "running" ? row.away : null, machine = away ? (JSON.parse(row.command) as Command).machine?.name : undefined
       return {
         id, state: row.state, connection: c,
         ...(row.outcome ? { outcome: JSON.parse(row.outcome) } : {}),
         ...(row.output ? { output: JSON.parse(row.output) } : {}),
         ...(whole ? { whole } : {}), ...(row.chat === null ? {} : { code: codeOf(id) }),
-        ...(machine !== undefined && c === "connected" ? { waiting: `${machine} is out of reach. It goes on there, and Fenir gets the result when it is back.` } : row.state === "settled" || c === "connected" ? {}
+        ...(away && row.stop ? { stopping: true as const } : {}),
+        ...(machine !== undefined && c === "connected" ? { waiting: away === "left" ? `${machine} couldn't end it yet. Fenir goes on trying.` : `${machine} is out of reach. ${row.stop ? "It is stopped there as soon as it is back." : away === "before" ? "It begins there as soon as it is back." : "It goes on there, and Fenir gets the result when it is back."}` } : row.state === "settled" || c === "connected" ? {}
           : { waiting: isOff(row.runner) ? `${withoutLocal}.` : started && c === "disconnected" ? "The computer is out of reach. This may still be running." : kindOf(row.runner) === "household" ? says() ?? "This starts in a moment." : "This starts when the computer is back." }),
       }
     },
@@ -238,7 +252,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                 else if (!r.closing) {
                   // Asked again, since what its person may do can have changed while it waited. One that may have been sent is left to the runner.
                   const c = JSON.parse(row.command) as Command, waits = row.state === "queued" && !report, shared = before.kind === "household"
-                  const why = !waits ? undefined : c.web && row.chat !== null && !mayUseWeb(s, row.chat) ? "The person turned the web off for this bot meanwhile" : refusal(server, row.person, c, shared)
+                  const why = !waits ? undefined : c.web && row.chat !== null && !mayUseWeb(s, row.chat) ? "The person turned the web off for this bot meanwhile" : refusal(server, row.person, c, shared) ?? notFar(space, row, c)
                   if (why) { end(s, row.id, { kind: "refused", why }); break }
                   set(report ? "received" : "sent")
                   const key = before.kind === "local" ? o.key?.(server.access(row.person, space), c, row.chat) : undefined
@@ -251,8 +265,10 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
               case "take":
                 if (report!.state === "running") {
                   if (row.state !== "running") set("running")
-                  if (Number(report!.away === true) !== row.away) { s.prepare("UPDATE commands SET away = ? WHERE id = ?").run(Number(report!.away === true), row.id); showAgain(s, row.id); news.push(row.id) }
-                  if (row.stop) answer.stop.push(row.id)
+                  if ((report!.away ?? null) !== row.away) { s.prepare("UPDATE commands SET away = ? WHERE id = ?").run(report!.away ?? null, row.id); showAgain(s, row.id); news.push(row.id) }
+                  // Nothing was sent yet, so what was changed meanwhile counts.
+                  if (report!.away === "before" && !row.stop && notFar(space, row, JSON.parse(row.command) as Command)) { s.prepare("UPDATE commands SET stop = 1 WHERE id = ?").run(row.id); row.stop = 1 }
+                  if (row.stop && !report!.stopping) answer.stop.push(row.id)
                 } else {
                   const whole = wholeOf(s, row, report!.output)
                   end(s, row.id, report!.outcome!, whole === "lost" ? undefined : report!.output) // what was forgotten meanwhile could be in it
@@ -263,10 +279,10 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                 break
               case "unknown":
                 end(s, row.id, { kind: "unknown", why: "record-lost" })
-                if (report) (report.state === "settled" ? answer.settled : answer.stop).push(row.id)
+                if (report && !report.stopping) (report.state === "settled" ? answer.settled : answer.stop).push(row.id)
                 break
               case "wait":
-                if (report) (report.state === "settled" ? answer.settled : answer.stop).push(row.id)
+                if (report && !report.stopping) (report.state === "settled" ? answer.settled : answer.stop).push(row.id)
                 if (report?.state === "settled" && row.whole === "coming") answer.send.push(row.id)
             }
           }
@@ -274,7 +290,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
           if (record === "replaced") s.prepare("UPDATE commands SET whole = 'lost' WHERE runner = ? AND whole = 'coming' AND id NOT IN (SELECT value FROM json_each(?))").run(runner, JSON.stringify(answer.send))
         })
       }
-      answer.notFound.push(...reports.keys())
+      for (const x of reports.values()) if (!x.stopping) answer.notFound.push(x.id) // that one is being stopped already
       // Saved last: after a crash halfway, the same comparison is made again.
       db.prepare("UPDATE runners SET record = ?, changes = ?, seen = ?, closed = ? WHERE id = ?")
         .run(r.record.id, r.record.changes, now(), r.closing ? 1 : 0, runner)

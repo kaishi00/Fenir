@@ -21,7 +21,7 @@ const [host, dir, only] = process.argv.slice(2), long = 20 * 60_000, name = "mac
 if (!host || !dir || /[^\w./~-]/.test(dir)) throw new Error("Usage: other-machine.ts <host> <folder there> [restart]")
 const say = (line: string) => console.log(`\n>>> ${new Date().toISOString().slice(11, 19)} ${line}`)
 /** Looks there without Fenir. */
-const there = (command: string) => execFileSync("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", host, command], { encoding: "utf8" }).trim()
+const there = (command: string) => execFileSync("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", host, command], { encoding: "utf8", timeout: 60_000 }).trim()
 type Card = Extract<Did, { kind: "command" }>
 
 test(`${host} over SSH`, { timeout: 90 * 60_000 }, async (t) => {

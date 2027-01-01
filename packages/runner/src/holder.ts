@@ -12,7 +12,7 @@ import net from "node:net"
 import path from "node:path"
 import { tooLong, type Command, type Outcome, type Output } from "@fenir/protocol"
 import { checkContainment, contain, type Contained } from "./containment.ts"
-import { holdFar } from "./far.ts"
+import { askFarToStop, holdFar, mayGoOn } from "./far.ts"
 import { takeShare } from "./share.ts"
 import { startTree, type Tree } from "./processes.ts"
 import { openRecords, writeDurable, type Records } from "./records.ts"
@@ -75,7 +75,10 @@ export async function askToStop(recordDir: string, by: By): Promise<void> {
     return
   }
   const socket = await connect(recordDir)
-  if (!socket) return
+  if (!socket) { // one that goes on elsewhere is stopped by the holder that takes it up
+    if (by === "person" && !fs.existsSync(path.join(recordDir, "end.json")) && mayGoOn(openRecords(path.dirname(recordDir)).command(path.basename(recordDir)))) askFarToStop(recordDir)
+    return
+  }
   const closed = new Promise((r) => socket.on("close", r))
   socket.resume()
   socket.end(by)

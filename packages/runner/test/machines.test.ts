@@ -7,6 +7,7 @@ import path from "node:path"
 import { test, type TestContext } from "node:test"
 import type { Command, MachineAt } from "@fenir/protocol"
 import { CantDo } from "../src/asks.ts"
+import { away } from "../src/far.ts"
 import { askToStop, startHolder } from "../src/holder.ts"
 import { wholeOutput } from "../src/output.ts"
 import { look, suggestions } from "../src/ssh.ts"
@@ -50,7 +51,7 @@ test("one that loses its connection goes on, its result is picked up, and it run
   const c = run("c1", `${tally(file)}\nsleep 4\n${tally(file)}\necho done`)
   await until("it to run", () => lines(file).length === 1)
   m.cut(true)
-  await until("it to be known as away", () => fs.existsSync(path.join(c.at, "away")))
+  await until("it to be known as away", () => away(c.at) === "during")
   await until("it to end there", () => fs.existsSync(path.join(m.folder("c1"), "end")))
   assert.equal(c.records.stage("c1"), "claimed")
   m.back()
@@ -94,13 +95,68 @@ test("one whose folder there is gone isn't started again: nobody knows how it en
   assert.equal(lines(file).length, 1)
 })
 
-test("a machine that nobody can reach, or that shows another identity, gets nothing", { skip, tags: ["machine.identity"] }, async (t) => {
-  const { m, dir, run } = await pair(t), file = path.join(dir, "tally"), was = m.at()
+test("a machine that is away gets the command once it is back, and not if it was stopped meanwhile", { skip, tags: ["machine.lost"] }, async (t) => {
+  const { m, dir, run } = await pair(t), file = path.join(dir, "tally")
   m.cut(true)
-  const { outcome } = await run("c1", tally(file)).end()
-  assert.equal(outcome.kind, "refused")
-  assert.match((outcome as { why: string }).why, /^nas can't be reached/)
+  const c = run("c1", tally(file)), stopped = run("c2", tally(file))
+  for (const x of [c, stopped]) await until("it to wait", () => away(x.at) === "before")
+  await askToStop(stopped.at, "person")
+  assert.deepEqual((await stopped.end()).outcome, { kind: "stopped", by: "person" })
   m.back()
+  assert.deepEqual((await c.end()).outcome, { kind: "ended", exitCode: 0 })
+  assert.equal(lines(file).length, 1)
+})
+
+test("one that was sent isn't started again after the machine lost its power, whatever is left of it there", { skip, tags: ["machine.lost"] }, async (t) => {
+  const { m, dir, run } = await pair(t), file = path.join(dir, "tally")
+  // Seen there before or not: its folder is back without the one that says that it was started.
+  for (const [id, seen] of [["c1", true], ["c2", false]] as const) {
+    const c = run(id, `echo ${id} >> '${file}'\nsleep 3`)
+    await until("it to run", () => lines(file).includes(id) && fs.existsSync(path.join(c.at, "there.json")))
+    m.cut(true)
+    await until("it to be away", () => away(c.at) === "during")
+    fs.rmSync(path.join(m.folder(id), "run"), { recursive: true })
+    if (!seen) fs.rmSync(path.join(c.at, "there.json"))
+    fs.writeFileSync(path.join(c.at, "sent.json"), JSON.stringify({ boot: "the start before" }))
+    m.back()
+    assert.deepEqual((await c.end()).outcome, { kind: "unknown", why: "machine-lost" })
+  }
+  assert.deepEqual(lines(file), ["c1", "c2"])
+})
+
+test("a stop waits for a machine that is away, also with a new holder, and ends the command there", { skip, tags: ["machine.lost"] }, async (t) => {
+  const { m, dir, give } = await pair(t), file = path.join(dir, "tally"), c = give("c1", `${tally(file)}\nsleep 300`), first = holder(c.at)
+  await until("it to run", () => fs.existsSync(path.join(c.at, "there.json")) && lines(file).length === 1)
+  const pid = Number(fs.readFileSync(path.join(m.folder("c1"), "run", "pid"), "utf8"))
+  m.cut(true)
+  await until("it to be away", () => away(c.at) === "during")
+  await askToStop(c.at, "person")
+  await until("the stop to be noted", () => fs.existsSync(path.join(c.at, "stop.json")))
+  await new Promise((r) => setTimeout(r, 3000))
+  assert.equal(c.records.stage("c1"), "claimed")
+  await kill(first)
+  const second = holder(c.at, "again")
+  m.back()
+  await once(second, "close")
+  assert.deepEqual(c.records.outcome("c1")!.outcome, { kind: "stopped", by: "person" })
+  assert.throws(() => process.kill(-pid, 0))
+  assert.equal(lines(file).length, 1)
+})
+
+test("a folder that stayed there although its result is here goes with the next command, and no other does", { skip, tags: ["machine.lost"] }, async (t) => {
+  const { m, dir, run } = await pair(t), old = new Date(2020, 1, 1)
+  for (const id of ["got", "other"]) { fs.mkdirSync(m.folder(id), { recursive: true }); fs.utimesSync(m.folder(id), old, old) }
+  const { host, user, port, key } = m.at()
+  fs.mkdirSync(path.join(dir, "left"))
+  fs.writeFileSync(path.join(dir, "left", "got"), JSON.stringify([host, user, port, key]))
+  await run("c1", "true").end()
+  await until("the folders there to be gone", () => !fs.existsSync(m.folder("got")) && !fs.existsSync(m.folder("c1")))
+  assert.equal(fs.existsSync(m.folder("other")), true)
+  await until("nothing to be left to do", () => fs.readdirSync(path.join(dir, "left")).length === 0)
+})
+
+test("a machine that shows another identity gets nothing", { skip, tags: ["machine.identity"] }, async (t) => {
+  const { m, dir, run } = await pair(t), file = path.join(dir, "tally"), was = m.at()
   await m.other()
   const { outcome: other } = await run("c2", tally(file), {}, was).end()
   assert.match((other as { why: string }).why, /^nas shows another identity/)
@@ -147,7 +203,10 @@ test("a machine without an ordinary shell gets the command as it is, and a lost 
   m.cut()
   assert.deepEqual((await two.end()).outcome, { kind: "unknown", why: "machine-lost" })
   m.cut(true)
-  assert.equal((await run("c3", "show time", {}, at).end()).outcome.kind, "refused")
+  const three = run("c3", "show time", {}, at)
+  await until("it to wait", () => away(three.at) === "before")
+  m.back()
+  assert.deepEqual((await three.end()).outcome, { kind: "ended", exitCode: 3 })
 })
 
 test("the runner for everyone else uses no machine, whatever it is sent", { skip, tags: ["machine.owner"] }, async (t) => {
