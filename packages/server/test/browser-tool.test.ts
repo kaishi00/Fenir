@@ -642,9 +642,12 @@ describe("a bot that needs its person", { tags: ["browser.waits"] }, () => {
     const a = await app(t, { memory: true, tasks: true }), ana = a.person("Ana", "owner"), { secret } = openPairing(a.server).local(ana.person, "here", "linux"), chat = await a.chat(ana), did: string[] = []
     a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
     let turn = "person", back = Promise.withResolvers<void>()
+    const line = { stuck: false, lost: false }
     const connect = () => openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what: any, { part, signal }) => {
       if (what.do === "cannot") return null
       if (what.do === "kept") return []
+      if (line.lost && what.do === "handBack") throw new Error("It is away")
+      if (line.stuck && what.do === "act") await new Promise(() => {})
       did.push(what.do === "act" ? `${what.act.do} ${turn}` : what.do)
       if (what.do === "takeOver") { turn = "person"; back = Promise.withResolvers(); return true }
       if (what.do === "handBack") { turn = "bot"; back.resolve(); return true }
@@ -663,7 +666,7 @@ describe("a bot that needs its person", { tags: ["browser.waits"] }, () => {
     const heard = () => a.ai.asked.at(-1)!.messages.at(-1) as { text: string }
     const task = async (goal: string) => (await a.ok(ana, "POST", "/v1/tasks", { id: randomUUID(), from: chat, goal })).chat.id as string
     const question = async (of = chat) => { let d: Did | undefined; await until("the question", async () => (d = (await last(of)).did?.find((x) => x.kind === "approval" && x.answer === "open"))); return d as Extract<Did, { kind: "approval" }> }
-    return { a, ana, chat, did, give, without, last, state, heard, task, question, again: async () => { await asks.close(); return () => { asks = connect() } } }
+    return { a, ana, chat, did, line, give, without, last, state, heard, task, question, again: async () => { await asks.close(); return () => { asks = connect() } } }
   }
   const click = `use browser 1 ${JSON.stringify({ do: "click", ref: "e1", page: 2 })}`, asks = `use browser 1 ${JSON.stringify({ do: "ask", text: "Sign in to the shop" })}`
 
@@ -672,6 +675,8 @@ describe("a bot that needs its person", { tags: ["browser.waits"] }, () => {
     await a.send(ana, chat, click)
     await until("that it waits", async () => (await last()).did?.length)
     assert.deepEqual((await last()).did, [{ kind: "browsed", yours: true }])
+    const doing = async () => (await a.ok(ana, "GET", `/v1/chats/${chat}`)).chat.doing
+    assert.equal(await doing(), "asks", "it is with what needs the person")
     await give()
     assert.deepEqual((await a.answered(ana, chat)).did, [{ kind: "browsed" }])
     assert.match(heard().text, /given it back/)
@@ -747,6 +752,52 @@ describe("a bot that needs its person", { tags: ["browser.waits"] }, () => {
     await a.ok(ana, "POST", `/v1/approvals/${q.id}`, { answer: "declined" })
     await until("its end", async () => !/waiting|queued|running/.test(await state(one)))
     assert.ok(a.ai.asked.some((r) => r.messages.some((m) => "text" in m && /won't do this/.test(m.text))))
+  })
+
+  test("a no asks nothing of the browser, and a handback that fails waits for the next one", async (t) => {
+    const { a, ana, chat, did, give, question, heard, line } = await waiting(t)
+    await a.send(ana, chat, asks)
+    line.stuck = true // the page, or the computer it is on, doesn't answer
+    await a.ok(ana, "POST", `/v1/approvals/${(await question()).id}`, { answer: "declined" })
+    await a.answered(ana, chat)
+    assert.match(heard().text, /won't do this/)
+    assert.ok(!did.some((x) => x.startsWith("read")))
+
+    line.stuck = false
+    await a.send(ana, chat, asks)
+    line.lost = true
+    await a.ok(ana, "POST", `/v1/approvals/${(await question()).id}`, { answer: "once" })
+    await a.answered(ana, chat)
+    line.lost = false
+    await give()
+    await until("it to go on", async () => (await a.messages(ana, chat)).some((m) => m.from === "fenir"))
+  })
+
+  test("a browser that is turned off holds nobody up, also not once it is on again", async (t) => {
+    const { a, ana, chat, give, question, last } = await waiting(t), bot = (await a.bots(ana))[0]!.id, turns = (browser: boolean) => a.ok(ana, "PATCH", `/v1/bots/${bot}`, { browser })
+    await a.send(ana, chat, click)
+    await until("that it waits", async () => (await last()).did?.length)
+    await turns(false)
+    await a.answered(ana, chat)
+    await turns(true)
+    await a.send(ana, chat, asks)
+    await question()
+    await turns(false)
+    await a.answered(ana, chat)
+    await turns(true)
+    await give()
+    await new Promise((r) => setTimeout(r, 100))
+    assert.ok(!(await a.messages(ana, chat)).some((m) => m.from === "fenir"))
+  })
+
+  test("a question from before the server stopped doesn't keep a handback from it", async (t) => {
+    const { a, ana, chat, give } = await waiting(t), db = a.db(ana)
+    await a.send(ana, chat, "say Hello")
+    await a.answered(ana, chat)
+    db.prepare("INSERT INTO approvals (id, message, of, value, title, may) SELECT 'old', id, 'at-browser', chat, 'Old', '[]' FROM messages WHERE chat = ? AND sender = 'model'").run(chat)
+    db.prepare("UPDATE chats SET waits = 1 WHERE id = ?").run(chat)
+    await give()
+    await until("it to go on", async () => (await a.messages(ana, chat)).some((m) => m.from === "fenir"))
   })
 
   test("a message goes in while it waits", async (t) => {

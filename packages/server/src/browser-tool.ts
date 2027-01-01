@@ -123,15 +123,21 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
     return undefined
   }
   /** Gives the browser to the person for something that only they can do, and goes on when they say that it's done, whenever that is. */
-  async function askThem(a: Access, chat: string, message: string, what: unknown, signal: AbortSignal, remembers: (is: boolean) => void): Promise<Done> {
+  async function askThem(a: Access, chat: string, message: string, what: unknown, signal: AbortSignal, remembers: (is: boolean) => void, waits: (on: Waits | null) => void, news: AbortSignal | undefined): Promise<Done> {
     if (typeof what !== "string" || !what.trim()) throw new Refused("`ask` needs `text`: what the person is to do in the browser.")
+    let back: Promise<boolean> | undefined
     await browser.takeOver(a, chat)
     remembers(true)
-    const answer = await ask(a, chat, message, { of: "at-browser", value: chat, title: `${chats.bot(a, chats.get(a, chat).bot).name} needs you in its browser: ${short(what, 1000)}`, may: ["once"] }, signal, (said) => remembers(said === "withdrawn"))
+    const answer = await ask(a, chat, message, { of: "at-browser", value: chat, title: `${chats.bot(a, chats.get(a, chat).bot).name} needs you in its browser: ${short(what, 1000)}`, may: ["once"] }, signal, (said) => {
+      remembers(said === "withdrawn" && mayBrowse(chats.open(a), chat))
+      if (said !== "withdrawn") back = browser.handBack(a, chat).then(() => true, () => false) // at once: once there is a place to go on, they can have it again
+    })
+    if (!mayBrowse(chats.open(a), chat)) throw new Refused(off)
     if (answer === "withdrawn") return { done: "no", waits: true, why: "The person hasn't said that it's done, and has the browser now." }
-    await browser.handBack(a, chat)
-    const now = await browser.act(a, chat, { do: "read" }, signal)
-    return answer === "declined" ? { ...now, done: "no", why: `The person won't do this. Go on without it, and say what is missing. ${now.why ?? ""}`.trim() } : { ...now, why: `The person says that it's done, and gave the browser back. Go by what the page shows now. ${now.why ?? ""}`.trim() }
+    if (answer === "declined") return { done: "no", why: "The person won't do this. Go on without it, and say what is missing." }
+    if (!await back) return { done: "no", waits: true, why: "The person says that it's done, but the browser didn't answer, so they may still have it. You go on by yourself once they give it back." }
+    const now = await browser.act(a, chat, { do: "read" }, signal, waits, news)
+    return { ...now, why: `The person says that it's done, and gave the browser back. Go by what the page shows now. ${now.why ?? ""}`.trim() }
   }
   return {
     name: "browser", outside: true, work: true, reads: false, aside: (input) => Object.keys(input).filter((k) => k !== "do" && !(does.includes(input.do as "ask") && uses[input.do as "ask"].includes(k))), watches: ({ do: what }) => looks(what), acts: ({ do: what }) => (looks(what) ? false : "again"), // a page can change by itself
@@ -180,7 +186,7 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
         if (on === "person") places.holds(a, chat, "browser")
       }
       try {
-        const done: Done & { skipped?: true } = act ? (act.do === "attach" && await bring(a, chat, message, act, signal, waits, news)) || await browser.act(a, chat, act, signal, waits, news) : await askThem(a, chat, message, input.text, signal, remembers)
+        const done: Done & { skipped?: true } = act ? (act.do === "attach" && await bring(a, chat, message, act, signal, waits, news)) || await browser.act(a, chat, act, signal, waits, news) : await askThem(a, chat, message, input.text, signal, remembers, waits, news)
         remembers(done.waits === true && !done.skipped)
         waits(null)
         const files = await keep(a, chat, done.files ?? [], signal)
