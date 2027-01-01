@@ -4,6 +4,7 @@
 import { codeOf, mostInResult, plain, short } from "../long/store.ts"
 import { roomUnknown } from "../tokens.ts"
 import { fits } from "../long/pieces.ts"
+import { botsOf } from "./rows.ts"
 import type { Db } from "../storage.ts"
 
 const between = (text: string) => `<from-file>\n${text}\n</from-file>`
@@ -42,7 +43,7 @@ type Row = { message: string; nr: number; name: string; file: string | null; typ
 /** Saves it for each file in the chat that no model has got yet. `reads`: the model can read on by itself. `room`: how many tokens it has room for, if that is known. In the caller's transaction. */
 export function tell(db: Db, chat: string, { reads, room }: { reads: boolean; room: number | null }): void {
   const rows = db.prepare(`SELECT x.message, x.nr, x.name, x.file, f.type, f.state, f.problem, EXISTS (SELECT 1 FROM files c WHERE c.small_of = f.id AND c.state = 'ready') AS copied, l.id AS long, coalesce(l.tokens, 0) AS tokens FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
-    LEFT JOIN files f ON f.id = x.file LEFT JOIN long l ON l.file = f.id AND l.bot = c.bot AND l.whole = 1 WHERE m.chat = ? AND x.told IS NULL ORDER BY x.message, x.nr`).all(chat) as Row[]
+    LEFT JOIN files f ON f.id = x.file LEFT JOIN long l ON l.id = (SELECT id FROM long WHERE file = f.id AND bot IN ${botsOf} AND whole = 1 ORDER BY bot <> c.bot LIMIT 1) WHERE m.chat = ? AND x.told IS NULL ORDER BY x.message, x.nr`).all(chat) as Row[]
   const save = db.prepare("UPDATE message_files SET told = ?, went = ?, whole = ? WHERE message = ? AND nr = ?"), pieces = db.prepare("SELECT page, text FROM pieces WHERE long = ? ORDER BY at")
   const most = Math.floor(partOfRoom * (room ?? roomUnknown)), around = (r: Row) => 80 + Math.ceil(Buffer.byteLength(nameOf(r.name)) / 4) // tokens of what is said beside the text
   for (const all of Map.groupBy(rows, (r) => r.message).values()) {

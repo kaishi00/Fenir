@@ -825,4 +825,21 @@ CREATE TABLE notices_shown (device TEXT NOT NULL, place TEXT NOT NULL, notice TE
 ` },
   // `heard`: for a question, the one that asked has the answer. `gone`: what a task's helpers that were deleted had used. From here on `wakes` can be 2 and 3 too, see `fenirSays` in chats.ts.
   { name: "questions", sql: "ALTER TABLE waits ADD COLUMN heard INTEGER NOT NULL DEFAULT 0; ALTER TABLE tasks ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;" },
+  // `giver`: the bot that a task works for, if that isn't its own. It goes with the chat it belongs to. `handing`: what the person let one bot do for
+  // another, which may not do that itself, and `back`: when they took that back. `handed`: what a chat may read although it is another bot's.
+  // `giver` in `allowed`: only in what that bot hands over.
+  { name: "handing", sql: `
+ALTER TABLE tasks ADD COLUMN giver TEXT REFERENCES bots ON DELETE SET NULL;
+CREATE TABLE handing (
+  id TEXT PRIMARY KEY, giver TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, doer TEXT NOT NULL REFERENCES bots ON DELETE CASCADE,
+  of TEXT NOT NULL CHECK (of IN ('web', 'browser', 'commands')), at INTEGER NOT NULL, back INTEGER
+) STRICT;
+CREATE UNIQUE INDEX handing_open ON handing (giver, doer, of) WHERE back IS NULL;
+CREATE TABLE handing_used (chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, handing TEXT NOT NULL REFERENCES handing ON DELETE CASCADE, PRIMARY KEY (chat, handing)) STRICT;
+ALTER TABLE allowed ADD COLUMN giver TEXT REFERENCES bots ON DELETE CASCADE;
+DROP INDEX allowed_once;
+CREATE UNIQUE INDEX allowed_once ON allowed (bot, of, value, coalesce(chat, ''), coalesce(giver, ''));
+CREATE TABLE handed (chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, long TEXT NOT NULL REFERENCES long ON DELETE CASCADE, PRIMARY KEY (chat, long)) STRICT;
+CREATE INDEX handed_long ON handed (long);
+` },
 ]

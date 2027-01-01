@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto"
 import type { Did } from "@fenir/protocol"
 import { addDid, nextN, showAgain, titleFor, touch, type Chats } from "./chats.ts"
+import { except, whoseRights, worksFor } from "./handing.ts"
 import { unread } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 import type { Tasks } from "./tasks.ts"
@@ -44,8 +45,11 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
   const titled = (db: Db, r: Row) => { const t = r.of === "resume" && db.prepare("SELECT title FROM chats WHERE id = ?").get(r.value); return t ? `“${titleFor(db, r.value, t.title as string)}” was stopped. Let it go on?` : r.title }
   const shown = (a: Access, r: Row): Shown => ({
     kind: "approval", id: r.id, of: r.of, value: r.value, title: titled(chats.open(a), r), may: JSON.parse(r.may) as Shown["may"],
+    ...giverOf(chats.open(a), r),
     ...(r.later !== null && r.of !== "command" ? { command: (JSON.parse(r.later) as Later).command } : {}), answer: r.answer ?? (isOpen(a, r) ? "open" : "withdrawn"),
   })
+  /** The bot that the work is for, if that is another one: a yes for good is then for these two alone. */
+  const giverOf = (db: Db, r: Row): { giver?: string } => { const giver = r.of === "resume" || r.of === "doubt" ? null : worksFor(db, r.chat)?.giver; return giver ? { giver } : {} }
   const each = (of: Shown["of"], value: string) => (of === "site" ? value.split(" ") : [value])
   chats.showsDid("approval", (a, id) => { const r = find(chats.open(a), id); return r && shown(a, r) })
 
@@ -55,8 +59,13 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
     return rest.reduce((all, x) => (all && x ? (x === "chat" ? x : all) : undefined), first)
   }
   function one(a: Access, chat: string, of: Shown["of"], value: string): "chat" | "always" | undefined {
-    const row = chats.open(a).prepare(`SELECT g.chat FROM allowed g JOIN chats c ON c.bot = g.bot WHERE c.id = ?1 AND g.of = ?2 AND g.value = ?3 AND (g.chat = ?1 OR g.chat IS NULL) ORDER BY g.chat IS NULL DESC LIMIT 1`).get(chat, of, value)
-    return row && (row.chat === null ? "always" : "chat")
+    const db = chats.open(a), has = db.prepare("SELECT 1 FROM allowed WHERE bot = ? AND of = ? AND value = ? AND chat IS ? AND giver IS ?"), { bot: own, giver = null } = worksFor(db, chat) ?? {}
+    if (of === "browser") return own && whoseRights(db, chat, of).length === 1 ? "always" : undefined
+    if (own && giver && has.get(own, of, value, null, giver)) return "always"
+    // For work that another bot handed over, each of the two that would have to ask needs its own, unless the person said it for both.
+    const needs = whoseRights(db, chat, "commands").filter((bot) => { const level = chats.bot(a, bot).commands; return of === "command" ? level === "ask" : of === "site" ? level === "contained" : bot === own })
+    if (own && (needs.length ? needs : [own]).every((bot) => has.get(bot, of, value, null, null))) return "always"
+    return own && has.get(own, of, value, chat, null) ? "chat" : undefined
   }
 
   /** What it may do is part of what the apps show of a bot. */
@@ -69,7 +78,9 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
     const said: Said = r.goes && (answered === "chat" || answered === "always") ? "once" : answered
     db.prepare("UPDATE approvals SET answer = ?, at = ? WHERE id = ?").run(said, now(), id)
     if (said === "chat" || said === "always") {
-      for (const v of each(r.of, r.value)) db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, title, at) VALUES (?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, v, r.title, now())
+      const giver = said === "always" ? giverOf(db, r).giver ?? null : null
+      if (r.of === "browser") { if (giver) except(db, giver, r.bot, "browser", now()) }
+      else for (const v of each(r.of, r.value)) db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, title, at, giver) VALUES (?, ?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, v, r.title, now(), giver)
       news(db, r.bot)
     }
     unread(db, r.message, false, now())
@@ -156,16 +167,20 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
     },
     /** What they said last of something, if they did. */
     said: (a: Access, of: Shown["of"], value: string): Said | undefined => chats.open(a).prepare("SELECT answer FROM approvals WHERE of = ? AND value = ? AND answer IS NOT NULL AND answer <> 'withdrawn' ORDER BY at DESC, rowid DESC LIMIT 1").get(of, value)?.answer as Said | undefined,
-    /** What a bot may do without asking. `chat`: only in some of its chats. */
-    always: (a: Access, bot: string): { of: Shown["of"]; value: string; title: string; chat: boolean }[] => {
+    /** What a bot may do without asking. `chat`: only in some of its chats. `giver`: only in what that bot hands over. */
+    always: (a: Access, bot: string): { of: Shown["of"]; value: string; title: string; chat: boolean; giver?: string }[] => {
       chats.bot(a, bot)
-      return chats.open(a).prepare("SELECT of, value, title, min(chat IS NOT NULL) AS chat FROM allowed WHERE bot = ? GROUP BY of, value ORDER BY of, value").all(bot).map((r) => ({ ...r, chat: r.chat === 1 })) as never
+      return chats.open(a).prepare("SELECT of, value, title, min(chat IS NOT NULL) AS chat, giver FROM allowed WHERE bot = ?1 GROUP BY of, value, giver UNION ALL SELECT of, giver, '', 0, giver FROM handing WHERE doer = ?1 AND of = 'browser' AND back IS NULL ORDER BY of, value, giver").all({ 1: bot }).map(({ giver, ...r }) => ({ ...r, chat: r.chat === 1, ...(giver === null ? {} : { giver }) })) as never
     },
     /** Also where it was said for one chat only. */
-    takeBack(a: Access, bot: string, of: string, value: string): void {
+    takeBack(a: Access, bot: string, of: string, value: string, giver: string | null = null): void {
       chats.bot(a, bot)
       const db = chats.open(a)
-      transaction(db, () => { if (db.prepare("DELETE FROM allowed WHERE bot = ? AND of = ? AND value = ?").run(bot, of, value).changes) news(db, bot) })
+      transaction(db, () => {
+        const gone = of === "browser" ? db.prepare("UPDATE handing SET back = ? WHERE doer = ? AND giver = ? AND of = 'browser' AND back IS NULL").run(now(), bot, giver)
+          : db.prepare("DELETE FROM allowed WHERE bot = ? AND of = ? AND value = ? AND giver IS ?").run(bot, of, value, giver)
+        if (gone.changes) news(db, bot)
+      })
       chats.saved(a.space)
     },
   }

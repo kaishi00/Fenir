@@ -149,7 +149,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       for (const x of db.prepare("SELECT message, nr, name FROM message_files WHERE file = ? AND told IS NOT NULL").all(id)) db.prepare("UPDATE message_files SET told = ?, went = NULL, whole = NULL WHERE message = ? AND nr = ?").run(deleted(x.name as string), x.message!, x.nr!)
       const had = db.prepare("SELECT message FROM message_files WHERE file = ?1 UNION SELECT made FROM files WHERE id = ?1 AND made IS NOT NULL").all({ 1: id }).map((m) => m.message as string)
       for (const l of db.prepare("SELECT id, bot FROM long WHERE file = ?").all(id))
-        had.push(...db.prepare("UPDATE parts SET result = 'The person deleted this file.' WHERE name = 'read' AND instr(substr(result, 1, 300), ?) AND message IN (SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?) RETURNING message").all(`\n${codeOf(l.id as string)}, "`, l.bot!).map((m) => m.message as string))
+        had.push(...db.prepare("UPDATE parts SET result = 'The person deleted this file.' WHERE name = 'read' AND instr(substr(result, 1, 300), ?) AND message IN (SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ? OR c.id IN (SELECT chat FROM handed WHERE long = ?)) RETURNING message").all(`\n${codeOf(l.id as string)}, "`, l.bot!, l.id!).map((m) => m.message as string))
       for (const m of new Set(had)) dropThinking(db, m)
       const { made } = db.prepare("SELECT m.id AS made FROM files f LEFT JOIN messages m ON m.id = f.made AND m.state <> 'writing' WHERE f.id = ?").get(id)!
       db.prepare("DELETE FROM files WHERE id = ?").run(id)
@@ -302,9 +302,11 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     tell(a.person)
   }
   /** The files that this bot has with this code or name, the newest first. */
-  function filesOf(db: Db, bot: string, what: string): Row[] {
+  /** `chat`: also what came with the work there, which can be another bot's. */
+  function filesOf(db: Db, bot: string, what: string, chat: string | null = null): Row[] {
     const start = idOf(what), low = (x: string) => short(x, 1000).toLowerCase()
-    const all = db.prepare("SELECT f.* FROM files f JOIN file_bots b ON b.file = f.id WHERE b.bot = ? AND b.given = 1 AND f.small_of IS NULL ORDER BY f.rowid DESC").all(bot) as Row[], codes = new Map(db.prepare("SELECT id, file FROM long WHERE bot = ? AND kind = 'file'").all(bot).map((l) => [l.file, l.id as string]))
+    const all = db.prepare(`SELECT * FROM files WHERE small_of IS NULL AND (id IN (SELECT file FROM file_bots WHERE bot = ?1 AND given = 1) OR id IN (SELECT l.file FROM handed h JOIN long l ON l.id = h.long WHERE h.chat = ?2)
+      OR id IN (SELECT x.file FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat = ?2 AND m.card ->> 'kind' = 'goal')) ORDER BY rowid DESC`).all({ 1: bot, 2: chat }) as Row[], codes = new Map(db.prepare("SELECT id, file FROM long WHERE kind = 'file' AND (bot = ?1 OR id IN (SELECT long FROM handed WHERE chat = ?2))").all({ 1: bot, 2: chat }).map((l) => [l.file, l.id as string]))
     return all.filter((f) => (start === undefined ? low(f.name) === low(what) : f.id.startsWith(start) || codes.get(f.id)?.startsWith(start)))
   }
   /** The newest version of a file that this bot made. */
@@ -477,13 +479,13 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     },
     /** A file that this chat's bot was given, or made, or got from a page: by its code or its name, the newest. `named`: the person sent it or wrote its name here, or where they asked for this task. Only what they wrote themselves counts. */
     forPage(a: Access, chat: string, what: string): { id: string; name: string; type: string; named: boolean; data(): Promise<Buffer> } {
-      const db = chats.open(a), { bot } = chats.get(a, chat), all = filesOf(db, bot, what), f = all.find((x) => x.name === what) ?? all[0], read = unforgotten(db)
+      const db = chats.open(a), { bot } = chats.get(a, chat), all = filesOf(db, bot, what, chat), f = all.find((x) => x.name === what) ?? all[0], read = unforgotten(db)
       if (!f) throw new Refused("You have no file with this code or name.")
       // Where others have that name too, it doesn't say which one they mean. Versions of one file aren't others.
-      const only = new Set(filesOf(db, bot, f.name).map((x) => x.first ?? x.id)).size === 1
+      const only = new Set(filesOf(db, bot, f.name, chat).map((x) => x.first ?? x.id)).size === 1
       if (f.state === "failed" || f.state === "arriving") throw new Refused("This file isn't here.")
       const theirs = db.prepare("SELECT id, text FROM messages WHERE sender = 'person' AND (chat = ?1 OR id IN (SELECT value FROM tasks, json_each(tasks.asked) WHERE tasks.chat = ?1))").all(chat) as { id: string; text: string }[]
-      const sent = db.prepare("SELECT 1 FROM message_files WHERE message = ? AND file = ?"), long = db.prepare("SELECT id FROM long WHERE bot = ? AND file = ?").get(bot, f.id)?.id as string | undefined
+      const sent = db.prepare("SELECT 1 FROM message_files WHERE message = ? AND file = ?"), long = db.prepare("SELECT id FROM long WHERE file = ?1 AND (bot = ?2 OR id IN (SELECT long FROM handed WHERE chat = ?3))").get({ 1: f.id, 2: bot, 3: chat })?.id as string | undefined
       return {
         id: f.id, name: f.name, type: f.type ?? "application/octet-stream", named: theirs.some((m) => sent.get(m.id, f.id) || names(read(m.id, m.text), only ? f.name : "", [codeOf(f.id), ...(long ? [codeOf(long)] : [])])),
         data: () => fs.promises.readFile(at(a, f.disk)),

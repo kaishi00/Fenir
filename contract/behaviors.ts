@@ -222,6 +222,9 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot's one Bot Chat and its sessions all answer as that bot, and each keeps to its own history.",
     joined: true,
   },
+  "bot.hand-over": {
+    promise: "A bot can hand work to another of the same person's bots, which may then do only what both may, unless the person allowed more. It gets what the first one named and nothing else of it.",
+  },
   "bot.make": {
     promise: "A person makes, changes and deletes their own bots. A change counts from the next message, and everything of a deleted bot is gone.",
     joined: true,

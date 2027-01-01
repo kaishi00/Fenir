@@ -10,7 +10,7 @@ import { openRecords } from "../../runner/src/records.ts"
 import { folder, lines, node, tally, until, windows } from "../../runner/test/helpers.ts"
 import { openPairing } from "../src/pairing.ts"
 import type { Role } from "../src/storage.ts"
-import { app } from "./app.ts"
+import { app, model } from "./app.ts"
 
 type Card<K extends Did["kind"]> = Extract<Did, { kind: K }>
 const pause = (seconds: number) => (windows ? `Start-Sleep ${seconds}` : `sleep ${seconds}`)
@@ -327,6 +327,50 @@ describe("a task that asks before a command", { tags: ["commands.ask"] }, () => 
     await until("the refusal", () => JSON.stringify(h.a.ai.asked.at(-1)?.messages ?? "").includes("A command of yours hasn't ended"))
     await h.a.ok(h.ana, "POST", `/v1/tasks/${id}/stop`)
     await until("its command to end", async () => (await h.cards("command", id))[0]?.state === "stopped")
+  })
+})
+
+describe("commands in work that another bot handed over", { tags: ["bot.hand-over"] }, () => {
+  /** Nova does it for Ana's first bot. `first` and `second`: what each may do. */
+  async function handed(t: TestContext, first: Bot["commands"], second: Bot["commands"], allowed: boolean) {
+    const h = await home(t, "trusted"), { a, ana, bot } = h, nova = (await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })).bot as Bot
+    const may = (id: string, level: Bot["commands"]) => { a.db(ana).prepare("UPDATE bots SET commands = ? WHERE id = ?").run(level, id) }
+    may(nova.id, second)
+    const { handing } = allowed ? await a.ok(ana, "POST", "/v1/handing", { giver: bot.id, doer: nova.id, of: "commands" }) : { handing: undefined }
+    // Without an exception, a bot that may do nothing for a task can't start one, so then it could until just now.
+    if (allowed && second !== "off") may(bot.id, first)
+    const { ask } = a.ai
+    a.ai.ask = async (r) => { if (r.system.startsWith("You are Nova")) may(bot.id, first); return ask(r) }
+    a.ai.next.push({ name: "start_task", input: { title: "Count", goal: `use run 1 ${JSON.stringify({ command: tally(h.tally) })} // say all good`, bot: "Nova" } })
+    await a.send(ana, h.chat, "Hand it over")
+    let id = ""
+    await until("the task", async () => (id = (await a.ok(ana, "GET", "/v1/tasks")).tasks[0]?.id ?? "") !== "")
+    const task = async () => (await a.ok(ana, "GET", `/v1/chats/${id}`)).chat.task
+    return { ...h, id, nova, exception: handing?.id as string, task, over: () => until("its end", async () => (await task()).ended !== null) }
+  }
+
+  test("they run only if both bots may, or the person made an exception, which the task then says", async (t) => {
+    for (const [first, second, allowed, runs, says] of [["trusted", "trusted", false, 1, []], ["off", "trusted", false, 0, []], ["trusted", "off", false, 0, []], ["off", "trusted", true, 1, ["commands"]], ["off", "off", true, 0, []]] as const) {
+      const h = await handed(t, first, second, allowed)
+      await h.over()
+      assert.deepEqual([h.count(), (await h.task()).allowed], [runs, says], `${first}, ${second}, ${allowed}`)
+    }
+  })
+
+  test("one of them has to ask, so the person is asked, for this once, this chat or all work between these two", async (t) => {
+    const h = await handed(t, "ask", "trusted", false), q = await h.open(h.id)
+    assert.deepEqual([q.title, q.may, q.giver !== undefined], ["For Fenir, Nova wants to run a command on Fenir’s computer.", ["once", "chat", "always"], true])
+    await h.say(q, "chat")
+    await h.over()
+    assert.equal(h.count(), 1)
+  })
+
+  test("an exception that is taken back while the person is asked counts no more, whatever they say then", async (t) => {
+    const h = await handed(t, "off", "ask", true), q = await h.open(h.id)
+    await h.a.ok(h.ana, "DELETE", `/v1/handing/${h.exception}`)
+    await h.say(q, "once")
+    await h.over()
+    assert.deepEqual([h.count(), (await h.task()).allowed], [0, []])
   })
 })
 

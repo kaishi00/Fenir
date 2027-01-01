@@ -61,6 +61,7 @@ route("bot-remove", "DELETE", "/v1/bots/:bot", async (c) => {
   await c.memory.empty(a, c.params.bot!)
   const browsed = c.chats.browsed(a, c.params.bot!)
   for (const chat of c.chats.removeBot(a, c.params.bot!, name)) c.answers.drop(a, chat)
+  c.tasks.next(a) // another bot's can have waited for one of its own
   if (browsed) c.browser.gone(a, true) // its profile has sign-ins
 })
 route("bot-versions", "GET", "/v1/bots/:bot/versions", (c) => c.chats.versions(account(c), c.params.bot!))
@@ -80,5 +81,5 @@ route("approval", "POST", "/v1/approvals/:approval", (c) => ({ approval: c.appro
 route("bot-allowed", "GET", "/v1/bots/:bot/allowed", (c) => { const a = account(c); const { levels, why } = mayRun(c.server, c.commands, c.pairing, a); return { allowed: c.approvals.always(a, c.params.bot!), browser: c.commands.platform(a) === "linux", commands: levels, ...(why === undefined ? {} : { boxed: why }) } })
 route("bot-allowed-remove", "DELETE", "/v1/bots/:bot/allowed", (c) => {
   const b = object(c.body, "body")
-  c.approvals.takeBack(account(c), c.params.bot!, text(b.of, "of"), text(b.value, "value"))
+  c.approvals.takeBack(account(c), c.params.bot!, text(b.of, "of"), text(b.value, "value"), b.giver === undefined ? null : id(b.giver, "giver"))
 })

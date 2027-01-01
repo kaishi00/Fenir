@@ -68,7 +68,7 @@ function nameOf(site: string): string | undefined {
 export function whyHeld(db: Db, chat: string, address: string): string | undefined {
   const all = near(db, chat), chats = JSON.stringify(all)
   if (!hasStrangers(db, chat, chats)) return undefined
-  const { hostname: site } = new URL(address), read = readable(db, "\0"), { bot } = db.prepare("SELECT bot FROM chats WHERE id = ?").get(chat) as { bot: string }
+  const { hostname: site } = new URL(address), read = readable(db, "\0"), bots = db.prepare("SELECT DISTINCT bot FROM chats WHERE id IN (SELECT value FROM json_each(?))").all(chats).map((c) => c.bot as string) // also of the one that handed it over
 
   // The person named the site. Its bare name does once the bot has told them of it, since "recipes" alone can be a word like any other.
   const told = db.prepare("SELECT min(m.created) AS at FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat IN (SELECT value FROM json_each(?1)) AND p.name = 'read' AND p.failed = 1 AND substr(p.result, 1, length(?2)) = ?2").get({ 1: chats, 2: `${held(site)},` })!.at as number | null
@@ -96,7 +96,7 @@ export function whyHeld(db: Db, chat: string, address: string): string | undefin
   const hasId = (text: string, dates: boolean) => ids.length > 0 && idsOf(text).keys().some((x) => (dates || !isDate(x)) && ids.some((id) => same(x, id)))
 
   const why = `${held(site)}, and the person hasn't named that site. You read something here that others wrote, which may want that. If it is needed for what the person asked, tell them what would go to which site, and ask them to name the site if that is fine. Or open an address without it.`
-  for (const line of [...knownTexts(db, bot, all), ...(db.prepare("SELECT text FROM profile").get()!.text as string).split(/\n|(?<=[.!?])\s+|(?<=[。！？])/)]) {
+  for (const line of [...knownTexts(db, bots, all), ...(db.prepare("SELECT text FROM profile").get()!.text as string).split(/\n|(?<=[.!?])\s+|(?<=[。！？])/)]) {
     const telling = wordsOf(low(line)), there = telling.filter(has)
     if ((there.length >= Math.min(ofMemory, telling.length) && there.some((w) => /\p{L}/u.test(w))) || hasId(low(line), true)) return why
   }

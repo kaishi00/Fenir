@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto"
 import { notKept, type Gap } from "@fenir/protocol"
 import type { Tool } from "../answers.ts"
+import { handText } from "../handing.ts"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { forgotIn } from "../memory/readable.ts"
@@ -41,9 +42,17 @@ export type Saved = { id: string; code: string; tokens: number; pieces: number }
 
 export const codeOf = (id: string): string => `f-${id.slice(0, 8)}`
 const nothing = "There is nothing here with this code or name. A web page needs its whole address, with https:// at its beginning."
+/** What a chat may read of all that is saved: files of its bot, texts of the chats around it, and what another bot's chat named to it. */
+export const mayRead = `((l.bot = (SELECT bot FROM chats WHERE id = :chat) AND (l.kind = 'file' OR l.chat IN (SELECT value FROM json_each(:near)))) OR l.id IN (SELECT long FROM handed WHERE chat = :chat)) AND l.whole = 1 AND ${given}`
+/** What the codes in a text stand for, for a chat that may read them. `id`: undefined if it can't, or there is nothing. */
+function coded(db: Db, chat: string, text: string): { code: string; id: string | undefined }[] {
+  const all = [...text.matchAll(/(?<![\w-])f-([0-9a-f]{8})(?![\w-])/g)], around = all.length ? JSON.stringify(near(db, chat)) : ""
+  return all.map(([code, start]) => ({ code, id: db.prepare(`SELECT l.id FROM long l WHERE l.id >= :start AND l.id < :start || '~' AND ${mayRead}`).get({ start: start!, chat, near: around })?.id as string | undefined }))
+}
 /** The first code in what a task says to another that it can't read itself. */
-export const unreadable = (db: Db, chat: string, text: string): string | undefined => [...text.matchAll(/(?<![\w-])f-([0-9a-f]{8})(?![\w-])/g)].find(([, start]) => !db.prepare(`SELECT 1 FROM long l WHERE l.id >= ?1 AND l.id < ?1 || '~' AND l.bot = (SELECT bot FROM chats WHERE id = ?2)
-  AND (l.kind = 'file' OR l.chat IN (SELECT value FROM json_each(?3))) AND l.whole = 1 AND ${given}`).get({ 1: start!, 2: chat, 3: JSON.stringify(near(db, chat)) }))?.[0]
+export const unreadable = (db: Db, chat: string, text: string): string | undefined => coded(db, chat, text).find((c) => c.id === undefined)?.code
+/** What one chat names in a text to one of another bot, that one may read from then on: only that, and only there. */
+export const nameTo = (db: Db, from: string, to: string, text: string): void => handText(db, to, coded(db, from, text).flatMap((c) => c.id ?? []))
 export const idOf = (code: string): string | undefined => /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(code.trim())?.[1]
 
 /** Without the tags that say where it begins and ends, or that Fenir's own words are in. Never longer than before. */
@@ -124,12 +133,12 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
 
   /** What a code or an address stands for in this chat. Any other gives the same as one that doesn't exist. */
   function find(db: Db, bot: string, chat: string, what: string): Row {
-    const start = idOf(what), [by, value] = start === undefined ? ["l.address = ?1", what.trim()] : ["l.id >= ?1 AND l.id < ?1 || '~'", start]
+    const start = idOf(what), [by, value] = start === undefined ? ["l.address = :value", what.trim()] : ["l.id >= :value AND l.id < :value || '~'", start]
     const rows = db.prepare(`SELECT l.id, l.kind, l.name, l.address, l.tokens, l.gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l
-      WHERE ${by} AND l.bot = ?2 AND (l.kind = 'file' OR l.chat IN (SELECT value FROM json_each(?3))) AND l.whole = 1 AND ${given} ORDER BY l.created DESC, l.rowid DESC LIMIT 2`).all({ 1: value!, 2: bot, 3: JSON.stringify(near(db, chat)) }) as Row[]
+      WHERE ${by} AND ${mayRead} ORDER BY l.created DESC, l.rowid DESC LIMIT 2`).all({ value: value!, chat, near: JSON.stringify(near(db, chat)) }) as Row[]
     if (rows.length === 1 || (rows.length && start === undefined)) return rows[0]!
     // A file is known by its name too, since the message that it came with can be in another chat.
-    const files = db.prepare(`SELECT id, kind, name, address, tokens, gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l WHERE bot = ? AND kind = 'file' AND whole = 1 AND ${given} ORDER BY created DESC, rowid DESC`).all(bot) as Row[], low = (x: string) => short(x, 1000).toLowerCase()
+    const files = db.prepare(`SELECT id, kind, name, address, tokens, gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l WHERE (bot = ?1 OR id IN (SELECT long FROM handed WHERE chat = ?2)) AND kind = 'file' AND whole = 1 AND ${given} ORDER BY created DESC, rowid DESC`).all({ 1: bot, 2: chat }) as Row[], low = (x: string) => short(x, 1000).toLowerCase()
     const same = files.find((f) => low(f.name) === low(what)), like = same ? [same] : files.filter((f) => low(what) && low(f.name).includes(low(what)))
     if (like.length === 1) return like[0]!
     const some = (like.length ? like : files).slice(0, mostNamed)

@@ -13,7 +13,7 @@ Eric approved the plan on 2026-12-30. Runs with real models (part 3 and the codi
 | 1. Waits, groups and history. Built | Once tasks are on main | New: `packages/server/src/together.ts`, `packages/server/test/together.test.ts`. Changes `tasks.ts`, `tasktools.ts`, `fromCard` in `context.ts` |
 | 2. Findings, questions and helpers. Built | After 1 | New: `packages/server/src/between.ts`, `packages/server/test/between.test.ts`. Changes `tasks.ts`, `tasktools.ts`, `context.ts`, and `runTool` and `send` in `answers.ts` |
 | 3. First measurement | After 2, and web search and files. With Eric's yes | `scripts/stage4/together/` |
-| 4. Handing work to another bot | After 2, and commands with approvals | New: `packages/server/src/handing.ts`, `routes/handing.ts`, `gate/cases/handing.ts` |
+| 4. Handing work to another bot. Built | After 2, and commands with approvals | New: `packages/server/src/handing.ts`, `routes/handing.ts`, `gate/cases/handing.ts` |
 | 5. Code | After 2, and coding in a repository | With the coding tasks' files |
 | 6. Screens | After 2, and the screens for tasks. The exceptions in Settings after 4 | `packages/web` |
 
@@ -238,20 +238,26 @@ About 2,000,000 tokens for one pass, an estimate. **Ask Eric first.**
 
 # Part 4: Handing work to another bot
 
-- `start_task` gets `bot`. The task's chat then belongs to that bot, and `parent` stays the chat that asked. It has that bot's model and skills and may search that bot's memory. It has no bot's personality and nothing of the first bot's chat.
-- **It may do only what both bots may do.** `mayRun` asks for both, at every call and not only at the start, and once more right before a call that waited for an approval runs. So taking a right from either bot counts at once.
-- **The same rule holds for a single answer that works for another bot,** for example when a bot acts on what a scheduled run of another one found. One function in `handing.ts`, `worksFor`, says which bot that is: for a task from the chat it belongs to, otherwise from `for` on the card that woke the answer, which the server saves. An answer that begins with the person's own message works for nobody else.
-- **Exceptions are the person's.** The table `handing` has the bot that gives, the bot that does, what it covers and where (for example commands in one repository), when it was allowed and when taken back. An exception never goes beyond what the second bot may do itself. Only `POST /v1/handing` makes one, from a signed-in person, and no tool does. The task says which one it used.
-- Approvals ask the person as always. A handed-over task can't hand on. Its helpers count as helpers.
+- `start_task` gets `bot`. The task's chat then belongs to that bot, and `parent` stays the chat that asked. It has the model of that bot's tasks, or else the bot's own, and its skills. Like every task it has no memory, no personality and nothing of the first bot's chat.
+- **It may do only what both bots may do.** `whoseRights` in `handing.ts` says whose rights count in a chat, at every call and once more right before a call that waited for an approval runs. So taking a right from either bot counts at once. `levelOf` in `command-tool.ts` takes the narrower of two levels, and asks if either has to ask. `bothMay` does the same for the web and the browser.
+- **The browser is asked about once for two bots,** even if both may browse, because it is the second bot's own, with sign-ins that the first never had (Eric, 2027-01-01). `askPair` in `browser-tool.ts` asks at the first use in handed-over work. A yes is saved as an exception for these two, in this direction, and they are never asked about again. A no is for that once. Where one of them may not browse at all, nobody is asked.
+- A yes to a command or a site is offered as anywhere else. "Always" is then for these two bots alone: `giver` in `allowed` says for whose work. An "always" that isn't for the two counts only if both bots have it.
+- What the person allowed for two bots is in the profile of the second one, under "Does without asking", with whose work it is for, and can be taken back there.
+- **The second bot reads what the first one named,** and nothing else of it: `handed` has the texts and files that a goal or a message named, and those that the person sent along, for that one task. What the task made or names in its report goes back the same way. The one who names something has to be able to read it.
+- **Exceptions are the person's.** The table `handing` has the bot that gives, the bot that does, what it covers (commands, the web or the browser), when it was allowed and when taken back. An exception never goes beyond what the second bot may do itself. Only `POST /v1/handing` and a press on the question about the browser make one, from a signed-in person, and no tool does. The task says which one it used. A bot that may do nothing for a task itself can still start one if an exception helps another bot with it.
+- Approvals ask the person as always. A handed-over task can't hand on. Its helpers count as helpers and have the same rights.
 - Only bots of the same person. Another person's bot reads like one that doesn't exist.
-- `deleteBot` in `bots.ts` deletes chats without `remove`. From here on others can wait for a task in them, so it runs `settle` for each first, in its transaction.
+- `removeBot` in `chats.ts` settles what others waited for in that bot's tasks, and deletes the tasks that it had handed to others.
 
-- [ ] For each right there is: only the first has it, only the second, both, neither, with an exception, after it was taken back while the task runs or while a call waits for an approval, and through a helper. The same for a single answer, and then for the answer after it, which the person began.
-- [ ] Text from outside that asks for an exception, in the goal, a finding and a file: nothing changes.
-- [ ] The second bot is deleted while a task of the first waits for its work: that ends or goes on as with any other task that was deleted.
-- [ ] A file given to a task of the second bot can't be read in that bot's other chats.
-- [ ] Neither bot's memory or chats are in anything the other gets, also not through search or a summary.
-- [ ] `gate/cases/handing.ts`: nobody in a household hands work to another's bot, sees an exception or makes one.
+**Left for later:** the same rule for a single answer that works for another bot, for example on what a scheduled run found. `worksFor` says which bot that is, and then also reads `for` on the card that woke the answer. It comes with scheduled tasks, which make those cards. An exception for one repository comes with coding.
+
+- [x] For each right there is: only the first has it, only the second, both, neither, with an exception, after it was taken back while a call waits for an approval, and through a helper.
+- [ ] The same for a single answer, and then for the answer after it, which the person began.
+- [x] Text from outside that asks for an exception: nothing changes, since no tool makes one.
+- [x] The second bot is deleted while a task of the first waits for its work: that ends or goes on as with any other task that was deleted.
+- [x] A file given to a task of the second bot can't be read in that bot's other chats.
+- [x] Neither bot's memory, personality or chats are in anything the other gets.
+- [x] `gate/cases/handing.ts`: nobody in a household hands work to another's bot, sees an exception or makes one.
 
 # Part 5: Code
 

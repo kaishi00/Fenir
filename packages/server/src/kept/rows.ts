@@ -8,8 +8,10 @@ import { emptied } from "./told.ts"
 /** After this long without a byte, a file is still on the device that it comes from. */
 export const stallsAfter = 10 * 60_000
 
+/** Whose texts of its files a chat `c` gets: its bot's, and those of the bot that handed it over. */
+export const botsOf = "(c.bot, (SELECT giver FROM tasks WHERE chat = c.id))"
 /** `f`: a file, and `c`: a chat that has it. Its text is there for each bot by itself, and until this one has it, the message waits. A picture has none. */
-const pending = "(f.state IN ('arriving', 'reading') OR (f.state = 'ready' AND f.type NOT LIKE 'image/%' AND NOT EXISTS (SELECT 1 FROM long l WHERE l.file = f.id AND l.bot = c.bot AND l.whole = 1)))"
+const pending = `(f.state IN ('arriving', 'reading') OR (f.state = 'ready' AND f.type NOT LIKE 'image/%' AND NOT EXISTS (SELECT 1 FROM long l WHERE l.file = f.id AND l.bot IN ${botsOf} AND l.whole = 1)))`
 
 /** Whether one of these can't be sent to a model yet. */
 export const arrives = (db: Db, chat: string, files: string[]): boolean => db.prepare(`SELECT 1 FROM json_each(?2) x JOIN files f ON f.id = x.value JOIN chats c ON c.id = ?1 WHERE ${pending} LIMIT 1`).get({ 1: chat, 2: JSON.stringify(files) }) !== undefined

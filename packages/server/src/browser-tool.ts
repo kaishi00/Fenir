@@ -6,6 +6,7 @@ import type { AskPerson } from "./approvals.ts"
 import { addDid, type Chats } from "./chats.ts"
 import type { Kept } from "./kept/store.ts"
 import { Refused, type Commands } from "./commands.ts"
+import { bothMay, useOf, whoseRights } from "./handing.ts"
 import { codeOf, short } from "./long/store.ts"
 import { OutcomeUnknown } from "./runner-asks.ts"
 import { transaction, type Access, type Db } from "./storage.ts"
@@ -14,7 +15,7 @@ import { writingIn } from "./web/pages.ts"
 const does = ["open", "read", "find", "click", "type", "choose", "key", "scroll", "back", "tab", "close", "attach", "look"] as const
 const longest = 10_000, off = "This bot may not use a browser. The person can change that in the bot's settings."
 
-export const mayBrowse = (db: Db, chat: string): boolean => db.prepare("SELECT b.browser FROM bots b JOIN chats c ON c.bot = b.id WHERE c.id = ?").get(chat)?.browser === 1
+export const mayBrowse = (db: Db, chat: string): boolean => bothMay(db, chat, "browser")
 
 /** What a model asked for, or a refusal that says how to ask. Nothing is guessed: a click that lands somewhere else can't be taken back. */
 export function actOf(input: Record<string, unknown>): Act {
@@ -61,6 +62,14 @@ function said(d: Done, files: string[] = []): { text: string; failed?: true } {
   const why = d.waits ? `${d.why ?? ""} Stop using the browser, and tell the person that you go on by yourself once they give it back.`.trim() : d.why
   const picture = d.picture && "The picture shows what is on the screen now. What is black in it may be hidden from you. You have it only for a while, so note what matters."
   return { text: [why, ...files, picture, d.page?.text].filter(Boolean).join("\n\n") || "Done.", ...(d.done === "yes" ? {} : { failed: true }) }
+}
+
+/** Before a bot works for another one in its own browser, where it is signed in and the other isn't, the person is asked, once for the two. Gives whether it may. */
+async function askPair(chats: Chats, ask: AskPerson, a: Access, chat: string, signal: AbortSignal): Promise<boolean> {
+  const db = chats.open(a), [own, giver] = whoseRights(db, chat, "browser")
+  if (!own || !giver) return true
+  const { name } = chats.bot(a, own), other = chats.bot(a, giver).name
+  return await ask(a, chat, writingIn(db, chat), { of: "browser", value: giver, title: `${name} wants to use its own browser for work that ${other} gave it. ${name} may be signed in to sites there that ${other} isn’t.`, may: ["always"] }, signal) === "always"
 }
 
 /** `kept`: comes later, since that needs what needs the tools. */
@@ -135,6 +144,9 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
       if (!can(a)) throw new Refused("There is no browser for this person here.")
       const act = actOf(input)
       if (act.do === "look" && !sees) throw new Refused("You can't see pictures. `read` gives you the page's text.")
+      if (!await askPair(chats, ask, a, chat, signal)) return { text: "The person doesn't want this browser used for that bot's work. Go on without it, and say what is missing because of that.", failed: true }
+      if (!mayBrowse(db, chat)) throw new Refused("This bot may not use a browser any more.")
+      useOf(db, chat, "browser")
       const unsure = looks(act.do) ? {} : { unknown: true as const }
       const message = writingIn(db, chat), did = { kind: "browsed" as const, id: message }
       const waits = (is: boolean) => {

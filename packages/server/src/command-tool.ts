@@ -10,6 +10,7 @@ import type { Tool } from "./answers.ts"
 import { askPerson, closing, type Approvals, type Later, type Question, type Said } from "./approvals.ts"
 import { addDid, type Chats } from "./chats.ts"
 import { Refused, type Commands, type View } from "./commands.ts"
+import { useOf, whoseRights, worksFor } from "./handing.ts"
 import { codeOf, plain, type Long } from "./long/store.ts"
 import type { Pairing } from "./pairing.ts"
 import { transaction, type Access, type Db, type Server } from "./storage.ts"
@@ -67,8 +68,14 @@ export function siteOf(x: unknown): string {
 }
 
 export function commandTool(server: Server, chats: Chats, commands: Commands, own: Own, approvals: Approvals, tasks: Tasks, long: () => Pick<Long, "shortened">, o: { atFirstMs?: number } = {}): Tool {
-  /** What its person allows a chat's bot now. This is the one place that says so. */
-  const levelOf = (a: Access, chat: string): Level => levelFor(server, own, a, chats.bot(a, chats.get(a, chat).bot).commands)
+  const levels = (a: Access, chat: string): Level[] => whoseRights(chats.open(a), chat, "commands").map((bot) => levelFor(server, own, a, chats.bot(a, bot).commands))
+  /** What its person allows a chat's bot now, and for work that another one handed over only what both may. This is the one place that says so. */
+  function levelOf(a: Access, chat: string): Level {
+    const all = levels(a, chat)
+    return (["off", "contained", "ask", "trusted"] as const).find((l) => all.includes(l)) ?? "off"
+  }
+  /** Whether each command needs a yes. Also in the box, if that is what one of two bots may use and the other one has to ask. */
+  const mustAsk = (a: Access, chat: string): boolean => levels(a, chat).includes("ask")
   const sent = (a: Access, chat: string, x: Order): Omit<Command, "id" | "space"> => ({
     job: chat, command: x.command, shell: commands.platform(a) === "win32" ? "powershell" : "bash",
     level: x.level === "contained" ? "contained" : "trusted", hosts: x.hosts, timeoutMs: x.minutes * minute,
@@ -79,6 +86,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
     const db = chats.open(a), back = x.hosts.filter((h) => !x.asked?.includes(h) && !approvals.allowed(a, chat, "site", h))
     if (back.length) throw new Refused(`The person took back that it may reach ${back.join(", ")}, so this didn't run.`)
     const save = () => {
+      useOf(db, chat, "commands")
       commands.queue(a, undefined, sent(a, chat, x), chat, { id: x.id, message, part })
       db.prepare("UPDATE commands SET goes = 1 WHERE id = ? AND EXISTS (SELECT 1 FROM approvals WHERE message = ? AND part = ? AND goes = 1)").run(x.id, message, part)
       addDid(db, message, { kind: "command", id: x.id })
@@ -203,8 +211,9 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
         if (never) throw new Refused(never)
         const later: Later = { part, what: x, command }, open = wants.filter((h) => !approvals.allowed(a, chat, "site", h))
         x.asked = open
-        const q: Question | undefined = level === "ask" ? { of: "command", value: command, title: `${bot.name} wants to run a command on Fenir’s computer.`, may: ["once", "chat", "always"], later }
-          : open.length ? { of: "site", value: open.join(" "), title: `${bot.name} wants to run a command that reaches ${open.length === 1 ? open[0] : `${open.length} sites`}.`, may: ["once", "chat", "always"], later } : undefined
+        const may: Question["may"] = ["once", "chat", "always"], giver = worksFor(db, chat)?.giver, whose = giver ? `For ${chats.bot(a, giver).name}, ${bot.name}` : bot.name // "always" is for these two then
+        const q: Question | undefined = mustAsk(a, chat) ? { of: "command", value: wants.length ? `${command}\n\nIt reaches ${wants.join(", ")}.` : command, title: `${whose} wants to run a command on Fenir’s computer.`, may, later }
+          : open.length ? { of: "site", value: open.join(" "), title: `${whose} wants to run a command that reaches ${open.length === 1 ? open[0] : `${open.length} sites`}.`, may, later } : undefined
         id = x.id
         const begin = (said: Said) => { if (yes(said)) { start(a, chat, message, part, x); chats.saved(a.space) } }
         if (q) {

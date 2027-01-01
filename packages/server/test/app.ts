@@ -1,4 +1,5 @@
 // A server with the stand-in model, and apps that keep up with it as a real one does.
+import type { Tasks } from "../src/tasks.ts"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { once } from "node:events"
@@ -25,7 +26,7 @@ export const model = { account: "stand-in", model: "stand-in" }
 export type Device = { person: string; space: string; session: string; secret: string }
 
 /** `memory`: its bots have all of the server's own tools, and `tasks`: only those for tasks. `noticing`: they notice things by themselves, also as soon as there is another chat. Most tests are about something else, and count what a request holds. In those, a bot that remembers something was asked to in the message it answers, whatever that says. */
-export async function app(t: TestContext, o: { small?: number; uncounted?: boolean; thinks?: NonNullable<Parameters<typeof standin>[0]>["thinks"] & {}; more?: Model[]; slowMs?: number; between?: () => Promise<void>; reads?: NonNullable<Parameters<typeof standin>[0]>["reads"] & {}; notices?: NonNullable<Parameters<typeof standin>[0]>["notices"] & {}; scopes?: NonNullable<Parameters<typeof standin>[0]>["scopes"] & {}; readEveryMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: Tool[] | ((long: Long, approvals: Approvals, own: Tool[]) => Tool[]); memory?: boolean; tasks?: boolean; noticing?: boolean; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; goneAfterMs?: number } = {}) {
+export async function app(t: TestContext, o: { small?: number; uncounted?: boolean; thinks?: NonNullable<Parameters<typeof standin>[0]>["thinks"] & {}; more?: Model[]; slowMs?: number; between?: () => Promise<void>; reads?: NonNullable<Parameters<typeof standin>[0]>["reads"] & {}; notices?: NonNullable<Parameters<typeof standin>[0]>["notices"] & {}; scopes?: NonNullable<Parameters<typeof standin>[0]>["scopes"] & {}; readEveryMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: Tool[] | ((long: Long, approvals: Approvals, own: Tool[], tasks: Tasks) => Tool[]); memory?: boolean; tasks?: boolean; noticing?: boolean; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; goneAfterMs?: number } = {}) {
   const dir = folder(t), ai = standin(o)
   let server!: Server, web!: http.Server, people!: People, base = ""
   const asked = (tools: Tool[]): Tool[] => (o.noticing ? tools : tools.map((x) => (x.name !== "remember" ? x : {
@@ -34,7 +35,7 @@ export async function app(t: TestContext, o: { small?: number; uncounted?: boole
   async function start(): Promise<void> {
     server = openServer(dir)
     people = openPeople(server)
-    web = serve(server, { people, standin: ai, ...o, tools: (own, long, approvals) => [...(o.memory ? asked(own) : []), ...(typeof o.tools === "function" ? o.tools(long, approvals, own) : o.tools ?? []), ...(o.tasks && !o.memory ? own.filter((x) => x.name === "start_task" || x.name === "tasks") : [])] })
+    web = serve(server, { people, standin: ai, ...o, tools: (own, long, approvals, tasks) => [...(o.memory ? asked(own) : []), ...(typeof o.tools === "function" ? o.tools(long, approvals, own, tasks) : o.tools ?? []), ...(o.tasks && !o.memory ? own.filter((x) => x.name === "start_task" || x.name === "tasks") : [])] })
     web.listen(0, "127.0.0.1")
     await once(web, "listening")
     base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`

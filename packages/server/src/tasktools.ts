@@ -88,7 +88,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
   const namedIn = (db: Db, group: string, names: unknown): string[] => named(db.prepare("SELECT c.id, c.title FROM tasks t JOIN chats c ON c.id = t.chat JOIN together g ON g.id = t.together AND g.chat = c.parent WHERE g.id = ? ORDER BY t.nr").all(group) as { id: string; title: string }[],
     names, "after", (name) => `There is no task "${name}" for this. Start the ones that it needs first, with "then" too.`).map((t) => t.id)
   function coded(db: Db, chat: string, code: string): string {
-    const start = code.replace(/^t-/, "").replace(/[\\%_]/g, "\\$&"), all = start ? db.prepare("SELECT id FROM chats WHERE kind = 'task' AND bot = (SELECT bot FROM chats WHERE id = ?) AND id LIKE ? ESCAPE '\\' LIMIT 2").all(chat, `${start}%`) : []
+    const start = code.replace(/^t-/, "").replace(/[\\%_]/g, "\\$&"), all = start ? db.prepare("SELECT id FROM chats WHERE kind = 'task' AND (SELECT bot FROM chats WHERE id = ?) IN (bot, (SELECT giver FROM tasks WHERE chat = chats.id)) AND id LIKE ? ESCAPE '\\' LIMIT 2").all(chat, `${start}%`) : []
     if (all.length !== 1) throw new Refused("There is no such task. Use tasks without a code to see them.")
     return all[0]!.id as string
   }
@@ -97,7 +97,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     if (!askedByPerson(db, chat, now)) return "no" // Fenir led to this answer
     const since = tasks.heldAt(a, task) ?? 0, read = readable(db), one = db.prepare("SELECT id, text, created, coalesce(written, created) AS written FROM messages WHERE id = ?") // one that waited was written earlier
     const said = askedBefore(db, chat, now).map((m) => one.get(m) as { id: string; text: string; created: number; written: number }).filter((m) => m.written > since)
-    const named = (id: string, title: string) => ({ title: titleFor(db, id, title), code: codeOf(id) }), all = db.prepare("SELECT c.id, c.title, t.ended FROM tasks t JOIN chats c ON c.id = t.chat WHERE c.bot = (SELECT bot FROM chats WHERE id = ?)").all(chat) as { id: string; title: string; ended: number | null }[]
+    const named = (id: string, title: string) => ({ title: titleFor(db, id, title), code: codeOf(id) }), all = db.prepare("SELECT c.id, c.title, t.ended FROM tasks t JOIN chats c ON c.id = t.chat WHERE (SELECT bot FROM chats WHERE id = ?) IN (c.bot, t.giver)").all(chat) as { id: string; title: string; ended: number | null }[]
     const it = all.find((t) => t.id === task)!, held = all.filter((t) => t !== it && tasks.isHeld(a, t.id)), others = all.filter((t) => t !== it && (t.ended === null || held.includes(t))).map((t) => named(t.id, t.title))
     // A question from before the stop asked about something else. And they can only say yes to one that was there when they wrote.
     const before = said.length ? db.prepare("SELECT id, text, state, (SELECT max(ended) FROM requests WHERE message = m.id) AS ended FROM messages m WHERE chat = ? AND created < ? AND created > ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(chat, said[0]!.created, since) : undefined
@@ -108,17 +108,29 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     }
     return says
   }
+  const others = (a: Access, chat: string) => { const { bot } = chats.get(a, chat); return chats.bots(a).filter((b) => b.id !== bot) }
+  /** The other bot that is meant. One that isn't this person's is like one that doesn't exist. */
+  function botCalled(a: Access, chat: string, name: string): string {
+    const same = (x: string) => x.normalize("NFC").trim().toLowerCase(), all = others(a, chat), some = all.filter((b) => same(b.name) === same(name))
+    if (some.length !== 1) throw new Refused(some.length ? `Several bots are called "${name}". Ask the person to give one another name.` : `There is no other bot called "${name}".${all.length ? ` There are: ${all.map((b) => b.name).join(", ")}.` : ""}`)
+    return some[0]!.id
+  }
+  const startInput = { type: "object", properties: { title: words("A few words"), goal: words("What to do, with all it needs to know, and how to tell that it is done"), then: words("What to do here once all have ended"), after: { type: "array", items: { type: "string" }, description: "With then: titles or codes it begins after" }, anyway: { type: "boolean", description: "Also if one of those isn't done" }, hurry: { type: "boolean", description: "With then: hear at once if it fails" } }, required: ["title", "goal"] }
   return [
     {
       name: "start_task", there, acts: () => true,
+      as(a, chat) {
+        const all = others(a, chat).map((b) => b.name)
+        return all.length ? { input: { ...startInput, properties: { ...startInput.properties, bot: words(`Another bot of theirs to do it, if that is better at it: ${all.join(", ")}. It may do only what both of you may`) } } } : {}
+      },
       description: "Starts long work beside this chat. It runs by itself, sees nothing of this chat but the goal, the person's last words and their files, and what comes of it arrives here. Answer short questions yourself. To do something here with what comes of it, such as one list from several tasks, give each of them \"then\". Else you aren't asked to go on.",
-      input: { type: "object", properties: { title: words("A few words"), goal: words("What to do, with all it needs to know, and how to tell that it is done"), then: words("What to do here once all have ended"), after: { type: "array", items: { type: "string" }, description: "With then: titles or codes it begins after" }, anyway: { type: "boolean", description: "Also if one of those isn't done" }, hurry: { type: "boolean", description: "With then: hear at once if it fails" } }, required: ["title", "goal"] },
+      input: startInput,
       async run(a, chat, input) {
         const db = chats.open(a), now = writing(db, chat), id = randomUUID()
         const what = text(input, "then"), { asked, group } = ledBy(db, chat, now.created), together = (asked ? undefined : group) ?? now.id
         const after = input.after === undefined ? [] : what ? namedIn(db, together, input.after) : undefined
         if (!after) throw new Refused('"after" needs "then": only tasks for one thing wait for each other.')
-        tasks.start(a, { id, by: "bot", ...(what ? { next: { together, what, repair: !asked, after, anyway: input.anyway === true, hurry: input.hurry === true } } : {}), from: chat, title: text(input, "title"), goal: text(input, "goal"), asked: askedBefore(db, chat, now.created), outside: markOf(db, now.id) > 0 })
+        tasks.start(a, { id, by: "bot", ...(what ? { next: { together, what, repair: !asked, after, anyway: input.anyway === true, hurry: input.hurry === true } } : {}), from: chat, title: text(input, "title"), goal: text(input, "goal"), asked: askedBefore(db, chat, now.created), outside: markOf(db, now.id) > 0, ...(text(input, "bot") ? { bot: botCalled(a, chat, text(input, "bot")) } : {}) })
         return { text: `Started: ${codeOf(id)}. The person can open it. ${what ? `What comes of it arrives here by itself, so don't wait for it.${after.length ? " It begins when the others have ended." : ""} You are asked to go on once all of them have ended.` : "The person gets here what comes of it, so don't wait for it. You aren't asked to go on then, as it has no \"then\"."}`, did: { kind: "task", id } }
       },
     },
