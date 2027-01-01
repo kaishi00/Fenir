@@ -144,7 +144,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "what can be added": (_, open) => open("sign-in", { ...inside, path: "/settings/models" }),
   "an address to add": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/models" }); await page.getByRole("button", { name: "An address of your own" }).click() },
   "Web": async (page, open) => { await open("web", { signedIn: true, after: "PUT /v1/web #7", path: "/settings/web" }); await button(page, "Change Firecrawl").click(); await button(page, "Change the limit").click(); await button(page, "Change how many run").click(); await button(page, "Add a network").click() },
-  "what was looked up for an answer": async (page, open) => { await open("web", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }); await button(page, "Searched once, read one page").click() },
+  "what was looked up for an answer": async (page, open) => { await page.route("**/steps", (r) => r.fulfill({ json: { steps: [{ kind: "thought", text: "May, most likely.", started: 1, ms: 2000 }, { kind: "tool", tool: "search_web", of: "sow beans outdoors month", started: 1, ms: 900 }, { kind: "tool", tool: "read", of: "http://garden.example/app", started: 1, ms: 900 }, { kind: "tool", tool: "run", of: "python beans.py --with a_very_long_name_that_has_nowhere_to_break_at_all", started: 1, ms: 900, failed: true }] } })); await open("web", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }); await page.getByRole("button", { name: /^Searched once, read one page/ }).click() },
   "a bot that asks before it changes what it remembers": async (page, open) => { await open("web", { signedIn: true, after: "POST /v1/chats/chat-2/messages #3", path: "/chat/chat-2" }); await page.getByRole("group", { name: /asks to change/ }).waitFor() },
   "Updates": async (page, open) => { await newer(page, { asked: true, waits: "work", work: { tasks: 8, answers: 1, commands: 0, browsers: 0 } }); await open("sign-in", { ...inside, path: "/settings/updates" }); await button(page, "Change the hours and how long copies stay").click() },
   "an update that went back": async (page, open) => { await newer(page, { failed: "back" }); await open("sign-in", { ...inside, path: "/settings/updates" }); await expect(page.getByText("didn’t start")).toBeVisible() },
@@ -163,6 +163,8 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a check and how it went": async (page, open) => { await checks(page); await open("scheduled", { ...ran, path: "/coming-up/schedule-1" }) },
   "what a check found": async (page, open) => { await checks(page); await open("scheduled", { ...ran, path: "/chat/chat-3" }) },
   "what a bot does with what came of one": (_, open) => open("scheduled", { ...ran, path: "/chat/chat-1" }),
+  "Keyboard shortcuts": (_, open) => open("sign-in", { ...inside, path: "/settings/keys" }),
+  "the search": async (page, open) => { await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" }); await box(page).waitFor(); await page.keyboard.press("Control+k"); await page.getByRole("searchbox").fill("s"); await page.getByRole("dialog", { name: "Search" }).getByRole("link").first().waitFor() },
   "Look": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/look" }); await page.getByRole("radio", { name: "Your own" }).click(); await page.getByText("Share this theme").click() },
 }
 

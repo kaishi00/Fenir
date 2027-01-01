@@ -20,6 +20,7 @@ import { plain } from "./split.ts"
 import { app, chatIn, messagesIn, sessions, type App } from "./state.ts"
 import { isTask, TaskLine } from "./tasks.tsx"
 import { dayOf, sameDay, timeOf } from "./when.ts"
+import { lastTold } from "./work.tsx"
 
 type Now = { needs: string[]; going: string[]; fresh: string[] }
 /** The ones that have waited longest first, and of the others the latest. */
@@ -97,7 +98,7 @@ export function Things({ label, chats }: { label: string; chats: string[] }) {
   return chats.length ? <section><h2>{label}</h2><ul className="things" ref={all}>{chats.map((id) => <Thing key={id} id={id} />)}</ul></section> : null
 }
 function Thing({ id }: { id: string }) {
-  const { chat, bot } = useIt(id), s = useDoing(id), last = useStore(app, (a) => { const m = messagesIn(a, id).findLast((m) => m.from === "fenir" || (m.from === "model" && m.text !== "")); return m?.from === "model" ? m.text : undefined }) // what Fenir itself put there came after it
+  const { chat, bot } = useIt(id), s = useDoing(id), last = useStore(app, (a) => { const m = messagesIn(a, id).findLast((m) => m.from === "fenir" || (m.from === "model" && m.text !== "")); return m?.from === "model" ? lastTold(m) : undefined }) // what Fenir itself put there came after it
   if (!chat) return null
   const said = s.doing === "unread" ? plain(nameDrawings((chat.task?.last ?? last ?? "").slice(0, 300))) : ""
   return <li data-glide={id}><a {...linkIt(chat)}>

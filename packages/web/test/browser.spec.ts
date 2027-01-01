@@ -179,7 +179,8 @@ test("what a bot may always do is asked about again once that is taken back", as
 test("whoever waits for a browser sees why, in the chat and where its page will be", { tag: "@browser.turns" }, async ({ page, open }) => {
   const s = await switched(page, open)
   s.did([{ kind: "browsed", queued: true }], true)
-  await expect(page.getByText("Waiting for a browser to be free. As many are in use here as can run at once")).toBeVisible()
+  await expect(page.getByText("Waiting for a browser to be free")).toBeVisible()
+  await expect(page.getByText("As many are in use here as can run at once.")).toBeVisible()
   s.show({ picture: { n: 1, width: 1280, height: 800, address: "", title: "", tab: 1, tabs: 0, turn: "bot", queued: true } })
   await button(page, "Watch").click()
   await expect(page.getByText("Kiki’s opens when one is free.")).toBeVisible()

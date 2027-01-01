@@ -64,7 +64,10 @@ export type Touch = { text: string } | { key: string } | { press: true }
 type Stander = { send(s: Stand): void; busy: boolean; late: boolean }
 type Watcher = { send(p: Picture): Promise<void> | void; busy: boolean; late: boolean }
 /** `wants`: what it is about to open again. `at`: the screen it is on, which a page can change without another document. */
-type Tab = { /** Someone closed it, whatever Chromium makes of that. */ shut?: true; page: Page; target: string | undefined; cdp: CDPSession | undefined; dialog: Dialog | undefined; wants: string | undefined; at: string; /** A page opened it by itself. */ byPage: boolean }
+type Tab = {
+  /** Addresses that the person went to in it. A file from there is theirs, also if it comes after they gave the browser back. */
+  theirs: Set<string>
+  /** Someone closed it, whatever Chromium makes of that. */ shut?: true; page: Page; target: string | undefined; cdp: CDPSession | undefined; dialog: Dialog | undefined; wants: string | undefined; at: string; /** A page opened it by itself. */ byPage: boolean }
 type Chat = {
   id: string; tabs: Tab[]; at: number; page: number; turn: "bot" | "person"
   /** Goes up at every takeover, so that whatever waited knows of it, also if the browser was given back since. */
@@ -92,8 +95,6 @@ type Chat = {
   under: Map<Promise<unknown>, { page: Page; since: number }>
   /** What the page offered, by ID: here, and on its way. */
   files: Map<string, Omit<Got, "id"> & { download: Download }>; coming: Map<Download, { name: string; done: Promise<void> }>
-  /** Addresses that the person went to. A file from there is theirs, also if it comes after they gave the browser back. */
-  theirs: Set<string>
   /** What was brought to give to a page, the last one only. */
   given: (Given & { parts: Buffer[]; has: number }) | undefined; choosing: boolean
   gone: boolean
@@ -208,7 +209,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   function chatOf(b: Browser, id: string): Chat {
     return b.chats.getOrInsertComputed(id, () => {
       const k = b.kept.get(id)
-      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), moved: k?.moved, acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", light: false, touchedAt: 0, waiting: 0, standers: new Set(), watchers: new Set(), files: new Map(), coming: new Map(), theirs: new Set(), given: undefined, choosing: false, last: undefined, casting: undefined, notes: [], touched: false, felt: Promise.withResolvers(), open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
+      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), moved: k?.moved, acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", light: false, touchedAt: 0, waiting: 0, standers: new Set(), watchers: new Set(), files: new Map(), coming: new Map(), given: undefined, choosing: false, last: undefined, casting: undefined, notes: [], touched: false, felt: Promise.withResolvers(), open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
     })
   }
   /** What a page offered counts for a while too, since it is lost when the browser stops. */
@@ -234,11 +235,13 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
 
   // Tabs
 
+  /** What the person's pages asked for while they had the browser, and where that led. */
+  const byThem = new WeakSet<Request>()
   async function adopt(b: Browser, c: Chat, page: Page, inFront = true, wants?: string, byPage = false): Promise<void> {
     if (c.gone) { await page.close().catch(() => {}); return }
     if (c.tabs.some((t) => t.page === page)) return
     if (byPage && c.tabs.filter((t) => t.byPage).length >= mostByPages) { const why = `Pages opened ${mostByPages} tabs by themselves, and want to open more. Close some of those, or open the address yourself.`; if (!c.notes.includes(why)) c.notes.push(why); await page.close().catch(() => {}); return }
-    const tab: Tab = { page, target: undefined, cdp: undefined, dialog: undefined, wants, at: screen(page.url()), byPage }
+    const tab: Tab = { page, target: undefined, cdp: undefined, dialog: undefined, wants, at: screen(page.url()), byPage, theirs: new Set() }
     c.tabs.push(tab)
     page.on("popup", (p) => void (tab.shut ? p.close().catch(() => {}) : adopt(b, c, p, true, undefined, true)))
     // When the whole browser ends, its tabs close first. Those are opened again, so this waits to see which it is.
@@ -254,8 +257,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     })
     page.on("domcontentloaded", () => show(c))
     page.on("filechooser", () => { if (!tab.shut && c.turn === "bot" && !c.choosing) c.notes.push("The page asks for a file. `attach` gives it one, with the reference of what you pressed.") })
-    page.on("request", (r) => { const from = r.redirectedFrom(); if (r.isNavigationRequest()) c.theirs[(from ? c.theirs.has(from.url()) : c.turn === "person") ? "add" : "delete"](r.url()) })
-    page.on("download", (d) => tab.shut ? void discard(d) : load(b, c, d))
+    page.on("request", (r) => { const from = r.redirectedFrom(), person = from ? byThem.has(from) : c.turn === "person"; if (person) byThem.add(r); if (r.isNavigationRequest()) tab.theirs[person ? "add" : "delete"](r.url()) })
+    page.on("download", (d) => tab.shut || tab.theirs.has(d.url()) ? void discard(d) : load(b, c, d))
     page.on("dialog", (d) => {
       if (d.type() === "beforeunload") return void d.accept().catch(() => {})
       if (tab.shut) return void d.dismiss().catch(() => {})
@@ -288,7 +291,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   /** Something that a page offers. Taken in as it comes, and only what was offered to the bot. */
   function load(b: Browser, c: Chat, download: Download): void {
     const name = secretsOf(b.bot).hide(download.suggestedFilename()).slice(0, 300), say = (why: string) => { c.notes.push(`${JSON.stringify(name)} ${why}`) }, no = () => void download.cancel().catch(() => {})
-    if (c.gone || c.turn === "person" || c.theirs.has(download.url())) return void discard(download)
+    if (c.gone || c.turn === "person") return void discard(download)
     if (c.files.size + c.coming.size >= mostWaiting) { if (!c.notes.includes(tooMany)) c.notes.push(tooMany); return void discard(download) }
     const isFull = () => { const { bavail, bsize } = fs.statfsSync(b.own); return bavail * bsize < leastFree }, full = () => { if (!c.notes.includes(noRoom)) c.notes.push(noRoom) }
     if (isFull()) { full(); return void discard(download) }
@@ -522,7 +525,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         if (!(before && after) && !tries && c.turn === "bot") continue
         lines = linesOf(parts, s, !before || !after)
       } catch (e) {
-        if (tries < (before ? 3 : 1) && c.turn === "bot") { await pause(200); continue }
+        if (tries < (before ? 3 : 2) && c.turn === "bot") { await pause(200); continue }
         lines = ["(This page can't be read now.)"]
       }
       if (c.turn !== "bot") return

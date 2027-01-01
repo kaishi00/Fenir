@@ -3,6 +3,7 @@
 // to their own sheet, which saves it or opens it in another app. One listener does that for all links with `download`.
 import { useEffect, useId, useLayoutEffect, useRef } from "react"
 import { onApple } from "../notices.ts"
+import { useOver } from "../steps.ts"
 import { store, useStore } from "../store.ts"
 
 /** `file`: it is here, and needs another press, since the sheet only opens right after one. */
@@ -73,6 +74,7 @@ function Shown({ of: s }: { of: Saving }) {
   const box = useRef<HTMLDialogElement>(null), title = useId()
   // Closing it gives the focus back to what was pressed, which can't have it while this is over the page.
   useLayoutEffect(() => { const d = box.current!; d.showModal(); return () => d.close() }, [])
+  useOver(true, end)
   return <dialog className="to-save" ref={box} aria-labelledby={title} onCancel={(e) => { e.preventDefault(); end() }}>
     <h2 className="cut" id={title}>{s.name}</h2>
     <p className={s.problem ? "problem small" : "small muted"} role={s.problem ? "alert" : "status"}>{s.problem ?? (s.file ? "It’s here. Save it, or open it in another app." : "Getting it")}</p>

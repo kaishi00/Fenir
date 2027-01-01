@@ -171,6 +171,30 @@ test("only Fenir's pages open in the app, and no page gets at the computer", { t
   assert.equal((await windows(app)).length, 1)
 })
 
+test("the mouse's buttons and the keys go back and forward, in Fenir's page and in the one of a bot, and never to the app's own", { tags: ["app.back"] }, async (t) => {
+  const f = await fenir(t), { app, page } = await start(t, folder(t)), at = () => new URL(page.url()).pathname
+  await connect(page, f.at)
+  await signIn(page)
+  const mouse = await page.context().newCDPSession(page), press = async (button: "back" | "forward") => { for (const type of ["mousePressed", "mouseReleased"] as const) await mouse.send("Input.dispatchMouseEvent", { type, x: 600, y: 300, button, clickCount: 1 }) }
+  const menu = (label: string) => app.evaluate(({ BrowserWindow, Menu }, label) => { BrowserWindow.getAllWindows()[0]!.webContents.focus(); for (const m of Menu.getApplicationMenu()!.items) for (const i of m.submenu?.items ?? []) if (i.label === label) i.click() }, label)
+  const length = await page.evaluate(() => history.length)
+  await page.getByRole("link", { name: "Files" }).first().click()
+  await page.getByRole("link", { name: "Skills" }).first().click()
+  await expect.poll(at).toBe("/skills")
+  await press("back")
+  await expect.poll(at).toBe("/files")
+  await press("forward")
+  await expect.poll(at).toBe("/skills")
+  await menu("Back")
+  await expect.poll(at).toBe("/files")
+  await press("back")
+  await expect.poll(at).toBe("/")
+  assert.equal(length, 1, "the page where one connects is still behind Fenir's")
+  await press("back")
+  await new Promise((r) => setTimeout(r, 500))
+  assert.equal(new URL(page.url()).host, f.at)
+})
+
 const shop = `<title>Shop</title><body style="margin:0;font:16px sans-serif"><button style="display:block;width:100%;height:120px" onclick="this.textContent = 'Pressed ' + ++n">Press</button><label>Note <input id=note></label><script>let n = 0</script>`
 
 test("a bot's browser is a real page beside the chat: both use it, and the bot goes on by itself after the person", { tags: ["browser.app"] }, async (t) => {

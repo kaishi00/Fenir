@@ -108,12 +108,13 @@ test("what it looks up shows while it does, and what was sent and read under its
   const m = { id: "m1", chat: "chat-2", created: Date.now(), from: "model", model: { account: "stand-in", model: "stand-in" }, text: "" } as const
   const did = { kind: "web" as const, searches: [{ words: "Find beans\nbeans in May" }, { words: null }], pages: [] as { title: string; address: string }[] }
   const say = (n: number, more: object) => server.tell({ kind: "message", message: { ...m, n, state: "writing", ...more } as Message })
-  say(1000, { did: [{ ...did, now: { site: null } }] })
+  const works = (tool: string, of: string) => ({ did: [did], work: { tools: [{ tool, times: 1 }], ms: 0, now: { tool, of, started: Date.now() } } })
+  say(1000, works("search_web", "Find beans\nbeans in May"))
   const reply = answers(page).last()
   await expect(reply.getByText("Searching the web")).toBeVisible()
   await expect(reply.locator(".now .sign")).toHaveAttribute("data-s", "working")
   await expect(reply.locator(".walker .face")).toHaveAttribute("data-does", "working") // the face says the same
-  say(1001, { did: [{ ...did, now: { site: "garden.example" } }] })
+  say(1001, works("read", "https://garden.example/beans"))
   await expect(reply.getByText("Reading garden.example")).toBeVisible()
   say(1002, { did: [did] })
   await expect(reply.getByText(/ is thinking$/)).toBeVisible()

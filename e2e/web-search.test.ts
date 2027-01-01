@@ -12,7 +12,7 @@ import { provider } from "./provider.ts"
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true })
 
-test("Ana turns on searching, sees what her bot looks up while it does, and decides what it keeps from there", { tags: ["web.search", "web.read", "web.picture", "web.outside"] }, async (t) => {
+test("Ana turns on searching, sees what her bot looks up while it does, and decides what it keeps from there", { tags: ["web.search", "web.read", "web.picture", "web.outside", "chat.steps"] }, async (t) => {
   const p = await provider(), internet = await services(t)
   t.after(() => p.close())
   const h = await houseWith(t, path.join(import.meta.dirname, "web-server.ts"), "--internet", internet.base), client = await h.owner("Ana")
@@ -42,8 +42,8 @@ test("Ana turns on searching, sees what her bot looks up while it does, and deci
   await says('use search_web {"goal":"Find out when to sow beans","words":["sow beans outdoors month"]}')
   await expect(last().getByText("Searching the web")).toBeVisible()
   go()
-  await button(page, "Searched once").click()
-  await expect(last().getByRole("listitem").filter({ hasText: /^Find out when to sow beans\s*sow beans outdoors month$/ })).toBeVisible()
+  await page.getByRole("button", { name: /^Searched once/ }).click()
+  await expect(last().getByRole("listitem").filter({ hasText: /^Searched the web\s*Find out when to sow beans\s*sow beans outdoors month$/ })).toBeVisible()
   await expect(last()).toContainText("When to sow beans")
   // The person sees all that went there, and it says nothing about who asked.
   const sent = internet.asked.at(-1)!
@@ -57,7 +57,7 @@ test("Ana turns on searching, sees what her bot looks up while it does, and deci
   await says(`use read {"what":"${internet.base}/app"}`)
   await expect(last().getByText(`Reading ${site}`)).toBeVisible()
   go()
-  await button(page, "Read one page").click()
+  await page.getByRole("button", { name: /^Read one page/ }).click()
   await expect(last().getByRole("link", { name: "Beans", exact: true })).toHaveAttribute("href", `${internet.base}/app`)
 
   // A picture of that page. Fenir gets it once, for both devices, and it is still there when the site isn't.
