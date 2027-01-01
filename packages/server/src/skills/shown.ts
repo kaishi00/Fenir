@@ -1,7 +1,6 @@
 // What a model is shown of skills, as it is now. Nothing here is saved with a
 // chat: a chat only holds which skill went where, and the text is read when a
 // request is made. So once a skill has changed, no request has the old text.
-import { toldWith } from "../kept/rows.ts"
 import type { Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { headerOf } from "./header.ts"
@@ -57,33 +56,30 @@ export function resultOf(db: Db, ref: SkillRef, said: string): string {
   const found = ref.found.flatMap((id) => nameOf(db, id) ?? [])
   return found.length ? found.map((s) => lineOf(s, mostFound)).join("\n") + (ref.next ? `\nThere are more: find the same with part ${ref.next}.` : "") : "The skills that this found aren't available any more."
 }
+/** Which picks of a message a request has the beginning of, `per` tokens long at most. The others are only named. */
+export type Picked = { message: string; per: number; nrs: number[] }
 /**
- * The skills that the person picked for a message, in their order, each with how it begins. Together they take at most half of what the message itself leaves
- * of the model's room, since the chat, the tools and the work need the rest. `text`: undefined for one that is left for the bot to open. `skill`: null if it is gone.
+ * What goes with a person's message: the skills that they picked for it, in their order, and those that may fit. `room`: of the model, in tokens.
+ * `taken`: what has to be in the request with this message, without them. Together they take at most half of what that leaves, since the work needs the rest.
  */
-export const pickedWith = (db: Db) => {
-  const picks = db.prepare("SELECT skill FROM skill_picks WHERE message = ? ORDER BY nr"), said = db.prepare("SELECT octet_length(text) / 4 AS size FROM messages WHERE id = ?"), files = toldWith(db)
-  return (message: string, room: number): { skill: string | null; text?: string }[] => {
-    const all = picks.all(message).map((p) => p.skill as string | null)
-    let left = all.length && Number.isFinite(room) ? (room - Number(said.get(message)!.size) - estimate(files(message))) / 2 : Infinity
-    return all.map((skill) => {
-      const text = (skill === null ? undefined : opened(db, skill, main, 1, perPart(room))) ?? isGone, size = estimate(text)
-      if (size > left) return { skill }
-      left -= size
-      return { skill, text }
-    })
-  }
-}
-/** What goes with a person's message: the skills that they picked for it, and those that may fit. `room`: of the model, in tokens. */
 export const skillsWith = (db: Db) => {
-  const picks = pickedWith(db), hints = db.prepare("SELECT s.name, s.description FROM skill_hints h JOIN skills s ON s.id = h.skill WHERE h.message = ? ORDER BY h.nr")
-  return (message: string, room: number): string => {
-    const picked = picks(message, room), shown = picked.flatMap((p) => p.text ?? []), later = picked.flatMap((p) => (p.text === undefined ? nameOf(db, p.skill!) ?? [] : [])), near = hints.all(message) as { name: string; description: string }[]
-    return [
+  const picks = db.prepare("SELECT nr, skill FROM skill_picks WHERE message = ? ORDER BY nr"), hints = db.prepare("SELECT s.name, s.description FROM skill_hints h JOIN skills s ON s.id = h.skill WHERE h.message = ? ORDER BY h.nr")
+  return (message: string, room: number, taken: number): { text: string; picked?: Picked } => {
+    const all = picks.all(message) as { nr: number; skill: string | null }[], near = hints.all(message) as { name: string; description: string }[], per = perPart(room), shown: string[] = [], later: string[] = [], nrs: number[] = []
+    let left = (room - taken) / 2
+    for (const { nr, skill } of all) {
+      const text = (skill === null ? undefined : opened(db, skill, main, 1, per)) ?? isGone, size = estimate(text)
+      if (size > left && skill !== null) { later.push(plain(nameOf(db, skill)!.name)); continue }
+      left -= size
+      shown.push(text)
+      nrs.push(nr)
+    }
+    const text = [
       ...(shown.length ? [`The person picked this for the message. ${how}`, ...shown] : []),
-      ...(later.length ? [`The person picked ${shown.length ? "these too" : "these for the message"}. They don't fit beside it at once, so open each with the tool skill when you come to it: ${later.map((s) => plain(s.name)).join(", ")}`] : []),
+      ...(later.length ? [`The person picked ${shown.length ? "these too" : "these for the message"}. They don't fit beside it at once, so open each with the tool skill when you come to it: ${later.join(", ")}`] : []),
       ...(near.length ? [hinted, ...near.map((s) => lineOf(s))] : []),
     ].join("\n")
+    return { text, ...(all.length ? { picked: { message, per, nrs } } : {}) }
   }
 }
 export const hinted = "Skills of yours that are near this:"

@@ -925,7 +925,7 @@ CREATE INDEX handed_files_file ON handed_files (file);
   // From here on a command can have `web`, and then its `hosts` are only what it may reach besides every public site. An older Fenir would show that it reached none.
   { name: "commands-web", sql: "" },
   // Which skills went where in a chat, never their text: that is read when a request is made. `skill` of a part: what a tool gave
-  // of them, as JSON. A picked one that isn't available any more is null. `skill_lists`: those that a chat's requests name since its last
+  // of them, as JSON. A picked one that isn't available any more is null. `per`: how long its beginning was that the last request had of it, in tokens, or null if that had no room for it. `skill_lists`: those that a chat's requests name since its last
   // summary, as JSON. `chats.skills` goes up whenever one that the chat has read changes. `skill_meanings`: as `meanings`. `waiting.skills`: those that
   // the person picked for it, as JSON.
   { name: "skills-in-chats", sql: `
@@ -934,7 +934,7 @@ ALTER TABLE parts ADD COLUMN skill TEXT;
 CREATE INDEX parts_skill ON parts (message) WHERE skill IS NOT NULL;
 ALTER TABLE chats ADD COLUMN skills INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE skill_picks (
-  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL, skill TEXT, PRIMARY KEY (message, nr)
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL, skill TEXT, per INTEGER, PRIMARY KEY (message, nr)
 ) STRICT;
 CREATE INDEX skill_picks_skill ON skill_picks (skill) WHERE skill IS NOT NULL;
 CREATE TABLE skill_hints (

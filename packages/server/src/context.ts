@@ -21,7 +21,7 @@ import { forAnswer } from "./reader/when.ts"
 import { momentInWords } from "./schedules/times.ts"
 import { inShort, shorterOf } from "./shorter.ts"
 import { asksForSkill, learnNote, learns, skillNote } from "./skills/learn.ts"
-import { resultOf, skillsWith, type SkillRef } from "./skills/shown.ts"
+import { resultOf, skillsWith, type Picked, type SkillRef } from "./skills/shown.ts"
 import { fingerprint, type Db } from "./storage.ts"
 import { estimate, roomUnknown } from "./tokens.ts"
 import { addedTo, joined, lastWords } from "./turns.ts"
@@ -175,6 +175,7 @@ export type Fit = Omit<Request, "model"> & {
   /** What could still come, by the same estimate, if only the last thing the person said and what came after it is kept. */
   spare: number
   parts: Parts
+  picked: Picked[]
   /** Of all that stands in front, so that a provider that has read this can use that again if the next one has the same. */
   began: string
 }
@@ -209,15 +210,17 @@ const sent = (p: Shown) => ({ type: "image/jpeg", read: () => bytesOf(p).catch((
 const isSame = (ref: ModelRef, r: Row | undefined) => r?.account === ref.account && r.model === ref.model
 
 /** What a request can be made of. `whole`: it is all of the chat. `goesOn`: the last request, also if nothing came of it, went to the same model and began as this one does. */
-type Read = { items: Item[]; whole: boolean; goesOn: boolean }
+type Read = { items: Item[]; picked: Picked[]; whole: boolean; goesOn: boolean }
 
 /**
  * The newest part of a chat, after its summary: from where the last request to this model began, or else all that could fit into `room`.
  * What is before that can't be sent, so it isn't read. `answering`: the answer that is being written. Then nothing after
- * it is read. `all`: also what was said last, as for a next message.
+ * it is read. `all`: also what was said last, as for a next message. `front`: what stands before the messages takes this much.
  */
-function read(db: Db, chat: string, { ref, task, tools = [], blind = false, looks }: For, room: number, { answering, all = false, summary, before: upTo = Infinity }: With): Read {
-  const parts = db.prepare("SELECT nr, kept, text, call, name, input, result, failed, skill FROM parts WHERE message = ? ORDER BY nr"), givenTo = givenWith(db), skillsTo = skillsWith(db), told = toldWith(db), seen = picturesWith(db), clean = readable(db), groups: Item[][] = []
+function read(db: Db, chat: string, { ref, task, tools = [], blind = false, looks }: For, room: number, front: number, { answering, all = false, summary, before: upTo = Infinity }: With): Read {
+  const parts = db.prepare("SELECT nr, kept, text, call, name, input, result, failed, skill FROM parts WHERE message = ? ORDER BY nr"), givenTo = givenWith(db), skillsTo = skillsWith(db), told = toldWith(db), seen = picturesWith(db), clean = readable(db), groups: Item[][] = [], picked: Picked[] = []
+  /** `size`: what the message takes itself, beside its pictures. */
+  const skillsOf = (message: string, size: number, pictures: Shown[]): string => { const s = skillsTo(message, room, front + size + (blind ? 0 : pictures.reduce((n, p) => n + pictureSize(p), 0))); if (s.picked) picked.push(s.picked); return s.text }
   let looked = 0, answers: Row[] = [], last: Row | undefined, goesOn = false, size = 0, whole = true, asks = 0 /* those that the bot has to answer */, earlier = false // whether what follows was answered before
 
   /** What the answers to one message come to. Asking again puts a second one behind it. Only the last with something to read counts, but what tools did in any of them did happen. `before`: the steps that go as a text, see `asText`. */
@@ -280,16 +283,16 @@ function read(db: Db, chat: string, { ref, task, tools = [], blind = false, look
     const times = timesOf(m, begunOf(answers.toReversed(), tools.length > 0).filter((b) => !b.after)), timed = times.length * timeSize
     // What Fenir tells the person, such as what came of a task, is there for the bot too, but asks nothing of it.
     if (m.sender === "fenir") {
-      const { text, asks: wakes, own } = fromCard(db, chat, m, room), said = fromFenir(text), files = told(m.id), answer = answered(!all && !asks) // a task begins with the pictures and the skills it was started for
+      const { text, asks: wakes, own } = fromCard(db, chat, m, room), said = fromFenir(text), files = told(m.id), pictures = seen(m.id), answer = answered(!all && !asks) // a task begins with the pictures and the skills it was started for
       // The person's own words stand there as theirs, and what Fenir says of them beside them. Between its tags a real model left them out in half of the tries.
-      const { given, noted, of } = beside(["rules", own ? text : ""], ["skills", skillsTo(m.id, room)], ["results", answer.before])
-      add([{ id: m.id, said: own ? { from: "person", text: own } : { from: "person", text: said, fenir: true }, size: estimate(own ?? said) + noted + estimate(files) + timed, of: added({ times: timed, files: estimate(files), ...(!own && onlyOurs.has((JSON.parse(m.card!) as Card).kind) ? { rules: estimate(said) } : {}) }, of), times, given, files, pictures: seen(m.id), ...(wakes ? {} : { told: true }) }, ...answer.items])
+      const { given, noted, of } = beside(["rules", own ? text : ""], ["skills", skillsOf(m.id, estimate(own ?? said, own ? text : "", files) + timed, pictures)], ["results", answer.before])
+      add([{ id: m.id, said: own ? { from: "person", text: own } : { from: "person", text: said, fenir: true }, size: estimate(own ?? said) + noted + estimate(files) + timed, of: added({ times: timed, files: estimate(files), ...(!own && onlyOurs.has((JSON.parse(m.card!) as Card).kind) ? { rules: estimate(said) } : {}) }, of), times, given, files, pictures, ...(wakes ? {} : { told: true }) }, ...answer.items])
       if (wakes) asks++
       if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }
       continue
     }
     const found = givenTo(m.id), files = told(m.id), pictures = seen(m.id), newest = !asks++, answer = answered(!all && newest), codes = newest && !task && !all && tools.length ? askedAbout(db, m.id) : [], asksTo = all || earlier ? undefined : learns(m.text) ? learnNote : asksForSkill(m.text) ? skillNote : undefined
-    const { given, noted, of } = beside(["memory", asks > 2 ? withoutLike(found) : found], ["skills", skillsTo(m.id, room)], ["results", answer.before], ["rules", codes.length ? hadAsked(codes) : ""], ["rules", newest && answering !== undefined && forgets(db, answering) ? justForgot : ""], ["rules", asksTo?.(tools.some((t) => t.name === "save_skill")) ?? ""])
+    const { given, noted, of } = beside(["memory", asks > 2 ? withoutLike(found) : found], ["skills", skillsOf(m.id, estimate(m.text, found, files) + timed, pictures)], ["results", answer.before], ["rules", codes.length ? hadAsked(codes) : ""], ["rules", newest && answering !== undefined && forgets(db, answering) ? justForgot : ""], ["rules", asksTo?.(tools.some((t) => t.name === "save_skill")) ?? ""])
     add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + noted + estimate(files) + timed, of: added({ times: timed, files: estimate(files) }, of), times, given, files, pictures }, ...answer.items])
     // Our estimate can be too high, so it takes more than is likely to fit.
     if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }
@@ -306,7 +309,7 @@ function read(db: Db, chat: string, { ref, task, tools = [], blind = false, look
     put(i.of ??= {}, "rules", missing)
     put(i.of, "files", seen)
   }
-  return { items, whole, goesOn }
+  return { items, picked, whole, goesOn }
 }
 
 export const cameTo = ({ state, why }: Pick<Came, "state" | "why">): string => (why === "before" ? "never began, since another task that it needed isn't done" : why === "others" ? "waits for other tasks" : why === "person" ? "needs an answer from the person" : why === "unsaid" ? "ended without saying whether all of it is done"
@@ -449,7 +452,7 @@ const systemSize = (system: string, tools: Tool[]) => estimate(system, ...(tools
  */
 export function contextOf(db: Db, chat: string, to: For, o: With = {}): Fit {
   const { bot, ref, tools = [], context = null } = to, { summary } = o, room = roomIn(context), said = to.task && summary ? saidIn(db, chat, -1, summary.upto, room) : [], its = to.skills?.(summary?.id ?? null) ?? "", system = to.task ? taskSystem(bot, to.task, its, summary?.text, said) : systemOf(bot, its, summary?.text)
-  const found = read(db, chat, to, room, o), { items, whole, goesOn } = found, front = systemSize(system, tools), { size, raw } = sizes(db, chat, front, found, ref, summary)
+  const front = systemSize(system, tools), found = read(db, chat, to, room, front, o), { items, picked, whole, goesOn } = found, { size, raw } = sizes(db, chat, front, found, ref, summary)
   const needs = whole ? size(0) : Infinity, newest = Math.max(0, items.findLastIndex((p) => p.said.from === "person" && !p.told)) // an empty chat has only the instructions
   const spare = Math.floor((room - size(newest)) * Math.min(1, raw(newest) / size(newest)))
   function given(i: number, full?: true): Fit {
@@ -461,7 +464,7 @@ export function contextOf(db: Db, chat: string, to: For, o: With = {}): Fit {
       return { ...said, ...(notes.length ? { notes: notes.join("\n") } : {}), ...(shown.length ? { pictures: shown.map(sent) } : {}) }
     })
     const began = fingerprint(JSON.stringify([system, tools, items[i]?.id, ref.effort, ref.fast]))
-    return { system, messages, tools, estimate: size(i), needs, raw: raw(i), spare, parts: partsOf(frontOf(front, to, its, summary?.text, said), from), began, ...(i || !whole ? { since: items[i]!.id } : {}), ...(full ? { full } : {}) }
+    return { system, messages, tools, estimate: size(i), needs, raw: raw(i), spare, picked, parts: partsOf(frontOf(front, to, its, summary?.text, said), from), began, ...(i || !whole ? { since: items[i]!.id } : {}), ...(full ? { full } : {}) }
   }
   if ((whole || goesOn) && size(0) <= room) return given(0)
   if (size(newest) > room) return given(newest, true)

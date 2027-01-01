@@ -123,6 +123,17 @@ describe("a bot looks back and suggests a skill", { tags: ["skill.save"] }, () =
     assert.match(await h.whole((await h.list())[0]!.id), /Then rest\./)
   })
 
+  test("one that is longer than its model's room is changed once it was read from one end to the other", async (t) => {
+    const h = await home(t, { small: 8000 }), long = Array.from({ length: 1200 }, (_, i) => `${i}. Do step ${i} of the work.`).join("\n"), parts = partsOf(long, 1500).length, open = (part: number) => ({ name: "skill", input: { do: "open", name: "long-work", part } }), change = { name: "save_skill", input: { name: "long-work", text: "Do all the steps, then rest." } }
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${h.chat}`, { model: { account: "stand-in", model: "stand-in-small" } })
+    await h.add("long-work", { instructions: long })
+    assert.ok(estimate(long) > 6000 && parts > 4)
+    h.a.ai.next.push(...Array.from({ length: parts - 1 }, (_, i) => open(i + 1)), change, open(parts), change)
+    const { did } = await h.say(asks)
+    assert.ok(Number(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM shorter").get()!.n), "its first parts are in short by the end")
+    assert.equal(did?.filter((d) => d.kind === "skill-card").length, 1) // not before the last part
+  })
+
   test("nothing is saved until the person agrees, and they can take it back", async (t) => {
     const h = await home(t), { heard, did } = await h.uses(good), card = did[0] as Extract<Did, { kind: "skill-card" }>
     assert.match(heard, /Not saved yet: the person sees a card/)
