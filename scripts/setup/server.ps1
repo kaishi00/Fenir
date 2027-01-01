@@ -4,7 +4,7 @@
 # release (scripts/release) or in the source after `pnpm install`, and again to update. remove.ps1 removes it. It asks for an administrator's approval:
 #   powershell -ExecutionPolicy Bypass -File scripts\setup\server.ps1
 # -Owner, -Node and -Said are for the part that has the administrator's rights: the owner's SID, Node, and where it says how it went.
-# With -Idle it ends with 3, and nothing changed, if something is at work.
+# With -Idle it ends with 3, and nothing changed, if something is at work. It ends with 4 if it went back to the version before.
 param([string]$Owner, [string]$Node, [string]$Said, [switch]$Idle)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -28,6 +28,7 @@ function Stop-Fenir {
 # The version before an update: its folder, its tasks and the copy of everyone's data that it made.
 $before = $null
 $busy = $false
+$wentBack = $false
 
 function Install-Fenir {
   $theirs = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$Owner" -ErrorAction SilentlyContinue).ProfileImagePath
@@ -128,7 +129,7 @@ function Install-Fenir {
 </Task>
 "@ | Out-Null
     # The runner's can't start while its owner isn't signed in. It does when they are.
-    Start-ScheduledTask -TaskPath '\Fenir\' -TaskName $name -ErrorAction $(if ($name -eq 'Runner') { 'SilentlyContinue' } else { 'Stop' })
+    Start-ScheduledTask -TaskPath '\Fenir\' -TaskName $name -ErrorAction $(if ($name -eq 'Server') { 'Stop' } else { 'SilentlyContinue' })
   }
   $system = Join-Path $env:SystemRoot 'System32'
   Add-Task 'Server' '<UserId>S-1-5-19</UserId><ProcessTokenSidType>Unrestricted</ProcessTokenSidType>' '<BootTrigger />' "$system\cmd.exe" `
@@ -136,6 +137,9 @@ function Install-Fenir {
   # Without a window.
   Add-Task 'Runner' "<UserId>$Owner</UserId><LogonType>InteractiveToken</LogonType>" "<LogonTrigger><UserId>$Owner</UserId></LogonTrigger>" "$system\conhost.exe" `
     "--headless `"$run`" `"$app\packages\runner\src\main.ts`" run --dir `"$local`"" $theirs
+  # Installs what the server asks for, if Fenir signed it. An update makes this anew too, and the one that runs goes on.
+  Add-Task 'Update' '<UserId>S-1-5-18</UserId>' '<BootTrigger />' "$system\cmd.exe" `
+    "/d /s /c `"if exist `"$data\update\wanted.json`" `"$run`" `"$app\packages\server\src\newer\apply.ts`" `"$data`" $Owner`"" $app
 
   for ($i = 0; ; $i++) {
     try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "$at/v1/house" | Out-Null; break } catch {
@@ -144,7 +148,7 @@ function Install-Fenir {
     }
   }
   $used = Get-Ours | ForEach-Object { Split-Path $_.ExecutablePath }
-  Get-ChildItem $programs -Directory | Where-Object { $_.FullName -ne $app -and $_.FullName -notin $used -and $_.FullName -ne $before.app } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+  Get-ChildItem $programs -Directory | Where-Object { $_.Name -ne 'update' -and $_.FullName -ne $app -and $_.FullName -notin $used -and $_.FullName -ne $before.app } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
   "Fenir runs at $at"
   if (-not $linux) { 'Only you can run commands here so far. For the others in your household, run "wsl --install --no-distribution" as an administrator, restart, then run this again.' }
   Get-Content $log | Where-Object { $_ -match 'Set-up code: ' } | Select-Object -Last 1
@@ -162,13 +166,13 @@ function Install-OrGoBack {
       if (Test-Path (Join-Path $data 'household.json')) { & (Join-Path $before.app 'node.exe') (Join-Path $before.app 'packages\server\src\vm-make.ts') $data plan | Out-Null }
     }
     Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Enable-ScheduledTask | Start-ScheduledTask -ErrorAction SilentlyContinue
-    if ($before) { throw "$why`nThe version before is back, with everyone's data as it was." }
+    if ($before) { $script:wentBack = $true; throw "$why`nThe version before is back, with everyone's data as it was." }
     throw
   }
 }
 
 if ($Said) {
-  try { $lines = Install-OrGoBack; $code = 0 } catch { $lines = $_.Exception.Message; $code = if ($busy) { 3 } else { 1 } }
+  try { $lines = Install-OrGoBack; $code = 0 } catch { $lines = $_.Exception.Message; $code = if ($busy) { 3 } elseif ($wentBack) { 4 } else { 1 } }
   [IO.File]::WriteAllLines($Said, [string[]]@($lines))
   exit $code
 }

@@ -14,12 +14,12 @@ cd / # the other accounts may not open the folder that this was started in
 
 if [ "$system" = Linux ]; then
   account=fenir data=/var/lib/fenir others=/var/lib/fenir-home
-  for unit in fenir-household.path fenir-household.service fenir-runner.service fenir.service; do
+  for unit in fenir-update.path fenir-update.service fenir-household.path fenir-household.service fenir-runner.service fenir.service; do
     systemctl disable --now "$unit" 2>/dev/null || true
   done
 elif [ "$system" = Darwin ]; then
   account=_fenir data="/Library/Application Support/Fenir" others=
-  for name in runner server; do
+  for name in update runner server; do
     launchctl bootout "system/dev.fenir.$name" 2>/dev/null || true
     while launchctl print "system/dev.fenir.$name" >/dev/null 2>&1; do sleep 1; done
   done
@@ -41,7 +41,7 @@ gone() {
 }
 gone -f "^$app/node "
 for user in "$account" ${others:+fenir-home}; do if id -u "$user" >/dev/null 2>&1; then gone -U "$user"; fi; done
-rm -rf "$app" "$app.new" "$app.before" /opt/fenir-browsers
+rm -rf "$app" "$app.new" "$app.before" "$app-update" /opt/fenir-browsers
 if [ "$(readlink /usr/local/bin/fenir || true)" = "$app/scripts/setup/fenir.sh" ]; then rm /usr/local/bin/fenir; fi
 # Last, since these files say whose account it worked for, which another try after a cut needs.
 forget() {

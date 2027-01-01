@@ -66,13 +66,14 @@ async function small(url: string, signal: AbortSignal): Promise<string> {
   return Buffer.concat(parts).toString("utf8")
 }
 
-export type Newer = { version: string; file: File }
+/** `signed`: what says so, word for word, for the one that installs it and checks it again. */
+export type Newer = { version: string; file: File; signed: { of: string; signature: string } }
 /** The newest release, if it is newer than `than` and has a file for this system. An older one never counts, also if Fenir signed it. */
 export async function look(than: { version: string; system: string }, o: { at?: string; by?: string[]; signal?: AbortSignal } = {}): Promise<Newer | undefined> {
   const { at = newestAt, by = keys } = o, signal = AbortSignal.any([AbortSignal.timeout(60_000), ...(o.signal ? [o.signal] : [])])
   const [of, signature] = await Promise.all([small(`${at}/fenir.json`, signal), small(`${at}/fenir.json.sig`, signal)])
   const r = believed(of, signature.trim(), by), file = r.files.find((f) => f.system === than.system)
-  return file && isNewer(r.version, than.version) ? { version: r.version, file } : undefined
+  return file && isNewer(r.version, than.version) ? { version: r.version, file, signed: { of, signature: signature.trim() } } : undefined
 }
 
 /** Gets its file into a folder. It has its name there only once it is whole and the one that was signed. */

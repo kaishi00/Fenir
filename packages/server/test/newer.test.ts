@@ -11,6 +11,7 @@ import { DatabaseSync } from "node:sqlite"
 import { test, type TestContext } from "node:test"
 import { folder } from "../../runner/test/helpers.ts"
 import { openRecords } from "../../runner/src/records.ts"
+import { ask, take } from "../src/newer/apply.ts"
 import { copies, endGoingBack, goBack, makeCopy, needsCopy, tidyCopies } from "../src/newer/copies.ts"
 import { mostMissed, openKeeper } from "../src/newer/keeper.ts"
 import { get, isNewer, look, signed } from "../src/newer/release.ts"
@@ -112,7 +113,7 @@ test("only a newer release that Fenir signed is taken, and only its own file", a
 test("it waits through nights with work, says so after some, and goes in the first quiet moment", async (t) => {
   const h = household(t), p = await place(t), put: string[] = []
   let now = at("20:00")
-  const k = openKeeper(h.server, { ...p, than, folder: folder(t), now: () => now, everyMs: 1 << 30, install: (v) => { put.push(v) } })
+  const k = openKeeper(h.server, { ...p, than, folder: folder(t), now: () => now, everyMs: 1 << 30, install: (n) => { put.push(n.version) } })
   t.after(() => k.close())
   await k.start()
   assert.deepEqual([k.status().newest, k.status().hours.alone, k.status().waits], ["0.2.0", false, null]) // off at first
@@ -131,7 +132,7 @@ test("it waits through nights with work, says so after some, and goes in the fir
 })
 
 test("the owner can have it wait for what runs, take that back, or not wait", async (t) => {
-  const h = household(t), p = await place(t), put: string[] = [], k = openKeeper(h.server, { ...p, than, folder: folder(t), everyMs: 1 << 30, install: (v) => { put.push(v) } })
+  const h = household(t), p = await place(t), put: string[] = [], k = openKeeper(h.server, { ...p, than, folder: folder(t), everyMs: 1 << 30, install: (n) => { put.push(n.version) } })
   t.after(() => k.close())
   await k.start()
   h.say("Ben", "so far", "writing")
@@ -284,4 +285,41 @@ test("the program that an installation calls copies, leaves alone what is at wor
   h.start()
   assert.deepEqual([h.said("Ana"), h.said("Ben")], [["ana before"], ["ben before"]])
   assert.equal(run("back", h.dir).status, 1)
+})
+
+test("one that didn't start isn't tried again by itself, only when the owner asks", async (t) => {
+  const h = household(t), p = await place(t), put: string[] = []
+  let now = at("23:30"), came: { version: string; outcome: "work" | "back"; at: number } | undefined
+  const k = openKeeper(h.server, { ...p, than, folder: folder(t), now: () => now, everyMs: 1 << 30, said: () => came, install: (n) => { put.push(n.version) } })
+  t.after(() => k.close())
+  k.setHours(night)
+  await k.start()
+  came = { version: "0.2.0", outcome: "work", at: now } // something had begun, so it goes on trying
+  await k.start()
+  assert.equal(put.length, 2)
+  came = { version: "0.2.0", outcome: "back", at: now }
+  await k.start()
+  assert.deepEqual([put.length, k.status().failed], [2, "back"])
+  now += 60_000
+  await k.update("idle")
+  assert.deepEqual([put.length, k.status().failed], [3, null])
+})
+
+test("what installs an update believes nothing that the server's folder holds", async (t) => {
+  const p = await place(t), data = folder(t), at = path.join(data, "update"), found = (await look(than, p))!
+  fs.mkdirSync(at)
+  const file = await get(found, at, p), into = () => folder(t), wanted = path.join(at, "wanted.json")
+  ask(data, found, false)
+  const it = take(data, into(), than, p.by)
+  assert.deepEqual([it.version, it.now, fs.readFileSync(it.file, "utf8")], ["0.2.0", false, "Fenir 0.2.0"])
+  assert.throws(() => take(data, into(), { ...than, version: "0.2.0" }, p.by), /newer/)
+  assert.throws(() => take(data, into(), than, [generateKeyPairSync("ed25519").publicKey.export({ format: "der", type: "spki" }).toString("base64")]), /isn't signed/)
+  for (const body of ["Fenir 0.2.1", "Fenir 0.2.0 and more"]) { fs.writeFileSync(file, body); assert.throws(() => take(data, into(), than, p.by), /isn't the file/) }
+  if (process.platform === "win32") return // a link needs an administrator there
+  const other = path.join(folder(t), "other")
+  fs.writeFileSync(other, "Fenir 0.2.0")
+  fs.rmSync(file); fs.symlinkSync(other, file)
+  assert.throws(() => take(data, into(), than, p.by), /Not a file/)
+  fs.renameSync(wanted, other); fs.symlinkSync(other, wanted)
+  assert.throws(() => take(data, into(), than, p.by), /Not a file/)
 })

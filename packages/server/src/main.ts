@@ -11,6 +11,9 @@ import { parseArgs } from "node:util"
 import { EngineError, providerIds } from "@fenir/engine"
 import { claudeNote, openClaude } from "./claude.ts"
 import { openCommands } from "./commands.ts"
+import { ask, said } from "./newer/apply.ts"
+import { openKeeper } from "./newer/keeper.ts"
+import { installed, keys } from "./newer/release.ts"
 import { openLocal } from "./local.ts"
 import { openVm } from "./vm.ts"
 import { openPairing } from "./pairing.ts"
@@ -117,6 +120,9 @@ if (action === "reset-password") {
     const owner = people.all().find((p) => p.role === "owner")
     if (owner && !code) startLocal(owner.id)
   })
+  // Only a release can be replaced by a newer one, and only one that Fenir signed.
+  const keeper = installed() && keys.length ? openKeeper(server, { install: (newer, now) => ask(values.dir, newer, now), said, folder: path.join(values.dir, "update"), looks: !values["no-downloads"] }) : undefined
+  void keeper?.start()
   // Ends what it started, such as Claude Code while it waits for someone to sign in, and tidies up after it. The process ends by itself then, or soon.
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => { local.close(); vm.close(); web.close(); web.closeAllConnections(); setTimeout(() => process.exit(0), 3000).unref() })
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => { keeper?.close(); local.close(); vm.close(); web.close(); web.closeAllConnections(); setTimeout(() => process.exit(0), 3000).unref() })
 } else throw new Error("Usage: serve | reset-password <name or id> | local-runner | claude-sign-in <name or id>")
