@@ -286,6 +286,9 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Server"],
     open: "The saved check hasn't run yet. A script like it ran on a ChatGPT plan, where 20,334 of 20,407 tokens were reused. `scripts/stage2/run-all.ts cache` tries each account.",
   },
+  "app.tabs": {
+    promise: "On a computer, several chats can be open in tabs and beside each other, each with its own message box. Loading the page again brings them back, and nobody who signs in after sees them.",
+  },
   "app.colors": {
     promise: "Each person picks the colors they see, and the words stay readable in all of them.",
   },

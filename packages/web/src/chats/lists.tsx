@@ -2,7 +2,8 @@
 import { nameDrawings, type Bot, type Chat } from "@fenir/protocol"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
-import { linkTo, type Place } from "../places.ts"
+import { openMenu } from "../frame/openmenu.tsx"
+import { linkTo, placeOf, type Place } from "../places.ts"
 import { useDoing, Sign, Status } from "../status.tsx"
 import { useStore } from "../store.ts"
 import { say } from "../words.ts"
@@ -54,7 +55,7 @@ export function Beside({ now }: { now: Place }) {
   const chosen = (chat: string) => (now.id === "chat" && now.chat === chat ? { "aria-current": "page" as const, "data-chosen": "" } : {})
   return <>
     <h2 className="label words">{say("Bots", "over the list of them")}</h2>
-    <ul>{bots.map((b) => <li key={b.id} data-glide={b.id}><a className="pick bot its" style={inColorOf(b)} title={b.name} {...linkTo({ id: "chat", chat: b.chat })} {...chosen(b.chat)}><BusyFace bot={b} chat={b.chat} moves /><b className="words">{b.name}</b><Status chat={b.chat} /></a></li>)}
+    <ul>{bots.map((b) => <li key={b.id} data-glide={b.id}><a className="pick bot its" style={inColorOf(b)} title={b.name} {...linkTo({ id: "chat", chat: b.chat })} {...chosen(b.chat)}><BusyFace bot={b} chat={b.chat} moves /><b className="words">{b.name}</b><Status chat={b.chat} /></a><More name={b.name} /></li>)}
       <li data-glide="new"><a className="pick" title={say("New bot")} {...linkTo({ id: "bot" })} {...(now.id === "bot" ? { "aria-current": "page" as const, "data-chosen": "" } : {})}><span className="face none-yet"><Icon name="plus" size={16} /></span><span className="words">{say("New bot")}</span></a></li></ul>
     <div className="label-row"><h2 className="label words">{say("Sessions", "over the list of them")}</h2><a className="tool" title={say("New session")} {...linkTo({ id: "new" })}><Icon name="plus" size={17} /><span className="unseen">{say("New session")}</span></a></div>
     <ul className="sessions">{part.map((c) => <Session key={c.id} chat={c} bot={bots.find((b) => b.id === c.bot)} chosen={chosen(c.id)} />)}
@@ -62,9 +63,11 @@ export function Beside({ now }: { now: Place }) {
     {more && <button className="text-button small words" onClick={more}>{say("More sessions")}</button>}
   </>
 }
+/** The ways to open it, which a right click on it shows too. */
+const More = ({ name }: { name: string }) => <button type="button" className="tool row-more" tabIndex={-1} title={say("Ways to open it")} aria-haspopup="menu" onClick={(e) => { const row = e.currentTarget.previousElementSibling as HTMLAnchorElement; openMenu({ kind: "place", from: e.currentTarget, place: placeOf(row.pathname) }) }}><Icon name="more" /><span className="unseen">{say("Ways to open {title}", { title: name })}</span></button>
 function Session({ chat, bot, chosen }: { chat: Chat; bot: Bot | undefined; chosen: object }) {
   const unread = useDoing(chat.id).doing === "unread"
-  return <li data-glide={chat.id}><a className={`pick its${unread ? " unread" : ""}`} style={inColorOf(bot)} title={say("{session}, with {bot}", { session: titleOf(chat, bot), bot: bot?.name ?? "Fenir" })} {...linkTo({ id: "chat", chat: chat.id })} {...chosen}><Face bot={bot} size="small" /><span className="unseen">{say("With {bot}:", { bot: bot?.name ?? "Fenir" })} </span><span className="words">{titleOf(chat, bot)}</span><Status chat={chat.id} words="unseen" /></a></li>
+  return <li data-glide={chat.id}><a className={`pick its${unread ? " unread" : ""}`} style={inColorOf(bot)} title={say("{session}, with {bot}", { session: titleOf(chat, bot), bot: bot?.name ?? "Fenir" })} {...linkTo({ id: "chat", chat: chat.id })} {...chosen}><Face bot={bot} size="small" /><span className="unseen">{say("With {bot}:", { bot: bot?.name ?? "Fenir" })} </span><span className="words">{titleOf(chat, bot)}</span><Status chat={chat.id} words="unseen" /></a><More name={titleOf(chat, bot)} /></li>
 }
 
 /** One session, with its last words. */

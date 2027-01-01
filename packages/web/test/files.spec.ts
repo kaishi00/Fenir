@@ -341,7 +341,7 @@ test("a file or a task that a bot links by its code is a link, if this chat has 
   await expect(got).toHaveAttribute("download", "Beds.docx")
   await last.getByRole("link", { name: "the count" }).click()
   if (project.name === "phone") await expect(page).toHaveURL(new RegExp(`/chat/${task}$`))
-  else await expect(page.getByRole("complementary", { name: "Task" }).getByRole("link", { name: "Open it as a page" })).toHaveAttribute("href", new RegExp(`/chat/${task}$`))
+  else await expect(page.getByRole("complementary", { name: "Task" }).getByRole("link", { name: "Open it in a tab" })).toHaveAttribute("href", new RegExp(`/chat/${task}$`))
 })
 test("what a bot made opens without being saved, with its versions, and can be saved", { tag: "@file.make" }, async ({ page, open }) => {
   await open("made-files", made)

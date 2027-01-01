@@ -1,5 +1,5 @@
 import type { Web } from "@fenir/protocol"
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react"
 import { useUsual, ways } from "../chats/ways.ts"
 import { Icon } from "../icon.tsx"
 import { look } from "../look/look.ts"
@@ -48,7 +48,12 @@ export function Settings({ tab, me }: { tab: string | undefined; me: Me }) {
     if (narrow && (!now || now === document.body || all.current!.parentElement!.contains(now))) (tab ? page.current!.querySelector<HTMLElement>(".set-back") : all.current!.querySelector<HTMLElement>(`[data-tab="${from}"]`))?.focus({ preventScroll: true })
     arrive(page.current)
   }, [tab, narrow])
-  return <div className={`set${tab ? " deep" : ""}`}>
+  // In a window that gets narrower or wider, what had the focus can be in the one that no longer fits. It goes on in the other.
+  const left = (e: FocusEvent<HTMLElement>) => {
+    const part = e.target.closest(".set-back, .set-list, .set-page"), both = e.currentTarget
+    if (part?.isConnected && !part.checkVisibility()) requestAnimationFrame(() => { if (document.activeElement === document.body) [...both.querySelectorAll<HTMLElement>(`.set-back, [data-tab="${shown.id}"]`)].find((x) => x.checkVisibility())?.focus({ preventScroll: true }) })
+  }
+  return <div className={`set${tab ? " deep" : ""}`} onBlur={left}>
     <div className="set-list" ref={all}>
       <div className="myself"><span className="person" data-letter={[...me.name][0]} /><div><p className="its-name">{me.name}</p><p className="muted">{roles[me.role]?.() ?? me.role}</p></div></div>
       <nav aria-label={say("Settings", "the page with all of them")}>{[...new Set(tabs.map((t) => t.under))].map((under) => <section key={under}>{under && <h2>{under}</h2>}

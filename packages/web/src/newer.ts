@@ -2,6 +2,7 @@
 // for as long as the page is open, and leave out whatever only the new one knows.
 import { line } from "./chats/connection.ts"
 import { app, unkept } from "./chats/state.ts"
+import { work } from "./frame/tabs.ts"
 import { place } from "./places.ts"
 
 /** For so long away, nobody is in the middle of something there, such as taking a photo for a message. */
@@ -26,8 +27,8 @@ export function keepNew(): void {
   all.addEventListener("controllerchange", () => { if (!had) { had = true; return } is = true; if (!touched) load() })
   // What is written in a message box is kept on the device. Anything else, such as half a reminder, is only on the page.
   addEventListener("input", (e) => { if (!(e.target instanceof Element && e.target.closest(".composer"))) wrote = true }, { passive: true, capture: true })
-  // Someone who goes elsewhere is done with what was here.
-  place.on(() => { wrote = false; if (is) setTimeout(load) }) // once a message that goes with it is on its way
+  // Someone who goes elsewhere is done with what was here. With several pages, another one still has it.
+  place.on(() => { if (work.get().panes.length > 1) return; wrote = false; if (is) setTimeout(load) }) // once a message that goes with it is on its way
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") left = Date.now()
     else if (Date.now() - left > awayMs && !wrote && !["settings", "bot", "memory"].includes(place.get().id)) load()
