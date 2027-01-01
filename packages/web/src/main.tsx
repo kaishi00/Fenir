@@ -15,9 +15,10 @@ import { ready } from "./chats/session.ts"
 import { codeInLink } from "./gate/gate.tsx"
 import { look } from "./me.ts"
 import { keepNew } from "./newer.ts"
+import { speak } from "./words.ts"
 
 // The saved copy comes from this device, so waiting for it is shorter than drawing twice.
-await ready()
+await Promise.all([ready(), speak()])
 createRoot(document.getElementById("app")!).render(<App />)
 void look()
 if (import.meta.env.PROD) keepNew()

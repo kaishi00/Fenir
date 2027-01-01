@@ -6,6 +6,7 @@ import { usePicture } from "../faces/pictures.ts"
 import { useGlide } from "../motion.ts"
 import { arrows } from "../settings/settings.tsx"
 import { useDoing, whileSeen, type Doing } from "../status.tsx"
+import { say } from "../words.ts"
 import { Slide } from "./slide.tsx"
 
 const colors = ["#a490ff", "#62ceff", "#7fdcc4", "#d99cf5", "#f0b98a", "#9fb4ff"] // a bot keeps its own, whatever the scheme
@@ -41,7 +42,36 @@ export function unused(bots: Bot[]): Look {
   const all = shapes.slice(1)
   return { shape: all.find((s) => !bots.some((b) => b.face?.shape === s)) ?? all[bots.length % all.length]!, color: null }
 }
-const capital = (x: string) => x[0]!.toUpperCase() + x.slice(1)
+/** What each is called, for who chooses one. */
+const titles: Record<Look["shape"], () => string> = {
+  letter: () => say("Letter", "a bot's face: the first letter of its name"),
+  wolf: () => say("Wolf", "a picture to choose as a bot's face"),
+  cat: () => say("Cat", "a picture to choose as a bot's face"),
+  octopus: () => say("Octopus", "a picture to choose as a bot's face"),
+  astronaut: () => say("Astronaut", "a picture to choose as a bot's face"),
+  diver: () => say("Diver", "a picture to choose as a bot's face"),
+  robot: () => say("Robot", "a picture to choose as a bot's face"),
+  frog: () => say("Frog", "a picture to choose as a bot's face"),
+  ghost: () => say("Ghost", "a picture to choose as a bot's face"),
+  cabin: () => say("Cabin", "a picture to choose as a bot's face"),
+  lighthouse: () => say("Lighthouse", "a picture to choose as a bot's face"),
+  balloon: () => say("Balloon", "a picture to choose as a bot's face"),
+  cactus: () => say("Cactus", "a picture to choose as a bot's face"),
+  moon: () => say("Moon", "a picture to choose as a bot's face"),
+  volcano: () => say("Volcano", "a picture to choose as a bot's face"),
+  teapot: () => say("Teapot", "a picture to choose as a bot's face"),
+  radio: () => say("Radio", "a picture to choose as a bot's face"),
+}
+const colorNames: Record<NonNullable<Look["color"]>, () => string> = {
+  iris: () => say("Iris", "a color"),
+  ice: () => say("Ice", "a color"),
+  blue: () => say("Blue", "a color"),
+  mint: () => say("Mint", "a color"),
+  lime: () => say("Lime", "a color"),
+  amber: () => say("Amber", "a color"),
+  rose: () => say("Rose", "a color"),
+  orchid: () => say("Orchid", "a color"),
+}
 /** `name`: whose, for the letter, which is the only one that needs a color. */
 export function Faces({ name, face, onChoose }: { name: string; face: Look; onChoose: (l: Look) => void }) {
   const one = useRef<HTMLDivElement>(null), two = useRef<HTMLDivElement>(null)
@@ -49,10 +79,10 @@ export function Faces({ name, face, onChoose }: { name: string; face: Look; onCh
   useGlide(two)
   const radio = (on: boolean) => ({ type: "button" as const, className: "pick", role: "radio", "aria-checked": on, tabIndex: on ? 0 : -1, ...(on ? { "data-chosen": "" } : {}) })
   return <div className="faces">
-    <div role="radiogroup" aria-label="Face" ref={one} onKeyDown={arrows}>{[...shapes.slice(1), shapes[0]].map((shape) => {
-      const called = shape === "letter" ? "Letter" : drawings[shape].name, look: Look = { shape, color: shape === "letter" ? face.color ?? "iris" : null }
+    <div role="radiogroup" aria-label={say("Face", "a bot's picture")} ref={one} onKeyDown={arrows}>{[...shapes.slice(1), shapes[0]].map((shape) => {
+      const called = titles[shape](), look: Look = { shape, color: shape === "letter" ? face.color ?? "iris" : null }
       return <button key={shape} {...radio(shape === face.shape)} aria-label={called} title={called} onClick={() => onChoose(look)}><Face bot={{ id: "", name, face: look }} /></button>
     })}</div>
-    <Slide open={face.shape === "letter"}>{() => <div role="radiogroup" aria-label="Color" ref={two} onKeyDown={arrows}>{faceColors.map((color) => <button key={color} {...radio(color === face.color)} aria-label={capital(color)} title={capital(color)} onClick={() => onChoose({ ...face, color })}><i style={{ background: named[color] }} /></button>)}</div>}</Slide>
+    <Slide open={face.shape === "letter"}>{() => <div role="radiogroup" aria-label={say("Color", "of a bot's letter")} ref={two} onKeyDown={arrows}>{faceColors.map((color) => <button key={color} {...radio(color === face.color)} aria-label={colorNames[color]()} title={colorNames[color]()} onClick={() => onChoose({ ...face, color })}><i style={{ background: named[color] }} /></button>)}</div>}</Slide>
   </div>
 }

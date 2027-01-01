@@ -1,6 +1,7 @@
 // How things move. They come from where they were touched, and leave faster than they arrive.
 // A press takes 140 ms, menus and selections 200 to 260, panels and pages 260 to 340.
 import { useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from "react"
+import { forward } from "./words.ts"
 
 export const out = "cubic-bezier(.2,.9,.25,1)", away = "cubic-bezier(.5,0,.8,.4)", spring = "cubic-bezier(.25,1.25,.4,1)"
 
@@ -17,8 +18,8 @@ export function move(e: Element | null | undefined, frames: Keyframe[], ms = 220
   return calm() || !e ? undefined : e.animate(frames, { duration: ms, easing: out, fill: "backwards", ...o })
 }
 export const rise = (e: Element | null | undefined, delay = 0) => move(e, [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], 240, { delay })
-/** What is new on a page is there at once, in full. Only its last pixels glide. */
-export const arrive = (e: Element | null | undefined, x = 20) => move(e, [{ transform: `translateX(${x}px)` }, { transform: "none" }], 260)
+/** What is new on a page is there at once, in full. Only its last pixels glide. `x`: from where it comes, more than 0 for what is further on. */
+export const arrive = (e: Element | null | undefined, x = 20) => move(e, [{ transform: `translateX(${x * forward()}px)` }, { transform: "none" }], 260)
 
 type Place = { x: number; y: number; width: number; height: number }
 /** Where it is in `frame`, whatever is scrolled. */

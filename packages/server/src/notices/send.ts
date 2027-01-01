@@ -118,7 +118,7 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
     async test(person: string, id: string): Promise<Exclude<Result, object> | "again"> {
       const t = targets.find(person, id)
       if (!t || !signedIn(person, t)) throw new NotFound()
-      if (trying.has(person)) throw new TooSoon(longestMs, "One is on its way already.")
+      if (trying.has(person)) throw new TooSoon(longestMs, "One is on its way already. Try again in {seconds, plural, one {# second} other {# seconds}}.")
       trying.add(person)
       const result = await send(t, { id: randomUUID(), chat: null, slot: null, at: null, bot: "Fenir", why: "test", preview: null }, now() + 60_000).finally(() => trying.delete(person))
       if (result === "gone") targets.gone(person, t)

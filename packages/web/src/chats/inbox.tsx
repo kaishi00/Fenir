@@ -12,7 +12,7 @@ import { line } from "./connection.ts"
 import { useBots } from "./lists.tsx"
 import { plain } from "./split.ts"
 import { app, askMine, chatIn, isUnread, Over, take, type App } from "./state.ts"
-import { dayOf, timeOf } from "./when.ts"
+import { dayOf, sameDay, timeOf } from "./when.ts"
 
 /** The newer of what the list said and what the app has heard since. */
 const latest = (a: App, c: Chat): Chat => { const here = chatIn(a, c.id); return here && here.n > c.n ? here : c }
@@ -36,7 +36,7 @@ function Item({ of: r }: { of: InInbox }) {
   return <li data-glide={c.id}><a className={unread ? "unread" : undefined} {...linkTo({ id: "chat", chat: c.id })}>
     <Face bot={bot} size="small" />{unread && <span className="unseen">New: </span>}<b>{c.title}</b>
     <span className="small muted whose">with {bot?.name ?? "Fenir"}</span>
-    {s.doing === "idle" ? <span className="small muted">{dayOf(at, true) === "Today" ? timeOf(at) : dayOf(at, true)}</span> : <span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>}
+    {s.doing === "idle" ? <span className="small muted">{sameDay(at, Date.now()) ? timeOf(at) : dayOf(at, true)}</span> : <span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>}
     <span className="last muted">{c.task?.state === "failed" ? <span className="broken">{needs(c)}</span> : needs(c)}{plain(nameDrawings(r.said))}</span>
   </a></li>
 }
