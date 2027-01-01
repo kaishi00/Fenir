@@ -647,7 +647,7 @@ describe("a picture", { tags: ["file.read"] }, () => {
     // As it is when the person had it answered before the picture was there.
     db.prepare("UPDATE message_files SET seen = 0, told = 'it had not arrived' WHERE message = ?").run(from)
     handOn(db, chat, [from], begins)
-    tell(db, task, { reads: true, room: null })
+    tell(db, task, { before: db.prepare("SELECT id FROM messages WHERE chat = ? ORDER BY created DESC").get(task)!.id as string, reads: true, room: null })
     assert.equal(picturesWith(db)(begins).length, 1)
     assert.match(db.prepare("SELECT told FROM message_files WHERE message = ?").get(begins)!.told as string, /"cat\.jpg": a picture\./)
   })
