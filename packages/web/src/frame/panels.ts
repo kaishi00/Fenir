@@ -48,15 +48,17 @@ export function resize(p: Partial<Panels>, keep = true): void {
 /** What was pressed to open a task, where the focus goes back to. */
 export const opener: { from: Element | null } = { from: null }
 /** Beside what one is looking at, so that it goes on there. On a phone, and where it is the page already, it is the page. */
-export function openTask(task: string): void {
+export function openTask(task: string, by: Element | null = document.activeElement): void {
   const now = place.get()
   if (onPhone() || (now.id === "chat" && now.chat === task)) { go({ id: "chat", chat: task }); return }
-  if (!document.activeElement?.closest(".side")) opener.from = document.activeElement
+  // What was pressed in the list of tasks goes with it, but not what opened that.
+  if (!by?.closest(".side")) opener.from = by
+  else if (panels.get().open === "tasks") opener.from = document.querySelector('.top [data-panel="tasks"]')
   resize({ open: "task", task }, false)
 }
 export function linkToTask(task: string): ReturnType<typeof linkTo> {
   const link = linkTo({ id: "chat", chat: task })
-  return { ...link, onClick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); openTask(task) } }
+  return { ...link, onClick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); openTask(task, e.currentTarget) } }
 }
 /** What opens the list, as wide as it was or this wide, also where it folded or would fold by itself. */
 const opens = (list = panels.get().list): Partial<Panels> => { const p = { ...panels.get(), collapsed: false, list }; return { collapsed: false, list, held: p.held || widthOf(p) === strip } }

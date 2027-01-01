@@ -97,6 +97,7 @@
 .top .in { display: flex; align-items: center; gap: 10px; }
 .top .back { display: none; margin-inline-start: -10px; }
 .top { container-type: inline-size; }
+@container page (max-width: 480px) { .with-room { display: none; } } /* there is none beside a panel */
 @container (max-width: 15rem) { .top .in { flex-wrap: wrap; } } /* large text on a small screen */
 @container page (max-width: 15rem) { .with-about .top.its { width: auto; padding-inline-end: 0; } } /* it can be higher then, and would cover the top of the panel */
 .top .always { display: grid; }
@@ -136,7 +137,7 @@
 .task-top h2 button { display: flex; align-items: center; gap: 4px; max-width: 100%; min-height: 40px; font: inherit; }
 .task-top h2 .icon { flex: none; color: var(--muted); transition: rotate 0.2s; }
 .task-top [aria-expanded="true"] .icon { rotate: 180deg; }
-.side-task > .slide { flex: none; max-height: 50%; overflow: hidden auto; }
+.side-task > .slide { flex: 0 1 auto; min-height: 0; max-height: 50%; overflow: hidden auto; }
 .side-task > .slide .about { padding: 0 20px 18px; }
 .own-side .side { padding-top: 0; }
 .own-side .side-task > .slide .about { padding-top: 14px; }

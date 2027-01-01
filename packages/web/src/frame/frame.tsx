@@ -164,6 +164,8 @@ function Side({ open: view, width, browser, edge, children }: { open: Panels["op
   useLayoutEffect(() => {
     const { shows: before, wide } = showed.current, e = side.current
     if (open && before !== shows && wide && !onPhone()) move(e!.parentElement, [{ "--about": `${wide}px` } as Keyframe, { "--about": e!.parentElement!.style.getPropertyValue("--about") } as Keyframe], 280)
+    // The button that led back to all of them is gone.
+    if (open && before === "task" && shows === "tasks" && document.activeElement === document.body) e!.querySelector<HTMLElement>(".side-in a, button")?.focus({ preventScroll: true })
     showed.current = { shows, wide: open ? parseFloat(e?.parentElement?.style.getPropertyValue("--about") ?? "") || 0 : 0 }
   })
   if (!open && !there) return null

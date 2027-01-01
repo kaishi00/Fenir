@@ -30,6 +30,13 @@ const nothing: App = { person: "", data: emptyState, place: undefined, listed: f
 export const app = store<App>(nothing)
 /** The chats on the screen: the page's and a task in the panel. */
 export const shown = new Set<string>()
+const times = new Map<string, number>()
+/** It is on the screen until what this returns is called. One can be there twice, while it goes from the panel to the page. */
+export function onScreen(chat: string): () => void {
+  times.set(chat, (times.get(chat) ?? 0) + 1)
+  shown.add(chat)
+  return () => { const left = times.get(chat)! - 1; if (left) times.set(chat, left); else { times.delete(chat); shown.delete(chat) } }
+}
 
 /** Someone else is here by now, and the answer isn't theirs. */
 export class Over extends Error {}

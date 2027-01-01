@@ -359,6 +359,53 @@ test("a task stands beside the chat that one is in and stays there, each with a 
   expect(server.asked.filter((a) => a.endsWith("/messages") && a.startsWith("POST"))).toEqual([])
 })
 
+test("the keyboard goes on where it was in the panel, and a task that is gone takes nothing more", { tag: "@task.steer" }, async ({ page, open }) => {
+  test.skip(onPhone(page), "a phone shows it as a page")
+  const server = await open("tasks", beside), side = page.getByRole("complementary", { name: "Task" })
+  await theTasks(page).click()
+  await panel(page).getByRole("link", { name: /Compare boilers/ }).press("Enter")
+  await button(page, "All tasks").press("Enter")
+  await expect(panel(page).locator(":focus")).toHaveCount(1)
+  await panel(page).getByRole("link", { name: /Compare boilers/ }).press("Enter")
+  await button(page, "Close the task").press("Enter")
+  await expect(theTasks(page)).toBeFocused()
+  await theTasks(page).press("Enter")
+  await panel(page).getByRole("link", { name: /Compare boilers/ }).press("Enter")
+  await expect(itsBox(page)).toBeVisible()
+  const gone = new URL((await side.getByRole("link", { name: "Open it as a page" }).getAttribute("href"))!, page.url()).pathname.split("/").at(-1)!
+  server.tell({ kind: "gone", chat: gone } as never)
+  await expect(side.getByText("This chat isn’t here")).toBeVisible()
+  await expect(itsBox(page)).toHaveCount(0)
+  await side.getByRole("button", { name: "Close the task", exact: true }).last().click()
+  await expect(side).toHaveCount(0)
+  await expect(page).toHaveURL(/\/chat\/chat-2$/)
+})
+
+test("the browser of a task in the panel opens beside the task, which then is the page", { tag: "@task.steer" }, async ({ page, open }) => {
+  test.skip(onPhone(page), "a phone shows it as a page")
+  const server = await open("tasks", beside), side = page.getByRole("complementary", { name: "Task" })
+  await page.getByRole("link", { name: "Open the task" }).first().click()
+  const path = (await side.getByRole("link", { name: "Open it as a page" }).getAttribute("href"))!, task = path.split("/").at(-1)!
+  const [bot, last] = await page.evaluate(async (task) => [(await (await fetch("/v1/bots")).json()).bots[0], (await (await fetch(`/v1/chats/${task}/messages`)).json()).messages.findLast((m: { from: string }) => m.from === "model")], task)
+  server.tell({ kind: "bot", bot: { ...bot, n: 9000, browser: true } })
+  server.tell({ kind: "message", message: { ...last, n: 9001, did: [{ kind: "browsed" }] } })
+  await side.getByRole("button", { name: "See the page" }).click()
+  await expect(page).toHaveURL(new RegExp(`${path}$`))
+  await expect(page.getByRole("complementary", { name: /browser$/ })).toBeVisible()
+})
+
+test("a task that went from the panel to the page is kept up to date there", { tag: "@task.find" }, async ({ page, open }) => {
+  test.skip(onPhone(page), "a phone shows it as a page")
+  const server = await open("tasks", beside), side = page.getByRole("complementary", { name: "Task" })
+  await page.getByRole("link", { name: "Open the task" }).first().click()
+  await side.getByRole("link", { name: "Open it as a page" }).click()
+  await expect(side).toHaveCount(0)
+  // It was in both for a moment, and still counts as shown when the app starts over.
+  const before = server.asked.length, task = new URL(page.url()).pathname.split("/").at(-1)
+  server.tell({ kind: "start-over" } as never)
+  await expect.poll(() => server.asked.slice(before).includes(`GET /v1/chats/${task}/messages`)).toBe(true)
+})
+
 test("a task beside the page is gone with whoever signs out, and isn't kept on the device", { tag: "@task.find" }, async ({ page, open }) => {
   test.skip(onPhone(page), "a phone shows it as a page")
   await open("tasks", beside)
