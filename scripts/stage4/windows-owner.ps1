@@ -33,10 +33,21 @@ $whole = [IO.File]::ReadAllText((Resolve-Path $main))
 try {
   [IO.File]::WriteAllText((Resolve-Path $main), 'process.exit(1)')
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup\server.ps1 -Owner ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) -Node (node -p process.execPath) -Said $told
-  if ($LASTEXITCODE -ne 1 -or "$(Get-Content $told)" -notmatch "couldn't make a secret") { throw "A failed update didn't say so: $(Get-Content $told)" }
+  if ($LASTEXITCODE -ne 4 -or "$(Get-Content $told)" -notmatch "couldn't make a secret") { throw "A failed update didn't say so: $(Get-Content $told)" }
 } finally { [IO.File]::WriteAllText((Resolve-Path $main), $whole) }
 Wait-Both
 'An update that failed left the version before it running.'
+# One whose server ends at once takes longer to fail, and has its own tasks by then.
+$was = (Get-ScheduledTask -TaskPath '\Fenir\' -TaskName Server).Actions[0].WorkingDirectory
+try {
+  [IO.File]::WriteAllText((Resolve-Path $main), "$whole`nif (process.argv.includes('serve')) throw new Error('broken on purpose')")
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup\server.ps1 -Owner ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) -Node (node -p process.execPath) -Said $told
+  if ($LASTEXITCODE -ne 4 -or "$(Get-Content $told)" -notmatch 'The version before is back') { throw "It didn't go back: $(Get-Content $told)" }
+} finally { [IO.File]::WriteAllText((Resolve-Path $main), $whole) }
+Wait-Both
+if ((Get-ScheduledTask -TaskPath '\Fenir\' -TaskName Server).Actions[0].WorkingDirectory -ne $was) { throw "The version before isn't the one that runs." }
+if (-not (Invoke-RestMethod http://127.0.0.1:8420/v1/house).setUp) { throw 'What people had is gone.' }
+'An update that did not start went back.'
 
 $name = 'fenir-owner'
 $secure = ConvertTo-SecureString ([guid]::NewGuid().ToString() + 'aA1!') -AsPlainText -Force
@@ -50,7 +61,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup\server.ps1
 if ($LASTEXITCODE) { throw "$(Get-Content $told)" }
 if ("$(Get-Content $told)" -notmatch 'Fenir runs at') { throw 'It said nothing.' }
 if (Get-Runner) { throw 'The update left the old runner there.' }
-if (@(Get-ChildItem "$env:ProgramFiles\Fenir").Count -ne 1) { throw 'The old program is still there.' }
+if (@(Get-ChildItem "$env:ProgramFiles\Fenir").Count -ne 2) { throw 'Only the version before should still be there.' }
 # Its task waits until it signs in, which nobody can do here. So what that would start is started for it.
 $does = (Get-ScheduledTask -TaskPath '\Fenir\' -TaskName Runner).Actions[0]
 Start-Process $does.Execute $does.Arguments -Credential $credential -LoadUserProfile -UseNewEnvironment -WorkingDirectory $does.WorkingDirectory
@@ -64,15 +75,22 @@ function Remove-It { powershell.exe -NoProfile -ExecutionPolicy Bypass -File scr
 Remove-It
 if ((Get-Ours) -or (Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -match 'Start-Sleep 987' })) { throw 'Something still runs.' }
 Remove-It # again, as after one that was cut off
+node scripts/stage4/try-update.ts key release\fenir-0.0.1-windows-x64
 # From a release this time, with no Node, pnpm or Git of this computer in reach.
 $path = $env:PATH
 $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File release\fenir-0.0.1-windows-x64\scripts\setup\server.ps1 -Owner $sid
 if ($LASTEXITCODE) { throw 'It could not be installed again.' }
+# Another person's update leaves the commands with the account it was installed for.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File release\fenir-0.0.1-windows-x64\scripts\setup\server.ps1
+if ($LASTEXITCODE) { throw 'Another account could not update it.' }
+if ((Get-ScheduledTask -TaskPath '\Fenir\' -TaskName Runner).Actions[0].Arguments -notlike "*$local*") { throw "The update gave the owner's commands to another account." }
 $env:PATH = $path
 if (-not (Test-Path "$env:ProgramFiles\Fenir\*\release.json")) { throw "That wasn't the release." }
 if ((Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8420/).Content -notmatch '<title>') { throw "The web app isn't there." }
 if (-not (Invoke-RestMethod http://127.0.0.1:8420/v1/house).setUp) { throw 'What people had is gone.' }
+node scripts/stage4/try-update.ts go release\fenir-0.0.1-windows-x64 $env:TEMP
+if ($LASTEXITCODE) { throw 'Updating by itself failed.' }
 Remove-It -Data
 if (Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue) { throw 'A task is still there.' }
 foreach ($left in "$env:ProgramFiles\Fenir", "$env:ProgramData\Fenir", "$env:ProgramData\fenir-runner.json", $local) { if (Test-Path $left) { throw "$left is still there." } }
