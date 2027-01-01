@@ -9,7 +9,7 @@ import { Sign, stateOf, useDoing } from "../status.tsx"
 import { useStore } from "../store.ts"
 import { say } from "../words.ts"
 import { Approval } from "./approval.tsx"
-import { BusyFace, inColorOf } from "./bot.tsx"
+import { BusyFace, useInColorOf } from "./bot.tsx"
 import { line } from "./connection.ts"
 import { draft, keep } from "./drafts.ts"
 import { titleOf } from "./lists.tsx"
@@ -58,7 +58,7 @@ const linkIt = (c: Chat) => (c.kind === "task" && c.task?.schedule === undefined
 const whenOf = (at: number) => (sameDay(at, Date.now()) ? timeOf(at) : dayOf(at, true))
 
 function Need({ id }: { id: string }) {
-  const { chat, bot } = useIt(id)
+  const { chat, bot } = useIt(id), inColorOf = useInColorOf()
   if (!chat) return null
   const name = bot?.name ?? "Fenir", title = titleOf(chat, bot), task = isTask(chat) && chat.doing !== "asks" && chat.task.why !== "approval" ? chat : undefined
   return <article className="need its" style={inColorOf(bot)} data-glide={id} aria-label={chat.kind === "bot-chat" ? say("{bot} needs you", { bot: name }) : say("{bot} needs you in “{title}”", { bot: name, title })}>

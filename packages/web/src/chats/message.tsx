@@ -143,12 +143,13 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, newest, tas
     move(all.current!.querySelector(".face"), [{ transform: "scale(.3)", opacity: 0 }, { transform: "none", opacity: 1 }], 320, { easing: spring, delay: 120 })
     for (const e of [...all.current!.children].slice(1)) move(e, [{ opacity: 0 }, { opacity: 1 }], 200, { delay: 200 })
   }, [])
+  const queued = !!m.did?.some((d) => d.kind === "browsed" && d.queued), asks = !!m.did?.some((d) => d.kind === "approval" && d.of !== "resume" /* nothing waits for that */ && d.answer === "open")
   const card = useRef<HTMLDivElement>(null), { menu, below } = useMessageMenu({ bot: bot?.id, chat: m.chat, message: m.id, text: m.text, whose: "this answer" })
   useLayoutEffect(() => { if (came.current && end) rise(card.current) }, [end])
   return <article className="reply" ref={all} aria-busy={writing}>
-    <p className="reply-name"><Face bot={bot} moves={newest} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
+    <p className="reply-name"><Face bot={bot} moves={newest} does={!writing ? undefined : told ? "disconnected" : asks ? "attention" : queued || web?.now ? "working" : m.text ? "writing" : "thinking"} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     {m.text && <Markdown text={m.text} live={writing} />}
-    {writing && <Now asks={!!m.did?.some((d) => d.kind === "approval" && d.of !== "resume" /* nothing waits for that */ && d.answer === "open")} lost={told} wrote={m.text !== ""} model={model} site={web?.now?.site} queued={!!m.did?.some((d) => d.kind === "browsed" && d.queued)} />}
+    {writing && <Now asks={asks} lost={told} wrote={m.text !== ""} model={model} site={web?.now?.site} queued={queued} />}
     {m.did && <MadeFiles of={m.did.filter((d) => d.kind === "made")} />}
     {web && !writing && <Looked of={web} />}
     {m.did?.some((d) => d.kind === "command") && <Ran chat={m.chat} all={m.did.filter((d) => d.kind === "command")} />}
