@@ -112,7 +112,7 @@ const hears: Hears = {
 type Job = {
   person: string; from: string; languages: string[]; first: boolean; signal: AbortSignal; done: (part: number) => void; later: (why: string | null) => void; end: PromiseWithResolvers<Said>
   /** Where stills go, if it is a video that has none yet, and what is done with them. */
-  look?: { to: string; took: (all: Still[]) => void } | undefined
+  look?: { to: string; took: (all: Still[]) => void; stills?: Still[] } | undefined
   /** How far it is, in seconds, and what was heard until there. `over`: that is all, and only has to be saved. */
   start: number; said: Said; over: boolean
   save: (said: Said) => Promise<void>
@@ -154,16 +154,20 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   }
   /** Whether a part of it failed because of the recording. Else it is tried again. */
   const isBroken = (job: Job, e: unknown): boolean => !passes(e) && (o.free ?? freeMemory)() >= roomy && ++job.bad >= broken
+  /** What was made of a recording is kept until it is saved. That it couldn't be says nothing about the recording. */
+  const unsaved = (e: unknown): unknown => e instanceof Refused ? e : new Passes(`What was made of it isn't saved: ${(e as Error).message}`)
+  const saves = (f: () => void): void => { try { f() } catch (e) { throw unsaved(e) } }
   /** The next hour of it. True: that was the end. */
   async function part(job: Job, all: AbortSignal): Promise<boolean> {
     const { languages, done, look, start, said } = job, at = fs.realpathSync(job.from), sound = `${at}.sound`, needs = [...opener.needs, ...by.needs(languages)]
     const have = async (some: File[]) => { await get(some, all); if (job.missing) { job.missing = false; job.later(null) } }
     await have(look ? opener.needs : needs) // a video can be seen without the rest
-    if (look) try { look.took(await opener.look(fs.realpathSync(dir), at, path.join(path.dirname(at), path.basename(look.to)), all)) } catch (e) {
+    if (look) try { look.stills ??= await opener.look(fs.realpathSync(dir), at, path.join(path.dirname(at), path.basename(look.to)), all) } catch (e) {
       all.throwIfAborted()
       if (!isBroken(job, e)) throw new Passes(`No stills of a video: ${(e as Error).message}`)
       console.error(`No stills of a video: ${(e as Error).message}`) // what is said in it still counts
     }
+    if (look?.stills) saves(() => look.took(look.stills!))
     if (look) job.bad = 0 // the sound has its own tries
     job.look = undefined
     try {
@@ -186,7 +190,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       all.throwIfAborted()
       job.over ||= await part(job, all)
       all.throwIfAborted()
-      if (job.over) await job.save(job.said)
+      if (job.over) try { await job.save(job.said) } catch (e) { throw unsaved(e) }
       else if (job.tries) job.later(null)
       job.tries = job.bad = 0
       if (job.over) job.end.resolve(job.said); else jobs.push(job) // behind the others, so that a long one holds nobody up

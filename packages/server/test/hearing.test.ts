@@ -303,6 +303,25 @@ describe("a video that is sent", { tags: ["file.seen"] }, () => {
     const two = await h.add("clip.mp4")
     await done(two, 2)
     assert.equal(stills(two), 0)
+    // That they can't be saved is no fault of theirs, however often.
+    const db = h.db(), tries = { n: 0 }
+    db.function("tried", () => ++tries.n)
+    db.exec("CREATE TEMP TRIGGER busy BEFORE INSERT ON stills WHEN tried() BEGIN SELECT RAISE(ABORT, 'database is locked'); END")
+    const three = await h.add("clip.mp4")
+    await until("some tries", () => tries.n > 4)
+    db.exec("DROP TRIGGER busy")
+    await done(three, 3)
+    assert.equal(stills(three), 1)
+  })
+  test("what is said in one is kept however often it can't be saved", async (t) => {
+    const h = await home(t, { free: () => 2e9, againMs: 1 }), id = await h.add("voice.m4a"), db = h.db(), tries = { n: 0 }
+    db.function("tried", () => ++tries.n)
+    db.exec("CREATE TEMP TRIGGER busy BEFORE UPDATE OF words ON files WHEN tried() BEGIN SELECT RAISE(ABORT, 'database is locked'); END")
+    ;(await h.nth(1)).end.resolve(lines([0, "Hello."]))
+    await until("some tries", () => tries.n > 4)
+    db.exec("DROP TRIGGER busy")
+    await until("the words", async () => (await h.get(id)).heard?.state === "done")
+    assert.equal(h.e.all.length, 1)
   })
   test("one where nobody speaks is seen all the same, and heard in another language it isn't looked at again", async (t) => {
     const h = await home(t), chat = await h.open()
