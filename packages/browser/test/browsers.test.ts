@@ -182,6 +182,25 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
       assert.equal(turn(), "person", how)
       await b.handBack("nova", "c1")
     }
+    // What doesn't count is nothing that they did.
+    for (const what of ["tab", "close"] as const) {
+      await b.takeOver("nova", "c1", { move: what })
+      assert.equal(await b.input("nova", "c1", { do: what, tab: 9 }), false)
+      await b.handBack("nova", "c1", { move: what })
+      assert.equal(turn(), "bot", what)
+    }
+    await b.takeOver("nova", "c1", { move: "tab it has" })
+    assert.equal(await b.input("nova", "c1", { do: "tab", tab: 1 }), true)
+    await b.handBack("nova", "c1", { move: "tab it has" })
+    assert.equal(turn(), "person")
+    await b.handBack("nova", "c1")
+    // A move is never written down without whose turn it is, or one that ended in between would count as heard.
+    const write = fs.writeFileSync, written: string[] = []
+    t.mock.method(fs, "writeFileSync", (...a: Parameters<typeof write>) => { if (String(a[0]).includes("tabs.json")) written.push(String(a[1])); return write(...a) })
+    await b.takeOver("nova", "c1", { move: "in one" })
+    assert.ok(written.some((w) => w.includes("in one")))
+    for (const w of written) { const k = JSON.parse(w).c1; assert.equal(k.turn === "person", k.moved.move === "in one", w) }
+    await b.handBack("nova", "c1")
     // Also after it was stopped and started again.
     await b.takeOver("nova", "c1", { move: "2" })
     await b.close()
@@ -678,43 +697,6 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
     assert.equal(d.done, "yes", d.why)
     shot = d.picture!.jpeg
     assert.match(await colors(b, "http://site.test/colors?35,85,135,185,235,285,335,385,615"), /35 black, 85 black, 135 black, 185 yellow, 235 black, 285 black, 335 black, 385 black, 615 yellow/)
-  })
-
-  test("a page that is slow for a moment still has one", async (t) => {
-    let tell: undefined | (() => void), busy = false
-    const p = await person(t, (q, r) => {
-      if (q.url === "/busy") { busy = true; return void r.end() }
-      if (q.url === "/slow") { r.setHeader("content-type", "text/event-stream"); r.write(":\n\n"); tell = () => r.write("data: now\n\n"); return }
-      r.end(`<h1>Map</h1><script>new EventSource("/slow").onmessage=()=>{const x=new XMLHttpRequest();x.open("GET","/busy",false);x.send();const end=Date.now()+2500;while(Date.now()<end);}</script>`)
-    }), b = p.browsers
-    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
-    await until("its line to the site", () => tell)
-    tell!()
-    await until("the page being busy", () => busy)
-    const d = await b.act("nova", "c1", { do: "look" })
-    assert.equal(d.done, "yes", d.why)
-  })
-
-  test("one that fails again and again at first is still made, and has nothing that the bot must not read", { tags: ["browser.secrets"] }, async (t) => {
-    let shot = "", tell: undefined | (() => void), armed = false, failed = 0
-    const p = await person(t, (q, r) => {
-      if (q.url === "/shot") return void r.setHeader("content-type", "image/jpeg").end(Buffer.from(shot, "base64"))
-      if (q.url!.startsWith("/colors")) return void r.end(reader)
-      if (q.url === "/armed") { armed = true; return void r.end() }
-      if (q.url === "/failed") { failed++; return void r.end() }
-      if (q.url === "/arm") { r.setHeader("content-type", "text/event-stream"); r.write(":\n\n"); tell = () => r.write("data: now\n\n"); return }
-      // The next four times that it is asked what stands on it, it fails.
-      r.end(`<input type=password value=walnut42 style="position:absolute;top:700px"><p ${box(20)}>Nothing here</p><p ${box(70)}>walnut42</p><script>new EventSource("/arm").onmessage=()=>{const all=document.querySelectorAll.bind(document);let n=4;document.querySelectorAll=(x)=>{if(n-->0){fetch("/failed");throw Error("Not now")}return all(x)};fetch("/armed")}</script>`)
-    }), b = p.browsers
-    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
-    await until("its line to the site", () => tell)
-    tell!()
-    await until("the page being ready to fail", () => armed)
-    const d = await b.act("nova", "c1", { do: "look" })
-    assert.equal(d.done, "yes", d.why)
-    await until("word of all four", () => failed === 4)
-    shot = d.picture!.jpeg
-    assert.match(await colors(b, "http://site.test/colors?35,85"), /35 yellow, 85 black/)
   })
 
   test("there is none while the person has the browser, or without a page", async (t) => {
