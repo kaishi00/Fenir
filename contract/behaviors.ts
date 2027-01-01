@@ -66,7 +66,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person can clear the files that a chat's commands left on a computer, without deleting the chat, and hears whether it was done.",
   },
   "work.room": {
-    promise: "On the computer Fenir is installed on, the files of each member's and guest's commands have 10 GB. A command that takes more is stopped, and it says so and how to make room.",
+    promise: "On the computer Fenir is installed on, the files of each member's and guest's commands have the room that the owner gives them, 10 GB at first. A command that takes more is stopped, and it says so and how to make room.",
     open: "Tested on Linux only, where the commands of members and guests always run. On a Mac and Windows that is a small machine inside it.",
   },
   "work.home-closed": {
@@ -443,6 +443,12 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Phone"],
     joined: true,
     open: "Tested in a phone's size. It hasn't been tried on a real phone yet.",
+  },
+  "browser.app": {
+    promise: "In Fenir's app a bot's browser is made of real pages beside the chat, which both use, also with the window closed. Each bot's is in one place at a time, and never moves while the bot is in the middle of something.",
+  },
+  "browser.shared": {
+    promise: "In Fenir's app a person who clicks or types in a bot's page has it at once. They see when the bot is about to go on, and Pause keeps it waiting until they say so. It always goes on from a new look at the page.",
   },
   "browser.secrets": {
     promise: "A bot never reads what is in a field for a password, a code or a card, or what a person typed while they had the browser.",
