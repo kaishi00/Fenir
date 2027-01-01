@@ -163,12 +163,11 @@ test("clearing a chat's files on two computers does nothing if one is away, and 
     t.after(() => asks.close())
   }
   h.a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
-  for (const { runner } of both) db.prepare("INSERT INTO commands (id, runner, person, created, command, state) VALUES (?, ?, ?, 1, ?, 'settled')").run(randomUUID(), runner, h.ana.person, JSON.stringify({ job: chat }))
-  const order = (db.prepare("SELECT DISTINCT runner FROM commands").all() as { runner: string }[]).map((r) => both.find((b) => b.runner === r.runner)!)
-  connect(order[0]!, "first")
+  for (const [i, { runner }] of both.entries()) db.prepare("INSERT INTO commands (id, runner, person, created, command, state) VALUES (?, ?, ?, ?, ?, 'settled')").run(randomUUID(), runner, h.ana.person, 2 - i, JSON.stringify({ job: chat }))
+  connect(both[0]!, "first") // the one that ran the last command, which is asked first
   await until("the other to be missed", async () => { const r = await clear(); assert.equal(r.status, 409); return /isn't connected/.test(r.body.error) })
   assert.deepEqual(heard, [])
-  connect(order[1]!, "second", true)
+  connect(both[1]!, "second", true)
   let said = ""
   await until("it to refuse", async () => !/isn't connected/.test(said = (await clear()).body.error))
   assert.equal(said, "It can't. What another computer had of this chat is cleared")
