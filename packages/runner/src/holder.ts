@@ -135,6 +135,9 @@ export function boxOf(command: string, shell: Command["shell"], o: { runner: str
 }
 export const jobOf = (runner: string, space: string, job: string) => path.join(runner, "jobs", space, job)
 
+/** Whether every command here has to be in a box. */
+export const onlyInBoxes = (runner: string): boolean => identity(runner).containedOnly === true
+
 /** Tool folders in the owner's home that commands may read: {"readable": ["/path"]} in the runner's settings.json. */
 function readableFolders(runner: string): string[] {
   const file = path.join(runner, "settings.json")

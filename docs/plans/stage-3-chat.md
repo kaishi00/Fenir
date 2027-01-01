@@ -113,12 +113,13 @@ Tests: `hearing.test.ts`, `authority.test.ts`, `packages/web/test/voice.spec.ts`
 
 `run` takes `give`: files of the chat's folder that the person gets below the answer, with the command or alone. So it costs no request more, and a chat without commands pays nothing for it.
 
-- **The bytes go from the runner to the server in pieces,** over the connection for things that are done at once (`hand` in the runner's `jobs.ts`, `fetch` in the server's). They go straight to the disk, so a long video is never in memory. The rest is what a download from a page does too (`got` in `kept/store.ts`).
-- **Only from that chat's own folder.** A command in a box can put a link there that leads out of it, and can change the folder at any moment. So the runner opens the file first, and then it has to be the one that stands inside the folder under that name. A second name for a file (a hard link) is refused, and the bot is told to copy it. For anything outside, the bot hears only that there is no such file.
+- **The bytes go from the runner to the server in pieces,** over the connection for things that are done at once (`hand` in the runner's `jobs.ts`, `fetch` in the server's). They go straight to the disk, so a long video is never in memory. The rest is what a download from a page does too (`got` in `kept/store.ts`). How large it is comes first, so that one without room is refused before it is copied.
+- **Only from that chat's own folder.** A command in a box can put a link there that leads out of it, and can change the folder at any moment, also between a look at a name and opening it. So the file is opened and read in that job's own box (`hand` in the runner's `desk/inside.mts`), where no name leads to anything that the command couldn't read itself. Without a box it is read only where there can be none, and so nothing runs in one. A second name for a file (a hard link) is refused, and the bot is told to copy it. For anything outside, the bot hears only that there is no such file.
 - **Given after a command that ended with 0.** Otherwise the bot is told, and can give it all the same.
-- Any number of files, each as large as the owner lets sound and video be (500 MB until they change it), in the person's own room. One over 25 MB that is no sound or video is only there to be saved: nobody looks into it.
+- Any number of files, each as large as the owner lets sound and video be (500 MB until they change it), in the person's own room. The bot is told how to get a larger one: in parts, or with that setting, which can be off. One over 25 MB that is no sound or video is only there to be saved: nobody looks into it.
 - A picture that browsers can show has its size read on the server, so the chat doesn't jump, and is shown as it is. One with more than 50 million points can only be downloaded. Pictures that a page gave show in the same way.
 - Nobody asks first: it is the person's own chat, and the file is copied to them alone.
+- A chat can have its files on several computers. The one that ran its last command is asked first, and one that isn't connected doesn't hide what another has.
 - A file given twice is there twice.
 
 Tests: `packages/server/test/give.test.ts`, `e2e/web-give.test.ts`.

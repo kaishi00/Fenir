@@ -192,7 +192,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
     const all: string[] = []
     let failed = 0
     for (const file of files) try {
-      all.push(await o.files!.got(a, chat, { name: file.split(/[/\\]/).at(-1)!, from: "folder", bring: (put) => o.files!.fetch(a, chat, file, { size: () => {}, put, signal }) }, signal))
+      all.push(await o.files!.got(a, chat, { name: file.split(/[/\\]/).at(-1)!, from: "folder", bring: (put, size) => o.files!.fetch(a, chat, file, { size, put, signal }) }, signal))
     } catch (e) {
       if (signal.aborted) throw signal.reason
       if (!(e instanceof Refused)) throw e

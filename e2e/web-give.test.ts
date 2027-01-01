@@ -6,10 +6,11 @@ import path from "node:path"
 import { test } from "node:test"
 import { parseBots, parseModels } from "@fenir/protocol"
 import { openAsks } from "../packages/runner/src/asks.ts"
+import { openDesks } from "../packages/runner/src/desks.ts"
 import { openJobs } from "../packages/runner/src/jobs.ts"
 import { runLoop } from "../packages/runner/src/loop.ts"
 import { openRecords } from "../packages/runner/src/records.ts"
-import { folder } from "../packages/runner/test/helpers.ts"
+import { homeFolder } from "../packages/runner/test/helpers.ts"
 import { openPairing } from "../packages/server/src/pairing.ts"
 import { clip } from "./clips.ts"
 import { answers, expect, house, write } from "./house.ts"
@@ -19,12 +20,12 @@ import { provider } from "./provider.ts"
 test("a picture, a video and any other file from a bot's folder show on both devices", { tags: ["file.give"], timeout: 120_000 }, async (t) => {
   const p = await provider()
   t.after(() => p.close()) // after the house, which still asks it
-  const h = await house(t), dir = folder(t), client = await h.owner("Ana"), picture = painted(640, 400)
+  const h = await house(t), dir = homeFolder(t), client = await h.owner("Ana"), picture = painted(640, 400)
   let secret = ""
   h.runner = true
   await h.inside((server) => { secret = openPairing(server).handOver() })
-  const closing = new AbortController(), records = openRecords(path.join(dir, "records")), loop = runLoop({ address: h.base, secret, records, closing: closing.signal, local: true, log: () => {} }), asks = openAsks({ address: h.base, secret, can: { jobs: openJobs({ dir, records }).doing } })
-  t.after(async () => { closing.abort(); await loop; await asks.close() })
+  const closing = new AbortController(), desks = openDesks({ dir }), records = openRecords(path.join(dir, "records")), loop = runLoop({ address: h.base, secret, records, closing: closing.signal, local: true, log: () => {} }), asks = openAsks({ address: h.base, secret, can: { jobs: openJobs({ dir, records, desks }).doing } })
+  t.after(async () => { closing.abort(); await loop; await asks.close(); await desks.close() })
   await client.ok("POST", "/v1/accounts", { id: randomUUID(), kind: "address", provider: "openai", name: "Home server", address: p.address })
   const model = parseModels(await client.ok("GET", "/v1/models")).models[0]!.ref, bot = parseBots(await client.ok("GET", "/v1/bots"))[0]!
   await client.ok("PATCH", `/v1/bots/${bot.id}`, { model, commands: "trusted" })

@@ -354,6 +354,13 @@ describe("a video that is sent", { tags: ["file.seen"] }, () => {
     await h.send(chat, "Hello", [])
     await h.a.answered(h.ana, chat)
     assert.ok(!has())
+    // One that was handed to a chat with its work is there too.
+    const third = await h.open()
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${third}`, { model: { account: "stand-in", model: "seeing" } })
+    h.db().prepare("INSERT INTO handed_files (chat, file) VALUES (?, ?)").run(third, id)
+    h.e.state.stills = [{ at: 65, wide: 1280, high: 720, size: 4 }]
+    assert.match(await see({ name: "clip.webm", from: "1:05" }, third), /The picture shows the video at 1:05\./)
+    assert.ok(has())
   })
 
   test("one where nobody speaks is seen all the same, and heard in another language it isn't looked at again", async (t) => {

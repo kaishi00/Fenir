@@ -1,16 +1,17 @@
 // What a bot gives its person from the folder of its commands, with a real runner and its live connection.
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import type { Did } from "@fenir/protocol"
 import { clip } from "../../../e2e/clips.ts"
 import { openAsks } from "../../runner/src/asks.ts"
+import { openDesks } from "../../runner/src/desks.ts"
 import { openJobs } from "../../runner/src/jobs.ts"
 import { runLoop } from "../../runner/src/loop.ts"
 import { openRecords } from "../../runner/src/records.ts"
-import { folder, windows } from "../../runner/test/helpers.ts"
+import { homeFolder, until, windows } from "../../runner/test/helpers.ts"
 import { openPairing } from "../src/pairing.ts"
 import { app } from "./app.ts"
 
@@ -19,11 +20,11 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR
 
 async function home(t: TestContext) {
   const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana, bot.id)
-  const pairing = openPairing(a.server), secret = pairing.handOver("local"), dir = folder(t), records = openRecords(path.join(dir, "records")), closing = new AbortController()
+  const pairing = openPairing(a.server), secret = pairing.handOver("local"), dir = homeFolder(t), desks = openDesks({ dir }), records = openRecords(path.join(dir, "records")), closing = new AbortController()
   pairing.local(ana.person, "home", process.platform, "local")
   a.db(ana).prepare("UPDATE bots SET commands = 'trusted'").run()
-  const loop = runLoop({ address: a.base, secret, records, closing: closing.signal, log: () => {} }), asks = openAsks({ address: a.base, secret, can: { jobs: openJobs({ dir, records }).doing } })
-  t.after(async () => { closing.abort(); await loop; await asks.close() })
+  const loop = runLoop({ address: a.base, secret, records, closing: closing.signal, log: () => {} }), asks = openAsks({ address: a.base, secret, can: { jobs: openJobs({ dir, records, desks }).doing } })
+  t.after(async () => { closing.abort(); await loop; await asks.close(); await desks.close() })
   const run = async (input: object, of = chat): Promise<string> => { a.ai.next.push({ name: "run", input }); await a.send(ana, of, "Go on"); return (await a.answered(ana, of)).text }
   const made = async (of = chat): Promise<Made[]> => (await a.messages(ana, of)).flatMap((m) => (m.from === "model" ? m.did ?? [] : [])).filter((d) => d.kind === "made")
   const work = path.join(dir, "jobs", ana.space, chat, "work")
@@ -87,7 +88,52 @@ describe("a file from a bot's folder", { tags: ["file.give"] }, () => {
     assert.match(await h.run({ give: [windows ? "own.txt" : "latest.txt"] }), /^Given: /)
   })
 
-  test("a large one is there to be saved, also among many, and one that is empty isn't kept", async (t) => {
+  test("nothing from outside either while a command changes the folder", { tags: ["person.apart"], timeout: 120_000 }, async (t) => {
+    const h = await home(t), out = path.join(h.dir, "out"), [sub, own, link] = ["sub", "own", "link"].map((n) => path.join(h.work, n)) as [string, string, string]
+    await h.run({ command: "echo begun" })
+    for (const [dir, text] of [[out, "a secret"], [sub, "fine"]] as const) { fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, "x.txt"), text) }
+    fs.symlinkSync(out, link, windows ? "junction" : "dir")
+    // The folder is there by turns, and a link to another that has a file of that name.
+    const change = spawn(process.execPath, ["-e", "const fs = require('fs'), [sub, own, link] = process.argv.slice(1), go = (a, b) => { try { fs.renameSync(a, b) } catch {} }; for (;;) { go(sub, own); go(link, sub); go(sub, link); go(own, sub) }", sub, own, link], { stdio: "ignore" })
+    try { for (let i = 0; i < 6; i++) await h.run({ give: Array.from({ length: 50 }, () => "sub/x.txt") }) } finally { change.kill("SIGKILL") }
+    for (const f of await h.made()) assert.equal(await (await h.get(f.file!)).text(), "fine")
+    await until("it to stop", () => change.signalCode !== null || change.exitCode !== null)
+  })
+
+  test("nothing if the folder itself leads elsewhere", { tags: ["person.apart"] }, async (t) => {
+    const h = await home(t), out = path.join(h.dir, "out")
+    await h.run({ command: "echo begun" })
+    fs.mkdirSync(out)
+    fs.writeFileSync(path.join(out, "x.txt"), "a secret")
+    fs.rmSync(h.work, { recursive: true, maxRetries: 5 })
+    fs.symlinkSync(out, h.work, windows ? "junction" : "dir")
+    assert.match(await h.run({ give: ["x.txt"] }), /^Not given: "x\.txt"\. There is no file/)
+    assert.deepEqual(await h.made(), [])
+  })
+
+  test("what is too large is told before it is copied, with the way to get it", async (t) => {
+    const h = await home(t), set = (sql: string, ...x: (string | number)[]) => h.a.server.db.prepare(sql).run(...x)
+    await h.run({ command: "echo begun" })
+    fs.writeFileSync(path.join(h.work, "big.bin"), Buffer.alloc(30 * 2 ** 20))
+    set("INSERT INTO file_limits (person, bytes) VALUES (?, ?)", h.ana.person, 1000)
+    assert.match(await h.run({ give: ["big.bin"] }), /^Not given: "big\.bin"\. There is no room left for this person's files/)
+    set("DELETE FROM file_limits")
+    h.a.server.setting("largest", () => "1")
+    set("UPDATE settings SET value = ? WHERE name = 'largest'", "1")
+    assert.match(await h.run({ give: ["big.bin"] }), /^Not given: "big\.bin"\. This file is too large\. One can have up to 26 MB here, which the owner of this Fenir can change in Settings, under Room for files\. Otherwise give it in parts/)
+    assert.deepEqual(await h.made(), [])
+  })
+
+  test("a computer that isn't connected doesn't hide a file that another has", async (t) => {
+    const h = await home(t), db = h.a.db(h.ana), { code } = await h.a.ok(h.ana, "POST", "/v1/runners/code"), away = await h.a.ok(h.ana, "POST", "/v1/pair", { code, name: "away", platform: "linux" }) as { runner: string }
+    await h.run({ command: "echo begun" })
+    db.prepare("INSERT INTO commands (id, runner, person, created, command, state) VALUES ('c-away', ?, ?, ?, ?, 'settled')").run(away.runner, h.ana.person, Date.now() + 60_000, JSON.stringify({ job: h.chat }))
+    fs.writeFileSync(path.join(h.work, "own.txt"), "fine")
+    assert.match(await h.run({ give: ["own.txt"] }), /^Given: /)
+    assert.match(await h.run({ give: ["gone.txt"] }), /^Not given: "gone\.txt"\. There is no file "gone\.txt" in this chat's folder\. This chat also has one on a computer that isn't connected\./)
+  })
+
+  test("a large one is there to be saved, also among many, and an empty one is given too", async (t) => {
     const h = await home(t), files = path.join(path.dirname(h.a.server.fileOf(h.a.server.access(h.ana.person, h.ana.space))), "files")
     await h.run({ command: "echo begun" })
     fs.writeFileSync(path.join(h.work, "big.bin"), Buffer.alloc(26 * 2 ** 20))
@@ -97,10 +143,10 @@ describe("a file from a bot's folder", { tags: ["file.give"] }, () => {
     const many = Array.from({ length: 12 }, (_, i) => `page-${i}.txt`)
     for (const name of many) fs.writeFileSync(path.join(h.work, name), name)
     const text = await h.run({ give: ["big.bin", "empty.txt", "long.wav", ...many] })
-    assert.match(text, /^Given: [^\n]*"big\.bin", 27262976 bytes[^\n]*\nNot given: "empty\.txt"\. It is empty\.\nGiven: .*long\.wav/)
+    assert.match(text, /^Given: [^\n]*"big\.bin", 27262976 bytes[^\n]*\nGiven: [^\n]*"empty\.txt", 0 bytes[^\n]*\nGiven: .*long\.wav/)
     const all = await h.made()
-    assert.deepEqual(all.slice(0, 2).map((f) => [f.name, f.type, f.size]), [["big.bin", "application/octet-stream", 26 * 2 ** 20], ["long.wav", "audio/wav", sound.length + 26 * 2 ** 20]])
-    assert.deepEqual(all.slice(2).map((f) => f.name), many)
-    assert.equal(fs.readdirSync(files).filter((f) => !f.includes(".")).length, 14)
+    assert.deepEqual(all.slice(0, 3).map((f) => [f.name, f.type, f.size]), [["big.bin", "application/octet-stream", 26 * 2 ** 20], ["empty.txt", "text/plain", 0], ["long.wav", "audio/wav", sound.length + 26 * 2 ** 20]])
+    assert.deepEqual(all.slice(3).map((f) => f.name), many)
+    assert.equal(fs.readdirSync(files).filter((f) => !f.includes(".")).length, 15)
   })
 })

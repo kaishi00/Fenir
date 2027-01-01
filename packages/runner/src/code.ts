@@ -427,5 +427,5 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
       }
     } finally { running-- }
   }
-  return { doing, clear, busy: () => running > 0 || desks.busy(), async close(): Promise<void> { closing.abort(); await desks.close() } }
+  return { doing, clear, desks, busy: () => running > 0 || desks.busy(), async close(): Promise<void> { closing.abort(); await desks.close() } }
 }

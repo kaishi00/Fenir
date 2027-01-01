@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
 import path from "node:path"
 import { createInterface } from "node:readline"
-import { CantDo } from "./asks.ts"
+import { CantDo, NoBox } from "./asks.ts"
 import type { Portion } from "@fenir/protocol"
 import { endAll } from "./git.ts"
 import { takeShare } from "./share.ts"
@@ -35,7 +35,7 @@ export function openDesks(o: { dir: string; shared?: boolean; idleMs?: number; /
       try { x = JSON.parse(line) } catch { return void kill(child, "SIGKILL") }
       const a = asked.get(x?.n)
       asked.delete(x?.n)
-      if (x?.none !== undefined) a?.reject(new CantDo(String(x.none).slice(0, 2000)))
+      if (x?.none !== undefined) a?.reject(new (x.n === 0 ? NoBox : CantDo)(String(x.none).slice(0, 2000)))
       else a?.resolve(x?.result)
     })
     const gone = once(child, "close").catch(() => {}).then(() => { if (all.get(key) === d) all.delete(key); clearTimeout(d.idle); for (const a of asked.values()) a.reject(new Error("It ended")) })

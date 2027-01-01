@@ -4,6 +4,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { describe, test } from "node:test"
 import type { Command } from "@fenir/protocol"
+import { NoBox } from "../src/asks.ts"
 import { openJobs } from "../src/jobs.ts"
 import { openRoom } from "../src/room.ts"
 import { computer } from "./contained.ts"
@@ -21,6 +22,20 @@ test("removing a chat's files leaves another person's alone, whatever is asked f
   assert.deepEqual(["s-ana", "s-ben"].map((s) => fs.readdirSync(path.join(c.runner, "jobs", s))), [[], ["j1"]])
   for (const job of ["../s-ben", "..", "", "../s-ben/j1"]) for (const what of ["drop", "clear"]) await assert.rejects(doing("s-ana", { do: what, job }, how))
   assert.equal(fs.readFileSync(path.join(c.work("j1", "s-ben"), "x"), "utf8"), "s-ben")
+})
+
+test("where nothing can run in a box, a file is handed over without one, but never while something may be in one", { tags: ["file.give"] }, async (t) => {
+  const c = computer(t), desks = { ask: async () => { throw new NoBox("This computer can't contain commands") } }, { doing } = openJobs({ dir: c.runner, records: c.records, desks }), work = c.work("j1")
+  fs.writeFileSync(path.join(work, "x.txt"), "two cups")
+  fs.writeFileSync(path.join(c.dir, "secret.txt"), "a secret")
+  const give = async (file: string) => { const all: unknown[] = []; await doing("s-ana", { do: "hand", job: "j1", file }, { ...how, part: async (x) => { all.push(x) } }); return all }
+  assert.deepEqual(await give("x.txt"), [{ size: 8 }, Buffer.from("two cups").toString("base64")])
+  for (const name of ["../../../../../secret.txt", path.join(c.dir, "secret.txt"), ".", "gone.txt"]) await assert.rejects(give(name), /There is no file/)
+  fs.writeFileSync(path.join(c.runner, "identity.json"), JSON.stringify({ containedOnly: true }))
+  await assert.rejects(give("x.txt"), /can't contain/)
+  fs.rmSync(path.join(c.runner, "identity.json"))
+  c.records.receive({ id: "c-open", space: "s-ben", job: "j2", command: "x", shell: "bash", level: "contained", hosts: [], timeoutMs: 1000 })
+  await assert.rejects(give("x.txt"), /can't contain/)
 })
 
 test("a command waits until its folder is empty, and others don't", { tags: ["work.clear"] }, async (t) => {

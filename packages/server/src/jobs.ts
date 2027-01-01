@@ -52,11 +52,11 @@ export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, command
     }
   })
 
-  /** Where this chat's commands ran, on computers that are still this person's to use. One that was refused or stopped before it started
+  /** Where this chat's commands ran, the last one first, on computers that are still this person's to use. One that was refused or stopped before it started
    *  never had an output. `whole` stays where one was forgotten. */
   const where = (a: Access, chat: string): string[] => {
-    const all = server.space(a).prepare(`SELECT DISTINCT runner FROM commands WHERE state <> 'queued' AND command ->> 'job' = ?
-      AND (state = 'settled' AND output IS NULL AND whole IS NULL AND outcome ->> 'kind' IN ('refused', 'stopped')) IS NOT TRUE`).all(chat).map((r) => r.runner as string)
+    const all = server.space(a).prepare(`SELECT runner FROM commands WHERE state <> 'queued' AND command ->> 'job' = ?
+      AND (state = 'settled' AND output IS NULL AND whole IS NULL AND outcome ->> 'kind' IN ('refused', 'stopped')) IS NOT TRUE GROUP BY runner ORDER BY max(created) DESC`).all(chat).map((r) => r.runner as string)
     return all.filter((r) => server.runnerSpaces(r).includes(a.space))
   }
   /** Fenir's own computer runs only when it is needed, as now. Whether it is there then. */
@@ -72,8 +72,9 @@ export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, command
     async fetch(a: Access, chat: string, file: string, { size, put, signal }: { size(n: number): void; put(piece: Buffer): Promise<void>; signal: AbortSignal }): Promise<void> {
       const all = where(a, chat)
       if (!all.length) throw new Refused("This chat's folder is empty, since no command has run in it.")
-      for (const [i, runner] of all.entries()) {
-        if (!await there(a, runner)) throw new Refused("The computer that has this chat's folder isn't connected.")
+      let away = false, none: Refused | undefined
+      for (const runner of all) {
+        if (!await there(a, runner)) { away = true; continue } // another can have it
         let wrong: { e: unknown } | undefined, most: number | undefined, got = 0
         try {
           await runnerAsks.ask(a, runner, "jobs", { do: "hand", job: chat, file }, { signal, part: async (p) => {
@@ -90,9 +91,11 @@ export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, command
           if (wrong) throw wrong.e
           signal.throwIfAborted()
           if (!(e instanceof Refused)) throw new Refused(`${JSON.stringify(file.slice(0, 200))} didn't arrive.`)
-          if (most !== undefined || i === all.length - 1) throw new Refused(`${e.message}.`)
+          none = new Refused(`${e.message}.`)
+          if (most !== undefined) throw none
         }
       }
+      throw !away ? none! : new Refused(none ? `${none.message} This chat also has one on a computer that isn't connected.` : "The computer that has this chat's folder isn't connected.")
     },
     /** Whether there can be files of its commands. */
     ran: (a: Access, chat: string): boolean => where(a, chat).length > 0,

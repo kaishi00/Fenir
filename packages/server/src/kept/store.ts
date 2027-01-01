@@ -425,8 +425,10 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   }
   const limitOf = (person: string) => (server.db.prepare("SELECT bytes FROM file_limits WHERE person = ?").get(person)?.bytes ?? null) as number | null
 
-  /** The videos of a chat, the newest first: those that a person added, and those that its bot got or gave. */
-  const filmsIn = (db: Db, chat: string) => db.prepare("SELECT f.name, f.disk FROM files f WHERE f.state = 'ready' AND f.type LIKE 'video/%' AND (f.id IN (SELECT x.file FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat = ?1) OR f.made IN (SELECT id FROM messages WHERE chat = ?1)) ORDER BY f.rowid DESC").all({ 1: chat }) as { name: string; disk: string }[]
+  const noRoom = () => new Refused("There is no room left for this person's files. They can delete some, or ask the owner of this Fenir for more room.")
+
+  /** The videos of a chat, the newest first: those that a person added, those that came with its work, and those that its bot got or gave. */
+  const filmsIn = (db: Db, chat: string) => db.prepare("SELECT f.name, f.disk FROM files f WHERE f.state = 'ready' AND f.type LIKE 'video/%' AND (f.id IN (SELECT x.file FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat = ?1) OR f.id IN (SELECT file FROM handed_files WHERE chat = ?1) OR f.made IN (SELECT id FROM messages WHERE chat = ?1)) ORDER BY f.rowid DESC").all({ 1: chat }) as { name: string; disk: string }[]
   /** The bot that got it from a page or its folder, if its answer is still there. */
   const gotBy = (db: Db, f: Row): unknown => db.prepare("SELECT c.bot FROM files f JOIN messages m ON m.id = f.made JOIN chats c ON c.id = m.chat WHERE f.id = ? AND f.first IS NULL").get(f.id)?.bot
   /** Lets this bot read what is in one. Not stopped with the answer, since the file is there now. The next start does it if this one can't. */
@@ -450,7 +452,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       transaction(db, () => {
         const message = db.prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)?.id as string | undefined, limit = limitOf(a.person)
         if (message === undefined || (f.before && !find(db, f.before.id))) throw new NotFound()
-        if (limit !== null && usedBy(db) + f.size > limit) throw new Refused("There is no room left for this person's files. They can delete some, or ask the owner of this Fenir for more room.")
+        if (limit !== null && usedBy(db) + f.size > limit) throw noRoom()
         db.prepare("INSERT INTO files (id, disk, name, type, size, has, last, created, sent, state, made, source, wide, high, first, maker) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'ready', ?, ?, ?, ?, ?, ?)").run(f.id, f.disk, f.name, f.type, f.size, f.size, now(), now(), message, f.source, f.looks?.wide ?? null, f.looks?.high ?? null, ...(f.source === null ? [null, null] : [f.before?.first ?? f.id, bot]))
         db.prepare("INSERT INTO file_bots (file, bot) VALUES (?, ?)").run(f.id, bot)
         // Whoever the person gave it to gets the new version too.
@@ -668,23 +670,28 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     },
     /**
      * Keeps a file that a bot got from a page in its browser, or gives from the folder of its commands, below the answer that is being written in this chat. Of any kind, also if nobody here can read it.
-     * `bring`: hands its bytes to `put`, one piece after the other, so that a long video is never in memory. `secrets`: what the bot must not read. Only the person's own file still has them. Gives what the bot is told.
+     * `bring`: hands its bytes to `put`, one piece after the other, so that a long video is never in memory, and says its size first where that is known. `secrets`: what the bot must not read. Only the person's own file still has them. Gives what the bot is told.
      */
-    async got(a: Access, chat: string, { name, from, bring, secrets = [] }: { name: string; from: "page" | "folder"; bring(put: (piece: Buffer) => Promise<void>): Promise<void>; secrets?: string[] }, stopped: AbortSignal): Promise<string> {
+    async got(a: Access, chat: string, { name, from, bring, secrets = [] }: { name: string; from: "page" | "folder"; bring(put: (piece: Buffer) => Promise<void>, size: (n: number) => void): Promise<void>; secrets?: string[] }, stopped: AbortSignal): Promise<string> {
       const as = named(name), id = randomUUID(), disk = randomUUID(), { bot } = chats.get(a, chat), end = AbortSignal.any([stopped, signal]), most = Math.max(largest().bytes ?? Infinity, largestFile)
       let type = "application/octet-stream", reads = false, size = 0, looks: { wide: number; high: number } | undefined
       const f = { id, disk, name: as, get type() { return type }, get size() { return size }, get looks() { return looks }, source: null, folder: from === "folder", before: undefined }
       await inTurn(`${a.space}/making`, () => add(a, chat, f, stopped, async () => {
         const to = await fs.promises.open(at(a, disk), "wx", 0o600)
         let media: string | undefined
+        const tooMuch = () => new Refused(saying("This file is too large. One can have up to {mb} MB here, which the owner of this Fenir can change in Settings, under Room for files. Otherwise give it in parts, or make it smaller.", { mb: Math.round(most / 1e6) }))
         try {
           await bring(async (piece) => {
             end.throwIfAborted()
             if (!size) media = mediaOf(piece.subarray(0, enoughToTell))
-            if ((size += piece.length) > (media || from === "folder" ? most : largestFile)) throw from === "folder" ? new Refused(saying("This file is too large. One can have up to {mb} MB.", { mb: Math.round(most / 1e6) })) : tooLarge()
+            if ((size += piece.length) > (media || from === "folder" ? most : largestFile)) throw from === "folder" ? tooMuch() : tooLarge()
             await to.appendFile(piece)
+          }, (n) => { // before any of it is copied
+            const limit = limitOf(a.person)
+            if (n > most) throw tooMuch()
+            if (limit !== null && usedBy(chats.open(a)) + n > limit) throw noRoom()
           })
-          if (!size) throw new Refused("It is empty.")
+          if (!size && from === "page") throw new Refused("It is empty.")
           await to.sync()
         } finally { await to.close() }
         try {
