@@ -11,6 +11,7 @@ export function Administers({ bot, unboxed }: { bot: Bot; unboxed: boolean }) {
     <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby={id} aria-describedby={`${id}more`} onClick={() => choose(`${bot.id} administers`, String(!on))} /></div>
     {unboxed && <p className="small muted">{say("{name}’s commands run outside a box. If your account on that computer is an administrator, they could change anything about Fenir, also with this off.", { name })}</p>}
     {unboxed && on && <p className="small muted">{say("While one of them runs, your other bots with such commands could use what this allows.")}</p>}
+    {bot.browser && on && <p className="small muted">{say("{name}’s browser can open Fenir too. If you sign in to Fenir there, {name} can do everything you can.", { name })}</p>}
     {edit?.why && <><p className="problem small" role="alert">{edit.why}</p><p className="small muted">{say("It stays as it was.")}</p></>}
     {edit?.how === "waits" && <p className="small muted" role="status">{say("Not saved yet. Until the connection is back, it stays as it was.")}</p>}
   </section>

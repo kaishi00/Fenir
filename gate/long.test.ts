@@ -8,7 +8,7 @@ import { app, type Device } from "../packages/server/test/app.ts"
 
 test("another's page or file gives the same as one that doesn't exist", async (t) => {
   let long!: Long
-  const a = await app(t, { tools: (l) => { long = l; return [l.tool] } }), ana = a.person("Ana", "owner"), ben = a.person("Ben"), address = "https://example.org/garden"
+  const a = await app(t, { tools: (l) => { long = l; return [l.tool] } }), ana = a.person("Ana", "owner"), ben = a.person("Ben"), address = "https://garden.invalid/"
   const all = [{ d: ana, bot: a.bot(ana, "Fern").id }, { d: ana, bot: a.bot(ana, "Moss").id }, { d: ben, bot: a.bot(ben, "Reed").id }]
   const saved = await Promise.all(all.map(async ({ d, bot }, i) => {
     const chat = await a.chat(d, bot), at = a.server.access(d.person, d.space), page = await long.save(at, { kind: "page", bot, chat, name: `Page ${i}`, ...(i ? {} : { address }), texts: [{ text: `Secret ${i} of a page` }] })
@@ -22,7 +22,8 @@ test("another's page or file gives the same as one that doesn't exist", async (t
       if (i === k) assert.match(got, new RegExp(`Secret ${i} of a`))
       else assert.equal(got, none)
     }
-    if (i) assert.equal(await read(me.d, me.chat, { what: address }), none)
+    // Its address is one like any other that nobody gave: it is looked for anew, and says nothing of who has read it.
+    if (i) assert.equal(await read(me.d, me.chat, { what: address }), await read(me.d, me.chat, { what: "https://nobody-read-it.invalid/" }))
   }
   // Nor can anything be saved with another's bot or chat.
   const at = a.server.access(ben.person, ben.space)

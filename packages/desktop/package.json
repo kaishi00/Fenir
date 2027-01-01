@@ -1,0 +1,12 @@
+{
+  "name": "@fenir/desktop",
+  "productName": "Fenir",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/main.ts",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": { "@fenir/web": "workspace:*", "electron": "44.13.4" }
+}

@@ -6,6 +6,7 @@ import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { adminSettings, type Bot, type Did, type SyncResponse } from "@fenir/protocol"
 import { runLoop } from "../../runner/src/loop.ts"
+import { openAsks } from "../../runner/src/asks.ts"
 import { openRecords } from "../../runner/src/records.ts"
 import { provider } from "../../../e2e/provider.ts"
 import { folder, until, windows } from "../../runner/test/helpers.ts"
@@ -26,7 +27,7 @@ async function home(t: TestContext, o: { role?: Role; on?: boolean; real?: boole
   }
   let turn = 0
   const h = {
-    a, ana, bot, chat, runner, db: a.db(ana),
+    a, ana, bot, chat, runner, secret, db: a.db(ana),
     /** Has the bot do something, and gives what came back. */
     does: async (name: string, input: object, of = chat): Promise<string> => { a.ai.next.push({ name, input }); await a.send(ana, of, "Go on"); return (await a.answered(ana, of)).text },
     fenir: (input: object) => h.does("fenir", input),
@@ -139,6 +140,25 @@ describe("a bot that may administer Fenir", () => {
     assert.match(await h.fenir({ do: "set", name: "reader_model", value: "stand-in/stand-in", bot: fern.name }), /only for model, task_model and/)
     assert.deepEqual([await state(), await h.did()], [before, []])
   })
+})
+
+test("a bot's browser opens Fenir only with the switch on, and never that of someone else's bot", { tags: ["admin.allow"], skip: process.platform !== "linux" }, async (t) => {
+  for (const role of ["owner", "member"] as const) {
+    const h = await home(t, { role, on: role === "member", commands: "contained" }), told: any[] = []
+    h.a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+    const asks = openAsks({ address: h.a.base, secret: h.secret, can: { browser: async (_, what: any) => { told.push(what); return what.do === "kept" ? [] : {} } } })
+    t.after(() => asks.close())
+    const last = async () => { told.length = 0; await h.a.call(h.ana, "PUT", `/v1/chats/${h.chat}/browser/turn`, { turn: "person" }); await until("the browser", () => told.some((x) => x.reach)); return told.find((x) => x.reach).reach.administer }
+    assert.equal(await last(), false)
+    if (role === "member") continue // it is on in their database
+    told.length = 0
+    await h.allow(true)
+    await until("the browser to hear of it", () => told.some((x) => x.do === "reach" && x.reach.administer === true))
+    assert.equal(await last(), true)
+    told.length = 0
+    await h.allow(false)
+    await until("the browser to hear that it ended", () => told.some((x) => x.do === "reach" && x.reach.administer === false))
+  }
 })
 
 describe("the key of a command", { tags: ["admin.allow"] }, () => {

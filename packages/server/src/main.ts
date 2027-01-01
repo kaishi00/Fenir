@@ -34,6 +34,8 @@ const { values, positionals: [action, ...rest] } = parseArgs({
     "provider-at": { type: "string", multiple: true, default: [] },
     // Another place that notifications may go to, as in http://127.0.0.1:9000. For trying Fenir without a browser's own service.
     "push-at": { type: "string", multiple: true, default: [] },
+    // A relay for iPhones without HTTPS, as in http://127.0.0.1:9001. For trying Fenir without the real one.
+    "relay-at": { type: "string", multiple: true, default: [] },
     // Seconds in which an app can say that an answer was read, before the person's devices are told of it.
     settle: { type: "string", default: "10" },
     // Where Claude Code is, if the server doesn't find it by its name.
@@ -96,10 +98,11 @@ if (action === "reset-password") {
   const at = values["provider-at"].map((x) => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)] as const)
   for (const [id, address] of at) if (!providerIds.some((p) => p === id) || !URL.canParse(address)) throw new Error(`--provider-at takes one of ${providerIds.join(", ")}, = and an address`)
   if (!values["push-at"].every((x) => URL.canParse(x))) throw new Error("--push-at takes an address")
+  if (!values["relay-at"].every((x) => URL.canParse(x))) throw new Error("--relay-at takes an address")
   const server = openServer(values.dir), people = openPeople(server), log = openLog(values.dir)
   log.follow()
   const pairing = openPairing(server), local = openLocal(server, pairing), vm = openVm(server, pairing)
-  const web = serve(server, { people, vm, log, goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], settleMs, meaning: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
+  const web = serve(server, { people, vm, log, goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], relayAt: values["relay-at"], settleMs, meaning: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
   // It is asked here, on this computer, whatever other addresses the server has.
   const here = ({ "0.0.0.0": "127.0.0.1", "::": "[::1]", "::1": "[::1]" } as Record<string, string>)[values.host] ?? values.host
   const runs = !values["no-runner"] && ["127.0.0.1", "localhost", "[::1]"].includes(here)

@@ -47,6 +47,8 @@ describe("a check without a model", () => {
     await until("it to run", () => lines(h.tally).length === 1)
     gone.abort()
     await assert.rejects(first)
+    await assert.rejects(h.run(tally(h.tally), {}, gone.signal)) // nobody waits for it from the start, so it never begins
+    assert.equal(h.ran(), 1)
     const end = await h.open().run(h.at, c, new AbortController().signal)
     assert.deepEqual([end.kind, end.kind === "ended" && [end.exitCode, end.printed.trim(), end.whole]], ["ended", [0, "over", true]])
     assert.deepEqual(await h.open().run(h.at, c, new AbortController().signal), end)
@@ -57,6 +59,9 @@ describe("a check without a model", () => {
     const h = await home(t, "trusted"), end = await h.run(`"${process.execPath}" -e "console.log('a'.repeat(9000) + 'b'.repeat(9000))"`.replace(/^/, windows ? "& " : ""))
     assert.ok(end.kind === "ended" && !end.whole)
     assert.match(end.printed, /^a+\n\[… [\d,]+ bytes aren't shown here …\]\nb+\s*$/)
+    // Bytes that are no text are nothing that is missing.
+    const odd = await h.run(`${windows ? "& " : ""}"${process.execPath}" -e "process.stdout.write(Buffer.from([0xe9]))"`)
+    assert.ok(odd.kind === "ended" && odd.whole && !odd.printed.includes("…"))
   })
 
   test("what would need a yes doesn't run and asks nobody, and what is always allowed does", { tags: ["commands.ask"] }, async (t) => {

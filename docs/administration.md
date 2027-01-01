@@ -57,6 +57,8 @@ A bot whose commands run outside a box has what the account they run in has. If 
 
 Commands outside a box all run in the owner's account. So while one with a key runs, another of the owner's bots with such commands could read the key and use it until the command ends.
 
+The bot's own browser opens Fenir only with the switch on. It isn't signed in there. If the owner signs in to Fenir in it, the bot can do all that the owner can, until they sign out there.
+
 ## The log
 
 `said.log` in the server's folder, and `said-before.log` with what came before it. Each has up to 1 MB. By the rule for every line in them, they name what went wrong and never what someone wrote.

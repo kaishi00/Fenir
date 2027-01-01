@@ -30,12 +30,24 @@ test("receiving the same command twice keeps one", (t) => {
   assert.deepEqual(openRecords(dir).open(), ["command-1"])
 })
 
-test("what goes along with a command can be another when it comes again, and the first counts", (t) => {
+test("a command that comes back is the same one when other networks are home by then", (t) => {
   const records = openRecords(folder(t))
-  assert.equal(records.receive({ ...command("command-1"), key: "one" }), "new")
-  assert.equal(records.receive({ ...command("command-1"), key: "two" }), "known")
+  records.receive({ ...command("command-1"), home: ["203.0.113.0/24"] })
+  assert.equal(records.receive({ ...command("command-1"), home: [] }), "known")
+  assert.deepEqual(records.command("command-1").home, []) // it hasn't begun, so it goes by what is home now
   assert.equal(records.receive(command("command-1")), "known")
-  assert.equal(records.command("command-1").key, "one")
+})
+
+test("a command that comes back with another key is the same one, and has the new key only if it hasn't begun", (t) => {
+  const dir = folder(t), records = openRecords(dir)
+  records.receive({ ...command("command-1"), key: "one" })
+  assert.equal(records.receive({ ...command("command-1"), key: "two" }), "known")
+  assert.equal(records.command("command-1").key, "two")
+  assert.equal(records.receive(command("command-1")), "known")
+  assert.equal(records.command("command-1").key, undefined)
+  fs.writeFileSync(path.join(dir, "command-1", "claim.json"), "{}")
+  assert.equal(records.receive({ ...command("command-1"), key: "three" }), "known")
+  assert.equal(records.command("command-1").key, undefined)
 })
 
 test("an id that comes back with another command is refused", (t) => {

@@ -4,13 +4,13 @@
 .app { position: relative; display: grid; grid-template-columns: var(--list) minmax(0, 1fr) var(--about); height: 100%; overflow: hidden; }
 
 .list { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 0 8px 12px 14px; overflow: hidden; }
-.list-in { flex: 1; display: flex; flex-direction: column; gap: 2px; margin-right: -8px; padding: 2px 8px 12px 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--raised-more) transparent; }
+.list-in { flex: 1; display: flex; flex-direction: column; gap: 2px; margin-inline-end: -8px; padding-block: 2px 12px; padding-inline: 0 8px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--raised-more) transparent; }
 .list .pick { flex: none; }
 .list .words { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity 0.2s, visibility 0.2s; }
 .list .pick .words { flex: 1; }
-.brand { flex: none; display: flex; align-items: center; gap: 4px; height: 64px; padding: 0 4px; }
+.brand { flex: none; display: flex; align-items: center; gap: 4px; height: 72px; padding: 0 4px; }
 .brand .word { transition: opacity 0.2s, visibility 0.2s; }
-.fold { position: absolute; top: 14px; right: 8px; }
+.fold { position: absolute; top: 18px; inset-inline-end: 8px; }
 .space { flex: 1; }
 .label { font-size: 0.875rem; font-weight: 600; color: var(--muted); }
 .list ul, .as-page ul { display: grid; gap: 2px; }
@@ -19,6 +19,12 @@
 .label-row { display: flex; align-items: end; }
 .none { padding: 6px 10px; }
 .pick .status { font-size: 0.8125rem; }
+/* A bot's state stands under its name. */
+.list .bot { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; gap: 0 12px; min-height: 54px; border-radius: var(--cut); }
+.list .bot .face { grid-row: 1 / 3; align-self: center; width: 38px; height: 38px; font-size: 1.0625rem; }
+.list .bot b { line-height: 1.3; }
+.list .bot .status { line-height: 1.3; }
+.list .bot:not(:has(.status)) b { grid-row: 1 / 3; align-self: center; }
 .unread { color: var(--ink); font-weight: 700; }
 .count { flex: none; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--turn); color: var(--on-turn); font-size: 0.75rem; font-weight: 700; line-height: 1; transition: scale 0.24s cubic-bezier(0.2, 0.9, 0.25, 1), opacity 0.16s; }
 .count::before { content: attr(data-n); content: attr(data-n) / ""; }
@@ -26,13 +32,13 @@
 /* Collapsed: the icons keep their place, and only the words go. */
 .collapsed .list { overflow-x: hidden; }
 .collapsed .list .brand { margin-bottom: 38px; }
-.collapsed .list .fold { top: 66px; right: auto; left: 16px; }
+.collapsed .list .fold { top: 66px; inset-inline: 16px auto; }
 .collapsed .list .label-row, .collapsed .list .label { height: 14px; overflow: hidden; padding-block: 0; }
 .collapsed .list .sessions { display: none; }
 .collapsed .list .bot .status > span:not(.sign) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.collapsed .list .bot .status { position: absolute; right: 2px; bottom: 0; }
+.collapsed .list .bot .status { position: absolute; inset-inline-end: 2px; bottom: 0; }
 .collapsed .list .label-row .tool { display: none; }
-.collapsed .list .count { position: absolute; top: 1px; left: 24px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 0.6875rem; box-shadow: 0 0 0 2px var(--bg); }
+.collapsed .list .count { position: absolute; top: 1px; inset-inline-start: 24px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 0.6875rem; box-shadow: 0 0 0 2px var(--bg); }
 .bar [data-chosen] .count, .collapsed .list [data-chosen] .count { box-shadow: 0 0 0 2px var(--raised-more); }
 .collapsed .list .words, .collapsed .list .brand .word { opacity: 0; visibility: hidden; }
 .collapsed .list .pick > .icon:last-child:not(:first-child) { display: none; }
@@ -43,18 +49,60 @@
 .edge:focus-visible i, .dragging .edge i { opacity: 1; scale: 1 1.5; background: var(--turn); }
 .dragging, .dragging * { cursor: col-resize !important; user-select: none !important; }
 
+/* A bot's place has its color: the header, over the panel beside the page too, what is chosen in the list, and what the person wrote. */
+.its { transition: --c 0.34s; }
+.top.its, :is(.list, .which) .its[data-chosen] {
+  color: var(--on-c); --ink: var(--on-c); --muted: var(--on-c); --turn-text: var(--on-c); --work-text: var(--on-c); --broken-text: var(--on-c);
+  --raised-more: color-mix(in srgb, var(--on-c) 12%, var(--c)); --edge: color-mix(in srgb, var(--on-c) 22%, var(--c));
+}
+:is(.list, .which) .its[data-chosen]::before { background: var(--c); }
+.top.its { position: relative; z-index: 6; background: var(--c); border-radius: var(--foot); }
+.with-about .top.its { width: calc(100% + var(--about)); padding-inline-end: var(--about); }
+.top.its [aria-expanded="true"] { background: var(--on-c); color: var(--c); --muted: var(--c); --turn-text: var(--c); }
+.top-face { flex: none; align-self: flex-start; position: relative; width: 84px; height: 52px; }
+.top-face .face { position: absolute; inset-inline-start: 0; top: 10px; width: 80px; height: 80px; font-size: 2.125rem; transform-origin: calc(50% - 50% * var(--way)) 0; box-shadow: 0 0 0 5px var(--bg); transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1), box-shadow 0.28s; }
+.its-name { min-width: 0; transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1); }
+.page[data-down] .top-face .face { transform: scale(0.64); }
+.page[data-down] .top-face + * { transform: translateX(calc(-26px * var(--way))); }
+.top.its h1 { font-size: 1.3125rem; line-height: 1.2; letter-spacing: -0.012em; transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1); }
+.its-state { display: flex; align-items: center; gap: 10px; line-height: 1.35; font-weight: 500; overflow: clip; overflow-clip-margin: 6px; }
+.its-state:empty { display: none; }
+.its-state .status { color: inherit; }
+.page:is([data-page="chat"], [data-page="new"], [data-page="memory"]) .scroll > .in { padding-top: 44px; }
+
+/* A narrow chat, on a phone or between two panels: the name needs the room more than the face. */
+@container page (max-width: 480px) {
+  .top-face { width: 52px; height: 40px; }
+  .top-face .face { top: 8px; width: 52px; height: 52px; font-size: 1.375rem; box-shadow: 0 0 0 4px var(--bg); }
+  .page[data-down] .top-face .face { transform: translateY(6px) scale(0.77); }
+  .page[data-down] .top-face + * { transform: translateX(calc(-10px * var(--way))); }
+  .top.its h1 { font-size: 1.125rem; }
+}
+
+/* A face goes along with what its bot does. */
+.face > svg, .face[data-letter]::before { transition: transform 0.28s; }
+.face:is([data-does="working"], [data-does="writing"]) > svg, .face:is([data-does="working"], [data-does="writing"])[data-letter]::before { animation: face-busy 1.1s ease-in-out infinite; }
+.face[data-does="thinking"] > svg, .face[data-does="thinking"][data-letter]::before { animation: face-nod 1.9s ease-in-out infinite; }
+.face[data-does="attention"] > svg, .face[data-does="attention"][data-letter]::before { animation: face-lean 5s 1s ease-in-out infinite; }
+@keyframes face-busy { 0%, 100% { transform: translateY(5%); } 50% { transform: translateY(-7%); } }
+@keyframes face-nod { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
+@keyframes face-lean { 0%, 78%, 100% { transform: none; } 84% { transform: scale(1.16); } 90% { transform: scale(1.16) rotate(-6deg); } 94% { transform: scale(1.16) rotate(5deg); } }
+.unwatched .face > svg, .unwatched .face::before { animation-play-state: paused; }
+
 /* What fits on a page depends on its own width, since the list beside it can be dragged. */
-.page { display: flex; flex-direction: column; overflow: hidden; container: page / inline-size; }
+.page { display: flex; flex-direction: column; min-height: 0; container: page / inline-size; }
 .wide-in { max-width: 1104px !important; }
 .in { width: 100%; max-width: 780px; margin: 0 auto; padding: 0 28px; }
-.top { flex: none; display: flex; align-items: center; min-height: 64px; }
+.top { flex: none; display: flex; align-items: center; min-height: 72px; }
 .top .in { display: flex; align-items: center; gap: 10px; }
-.top .back { display: none; margin-left: -10px; }
+.top .back { display: none; margin-inline-start: -10px; }
 .top { container-type: inline-size; }
 @container (max-width: 15rem) { .top .in { flex-wrap: wrap; } } /* large text on a small screen */
+@container page (max-width: 15rem) { .with-about .top.its { width: auto; padding-inline-end: 0; } } /* it can be higher then, and would cover the top of the panel */
 .top .always { display: grid; }
 .cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.with, .slow { flex: none; }
+.with { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slow { flex: none; }
 .slow { animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: 0.45; } }
 .top h1 { font: 600 1.0625rem/1.3 "Red Hat Display Variable", sans-serif; }
@@ -76,8 +124,8 @@
 .aside ul { display: grid; gap: 14px; padding-top: 10px; }
 .aside b, .aside span { display: block; }
 
-.side { display: flex; flex-direction: column; overflow: hidden; }
-.side-top { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 64px; padding: 0 16px 0 20px; }
+.side { display: flex; flex-direction: column; overflow: hidden; padding-top: 72px; }
+.side-top { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 60px; padding: 0 16px 0 20px; }
 .side-top h2 { font: 600 1.0625rem/1.3 "Red Hat Display Variable", sans-serif; }
 /* As wide as the panel will be, so that nothing in it moves away from under a press while it slides. */
 .side-in { flex: 1; overflow: hidden auto; padding: 4px 20px 24px; width: var(--wide); scrollbar-width: thin; scrollbar-color: var(--raised-more) transparent; }
@@ -101,7 +149,9 @@
   .with { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .dock { padding-bottom: 10px; }
   .dock .in { padding: 0 10px; }
-  .side { position: absolute; inset: 0; z-index: 10; background: var(--bg); }
+  .side { position: absolute; inset: 0; z-index: 10; padding-top: 0; background: var(--bg); }
+  .with-about .top.its { width: auto; padding-inline-end: 0; }
+  .page:is([data-page="chat"], [data-page="new"], [data-page="memory"]) .scroll > .in { padding-top: 26px; }
   .side-in { width: auto; }
   .page:is([data-page="chat"], [data-page="new"]) + * + .bar, .page:is([data-page="chat"], [data-page="new"]) + .bar { display: none; }
   .list, .edge { display: none; }
@@ -110,5 +160,5 @@
   .bar { grid-row: 2; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 4px 8px calc(6px + env(safe-area-inset-bottom)); }
   .bar a { position: relative; display: grid; justify-items: center; gap: 3px; padding: 7px 0; border-radius: calc(12px * var(--k)); font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
   .bar a[data-chosen] { color: var(--ink); }
-  .bar .count { position: absolute; top: 3px; left: calc(50% + 5px); min-width: 16px; height: 16px; padding: 0 4px; font-size: 0.6875rem; box-shadow: 0 0 0 2px var(--bg); }
+  .bar .count { position: absolute; top: 3px; inset-inline-start: calc(50% + 5px); min-width: 16px; height: 16px; padding: 0 4px; font-size: 0.6875rem; box-shadow: 0 0 0 2px var(--bg); }
 }

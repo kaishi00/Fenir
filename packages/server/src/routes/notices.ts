@@ -11,3 +11,10 @@ route("notice-device", "PUT", "/v1/notices/device", (c) => {
 })
 route("notice-device-remove", "DELETE", "/v1/notices/device/:id", (c) => c.notices.remove(c.person(), c.params.id!))
 route("notice-device-test", "POST", "/v1/notices/device/:id/test", async (c) => ({ result: await c.notices.test(c.person(), c.params.id!) }))
+/** Which relay passes notifications on to iPhones, or none. A phone asks it for an address, and names that here. */
+route("notice-relay", "GET", "/v1/notices/relay", (c) => { c.person(); return c.phones.state() })
+route("notice-relay-change", "PUT", "/v1/notices/relay", (c) => {
+  const person = c.person(), { relay } = object(c.body, "body")
+  c.phones.change(person, relay === null ? null : text(relay, "relay"))
+  return c.phones.state()
+})
