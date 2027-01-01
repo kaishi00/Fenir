@@ -1,5 +1,5 @@
 // Reminders and scheduled tasks: what a bot set or would like to, a reminder that came, and all that are still to come.
-import { longestJob, longestReminder, object, parseSchedule, type Bot, type Choice, type Job, type Planned, type Reminded, type Repeat, type Schedule } from "@fenir/protocol"
+import { longestCheck, longestJob, longestReminder, object, parseSchedule, type Bot, type Check, type Choice, type Job, type Planned, type Reminded, type Repeat, type Schedule } from "@fenir/protocol"
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
@@ -34,6 +34,12 @@ export function Work({ of: s, bot }: { of: Set; bot: string }) {
   const models = useStore(app, (a) => a.models), { job } = s
   if (!job) return null
   const from = job.model && models?.models.find((m) => same(m.ref, job.model))
+  const { check } = job
+  if (check) return <><p className="small muted">First this runs, without a model:</p><pre className="found"><code>{check.command}</code></pre>
+    <p className="small muted">{check.sites.length ? `In its box it reaches ${and(check.sites)}. ` : ""}If it prints nothing and ends well, you hear nothing. {s.words ? `Otherwise ${bot} gets what it found and does this:` : "Otherwise you are told what it found, and no model is asked."}</p>
+    {s.words && <p className="does-what">{s.words}</p>}
+    <p className="small muted">{goes[job.to]}{job.act ? ` Then ${bot} acts on it: ${job.act}` : ""}{job.tell === "always" ? " You hear of it each time." : job.tell === "news" ? " You hear of the same thing only once." : " You hear of it once. Then it ends."}</p>
+    {job.model && s.words && <p className="small muted">{nameOf(models, job.model)} does it{from && `, from ${accountOf(from)}`}.</p>}</>
   return <>{s.words.length > 240 ? <details><summary>What it does</summary><p className="does-what">{s.words}</p></details> : <p className="does-what">{s.words}</p>}
     <p className="small muted">{goes[job.to]} {job.act ? `Then ${bot} acts on it: ${job.act}` : "Nothing else happens with it."}{hears[job.tell]}</p>
     {job.model && <p className="small muted">{nameOf(models, job.model)} does it{from && `, from ${accountOf(from)}`}.</p>}</>
@@ -136,16 +142,16 @@ export function Soon() {
 
 /** The page with all of them. */
 export function ComingUp() {
-  const all = useList("schedules"), told = useStore(line, (l) => l.told), bots = useBots(), [adds, setAdds] = useState<"reminder" | "task">(), [said, setSaid] = useState(""), adder = useRef<HTMLDivElement>(null), from = useRef(0), list = useRef<HTMLDivElement>(null)
+  const all = useList("schedules"), told = useStore(line, (l) => l.told), bots = useBots(), [adds, setAdds] = useState<"reminder" | "task" | "check">(), [said, setSaid] = useState(""), adder = useRef<HTMLDivElement>(null), from = useRef(0), list = useRef<HTMLDivElement>(null)
   useGlide(list)
-  const shut = () => { flushSync(() => setAdds(undefined)); requestAnimationFrame(() => adder.current?.querySelectorAll("button")[from.current]?.focus()) }, add = (what: "reminder" | "task") => { from.current = what === "task" ? 1 : 0; setSaid(""); setAdds(what) }
+  const shut = () => { flushSync(() => setAdds(undefined)); requestAnimationFrame(() => adder.current?.querySelectorAll("button")[from.current]?.focus()) }, add = (what: "reminder" | "task" | "check") => { from.current = ["reminder", "task", "check"].indexOf(what); setSaid(""); setAdds(what) }
   if (!all) return <p className="muted" role="status">{told ? "This hasn’t been loaded on this device yet. It comes when the connection is back." : "Loading"}</p>
-  const { schedules, zone } = all, asks = schedules.filter((s) => s.state === "proposed" || s.wants), others = schedules.filter((s) => s.next === null && !asks.includes(s)), nameOf = (s: Schedule) => bots.find((b) => b.id === s.bot)?.name ?? "Fenir"
+  const { schedules, zone } = all, asks = schedules.filter((s) => s.state === "proposed" || s.wants), others = schedules.filter((s) => s.next === null && !asks.includes(s)), runs = bots.filter((b) => b.commands !== "off"), nameOf = (s: Schedule) => bots.find((b) => b.id === s.bot)?.name ?? "Fenir"
   const row = (s: Schedule) => <One key={s.id} of={s} own={zone.own} name={nameOf(s)} many={bots.length > 1} onSaid={setSaid} />
   return <div className="coming" ref={list}>
     <p className="muted">Fenir reminds you at the time you set, or has a bot do something then. Ask a bot, or add one here.</p>
     {zone.here && zone.own && <Moved own={zone.own} here={zone.here} />}
-    <div>{adds ? <Form work={adds === "task"} bots={bots} own={zone.own} onClose={shut} onSaved={(s) => { setSaid(`Set: ${nameIt(s)}`); shut() }} /> : <div className="buttons" ref={adder}><button type="button" className="button first" onClick={() => add("reminder")}><Icon name="plus" size={16} />Add a reminder</button><button type="button" className="button" onClick={() => add("task")}><Icon name="plus" size={16} />Add a scheduled task</button></div>}</div>
+    <div>{adds ? <Form work={adds !== "reminder"} looks={adds === "check"} bots={adds === "check" ? runs : bots} own={zone.own} onClose={shut} onSaved={(s) => { setSaid(`Set: ${nameIt(s)}`); shut() }} /> : <div className="buttons" ref={adder}><button type="button" className="button first" onClick={() => add("reminder")}><Icon name="plus" size={16} />Add a reminder</button><button type="button" className="button" onClick={() => add("task")}><Icon name="plus" size={16} />Add a scheduled task</button>{runs.length > 0 && <button type="button" className="button" onClick={() => add("check")}><Icon name="plus" size={16} />Add a check</button>}</div>}</div>
     <p className="small muted copied" role="status">{said}</p>
     {asks.length > 0 && <section data-glide="asks"><h2 className="label">Waiting for your yes</h2><ul>{asks.map((s) => <li key={s.id}><Asks of={s} name={nameOf(s)} onSaid={(x) => setSaid(x.state === "declined" ? "Not set." : "Saved.")} /></li>)}</ul></section>}
     {byDay(schedules.filter((s) => !asks.includes(s))).map(([day, some]) => <section key={day} data-glide={day}><h2 className="label">{day}</h2><ul>{some.map(row)}</ul></section>)}
@@ -175,6 +181,8 @@ export function One({ of: s, own, name, many, alone = false, onSaid }: { of: Sch
   </li>
 }
 
+/** For what is worth a look during the day. */
+const duringDay: { id: string; name: string; repeat: Repeat | null }[] = [1, 5, 15, 60, 240].map((n) => ({ id: `${n}`, name: often({ unit: "minute", every: n }), repeat: { unit: "minute", every: n } }))
 const repeats: { id: string; name: string; repeat: Repeat | null }[] = [
   { id: "none", name: "Once", repeat: null }, { id: "day", name: "Every day", repeat: { unit: "day", every: 1 } }, { id: "weekdays", name: "Every weekday", repeat: { unit: "week", every: 1, days: [1, 2, 3, 4, 5] } }, { id: "week", name: "Every week", repeat: { unit: "week", every: 1 } },
   { id: "weeks", name: "Every 2 weeks", repeat: { unit: "week", every: 2 } }, { id: "month", name: "Every month", repeat: { unit: "month", every: 1 } }, { id: "year", name: "Every year", repeat: { unit: "year", every: 1 } },
@@ -184,49 +192,62 @@ const Field = ({ name, children }: { name: string; children: (id: string) => Rea
 const soon = () => { const at = new Date(Date.now() + 3_600_000), d = new Date(at.getTime() - at.getTimezoneOffset() * 60_000); return `${d.toISOString().slice(0, 13)}:00` }
 const planOf: Record<string, string | undefined> = { claude: "Claude", chatgpt: "ChatGPT" }
 /** To set one, or to change one. */
-function Form({ of: s, work = !!s?.job, bots, own, onClose, onSaved }: { of?: Schedule; work?: boolean; bots: Bot[]; own: string | null; onClose: () => void; onSaved: (s: Schedule) => void }) {
-  const same = repeats.find((r) => JSON.stringify(r.repeat) === JSON.stringify(s?.repeat ?? null)), choices = same ? repeats : [...repeats, { id: "kept", name: often(s!.repeat!), repeat: s!.repeat }]
-  const [words, setWords] = useState(s?.words ?? ""), [at, setAt] = useState(s?.at ?? soon), [how, setHow] = useState(same?.id ?? "kept"), [off, setOff] = useState<Planned["missed"]>(s?.missed ?? "once"), [picked, setBot] = useState<string>(), bot = picked ?? bots[0]?.id // they can come after the form is open
+function Form({ of: s, work = !!s?.job, looks = !!s?.job?.check, bots, own, onClose, onSaved }: { of?: Schedule; work?: boolean; /** A command runs first. */ looks?: boolean; bots: Bot[]; own: string | null; onClose: () => void; onSaved: (s: Schedule) => void }) {
+  const usual = work ? [repeats[0]!, ...duringDay, ...repeats.slice(1)] : repeats, same = usual.find((r) => JSON.stringify(r.repeat) === JSON.stringify(s?.repeat ?? null)), choices = same ? usual : [...usual, { id: "kept", name: often(s!.repeat!), repeat: s!.repeat }]
+  const [words, setWords] = useState(s?.words ?? ""), [at, setAt] = useState(s?.at ?? soon), [how, setHow] = useState(looks && !s ? "day" : same?.id ?? "kept"), [off, setOff] = useState<Planned["missed"]>(s?.missed ?? "once"), [picked, setBot] = useState<string>(), bot = picked ?? bots[0]?.id // they can come after the form is open
   const { doing, problem, run } = useDoing(), [lacks, setLacks] = useState(""), box = useRef<HTMLFormElement>(null), first = useRef<HTMLTextAreaElement & HTMLInputElement>(null), made = useRef(crypto.randomUUID()), repeat = choices.find((r) => r.id === how)!.repeat
-  const [title, setTitle] = useState(s?.job?.title ?? ""), [to, setTo] = useState<Job["to"]>(s?.job?.to ?? "inbox"), [tell, setTell] = useState<Job["tell"]>(s?.job?.tell ?? "always"), [acts, setActs] = useState(!!s?.job?.act), [act, setAct] = useState(s?.job?.act ?? ""), [model, setModel] = useState<Choice | null>(s?.job?.model ?? null), [modelProblem, setModelProblem] = useState("")
-  const all = useBots(), does = all.find((b) => b.id === (s?.bot ?? bot)), doer = does?.name ?? "Fenir", models = useStore(app, (a) => a.models?.models), job: Job | null = work ? { title: title.trim(), to, act: acts ? act.trim() : null, tell: repeat ? tell : "always", model } : null
+  const [title, setTitle] = useState(s?.job?.title ?? ""), [to, setTo] = useState<Job["to"]>(s?.job?.to ?? "inbox"), [tell, setTell] = useState<Job["tell"]>(s?.job?.tell ?? (looks ? "news" : "always")), [acts, setActs] = useState(!!s?.job?.act), [act, setAct] = useState(s?.job?.act ?? ""), [model, setModel] = useState<Choice | null>(s?.job?.model ?? null), [modelProblem, setModelProblem] = useState("")
+  const [command, setCommand] = useState(s?.job?.check?.command ?? ""), [sites, setSites] = useState(s?.job?.check?.sites.join(", ") ?? ""), [minutes, setMinutes] = useState(`${s?.job?.check?.minutes ?? 10}`), [asks, setAsks] = useState(!!s?.words)
+  const check: Check | undefined = looks ? { command: command.trim(), sites: sites.split(/[\s,]+/).filter(Boolean), minutes: Number(minutes) } : undefined
+  // What a check only tells has no bot in it that could act.
+  const acting = acts && (!looks || asks), all = useBots(), does = all.find((b) => b.id === (s?.bot ?? bot)), doer = does?.name ?? "Fenir", models = useStore(app, (a) => a.models?.models), job: Job | null = work ? { title: title.trim(), to, act: acting ? act.trim() : null, tell: repeat ? tell : "always", model, ...(check ? { check } : {}) } : null
   // Without a model of its own it goes with the one for its bot's tasks, as long as that one can be used, or else with its bot's.
-  const tasked = does?.taskModel, usual = useStore(app, (a) => modelFor(a, does && a.data.chats[does.chat], does)), plan = planOf[(model ?? (tasked && models?.some((m) => m.ref.account === tasked.account && m.ref.model === tasked.model) ? tasked : usual))?.account ?? ""]
+  const tasked = does?.taskModel, its = useStore(app, (a) => modelFor(a, does && a.data.chats[does.chat], does)), plan = planOf[(model ?? (tasked && models?.some((m) => m.ref.account === tasked.account && m.ref.model === tasked.model) ? tasked : its))?.account ?? ""]
   // What happens once is meant for where the person is now. What repeats goes by their own time zone.
   const zone = s?.zone ?? (repeat ? own ?? zoneHere() : zoneHere())
   useLayoutEffect(() => { rise(box.current); first.current?.focus() }, [])
   function save(e?: FormEvent) {
     e?.preventDefault()
     if (work && !title.trim()) { setLacks("Give it a name."); first.current?.focus(); return }
-    if (work && acts && !act.trim()) { setLacks(`Write what ${doer} should do with it.`); return }
-    if (work && !words.trim()) { setLacks("Write what it should do."); return }
-    if (!words.trim()) { setLacks("Write what it is about."); first.current?.focus(); return }
+    if (work && acting && !act.trim()) { setLacks(`Write what ${doer} should do with it.`); return }
+    if (check && !check.command) { setLacks("Write which command to run."); return }
+    if (check && !(Number.isInteger(check.minutes) && check.minutes >= 1 && check.minutes <= longestCheck)) { setLacks(`Choose from 1 to ${longestCheck.toLocaleString("en-US")} minutes.`); return }
+    if (check && asks && !words.trim()) { setLacks(`Write what ${doer} should do then.`); return }
+    if (work && !check && !words.trim()) { setLacks("Write what it should do."); return }
+    if (!check && !words.trim()) { setLacks("Write what it is about."); first.current?.focus(); return }
     if (!at) { setLacks("Choose a day and a time."); return }
     if (!s && !bot) { setLacks(say("Your bots are still loading. Try again in a moment.")); return }
     setLacks("")
+    const what = check && !asks ? "" : words
     void run("save", async () => {
-      if (s) return onSaved(await schedule("PATCH", `/${s.id}`, { words, at, repeat, missed: off, version: s.version, ...(job ? { job } : {}) }))
+      if (s) return onSaved(await schedule("PATCH", `/${s.id}`, { words: what, at, repeat, missed: off, version: s.version, ...(job ? { job } : {}) }))
       if (repeat && !own) await askMine("PUT", "/v1/zone", { zone })
-      onSaved(await schedule("POST", "", { id: made.current, bot, words, at, zone: repeat ? null : zone, repeat, missed: off, ...(job ? { job } : {}) }))
+      onSaved(await schedule("POST", "", { id: made.current, bot, words: what, at, zone: repeat ? null : zone, repeat, missed: off, ...(job ? { job } : {}) }))
     })
   }
-  return <form className="fact reminds" ref={box} onSubmit={save} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onClose() } }}>
+  return <form className="fact reminds" noValidate ref={box} onSubmit={save} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onClose() } }}>
     {work ? <><Field name="Name">{(id) => <input id={id} ref={first} className="input" maxLength={60} value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>
-      <Field name="What it should do">{(id) => <textarea id={id} className="input" rows={3} maxLength={longestJob} value={words} onChange={(e) => setWords(e.target.value)} />}</Field></>
+      {looks ? <><Field name="Command to run">{(id) => <textarea id={id} className="input command" rows={3} maxLength={longestJob} spellCheck={false} autoCapitalize="off" autoCorrect="off" value={command} onChange={(e) => setCommand(e.target.value)} />}</Field>
+        <p className="small muted">It runs without a model. If it prints nothing and ends well, all is well and you hear nothing.</p>
+        {does?.commands === "contained" && <Field name="Sites it may reach">{(id) => <input id={id} className="input" placeholder="example.org, example.com" autoCapitalize="off" autoCorrect="off" value={sites} onChange={(e) => setSites(e.target.value)} />}</Field>}
+        <label className="tick"><input type="checkbox" checked={asks} onChange={(e) => setAsks(e.target.checked)} /><span>Let {doer} look into what it finds</span></label>
+        {asks ? <Field name={`What ${doer} should do then`}>{(id) => <textarea id={id} className="input" rows={3} maxLength={longestJob} value={words} onChange={(e) => setWords(e.target.value)} />}</Field> : <p className="small muted">You are only told what it found. No model is asked.</p>}</>
+      : <Field name="What it should do">{(id) => <textarea id={id} className="input" rows={3} maxLength={longestJob} value={words} onChange={(e) => setWords(e.target.value)} />}</Field>}</>
       : <Field name="What to remind you of">{(id) => <textarea id={id} ref={first} className="input" rows={1} maxLength={longestReminder} value={words} onChange={(e) => setWords(e.target.value.replace(/\n/g, " "))} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); save() } }} />}</Field>}
     <div className="pair">
       <Field name={repeat ? "First time" : "When"}>{(id) => <input id={id} className="input" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value.slice(0, 16))} />}</Field>
-      <Field name="How often">{(id) => <select id={id} className="input" value={how} onChange={(e) => setHow(e.target.value)}>{choices.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>}</Field>
+      <Field name="How often">{(id) => <select id={id} className="input" value={how} onChange={(e) => { setHow(e.target.value); if (duringDay.some((r) => r.id === e.target.value)) setOff("skip") }}>{choices.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>}</Field>
       <Field name="If Fenir is off then">{(id) => <select id={id} className="input" value={off} onChange={(e) => setOff(e.target.value as Planned["missed"])}><option value="once">{work ? "Do it once it’s back" : "Remind me once it’s back"}</option><option value="skip">Leave it out</option></select>}</Field>
       {bots.length > 1 && <Field name={work ? "Who does it" : "In the Bot Chat with"}>{(id) => <select id={id} className="input" value={bot} onChange={(e) => setBot(e.target.value)}>{bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}</Field>}
       {work && <Field name="What comes of it goes to">{(id) => <select id={id} className="input" value={to} onChange={(e) => setTo(e.target.value as Job["to"])}><option value="inbox">Inbox</option><option value="bot-chat">The Bot Chat</option>{s?.job?.to === "chat" && <option value="chat">The chat it was asked for in</option>}<option value="history">Only its schedule, without telling me</option></select>}</Field>}
-      {work && repeat && <Field name="You hear of it">{(id) => <select id={id} className="input" value={tell} onChange={(e) => setTell(e.target.value as Job["tell"])}><option value="always">Each time</option><option value="news">Only when there is something to tell</option><option value="once">Once there is something to tell, then it ends</option></select>}</Field>}
+      {work && repeat && <Field name="You hear of it">{(id) => <select id={id} className="input" value={tell} onChange={(e) => setTell(e.target.value as Job["tell"])}><option value="always">{looks ? "Each time it finds something" : "Each time"}</option><option value="news">{looks ? "Only when that is something new" : "Only when there is something to tell"}</option><option value="once">Once there is something to tell, then it ends</option></select>}</Field>}
+      {looks && <Field name="Minutes it may take">{(id) => <input id={id} className="input" type="number" min={1} max={longestCheck} value={minutes} onChange={(e) => setMinutes(e.target.value)} />}</Field>}
     </div>
-    {work && <><div className="field"><span className="as-label">Model</span><div className="all-models"><ModelMenu bot={undefined} chat={undefined} picked={model} otherwise={`The one ${doer} uses`} goes="for this scheduled task" side="left" onPick={(c) => { setModelProblem(""); if (c) setModel({ account: c.account, model: c.model }) }} onProblem={setModelProblem} /></div>
+    {work && (!looks || asks) && <><div className="field"><span className="as-label">Model</span><div className="all-models"><ModelMenu bot={undefined} chat={undefined} picked={model} otherwise={`The one ${doer} uses`} goes="for this scheduled task" side="left" onPick={(c) => { setModelProblem(""); if (c) setModel({ account: c.account, model: c.model }) }} onProblem={setModelProblem} /></div>
         {plan && <p className="small muted">{say("Each time uses some of what your {plan} plan allows.", { plan })}</p>}
         {model && <div><button type="button" className="text-button" onClick={(e) => { const field = e.currentTarget.closest(".field"); setModel(null); field?.querySelector<HTMLElement>(".all-models button")?.focus() }}>Use the one {doer} uses</button></div>}</div>
-      <label className="tick"><input type="checkbox" checked={acts} onChange={(e) => setActs(e.target.checked)} /><span>Let {doer} act on what comes of it</span></label>
-      {acts ? <Field name={`What ${doer} should do with it`}>{(id) => <textarea id={id} className="input" rows={2} maxLength={longestReminder} value={act} onChange={(e) => setAct(e.target.value)} />}</Field> : <p className="small muted">You only get to read it. Nothing is done with it, and no further model is asked.</p>}</>}
+      {(!looks || acts) && <><label className="tick"><input type="checkbox" checked={acts} onChange={(e) => setActs(e.target.checked)} /><span>Let {doer} act on what comes of it</span></label>
+      {acts ? <Field name={`What ${doer} should do with it`}>{(id) => <textarea id={id} className="input" rows={2} maxLength={longestReminder} value={act} onChange={(e) => setAct(e.target.value)} />}</Field> : <p className="small muted">You only get to read it. Nothing is done with it, and no further model is asked.</p>}</>}</>}
     <p className="small muted">{at && <>{read(at)}, {zoneName(zone)}.</>}</p>
     <div className="buttons"><button className="button first" aria-disabled={!!doing}>{doing ? "Saving" : s ? "Save" : "Set it"}</button><button type="button" className="button quiet-button" onClick={onClose}>{s ? "Leave it as it was" : "Cancel"}</button></div>
     <p className="problem small" role="alert">{lacks || problem || modelProblem}</p>

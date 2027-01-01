@@ -2,13 +2,14 @@
 // saved in the same transaction as its message and the notice of it, so after a stop at any moment it is there once or not yet.
 // A change, a pause or a cancel sets the next time anew in one step, so nothing is left that could still come as it was before.
 import { createHash } from "node:crypto"
-import { longestJob, type Coming, type Did, type InInbox, type Choice, type Job, type Planned, type Run, type Schedule, type Zones } from "@fenir/protocol"
+import { longestJob, type Check, type Coming, type Did, type InInbox, type Choice, type Job, type Planned, type Run, type Schedule, type Zones } from "@fenir/protocol"
 import { findBot } from "../bots.ts"
 import { fenirSays, isUnread, nextN, nextTime, readTo, showAgain, touch, type Chats } from "../chats.ts"
+import type { Agreed, Checked, Checks } from "../checks.ts"
 import { Refused } from "../commands.ts"
 import { wentBack } from "../newer/copies.ts"
 import { noMore, note, noteReminder } from "../notices/store.ts"
-import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
+import { fingerprint, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import type { Outcome, Tasks } from "../tasks.ts"
 import { isMarked } from "../outside.ts"
 import { usedIn } from "../tokens.ts"
@@ -17,14 +18,25 @@ import { clockIn, dateIn, lastBy, momentInWords, nextAfter } from "./times.ts"
 
 /** So many of one person's can be on, so that a bot that goes wrong can't set them without an end. */
 const longest = 500
+/** So many letters of what a check printed are in its message. */
+const longestFound = 8000
+/** Why a check says nothing about what it looked at. */
+function whyNot(end: Checked, { minutes }: Check): string | undefined {
+  switch (end.kind) {
+    case "ended": return undefined
+    case "person": case "refused": return `It couldn't run. ${end.why}`
+    case "stopped": return end.by === "timeout" ? `It wasn't done after ${minutes === 1 ? "a minute" : `${minutes} minutes`}, so it was stopped.` : end.by === "disk" ? "It wrote too much, so it was stopped." : "It was stopped before it was done."
+    case "unknown": return "Nobody knows how it ended, since the computer that ran it stopped in the middle. It wasn't run again by itself."
+  }
+}
 /** One that comes later than that was missed. */
 export const lateMs = 120_000
 /** It looks at the time at least so often, since a computer can sleep and its clock be set. */
 const everyMs = 30_000
 
-type Row = Omit<Planned, "repeat" | "job"> & { job: string | null; id: string; bot: string; chat: string | null; repeat: string | null; state: Schedule["state"]; version: number; next: number | null; again: number | null; last: string | null; was: string | null; wants: string | null; outside: number; created: number; parent: string | null; agreed: string | null; ended: number }
+type Row = Omit<Planned, "repeat" | "job"> & { job: string | null; id: string; bot: string; chat: string | null; repeat: string | null; state: Schedule["state"]; version: number; next: number | null; again: number | null; last: string | null; was: string | null; wants: string | null; outside: number; created: number; parent: string | null; agreed: string | null; ended: number; yes: Agreed | null }
 /** `by`: the one that it was canceled with, which brings it back too. */
-type Was = Planned & { state: Schedule["state"]; again: number | null; last: string | null; ended?: number; by?: string }
+type Was = Planned & { yes?: Agreed | null; state: Schedule["state"]; again: number | null; last: string | null; ended?: number; by?: string }
 type Wants = { what: "change" | "cancel" | "pause" | "resume"; set?: Planned }
 export type Change = Partial<Planned>
 /** Who does it. `onResult`: a bot, for what came of a scheduled task. `version`: what it was when they looked at it. */
@@ -50,8 +62,9 @@ const forgetsOf = (db: Db, id: string): string[] => db.prepare("SELECT f.id FROM
 export const isHidden = (db: Db, id: string): boolean => forgetsOf(db, id).length > 0
 function wordsOf(text: string, job: Job | null): string {
   if (job) {
-    const goal = text.trim()
-    if (!goal || !job.title.trim()) throw new Refused("Say what the task is called and what it is to do.")
+    const goal = text.trim(), command = job.check?.command
+    if (command !== undefined && (!command.trim() || command.length > longestJob)) throw new Refused(`Say which command to run, in at most ${longestJob} characters.`)
+    if ((!goal && command === undefined) || !job.title.trim()) throw new Refused("Say what the task is called and what it is to do.")
     if (goal.length > longestJob || (job.act?.length ?? 0) > longest) throw new Refused(`What a scheduled task is to do has at most ${longestJob} characters, and what its bot does with the result ${longest}.`)
     return goal
   }
@@ -62,7 +75,7 @@ function wordsOf(text: string, job: Job | null): string {
 }
 
 /** `tell`: says to a person's apps that something changed. `came`: something came, and their devices can be told. */
-export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "startIn" | "modelFor" | "hold" | "stop" | "next" | "delivers">, o: { tell?: (person: string) => void; came?: (person: string) => void; now?: () => number; clockEveryMs?: number } = {}) {
+export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "startIn" | "modelFor" | "hold" | "ends" | "stop" | "next" | "delivers">, checks: Checks, o: { tell?: (person: string) => void; came?: (person: string) => void; now?: () => number; clockEveryMs?: number } = {}) {
   const { now = Date.now, clockEveryMs = everyMs } = o
   const rowOf = (db: Db, id: string): Row => { const r = db.prepare("SELECT * FROM schedules WHERE id = ?").get(id) as Row | undefined; if (!r) throw new NotFound(); return r }
   const botChat = (db: Db, bot: string): string => db.prepare("SELECT id FROM chats WHERE bot = ? AND kind = 'bot-chat'").get(bot)!.id as string
@@ -85,6 +98,8 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
   })
 
   const tidy = (job: Job | null): Job | null => job && { ...job, title: job.title.trim(), act: job.act?.trim() || null }
+  /** Whether its bot can have it now. */
+  function mayCheck(a: Access, bot: string, job: Job | null): void { if (job?.check && !checks.can(a, bot)) throw new Refused("This bot can't run commands. Its settings say whether it may.") }
   /** What a person or a bot sets, checked, with the moment it comes. */
   function check(db: Db, p: Planned, last: string | null = null): { values: Planned; next: number } {
     const words = wordsOf(p.words, p.job), { zone, at, repeat, missed, job } = p
@@ -96,15 +111,17 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     return { values: { words, at, zone: repeat && repeat.unit !== "minute" ? zone : by, repeat, missed, job: tidy(job) }, next } // what happens once keeps its moment, wherever the person is by then, and what is counted in minutes its distance
   }
   /** In the caller's transaction. What was still to come of it is only what `at` says from here on, and a notice that nobody got yet goes. */
-  function put(db: Db, id: string, v: Planned, state: Schedule["state"], at: { next: number | null; last: string | null; again?: number | null }, was: Was | null): void {
-    db.prepare("UPDATE schedules SET words = ?, at = ?, zone = ?, repeat = ?, missed = ?, job = ?, state = ?, version = version + 1, next = ?, again = ?, last = ?, was = ?, wants = NULL, fails = 0 WHERE id = ?")
-      .run(v.words, v.at, v.zone, v.repeat && JSON.stringify(v.repeat), v.missed, v.job && JSON.stringify(v.job), state, at.next, at.again ?? null, at.last, was && JSON.stringify(was), id)
+  function put(db: Db, id: string, v: Planned, state: Schedule["state"], at: { next: number | null; last: string | null; again?: number | null }, was: Was | null, yes: Agreed | null): void {
+    db.prepare("UPDATE schedules SET yes = ?, words = ?, at = ?, zone = ?, repeat = ?, missed = ?, job = ?, state = ?, version = version + 1, next = ?, again = ?, last = ?, was = ?, wants = NULL, fails = 0 WHERE id = ?")
+      .run(yes, v.words, v.at, v.zone, v.repeat && JSON.stringify(v.repeat), v.missed, v.job && JSON.stringify(v.job), state, at.next, at.again ?? null, at.last, was && JSON.stringify(was), id)
     db.prepare("UPDATE comings SET act = NULL, old = 1 WHERE schedule = ? AND reaches IS NOT NULL AND delivered IS NULL").run(id) // a run that is under way ends as it was set, and nothing follows from it
     noMore(db, id)
     showAgain(db, id)
   }
   function saved(a: Access): void { chats.saved(a.space); o.tell?.(a.person); wind(a) }
-  const wasOf = (r: Row, byBot: boolean): Was | null => (byBot ? { ...valuesOf(r), state: r.state, again: r.again, last: r.last, ended: r.ended } : null)
+  const wasOf = (r: Row, byBot: boolean): Was | null => (byBot ? { ...valuesOf(r), state: r.state, again: r.again, last: r.last, ended: r.ended, yes: r.yes } : null)
+  /** Another command takes back what the person agreed to, unless they saw it. */
+  const stays = (r: Row | undefined, v: Planned): Agreed | null => (r && JSON.stringify(valuesOf(r).job?.check) === JSON.stringify(v.job?.check) ? r.yes : null)
 
   /** What a change makes of it. Other words alone move nothing. */
   function changed(db: Db, r: Row, c: Change): { values: Planned; state: Schedule["state"]; next: number | null; last: string | null; again: number | null } {
@@ -116,24 +133,24 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     const { values, next } = check(db, v), state = r.state === "over" ? "on" : r.state
     return { values, state, next: state === "on" ? next : null, last: null, again: null }
   }
-  /** `onResult`: a bot did it for what came of it, so what the person agreed to stays what it was. */
-  function change(db: Db, r: Row, c: Change, byBot: boolean, onResult = false): void { const { values, state, ...at } = changed(db, r, c); put(db, r.id, values, state, at, wasOf(r, byBot)); if (!byBot) db.prepare("UPDATE schedules SET parent = NULL WHERE id = ?").run(r.id); db.prepare("UPDATE schedules SET agreed = ? WHERE id = ?").run(onResult ? r.agreed ?? JSON.stringify(valuesOf(r)) : null, r.id) }
+  /** `seen`: the person had the command before their eyes, and this is how far their yes goes. `onResult`: a bot did it for what came of it, so what the person agreed to stays what it was. */
+  function change(db: Db, r: Row, c: Change, byBot: boolean, seen?: Agreed | null, onResult = false): void { const { values, state, ...at } = changed(db, r, c); put(db, r.id, values, state, at, wasOf(r, byBot), seen === undefined ? stays(r, values) : seen); if (!byBot) db.prepare("UPDATE schedules SET parent = NULL WHERE id = ?").run(r.id); db.prepare("UPDATE schedules SET agreed = ? WHERE id = ?").run(onResult ? r.agreed ?? JSON.stringify(valuesOf(r)) : null, r.id) }
   /** Canceled for itself, or with one that was, so the one that it was canceled with before doesn't bring it back. */
   const alone = (db: Db, id: string) => db.prepare("UPDATE schedules SET was = json_remove(was, '$.by') WHERE id = ?").run(id)
   function turn(db: Db, r: Row, what: "cancel" | "pause" | "resume", byBot: boolean, onResult = false): void {
     if (!onResult) db.prepare("UPDATE schedules SET ended = ? WHERE id = ?").run(Number(what !== "resume"), r.id) // what a result leads to never undoes what the person ended
-    if (what === "cancel") { if (r.state !== "canceled") put(db, r.id, valuesOf(r), "canceled", { next: null, last: r.last }, wasOf(r, byBot)); else if (!onResult) alone(db, r.id); return }
+    if (what === "cancel") { if (r.state !== "canceled") put(db, r.id, valuesOf(r), "canceled", { next: null, last: r.last }, wasOf(r, byBot), r.yes); else if (!onResult) alone(db, r.id); return }
     if (r.state !== "on" && r.state !== "paused") throw new Refused("This reminder doesn't come any more.")
     if ((what === "pause") === (r.state === "paused") && (what === "resume" || r.again === null)) return
-    put(db, r.id, valuesOf(r), what === "pause" ? "paused" : "on", { next: what === "pause" ? null : check(db, valuesOf(r), r.last).next, last: r.last, again: what === "pause" ? null : r.again }, wasOf(r, byBot))
+    put(db, r.id, valuesOf(r), what === "pause" ? "paused" : "on", { next: what === "pause" ? null : check(db, valuesOf(r), r.last).next, last: r.last, again: what === "pause" ? null : r.again }, wasOf(r, byBot), r.yes)
   }
   /** Takes back what a bot did with it last. */
   function back(db: Db, r: Row): void {
     if (r.was === null) throw new Refused("There is nothing to take back.")
-    const { state, again: put_off, last: before, ended = 0, by: _, ...v } = JSON.parse(r.was) as Was, last = before !== null && (r.last === null || before > r.last) ? before : r.last // it doesn't come twice on a day
+    const { state, again: put_off, last: before, ended = 0, by: _, yes = null, ...v } = JSON.parse(r.was) as Was, last = before !== null && (r.last === null || before > r.last) ? before : r.last // it doesn't come twice on a day
     const next = state === "on" ? nextAfter({ at: v.at, zone: zoneOf(db, v), repeat: v.repeat }, now(), last) ?? null : null, again = put_off !== null && put_off > now() ? put_off : null
     if (state === "on" && next === null && again === null) throw new Refused(`That time has passed. It is ${momentInWords(now(), zoneOf(db, v))} now.`)
-    put(db, r.id, v, state, { next, last, again }, null)
+    put(db, r.id, v, state, { next, last, again }, null, yes)
     db.prepare("UPDATE schedules SET ended = ? WHERE id = ?").run(ended, r.id)
   }
   function sameVersion(r: Row, version: number | undefined): void { if (version !== undefined && version !== r.version) throw new Refused("This reminder was changed in the meantime. Look at it again.") }
@@ -152,25 +169,75 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
   /** Nobody wants what a canceled one is still at. */
   function stopRun(a: Access, id: string): void {
     for (const { task } of chats.open(a).prepare("SELECT c.task FROM comings c JOIN tasks t ON t.chat = c.task WHERE c.schedule = ? AND t.state IN ('queued', 'running', 'waiting')").all(id)) tasks.stop(a, task as string)
+    for (const { due } of chats.open(a).prepare("SELECT due FROM comings WHERE schedule = ? AND checking = 1").all(id)) checks.stop(a, checkId(a, id, due as number))
   }
+  const checkId = (a: Access, schedule: string, due: number) => runId(a.person, `check ${schedule}`, due)
 
-  const isAtWork = (db: Db, id: string): boolean => db.prepare("SELECT 1 FROM comings c JOIN tasks t ON t.chat = c.task WHERE c.schedule = ? AND t.state IN ('queued', 'running', 'waiting')").get(id) !== undefined
+  const isAtWork = (db: Db, id: string): boolean => db.prepare("SELECT 1 FROM comings c JOIN tasks t ON t.chat = c.task WHERE c.schedule = ? AND t.state IN ('queued', 'running', 'waiting') UNION ALL SELECT 1 FROM comings WHERE schedule = ?1 AND checking = 1").get(id) !== undefined
   /** Starts the task of one that came, or leaves it out: one of a schedule runs at a time, and one whose words were forgotten has nothing to do any more. */
   function run(a: Access, db: Db, r: Row, due: number, at: number, tried = false): boolean {
     const job = valuesOf(r).job
     if (isHidden(db, r.id) || isAtWork(db, r.id)) return false
-    const id = runId(a.person, r.id, due), from = botChat(db, r.bot), model = job!.model ?? usual(a, r.bot, r.chat)
+    if (!job!.check) return begin(a, db, r, due, at, tried)
+    db.prepare("UPDATE comings SET checking = 1, reaches = ?, act = ?, tell = ?, tried = ? WHERE schedule = ? AND due = ?").run(job!.to, job!.act, job!.tell, Number(tried), r.id, due)
+    return true
+  }
+  /** `found`: by its check, which the bot has as information. Without anything to do for the bot, that is what came of it. */
+  function begin(a: Access, db: Db, r: Row, due: number, at: number, tried: boolean, found?: { text: string; code: number | null; bad: boolean }): boolean {
+    const job = valuesOf(r).job, only = found && (found.bad || !r.words), id = runId(a.person, r.id, due), from = botChat(db, r.bot), model = only ? null : job!.model ?? usual(a, r.bot, r.chat)
     if (db.prepare("SELECT 1 FROM gone WHERE chat = ?").get(id)) return false
     // It is given what the last one had said, with that one's mark, see context.ts.
     const last = db.prepare("SELECT task, delivered FROM comings WHERE schedule = ? AND due < ? AND task IS NOT NULL AND how IN ('done', 'partly') ORDER BY due DESC LIMIT 1").get(r.id, due) as { task: string; delivered: number } | undefined, marked = last !== undefined && isMarked(db, last.task, 0, last.delivered)
-    tasks.startIn(db, a, { id, from, goal: r.words, title: job!.title, outside: r.outside > 0 || marked, model })
+    tasks.startIn(db, a, { id, from, goal: r.words || `Check this: ${job!.check!.command}`, title: job!.title, outside: r.outside > 0 || marked, model })
     db.prepare("UPDATE comings SET task = ?, reaches = ?, act = ?, tell = ?, tried = ? WHERE schedule = ? AND due = ?").run(id, job!.to, job!.act, job!.tell, Number(tried), r.id, due)
-    if (!model) tasks.hold(db, id, "Its bot has no model. Choose one here, then write to go on.")
+    const says = found && fenirSays(db, id, { kind: "found", command: job!.check!.command, code: found.code }, { now: at, text: found.text, outside: 2 }).id
+    if (only) tasks.ends(db, id, found.bad ? "failed" : "done", found.text, says!)
+    else if (!model) tasks.hold(db, id, "Its bot has no model. Choose one here, then write to go on.")
     return true
   }
 
   /** After an older copy of the data was put back and nobody could say what came since: until when all counts as if it had. */
   const cameBefore = Number(server.db.prepare("SELECT value FROM settings WHERE name = ?").get(wentBack)?.value ?? 0)
+  /** Runs what is to be run first, and what a stop of the server left open. Each due time is one command, however often this looks. */
+  const going = new Set<string>(), closing = new AbortController()
+  function lookFirst(a: Access): void {
+    if (closed) return
+    for (const c of chats.open(a).prepare("SELECT schedule, due FROM comings WHERE checking = 1").all() as { schedule: string; due: number }[]) {
+      const id = checkId(a, c.schedule, c.due)
+      if (going.has(id)) continue
+      going.add(id)
+      void checkOne(a, c.schedule, c.due, id).catch((e: unknown) => { if (!(e instanceof NotFound)) failed(e) }).finally(() => going.delete(id))
+    }
+  }
+  async function checkOne(a: Access, schedule: string, due: number, id: string): Promise<void> {
+    const r = rowOf(chats.open(a), schedule), what = valuesOf(r).job?.check
+    // What was changed, paused or canceled before its command began doesn't begin any more.
+    const dropped = !checks.begun(a, id) && (!what || chats.open(a).prepare("SELECT old FROM comings WHERE schedule = ? AND due = ?").get(schedule, due)?.old === 1)
+    const end: Checked = dropped ? { kind: "stopped", by: "person" } : await checks.run(a, { id, bot: r.bot, schedule, ...what!, agreed: r.yes }, closing.signal), db = chats.open(a), at = now()
+    transaction(db, () => {
+      const c = db.prepare("UPDATE comings SET checking = 0 WHERE schedule = ? AND due = ? AND checking = 1 RETURNING old, tried").get(schedule, due) as { old: number; tried: number } | undefined, r = rowOf(db, schedule), job = valuesOf(r).job
+      const over = (how: Run["how"], found: string | null) => db.prepare("UPDATE comings SET how = ?, delivered = ?, found = ? WHERE schedule = ? AND due = ?").run(how, at, found, schedule, due)
+      if (!c) return
+      if (c.old || !job?.check || isHidden(db, schedule)) { over("stopped", null); showAgain(db, schedule); return } // it was changed, paused or canceled meanwhile, so nothing follows from it
+      const why = whyNot(end, job.check), printed = end.kind === "ended" ? end.printed.trim() : ""
+      if (why === undefined && end.kind === "ended") {
+        if (!c.tried) db.prepare("UPDATE schedules SET fails = 0 WHERE id = ?").run(schedule)
+        const found = printed || end.exitCode ? fingerprint(`${end.exitCode} ${printed}`) : "", last = db.prepare("SELECT found FROM comings WHERE schedule = ? AND due < ? AND found IS NOT NULL ORDER BY due DESC LIMIT 1").get(schedule, due)?.found
+        if (!found) over("nothing", found)
+        else if (job.tell !== "always" && !c.tried && last === found) over("same", found)
+        else {
+          db.prepare("UPDATE comings SET found = ? WHERE schedule = ? AND due = ?").run(found, schedule, due)
+          begin(a, db, r, due, at, c.tried === 1, { text: `${printed.length > longestFound ? `${printed.slice(0, longestFound)}…` : printed || `It printed nothing and ended with ${end.exitCode}.`}${end.whole && printed.length <= longestFound ? "" : `\n\nThis is only a part of it. The rest: ${end.code}`}`, code: end.exitCode, bad: false })
+        }
+      } else begin(a, db, r, due, at, c.tried === 1, { text: why!, code: null, bad: true })
+      showAgain(db, schedule)
+    })
+    chats.saved(a.space)
+    o.tell?.(a.person)
+    o.came?.(a.person)
+    tasks.next(a)
+  }
+
   /** One that is due comes, or is left out because Fenir was off. In the caller's transaction. */
   function come(a: Access, db: Db, r: Row, at: number): void {
     const { job } = valuesOf(r)
@@ -268,6 +335,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     let some = false
     for (const { id } of db.prepare("SELECT id FROM schedules WHERE next <= ?1 OR again <= ?1 ORDER BY coalesce(min(next, again), next, again)").all({ 1: at })) { transaction(db, () => come(a, db, rowOf(db, id as string), at)); some = true }
     if (some) { chats.saved(a.space); o.tell?.(a.person); o.came?.(a.person); tasks.next(a) }
+    lookFirst(a)
     wind(a)
   }
 
@@ -280,7 +348,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
         await new Promise((r) => setImmediate(r)) // so that a person who is already there goes first
       }
     },
-    close(): void { closed = true; clearTimeout(timer) },
+    close(): void { closed = true; clearTimeout(timer); closing.abort() },
 
     /** Those that can still come, the next one first, and those that wait for the person's yes. `all`: also what is over. */
     list(a: Access, all = false): Schedule[] {
@@ -295,22 +363,23 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     has: (a: Access, id: string): boolean => chats.open(a).prepare("SELECT 1 FROM schedules WHERE id = ?").get(id) !== undefined,
 
     /** The same ID again gives the one there is. `chat`: where it was asked for. `parent`: the one whose result led to it, see follow.ts. `proposed`: it counts only once the person agrees. */
-    set(a: Access, id: string, p: Planned & { bot: string; chat?: string | undefined; proposed?: boolean; outside?: boolean; parent?: string | undefined }): Schedule {
+    set(a: Access, id: string, p: Planned & { bot: string; chat?: string | undefined; proposed?: boolean; outside?: boolean; parent?: string | undefined; byBot?: boolean }): Schedule {
       const db = chats.open(a)
       const made = transaction(db, () => {
         const has = db.prepare("SELECT bot FROM schedules WHERE id = ?").get(id)
         if (has) { if (has.bot !== p.bot) throw new Refused("Another reminder already has this ID."); return false }
         findBot(db, p.bot)
+        mayCheck(a, p.bot, p.job)
         if (p.chat !== undefined && !db.prepare("SELECT 1 FROM chats WHERE id = ? AND bot = ?").get(p.chat, p.bot)) throw new NotFound()
         const { values: v, next } = check(db, p)
-        db.prepare("INSERT INTO schedules (id, bot, chat, words, at, zone, repeat, missed, job, state, next, outside, created, parent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-          .run(id, p.bot, p.chat ?? null, v.words, v.at, v.zone, v.repeat && JSON.stringify(v.repeat), v.missed, v.job && JSON.stringify(v.job), p.proposed ? "proposed" : "on", p.proposed ? null : next, Number(p.outside ?? false), now(), p.parent ?? null)
+        db.prepare("INSERT INTO schedules (id, bot, chat, words, at, zone, repeat, missed, job, state, next, outside, created, parent, yes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(id, p.bot, p.chat ?? null, v.words, v.at, v.zone, v.repeat && JSON.stringify(v.repeat), v.missed, v.job && JSON.stringify(v.job), p.proposed ? "proposed" : "on", p.proposed ? null : next, Number(p.outside ?? false), now(), p.parent ?? null, p.byBot ? stays(p.parent === undefined ? undefined : rowOf(db, p.parent), v) : checks.agrees(a, p.bot))
         return true
       })
       if (made) saved(a)
       return shown(db, rowOf(db, id))
     },
-    change: (a: Access, id: string, c: Change, by: By = {}): Schedule => edit(a, id, (db, r) => change(db, r, c, by.bot ?? false, by.onResult), by.version),
+    change: (a: Access, id: string, c: Change, by: By = {}): Schedule => edit(a, id, (db, r) => { mayCheck(a, r.bot, c.job ?? null); change(db, r, c, by.bot ?? false, by.bot || !c.job ? undefined : checks.agrees(a, r.bot), by.onResult) }, by.version),
     turn(a: Access, id: string, what: "cancel" | "pause" | "resume", by: By = {}): Schedule {
       // What a bot set for it goes with it, unless the person made that their own or only a result ended it.
       const also = what === "cancel" && !by.onResult ? downFrom(chats.open(a), id).filter((x) => x !== id) : []
@@ -330,6 +399,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
         showAgain(db, id)
       }, version)
       tasks.next(a)
+      lookFirst(a)
       return s
     },
     /** What its runs of the last 30 days took, as far as they are still there, without what was said there afterwards. */
@@ -339,22 +409,23 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
       return edit(a, id, (db, r) => {
         if (r.state === "canceled" || r.state === "declined" || r.state === "proposed") throw new Refused("This reminder isn't on.")
         if (r.state === "over" && (what === "pause" || what === "resume")) throw new Refused("This reminder doesn't come any more.")
+        mayCheck(a, r.bot, c.job ?? null)
         const set = what === "change" ? changed(db, r, c).values : undefined
         db.prepare("UPDATE schedules SET wants = ?, version = version + 1 WHERE id = ?").run(JSON.stringify({ what, ...(set ? { set } : {}) } satisfies Wants), id)
         showAgain(db, id)
       })
     },
     /** The person's answer. A second one changes nothing. `version`: what it was when they looked at it, so that nobody agrees to something newer. */
-    answer(a: Access, id: string, agreed: boolean, version?: number): Schedule { const s = edit(a, id, (db, r) => {
+    answer(a: Access, id: string, agreed: boolean, version?: number, byBot = false): Schedule { const s = edit(a, id, (db, r) => {
       const wants = r.wants === null ? undefined : JSON.parse(r.wants) as Wants
       if (r.state !== "proposed" && !wants) return
       sameVersion(r, version)
       if (r.state === "proposed") {
         const { values, next } = agreed ? check(db, valuesOf(r)) : { values: valuesOf(r), next: null }
-        put(db, id, values, agreed ? "on" : "declined", { next, last: null }, null)
+        put(db, id, values, agreed ? "on" : "declined", { next, last: null }, null, agreed && !byBot ? checks.agrees(a, r.bot) : null)
         return
       }
-      if (agreed && wants?.what === "change") change(db, r, wants.set!, false)
+      if (agreed && wants?.what === "change") change(db, r, wants.set!, false, JSON.stringify(wants.set!.job?.check) === JSON.stringify(valuesOf(r).job?.check) ? undefined : checks.agrees(a, r.bot)) // their card has the command if that is what changes
       else if (agreed) turn(db, r, wants!.what as "cancel", false)
       db.prepare("UPDATE schedules SET wants = NULL WHERE id = ?").run(id) // also if it is so already
       showAgain(db, id)
@@ -368,6 +439,9 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     setsWith,
     /** When it would come first, or next after a change. Refuses what can't be. */
     nextOf: (a: Access, p: Planned): { next: number; zone: string } => { const db = chats.open(a), { values, next } = check(db, p); return { next, zone: zoneOf(db, values) } },
+    /** Whether a bot's schedules can run a command first, and what of that would need the person's yes. */
+    canCheck: checks.can,
+    needsYes: (a: Access, bot: string, c: Check): string | undefined => checks.needs(a, bot, c),
     /** What came of the runs that go to Inbox, and all that failed or wait for the person, those that nobody has read first, then the newest first. Each is the run itself. */
     inbox(a: Access, before?: string): { runs: InInbox[]; next: string | null } {
       const [, fresh, row] = /^([01])_(\d{1,15})$/.exec(before ?? "") ?? []

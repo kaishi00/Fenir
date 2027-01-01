@@ -133,7 +133,7 @@ function drop(db: Db, forget: string, memories: Full[]): void {
 }
 
 /** All that a reminder or a scheduled task says in words. */
-const toldBy = (s: { words?: string; job?: { title: string; act: string | null } | null } | null | undefined): string[] => [s?.words, s?.job?.title, s?.job?.act].filter((x) => !!x) as string[]
+const toldBy = (s: { words?: string; job?: { title: string; act: string | null; check?: { command: string } } | null } | null | undefined): string[] => [s?.words, s?.job?.title, s?.job?.act, s?.job?.check?.command].filter((x) => !!x) as string[]
 
 /**
  * Hides it in all that was said, whichever memory has it, and deletes it from Fenir's own. In the caller's transaction.

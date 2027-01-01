@@ -14,6 +14,7 @@ import { browserTool } from "./browser-tool.ts"
 import { openChats, type Chats } from "./chats.ts"
 import { openChatGPT, type ChatGPT } from "./chatgpt.ts"
 import { openClaude, type Claude } from "./claude.ts"
+import { openChecks } from "./checks.ts"
 import { commandTool } from "./command-tool.ts"
 import { openCommands, Refused, type Commands } from "./commands.ts"
 import { smaller } from "./compress.ts"
@@ -162,7 +163,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   }, o)
   const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now, (person) => updates.tell("tasks", person), (a, model) => models.find(a, model) !== undefined, contextOf)
   const push = openWebPush(server, o), phones = openPhones(server, push, o), notices = openNotices(server, people, chats, { ...o, transports: [push, phones, ...o.transports ?? []] })
-  const schedules = openSchedules(server, chats, tasks, { ...o, tell: (person) => updates.tell("schedules", person), came: notices.now })
+  const schedules = openSchedules(server, chats, tasks, openChecks(server, chats, commands, pairing, approvals), { ...o, tell: (person) => updates.tell("schedules", person), came: notices.now })
   const follows = openFollows(chats, o)
   const forTasks = taskTools(chats, tasks, approvals, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true))) // a task without tools could do nothing that an answer can't
   const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, commands, () => kept, askPerson(approvals, tasks)), commandTool(server, chats, commands, pairing, approvals, tasks, () => long, o), makeTool(() => kept)], tools: Tool[] = [...(o.tools?.(own, long, approvals) ?? own), ...workTools(chats, tasks)]

@@ -852,4 +852,10 @@ CREATE INDEX schedules_parent ON schedules (parent) WHERE parent IS NOT NULL;
 ` },
   // After how many failures in a row the person wants a scheduled task paused. 0: never.
   { name: "schedule-fails", sql: "ALTER TABLE clock ADD COLUMN fails INTEGER NOT NULL DEFAULT 3;" },
+  // Checks without a model. `yes`: the person said yes to the command as it is, "contained" in a box, "ask" also without one. `checking`: it runs now, or has to be looked for. `found`: only to compare with the next, "" for nothing.
+  { name: "schedule-checks", sql: `
+ALTER TABLE schedules ADD COLUMN yes TEXT;
+ALTER TABLE comings ADD COLUMN checking INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE comings ADD COLUMN found TEXT;
+` },
 ]

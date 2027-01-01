@@ -154,7 +154,9 @@ export type Step = { at: number; state: Task["state"]; why: Task["why"]; by: "pe
  * `said`, in "then": the findings about work that was finished by then.
  */
 export type Card = { kind: "goal"; with?: string[] } | { kind: "part" | "check" | "how" | "back" } | { kind: "told"; from: string; asked?: string[]; words?: true } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number; said?: string[] } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task"; helper?: true } & Came)
-  | { kind: "finding"; task: string; title: string } | { kind: "question"; task: string; title: string; reads?: true } | { kind: "answer"; task: string | null; title: string; wrong?: true } | Reminded | Resulted
+  | { kind: "finding"; task: string; title: string } | { kind: "question"; task: string; title: string; reads?: true } | { kind: "answer"; task: string | null; title: string; wrong?: true } | Reminded | Resulted | Found
+/** What the command of a scheduled task found, before a bot was asked. `code`: what it ended with, null if it didn't end by itself. The words are from outside, whoever wrote the command. */
+export type Found = { kind: "found"; command: string; code: number | null }
 /** A scheduled task has ended, and its bot acts on what came of it, as `act` says. `schedule`: null once that is gone. `for`: the bot that did the run, by which the answer's rights go. The server says so, never the report. */
 export type Resulted = { kind: "result"; schedule: string | null; for: string; act: string } & Came
 /** A reminder came. `schedule`: null once that is gone. `due`: when it was meant for, on a clock in `zone`. `more` and `done`: see Coming. `again`: it had been put off. */
@@ -430,6 +432,7 @@ function parseCard(x: unknown): Card | null {
     case "question": return { kind: c.kind, task: id(c.task, "task"), title: text(c.title, "title"), ...(c.reads === true ? { reads: true } : {}) }
     case "answer": return { kind: c.kind, task: c.task === null ? null : id(c.task, "task"), title: text(c.title, "title"), ...(c.wrong === true ? { wrong: true } : {}) }
     case "result": return { kind: c.kind, ...parseCame(c), schedule: c.schedule === null ? null : id(c.schedule, "schedule"), for: id(c.for, "for"), act: text(c.act, "act") }
+    case "found": return { kind: c.kind, command: text(c.command, "command"), code: c.code === null ? null : integer(c.code, "code", -Number.MAX_SAFE_INTEGER) }
     case "reminder": return { kind: c.kind, schedule: c.schedule === null ? null : id(c.schedule, "schedule"), due: integer(c.due, "due"), zone: text(c.zone, "zone"), more: integer(c.more, "more"), done: c.done === null ? null : integer(c.done, "done"), again: c.again === true }
   }
   return null

@@ -253,7 +253,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
     there: (a: Access, chat: string): boolean => open(a).prepare("SELECT 1 FROM chats WHERE id = ?").get(chat) !== undefined,
     get: (a: Access, chat: string): Chat => chatOf(a, find(open(a), chat)),
     /** The first of its bot's last words, for the person's own lists and never for a model. */
-    saidIn: (a: Access, chat: string): string => (open(a).prepare("SELECT substr(text, 1, 300) AS said FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat)?.said ?? "") as string,
+    saidIn: (a: Access, chat: string): string => (open(a).prepare("SELECT substr(text, 1, 300) AS said FROM messages WHERE chat = ? AND (sender = 'model' OR card ->> 'kind' = 'found') AND text <> '' ORDER BY created DESC LIMIT 1").get(chat)?.said ?? "") as string,
     /** What answers in this chat now. */
     modelOf(a: Access, chat: string): Choice | null {
       const db = open(a), c = find(db, chat)

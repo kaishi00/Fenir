@@ -396,6 +396,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     next, saidIn, startIn, modelFor,
     /** In the caller's transaction: it can't begin with its model, and says why. */
     hold(db: Db, chat: string, problem: string): void { waits(db, chat, "model", { problem }) },
+    /** In the caller's transaction: it is over without a model. `message`: what says so in its chat. */
+    ends(db: Db, chat: string, state: "done" | "failed", text: string, message: string): void { put(db, chat, state); report(db, chat, text, false, message) },
     /** `then`: called for a person once that is saved. */
     delivers(f: typeof deliver, then: typeof afterwards): void { deliver = f; afterwards = then },
     /** What else of a task ends when it is stopped. */

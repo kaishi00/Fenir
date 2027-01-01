@@ -11,7 +11,10 @@ import type { Pairing } from "./pairing.ts"
 import type { Access, Server } from "./storage.ts"
 
 /** `id`: made of the time that it is due, so that a time runs it once, also when it is asked for again after a restart. */
-export type Check = { id: string; bot: string; schedule: string; command: string; sites?: string[]; minutes?: number }
+export type Check = { id: string; bot: string; schedule: string; /** The person said yes to it with this command and these sites before their eyes, so it is allowed here, and only here. */ agreed?: Agreed | null } & What
+/** How far a yes goes: what was agreed to in a box never runs without one by it. */
+export type Agreed = "contained" | "ask"
+export type What = { command: string; sites?: string[]; minutes?: number }
 /** `printed` is from outside, whoever wrote the command. `whole`: whether that is all of it. Otherwise it says where something is missing. By `code` the bot can read the rest, if it was kept. "person": it needs something of them, and didn't run. */
 export type Checked =
   | { kind: "ended"; exitCode: number; printed: string; whole: boolean; code: string }
@@ -23,23 +26,39 @@ const usual = 10, everyMs = 3600_000
 
 export function openChecks(server: Server, chats: Chats, commands: Commands, own: Pick<Pairing, "handed">, approvals: Pick<Approvals, "allowed">, o: { lookMs?: number } = {}) {
   const isThere = (a: Access, id: string) => server.space(a).prepare("SELECT 1 FROM commands WHERE id = ?").get(id) !== undefined
+  const levelOf = (a: Access, bot: string) => levelFor(server, own, a, chats.bot(a, bot).commands)
+  const hostsOf = (level: string, c: What) => (level === "contained" ? [...new Set((c.sites ?? []).map(siteOf))].sort() : [])
+  const chatOf = (a: Access, bot: string) => chats.open(a).prepare("SELECT id FROM chats WHERE bot = ? AND kind = 'bot-chat'").get(bot)!.id as string
+  /** What it needs the person's yes for, if it does. */
+  function needs(a: Access, bot: string, c: What): string | undefined {
+    const level = levelOf(a, bot), chat = chatOf(a, bot), always = (of: "command" | "site", value: string) => approvals.allowed(a, chat, of, value) === "always"
+    if (level === "ask" && !always("command", c.command)) return "Its bot asks before each command, and this one isn't always allowed."
+    const open = hostsOf(level, c).filter((h) => !always("site", h))
+    return open.length ? `It isn't always allowed to reach ${open.join(", ")}.` : undefined
+  }
+  /** What a yes of the person's that is given now covers. */
+  const agrees = (a: Access, bot: string): Agreed | null => { const level = levelOf(a, bot); return level === "off" ? null : level === "contained" ? "contained" : "ask" }
   /** Why it doesn't start, if it doesn't. */
   function start(a: Access, c: Check): Extract<Checked, { why: string }> | undefined {
-    const db = chats.open(a), level = levelFor(server, own, a, chats.bot(a, c.bot).commands), hosts = level === "contained" ? [...new Set((c.sites ?? []).map(siteOf))].sort() : []
+    const level = levelOf(a, c.bot), hosts = hostsOf(level, c)
     if (level === "off") return { kind: "person", why: "Its bot may not run commands." }
     const timeoutMs = (c.minutes ?? usual) * 60_000, never = commands.refuses(a, { level: level === "contained" ? "contained" : "trusted", hosts, timeoutMs })
     if (never) return { kind: "refused", why: never } // no yes could change that
-    const chat = db.prepare("SELECT id FROM chats WHERE bot = ? AND kind = 'bot-chat'").get(c.bot)!.id as string, always = (of: "command" | "site", value: string) => approvals.allowed(a, chat, of, value) === "always"
-    if (level === "ask" && !always("command", c.command)) return { kind: "person", why: "Its bot asks before each command, and this one isn't always allowed." }
-    const open = hosts.filter((h) => !always("site", h))
-    if (open.length) return { kind: "person", why: `It isn't always allowed to reach ${open.join(", ")}.` }
+    const why = c.agreed === "ask" || c.agreed === level ? undefined : needs(a, c.bot, c)
+    if (why) return { kind: "person", why }
     commands.queue(a, undefined, {
       job: c.schedule, command: c.command, shell: commands.platform(a) === "win32" ? "powershell" : "bash",
       level: level === "contained" ? "contained" : "trusted", hosts, timeoutMs,
-    }, chat, { id: c.id })
+    }, chatOf(a, c.bot), { id: c.id })
     return undefined
   }
   return {
+    needs,
+    agrees,
+    /** Whether it has begun, also if it is over. */
+    begun: isThere,
+    /** Whether a bot's schedules can have one now. */
+    can: (a: Access, bot: string): boolean => commands.platform(a) !== undefined && levelOf(a, bot) !== "off",
     /** What came of it, once it has ended. `signal`: nobody waits any more. Then it goes on, and the same call hears of its end later. Throws NotFound once its bot is deleted. */
     async run(a: Access, c: Check, signal: AbortSignal): Promise<Checked> {
       signal.throwIfAborted()

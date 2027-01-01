@@ -32,13 +32,13 @@ export function OneSchedule({ id }: { id: string }) {
     <p className="small muted copied" role="status">{said}</p>
     <section><h2 className="label">What came of it</h2>
       {!!whole?.used && <p className="muted small">About {number(whole.used)} tokens in the last 30 days.</p>}
-      {!whole ? <p className="muted small" role="status">{told ? "It comes when the connection is back." : "Loading"}</p> : whole.comings.length ? <ul className="runs">{whole.comings.map((c) => <Ran key={c.due} of={c} zone={s.zone} />)}</ul> : <p className="muted small">Nothing yet.</p>}</section>
+      {!whole ? <p className="muted small" role="status">{told ? "It comes when the connection is back." : "Loading"}</p> : whole.comings.length ? <ul className="runs">{whole.comings.map((c) => <Ran key={c.due} of={c} s={s} />)}</ul> : <p className="muted small">Nothing yet.</p>}</section>
     <p className="problem small" role="alert">{problem}</p>
   </div>
 }
-function Ran({ of: c, zone }: { of: Coming; zone: string }) {
-  const task = c.run?.task ?? null, state = useStore(app, (a) => (task === null ? undefined : chatIn(a, task)?.task?.state)) ?? "running", r = c.run, when = momentIn(c.due, zone), failed = (r?.how ?? (task === null ? undefined : state)) === "failed"
+function Ran({ of: c, s }: { of: Coming; s: Schedule }) {
+  const task = c.run?.task ?? null, state = useStore(app, (a) => (task === null ? undefined : chatIn(a, task)?.task?.state)) ?? "running", r = c.run, when = momentIn(c.due, s.zone), failed = (r?.how ?? (task === null ? undefined : state)) === "failed"
   return <li data-glide={c.due}>{task === null ? <span>{when}</span> : <a className="text-button" {...linkTo({ id: "chat", chat: task })}>{when}</a>}
-    <span className={failed ? "small broken" : "small muted"}>{c.state === "skipped" ? "Left out" : r && `${r.tried ? "You tried it. " : ""}${r.how === "nothing" ? "There was nothing to tell." : r.how ? became[r.how] : task === null ? "" : became[state]}${r.old ? " It ran as it was set before you changed it." : ""}${task === null ? " It was deleted." : r.used ? ` About ${number(r.used)} tokens.` : ""}`}</span>
+    <span className={failed ? "small broken" : "small muted"}>{c.state === "skipped" ? "Left out" : r && `${r.tried ? "You tried it. " : ""}${r.how === "nothing" ? "There was nothing to tell." : r.how === "same" ? "It found the same as the last time." : r.how ? became[r.how] : task === null ? "Its check still runs, or waits for the computer." : became[state]}${r.old ? " It ran as it was set before you changed it." : ""}${task === null ? (r.how === null || r.how === "nothing" || r.how === "same" || s.job?.check && !r.inbox ? "" : " It was deleted.") : r.used ? ` About ${number(r.used)} tokens.` : ""}`}</span>
     {task !== null && <Status chat={task} />}</li>
 }

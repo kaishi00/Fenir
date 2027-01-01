@@ -5,14 +5,20 @@ import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
 const units = ["minute", "day", "week", "month", "year"] as const, missings = ["once", "skip"] as const
 const scheduleStates = ["proposed", "on", "paused", "over", "canceled", "declined"] as const, wanted = ["change", "cancel", "pause", "resume"] as const, cameStates = ["came", "skipped"] as const
 export const longestReminder = 500, longestJob = 8000
-const tells = ["always", "news", "once"] as const, ends = ["done", "partly", "failed", "stopped", "nothing"] as const
+const tells = ["always", "news", "once"] as const, ends = ["done", "partly", "failed", "stopped", "nothing", "same"] as const
+/** So long a check can take, in minutes, since timers here count no further than 24 days. How long a command of someone may take is said where commands are. */
+export const longestCheck = 34_560
 const places = ["inbox", "chat", "bot-chat", "history"] as const
 /**
  * With it a schedule starts a task each time, called a run, and `words` say what it is to do. `to`: where what came of it goes: Inbox, the chat it was
  * asked for in, the Bot Chat, or only its own history. One that failed or waits for the person is in Inbox whatever this says. `act`: what the bot does
  * with the result. Null: nothing, so no model is asked. `tell`: "news" is only when there is something to tell, and "once" only until there was, which ends it. `model`: null for the one the bot has by then. A plan is only used if it was picked here.
+ * `check`: a command that runs first, without a model. If it prints nothing and ends well, that was all. Otherwise a task starts, which has what it found, and
+ * the bot does what `words` say. Without `words` it is only told, and no model is asked. "news" is then also only what isn't as it was the last time.
  */
-export type Job = { title: string; to: (typeof places)[number]; act: string | null; tell: (typeof tells)[number]; model: Choice | null }
+export type Job = { title: string; to: (typeof places)[number]; act: string | null; tell: (typeof tells)[number]; model: Choice | null; check?: Check }
+/** `sites`: what it may reach, where it runs in a box. */
+export type Check = { command: string; sites: string[]; minutes: number }
 
 /**
  * How often. `every`: 2 with "week" is every other week. `days`: on which days of the week, 1 for Monday, with "week". `nth`: with "month", the
@@ -21,7 +27,7 @@ export type Job = { title: string; to: (typeof places)[number]; act: string | nu
 export type Repeat = { unit: (typeof units)[number]; every: number; days?: number[]; nth?: number; until?: string }
 /** What a person or a bot sets. `at`: as a clock there shows it, such as 2027-01-08T15:00. `zone`: such as Europe/Lisbon. Null: the person's own, wherever that is by then. `missed`: what happens if Fenir was off. */
 export type Planned = { words: string; at: string; zone: string | null; repeat: Repeat | null; missed: (typeof missings)[number]; /** Null for a reminder. */ job: Job | null }
-/** One run. `task`: its chat, null once that is deleted. `inbox`: it is there. `delivered`: when what came of it went where it goes. `acted`: Fenir's message that asked the bot to act on it. `how`: how it came out, null until then. `used`: about how many tokens it took. `old`: the schedule was changed while it ran, which it still did as before. `tried`: the person had it done then, beside its times. */
+/** One run. `task`: its chat, null once that is deleted. `inbox`: it is there. `delivered`: when what came of it went where it goes. `acted`: Fenir's message that asked the bot to act on it. `how`: how it came out, null until then. "nothing": there was nothing to tell. "same": a check found the same as before. Without a `task` and a `how` its check still runs. `used`: about how many tokens it took. `old`: the schedule was changed while it ran, which it still did as before. `tried`: the person had it done then, beside its times. */
 export type Run = { task: string | null; to: Job["to"]; inbox: boolean; delivered: number | null; acted: string | null; how: (typeof ends)[number] | null; used: number; old: boolean; tried: boolean }
 /**
  * `chat`: where it comes. `zone`: by which `at` goes now, and `own`: whether that is the person's own. `next`: when it comes next, also after it was put off. `version`: goes up with each change.
@@ -50,8 +56,12 @@ export function parseRepeat(x: unknown): Repeat | null {
 }
 export function parseJob(x: unknown): Job | null {
   if (x === null || x === undefined) return null
-  const j = object(x, "job")
-  return { title: text(j.title, "title"), to: oneOf(j.to ?? "inbox", "to", places), act: j.act === null || j.act === undefined ? null : text(j.act, "act"), tell: oneOf(j.tell ?? "always", "tell", tells), model: j.model === null || j.model === undefined ? null : parseChoice(j.model) }
+  const j = object(x, "job"), check = j.check === undefined || j.check === null ? undefined : parseCheck(j.check)
+  return { title: text(j.title, "title"), to: oneOf(j.to ?? "inbox", "to", places), act: j.act === null || j.act === undefined ? null : text(j.act, "act"), tell: oneOf(j.tell ?? (check ? "news" : "always"), "tell", tells), model: j.model === null || j.model === undefined ? null : parseChoice(j.model), ...(check ? { check } : {}) }
+}
+function parseCheck(x: unknown): Check {
+  const c = object(x, "check"), sites = c.sites === undefined ? [] : list(c.sites, "sites", (s) => text(s, "sites"))
+  return { command: text(c.command, "command"), sites, minutes: integer(c.minutes ?? 10, "minutes", 1, longestCheck) }
 }
 export function parsePlanned(x: unknown): Planned {
   const s = object(x, "set")

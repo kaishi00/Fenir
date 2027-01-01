@@ -128,6 +128,30 @@ The tool `reminder` has `task` for it, and is at most 430 tokens.
 
 A script on the same clock, as a run without a model. A bot is only asked when the check finds something. It uses commands from stage-4-tasks.md, and nothing of its own to start or stop them.
 
+### Rules
+
+- **Its command comes first, and no model.** Nothing printed and code 0 means that all is well: it stays with its schedule and nobody hears of it. Everything else is something found, also a code other than 0 with nothing printed.
+- **The same as last time isn't told again,** unless the person chose each time.
+- **What it found goes where the result goes,** as its own kind of message, `found`, never as something that a bot or the person said. Without words for a bot no model is asked, and the person can go on with it as with any result.
+- **With words for a bot,** the bot gets them as the task and what was found as information.
+- **The yes is for this command, there.** One that the person sets or changes counts as allowed for its schedule, with its sites. A yes that was given while the bot's commands were in a box is none for one without a box, and then it doesn't run until the person sets it again. One that a bot sets or changes asks first wherever the bot's commands would ask, with the command in view. A bot that may not run commands has none.
+- **One that couldn't run, or nobody knows how it ended,** is in Inbox and counts as failed. The third in a row pauses it.
+- **Changed or paused while it runs,** its command ends as it was set and nothing follows. Canceled, it is stopped.
+- **A restart** waits for the same command, by the ID of its time.
+- It may take 10 minutes unless one says otherwise, as long as any command of theirs may.
+- **A follow-up that a bot sets for a result** has the same command, and the yes for it, unless the bot says otherwise. Another command asks first only where the bot's commands would ask.
+
+| | |
+| --- | --- |
+| `job.check` in `POST` and `PATCH /v1/schedules` | `command`, `sites`, `minutes`. `words` may be empty then |
+| `run.how` in `GET /v1/schedules/:schedule` | Also `same`. `run.task` is null when there is no conversation, and `how` is null while the command runs |
+
+### On screen
+
+Coming up has Add a check where a bot may run commands. It starts as every day, told only what is new, with no bot looking into it. Its page shows the command, the sites and how each time went.
+
+### The command
+
 `packages/server/src/checks.ts` is the command side. `run` takes whose it is, the bot, the schedule, the command and an ID made of the time that is due, and says how it ended.
 
 - **One time runs it once.** Asked for again with the same ID, after a restart too, it waits for the same command.

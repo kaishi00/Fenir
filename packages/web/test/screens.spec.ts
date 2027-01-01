@@ -1,5 +1,6 @@
 // What holds on every screen: it fits, it works without a mouse, and a screen reader can use it.
 import path from "node:path"
+import { checks } from "./checking.ts"
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
 import * as drawn from "./drawn.ts"
@@ -136,6 +137,9 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "Inbox": (_, open) => open("scheduled", { ...ran, path: "/inbox" }),
   "a scheduled task and what came of it": (_, open) => open("scheduled", { ...ran, path: "/coming-up/schedule-1" }),
   "a scheduled task being set": async (page, open) => { await open("scheduled", { ...ran, path: "/coming-up" }); await button(page, "Add a scheduled task").click(); await page.getByLabel("Let Fenir act").check() },
+  "a check being set": async (page, open) => { await open("scheduled", { ...ran, path: "/coming-up" }); await button(page, "Add a check").click(); await page.getByLabel("Let Fenir look into").check() },
+  "a check and how it went": async (page, open) => { await checks(page); await open("scheduled", { ...ran, path: "/coming-up/schedule-1" }) },
+  "what a check found": async (page, open) => { await checks(page); await open("scheduled", { ...ran, path: "/chat/chat-3" }) },
   "what a bot does with what came of one": (_, open) => open("scheduled", { ...ran, path: "/chat/chat-1" }),
   "Look": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/look" }); await page.getByRole("radio", { name: "Your own" }).click(); await page.getByText("Share this theme").click() },
 }
