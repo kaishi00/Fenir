@@ -145,6 +145,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (where === "/v1/people" && !all.some((s) => what(s) === "GET /v1/people")) { const me = steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/me" && s.status === 200)?.answer as { person: string; name: string; role: string } | undefined; return { people: me ? [{ id: me.person, name: me.name, role: me.role }] : [] } }
     if (where === "/v1/web") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { on: false, service: "parallel", limit: null, today: 0, month: 0, note: "Parallel gets what a bot searches for.", owner: { key: null, searxng: null, firecrawl: null, home: [], people: [] } }
     if (where === "/v1/away") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { way: null, key: "5e".repeat(32), relay: null, address: null, at: ["192.168.1.20:45203"], up: false, trouble: null, ready: true }
+    if (where === "/v1/largest") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { bytes: 500_000_000 }
     if (where === "/v1/space") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { people: [] }
     if (where === "/v1/files") return steps.slice(0, told).filter(isAsked).findLast((s) => what(s) === "GET /v1/files")?.answer ?? { files: [], next: null }
     if (where === "/v1/models") return (steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/models") ?? all.find((s) => what(s) === "GET /v1/models") ?? (recording("first-chat").steps.filter(isAsked).find((s) => what(s) === "GET /v1/models")!)).answer
@@ -242,7 +243,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (await app(req, res)) return
     if (p.down) return res.destroy()
     let text = ""
-    for await (const part of req) text += part
+    try { for await (const part of req) text += part } catch { return } // the page closed while it still sent
     if (p.slowMs) await new Promise((go) => setTimeout(go, p.slowMs))
     if (p.down) return res.destroy()
     const url = new URL(req.url!, "http://fenir")
