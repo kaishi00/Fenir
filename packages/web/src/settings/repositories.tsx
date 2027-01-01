@@ -3,6 +3,8 @@ import { object, parseRepository, type Repository } from "@fenir/protocol"
 import { useId, useRef, useState, type ReactNode } from "react"
 import { askMine, Over } from "../chats/state.ts"
 import { Field, Submit } from "../gate/fields.tsx"
+import { Why } from "../chats/why.tsx"
+import { say } from "../words.ts"
 import { Icon } from "../icon.tsx"
 import { newId } from "../ids.ts"
 import type { Me } from "../me.ts"
@@ -22,7 +24,7 @@ export function Repositories({ me }: { me: Me }) {
   useGlide(rows)
   const back = (id?: string) => requestAnimationFrame(() => (id === undefined ? opener.current : document.getElementById(`change-${id}`))?.focus())
   return <section className="part">
-    <p className="muted">A task that works on code gets a copy of a repository, on a branch of its own. The repository itself changes only when you say so, or when a bot may do everything without asking.</p>
+    <div className="with-why"><p className="muted">{say("Tasks work on a copy, on a branch of their own.")}</p><Why about={say("When a repository changes")}>The repository itself changes only when you say so, or when a bot may do everything without asking.</Why></div>
     {all ? all.length > 0 && <ul className="lines" ref={rows}>{all.map((r) => <li key={r.id} data-glide={r.id}><div><b>{r.name}</b><p className="small muted">{r.folder ?? r.address}, {r.base}</p></div>
       <button type="button" className="button" id={`change-${r.id}`} aria-expanded={open === r.id} aria-label={`Change ${r.name}`} onClick={() => { setSaid(""); setOpen(open === r.id ? undefined : r.id) }}>Change</button>
       {open === r.id && <Change of={r} onClose={(words) => { setOpen(undefined); setSaid(words); if (words.endsWith("removed.")) back(); else back(r.id) }} />}

@@ -19,11 +19,12 @@ import { choose, faceAs, faceIn, modelAs, modelIn, save, type, useEdit } from ".
 import { Rows } from "./lists.tsx"
 import { plain } from "./split.ts"
 import { Download } from "./memory.tsx"
+import { Titled, Why } from "./why.tsx"
 import { ModelMenu } from "./model.tsx"
 import { Slide } from "./slide.tsx"
 import { app, askMine, left, Over, putChat, same, sessions, take } from "./state.ts"
 import { AboutTask, isTask } from "./tasks.tsx"
-import { Costs, Fate, hints, LongText, tokensIn, useCarried } from "./texts.tsx"
+import { Costs, Fate, hints, LongText, tokensIn, weigh, useCarried } from "./texts.tsx"
 
 export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   if (!bot) return null
@@ -56,7 +57,7 @@ function Who({ bot }: { bot: Bot }) {
 }
 /** What goes with every message to it. Each opens in place. */
 function Texts({ bot, chat }: { bot: Bot; chat: string }) {
-  const what = useEdit(`${bot.id} instructions`).value ?? "", who = useEdit(`${bot.id} personality`).value ?? "", [open, setOpen] = useState<"instructions" | "personality">(), carried = useCarried({ chat }), about = useList("profile") ?? ""
+  const what = useEdit(`${bot.id} instructions`).value ?? "", who = useEdit(`${bot.id} personality`).value ?? "", [open, setOpen] = useState<"instructions" | "personality">(), carried = useCarried({ chat }), about = useList("profile") ?? "", roomy = !carried || weigh(carried, tokensIn(what, who), tokensIn(about)).left === "enough"
   const row = (id: "instructions" | "personality", name: string, text: string, hint: string) => <div className="drop" data-open={open === id || undefined}>
     <button type="button" className="pick" aria-expanded={open === id} onClick={() => setOpen(open === id ? undefined : id)}><Icon name="down" size={16} /><span className="words">{name}</span>{open !== id && <span className="at">{text ? plain(text.slice(0, 120)) : "Nothing yet"}</span>}</button>
     <Slide open={open === id}>{() => <LongText of={`${bot.id} ${id}`} label={name} unseen hint={hint} versions={`/v1/bots/${bot.id}/versions`} in={id} />}</Slide>
@@ -65,13 +66,13 @@ function Texts({ bot, chat }: { bot: Bot; chat: string }) {
     {row("instructions", "What it’s for", what, hints.instructions)}
     {row("personality", "Personality", who, hints.personality)}
     <div className="drop to"><a className="pick" {...linkTo({ id: "memory", bot: bot.id })}><Icon name="down" size={16} /><span className="words">What it remembers</span></a></div>
-    <p className="small muted"><Costs here={tokensIn(what, who)} others={tokensIn(about)} of={carried} bot={bot.name} /> A change counts from your next message.</p>
+    {(open !== undefined || !roomy) && <p className="small muted"><Costs here={tokensIn(what, who)} others={tokensIn(about)} of={carried} bot={bot.name} /> A change counts from your next message.</p>}
   </section>
 }
 /** Whether it may look on the web. Searching also needs the owner to have it on, for everyone. */
 function Web({ bot }: { bot: Bot }) {
   const web = useEdit(`${bot.id} web`), all = useList("web"), on = (web.edit?.why ? web.saved : web.value) === "true", id = useId()
-  return <section className="turn"><div><b id={id}>Use the web</b><p className="small muted" id={`${id}more`}>{bot.name} may search the web and open pages, and its commands may reach any public site. {all?.on === false && <>Searching is turned off for everyone here, so for now it only opens pages. </>}<a className="text-button" {...linkTo({ id: "settings", tab: "web" })}>What is sent</a></p>
+  return <section className="turn"><div><div className="with-why"><b id={id}>Use the web</b><Why about="Use the web">{bot.name} may search the web and open pages, and its commands may reach any public site. <a className="text-button" {...linkTo({ id: "settings", tab: "web" })}>What is sent</a></Why></div>{all?.on === false && <p className="small muted" id={`${id}more`}>{say("It only opens pages, because searching is turned off for everyone here.")}</p>}
     {web.edit?.why && <p className="problem small" role="alert">{web.edit.why} It stays as it was.</p>}
     {web.edit?.how === "waits" && <p className="small muted" role="status">Not saved yet. Until the connection is back, it stays as it was.</p>}</div>
     <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby={id} aria-describedby={`${id}more`} onClick={() => choose(`${bot.id} web`, String(!on))} /></section>
@@ -142,7 +143,7 @@ function Browses({ bot }: { bot: Bot }) {
   const failed = lost !== undefined && <section><p className="small" role="alert">What {bot.name} may do with a browser and with commands didn’t load{has && ", so what is here can be old"}. <span className="muted">{lost}</span></p><div><button type="button" className="button" aria-disabled={asking} onClick={() => { if (!asking) void look() }}>{asking ? "Loading" : "Try again"}</button></div></section>
   if (!has) return failed || null
   const wanted = (runs.value ?? bot.commands) as Bot["commands"], level = has.levels.includes(wanted) ? wanted : "contained"
-  return <>{failed}{(has.here || on) && <section><div className="turn"><div><b id={id}>Its own browser</b><p className="small muted" id={`${id}more`}>{has.here ? `${bot.name} can open pages, click and type. It keeps its sign-ins, and does things where it is signed in without asking.` : `${bot.name} can’t use it now, because Fenir can’t keep a browser apart on this computer.`}</p></div>
+  return <>{failed}{(has.here || on) && <section><div className="turn"><div><div className="with-why"><b id={id}>Its own browser</b>{has.here && <Why about="Its own browser">{bot.name} can open pages, click and type, and keeps its sign-ins.</Why>}</div><p className="small muted" id={`${id}more`}>{has.here ? say("It does things where it is signed in without asking.") : `${bot.name} can’t use it now, because Fenir can’t keep a browser apart on this computer.`}</p></div>
     <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby={id} aria-describedby={`${id}more`} onClick={() => choose(`${bot.id} browser`, String(!on))} /></div>
     {edit?.why && <p className="problem small" role="alert">{edit.why}</p>}
   </section>}
@@ -187,22 +188,20 @@ function Left({ chat, bot }: { chat: Chat; bot: Bot }) {
 type Allowed = { here: boolean; administer: boolean; levels: Bot["commands"][]; boxed: string | undefined; sites: { of: string; value: string; chat: boolean; giver: string | undefined }[] }
 function Default({ bot }: { bot: Bot }) {
   const [problem, setProblem] = useState("")
-  return <section><h2 className="label">Default model</h2>
+  return <section><Titled label name="Default model">Every chat with {bot.name} uses it, unless you pick another one there.</Titled>
     <div className="all-models"><ModelMenu bot={bot} chat={undefined} everywhere onProblem={setProblem} /></div>
     <p className="problem small" role="alert">{problem}</p>
-    <p className="small muted">Every chat with {bot.name} uses it, unless you pick another one there.</p>
   </section>
 }
 /** Its tasks can have another one, such as a cheaper one. */
 function ForTasks({ bot }: { bot: Bot }) {
   const key = `${bot.id} taskModel` as const, { value, edit, saved } = useEdit(key), models = useStore(app, (a) => a.models), [problem, setProblem] = useState(""), all = useRef<HTMLElement>(null)
   const model = modelIn((edit?.why ? saved : value) ?? ""), gone = !!model && !!models && !models.loading.includes(model.account) && !models.models.some((m) => same(m.ref, model))
-  return <section ref={all}><h2 className="label">{say("Model for tasks")}</h2>
+  return <section ref={all}><Titled label name={say("Model for tasks")}>{say("A cheaper model can do {name}’s tasks for much less, but may miss details in careful work. Scheduled tasks use it too, unless you chose a model for them. A change counts from the next task.", { name: bot.name })}</Titled>
     <div className="all-models"><ModelMenu bot={undefined} chat={undefined} picked={model} otherwise={say("Same as the chat")} tunes goes={`for ${bot.name}’s tasks`} side="left" onPick={(c) => { if (c) choose(key, modelAs(c)) }} onProblem={setProblem} /></div>
     {gone && <p className="small muted">{say("It can’t be used right now, so new tasks use the chat’s model.")}</p>}
     {edit?.how === "waits" && <p className="small muted" role="status">{say("Not saved yet. Until the connection is back, it stays as it was.")}</p>}
     <p className="problem small" role="alert">{edit?.why ? say("{why} It stays as it was.", { why: edit.why }) : problem}</p>
-    <p className="small muted">{say("A cheaper model can do {name}’s tasks for much less, but may miss details in careful work. Scheduled tasks use it too, unless you chose a model for them. A change counts from the next task.", { name: bot.name })}</p>
     {model && <div><button type="button" className="text-button" onClick={() => { choose(key, ""); all.current?.querySelector<HTMLElement>(".all-models button")?.focus() }}>{say("Use the chat’s model again")}</button></div>}
   </section>
 }
