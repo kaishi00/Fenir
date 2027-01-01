@@ -84,7 +84,7 @@ jobs:
           pnpm --filter @fenir/web build
           node scripts/release/bundle.ts ${{ runner.os == 'Linux' && 'linux-x64' || 'mac-arm64' }} 0.0.1 "$RUNNER_TEMP"
           mkdir "$RUNNER_TEMP/unpacked"
-          tar -C "$RUNNER_TEMP" -cJf "$RUNNER_TEMP/fenir.tar.xz" $(cd "$RUNNER_TEMP" && ls -d fenir-0.0.1-*)
+          tar -C "$RUNNER_TEMP" -cJf "$RUNNER_TEMP/fenir.tar.xz" "$(cd "$RUNNER_TEMP" && ls -d fenir-0.0.1-*)"
           tar -C "$RUNNER_TEMP/unpacked" -xf "$RUNNER_TEMP/fenir.tar.xz"
           said=$(cd / && PATH=/usr/bin:/bin:/usr/sbin:/sbin sudo sh "$RUNNER_TEMP"/unpacked/fenir-*/scripts/setup/server.sh)
           grep '"version":"0.0.1"' /opt/fenir/release.json
