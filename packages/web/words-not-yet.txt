@@ -41,11 +41,6 @@ packages/web/src/chats/texts.tsx
 packages/web/src/chats/tune.tsx
 packages/web/src/chats/waits.tsx
 packages/web/src/chats/watching.ts
-packages/web/src/faces/chooser.tsx
-packages/web/src/faces/files.ts
-packages/web/src/faces/gif.ts
-packages/web/src/faces/make.ts
-packages/web/src/faces/pictures.ts
 packages/web/src/files/files.tsx
 packages/web/src/files/made.tsx
 packages/web/src/files/page.tsx
