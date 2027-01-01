@@ -62,14 +62,18 @@ export function openai(t: TestContext, change: { token?: (body: URLSearchParams,
     const body = /\/oauth2?\//.test(url) ? Object.fromEntries(new URLSearchParams(raw)) : raw ? JSON.parse(raw) : undefined
     sent.push({ url, body, ...(token ? { token } : {}), ...(request.headers.has("session-id") ? { session: request.headers.get("session-id")! } : {}) })
     if (url.endsWith("/openid-configuration")) return json({ revocation_endpoint: change.endpoint ?? (url.startsWith("https://auth.x.ai/") ? "https://auth.x.ai/oauth2/revoke" : undefined) ?? "https://auth.openai.com/api/accounts/oauth/revoke" })
+    const { signal } = request, given = Promise.withResolvers<never>()
+    signal.addEventListener("abort", () => given.reject(signal.reason), { once: true })
+    given.promise.catch(() => {}) // an answer that fails at once leaves nobody waiting for it
+    const answered = (r: Reply) => { waiting.add(request); return Promise.race([r, given.promise]).finally(() => waiting.delete(request)) }
     if (url === "https://auth.x.ai/oauth2/device/code") {
       const n = ++codes
-      return change.xai?.code?.() ?? json({ device_code: `device-secret-${n}`, user_code: `CODE-${n}`, verification_uri: "https://accounts.x.ai/oauth2/device", verification_uri_complete: `https://accounts.x.ai/oauth2/device?user_code=CODE-${n}`, expires_in: 1800, interval: 1 })
+      return answered(change.xai?.code?.() ?? json({ device_code: `device-secret-${n}`, user_code: `CODE-${n}`, verification_uri: "https://accounts.x.ai/oauth2/device", verification_uri_complete: `https://accounts.x.ai/oauth2/device?user_code=CODE-${n}`, expires_in: 1800, interval: 1 }))
     }
     if (url === "https://auth.x.ai/oauth2/token") {
       if (body.grant_type === "refresh_token") renewals.push(body.refresh_token)
       const n = ++tokens
-      return change.xai?.token?.(body, n) ?? json({ access_token: `grok-access-secret-${n}`, refresh_token: `grok-refresh-secret-${n}`, expires_in: 3600 })
+      return answered(change.xai?.token?.(body, n) ?? json({ access_token: `grok-access-secret-${n}`, refresh_token: `grok-refresh-secret-${n}`, expires_in: 3600 }))
     }
     if (/\/oauth2?\/revoke$/.test(url)) return change.revoke?.() ?? json({})
     if (url.endsWith("/oauth/token")) {
@@ -80,9 +84,6 @@ export function openai(t: TestContext, change: { token?: (body: URLSearchParams,
         expires_in: 3600, scope: "openid chatgpt.tokens.use.direct",
       })
     }
-    const { signal } = request, given = Promise.withResolvers<never>()
-    signal.addEventListener("abort", () => given.reject(signal.reason), { once: true })
-    const answered = (r: Reply) => { waiting.add(request); return Promise.race([r, given.promise]).finally(() => waiting.delete(request)) }
     if (url === "https://api.openai.com/v1/responses") return answered(change.model?.(body, ++asked) ?? says([words("Hello")]))
     if (url === "https://api.openai.com/v1/models") return answered(change.models?.() ?? json({ models: offered }))
     if (url === "https://api.x.ai/v1/responses") return answered((change.xai?.model ?? change.model)?.(body, ++asked) ?? says([words("Hello")]))

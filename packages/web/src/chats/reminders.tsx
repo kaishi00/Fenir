@@ -1,5 +1,5 @@
 // Reminders and scheduled tasks: what a bot set or would like to, a reminder that came, and all that are still to come.
-import { longestJob, longestReminder, object, parseSchedule, type Bot, type Choice, type Job, type Planned, type Reminded, type Repeat, type Schedule } from "@fenir/protocol"
+import { planAccounts, longestJob, longestReminder, object, parseSchedule, type Bot, type Choice, type Job, type Planned, type Reminded, type Repeat, type Schedule } from "@fenir/protocol"
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
@@ -183,7 +183,7 @@ const repeats: { id: string; name: string; repeat: Repeat | null }[] = [
 const Field = ({ name, children }: { name: string; children: (id: string) => ReactNode }) => { const id = useId(); return <div className="field"><label htmlFor={id}>{name}</label>{children(id)}</div> }
 /** A clock here in an hour, on the hour. */
 const soon = () => { const at = new Date(Date.now() + 3_600_000), d = new Date(at.getTime() - at.getTimezoneOffset() * 60_000); return `${d.toISOString().slice(0, 13)}:00` }
-const planOf: Record<string, string | undefined> = { claude: "Claude", chatgpt: "ChatGPT", grok: "Grok" }
+const planOf: Record<string, string | undefined> = { claude: "Claude", chatgpt: "ChatGPT", [planAccounts.grok]: "Grok" }
 /** To set one, or to change one. */
 function Form({ of: s, work = !!s?.job, bots, own, onClose, onSaved }: { of?: Schedule; work?: boolean; bots: Bot[]; own: string | null; onClose: () => void; onSaved: (s: Schedule) => void }) {
   const same = repeats.find((r) => JSON.stringify(r.repeat) === JSON.stringify(s?.repeat ?? null)), choices = same ? repeats : [...repeats, { id: "kept", name: often(s!.repeat!), repeat: s!.repeat }]

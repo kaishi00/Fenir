@@ -50,10 +50,10 @@ function belongs(address: string, opened: string): boolean {
   return !!at && !!end && at.origin === end.origin && at.pathname === end.pathname && at.searchParams.get("state") === want.get("state")
 }
 
-export function openPlan(id: PlanId, server: Server, o: { giveUpAfterMs?: number; answerWithinMs?: number } = {}): Plan {
+export function openPlan(id: PlanId, server: Server, o: { giveUpAfterMs?: number; withinMs?: number } = {}): Plan {
   const { provider, name, note, left, onePort, ...kind } = kinds[id], setting = `${id}-others`
-  // Where no port is held, it lasts as long as the code does. The library looks at the time only between two requests, so one that stands still would hold it up for longer.
-  const giveUpAfterMs = o.giveUpAfterMs ?? (onePort ? 10 * 60_000 : undefined), answerWithinMs = o.answerWithinMs ?? 30_000
+  // Where no port is held, it lasts as long as the code does.
+  const giveUpAfterMs = o.giveUpAfterMs ?? (onePort ? 10 * 60_000 : undefined)
   /** By person, or only one where it holds a port. */
   const running = new Map<string, Running>(), newest = new Map<string, NowSigningIn>()
   const slot = (a: Access) => (onePort ? "" : a.person)
@@ -136,12 +136,11 @@ export function openPlan(id: PlanId, server: Server, o: { giveUpAfterMs?: number
     let opened: string | undefined
     const done = (async () => {
       if (earlier) await end(earlier)
-      const endAfter = (ms: number, why = "The sign-in took too long. Start again.") => setTimeout(() => stop.abort(new Refused(why)), ms)
-      let late = giveUpAfterMs === undefined ? endAfter(answerWithinMs, `${name} doesn't answer right now. Try again later.`) : endAfter(giveUpAfterMs)
+      const late = giveUpAfterMs === undefined ? undefined : setTimeout(() => stop.abort(new Refused("The sign-in took too long. Start again.")), giveUpAfterMs)
       try {
         await pi.signIn({
-          host: server.setting("host", randomUUID), signal: stop.signal, pasted: pasted.promise,
-          open: (url, code, seconds) => { opened = url; if (giveUpAfterMs === undefined) { clearTimeout(late); if (seconds !== undefined) late = endAfter(seconds * 1000 + answerWithinMs) }; page.resolve({ url, ...(code === undefined ? {} : { code }) }) },
+          host: server.setting("host", randomUUID), signal: stop.signal, pasted: pasted.promise, withinMs: o.withinMs,
+          open: (url, code) => { opened = url; page.resolve({ url, ...(code === undefined ? {} : { code }) }) },
         })
         now.worked = true
       } finally { clearTimeout(late) }

@@ -83,8 +83,10 @@ export type SignIn = {
   /** This server's own random UUID, always the same. */
   host: string
   signal: AbortSignal
-  /** Called once, with the address the person opens. `code`: what that page shows, where nothing has to be brought back from it. `seconds`: how long it can be used. */
-  open(url: string, code?: string, seconds?: number): void
+  /** Called once, with the address the person opens. `code`: what that page shows, where nothing has to be brought back from it. */
+  open(url: string, code?: string): void
+  /** How long one request may stand still, where a code is asked for. */
+  withinMs?: number | undefined
   /** The address their browser ended at, if they paste it. Only ChatGPT's page needs that. */
   pasted: Promise<string>
 }

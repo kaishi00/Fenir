@@ -1,17 +1,15 @@
 // Each person's own ChatGPT or Grok plan.
 import type { PlanId } from "@fenir/engine"
-import { object, text } from "@fenir/protocol"
+import { object, planAccounts, text } from "@fenir/protocol"
 import { BadRequest, route, type Context } from "../http.ts"
-import { Refused } from "../commands.ts"
 import type { Access } from "../storage.ts"
 
 // A sign-in belongs to one person, so these work on whoever asks and name nobody.
 const own = (c: Context): Access => c.server.access(c.person(), c.server.personalSpace(c.person()))
 /** Starts one, and tells the person's apps once it worked, which can be after they left the page. */
 async function start(c: Context, id: PlanId) {
-  if (c.models.taken(own(c), id)) throw new Refused(`An account that was added here has the ID "${id}", which these plans need. Whoever added it has to remove it and add it again. Then you can sign in.`)
   const a = own(c), { done, finish: _, cancel: __, ...now } = await c.plans[id].startSignIn(a)
-  done.then(() => { c.models.again(a, id); c.updates.tell("models", a.person) }, () => {})
+  done.then(() => { c.models.again(a, planAccounts[id]); c.updates.tell("models", a.person) }, () => {})
   return now
 }
 
@@ -24,15 +22,15 @@ for (const id of ["chatgpt", "grok"] as const) {
     const a = own(c), { on } = object(c.body, "body"), plan = c.plans[id]
     if (typeof on !== "boolean") throw new BadRequest("on has to be true or false")
     plan.allowOthers(a, on)
-    c.models.again(undefined, id)
+    c.models.again(undefined, planAccounts[id])
     c.updates.tell("models")
     return { others: plan.others(), note: plan.note }
   })
   route(`${id}-models`, "GET", `/v1/${id}/models`, async (c) => ({ models: await c.plans[id].models(own(c), c.gone) }))
   route(`${id}-check`, "POST", `/v1/${id}/check`, (c) => c.plans[id].check(own(c), text(object(c.body, "body").model, "model"), c.gone))
   route(`${id}-sign-out`, "DELETE", `/v1/${id}`, async (c) => {
-    const a = own(c), taken = c.models.taken(a, id), { revoked } = await c.plans[id].signOut(a)
-    if (!taken) c.models.forget(a, id)
+    const a = own(c), { revoked } = await c.plans[id].signOut(a)
+    c.models.forget(a, planAccounts[id])
     c.updates.tell("models", a.person)
     return { revoked, ...(revoked ? {} : { note: c.plans[id].left }) }
   })

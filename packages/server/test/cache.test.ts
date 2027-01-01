@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { test, type TestContext } from "node:test"
 import type { Provider } from "@fenir/engine"
-import { parseAsked } from "@fenir/protocol"
+import { planAccounts, parseAsked } from "@fenir/protocol"
 import { keeps, type Finds } from "../../../e2e/keeps.ts"
 import { provider } from "../../../e2e/provider.ts"
 import { app, type App, type Device } from "./app.ts"
@@ -79,7 +79,7 @@ test("as a chat goes on, its provider finds nearly all of it: a Grok plan", { ta
   } })
   const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), chats = [await a.chat(ana), await a.chat(ana)]
   a.server.space(a.server.access(ana.person, ana.space)).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('xai', ?)").run(a.server.secrets.seal(JSON.stringify({ type: "oauth", access: "grok-access-secret", refresh: "grok-refresh-secret", expires: Date.now() + 1e9 }), `sign-in/${ana.space}/xai`))
-  for (const chat of chats) await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "grok", model: "grok-4.7" } })
+  for (const chat of chats) await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account: planAccounts.grok, model: "grok-4.7" } })
   await check(t, a, ana, chats)
 })
 

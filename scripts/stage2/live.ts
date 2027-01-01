@@ -3,7 +3,7 @@
 import { randomBytes, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { parseAccount, parseAccounts, parseAsked, parseBots, parseChat, parseMessages, parseModels, type Account, type Asked, type Message, type ModelRef, type Offered } from "@fenir/protocol"
+import { planAccounts, parseAccount, parseAccounts, parseAsked, parseBots, parseChat, parseMessages, parseModels, type Account, type Asked, type Message, type ModelRef, type Offered } from "@fenir/protocol"
 import { look, type Db } from "../../packages/server/src/storage.ts"
 import { Answered, must, needs, pause, until, type Api } from "../checks.ts"
 
@@ -58,7 +58,7 @@ const refusal = (e: Error): string => { if (e instanceof Answered && e.status < 
 /** Waits for all of them, also when one failed, because each has a chat to delete. */
 async function every<T>(all: Promise<T>[]): Promise<T[]> { await Promise.allSettled(all); return Promise.all(all) }
 /** Someone's own plans, which aren't among their accounts. They have no key or address to try a wrong one of. */
-export const plans = [{ kind: "plan", id: "chatgpt", name: "ChatGPT" }, { kind: "plan", id: "grok", name: "Grok" }] as const
+export const plans = [{ kind: "plan", id: "chatgpt", name: "ChatGPT" }, { kind: "plan", id: planAccounts.grok, name: "Grok" }] as const
 async function modelOf(l: Live, a: Account | (typeof plans)[number]): Promise<Offered> {
   const { models } = parseModels(await l.owner.api("GET", "/v1/models")), all = models.filter((m) => m.ref.account === a.id)
   const model = all.find((m) => wanted(l, m))
@@ -69,7 +69,7 @@ async function modelOf(l: Live, a: Account | (typeof plans)[number]): Promise<Of
 
 /** Signs in, asks, signs out, and does it again from a phone. */
 export async function grok(l: Live): Promise<string> {
-  const api = l.owner.api, plan = plans.find((p) => p.id === "grok")!
+  const api = l.owner.api, plan = plans.find((p) => p.id === planAccounts.grok)!
   let revoked = true, said = ""
   for (const device of ["this computer", "your phone"]) {
     if ((await api("GET", "/v1/grok")).signedIn) revoked = (await api("DELETE", "/v1/grok")).revoked && revoked

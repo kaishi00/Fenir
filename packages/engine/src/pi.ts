@@ -10,6 +10,7 @@ import { googleProvider } from "@earendil-works/pi-ai/providers/google"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter"
 import { xaiProvider } from "@earendil-works/pi-ai/providers/xai"
+import { signInWithCode, type Device } from "./device.ts"
 import { cacheWord, effortOf, effortsOf, guarded, listed, lookedUp, looksUp, passing, retryAt, said, distrustedIn, unreachedIn, whyIn, type Endpoint, type Provider } from "./providers.ts"
 import { efforts, EngineError, type Answer, type Asker, type AskRequest, type Effort, type Engine, type Message, type Model, type Picture, type PlanId, type SignIns, type Tokens, type ToolCall, type Wait } from "./types.ts"
 
@@ -17,8 +18,8 @@ export * from "./loop.ts"
 export { passing, providerIds, providers, styles, tidyAddress, type Endpoint, type Provider, type Style } from "./providers.ts"
 export * from "./types.ts"
 
-/** `client`: what the library signs in as, where a saved sign-in doesn't say it. `offered`: the models in what the plan's own list says. `known` is what the library knows of one. */
-type Plan = { provider: string; name: string; issuer: string; client?: string; sells: () => PiProvider; offered(list: any, known: (id: string) => PiModel<Api> | undefined): Model[] }
+/** `device`: how one signs in with a code, where the library's own way isn't used. `offered`: the models in what the plan's own list says. `known` is what the library knows of one. */
+type Plan = { provider: string; name: string; issuer: string; device?: Omit<Device, "name">; sells: () => PiProvider; offered(list: any, known: (id: string) => PiModel<Api> | undefined): Model[] }
 const plans: Record<PlanId, Plan> = {
   chatgpt: {
     provider: "openai", name: "ChatGPT", issuer: "https://auth.openai.com", sells: openaiProvider,
@@ -33,9 +34,11 @@ const plans: Record<PlanId, Plan> = {
       })
     },
   },
-  // The library signs in with the public client of xAI's own Grok Build, as the assistants that xAI names do: https://grok.com/news/grok-openclaw
+  // This signs in, as the library does, with the public client of xAI's own Grok Build, as the assistants that xAI names do: https://grok.com/news/grok-openclaw
   grok: {
-    provider: "xai", name: "Grok", issuer: "https://auth.x.ai", client: "b1a00492-073a-47ea-816f-4c329264a828", sells: xaiProvider,
+    provider: "xai", name: "Grok", issuer: "https://auth.x.ai",
+    device: { codeAt: "https://auth.x.ai/oauth2/device/code", tokenAt: "https://auth.x.ai/oauth2/token", client: "b1a00492-073a-47ea-816f-4c329264a828", scope: "openid profile email offline_access grok-cli:access api:access" },
+    sells: xaiProvider,
     // It also lists models that only draw or speak, which the library leaves out.
     offered: (list, find) => (list as { data: { id: string }[] }).data.flatMap(({ id }) => { const m = find(id); return m ? [{ id, name: m.name, context: m.contextWindow, ...seesOf(m), ...cacheOf(m), ...choices(m, {}) }] : [] }),
   },
@@ -170,10 +173,15 @@ export function openPlanEngine(id: PlanId, signIns: SignIns): Engine {
     },
 
     async signIn(s) {
+      if (plan.device) {
+        const given = await signInWithCode({ name, ...plan.device }, s.signal, s.open, s.withinMs)
+        await credentials.modify(provider, async () => { s.signal.throwIfAborted(); return { type: "oauth", ...given } }, { signal: s.signal })
+        return
+      }
       try {
         await models.login(provider, "oauth", {
           signal: s.signal,
-          notify: (e: AuthEvent) => { if (e.type === "auth_url") s.open(e.url); else if (e.type === "device_code") s.open(e.verificationUri, e.userCode, e.expiresInSeconds) },
+          notify: (e: AuthEvent) => { if (e.type === "auth_url") s.open(e.url) },
           prompt: (p) => {
             if (p.type !== "manual_code") throw new Error("Unexpected question during sign-in")
             const { promise, resolve, reject } = Promise.withResolvers<string>()
@@ -357,25 +365,23 @@ const statusOf = (e: unknown) => Number(/ failed \((?:HTTP )?(\d{3})\)/.exec((e 
 /** Pi's messages can hold the whole answer of the sign-in service, so only what is known to be safe goes on. */
 function signInProblem(name: string, e: Error): EngineError {
   if (e.message.includes("is in use")) return new EngineError("port-busy", "Another program on the server is using port 1455, which a ChatGPT sign-in needs.")
-  if (/device code expired|timed out/.test(e.message)) return new EngineError("sign-in-failed", "The sign-in took too long. Start again.")
   const status = statusOf(e)
   const refused = /authorization failed: ([a-z_]{1,40})$/.exec(e.message)?.[1]
   const why = refused ? `${name} refused it (${refused})`
-    : e.message.endsWith("was denied") ? `it was refused on ${name}'s page`
     : status ? `${name} answered with an error (${status})`
     : /callback URL|state|authorization code|client ID/.test(e.message) ? "that isn't the address this sign-in ended at"
     : `${name} couldn't be reached or gave an unexpected answer`
   return new EngineError("sign-in-failed", `The sign-in didn't work: ${why}. Start again.`)
 }
 
-async function revoke({ issuer, client }: Plan, c: Extract<Credential, { type: "oauth" }>): Promise<boolean> {
+async function revoke({ issuer, device }: Plan, c: Extract<Credential, { type: "oauth" }>): Promise<boolean> {
   try {
     const signal = AbortSignal.timeout(15_000)
     const found = await fetch(`${issuer}/.well-known/openid-configuration`, { signal })
     const { revocation_endpoint: at } = (await found.json()) as { revocation_endpoint: string }
     // The token goes to the service that made it and nowhere else.
     if (new URL(at).origin !== issuer) return false
-    const body = new URLSearchParams({ token: c.refresh, token_type_hint: "refresh_token", client_id: client ?? String(c.clientId) })
+    const body = new URLSearchParams({ token: c.refresh, token_type_hint: "refresh_token", client_id: device?.client ?? String(c.clientId) })
     return (await fetch(at, { method: "POST", body, signal, redirect: "error" })).ok
   } catch {
     return false

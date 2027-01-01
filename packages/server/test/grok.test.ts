@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
-import { randomUUID } from "node:crypto"
 import { inspect } from "node:util"
 import { test, type TestContext } from "node:test"
 import type { AskRequest, Message, Reason } from "@fenir/engine"
 import { provider } from "../../../e2e/provider.ts"
 import { folder, until } from "../../runner/test/helpers.ts"
+import { planAccounts } from "@fenir/protocol"
 import { openPlan } from "../src/plans.ts"
 import { openServer, type Access } from "../src/storage.ts"
 import { app } from "./app.ts"
@@ -103,18 +103,23 @@ test("a sign-in that ends without working says why, and a new one ends the one b
 test("xAI can't be asked for a code", async (t) => {
   const { grok, ana } = setup(t)
   openai(t, { xai: { code: () => json({ error: "slow" }, 503) } })
-  await assert.rejects(grok.startSignIn(ana), { message: "The sign-in didn't work: Grok answered with an error (503). Start again." })
+  await assert.rejects(grok.startSignIn(ana), { message: "Grok doesn't answer right now. Try again in a moment." })
 })
 
-test("xAI that stands still holds a sign-in up neither before its code nor after it", async (t) => {
-  const { grok, ana } = setup(t, { answerWithinMs: 200 })
-  let code: (() => Promise<Response>) | undefined = () => new Promise(() => {}) as Promise<Response>
-  const real = openai(t, { xai: { code: () => code?.() as any ?? json({ device_code: "d", user_code: "CODE", verification_uri: "https://accounts.x.ai/oauth2/device", expires_in: 1.2, interval: 1 }), token: () => new Promise(() => {}) as any } })
-  await assert.rejects(grok.startSignIn(ana), /Grok doesn't answer right now/)
-  code = undefined
+test("a connection that breaks or stands still doesn't end a sign-in while its code is good, and never holds it up for longer", { tags: ["grok.sign-in"] }, async (t) => {
+  const { grok, ana } = setup(t, { withinMs: 200 }), never = () => new Promise<Response>(() => {}) as any
+  let codes = 0, asked = 0, lasts = 1800, broken: (() => any)[] = [never, () => { throw new TypeError("fetch failed") }, () => json({}, 503)]
+  openai(t, { xai: {
+    code: () => (++codes === 1 ? never() : json({ device_code: "d", user_code: "CODE", verification_uri: "https://accounts.x.ai/oauth2/device", expires_in: lasts, interval: 1 })),
+    token: (_, n) => broken[asked++]?.() ?? given(n),
+  } })
+  await (await grok.startSignIn(ana)).done
+  assert.deepEqual([codes, asked, grok.signedIn(ana)], [2, 4, true])
+
+  lasts = 1.3
+  broken = Array(20).fill(never)
   const s = await grok.startSignIn(ana)
   await assert.rejects(s.done, /took too long/)
-  assert.ok(real.sent.some((x) => x.url.endsWith("/token")))
   assert.match(grok.nowSignIn(ana)!.problem!, /took too long/)
 })
 
@@ -173,11 +178,11 @@ test("signing in through the app puts its models on the person's list, and a use
   const { id, code } = await a.ok(ben, "POST", "/v1/grok/sign-in")
   assert.match(code, /^CODE-/)
   assert.equal((await a.ok(ben, "GET", "/v1/grok/sign-in")).now.id, id)
-  const grokOf = async (d: typeof ana) => (await a.ok(d, "GET", "/v1/models")).models.filter((m: any) => m.ref.account === "grok").map((m: any) => m.accountName)
+  const grokOf = async (d: typeof ana) => (await a.ok(d, "GET", "/v1/models")).models.filter((m: any) => m.ref.account === planAccounts.grok).map((m: any) => m.accountName)
   await until("the list", async () => (await grokOf(ben)).length === 2)
   assert.deepEqual([await grokOf(ben), await grokOf(ana)], [["Grok plan", "Grok plan"], []])
   const chat = await a.chat(ben)
-  await a.ok(ben, "PATCH", `/v1/chats/${chat}`, { model: { account: "grok", model } })
+  await a.ok(ben, "PATCH", `/v1/chats/${chat}`, { model: { account: planAccounts.grok, model } })
   await a.send(ben, chat, "Hi")
   assert.equal((await a.answered(ben, chat)).text, "Hello")
   empty = true
@@ -187,25 +192,36 @@ test("signing in through the app puts its models on the person's list, and a use
   assert.deepEqual(await grokOf(ben), [])
 })
 
-test("an account that was called grok before there were Grok plans goes on working, also where it is shared", async (t) => {
+test("an account that was called grok before there were Grok plans is another one, and nothing of a plan's chat ever goes there", { tags: ["grok.sign-in"] }, async (t) => {
   const ai = openai(t), p = await provider()
   t.after(() => p.close())
-  const a = await app(t), ana = a.person("Ana", "owner"), ben = a.person("Ben"), id = randomUUID()
-  await a.ok(ana, "POST", "/v1/accounts", { id, kind: "address", address: p.address })
-  await a.ok(ana, "PUT", `/v1/accounts/${id}/share`, { on: true })
-  // No new one can be called that, so this is what an older Fenir saved.
-  for (const [table, column] of [["accounts", "id"], ["lists", "account"]]) a.db(ana).prepare(`UPDATE ${table} SET ${column} = 'grok'`).run()
-  a.server.db.exec("UPDATE shares SET account = 'grok'")
-  for (const d of [ana, ben]) {
-    await until("its model", async () => (await a.ok(d, "GET", "/v1/models")).models.some((m: any) => m.ref.account === "grok" && m.ref.model === "small"))
-    const chat = await a.chat(d)
-    await a.ok(d, "PATCH", `/v1/chats/${chat}`, { model: { account: "grok", model: "small" } })
-    await a.send(d, chat, "Hi")
-    assert.equal((await a.answered(d, chat)).state, "done")
-    const no = await a.call(d, "POST", "/v1/grok/sign-in")
-    assert.deepEqual([no.status, /has the ID "grok"/.test(no.body.error)], [409, true])
-    await a.ok(d, "DELETE", "/v1/grok")
-    assert.ok((await a.ok(d, "GET", "/v1/models")).models.some((m: any) => m.ref.account === "grok"))
-  }
-  assert.deepEqual(ai.sent, [])
+  p.models = [{ id: model }]
+  const a = await app(t), ana = a.person("Ana", "owner"), ben = a.person("Ben")
+  const refs = async (d: typeof ana) => [...new Set((await a.ok(d, "GET", "/v1/models")).models.map((m: any) => m.ref.account))].filter((x) => x === "grok" || x === planAccounts.grok)
+  await a.ok(ben, "POST", "/v1/grok/sign-in")
+  await until("the list", async () => (await refs(ben)).length === 1)
+  const chat = await a.chat(ben)
+  await a.ok(ben, "PATCH", `/v1/chats/${chat}`, { model: { account: planAccounts.grok, model } })
+  await a.send(ben, chat, "Only for xAI")
+  await a.answered(ben, chat)
+
+  // The same model in an account with that name, shared with Ben later.
+  await a.ok(ana, "POST", "/v1/accounts", { id: "grok", kind: "address", address: p.address })
+  await a.ok(ana, "PUT", "/v1/accounts/grok/share", { on: true })
+  await until("both", async () => (await refs(ben)).length === 2)
+  const other = await a.chat(ben)
+  await a.ok(ben, "PATCH", `/v1/chats/${other}`, { model: { account: "grok", model } })
+  await a.send(ben, other, "Hi")
+  assert.equal((await a.answered(ben, other)).state, "done")
+  const before = p.asked.length
+  assert.ok(before)
+
+  await a.ok(ben, "DELETE", "/v1/grok")
+  await a.send(ben, chat, "And this")
+  assert.equal((await a.answered(ben, chat)).state, "failed")
+  assert.deepEqual([p.asked.length, await refs(ben), ai.asks().length], [before, ["grok"], 1])
+  // The one who has the other account can sign in to a plan too.
+  await a.ok(ana, "POST", "/v1/grok/sign-in")
+  await until("both for Ana", async () => (await refs(ana)).length === 2)
+  assert.equal((await a.call(ana, "POST", "/v1/accounts", { id: planAccounts.grok, kind: "address", address: p.address })).status, 409)
 })

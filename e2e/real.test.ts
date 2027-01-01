@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
-import { parseBots } from "@fenir/protocol"
+import { planAccounts, parseBots } from "@fenir/protocol"
 import { openClaude } from "../packages/server/src/claude.ts"
 import { open, openServer, type Server } from "../packages/server/src/storage.ts"
 import { folder, until } from "../packages/runner/test/helpers.ts"
@@ -160,7 +160,7 @@ test("the check of a Grok plan signs in twice and out in between, and says why a
   let signedIn = true, n = 0, problem: string | null = null
   const as = (x: unknown, from: string, to: string) => JSON.parse(JSON.stringify(x ?? null).replaceAll(`"${from}"`, `"${to}"`))
   l.owner.api = (async (method: any, at: string, body: any) => {
-    if (!at.startsWith("/v1/grok")) return as(await real(method, at, body && as(body, "grok", home)), home, "grok")
+    if (!at.startsWith("/v1/grok")) return as(await real(method, at, body && as(body, planAccounts.grok, home)), home, planAccounts.grok)
     asked.push(`${method} ${at}`)
     if (method === "DELETE") { signedIn = false; return { revoked: true } }
     if (method === "POST") { signedIn = !problem; return { id: `s${++n}`, url: "https://accounts.x.ai/device", code: `CODE-${n}` } }

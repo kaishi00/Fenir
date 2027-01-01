@@ -1,4 +1,4 @@
-import { parseAccount, object, type Account } from "@fenir/protocol"
+import { planAccounts, parseAccount, object, type Account } from "@fenir/protocol"
 import { useId, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { app } from "../chats/state.ts"
@@ -52,7 +52,7 @@ export function ModelsPage({ me }: { me: Me }) {
     <section className="part">
       {none && <p className="muted">{models && !models.models.length && !models.loading.length ? "Nobody can answer you yet. Add the first one." : "None of your own yet."}</p>}
       {accounts || planIn || claude?.signedIn ? <ul className="lines" ref={rows}>
-        {plans.map(([id, name, plan]) => plan?.signedIn && <Line key={id} id={id} name={`${name} plan`} what={plan.allowed ? "Signed in. Only your own chats can use it." : "Signed in, but plans of your own are turned off here."} state={plan.allowed ? "" : "Turned off"} why={why(id)} open={open === id} onOpen={change}>
+        {plans.map(([id, name, plan]) => plan?.signedIn && <Line key={id} id={id} name={`${name} plan`} what={plan.allowed ? "Signed in. Only your own chats can use it." : "Signed in, but plans of your own are turned off here."} state={plan.allowed ? "" : "Turned off"} why={why(planAccounts[id])} open={open === id} onOpen={change}>
           <Remove name={`your ${name} plan`} verb="Sign out" path={`/v1/${id}`} onGone={(x) => { put(id, (p) => ({ ...p, signedIn: false })); const { note } = object(x, "answer"); gone(typeof note === "string" ? note : `You’re signed out of ${name}.`) }} />
         </Line>)}
         {claude?.signedIn && <Line id="claude" name="Claude plan" what={claude.on ? "Signed in, in Claude Code on Fenir’s computer. Only your own chats can use it." : "Signed in, but Claude plans are turned off here."} state={claude.on ? "" : "Turned off"} why={why("claude")} open={open === "claude"} onOpen={change}>
