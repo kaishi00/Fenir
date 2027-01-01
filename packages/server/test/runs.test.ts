@@ -480,6 +480,12 @@ describe("a bot that acts on a result", { tags: ["schedule.act"] }, () => {
     assert.deepEqual([(await one(id)).schedule.state, await others()], ["on", []])
   })
 
+  test("a result can't choose another model, unless the person named it for that", async (t) => {
+    const { acts, others } = await release(t)
+    assert.match(await acts(first, { ...friday, task: { title: "Release 5 on Friday", model: "Stand-in 2" } }), /they didn't name this model|there is no model/)
+    assert.deepEqual(await others(), [])
+  })
+
   test("what the person set for something like it gets a card, not a change", async (t) => {
     const { acts, a, ana, bot, one } = await release(t), own = randomUUID()
     await a.ok(ana, "POST", "/v1/schedules", { id: own, bot: bot.id, words: "Release 5 party", at: "2027-02-01T07:00" })
@@ -584,16 +590,29 @@ describe("setting a scheduled task", { tags: ["schedule.run", "remind.consent"] 
     await a.send(ana, chat, input.quote)
     assert.match((await a.answered(ana, chat)).text, /^Set\. r-[0-9a-f]{8} task "Weather report": Look up/)
     const [s] = await all()
-    assert.deepEqual([s!.state, s!.job], ["on", { title: "Weather report", to: "inbox", act: null, tell: "always", model: null }])
+    assert.deepEqual([s!.state, s!.job], ["on", { title: "Weather report", to: "inbox", act: null, tell: "always", model }])
     a.ai.next.push({ name: "reminder", input: { do: "change", code: `r-${s!.id.slice(0, 8)}`, task: { to: "bot-chat" }, quote: "put the weather report into our chat" } })
     await a.send(ana, chat, "Please put the weather report into our chat")
     await a.answered(ana, chat)
-    assert.deepEqual([(await all())[0]!.job, (await all())[0]!.words], [{ title: "Weather report", to: "bot-chat", act: null, tell: "always", model: null }, input.text])
+    assert.deepEqual([(await all())[0]!.job, (await all())[0]!.words], [{ title: "Weather report", to: "bot-chat", act: null, tell: "always", model }, input.text])
     a.ai.next.push({ name: "reminder", input: { ...input, text: "Something else", quote: "never said" } })
     await a.send(ana, chat, "What a day")
     await a.answered(ana, chat)
     assert.ok((await all()).some((x) => x.words === "Something else" && x.state === "proposed" && x.next === null))
     assert.equal((await a.call(ana, "PATCH", `/v1/schedules/${s!.id}`, { job: null })).status, 409, "it can't become a reminder")
+  })
+
+  test("with the model that the person names, which nothing it read can choose, and no guess where that isn't clear", async (t) => {
+    const { a, ana, chat } = await setup(t), job = async () => parseSchedules(await a.ok(ana, "GET", "/v1/schedules")).schedules[0]?.job
+    const ask = async (text: string, input: object) => { a.ai.next.push({ name: "reminder", input: { at: "2027-01-05T07:00", ...input, quote: text } }); await a.send(ana, chat, text); return (await a.answered(ana, chat)).text }
+    const set = { do: "set", text: "Check the price of the lamp", repeat: { unit: "day", every: 1 } }, all = ((await a.ok(ana, "GET", "/v1/models")).models as { ref: object; name: string }[]), other = all.find((m) => m.name !== all.find((x) => JSON.stringify(x.ref) === JSON.stringify(model))!.name)!
+    assert.match(await ask("Check the price of the lamp every morning with Nonsense 9", { ...set, task: { title: "Lamp price", model: "Nonsense 9" } }), /there is no model "Nonsense 9".*They can use/)
+    assert.equal(await job(), undefined)
+    assert.match(await ask(`Check the price of the lamp every morning with ${other.name}`, { ...set, task: { title: "Lamp price", model: other.name } }), /Set\. r-/)
+    assert.deepEqual((await job())!.model, other.ref)
+    const code = `r-${(parseSchedules(await a.ok(ana, "GET", "/v1/schedules")).schedules[0]!).id.slice(0, 8)}`, usual = all.find((x) => JSON.stringify(x.ref) === JSON.stringify(model))!
+    await ask(`Do the lamp price check with ${usual.name} from now on`, { do: "change", code, at: undefined, task: { model: usual.name } })
+    assert.deepEqual((await job())!.model, model)
   })
 
   test("what a run took doesn't grow when someone goes on with it", async (t) => {
@@ -638,15 +657,21 @@ test("a scheduled task without a model of its own uses that of its bot's tasks, 
   assert.deepEqual(await used(plain, first + day), model)
 })
 
-test("a plan that the person picked for a bot's tasks is picked for its scheduled tasks too, and one of its chats isn't", { tags: ["models.tasks", "schedule.run"] }, async (t) => {
+test("a scheduled task goes with the model that set it, also a plan, and with that of its bot's tasks where there is one, without asking", { tags: ["models.tasks", "schedule.run"] }, async (t) => {
   const { a, ana, bot, chat, clock, set } = await setup(t), plan = { account: "chatgpt", model: "gpt-5.4" }, of = `/v1/bots/${bot.id}`
   openai(t, { model: () => streams(["It will rain"]) })
   await a.planChat(ana)
   saveList(a.db(ana), "chatgpt", [{ id: "gpt-5.4", name: "GPT-5.4" }])
   const given = { id: randomUUID(), bot: bot.id, chat, words: "say Hi", at: "2027-01-05T07:00", repeat: null, job: { title: "Report", to: "inbox", act: null, tell: "always", model: null } }
   await a.ok(ana, "PATCH", of, { model: plan })
-  const no = await a.call(ana, "POST", "/v1/schedules", given)
-  assert.deepEqual([no.status, /only if it is picked/.test(no.body.error)], [409, true])
+  assert.deepEqual([(await a.ok(ana, "POST", "/v1/schedules", given)).schedule.state], ["on"])
+  const weather = async (quote: string, title: string) => {
+    a.ai.next.push({ name: "reminder", input: { do: "set", text: "Look up the weather in Tavira", at: "2027-01-06T07:00", repeat: { unit: "day", every: 1 }, task: { title }, quote } })
+    await a.send(ana, chat, quote)
+    await a.answered(ana, chat)
+    const { state, job } = parseSchedules(await a.ok(ana, "GET", "/v1/schedules")).schedules.find((s) => s.job?.title === title)!
+    return [state, job!.model]
+  }
   await a.ok(ana, "PATCH", of, { model, taskModel: plan })
   const id = await set("say Hi")
   clock.now = first
@@ -656,10 +681,10 @@ test("a plan that the person picked for a bot's tasks is picked for its schedule
   assert.deepEqual(made.model, plan)
   assert.notEqual(made.task.why, "model", "it doesn't wait for the person to pick the plan")
   // A bot that is asked for one sets it at once too, and it goes on following the model for tasks.
-  const quote = "Every morning at 7 look up the weather in Tavira"
-  a.ai.next.push({ name: "reminder", input: { do: "set", text: "Look up the weather in Tavira", at: "2027-01-06T07:00", repeat: { unit: "day", every: 1 }, task: { title: "Weather report" }, quote } })
-  await a.send(ana, chat, quote)
-  await a.answered(ana, chat)
-  const asked = parseSchedules(await a.ok(ana, "GET", "/v1/schedules")).schedules.find((s) => s.job?.title === "Weather report")!
-  assert.deepEqual([asked.state, asked.job!.model], ["on", null])
+  assert.deepEqual(await weather("Every morning at 7 look up the weather in Tavira", "Weather report"), ["on", null])
+  // Without one it stays with the model of the chat, also when that changes.
+  await a.ok(ana, "PATCH", of, { taskModel: null })
+  assert.deepEqual(await weather("Every morning look up the weather in Tavira again", "Weather again"), ["on", model])
+  await a.ok(ana, "PATCH", of, { model: plan })
+  assert.deepEqual(parseSchedules(await a.ok(ana, "GET", "/v1/schedules")).schedules.find((s) => s.job?.title === "Weather again")!.job!.model, model)
 })

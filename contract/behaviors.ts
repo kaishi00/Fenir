@@ -163,7 +163,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot sets or changes a reminder by itself only if the person asked for it in their own words. Otherwise they are asked, and nothing counts before they agree.",
   },
   "schedule.run": {
-    promise: "A scheduled task begins once each time it is due, one at a time and with the same places as other tasks. What came of it is in Inbox as a conversation to go on with, or in the chat that the person chose, once. One that failed or needs them is in Inbox in any case. It goes with the model that the person picked for it, or else for its bot's tasks, or else with the one that set it, also where that is a plan. One that fails again and again is paused, after as many failures as they want or never, and they can have one done at once.",
+    promise: "A scheduled task begins once each time it is due, one at a time and with the same places as other tasks. What came of it is in Inbox as a conversation to go on with, or in the chat that the person chose, once. One that failed or needs them is in Inbox in any case. It goes with the model that the person picked for it or named to the bot, or else for its bot's tasks, or else with the one that set it, also where that is a plan. One that fails again and again is paused, after as many failures as they want or never, and they can have one done at once.",
     joined: true,
   },
   "schedule.quiet": {

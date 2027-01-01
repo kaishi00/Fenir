@@ -12,8 +12,7 @@ import { say } from "../words.ts"
 import { line } from "./connection.ts"
 import { useBots } from "./lists.tsx"
 import { ModelMenu } from "./model.tsx"
-import { accountOf, app, askMine, nameOf, Over, same } from "./state.ts"
-import { say } from "../words.ts"
+import { accountOf, app, askMine, modelFor, nameOf, Over, same } from "./state.ts"
 import { comingDay, momentIn, timeIn, timeOf, zoneHere, zoneName } from "./when.ts"
 
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], places = ["first", "second", "third", "fourth"], longest = 24 * 3_600_000
@@ -191,8 +190,8 @@ function Form({ of: s, work = !!s?.job, bots, own, onClose, onSaved }: { of?: Sc
   const { doing, problem, run } = useDoing(), [lacks, setLacks] = useState(""), box = useRef<HTMLFormElement>(null), first = useRef<HTMLTextAreaElement & HTMLInputElement>(null), made = useRef(crypto.randomUUID()), repeat = choices.find((r) => r.id === how)!.repeat
   const [title, setTitle] = useState(s?.job?.title ?? ""), [to, setTo] = useState<Job["to"]>(s?.job?.to ?? "inbox"), [tell, setTell] = useState<Job["tell"]>(s?.job?.tell ?? "always"), [acts, setActs] = useState(!!s?.job?.act), [act, setAct] = useState(s?.job?.act ?? ""), [model, setModel] = useState<Choice | null>(s?.job?.model ?? null), [modelProblem, setModelProblem] = useState("")
   const all = useBots(), does = all.find((b) => b.id === (s?.bot ?? bot)), doer = does?.name ?? "Fenir", models = useStore(app, (a) => a.models?.models), job: Job | null = work ? { title: title.trim(), to, act: acts ? act.trim() : null, tell: repeat ? tell : "always", model } : null
-  // Without a model of its own it goes with the one for its bot's tasks, as long as that one can be used.
-  const tasked = does?.taskModel, plan = planOf[(model ?? (tasked && models?.some((m) => m.ref.account === tasked.account && m.ref.model === tasked.model) ? tasked : undefined))?.account ?? ""]
+  // Without a model of its own it goes with the one for its bot's tasks, as long as that one can be used, or else with its bot's.
+  const tasked = does?.taskModel, usual = useStore(app, (a) => modelFor(a, does && a.data.chats[does.chat], does)), plan = planOf[(model ?? (tasked && models?.some((m) => m.ref.account === tasked.account && m.ref.model === tasked.model) ? tasked : usual))?.account ?? ""]
   // What happens once is meant for where the person is now. What repeats goes by their own time zone.
   const zone = s?.zone ?? (repeat ? own ?? zoneHere() : zoneHere())
   useLayoutEffect(() => { rise(box.current); first.current?.focus() }, [])

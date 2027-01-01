@@ -34,8 +34,6 @@ export const hereZone = (db: Db): string | null => db.prepare("SELECT here FROM 
 const valuesOf = (r: Row): Planned => ({ words: r.words, at: r.at, zone: r.zone, repeat: r.repeat === null ? null : JSON.parse(r.repeat), missed: r.missed, job: r.job === null ? null : JSON.parse(r.job) })
 /** So many runs in a row that fail pause what they are of, as the person wants it. null: none do. */
 const mostFails = (db: Db): number | null => (db.prepare("SELECT fails FROM clock").get()!.fails as number) || null
-/** A plan is there for its owner's own use, so a schedule uses one only if the person picked it for that. */
-export const isPlan = (account: string): boolean => account === "claude" || account === "chatgpt"
 /** A run's ID is made of its person, schedule and time, so the same one can't begin twice, and no two people's are the same though their apps chose the same ID. */
 function runId(person: string, schedule: string, due: number): string {
   const h = createHash("sha256").update(`${person} ${schedule} ${due}`).digest("hex")
@@ -71,8 +69,8 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
 
   /** With which model a run goes that has none of its own: that of its bot's tasks, its bot's, or else that of the chat where it was asked for. */
   const usual = (a: Access, bot: string, chat: string | null | undefined): Choice | null => tasks.modelFor(a, bot) ?? chats.modelOf(a, botChat(chats.open(a), bot)) ?? (chat ? chats.modelOf(a, chat) : null)
-  /** Whether that is a plan that the person didn't pick for work by itself. Picked for the bot's tasks, it is picked for these too. */
-  const needsPick = (a: Access, bot: string, model: Choice): boolean => isPlan(model.account) && !tasks.modelFor(a, bot)
+  /** The model of the chat in which a bot sets one, which stays with it. Null where the person chose one for the bot's tasks, which it follows. */
+  const setsWith = (a: Access, bot: string, chat: string): Choice | null => (tasks.modelFor(a, bot) ? null : chats.modelOf(a, chat))
 
   function shown(db: Db, r: Row): Schedule {
     const last = db.prepare(`SELECT ${comingCells} FROM comings WHERE schedule = ? ORDER BY due DESC LIMIT 1`).get(r.id) as ComingRow | undefined, wants = r.wants === null ? null : JSON.parse(r.wants) as Wants
@@ -164,7 +162,6 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     tasks.startIn(db, a, { id, from, goal: r.words, title: job!.title, outside: r.outside > 0 || marked, model })
     db.prepare("UPDATE comings SET task = ?, reaches = ?, act = ?, tell = ?, tried = ? WHERE schedule = ? AND due = ?").run(id, job!.to, job!.act, job!.tell, Number(tried), r.id, due)
     if (!model) tasks.hold(db, id, "Its bot has no model. Choose one here, then write to go on.")
-    else if (!job!.model && needsPick(a, r.bot, model)) tasks.hold(db, id, "Its bot uses a plan now, and a scheduled task uses a plan only if you pick that for it. Pick it in the scheduled task for the next times. Write here to have this one done with it.")
     return true
   }
 
@@ -298,8 +295,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
         if (has) { if (has.bot !== p.bot) throw new Refused("Another reminder already has this ID."); return false }
         findBot(db, p.bot)
         if (p.chat !== undefined && !db.prepare("SELECT 1 FROM chats WHERE id = ? AND bot = ?").get(p.chat, p.bot)) throw new NotFound()
-        const { values: v, next } = check(db, p), uses = v.job && !v.job.model ? usual(a, p.bot, p.chat) : null
-        if (uses && needsPick(a, p.bot, uses)) throw new Refused("This bot uses a plan, and a scheduled task uses a plan only if it is picked for that. Pick a model for it.")
+        const { values: v, next } = check(db, p)
         db.prepare("INSERT INTO schedules (id, bot, chat, words, at, zone, repeat, missed, job, state, next, outside, created, parent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
           .run(id, p.bot, p.chat ?? null, v.words, v.at, v.zone, v.repeat && JSON.stringify(v.repeat), v.missed, v.job && JSON.stringify(v.job), p.proposed ? "proposed" : "on", p.proposed ? null : next, Number(p.outside ?? false), now(), p.parent ?? null)
         return true
@@ -362,7 +358,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
       back(db, r)
       for (const x of also) try { back(db, rowOf(db, x)) } catch (e) { if (!(e instanceof Refused)) throw e }
     }),
-    usual, needsPick,
+    setsWith,
     /** When it would come first, or next after a change. Refuses what can't be. */
     nextOf: (a: Access, p: Planned): { next: number; zone: string } => { const db = chats.open(a), { values, next } = check(db, p); return { next, zone: zoneOf(db, values) } },
     /** What came of the runs that go to Inbox, and all that failed or wait for the person, those that nobody has read first, then the newest first. Each is the run itself. */
