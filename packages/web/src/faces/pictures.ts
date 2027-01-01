@@ -124,7 +124,7 @@ const shown = (m: Made): saves.Kept => ({ still: m.still, ...(m.moving ? { movin
 function set(bot: string, g: saves.Given | undefined): void {
   const { [bot]: before, ...rest } = given.get()
   given.set(g ? { ...rest, [bot]: g } : rest)
-  write({}, { bot, now: g, ...(before && (!g || g.id === before.id) ? { of: before.id } : {}) })
+  write({}, { bot, now: g?.how === "refused" ? undefined : g, ...(before && (!g || g.id === before.id) ? { of: before.id } : {}) })
 }
 /** Shows at once. `held`: the bot isn't made yet, and it goes once that is. Null takes the picture away. */
 export async function give(bot: string, made: Made | null, held = false): Promise<void> {
@@ -160,7 +160,7 @@ async function save(bot: string): Promise<void> {
     const g = given.get()[bot]
     if (e instanceof Over || mine !== whose || !g) return
     if (e instanceof Refused && e.status === 404) set(bot, undefined) // the bot is gone
-    else if (e instanceof Refused && e.status < 500 && g.id !== sent) later = setTimeout(sendPictures) // that was about the one before
+    else if (e instanceof Refused && e.status < 500 && g.id !== sent) setTimeout(() => { if (mine === whose) void save(bot) }) // that was about the one before
     else if (e instanceof Refused && e.status < 500) { set(bot, { ...g, made: null, how: "refused", why: e.message }); tidy() }
     else {
       if (!(e instanceof NoAnswer || e instanceof Refused)) console.error(e)
