@@ -152,7 +152,7 @@ test("after many notifications, neither its disk nor what it prints holds anythi
   fs.mkdirSync(path.join(dir, "data"))
   let printed = ""
   const p = spawn(process.execPath, [path.join(import.meta.dirname, "../src/main.ts")], { env: {
-    ...process.env, RELAY_ORIGIN: origin, RELAY_DATA: path.join(dir, "data"), PORT: String(port), HOST: "127.0.0.1", APPLE_AT: apple.at,
+    ...process.env, RELAY_ORIGIN: origin, RELAY_DATA: path.join(dir, "data"), RELAY_PER_PHONE: "0", PORT: String(port), HOST: "127.0.0.1", APPLE_AT: apple.at,
     APPLE_KEY_FILE: path.join(dir, "apple.p8"), APPLE_KEY_ID: apple.publisher.keyId, APPLE_TEAM_ID: apple.publisher.team, APPLE_TOPIC: apple.publisher.topic,
   } })
   for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { printed += d })
@@ -165,10 +165,10 @@ test("after many notifications, neither its disk nor what it prints holds anythi
     secrets.push(token, endpoint.split("/").at(-1)!)
     // Some fail, since trouble is what gets printed.
     apple.how = phone % 5 === 4 ? { status: 500, reason: "InternalServerError" } : { status: 200 }
-    const sent = await Promise.all(Array.from({ length: 50 }, () => push.send({ id: "d", address }, told, Date.now() + 1e6, AbortSignal.timeout(20_000))))
+    const sent = await Promise.all(Array.from({ length: 70 }, () => push.send({ id: "d", address }, told, Date.now() + 1e6, AbortSignal.timeout(20_000))))
     assert.ok(sent.every((x) => (phone % 5 === 4 ? typeof x === "object" : x === "handed-over")))
   }
-  assert.equal(apple.got.length, 1000)
+  assert.equal(apple.got.length, 1400) // more than 60 a minute for each, since that limit is off
   assert.match(printed, /500/)
   const files = fs.readdirSync(path.join(dir, "data"))
   assert.deepEqual(files, ["relay.key"])

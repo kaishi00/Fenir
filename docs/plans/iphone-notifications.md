@@ -22,7 +22,7 @@ The [plan](https://claude.ai/artifact/CnTahPJLxRH617Y6tMKL3A) says what people s
 - `Urgency: very-low` marks a silent update (I2). It goes as `background` with priority 5.
 - Apple's `410`, and `400` with `BadDeviceToken`, are `410`. `429` and `5xx` are passed on with `Retry-After`. A connection that broke, and trouble with the publisher's own key, are `503`, so that no phone loses its address or a notification over them.
 - One provider token for all, renewed every 40 minutes, and one connection that is kept.
-- Limits are counted in memory, by phone and by sender's address, and only to keep Apple from blocking the key. Over a limit is `429`, never a lost notification.
+- Limits are counted in memory, by phone and by sender's address, and only to keep Apple from blocking the key. Over a limit is `429`, and the server tries again later, so no notification is lost. Both are 60 a minute. `RELAY_PER_PHONE` and `RELAY_PER_ASKER` change them, and 0 takes one away.
 - It logs counts and status codes. No token, pass, address or key, and the proxy in front of it logs none either.
 
 - [x] The stand-in gets exactly the bytes that the server sealed, and opens them with the phone's keys and no others.
@@ -36,7 +36,7 @@ The [plan](https://claude.ai/artifact/CnTahPJLxRH617Y6tMKL3A) says what people s
 
 - **The relay's origin is a setting of the owner's,** with the publisher's as its default, and joins the allowed services. The server never contacts it before a phone gave it an address there. Changing it counts at once, and addresses at the old one are dropped. Until the publisher's is online (I4) there is none, and the owner's switch in the web app comes with it, so that nobody sees a setting that does nothing.
 - **A question in full.** `Told` gets `asks: { id, of, title, what, sites, may }` for an open approval to run a command or reach a site, only for iPhones, so that nothing changes for browsers. Other questions open the chat. `what` is the whole command. If it doesn't fit, or the device hides previews, `asks` is left out and the notification opens the chat. The app answers with `POST /v1/approvals/:approval`, as today: an answer counts for that ID alone, and a second one changes nothing.
-- **Taken back.** When a chat was read, or a question answered or withdrawn, each phone that was told gets a silent update with the IDs of the notifications that are no news any more, `{ device, gone }`. At most two an hour for each phone. The next notification brings the same in its own `gone`.
+- **Taken back.** When a chat was read, or a question answered or withdrawn, each phone that was told gets a silent update with the IDs of the notifications that are no news any more, `{ device, gone }`. At most two an hour for each phone, because Apple holds back an app that sends more than two or three. The next notification brings the same in its own `gone`.
 - A phone's address goes with its session, as a browser's does.
 
 - [x] Joined: the real server, the real relay and the stand-in for Apple. An answer arrives, is read on another device, and is taken back.
