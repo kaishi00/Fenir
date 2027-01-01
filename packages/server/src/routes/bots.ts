@@ -52,9 +52,8 @@ route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
   checkModels(c, a, about)
   if (about.commands) mayChoose(c.server, c.pairing, a, about.commands)
   if (about.administers && !mayLet(c.server, a)) throw new Refused(onlyOwners)
-  const { commands, administers } = c.chats.bot(a, c.params.bot!), bot = c.chats.changeBot(a, c.params.bot!, about, maybe(object(b.was ?? {}, "was"), "personality", "instructions"))
+  const { commands } = c.chats.bot(a, c.params.bot!), bot = c.chats.changeBot(a, c.params.bot!, about, maybe(object(b.was ?? {}, "was"), "personality", "instructions"))
   if (bot.commands !== commands) c.approvals.withdrawOf(a, bot.id, ["command", "site", "doubt"]) // a yes would be for what it may no longer do in that way
-  if (bot.administers !== administers) void c.browser.goes(a, bot.id).catch(() => {}) // its browser opens Fenir or doesn't. If that computer isn't there now, it hears of it when it is back
   if (about.browser === false) c.approvals.withdrawOf(a, bot.id, ["file"])
   for (const m of [about.model, about.taskModel]) if (m) c.pins.used(a, m)
   return { bot }

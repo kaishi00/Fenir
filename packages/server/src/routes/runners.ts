@@ -30,7 +30,6 @@ route("runner-asks", "GET", "/v1/runner/asks", (c) => {
   return new Stream((res) => {
     c.runnerAsks.connect(res, runner, () => { try { return c.runner() === runner && c.commands.connection(runner) === "connected" } catch { return false } })
     c.jobs.came(runner)
-    c.browser.back(runner)
   })
 })
 route("runner-answers", "POST", "/v1/runner/answers", (c) => c.runnerAsks.answered(c.runner(), parseAskAnswer(c.body), Buffer.byteLength(JSON.stringify(c.body))), 8 << 20) // it can bring a picture

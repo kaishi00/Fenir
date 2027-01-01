@@ -209,32 +209,14 @@ describe("a bot that may administer Fenir", () => {
   })
 })
 
-test("a bot's browser opens Fenir only with the switch on, and never that of someone else's bot", { tags: ["admin.allow"], skip: process.platform !== "linux" }, async (t) => {
-  for (const role of ["owner", "member"] as const) {
-    const h = await home(t, { role, on: role === "member", commands: "contained" }), told: any[] = []
-    h.a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
-    const asks = openAsks({ address: h.a.base, secret: h.secret, can: { browser: async (_, what: any) => { told.push(what); return what.do === "kept" ? [] : {} } } })
-    t.after(() => asks.close())
-    const last = async () => { told.length = 0; await h.a.call(h.ana, "PUT", `/v1/chats/${h.chat}/browser/turn`, { turn: "person" }); await until("the browser", () => told.some((x) => x.reach)); return told.find((x) => x.reach).reach.administer }
-    assert.equal(await last(), false)
-    if (role === "member") continue // it is on in their database
-    told.length = 0
-    await h.allow(true)
-    await until("the browser to hear of it", () => told.some((x) => x.do === "reach" && x.reach.administer === true))
-    assert.equal(await last(), true)
-    told.length = 0
-    await h.allow(false)
-    await until("the browser to hear that it ended", () => told.some((x) => x.do === "reach" && x.reach.administer === false))
-    // It was away when that changed, so it hears of it when it is back.
-    await h.allow(true)
-    h.db.prepare("UPDATE bots SET browsed = 1 WHERE id = ?").run(h.bot.id)
-    await asks.close()
-    await h.allow(false)
-    told.length = 0
-    const again = openAsks({ address: h.a.base, secret: h.secret, can: { browser: async (_, what: any) => { told.push(what); return {} } } })
-    t.after(() => again.close())
-    await until("the browser to hear of it once it is back", () => told.some((x) => x.do === "reach" && x.bot === h.bot.id && x.reach.administer === false))
-  }
+test("a bot's browser doesn't open Fenir, also with the switch on", { tags: ["admin.allow"], skip: process.platform !== "linux" }, async (t) => {
+  const h = await home(t, { commands: "contained" }), told: any[] = []
+  h.a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+  const asks = openAsks({ address: h.a.base, secret: h.secret, can: { browser: async (_, what: any) => { told.push(what); return what.do === "kept" ? [] : {} } } })
+  t.after(() => asks.close())
+  await h.a.call(h.ana, "PUT", `/v1/chats/${h.chat}/browser/turn`, { turn: "person" })
+  await until("the browser", () => told.some((x) => x.reach))
+  assert.deepEqual([...new Set(told.filter((x) => x.reach).map((x) => x.reach.administer))], [false])
 })
 
 describe("the key of a command", { tags: ["admin.allow"] }, () => {

@@ -301,9 +301,8 @@ export async function household(t: TestContext) {
     let rest = ""
     void (async () => { for await (const text of res.body!.pipeThrough(new TextDecoderStream())) { const all = (rest + text).split("\n"); rest = all.pop()!; lines.push(...all.filter(Boolean).map((l) => JSON.parse(l))) } })().catch(() => {})
     await until("the connection", () => lines.length > 0)
-    // What one of them is told as it connects, about its person's own bots, is no question.
-    const reach = (l: any) => l.what?.do === "reach", heard = () => lines.slice(1).filter((l) => !reach(l)), reaches = () => lines.filter(reach)
-    return { id: (): string => lines[0].asks, heard, reaches, asked: async () => { await until("a question", () => heard().length > 0); return heard() }, cut: () => stop.abort() }
+    const heard = () => lines.slice(1)
+    return { id: (): string => lines[0].asks, heard, asked: async () => { await until("a question", () => heard().length > 0); return heard() }, cut: () => stop.abort() }
   }
 
   const h = {

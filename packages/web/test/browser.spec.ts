@@ -204,13 +204,11 @@ test("the owner lets a bot administer Fenir, is told what that is, and sees what
   await expect(it).not.toBeChecked()
   await expect(it).toHaveAccessibleDescription(/without asking.*stay yours/)
   await expect(page.getByText("also with this off")).toBeVisible()
-  await expect(page.getByText("browser can open Fenir too")).toHaveCount(0)
   const sent: unknown[] = []
   await page.route("**/v1/bots/bot-2", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { bot: { ...s.kiki, n: s.kiki.n + 3000, browser: true, commands: "trusted", administers: true } } }) })
   await it.click()
   await expect(it).toBeChecked()
   expect(sent).toEqual([{ administers: true }])
-  await expect(page.getByText("browser can open Fenir too")).toBeVisible()
   s.did([{ kind: "administered", id: "a", name: "task_tokens", was: "50000", now: "none" }, { kind: "administered", id: "b", name: "bot_instructions", bot: "Fern", was: "", now: "" }, { kind: "administered", id: "c", name: "bot_name", bot: "chat", was: "none", now: "chat" }], false)
   await expect(page.getByText("Changed how many tokens a task may use from 50000 to no limit.")).toBeVisible()
   await expect(page.getByText("Changed the instructions of Fern. The text before is in its profile.")).toBeVisible()

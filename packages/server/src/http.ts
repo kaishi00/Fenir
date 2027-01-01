@@ -6,7 +6,7 @@ import { EngineError, type Asker, type Provider } from "@fenir/engine"
 import { Told } from "@fenir/protocol"
 import { openAccounts, type Accounts } from "./accounts.ts"
 import { asksOf, openAnswers, type Answers, type Tool } from "./answers.ts"
-import { mayAdminister, openAdmin, type Admin } from "./admin.ts"
+import { openAdmin, type Admin } from "./admin.ts"
 import { askPerson, openApprovals, type Approvals } from "./approvals.ts"
 import { openViews, type Views } from "./views.ts"
 import { openReaches } from "./browser-reach.ts"
@@ -154,8 +154,8 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const long = openLong(server, chats, (a, chat) => answers.left(a, chat), o.now, (...of) => pages.open(...of))
   const names = openNames(server), pages: Pages = openPages(chats, long.save, openOutside(openHome({ networks: onWeb.home }), { names: names.all, also: o.openAt }), o.now, onWeb.draws)
   const jobs = openJobs(server, chats, commands, runnerAsks, o)
-  const browser = openBrowser(server, chats, commands, runnerAsks, onWeb.home, openReaches(server, {
-    saved: (a, bot) => ({ home: "closed", administer: mayAdminister(server, a, bot) }), // nobody can open the home yet
+  const browser = openBrowser(chats, commands, runnerAsks, onWeb.home, openReaches(server, {
+    saved: () => ({ home: "closed", administer: false }), // nobody can open the home yet, and Fenir stays closed to a bot that may administer it too
     port: () => (web.address() as AddressInfo | null)?.port, doors: names.doors,
   })), approvals = openApprovals(chats, o.now), views = openViews({
     // A picture can say that the browser was given back when the answer to that was lost.

@@ -9,7 +9,7 @@ import type { Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
 import type { RunnerAsks } from "./runner-asks.ts"
 import type { openReaches } from "./browser-reach.ts"
-import type { Access, Server } from "./storage.ts"
+import type { Access } from "./storage.ts"
 
 export type { Act, Done, Input, Picture }
 /** More than a page's text ever has, also with four bytes for each character. */
@@ -46,7 +46,7 @@ function parsePicture(x: unknown): Picture {
 
 type What = { do: string; bot?: string; [more: string]: unknown }
 
-export function openBrowser(server: Pick<Server, "db" | "access" | "personalSpace" | "space">, chats: Chats, commands: Pick<Commands, "ready" | "preparing">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[], far: ReturnType<typeof openReaches>) {
+export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "preparing">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[], far: ReturnType<typeof openReaches>) {
   /** `home`: what else is home, as the owner says. */
   const send = (a: Access, runner: string, what: What, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home(), ...(what.bot === undefined ? {} : { reach: { ...far(a, what.bot), run, at: ++sent } }) }, how)
   let sent = 0
@@ -133,13 +133,6 @@ export function openBrowser(server: Pick<Server, "db" | "access" | "personalSpac
     async goes(a: Access, bot: string): Promise<void> {
       try { commands.ready(a) } catch (e) { if (e instanceof Refused) return; throw e } // no such computer, so nothing is open there
       await send(a, await reach(a), { do: "reach", bot }, {})
-    },
-    /** A computer is there again. How far a bot may go can have changed while it wasn't, and a page that is open there doesn't wait for the bot's next step. */
-    back(runner: string): void {
-      const person = server.db.prepare("SELECT person FROM runners WHERE id = ? AND kind = 'local'").get(runner)?.person as string | undefined, space = person && server.personalSpace(person)
-      if (!person || !space) return // nobody else's browser gets anywhere
-      const a = server.access(person, space)
-      for (const { id } of server.space(a).prepare("SELECT id FROM bots WHERE browsed = 1").all() as { id: string }[]) void send(a, runner, { do: "reach", bot: id }, {}).catch(() => {}) // if it is gone again, this comes again
     },
   }
 }
