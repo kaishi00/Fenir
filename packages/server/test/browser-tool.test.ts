@@ -210,6 +210,7 @@ describe("a bot that stopped because the person had its browser", { tags: ["brow
       if (what.do === "kept") return []
       if (what.do === "watch") return void await part({ width: 1280, height: 800, address: "http://shop.test/", title: "Shop", tab: 1, tabs: 1, turn })
       did.push(what.do === "act" ? `${what.act.do} ${turn}` : what.do)
+      if (what.do === "handBack" && what.from !== undefined) return null // for one that came from an app, which this didn't
       if (what.do === "takeOver" || what.do === "handBack") { turn = what.do === "handBack" ? "bot" : "person"; if (line.lost) throw new Error("Its answer is lost"); return true }
       if (what.do === "turn") return turn
       return turn === "bot" ? { done: "yes", page } : { done: "no", why: "This was not done. They still have it.", waits: true }
@@ -319,7 +320,7 @@ describe("a bot that stopped because the person had its browser", { tags: ["brow
     await give("person")
     did.length = 0
     assert.deepEqual(await told(), { turn: "person" })
-    assert.deepEqual(did, ["turn"], "the person keeps it")
+    assert.deepEqual(did, ["turn", "handBack", "turn"], "the person keeps it")
     assert.ok(!(await said()).includes("fenir back"))
     await give()
     await until("it to go on", async () => (await said()).slice(-2).join() === "fenir back,model done")
