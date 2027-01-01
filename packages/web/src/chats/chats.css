@@ -264,6 +264,10 @@
 .shows:active { scale: 0.98; }
 .shows img { width: 100%; height: 100%; object-fit: cover; }
 .shows span { padding: 8px; }
+.plays { display: grid; gap: 4px; width: 300px; max-width: 100%; text-align: start; }
+.plays video { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: calc(14px * var(--k)); background: var(--raised-more); }
+.plays audio { width: 100%; }
+.plays a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .blind { padding: 6px 14px 0; }
 .blind:empty { display: none; }
 /* Pictures in an answer. Those that follow each other stand side by side. */

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
-import { largestFile, parseFile, parseFiles, parseSpaces, parseSteps, type AddedFile, type KeptFile, type Message } from "@fenir/protocol"
+import { firstLargest, largestFile, parseFile, parseFiles, parseSpaces, parseSteps, type AddedFile, type KeptFile, type Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { picturesWith } from "../src/kept/rows.ts"
 import { namedIn, names } from "../src/kept/store.ts"
@@ -13,6 +13,7 @@ import { handOn, shares, tell } from "../src/kept/told.ts"
 import { bare, typeOf } from "../src/kept/types.ts"
 import { zipped } from "../src/zip.ts"
 import { app, model, type Device } from "./app.ts"
+import { clip as media } from "../../../e2e/clips.ts"
 import { provider } from "../../../e2e/provider.ts"
 import { docx, jpeg, p, page, pdf } from "./made.ts"
 import { openai } from "./openai.ts"
@@ -116,13 +117,13 @@ describe("adding", { tags: ["file.add"] }, () => {
   })
   test("too large, empty, more than was said, or nothing that Fenir can read: refused, and nothing stays", async (t) => {
     const h = await home(t), no = async (size: number) => (await h.a.call(h.ana, "POST", "/v1/files", { id: randomUUID(), name: "x", size })).body.error
-    assert.match(await no(largestFile + 1), /up to 25 MB/)
+    assert.match(await no(firstLargest + 1), /up to 25 MB, and sound or video up to 500 MB/)
     assert.match(await no(0), /empty/)
     const { id } = await h.begin("x.txt", 5)
     assert.match((await h.put(id, 0, "123456")).body.error, /more than/)
     assert.equal((await h.put(id, 0, "x".repeat(2 ** 20 + 1))).status, 400)
     await h.a.ok(h.ana, "DELETE", `/v1/files/${id}`)
-    for (const bytes of [Buffer.from("\x7fELF\0\0"), Buffer.from("OggS\0")]) {
+    for (const bytes of [Buffer.from("\x7fELF\0\0"), Buffer.from("MZ\0\0\0")]) {
       const f = await h.begin("notes.txt", bytes.length)
       assert.match((await h.put(f.id, 0, bytes)).body.error, /can't read this kind of file.*work/)
       assert.equal((await h.get(f.id)).state, "failed")
@@ -198,7 +199,7 @@ describe("adding", { tags: ["file.add"] }, () => {
     assert.equal(typeOf(Buffer.from("\x01\x02\x03 ok"), false), "text/plain")
     assert.equal(is("\x01\x02 ok"), "text/plain")
     assert.deepEqual([is("%PDF-1.4"), is("PK\x03\x04")], ["application/pdf", "application/zip"])
-    for (const other of ["OggS\0", "\x01\x02\x03\x04"]) assert.throws(() => is(other), /can't read this kind/)
+    for (const other of ["MZ\0\0\0 a program", "\x01\x02\x03\x04"]) assert.throws(() => is(other), /can't read this kind/)
   })
 })
 
@@ -745,6 +746,7 @@ describe("a picture", { tags: ["file.read"] }, () => {
     // Without a copy it is on its device still, and has failed after a day.
     const alone = await begin()
     await h.send(await h.open(), "Look", [alone])
+    await until("a look at it", () => h.a.db(h.ana).prepare("SELECT state FROM files WHERE id = ?").get(alone)!.state === "arriving")
     h.forward(11 * minute)
     assert.equal((await h.get(alone)).state, "stalled")
     h.forward(day)
@@ -986,6 +988,75 @@ describe("tasks and files", { tags: ["task.run", "file.add"] }, () => {
     assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/chats/${h.chat}`)).files.map((f: KeptFile) => f.id), [file])
     await h.a.ok(h.ana, "DELETE", `/v1/chats/${h.chat}`)
     assert.deepEqual([(await h.a.call(h.ana, "GET", `/v1/files/${file}`)).status, h.onDisk()], [404, []])
+  })
+})
+
+describe("sound and video", { tags: ["file.play"] }, () => {
+  test("each is known by what is in it, and its bot hears that it can't hear it", async (t) => {
+    const h = await home(t), chat = await h.open()
+    const kinds = { "clip.webm": "video/webm", "clip.mp4": "video/mp4", "voice.webm": "audio/webm", "voice.mp4": "audio/mp4", "voice.m4a": "audio/mp4", "voice.mp3": "audio/mpeg", "voice.ogg": "audio/ogg", "voice.wav": "audio/wav" }
+    for (const [name, type] of Object.entries(kinds) as [Parameters<typeof media>[0], string][]) { const f = await h.get(await h.add("notes.txt", media(name))); assert.deepEqual([name, f.type, f.state], [name, type, "ready"]) }
+    assert.equal((await h.send(chat, "What is this?", [await h.add("garden.webm", media("clip.webm")), await h.add("note.m4a", media("voice.m4a"))])).status, 200)
+    await h.a.answered(h.ana, chat)
+    assert.match(h.got(), /"garden\.webm": a video\. You can't hear or watch it[^]*"note\.m4a": a sound recording\./)
+    // One that broke off has nothing that says how to play it.
+    assert.match((await h.get(await h.add("half.mp4", media("clip.mp4").subarray(0, 60)))).problem!, /isn't whole/)
+  })
+  test("the kinds that begin alike are told apart, and text that begins like one stays text", async (t) => {
+    const h = await home(t), kind = async (bytes: Buffer | string) => { const f = await h.get(await h.add("x", Buffer.from(bytes as string))); return [f.type, f.state] }
+    assert.deepEqual(await kind("ID3 is how the names in old music files are kept."), ["text/plain", "ready"])
+    assert.deepEqual(await kind(Buffer.concat([Buffer.from("ID3\x04\0\0\0\0\0\0", "latin1"), media("voice.mp3")])), ["audio/mpeg", "ready"])
+    for (const second of [0xf0, 0xf1, 0xf8, 0xf9]) assert.deepEqual(await kind(Buffer.from([0xff, second, 0x50, 0x80, 0, 0, 0, 0, 0, 0, 0, 0])), ["audio/aac", "ready"])
+    const ogg = (first: string) => Buffer.concat([media("voice.ogg").subarray(0, 28), Buffer.from(first, "latin1")])
+    assert.deepEqual(await kind(ogg("\x80theora\x03\x02\x01")), ["video/ogg", "ready"])
+    const other = (name: "clip.webm" | "voice.webm") => { const b = media(name), at = b.indexOf("webm"); return Buffer.concat([b.subarray(0, 4), Buffer.from([b[4]! + 4]), b.subarray(5, at - 1), Buffer.from("\x88matroska", "latin1"), b.subarray(at + 4)]) }
+    assert.deepEqual([await kind(other("clip.webm")), await kind(other("voice.webm"))], [["video/x-matroska", "ready"], ["audio/x-matroska", "ready"]])
+    // A long recording has long tables, and its picture can come after them.
+    const box = (name: string, ...of: Buffer[]) => { const b = Buffer.concat([Buffer.alloc(8), ...of]); b.writeUInt32BE(b.length); b.write(name, 4, "latin1"); return b }
+    const track = (of: string) => box("trak", box("mdia", box("hdlr", Buffer.alloc(8), Buffer.from(of), Buffer.alloc(12)), box("stbl", Buffer.alloc(5 * 2 ** 20))))
+    const film = (...of: string[]) => Buffer.concat([box("ftyp", Buffer.from("isom\0\0\0\0")), box("moov", ...of.map(track))])
+    assert.deepEqual([await kind(film("soun", "vide")), await kind(film("soun"))], [["video/mp4", "ready"], ["audio/mp4", "ready"]])
+  })
+  test("a player gets the parts that it asks for", async (t) => {
+    const h = await home(t), bytes = media("clip.webm"), id = await h.add("clip.webm", bytes), { length: n } = bytes
+    const part = async (range: string) => { const r = await fetch(`${h.a.base}/v1/files/${id}/content`, { headers: { authorization: `Bearer ${h.ana.secret}`, range } }); return { status: r.status, says: r.headers.get("content-range"), type: r.headers.get("content-type"), bytes: Buffer.from(await r.arrayBuffer()) } }
+    for (const [range, start, end] of [["bytes=0-", 0, n - 1], ["bytes=10-19", 10, 19], ["bytes=-5", n - 5, n - 1], [`bytes=100-${n * 2}`, 100, n - 1], [`bytes=-${n * 2}`, 0, n - 1]] as const) {
+      const r = await part(range)
+      assert.deepEqual([r.status, r.says, r.type], [206, `bytes ${start}-${end}/${n}`, "video/webm"], range)
+      assert.ok(r.bytes.equals(bytes.subarray(start, end + 1)), range)
+    }
+    for (const range of [`bytes=${n}-`, "bytes=-0"]) assert.deepEqual([range, (await part(range)).status, (await part(range)).says], [range, 416, `bytes */${n}`])
+    for (const range of ["bytes=5-2", "bytes=-", "bytes=0-1,4-5", "lines=1-2"]) { const r = await part(range); assert.deepEqual([range, r.status, r.bytes.length], [range, 200, n]) }
+  })
+  test("only sound and video can be larger than other files, whatever they are called", async (t) => {
+    const h = await home(t), large = largestFile + 1, first = Buffer.concat([media("clip.webm").subarray(0, 1000), Buffer.alloc(1000)])
+    const film = await h.begin("film.webm", large), text = await h.begin("film.webm", large), hidden = await h.begin("film.webm", large)
+    assert.equal((await h.put(film.id, 0, first)).body.file.has, 2000)
+    assert.match((await h.put(text.id, 0, "It is only called a film. ".repeat(20))).body.error, /up to 25 MB, and sound or video/)
+    assert.equal((await h.get(text.id)).state, "failed")
+    assert.match((await h.put(hidden.id, 0, "It is")).body.error, /what kind it is/)
+    assert.equal((await h.get(hidden.id)).has, 0)
+  })
+  test("the owner says how large they can be, or that there is no limit", async (t) => {
+    const h = await home(t), ben = h.a.person("Ben"), set = (d: Device, bytes: number | null) => h.a.call(d, "PUT", "/v1/largest", { bytes }), begin = (size: number) => h.a.call(ben, "POST", "/v1/files", { id: randomUUID(), name: "film.webm", size })
+    assert.equal((await set(ben, null)).status, 409)
+    assert.match((await set(h.ana, 1_000_000)).body.error, /can't be less/)
+    await set(h.ana, 2_000_000_000)
+    assert.equal((await begin(2_000_000_000)).status, 200)
+    assert.match((await begin(2_000_000_001)).body.error, /up to 2000 MB/)
+    await set(h.ana, null)
+    assert.deepEqual([(await begin(9_000_000_000)).status, await h.a.ok(ben, "GET", "/v1/largest")], [200, { bytes: null }])
+    assert.match((await h.put((await h.begin("film.webm", 9_000_000_000)).id, 0, "It is only called a film. ".repeat(20))).body.error, /up to 25 MB, and sound or video more\./)
+  })
+  test("a large one holds up nothing that others wait for", async (t) => {
+    const h = await home(t), size = 60 * 2 ** 20, bytes = Buffer.alloc(size)
+    media("voice.wav").copy(bytes)
+    const { id } = await h.begin("long.wav", size)
+    const slowest = { ms: 0 }, look = async () => { const at = performance.now(); await h.get(id); slowest.ms = Math.max(slowest.ms, performance.now() - at) }
+    for (let at = 0; at < size; at += 2 ** 20) await Promise.all([h.put(id, at, bytes.subarray(at, at + 2 ** 20)), look()])
+    await h.over(id)
+    assert.deepEqual([(await h.get(id)).type, (await h.get(id)).state], ["audio/wav", "ready"])
+    assert.ok(slowest.ms < 1000, `${slowest.ms} ms`)
   })
 })
 
