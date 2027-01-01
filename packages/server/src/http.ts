@@ -151,7 +151,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const onWeb = openWeb(server, { ...o, changed: () => updates.tell("web") })
   const home = () => [...onWeb.home(), ...o.own?.() ?? []]
   const contextOf = (a: Access, chat: string) => { const ref = chats.modelOf(a, chat); return (ref && models.known(a, ref).context) ?? null }
-  const long = openLong(server, chats, (a, chat) => answers.left(a, chat), o.now, (...of) => pages.open(...of))
+  const long = openLong(server, chats, (a, chat) => answers.left(a, chat), o.now, (...of) => pages.open(...of), () => kept)
   const names = openNames(server), pages: Pages = openPages(chats, long.save, openOutside(openHome({ networks: home }), { names: names.all, also: o.openAt }), o.now, onWeb.draws)
   const jobs = openJobs(server, chats, commands, runnerAsks, o)
   const browser = openBrowser(chats, commands, runnerAsks, home, openReaches(server, {

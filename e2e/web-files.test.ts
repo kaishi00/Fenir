@@ -60,7 +60,7 @@ test("Ana sends a file while it still goes, closes the app, and it arrives whole
   // And nothing of it stays on this device.
   assert.deepEqual(await page.evaluate(() => new Promise((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => { const k = r.result.transaction("saved").objectStore("saved").getAllKeys(); k.onsuccess = () => done((k.result as string[]).filter((x) => /^(file|bytes|unsent) /.test(x))) } })), [])
 
-  // The same bot reads on in another of its chats, and the other bot doesn't find it.
+  // The same bot reads on in another of its chats, and the other bot doesn't find it by itself.
   const read = 'use read {"what":"garden.txt"}'
   await page.goto(`${h.base}/new/${fenir.id}`)
   await write(page, read)
@@ -68,9 +68,13 @@ test("Ana sends a file while it still goes, closes the app, and it arrives whole
   const kiki = (await client.ok("GET", "/v1/bots")).bots.find((b: { name: string }) => b.name === "Kiki")
   await client.ok("PATCH", `/v1/bots/${kiki.id}`, { model: fenir.model ?? parseModels(await client.ok("GET", "/v1/models")).models[0]!.ref })
   await page.goto(`${h.base}/new/${kiki.id}`)
-  await write(page, read)
+  await write(page, 'use read {"what":"garden"}')
   await expect(answers(page).last().getByText(/tokens$/)).toBeVisible()
   await expect(answers(page).last()).not.toContainText("under the third pot")
+  // Until Ana names it to that one.
+  await write(page, read)
+  await expect(answers(page)).toHaveCount(2)
+  await expect(answers(page).last()).toContainText("under the third pot")
 
   // On the page for files it is found and deleted, and the chat still says that it was there.
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Files" }).click()

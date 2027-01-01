@@ -31,6 +31,22 @@ test("Home shows what came and nobody has read, and one opens as a conversation"
   await expect(item(page, "New: Kettle prices")).toHaveCount(0)
 })
 
+test("a scheduled task that is written before the bots are known is still set", { tag: ["@schedule.run", "@app.slow-connection"] }, async ({ page, open }) => {
+  const bots = Promise.withResolvers<void>()
+  await page.route("**/v1/bots", async (r) => { await bots.promise; await r.continue() })
+  const sent: { bot?: string }[] = []
+  await page.route("**/v1/schedules", async (r) => { if (r.request().method() !== "POST") return r.continue(); sent.push(r.request().postDataJSON()); await r.fulfill({ status: 400, json: { error: "Not now." } }) })
+  await open("scheduled", { ...ran, path: "/coming-up" })
+  await button(page, "Add a scheduled task").click()
+  bots.resolve()
+  await page.getByLabel("Name").fill("Weather")
+  await page.getByLabel("What it should do").fill("Look up the weather")
+  await expect(page.getByLabel(/^Let Fenir act/)).toBeVisible()
+  await button(page, "Set it").click()
+  await expect.poll(() => sent.length).toBe(1)
+  expect(sent[0]!.bot).toBe("bot-1")
+})
+
 test("Inbox shows its saved copy without a connection, and leads from a run to its schedule and back to each run", { tag: "@schedule.run" }, async ({ page, open }) => {
   await on(page)
   const server = await open("scheduled", { ...ran, path: "/inbox" })

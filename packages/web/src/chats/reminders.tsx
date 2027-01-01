@@ -185,7 +185,7 @@ const planOf: Record<string, string | undefined> = { claude: "Claude", chatgpt: 
 /** To set one, or to change one. */
 function Form({ of: s, work = !!s?.job, bots, own, onClose, onSaved }: { of?: Schedule; work?: boolean; bots: Bot[]; own: string | null; onClose: () => void; onSaved: (s: Schedule) => void }) {
   const same = repeats.find((r) => JSON.stringify(r.repeat) === JSON.stringify(s?.repeat ?? null)), choices = same ? repeats : [...repeats, { id: "kept", name: often(s!.repeat!), repeat: s!.repeat }]
-  const [words, setWords] = useState(s?.words ?? ""), [at, setAt] = useState(s?.at ?? soon), [how, setHow] = useState(same?.id ?? "kept"), [off, setOff] = useState<Planned["missed"]>(s?.missed ?? "once"), [bot, setBot] = useState(bots[0]?.id)
+  const [words, setWords] = useState(s?.words ?? ""), [at, setAt] = useState(s?.at ?? soon), [how, setHow] = useState(same?.id ?? "kept"), [off, setOff] = useState<Planned["missed"]>(s?.missed ?? "once"), [picked, setBot] = useState<string>(), bot = picked ?? bots[0]?.id // they can come after the form is open
   const { doing, problem, run } = useDoing(), [lacks, setLacks] = useState(""), box = useRef<HTMLFormElement>(null), first = useRef<HTMLTextAreaElement & HTMLInputElement>(null), made = useRef(crypto.randomUUID()), repeat = choices.find((r) => r.id === how)!.repeat
   const [title, setTitle] = useState(s?.job?.title ?? ""), [to, setTo] = useState<Job["to"]>(s?.job?.to ?? "inbox"), [tell, setTell] = useState<Job["tell"]>(s?.job?.tell ?? "always"), [acts, setActs] = useState(!!s?.job?.act), [act, setAct] = useState(s?.job?.act ?? ""), [model, setModel] = useState<Choice | null>(s?.job?.model ?? null), [modelProblem, setModelProblem] = useState("")
   const all = useBots(), does = all.find((b) => b.id === (s?.bot ?? bot)), doer = does?.name ?? "Fenir", models = useStore(app, (a) => a.models?.models), job: Job | null = work ? { title: title.trim(), to, act: acts ? act.trim() : null, tell: repeat ? tell : "always", model } : null
@@ -201,6 +201,7 @@ function Form({ of: s, work = !!s?.job, bots, own, onClose, onSaved }: { of?: Sc
     if (work && !words.trim()) { setLacks("Write what it should do."); return }
     if (!words.trim()) { setLacks("Write what it is about."); first.current?.focus(); return }
     if (!at) { setLacks("Choose a day and a time."); return }
+    if (!s && !bot) { setLacks(say("Your bots are still loading. Try again in a moment.")); return }
     setLacks("")
     void run("save", async () => {
       if (s) return onSaved(await schedule("PATCH", `/${s.id}`, { words, at, repeat, missed: off, version: s.version, ...(job ? { job } : {}) }))

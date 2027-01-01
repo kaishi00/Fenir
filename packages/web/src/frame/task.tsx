@@ -1,6 +1,6 @@
 // A task in the panel beside the page, with a message box of its own, so that the chat it came from stays where it is.
 import { useEffect, useRef, useState } from "react"
-import { BusyFace, inColorOf } from "../chats/bot.tsx"
+import { BusyFace, useInColorOf } from "../chats/bot.tsx"
 import { Taken } from "../chats/browser.tsx"
 import { Chat, useGone } from "../chats/chat.tsx"
 import { Composer } from "../chats/composer.tsx"
@@ -18,14 +18,14 @@ import { openTask, resize } from "./panels.ts"
 /** `beside`: the chat that is the page. */
 export function TaskBeside({ id, beside }: { id: string; beside: string | undefined }) {
   const chat = useStore(app, (a) => chatIn(a, id)), bot = useStore(app, (a) => a.data.bots[chat?.bot ?? ""]), page = useStore(app, (a) => (beside === undefined ? undefined : chatIn(a, beside)))
-  const from = useStore(app, (a) => (chat?.task ? chatIn(a, chat.task.from) : undefined)), [about, setAbout] = useState(false), all = useRef<HTMLDivElement>(null), gone = useGone(id), title = chat ? titleOf(chat, bot) : say("Task", "one that isn't loaded yet")
+  const from = useStore(app, (a) => (chat?.task ? chatIn(a, chat.task.from) : undefined)), [about, setAbout] = useState(false), all = useRef<HTMLDivElement>(null), gone = useGone(id), inColorOf = useInColorOf(), title = chat ? titleOf(chat, bot) : say("Task", "one that isn't loaded yet")
   useEffect(() => { arrive(all.current?.querySelector(".scroll > .in")) }, [id])
   // Where it leads back to: the task that it helps, or its bot's others.
   const back = from?.kind === "task" && from.id !== beside ? { name: say("Back to “{title}”", { title: from.title }), go: () => openTask(from.id) } : page && page.bot === chat?.bot ? { name: say("All tasks"), go: () => resize({ open: "tasks" }, false) } : undefined
   return <div className="side-task its" style={inColorOf(bot)} ref={all}>
     <header className="task-top">
       {back && <button className="tool" title={back.name} onClick={back.go}><Icon name="back" /><span className="unseen">{back.name}</span></button>}
-      <BusyFace bot={bot} chat={id} />
+      <BusyFace bot={bot} chat={id} here />
       <h2><button className="cut" aria-expanded={about} aria-controls="about-task" title={say("What it was asked to do, and what it may use")} onClick={() => setAbout(!about)}>{title}<Icon name="down" size={16} /></button></h2>
       <a className="tool" title={say("Open it as a page")} {...linkTo({ id: "chat", chat: id })}><Icon name="out" size={19} /><span className="unseen">{say("Open it as a page")}</span></a>
       <button className="tool" title={say("Close", "a button")} onClick={() => resize({ open: "" }, false)}><Icon name="close" /><span className="unseen">{say("Close the task")}</span></button>

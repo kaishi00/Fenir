@@ -215,7 +215,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
     has: (a: Access, message: string): boolean => open(a).prepare("SELECT 1 FROM messages WHERE id = ?").get(message) !== undefined,
     browsed: (a: Access, bot: string): boolean => findBot(open(a), bot).browsed === 1,
     /** Without `picture`, it has its face again. Its bytes come in one piece, since both are small. */
-    pictureBot(a: Access, bot: string, id: string, picture?: { still: Buffer; moving: Buffer | null }): Bot {
+    pictureBot(a: Access, bot: string, id: string, picture?: { still: Buffer; moving: Buffer | null; color: string | null }): Bot {
       const db = open(a)
       if (transaction(db, () => (picture ? putPicture(db, bot, { id, ...picture }) : dropPicture(db, bot, id)))) { emptyLog(db); saved(a.space) }
       return this.bot(a, bot)
@@ -250,6 +250,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
       const answered = answers(db), summary = summaries(db)
       return { chats: [...first, ...some].map((r) => chatOf(a, r, answered, summary)), next: rows.length > sessionsPage ? `${last!.active}_${last!.row}` : null }
     },
+    there: (a: Access, chat: string): boolean => open(a).prepare("SELECT 1 FROM chats WHERE id = ?").get(chat) !== undefined,
     get: (a: Access, chat: string): Chat => chatOf(a, find(open(a), chat)),
     /** The first of its bot's last words, for the person's own lists and never for a model. */
     saidIn: (a: Access, chat: string): string => (open(a).prepare("SELECT substr(text, 1, 300) AS said FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat)?.said ?? "") as string,
