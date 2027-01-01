@@ -15,7 +15,7 @@ import { openChats, type Chats } from "./chats.ts"
 import { openChatGPT, type ChatGPT } from "./chatgpt.ts"
 import { openClaude, type Claude } from "./claude.ts"
 import { commandTool } from "./command-tool.ts"
-import { openCommands, Refused, type Commands } from "./commands.ts"
+import { openCommands, NoSpace, Refused, type Commands } from "./commands.ts"
 import { smaller } from "./compress.ts"
 import { files } from "./files.ts"
 import { Gap, openKept, type Kept } from "./kept/store.ts"
@@ -220,7 +220,7 @@ export function serve(server: Server, o: { /** How many bytes are free on the di
     } catch (e) {
       if (ended) return [401, { error: "not signed in" }]
       const status = e instanceof NotFound ? 404 : e instanceof NotSignedIn ? 401 : e instanceof WrongCode || e instanceof WrongPassword || e instanceof OtherSite ? 403 : e instanceof TooSoon ? 429 : e instanceof OutcomeUnknown ? 502
-        : e instanceof Refused || e instanceof EngineError ? 409 : e instanceof BadRequest || e instanceof Unsuitable || (e as Error).message.startsWith("Not a valid message") ? 400 : 500
+        : e instanceof NoSpace ? 507 : e instanceof Refused || e instanceof EngineError ? 409 : e instanceof BadRequest || e instanceof Unsuitable || (e as Error).message.startsWith("Not a valid message") ? 400 : 500
       // The log names what went wrong, never what was sent.
       if (status === 500 && !req.errored) console.error(`${req.method} failed: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
       return [status, { error: words.inTheirs(req.headers["accept-language"], status === 500 ? "Something went wrong on the server" : e instanceof Told ? e.said : (e as Error).message), ...(e instanceof Gap ? { has: e.has } : {}) }, e instanceof TooSoon ? { "retry-after": String(e.seconds) } : {}]

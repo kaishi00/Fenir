@@ -11,7 +11,7 @@ import os from "node:os"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { Refused } from "../commands.ts"
 
-/** `address`: where it is from, for links that are written without the whole address. `charset`: what the site says it is. `library`: the address of the folder that it may load from. */
+/** `address`: where it is from, for links that are written without the whole address. `charset`: what the site says it is, or the server found out. `library`: the address of the folder that it may load from. */
 export type About = { address?: string; charset?: string; library?: string; /** From which page on, and after how much it may stop and say where it goes on. */ page?: number; parts?: { ms: number; letters: number } }
 /** One on a page: where it is, and what the page says it shows. In the text stands `[picture 1: …]` for the first. */
 export type Picture = { address: string; words: string }
@@ -26,14 +26,13 @@ export type Limits = { ms: number; megabytes: number; output: number }
 const limits: Limits = { ms: 60_000, megabytes: 512, output: 32 * 2 ** 20 }
 /** How much memory reading one file may take until the owner says otherwise: a quarter of what the computer has, since two can be read at once. */
 export const firstMemory = (): number => Math.max(limits.megabytes * 2 ** 20, Math.floor(os.totalmem() / 4))
-/** For a file with this many bytes: a larger one gets more time and memory. `memory`: how many bytes of that at most, null for as many as it needs. */
-export const limitsFor = (size: number, memory: number | null = firstMemory()): Limits => ({
-  ms: Math.max(limits.ms, size / (25 * 2 ** 20) * limits.ms), output: Math.max(limits.output, 2 * size),
-  megabytes: Math.min(Math.max(limits.megabytes, 4 * size / 2 ** 20), memory === null ? Infinity : memory / 2 ** 20),
+/** For a person's file with this many bytes. `memory`: how many bytes of that it may take, null for all there are. `room`: how many its text may have on the disk. Its time only ends one that hangs, which would hold up other files. */
+export const limitsFor = (size: number, memory: number | null, room: number): Limits => ({
+  ms: Math.max(10 * limits.ms, size / (25 * 2 ** 20) * limits.ms), output: Math.max(limits.output, room), megabytes: (memory ?? os.totalmem()) / 2 ** 20,
 })
 const inside = new URL("./inside.ts", import.meta.url)
-/** How it ends when it took too much memory. */
-const tooMuch = 3
+/** How it ends when it took too much memory, and when its text is longer than one process can give. */
+const tooMuch = 3, tooLong = 4
 export const html = new URL("./html.ts", import.meta.url)
 
 /** Without its texts, and how many there are. */
@@ -41,9 +40,10 @@ type Head = Omit<Read, "texts"> & { texts: number }
 function asked(h: Head): Head { if (h.problem !== undefined) throw new Refused(h.problem); return h }
 
 /** It is a good file, as far as anybody knows, and only needs more than reading it may take. */
-export type TooMuch = Refused & { why: string }
-const needsMore = (why: string): TooMuch => Object.assign(new Refused(`It couldn't be read: ${why}.`), { why })
-export const isTooMuch = (e: unknown): e is TooMuch => e instanceof Refused && "why" in e
+export type TooMuch = Refused & { of: keyof typeof reasons }
+export const reasons = { time: "it takes too long", memory: "it takes too much memory", text: "there is too much text in it", room: "there is too much text in it" }
+const needsMore = (of: TooMuch["of"]): TooMuch => Object.assign(new Refused(`It couldn't be read: ${reasons[of]}.`), { of })
+export const isTooMuch = (e: unknown): e is TooMuch => e instanceof Refused && "of" in e
 /** A file on the disk, or a part of it: its first and its last byte. */
 export type OnDisk = { file: string; start?: number; end?: number }
 const damaged = "It couldn't be read. It may be damaged."
@@ -98,11 +98,12 @@ function run(from: Source, bytes: Uint8Array | OnDisk, about: About, signal: Abo
   const code = fileURLToPath(inside), { file: reader, with: other, library }: Exclude<Source, URL> = from instanceof URL ? { file: from } : from
   const child = spawn(process.execPath, ["--permission", "--allow-worker", ...[code, fileURLToPath(reader), ...(other ? [fileURLToPath(other)] : []), ...(library === undefined ? [] : [library])].map((f) => `--allow-fs-read=${f}`), "--disallow-code-generation-from-strings", code], { env: {}, stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
   let size = 0, why: Error | undefined
+  const source = "file" in bytes ? fs.createReadStream(bytes.file, bytes) : undefined
   const end = (e: Error) => { why ??= e; child.kill("SIGKILL") }
-  const stop = () => end(signal.reason), late = setTimeout(() => end(needsMore("it takes too long")), ms)
+  const stop = () => end(signal.reason), late = setTimeout(() => end(needsMore("time")), ms)
   signal.addEventListener("abort", stop, { once: true })
   child.stdout.on("data", (c: Buffer) => {
-    if ((size += c.length) > output) end(needsMore("there is too much text in it"))
+    if ((size += c.length) > output) end(needsMore("room"))
     else {
       const taken = take(c)
       if (taken instanceof Promise) { child.stdout.pause(); void taken.then(() => child.stdout.resume()) }
@@ -111,15 +112,17 @@ function run(from: Source, bytes: Uint8Array | OnDisk, about: About, signal: Abo
   child.on("error", (e) => { why ??= e })
   child.on("close", (status) => {
     clearTimeout(late)
+    source?.destroy() // it may have ended before it had everything
     signal.removeEventListener("abort", stop)
     if (why) return reject(why)
-    if (status === tooMuch) return reject(needsMore("it takes too much memory"))
+    if (status === tooMuch) return reject(needsMore("memory"))
+    if (status === tooLong) return reject(needsMore("text"))
     if (status !== 0) return reject(new Refused(damaged))
     resolve()
   })
   child.stdin.on("error", () => {}) // it ended before it had everything, and `close` says why
   child.stdin.write(`${JSON.stringify({ reader: reader.href, about: { ...about, ...(library === undefined ? {} : { library: `${pathToFileURL(library).href}/` }) }, megabytes })}\n`)
-  if ("file" in bytes) fs.createReadStream(bytes.file, bytes).on("error", end).pipe(child.stdin)
-  else child.stdin.end(bytes)
+  if (source) source.on("error", end).pipe(child.stdin)
+  else child.stdin.end(bytes as Uint8Array)
   return promise
 }

@@ -7,7 +7,7 @@ import type { Attached, Upload } from "../chats/saves.ts"
 import { app, askMine, change, Over, unkept } from "../chats/state.ts"
 import { newId } from "../ids.ts"
 import { Refused } from "../server.ts"
-import { lists } from "../settings/lists.ts"
+import { current, lists } from "../settings/lists.ts"
 import { number, say } from "../words.ts"
 import { copyOf, forgetPicture, isPicture, keepPicture, Unreadable } from "./pictures.ts"
 
@@ -61,8 +61,8 @@ async function looks(id: string): Promise<void> {
   if (!upload(id) || upload(id)!.copy !== undefined || upload(id)!.state === "refused") return
   try {
     const all = await bytesOf(id), media = mediaOf(new Uint8Array(await all.slice(0, 12).arrayBuffer()))
-    const most = lists.get().space?.largest.file ?? Infinity
-    if (!media && all.size > most) return set(id, { state: "refused", why: say("It is too large. Only sound and video can have more than {n} MB.", { n: number(megabytes(most)) }) })
+    const most = await mostOf(all.size, media ? "media" : "file")
+    if (all.size > most) return set(id, { state: "refused", why: media ? say("It is too large. Even sound and video can have only up to {n} MB.", { n: number(megabytes(most)) }) : say("It is too large. Only sound and video can have more than {n} MB.", { n: number(megabytes(most)) }) })
     if (!media && await isPicture(all)) set(id, { picture: true }) // others may be before it, and the person can send it before that
     const made = media ? undefined : await copyOf(all)
     if (!upload(id)) return
@@ -70,6 +70,12 @@ async function looks(id: string): Promise<void> {
     if (made) { keepPicture(id, made); bytes.set(copy!.id, made.blob) }
     set(id, { copy, ...(media ? { plays: true } : {}) })
   } catch (e) { set(id, { state: "refused", why: e instanceof Unreadable ? `This browser can’t open this picture, so nothing of it was sent. Save it as a JPEG and add that.` : gone }) }
+}
+/** How large one can be. What is saved here may be old, so a file is only refused by what the server says now. Without an answer it goes, and the server says it then. */
+async function mostOf(size: number, kind: "file" | "media"): Promise<number> {
+  const known = lists.get().space
+  if (!known || size <= (known.largest[kind] ?? Infinity)) return Infinity
+  return current("space").then((s) => s.largest[kind] ?? Infinity, () => Infinity)
 }
 const gone = "This device can’t read it any more. Add it again."
 async function bytesOf(id: string): Promise<Blob> {
@@ -86,12 +92,9 @@ export function add(where: string, files: File[]): string {
   const { person } = app.get(), problems: string[] = [], fit: { u: Upload; f: File }[] = []
   // Right after signing in, what is kept here is still being read.
   if (!person) { const off = app.on(() => { if (app.get().person) { off(); queueMicrotask(() => add(where, files)) } }); return "" }
-  // If it isn't known here yet, the server says it.
-  const largest = lists.get().space?.largest.media ?? Infinity
   for (const f of files) {
     const name = f.name || "File"
     if (!f.size) problems.push(`“${name}” is empty.`)
-    else if (f.size > largest) problems.push(say("“{name}” is too large. Even sound and video can have only up to {size} MB.", { name, size: number(megabytes(largest)) }))
     else fit.push({ f, u: { id: newId(), name, size: f.size, where, created: Date.now(), has: 0, state: "going" } })
   }
   change((a) => ({ ...a, uploads: [...a.uploads, ...fit.map((x) => x.u)] }))
@@ -166,7 +169,9 @@ let piece = first
 
 /** What someone waits for goes ahead: those of a message that was sent. Then the one with the least left, so that a photo doesn't wait for a video. */
 const left = (u: Upload) => u.size - u.has + (u.copy ? u.copy.size - u.copy.has : 0)
-const next = () => app.get().uploads.filter((u) => u.state === "going").reduce<Upload | undefined>((a, b) => (!a || (b.where === null) > (a.where === null) || ((b.where === null) === (a.where === null) && left(b) < left(a)) ? b : a), undefined)
+const next = () => app.get().uploads.filter((u) => u.state === "going" && !full.has(u.id)).reduce<Upload | undefined>((a, b) => (!a || (b.where === null) > (a.where === null) || ((b.where === null) === (a.where === null) && left(b) < left(a)) ? b : a), undefined)
+/** Those that the server's disk had no space for. Smaller ones may still fit, so these wait until nothing else is left. */
+const full = new Set<string>()
 let running = ""
 /** News of files came while one was still going. It may have been of that one, before the answer to its last bytes. */
 let early = false
@@ -180,15 +185,18 @@ async function run(): Promise<void> {
       try {
         await step(u)
         tries = 0
+        if (upload(u.id)?.why && upload(u.id)!.state !== "refused") set(u.id, { why: undefined })
         const now = upload(u.id)
         if (early && now?.state === "there" && now.where !== null) { early = false; void lookAgain() }
       } catch (e) {
         if (e instanceof Over || app.get().person !== person) return
         if (e instanceof Refused && e.status !== 401 && e.status !== 429 && e.status < 500) { refuse(u, e); continue }
+        if (e instanceof Refused && e.status === 507) { full.add(u.id); set(u.id, { why: e.message }); if (next()) continue }
         await pause(e instanceof Refused && e.wait ? e.wait * 1000 : waits[Math.min(tries++, waits.length - 1)]!)
+        full.clear()
       }
     }
-  } finally { if (running === person) running = "" }
+  } finally { if (running === person) { running = ""; full.clear() } }
 }
 function refuse(u: Upload, e: Refused): void {
   if (e.has !== undefined) return set(u.id, u.has < u.size || !u.copy ? { has: e.has } : { copy: { ...u.copy, has: e.has } })

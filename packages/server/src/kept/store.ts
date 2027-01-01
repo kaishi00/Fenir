@@ -12,7 +12,7 @@ import path from "node:path"
 import { firstLargest, isMedia, isVideo, largestCopy, longestSide, mediaOf, type KeptFile, type Largest, type MadeText, type Writing, type Spaces, saying } from "@fenir/protocol"
 import { roleAtHome } from "../accounts.ts"
 import { addDid, nextN, showAgain as didAgain, touch, type Chats } from "../chats.ts"
-import { Refused } from "../commands.ts"
+import { NoSpace, Refused } from "../commands.ts"
 import { openSecrets } from "@fenir/browser/secrets"
 import { firstMemory, linesOf, type Limits } from "../long/apart.ts"
 import { codeOf, idOf, pictureTop, short, type Long } from "../long/store.ts"
@@ -37,6 +37,7 @@ const leastFree = 1e9
 /** The process that reads needs some of it for itself. */
 const leastMemory = 256 * 2 ** 20
 const noSpace = "There is no space left on Fenir's computer."
+const isFull = (e: unknown): boolean => ["ENOSPC", "EDQUOT"].includes((e as NodeJS.ErrnoException).code ?? "")
 const inMb = (bytes: number) => `${Number((bytes / 2 ** 20).toFixed(bytes < 10 * 2 ** 20 ? 1 : 0))} MB`
 
 /** A chat, `?1`, and its tasks with their helpers, which go with it. */
@@ -127,7 +128,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   }
   /** How many bytes of memory reading one file may take. Null: as many as it needs. */
   const memory = (): number | null => { const n = server.setting("memory-for-reading", () => "usual"); return n === "none" ? null : n === "usual" ? firstMemory() : Number(n) }
-  const roomFor = (bytes: number): void => { if (free() < bytes + leastFree) throw new Refused(noSpace) }
+  const room = (): number => free() - leastFree
+  const roomFor = (bytes: number): void => { if (room() < bytes) throw new NoSpace(noSpace) }
 
   const folder = (a: Access) => path.join(path.dirname(server.fileOf(a)), "files")
   const at = (a: Access, disk: string) => path.join(folder(a), disk)
@@ -282,7 +284,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
           changed(a, id)
           return failWith(a, id)
         }
-        const { type, left } = await readFile(textAt(a, f.disk), from, looks, signal, { memory: memory(), limits: reading })
+        const { type, left } = await readFile(textAt(a, f.disk), from, looks, signal, { memory: memory(), room, limits: reading })
         if (type === "application/zip" && left === undefined) throw new Refused(works)
         const { disk } = f, copies = transaction(db, () => (db.prepare("UPDATE files SET state = 'ready', type = ?, problem = ? WHERE id = ? AND disk = ?").run(type, left ?? null, id, disk).changes ? dropCopies(db, id) : undefined))
         if (copies) { wipe(a, copies); changed(a, id) }
@@ -296,8 +298,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (signal.aborted) return // the next start does it
       if (f && still(db, f)) {
         if (!(e instanceof Refused)) console.error(`A file couldn't be read: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
-        // It was read, and only isn't saved for a bot yet.
-        if (any(db, id)!.state === "ready") later.set(key, { at: now() + wait, wait: Math.min(2 * wait, day) })
+        // It was read, and only isn't saved for a bot yet, or its text has no place on a full disk.
+        if (any(db, id)!.state === "ready" || isFull(e)) later.set(key, { at: now() + wait, wait: Math.min(2 * wait, day) })
         else fail(a, id, e instanceof Refused ? e.message : "Something went wrong on the server. Add the file again.")
       }
     } finally { if (f && !signal.aborted && !still(chats.open(a), f)) wipe(a, [f.disk]) } // it was deleted meanwhile
@@ -362,8 +364,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       })
     } catch (e) {
       wipe(a, [f.disk])
-      const { code } = e as NodeJS.ErrnoException
-      throw code === "ENOSPC" || code === "EDQUOT" ? new Refused(noSpace) : e
+      throw isFull(e) ? new NoSpace(noSpace) : e
     }
     chats.saved(a.space)
     tell(a.person)
@@ -450,7 +451,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (from + bytes.length > f.size) throw new Refused("This is more than the file was said to have.")
       const more = bytes.subarray(f.has - from)
       if (!more.length) return shown(db)(f)
-      const large = f.size > (largest().file ?? Infinity)
+      const large = f.small_of === null && f.size > (largest().file ?? Infinity) // a small picture can have a larger copy
       if (!f.has && large && more.length < enoughToTell) throw new Refused("The first piece of a large file has to say what kind it is.")
       if (!f.has && (more.length >= enoughToTell || more.length === f.size)) try { if (!isMedia(typeOf(more, more.length === f.size)) && large) throw tooLarge() } catch (e) { fail(a, id, (e as Refused).message); throw e }
       const file = at(a, f.disk)
@@ -460,9 +461,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         const to = await fs.promises.open(file, f.has ? "r+" : "w", 0o600)
         try { for (let n = 0; n < more.length;) n += (await to.write(more, n, more.length - n, f.has + n)).bytesWritten; await to.datasync() } finally { await to.close() }
       } catch (e) {
-        const { code } = e as NodeJS.ErrnoException
-        if (code === "ENOSPC" || code === "EDQUOT") throw new Refused(noSpace)
-        if (code !== "ENOENT") throw e
+        if (isFull(e)) throw new NoSpace(noSpace)
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e
         fail(a, id, "What was here of this file is gone. Add it again.", f.disk)
         throw new Refused("What was here of this file is gone. Add it again.")
       }
@@ -542,7 +542,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
           else {
             type = typeOf(data)
             if (isPicture(type)) return
-            const read = await readFile(textAt(a, disk), at(a, disk), type, end, { memory: memory(), limits: reading })
+            const read = await readFile(textAt(a, disk), at(a, disk), type, end, { memory: memory(), room, limits: reading })
             type = read.type
             problem = read.left
             reads = type !== "application/zip" || read.left !== undefined

@@ -187,7 +187,9 @@ describe("adding", { tags: ["file.add"] }, () => {
     assert.match((await begin(free))!, /no space left on Fenir's computer/)
     const { id } = await h.begin("late.txt", 5)
     free = 1e9
-    assert.match((await h.put(id, 0, "Hello")).body.error, /no space left/)
+    const full = await h.put(id, 0, "Hello")
+    assert.equal(full.status, 507) // an app tries this again
+    assert.match(full.body.error, /no space left/)
     free = 1e12
     assert.equal((await h.put(id, 0, "Hello")).status, 200)
   })
@@ -1089,7 +1091,7 @@ describe("sound and video", { tags: ["file.play"] }, () => {
     for (const range of ["bytes=5-2", "bytes=-", "bytes=0-1,4-5", "lines=1-2"]) { const r = await part(range); assert.deepEqual([range, r.status, r.bytes.length], [range, 200, n]) }
   })
   test("only sound and video can be larger than other files, whatever they are called", async (t) => {
-    const h = await home(t), large = firstLargest.file + 1, first = Buffer.concat([media("clip.webm").subarray(0, 1000), Buffer.alloc(1000)])
+    const h = await home(t, { free: () => 1e12 }), large = firstLargest.file + 1, first = Buffer.concat([media("clip.webm").subarray(0, 1000), Buffer.alloc(1000)])
     const film = await h.begin("film.webm", large), text = await h.begin("film.webm", large), hidden = await h.begin("film.webm", large)
     assert.equal((await h.put(film.id, 0, first)).body.file.has, 2000)
     assert.match((await h.put(text.id, 0, "It is only called a film. ".repeat(20))).body.error, /up to 25 MB, and sound or video/)
@@ -1098,7 +1100,7 @@ describe("sound and video", { tags: ["file.play"] }, () => {
     assert.equal((await h.get(hidden.id)).has, 0)
   })
   test("the owner says how large they can be, or that there is no limit", async (t) => {
-    const h = await home(t), ben = h.a.person("Ben"), set = (d: Device, bytes: number | null) => h.a.call(d, "PUT", "/v1/space", { largest: { media: bytes } }), begin = (size: number) => h.a.call(ben, "POST", "/v1/files", { id: randomUUID(), name: "film.webm", size })
+    const h = await home(t, { free: () => 1e12 }), ben = h.a.person("Ben"), set = (d: Device, bytes: number | null) => h.a.call(d, "PUT", "/v1/space", { largest: { media: bytes } }), begin = (size: number) => h.a.call(ben, "POST", "/v1/files", { id: randomUUID(), name: "film.webm", size })
     assert.equal((await set(ben, null)).status, 409)
     assert.match((await set(h.ana, 1_000_000)).body.error, /can't have less/)
     await set(h.ana, 2_000_000_000)

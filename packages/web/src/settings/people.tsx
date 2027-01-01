@@ -80,11 +80,17 @@ export function People({ me }: { me: Me }) {
   </>
 }
 const mb = (bytes: number) => number(megabytes(bytes))
-async function setSpace(to: object): Promise<Spaces> { const all = parseSpaces(await askMine("PUT", "/v1/space", to)); put("space", () => all); return all }
+let last: Promise<unknown> = Promise.resolve()
+/** One after the other, so that an answer that comes late brings nothing old back. */
+function setSpace(to: object): Promise<Spaces> {
+  const mine = last.catch(() => {}).then(async () => { const all = parseSpaces(await askMine("PUT", "/v1/space", to)); put("space", () => all); return all })
+  last = mine
+  return mine
+}
 /** How much each person may add. The owner sees how much their files take, and nothing else of them. */
 function Room() {
   const now = useList("space"), all = now?.people, [open, setOpen] = useState<string>(), [said, setSaid] = useState(""), list = useRef<HTMLUListElement>(null), was = useRef(open)
-  const done = (words: string) => { setOpen(undefined); setSaid(words) }
+  const done = (of: string) => (words: string) => { setOpen((o) => (o === of ? undefined : o)); setSaid(words) } // another may be open by now
   // Back to what opened it, once that is there again.
   useLayoutEffect(() => { if (!open && was.current) list.current?.querySelector<HTMLElement>(`[data-glide="${was.current}"] button`)?.focus(); was.current = open }, [open])
   useGlide(list)
@@ -94,26 +100,26 @@ function Room() {
     <p className="muted">How much of this computer each person’s files take. You don’t see which files they are.</p>
     <ul className="lines limits" ref={list}>{all.map((p) => <li key={p.person} data-glide={p.person}><span className="person" data-letter={[...p.name][0]} /><div><b>{p.name}</b><p className="small muted">{p.used ? sizeOf(p.used) : "No files"}{p.limit === null ? "" : p.used ? ` of at most ${sizeOf(p.limit)}` : `, at most ${sizeOf(p.limit)}`}</p></div>
       {open !== p.person && <button type="button" className="text-button" aria-label={`${p.limit === null ? "Set a limit" : "Change the limit"} for ${p.name}`} onClick={() => { setOpen(p.person); setSaid("") }}>{p.limit === null ? "Set a limit" : "Change the limit"}</button>}
-      {open === p.person && <LimitFor label={say("GB for {name}’s files", { name: p.name })} now={p.limit} onDone={done} save={async (limit) => { await setSpace({ person: p.person, limit }); return limit }}
+      {open === p.person && <LimitFor label={say("GB for {name}’s files", { name: p.name })} now={p.limit} onDone={done(p.person)} save={async (limit) => { await setSpace({ person: p.person, limit }); return limit }}
         says={(l) => (l === null ? say("{name} has no limit now.", { name: p.name }) : say("{name} may add up to {size} now. What is there already stays.", { name: p.name, size: sizeOf(l) }))} />}</li>)}
       <li data-glide="file"><span className="person" aria-hidden="true"><Icon name="file" size={16} /></span><div><b>{say("One file")}</b><p className="small muted">{file === null ? say("As large as there is space for") : say("Up to {n} MB, for everyone", { n: mb(file) })}</p></div>
         {open !== "file" && <button type="button" className="text-button" aria-label={say("Change how large one file can be")} onClick={() => { setOpen("file"); setSaid("") }}>{say("Change", "how large a file can be")}</button>}
-        {open === "file" && <LimitFor label={say("MB for one file")} unit="MB" now={file} onDone={done} save={async (bytes) => (await setSpace({ largest: { file: bytes } })).largest.file}
+        {open === "file" && <LimitFor label={say("MB for one file")} unit="MB" now={file} onDone={done("file")} save={async (bytes) => (await setSpace({ largest: { file: bytes } })).largest.file}
           note={say("It always keeps 1 GB of the disk free.")} says={(l) => (l === null ? say("A file can be as large as there is space for now.") : say("A file can have up to {n} MB now.", { n: mb(l) }))} />}</li>
       {file !== null && <li data-glide="media"><span className="person" aria-hidden="true"><Icon name="file" size={16} /></span><div><b>{say("One sound or video")}</b><p className="small muted">{media === null ? say("As large as there is space for") : say("Up to {n} MB, for everyone", { n: mb(media) })}</p></div>
         {open !== "media" && <button type="button" className="text-button" aria-label={say("Change how large one sound or video can be")} onClick={() => { setOpen("media"); setSaid("") }}>{say("Change", "how large a file can be")}</button>}
-        {open === "media" && <LimitFor label={say("MB for one sound or video")} unit="MB" now={media} least={file} onDone={done} save={async (bytes) => (await setSpace({ largest: { media: bytes } })).largest.media}
+        {open === "media" && <LimitFor label={say("MB for one sound or video")} unit="MB" now={media} least={file} onDone={done("media")} save={async (bytes) => (await setSpace({ largest: { media: bytes } })).largest.media}
           says={(l) => (l === null ? say("A sound or video can be as large as there is space for now.") : say("A sound or video can have up to {n} MB now.", { n: mb(l) }))} />}</li>}
       <li data-glide="memory"><span className="person" aria-hidden="true"><Icon name="file" size={16} /></span><div><b>{say("Memory for reading a file")}</b><p className="small muted">{memory === null ? say("As much as it needs") : say("Up to {n} MB, for each file", { n: mb(memory) })}</p></div>
         {open !== "memory" && <button type="button" className="text-button" aria-label={say("Change how much memory reading a file may take")} onClick={() => { setOpen("memory"); setSaid("") }}>{say("Change", "how much memory reading a file may take")}</button>}
-        {open === "memory" && <LimitFor label={say("MB of memory for reading a file")} unit="MB" now={memory} least={256 * 2 ** 20} onDone={done} save={async (bytes) => (await setSpace({ memory: bytes })).memory}
+        {open === "memory" && <LimitFor label={say("MB of memory for reading a file")} unit="MB" now={memory} least={256 * 2 ** 20} onDone={done("memory")} save={async (bytes) => (await setSpace({ memory: bytes })).memory}
           note={say("A file that needs more is read in parts where that works. Otherwise it stays, and says what is missing.")} says={(l) => (l === null ? say("Reading a file may take as much memory as it needs now.") : say("Reading a file may take up to {n} MB of memory now.", { n: mb(l) }))} />}</li></ul>
     <Said>{said}</Said>
   </section>
 }
 /** `unit`: what the person types it in. `least`: in bytes. `note`: what to know before. `save`: gives what is saved. `says`: what it is then. */
 function LimitFor({ label, unit = "GB", now, least = 1, note, save, says, onDone }: { label: string; unit?: "GB" | "MB"; now: number | null; least?: number; note?: string; save(limit: number | null): Promise<number | null>; says(limit: number | null): string; onDone: (words: string) => void }) {
-  const inMb = unit === "MB", [n, setN] = useState(now === null ? "" : String(inMb ? megabytes(now) : now / 1e9)), input = useRef<HTMLInputElement>(null), typed = Number(n.trim().replace(",", ".")), limit = Math.round(typed * (inMb ? 2 ** 20 : 1e9))
+  const inMb = unit === "MB", [shown] = useState(now === null ? "" : String(inMb ? megabytes(now) : now / 1e9)), [was] = useState(now), [n, setN] = useState(shown), input = useRef<HTMLInputElement>(null), typed = Number(n.trim().replace(",", ".")), limit = was !== null && n === shown ? was : Math.round(typed * (inMb ? 2 ** 20 : 1e9)) // what is shown may be rounded
   // One at a time, so that saving and taking away can't cross.
   const [taking, setTaking] = useState(false), to = useRef<number | null>(null), { busy, problem, setProblem, send } = useSend(() => save(to.current), (l: number | null) => onDone(says(l)))
   const go = (l: number | null, e?: React.FormEvent) => { if (busy) return e?.preventDefault(); to.current = l; setTaking(l === null); send(e) }

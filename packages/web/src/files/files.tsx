@@ -7,6 +7,7 @@ import { app } from "../chats/state.ts"
 import { Icon } from "../icon.tsx"
 import { move, out, useGlide } from "../motion.ts"
 import { useStore } from "../store.ts"
+import { say } from "../words.ts"
 import { useNear, usePicture, type Seen } from "./pictures.ts"
 import { Plays } from "./plays.tsx"
 import { takeOut, wayOf } from "./uploads.ts"
@@ -19,7 +20,7 @@ export function sizeOf(bytes: number): string {
 /** Where it can be had. Always to save it: the server never lets one open here. */
 export const contentOf = (id: string): string => `/v1/files/${id}/content`
 
-const goes = (u: Upload, told: boolean) => (told ? "Waits for the connection" : `Sending, ${Math.floor(wayOf(u) * 100)}%`)
+const goes = (u: Upload, told: boolean) => (told ? "Waits for the connection" : u.why ? say("{why} It goes on once there is some.", { why: u.why }) : `Sending, ${Math.floor(wayOf(u) * 100)}%`)
 const Way = ({ of: u }: { of: Upload }) => <span className="ribbon" aria-hidden="true"><i style={{ width: `${wayOf(u) * 100}%` }} /></span>
 
 /** Those in the message box. Each says how far it is, and can be taken out. */

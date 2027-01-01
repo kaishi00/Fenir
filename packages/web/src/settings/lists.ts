@@ -69,6 +69,12 @@ export const get = async <N extends Name>(name: N): Promise<All[N]> => read[name
 export const longest = 30
 /** When that day began here. */
 export const daysAgo = (n: number): number => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - n).getTime() }
+/** As it is now, for what nobody has on screen. */
+export async function current<N extends Name>(name: N): Promise<All[N]> {
+  const mine = running, before = changes.get(name), all = await get(name)
+  if (running === mine && changes.get(name) === before) show(name, all)
+  return all
+}
 export function refresh(name: Name): void { old.add(name); void load(name) }
 
 const names = Object.keys(read) as Name[], shown = new Map<Name, number>(), changes = new Map<Name, number>()

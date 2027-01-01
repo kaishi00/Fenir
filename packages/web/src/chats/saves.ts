@@ -24,7 +24,7 @@ export type Attached = { id: string; name: string; size: number }
  * `plays`: it is sound or video.
  * "there": the server has all of it. "read": and it can be read too.
  */
-export type Upload = Attached & { where: string | null; created: number; has: number; copy?: { id: string; size: number; has: number } | null | undefined; picture?: boolean; plays?: true; elsewhere?: true; state: "going" | "there" | "read" | "refused"; why?: string }
+export type Upload = Attached & { where: string | null; created: number; has: number; copy?: { id: string; size: number; has: number } | null | undefined; picture?: boolean; plays?: true; elsewhere?: true; state: "going" | "there" | "read" | "refused"; /** Why it was refused, or what it waits for. */ why?: string | undefined }
 /** An answer that was read, by its `created`, and that the server may not know of yet. */
 export type Read = { message: string; created: number }
 /** `place`: what the lists and messages are up to date with. The two are only ever saved together. */

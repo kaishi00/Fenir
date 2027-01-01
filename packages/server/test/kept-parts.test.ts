@@ -5,15 +5,15 @@ import os from "node:os"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { readFile, type Parts } from "../src/kept/read.ts"
-import { linesOf, type Limits } from "../src/long/apart.ts"
+import { limitsFor, linesOf, type Limits } from "../src/long/apart.ts"
 import { page, pdf } from "./made.ts"
 
 const parts: Parts = { text: 1000, ms: 20_000, letters: 1 }, short: Limits = { ms: 1, megabytes: 512, output: 2 ** 25 }
-async function read(t: TestContext, bytes: Buffer, type: string, o: { limits?: Limits; parts?: Parts } = {}) {
+async function read(t: TestContext, bytes: Buffer, type: string, o: { limits?: Limits; parts?: Parts; memory?: number; room?: number } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-parts-")), file = path.join(dir, "x"), to = path.join(dir, "x.text")
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   fs.writeFileSync(file, bytes)
-  const got = await readFile(to, file, type, new AbortController().signal, { memory: null, parts, ...o }), texts = [...linesOf(to)]
+  const got = await readFile(to, file, type, new AbortController().signal, { memory: null, parts, ...o, room: () => o.room ?? 1e12 }), texts = [...linesOf(to)]
   assert.deepEqual(fs.readdirSync(dir).sort(), ["x", "x.text"])
   return { ...got, texts, text: texts.map((x) => x.text).join("") }
 }
@@ -23,6 +23,16 @@ describe("a file that is too much for one go", { tags: ["file.read"] }, () => {
     const lines = Array.from({ length: 90 }, (_, i) => `Line ${i}: the key hangs behind the door, 家賃 ${"é".repeat(i % 7)}\n`).join(""), one = "家é".repeat(700)
     assert.equal((await read(t, Buffer.from(lines), "text/plain")).text, lines)
     assert.equal((await read(t, Buffer.from(one), "text/plain")).text, one)
+    const gap = `One${"\n".repeat(3000)}Two${" ".repeat(1500)}`
+    assert.equal((await read(t, Buffer.from(gap), "text/plain")).text, gap)
+    await assert.rejects(read(t, Buffer.from(" \n".repeat(900)), "text/plain"), /no text in this file/)
+  })
+  test("a text in an older writing is read the same way from its beginning to its end", async (t) => {
+    const wide = "Rent 家賃 🌱\r\n".repeat(200), old = `${"The well is checked in spring.\n".repeat(60)}Café\n`
+    assert.equal((await read(t, Buffer.from(`\ufeff${wide}`, "utf16le"), "text/plain")).text, wide.replaceAll("\r\n", "\n"))
+    assert.equal((await read(t, Buffer.from(`\ufeff${wide}`, "utf16le").swap16(), "text/plain")).text, wide.replaceAll("\r\n", "\n"))
+    // What is "é" in UTF-8 is two letters in the other, which only the last line shows.
+    assert.equal((await read(t, Buffer.concat([Buffer.from("é\n"), Buffer.from(old, "latin1")]), "text/plain")).text, `Ã©\n${old}`)
   })
   test("a PDF comes with all its pages and their numbers, also when some are empty", async (t) => {
     const { texts, left } = await read(t, pdf([page("One"), "", page("Three"), page("Four")]), "application/pdf")
@@ -30,9 +40,39 @@ describe("a file that is too much for one go", { tags: ["file.read"] }, () => {
     assert.equal(left, undefined)
     await assert.rejects(read(t, pdf(["0 0 200 300 re f", "0 0 200 300 re f"]), "application/pdf"), /only pictures of pages/)
   })
+  test("only what is too much is missing from a PDF, not the pages that were read with it", async (t) => {
+    const { texts, left } = await read(t, pdf([page("One"), page("Two"), page("Three ".repeat(400))]), "application/pdf", { parts: { ...parts, letters: 1e6 }, limits: { ms: 60_000, megabytes: 512, output: 120 } })
+    assert.deepEqual(texts.slice(0, 2).map((x) => [x.page, x.text.trim()]), [[1, "One"], [2, "Two"]])
+    assert.match(left!, /from page 3 on/)
+  })
   test("what can't be read at all is said, to the bot too, and is no failure", async (t) => {
     const { left, text } = await read(t, pdf([page("One")]), "application/pdf", { limits: short })
     assert.match(left!, /couldn't read what is in it, because it takes too long.*split it into smaller files/)
     assert.equal(text, `[${left}]`)
+    assert.doesNotMatch(left!, /memory/) // more of it would change nothing
+    const long = await read(t, Buffer.from("The well is checked in spring.\n".repeat(100)), "text/plain", { limits: short })
+    assert.match(long.left!, /couldn't read what is in it/)
+    assert.equal(long.text, `[${long.left}]`)
+  })
+  test("a text whose parts need more memory than they may take is read in smaller ones", async (t) => {
+    const size = 24 * 2 ** 20, text = "The key hangs behind the door.\n".repeat(size / 31)
+    const got = await read(t, Buffer.from(text), "text/plain", { limits: { ms: 60_000, megabytes: 130, output: 2 ** 30 }, parts: { ...parts, text: size - 1000 } })
+    assert.equal(got.left, undefined)
+    assert.ok(got.text === text)
+  })
+  test("what was read before the rest didn't fit stays, and it says how much that is", async (t) => {
+    const text = "The well is checked in spring.\n".repeat(64) + '"'.repeat(1000) + "\n" // which takes twice the room
+    const got = await read(t, Buffer.from(text), "text/plain", { limits: { ms: 60_000, megabytes: 512, output: 1500 } })
+    assert.match(got.left!, /only the first \d\d% of it, because there is no space for its text.*add it again once there is more space/)
+    assert.ok(got.text.startsWith("The well is checked in spring.\n".repeat(60)) && got.text.endsWith(`[${got.left}]`))
+  })
+  test("more memory is offered only where that helps", async (t) => {
+    const bytes = pdf([page("One")]), limits: Limits = { ms: 60_000, megabytes: 50, output: 2 ** 25 }
+    assert.match((await read(t, bytes, "application/pdf", { limits, memory: 1 })).left!, /too much memory.*allow more memory for reading/)
+    assert.doesNotMatch((await read(t, bytes, "application/pdf", { limits })).left!, /allow more/)
+  })
+  test("a reader gets the memory that the owner allows, whatever the size of the file", () => {
+    assert.equal(limitsFor(1000, 2 ** 33, 0).megabytes, 8192)
+    assert.equal(limitsFor(1000, null, 0).megabytes, os.totalmem() / 2 ** 20)
   })
 })
