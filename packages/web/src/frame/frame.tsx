@@ -27,6 +27,7 @@ import { botOf, Pane } from "./pane.tsx"
 import { beside, follow, opener, panels, type Panels, resize, strip, turnList, useAboutWidth, useLies, useListWidth } from "./panels.ts"
 import { placeIn, work } from "./tabs.ts"
 import { ChangesBeside, TaskBeside } from "./task.tsx"
+import { followTop } from "./title-bar.ts"
 
 export function Frame({ me }: { me: Me }) {
   const { panes, on } = useStore(work), now = placeIn(panes[on]!), { open, task } = useStore(panels), width = useListWidth(), aboutWidth = useAboutWidth(), over = useLies(), phone = usePhone(), collapsed = width === strip
@@ -45,6 +46,7 @@ export function Frame({ me }: { me: Me }) {
     if (before.now !== now && open && ((phone && before.open === open /* not what opened with the page */) || (open === "task" && !about))) follow({ open: "" })
     if (before.collapsed !== collapsed) move(frame.current, [{ "--list": `${before.width}px` } as Keyframe, { "--list": `${width}px` } as Keyframe], 280)
   })
+  useEffect(followTop) // whatever draws this anew can bring another color to the top edge
   // Pages that don't fit go sideways. What was just opened or shown is brought into view, and what was clicked stays under the pointer.
   useEffect(() => { if (panes.length > 2) all.current!.querySelector(".page[data-on]")?.scrollIntoView({ block: "nearest", inline: "nearest" }) }, [panes])
   useEffect(() => {

@@ -1,0 +1,32 @@
+/* In a window without a title bar of its own (the installed app once its person hid it, and Fenir's app for computers) the page goes up
+   to the top edge, and only the system's buttons lie over it. `--over`: how high they are, 0 wherever there is a title bar. What can be
+   pressed starts right under them, so the whole strip beside them moves the window. title-bar.ts tells the system the color there. */
+:root { --over: env(titlebar-area-height, 0px); --down: max(0px, var(--over) - 14px); /* a header has that much room over its buttons */ --tabs-down: max(0px, var(--over) - 6px); }
+body::before { content: ""; position: fixed; z-index: 1; inset: env(titlebar-area-y, 0px) auto auto env(titlebar-area-x, 0px); width: env(titlebar-area-width, 100%); height: var(--over); pointer-events: none; -webkit-app-region: drag; app-region: drag; }
+/* What opens over the page can reach into the strip, and is pressed there too. */
+dialog, [role="menu"], [role="dialog"] { -webkit-app-region: no-drag; app-region: no-drag; }
+
+.list { padding-top: var(--down); }
+.fold { top: calc(18px + var(--down)); }
+.collapsed .list .fold { top: calc(66px + var(--down)); }
+.top { min-height: calc(72px + var(--down)); padding-top: var(--down); }
+.side { padding-top: calc(72px + var(--down)); }
+.side.own { padding-top: 0; }
+.side.own :is(.task-top, .side-top) { min-height: calc(72px + var(--down)); padding-top: var(--down); }
+.page[data-page="settings"] .myself { padding-top: calc(30px + var(--down)); }
+.set-page { margin-top: var(--down); }
+@container page (max-width: 640px) { .set-page { margin-top: min(var(--down) * 2, var(--down) + 4px); } } /* it has less room over it then */
+
+/* The tabs take the strip, so what they stand on needs no room for it. */
+.tabs { height: calc(42px + var(--tabs-down)); padding-top: calc(6px + var(--tabs-down)); }
+.tabbed .pages, .tabbed .side { --down: 0px; }
+.tabbed .side { padding-top: calc(114px + var(--tabs-down)); }
+.tabbed .side.own { padding-top: calc(42px + var(--tabs-down)); }
+@media (max-width: 760px) {
+  .side:not(.own) { padding-top: var(--over); }
+}
+
+.gate { padding-top: var(--down); }
+.finder { margin-top: max(16px, 12dvh, var(--over) + 8px); }
+.unfolded form { padding-top: max(12px, env(safe-area-inset-top), var(--over) + 4px); }
+.viewer-top { padding-top: calc(10px + max(env(safe-area-inset-top), var(--over))); }

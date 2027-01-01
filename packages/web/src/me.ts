@@ -48,6 +48,7 @@ export function enter(m: Me): void {
   if (me()?.session !== m.session) entered.times++
   if (me() && me()!.person !== m.person) { forget(); void quiet() }
   kept.drop("fenir.first")
+  try { sessionStorage.removeItem("fenir.set-up") } catch { /* not allowed */ } // what someone began to type in this tab, before another one came in
   kept.set("fenir.me", JSON.stringify(m))
   kept.set("fenir.names", JSON.stringify([m.name, ...names().filter((n) => n !== m.name)].slice(0, 6)))
   wear(m.person)
