@@ -167,6 +167,8 @@ test("everything works by keyboard alone, and one always sees where one is", asy
   await page.keyboard.press("Enter")
   await to("tab", /Account/)
   await page.keyboard.press("ArrowLeft") // around to the last one
+  await expect(page.getByRole("tab", { name: "Updates" })).toBeFocused()
+  await page.keyboard.press("ArrowLeft")
   await expect(page.getByRole("tab", { name: "Look" })).toBeFocused()
   await expect(page.getByRole("radio", { name: "Fenir" })).toBeChecked()
   await to("radio", /^Fenir$/)
