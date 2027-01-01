@@ -656,7 +656,8 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
     await b.handBack("nova", "c1")
     // Reading would wait for the person's. Taking it over and giving it back made two new pages of it.
     const opens = b.act("nova", "c1", { do: "open", tab: "new", address: "http://site.test/late", page: page!.number + 2 })
-    await until("both", () => waiting.length === 2)
+    // It gives the person's page 20 seconds to come first.
+    await until("both", () => waiting.length === 2, 60_000)
     waiting[0]!()
     await until("the person's", () => came === 1)
     waiting[1]!()
