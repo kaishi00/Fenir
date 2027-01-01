@@ -86,5 +86,5 @@ test("a bot asks before a command there, and the answer says where it ran", { ta
   const stops = page.waitForRequest((r) => r.url().endsWith("/commands/c1/stop"))
   await s.did([{ kind: "command", id: "c1", text: "docker compose pull", machine: "nas", boxed: false, sites: [], state: "running", code: null, why: "nas is out of reach. It is stopped there as soon as it is back.", output: null, stopping: true }], true)
   await button(page, "Stop waiting for docker compose pull").click()
-  assert.deepEqual((await stops).postDataJSON(), { wait: false })
+  expect((await stops).postDataJSON()).toEqual({ wait: false })
 })
