@@ -109,6 +109,13 @@ runs them alone. A new route needs a case in `gate/household.ts`, which a test
 checks. To contain commands, a computer is set up once with
 `scripts/setup/linux.sh` or `scripts/setup/windows.ps1`. A Mac needs nothing.
 
+What people download is made by `scripts/release/bundle.ts`: one folder for each
+system with everything in it, Node too. The Release workflow makes all of them,
+installs each on a bare computer and leaves a signed draft on GitHub, which a
+person publishes. A new version of Node goes in `scripts/release/node.json` with
+its sums from nodejs.org. `scripts/release/setup-keys.mjs`, run by Eric on their own
+computer, makes the keys that releases are signed with.
+
 `pnpm dev` starts a server to try an app on, with canned answers, two people
 and two bots for each.
 The web app is in `packages/web`. To work on it, run `pnpm dev` and, beside it,
