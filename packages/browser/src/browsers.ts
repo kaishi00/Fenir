@@ -65,8 +65,8 @@ type Stander = { send(s: Stand): void; busy: boolean; late: boolean }
 type Watcher = { send(p: Picture): Promise<void> | void; busy: boolean; late: boolean }
 /** `wants`: what it is about to open again. `at`: the screen it is on, which a page can change without another document. */
 type Tab = {
-  /** Addresses that the person went to in it, with what asked for them, and whether the bot went there after that. A file from there is theirs, also if it comes after they gave the browser back. */
-  theirs: Map<string, { asked: Request[]; bot: boolean }>
+  /** Addresses that the person went to in it, with what can still bring a file from there, and whether the bot went there after that. A file from there is theirs, also if it comes after they gave the browser back. */
+  theirs: Map<string, { coming: Set<Request>; bot: boolean }>
   /** Someone closed it, whatever Chromium makes of that. */ shut?: true; page: Page; target: string | undefined; cdp: CDPSession | undefined; dialog: Dialog | undefined; wants: string | undefined; at: string }
 type Chat = {
   id: string; tabs: Tab[]; at: number; page: number; turn: "bot" | "person"
@@ -118,6 +118,7 @@ const botId = /^[\w-]{1,64}$/
 const mostTabs = 8
 /** How many files that nobody took yet a chat has at most, so that a page can't fill the computer. */
 const mostWaiting = 10
+const whose = "A file came that you and the person both asked for from the same address. It isn't known whose it is, so you didn't get it. Open that address in a new tab to get your own."
 const tooMany = `The page offered too many files at once. Only ${mostWaiting} are kept at a time, and the others weren't saved.`
 /** How many notes the bot gets with a page. A page can cause any number of them. */
 const mostNotes = 20
@@ -230,8 +231,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
 
   /** What the person's pages asked for while they had the browser, and where that led. */
   const byThem = new WeakSet<Request>()
-  /** What was asked for and answered, and what of it brings no file any more. */
-  const answered = new WeakSet<Request>(), brought = new WeakSet<Request>()
+  const answered = new WeakSet<Request>()
   async function adopt(b: Browser, c: Chat, page: Page, inFront = true, wants?: string): Promise<void> {
     if (c.gone) { await page.close().catch(() => {}); return }
     if (c.tabs.some((t) => t.page === page)) return
@@ -258,20 +258,20 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (!r.isNavigationRequest()) return
       const at = tab.theirs.get(r.url())
       if (!person) { if (at) at.bot = true }
-      else if (at) { at.asked.push(r); at.bot = false }
-      else tab.theirs.set(r.url(), { asked: [r], bot: false })
+      else tab.theirs.set(r.url(), { coming: (at?.coming ?? new Set()).add(r), bot: false })
     })
     page.on("response", (r) => answered.add(r.request()))
-    page.on("requestfinished", (r) => brought.add(r))
-    // With an answer, that is also how a file begins, which is announced after that.
-    page.on("requestfailed", (r) => { if (answered.has(r)) setTimeout(() => brought.add(r), arrivesMs).unref(); else brought.add(r) })
+    const over = (r: Request) => tab.theirs.get(r.url())?.coming.delete(r)
+    page.on("requestfinished", over)
+    // With an answer, that is also how a file begins, which is announced after that, nobody knows when.
+    page.on("requestfailed", (r) => { if (!answered.has(r)) over(r) })
     page.on("download", (d) => {
-      const at = tab.theirs.get(d.url()), coming = at?.asked.find((r) => !brought.has(r))
-      // While both wait for one from the same address, nothing says whose it is, so it isn't the bot's.
-      const theirs = at && (!at.bot || coming)
-      if (coming && !at!.bot) brought.add(coming)
-      if (tab.shut || theirs) void discard(d)
-      else load(b, c, d)
+      const at = tab.theirs.get(d.url())
+      if (tab.shut || at && !at.bot) { for (const r of at?.coming ?? []) { at!.coming.delete(r); break } return void discard(d) }
+      if (!at?.coming.size) return load(b, c, d)
+      // Both asked for one from the same address. Nothing says whose this is, so the bot hears how it gets its own. Another tab knows nothing of the person's.
+      if (c.turn === "bot" && !c.notes.includes(whose)) c.notes.push(whose)
+      void discard(d)
     })
     page.on("dialog", (d) => {
       if (d.type() === "beforeunload") return void d.accept().catch(() => {})
