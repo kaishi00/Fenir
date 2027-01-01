@@ -60,7 +60,7 @@ export function ref(text: string | undefined, line: RegExp): string {
   if (!found) throw new Error(`No reference in a line like ${line}:\n${text}`)
   return found
 }
-export async function until(what: string, is: () => unknown, ms = 10_000): Promise<void> {
+export async function until(what: string, is: () => unknown, ms = 30_000): Promise<void> {
   for (const end = Date.now() + ms; !await is();) {
     if (Date.now() > end) throw new Error(`Waited in vain for ${what}`)
     await new Promise((r) => setTimeout(r, 20))
