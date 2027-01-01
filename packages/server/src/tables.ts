@@ -842,15 +842,6 @@ UPDATE counter SET n = n + (SELECT count(*) FROM bots WHERE shape <> 'letter');
 ` },
   // The strongest color of a bot's own picture. Null: an app that doesn't say gave it.
   { name: "picture-colors", sql: "ALTER TABLE bot_pictures ADD COLUMN color TEXT" },
-  // The drawn faces took the place of the flat shapes. Each brings its own color, so what there was becomes the nearest one without.
-  { name: "drawn-faces", sql: `
-UPDATE bots SET color = NULL, shape = CASE shape WHEN 'fox' THEN 'cat' WHEN 'owl' THEN 'ghost' WHEN 'bear' THEN 'cabin' WHEN 'hare' THEN 'frog' WHEN 'fish' THEN 'octopus'
-  WHEN 'leaf' THEN 'cactus' WHEN 'flame' THEN 'volcano' WHEN 'peak' THEN 'lighthouse' ELSE shape END WHERE shape <> 'letter';
-UPDATE bots SET n = (SELECT n FROM counter) + (SELECT count(*) FROM bots b WHERE b.shape <> 'letter' AND b.rowid <= bots.rowid) WHERE shape <> 'letter';
-UPDATE counter SET n = n + (SELECT count(*) FROM bots WHERE shape <> 'letter');
-` },
-  // The strongest color of a bot's own picture. Null: an app that doesn't say gave it.
-  { name: "picture-colors", sql: "ALTER TABLE bot_pictures ADD COLUMN color TEXT" },
   // What a bot set while it acted on the result of another one, `parent`. Null once the person changes it, since it is theirs then.
   // `agreed`: what the person had agreed to, as JSON, where a bot changed it since on a result. `ended`: they paused or canceled it, not a result.
   { name: "schedule-parents", sql: `
