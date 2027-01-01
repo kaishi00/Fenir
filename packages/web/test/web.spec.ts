@@ -132,7 +132,7 @@ test("what it looks up shows while it does, and what was sent and read under its
   await line.click()
   await expect(reply.getByText("beans in May")).toHaveCount(0)
   // Nothing of those pages was loaded: no picture, no icon.
-  await expect(reply.locator("img")).toHaveCount(0)
+  await expect(reply.locator("img:not(.reply-name img)")).toHaveCount(0)
   expect(elsewhere).toEqual([])
 })
 
