@@ -76,15 +76,17 @@ test("it finds the person's Fenir, shows their chats, and goes on without its wi
   await expect(page.getByRole("link", { name: "Chats" }).first()).toBeVisible()
 })
 
-test("when Fenir doesn't answer it says so, and opens by itself once it does", { tags: ["desktop.open"] }, async (t) => {
+for (const keeps of [false, true]) test(`when Fenir doesn't answer it says so, and opens by itself once it does${keeps ? ", also where the web app keeps itself" : ""}`, { tags: ["desktop.open"] }, async (t) => {
   const f = await fenir(t), kept = folder(t), one = await start(t, kept)
   await connect(one.page, f.at)
   await expect(one.page.getByLabel("Name")).toBeVisible()
+  if (keeps) await until("the web app to keep itself", () => one.page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active), 15_000)
+  else await forget(one.app)
   await quit(one.app)
   await f.stop()
   const { page } = await start(t, kept)
-  // The web app keeps itself for when there's no connection, so either it or the app says it.
-  await expect(page.getByText(/doesn’t answer|no connection/i).first()).toBeVisible()
+  // The web app keeps itself for when there's no connection, and then says it and goes on by itself. Otherwise the app does.
+  await expect(page.getByText(keeps ? /no connection/i : /doesn’t answer/i).first()).toBeVisible()
   await f.start()
   await expect(page.getByLabel("Name")).toBeVisible({ timeout: 20_000 })
 })

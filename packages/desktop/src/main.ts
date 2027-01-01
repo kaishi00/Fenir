@@ -77,7 +77,7 @@ function open(): void {
 
 /** Only Fenir's pages are shown here. Everything else is for the computer's own browser. */
 app.on("web-contents-created", (_, c) => {
-  const out = (to: string) => { if (leads(to, kept.get().at) === "outside") shell.openExternal(to).catch(() => { void dialog.showMessageBox({ type: "info", message: "This link can’t be opened", detail: `No program on this computer opens it: ${to.slice(0, 300)}` }) }) }
+  const out = (to: string) => { if (leads(to, kept.get().at) === "outside") shell.openExternal(new URL(to).href).catch(() => { dialog.showMessageBox({ type: "info", message: "This link can’t be opened", detail: `No program on this computer opens it: ${to.slice(0, 300)}` }).catch(() => {}) }) }
   const stay = (e: { preventDefault(): void; url: string; isMainFrame?: boolean }) => { if (e.isMainFrame !== false && leads(e.url, kept.get().at) !== "fenir") { e.preventDefault(); out(e.url) } }
   c.on("will-navigate", stay)
   c.on("will-redirect", stay)
