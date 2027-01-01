@@ -184,7 +184,7 @@ describe("a task in a repository", { skip }, () => {
   })
 })
 
-describe("a bot that is to work in a repository which isn't there yet", { skip, tags: ["code.add"] }, () => {
+describe("a bot that is to work in a repository which isn't there yet", { tags: ["code.add"] }, () => {
   const start = (repository: string) => ({ name: "start_task", input: { title: "Tea", goal: "Say hello", repository } })
   const all = async (h: Awaited<ReturnType<typeof home>>) => (await h.a.ok(h.ana, "GET", "/v1/repositories")).repositories.map((r: { name: string }) => r.name)
   const begun = (h: Awaited<ReturnType<typeof home>>, n = 1) => until("the task", async () => (await h.a.ok(h.ana, "GET", "/v1/tasks")).tasks.length === n)
@@ -256,7 +256,7 @@ describe("a bot that is to work in a repository which isn't there yet", { skip, 
   })
 })
 
-describe("a bot that wants to bring its changes in", { skip }, () => {
+describe("a bot that wants to bring its changes in", () => {
   test("asks each time, for exactly what is there then", { tags: ["code.ask"] }, async (t) => {
     const h = await home(t)
     await h.add()
