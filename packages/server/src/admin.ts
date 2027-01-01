@@ -259,7 +259,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
   const botOf = (a: Access, chat: string) => chats.get(a, chat).bot
 
   const tool: Tool = {
-    name: "fenir", outside: true, work: "too", acts: ({ do: what }) => (what === "set" ? "again" : false), watches: ({ do: what }) => what !== "set",
+    name: "fenir", outside: true, work: "too", acts: ({ do: what }) => (what === "set" ? "again" : false), watches: ({ do: what }) => what !== "set", reads: ({ do: what }) => what !== "set",
     description: "Looks after Fenir, the program you run in: how it is, what went wrong, its log and settings. Use it to find out why something in Fenir doesn't work, or when the person asks for a change to it. It can't change what you or others may do.",
     input: {
       type: "object", required: ["do"],
