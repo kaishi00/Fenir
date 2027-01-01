@@ -20,7 +20,7 @@ export const g = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", 
 export const day = 24 * 3600_000
 
 export type Step = { name: string; input: Record<string, unknown> }
-export async function home(t: TestContext, o: { level?: Bot["commands"]; role?: Role; setup?: string; files?: string[] } = {}) {
+export async function home(t: TestContext, o: { level?: Bot["commands"]; role?: Role; setup?: string; files?: string[]; /** Its computer takes folders from a member too. */ folders?: boolean } = {}) {
   const { level = "contained", role = "owner" } = o, clock = { ahead: 0 }, a = await app(t, { memory: true, now: () => Date.now() + clock.ahead }), ana = a.person("Ana", role), chat = await a.chat(ana)
   const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind)
   pairing.local(ana.person, "home", process.platform, kind)
@@ -28,7 +28,7 @@ export async function home(t: TestContext, o: { level?: Bot["commands"]; role?: 
   a.db(ana).prepare("UPDATE bots SET commands = ?").run(level)
   let stop = async () => {}
   function runs(): void {
-    const closing = new AbortController(), code = openCode({ dir: at, shared: role !== "owner" }), records = openRecords(path.join(at, "records")), asks = openAsks({ address: a.base, secret, can: { code: code.doing, jobs: openJobs({ dir: at, records, clear: code.clear }).doing } })
+    const closing = new AbortController(), code = openCode({ dir: at, shared: role !== "owner" && !o.folders }), records = openRecords(path.join(at, "records")), asks = openAsks({ address: a.base, secret, can: { code: code.doing, jobs: openJobs({ dir: at, records, clear: code.clear }).doing } })
     const loop = runLoop({ address: a.base, secret, records, closing: closing.signal, log: () => {} })
     stop = async () => { closing.abort(); await asks.close(); await code.close(); await loop }
   }
