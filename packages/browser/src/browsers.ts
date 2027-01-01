@@ -254,7 +254,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     })
     page.on("domcontentloaded", () => show(c))
     page.on("filechooser", () => { if (!tab.shut && c.turn === "bot" && !c.choosing) c.notes.push("The page asks for a file. `attach` gives it one, with the reference of what you pressed.") })
-    page.on("request", (r) => { if (r.isNavigationRequest()) c.theirs[c.turn === "person" ? "add" : "delete"](r.url()) })
+    page.on("request", (r) => { const from = r.redirectedFrom(); if (r.isNavigationRequest()) c.theirs[(from ? c.theirs.has(from.url()) : c.turn === "person") ? "add" : "delete"](r.url()) })
     page.on("download", (d) => tab.shut ? void discard(d) : load(b, c, d))
     page.on("dialog", (d) => {
       if (d.type() === "beforeunload") return void d.accept().catch(() => {})
@@ -283,7 +283,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     await d.cancel().catch(() => {})
     const at = await d.path().catch(() => undefined)
     await d.delete().catch(() => {})
-    if (at) await fs.promises.rm(at, { force: true, maxRetries: 10 }).catch(() => {})
+    if (at) await fs.promises.rm(at, { force: true, recursive: true /* without it, it tries only once */, maxRetries: 10 }).catch(() => {})
   }
   /** Something that a page offers. Taken in as it comes, and only what was offered to the bot. */
   function load(b: Browser, c: Chat, download: Download): void {
@@ -518,6 +518,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         const parts = await page.ariaSnapshotJSON({ mode: "ai", timeout: actMs }) as Part[]
         title = await Promise.race([page.title(), pause(1500, "")])
         const after = await gather(b, page)
+        // On a slow computer, what didn't answer in time mostly does the next time.
+        if (!(before && after) && !tries && c.turn === "bot") continue
         lines = linesOf(parts, s, !before || !after)
       } catch (e) {
         if (tries < (before ? 3 : 1) && c.turn === "bot") { await pause(200); continue }
@@ -639,7 +641,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         }
       }, signal) } catch (e) {
         // The address is a file, and no page. The file itself is announced a moment after this.
-        if (/Download is starting/.test((e as Error).message)) { await Promise.race([offered.promise, pause(arrivesMs)]); return yes }
+        if (/Download is starting/.test((e as Error).message)) { await Promise.race([offered.promise, pause(2000)]); return yes }
         // So that it doesn't come later, into whatever the person does then.
         if (signal.aborted) await Promise.race([front(c)?.cdp?.send("Page.stopLoading").catch(() => {}), pause(500)])
         return wentWrong(e, true)
@@ -900,7 +902,6 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       c.turn = "person"
       c.taken++
       c.typed = ""
-      c.theirs.clear()
       c.back = Promise.withResolvers()
       next(b, c)
       show(c)
