@@ -107,7 +107,7 @@ onUpdate((u) => {
   if (u.kind === "bot") refresh("room") // another model has other room
   if (u.kind === "bot-gone") for (const name of ["schedules", "inbox"] as const) refresh(name)
   if (u.kind !== "changed") return
-  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "repositories" ? ["repositories"] : u.what === "skills" ? ["skills"] : u.what === "web" ? ["web"] : u.what === "files" ? ["space", "largest", "hearing"] : []
+  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "repositories" ? ["repositories"] : u.what === "skills" ? ["skills", "room"] : u.what === "web" ? ["web"] : u.what === "files" ? ["space", "largest", "hearing"] : []
   for (const name of now) refresh(name)
 })
 line.on(() => { if (line.get().on) for (const name of names) void load(name) })

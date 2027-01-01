@@ -109,7 +109,7 @@ export const faceColors = ["iris", "ice", "blue", "mint", "lime", "amber", "rose
 export const most = { name: 40, line: 300, memory: 300 } as const
 /**
  * What goes with each message to a bot beside what its person wrote for it. `bot`: null for one that isn't made yet.
- * `rest`: Fenir's estimate of its own instructions and of the descriptions of tools, in tokens. `rate`: what the provider counted for each token that Fenir estimates,
+ * `rest`: Fenir's estimate of its own instructions, the descriptions of tools and the list of skills, in tokens. `rate`: what the provider counted for each token that Fenir estimates,
  * null before it counted any. `room`: how many tokens the model can read, null if nobody said.
  */
 export type Carried = { bot: string | null; model: ModelRef; name: string; rest: number; rate: number | null; room: number | null }

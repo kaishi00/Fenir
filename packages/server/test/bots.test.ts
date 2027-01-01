@@ -78,6 +78,16 @@ describe("a person's own bots", { tags: ["bot.make"] }, () => {
     assert.equal((await a.ok(ben, "GET", "/v1/room")).bots.some((b: Carried) => b.bot === fenir.id), false)
   })
 
+  test("the list of a bot's skills counts as well", { tags: ["bot.texts"] }, async (t) => {
+    const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), [fenir] = await a.bots(ana) as [Bot], rest = async () => ((await a.ok(ana, "GET", "/v1/room")).bots as Carried[])[0]!.rest
+    await a.ok(ana, "PATCH", `/v1/bots/${fenir.id}`, { model: { account: "stand-in", model: "stand-in" } })
+    const add = (name: string, description: string) => a.ok(ana, "POST", "/v1/skills", { id: randomUUID(), bots: [fenir.id], name, description, instructions: "Plan it." })
+    await add("meals", "For meals")
+    const short = await rest()
+    await add("trips", "For planning a trip by train")
+    assert.ok(await rest() > short, "its line in the list goes along with every message")
+  })
+
   test("what isn't valid is refused, and changes nothing", async (t) => {
     const { a, ana, fenir } = await setup(t), make = (o: object) => a.call(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Kiko", ...o })
     for (const [o, status] of [[{ name: " " }, 409], [{ name: "a\nb" }, 409], [{ name: "x".repeat(41) }, 409], [{ name: undefined }, 400], [{ personality: "a\npassword: letmein" }, 409], [{ instructions: 5 }, 400],

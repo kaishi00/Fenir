@@ -450,8 +450,8 @@ function partsOf(front: Parts, items: Item[]): Parts {
   return all
 }
 
-/** What goes with every message beside what the person wrote for the bot and about themselves. */
-export const besideTexts = ({ bot: { name }, tools = [] }: For): number => systemSize(systemOf({ name }, undefined), tools)
+/** What goes with every message beside what the person wrote for the bot and about themselves: Fenir's own rules, its tools and the list of its skills. */
+export const besideTexts = ({ bot: { name }, tools = [], skills }: For): number => systemSize(systemOf({ name }, skills?.(null) ?? "", undefined), tools)
 const systemSize = (system: string, tools: Tool[]) => estimate(system, ...(tools.length ? [JSON.stringify(tools)] : []))
 
 /**
