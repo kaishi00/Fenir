@@ -235,7 +235,7 @@ test("the data goes back with the program only if its shape changed, for everyon
 })
 
 test("what was taken away since the copy doesn't come back with it", (t) => {
-  const h = household(t), db = () => h.server.db, session = (id: string) => db().prepare("INSERT INTO sessions VALUES (?, ?, ?, 'x', 1, 1)").run(id, h.people.Ben, `f-${id}`)
+  const h = household(t), db = () => h.server.db, session = (id: string) => db().prepare("INSERT INTO sessions (id, person, fingerprint, device, created, seen) VALUES (?, ?, ?, 'x', 1, 1)").run(id, h.people.Ben, `f-${id}`)
   session("stays"); session("signed out")
   db().prepare("UPDATE people SET password = 'old'").run()
   db().prepare("INSERT INTO runners (id, person, name, platform, fingerprint, kind) VALUES ('here', ?, 'x', 'linux', 'old secret', 'local'), ('gone', ?, 'y', 'linux', 'its', 'remote')").run(h.people.Ana, h.people.Ana)
@@ -243,11 +243,11 @@ test("what was taken away since the copy doesn't come back with it", (t) => {
   const copy = makeCopy(h.dir, "0.1.0")
   h.start()
   session("came later")
-  db().exec("DELETE FROM sessions WHERE id = 'signed out'; UPDATE people SET password = 'new' WHERE name = 'Ben'; UPDATE runners SET fingerprint = NULL WHERE id = 'gone'; UPDATE runners SET fingerprint = 'new secret' WHERE id = 'here'")
+  db().exec("DELETE FROM sessions WHERE id = 'signed out'; UPDATE sessions SET phone = 'its key' WHERE id = 'stays'; UPDATE people SET password = 'new' WHERE name = 'Ben'; UPDATE runners SET fingerprint = NULL WHERE id = 'gone'; UPDATE runners SET fingerprint = 'new secret' WHERE id = 'here'")
   h.stop()
   goBack(h.dir, copy.id, { ran: true })
   h.start()
-  assert.deepEqual(db().prepare("SELECT id FROM sessions").all().map((r) => r.id), ["stays"])
+  assert.deepEqual(db().prepare("SELECT id, phone FROM sessions").all().map((r) => [r.id, r.phone]), [["stays", "its key"]])
   assert.deepEqual(db().prepare("SELECT password FROM people ORDER BY name").all().map((r) => r.password), ["old", "new"])
   assert.deepEqual(db().prepare("SELECT id, fingerprint FROM runners ORDER BY id").all().map((r) => ({ ...r })), [{ id: "gone", fingerprint: null }, { id: "here", fingerprint: "new secret" }])
 })
