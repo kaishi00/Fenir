@@ -33,7 +33,6 @@ import { addedTo, joined, turnsOf } from "./turns.ts"
 import { add, filesIn, goodFilesIn, hold, holdAll, known as knownWaiting, letGo, readyToSteer, take, takeBack, takeNext, takeSteers, waitingIn, type Kept as Waits } from "./waiting.ts"
 
 const saveEveryMs = 1000
-/** What an answer in a chat may take in while it is written, as a part of what its model has room for. Then it has to answer. A task goes on in another answer. */
 /** A step that took this long, as one that waited for the person's yes, says what time it is after it. */
 const longStep = 5 * 60_000
 
