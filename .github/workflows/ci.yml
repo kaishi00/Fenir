@@ -144,7 +144,7 @@ jobs:
       # A release, which the last of the checks install.
       - run: pnpm --filter @fenir/web build
       - run: node scripts/release/bundle.ts windows-x64 0.0.1 release
-      # Each in a step of its own: a computer of GitHub's that goes away leaves no log, only the name of the step. Each ends before the job does, so that its log is there otherwise.
+      # Each in a step of its own: a computer of GitHub's that goes away leaves no log, only the name of the step. One that waits too long ends by itself and leaves its log.
       - { name: 'windows-owner: install', shell: pwsh, timeout-minutes: 5, run: scripts/stage4/windows-owner.ps1 install }
       - { name: 'windows-owner: household', shell: pwsh, timeout-minutes: 10, run: scripts/stage4/windows-owner.ps1 household }
       - { name: 'windows-owner: failed-update', shell: pwsh, timeout-minutes: 7, run: scripts/stage4/windows-owner.ps1 failed-update }
