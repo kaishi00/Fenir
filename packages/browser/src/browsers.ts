@@ -131,8 +131,6 @@ const mostNotes = 20
 const arrivesMs = 10_000
 const pieceBytes = 1 << 20
 const actMs = 5000
-/** For so long can a picture only fail before there is none. Then the page hangs. */
-const failsMs = 10_000
 const loadMs = 15_000
 const refs = /^(f\d+)?e\d+$/
 const keys = /^((Control|Shift|Alt)\+)*(Enter|Tab|Backspace|Delete|Escape|Space|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right)|[a-zA-Z0-9])$/
@@ -623,8 +621,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   // What the bot reads
 
   /** What the page's fields hold that nobody may read. False if a part of the page didn't answer. */
-  async function gather(b: Browser, page: Page, focused = false, ms = 1500): Promise<boolean> {
-    const all = await Promise.all(page.frames().map((f) => Promise.race([f.evaluate(valuesIn, focused).catch(() => f.isDetached() ? [] : undefined), pause(ms)])))
+  async function gather(b: Browser, page: Page, focused = false): Promise<boolean> {
+    const all = await Promise.all(page.frames().map((f) => Promise.race([f.evaluate(valuesIn, focused).catch(() => f.isDetached() ? [] : undefined), pause(1500)])))
     for (const values of all) if (values) secretsOf(b.bot).add(...values)
     return all.every((v) => v !== undefined)
   }
@@ -658,14 +656,14 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     }
   }
 
-  /** What stands on the page that nobody may read, to be painted over. `same`: whether that is so a moment later too. Undefined if a part of the page didn't answer. On a busy computer that takes seconds for what is done at once otherwise. */
+  /** What stands on the page that nobody may read, to be painted over. `same`: whether that is so a moment later too. Undefined if a part of the page didn't answer. */
   async function covers(b: Browser, page: Page): Promise<{ over: Locator[]; same: string } | undefined> {
     const s = secretsOf(b.bot)
-    if (!await gather(b, page, false, actMs)) return
+    if (!await gather(b, page)) return
     const over: Locator[] = [], same: unknown[] = [], finds = placesOf(page.context())
     for (const f of page.frames()) {
       // The page tells what it has, and never hears what is looked for.
-      const found = await Promise.race([f.locator(`${finds}=all`).evaluateAll(wordsIn).catch(() => f.isDetached() ? [] : undefined), pause(actMs)])
+      const found = await Promise.race([f.locator(`${finds}=all`).evaluateAll(wordsIn).catch(() => f.isDetached() ? [] : undefined), pause(1500)])
       if (!found) return
       const hides = (text: string) => text !== "" && s.hide(text) !== text, has = found.map(([text]) => hides(text)), also: number[] = []
       // In a long text, one can stand in several elements next to each other.
@@ -699,25 +697,13 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   }
   /** The page in front as it is on the screen, or nothing if it can't be told what has to be painted over. */
   async function shoot(b: Browser, c: Chat, signal: AbortSignal | undefined): Promise<Shot | undefined> {
-    /** Since when it only fails, and how often. What failed is tried again, a little later each time, until nothing worked for a while. It changing is counted apart, in `changes`. */
-    let since = 0, failures = 0
-    const failed = async () => {
-      since ||= Date.now()
-      await pause(200 * ++failures, undefined, { signal }).catch(() => {})
-    }
-    for (let changes = 0; changes < 4 && !(since && Date.now() - since > failsMs) && !signal?.aborted;) {
-      const page = front(c)?.page, number = c.page
-      if (!page || c.turn !== "bot") return
-      const before = await covers(b, page)
-      if (c.turn !== "bot") return
-      if (!before) { await failed(); continue }
+    for (let tries = 0; tries < 4 && !signal?.aborted; tries++) {
+      const page = front(c)?.page, number = c.page, before = page && await covers(b, page)
+      if (!page || !before || c.turn !== "bot") return
       const jpeg = await page.screenshot({ type: "jpeg", quality: 70, scale: "css", mask: before.over, maskColor: "#000000", timeout: actMs }).catch(() => undefined), after = jpeg && await covers(b, page)
-      if (c.turn !== "bot") return
-      if (!after) { await failed(); continue }
-      since = failures = 0
+      if (!after || c.turn !== "bot") return
       const size = page.viewportSize() ?? await page.evaluate(() => { const w = globalThis as unknown as { innerWidth: number; innerHeight: number }; return { width: w.innerWidth, height: w.innerHeight } }).catch(() => undefined)
       if (size && c.page === number && after.same === before.same) return { jpeg: jpeg.toString("base64"), ...size }
-      changes++
     }
     return
   }
@@ -1087,7 +1073,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     }
     const address = i.do === "go" ? webAddress(i.address) : undefined
     if (i.do === "go" ? !address : i.do === "new" ? false : i.do === "key" ? !keys.test(i.key) : !has(b, c)) return false
-    acts(b, c)
+    if (i.do !== "tab" && i.do !== "close") acts(b, c) // those two can name one that is gone
     return inputs(c, () => using(b, c, async () => {
       await c.acting // which the takeover ends
       const context = await ready(b, c)
@@ -1115,6 +1101,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (i.do !== "move" && i.do !== "wheel" && i.do !== "up") await remember(b, c)
       if (i.do === "tab") {
         if (!c.tabs[i.tab - 1]) return false
+        acts(b, c)
         c.at = i.tab - 1
         next(b, c)
         await cast(c)
@@ -1122,7 +1109,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       } else if (i.do === "go") {
         void page.goto(address!, { waitUntil: "commit", timeout: loadMs }).catch(() => {})
       } else if (i.do === "new") await adopt(b, c, await context.newPage())
-      else if (i.do === "close") { const other = c.tabs[i.tab - 1]; if (!other) return false; shut(b, c, other) }
+      else if (i.do === "close") { const other = c.tabs[i.tab - 1]; if (!other) return false; acts(b, c); shut(b, c, other) }
       else if (i.do === "back") void page.goBack({ waitUntil: "commit", timeout: loadMs }).catch(() => {})
       else if (i.do === "forward") void page.goForward({ waitUntil: "commit", timeout: loadMs }).catch(() => {})
       else if (i.do === "reload") void page.reload({ waitUntil: "commit", timeout: loadMs }).catch(() => {})
