@@ -201,6 +201,8 @@ describe("a skill", { tags: ["skill.library"] }, () => {
     await a.ok(ana, "POST", "/v1/skills", again)
     await set({ files: 10, mb: 1, versions: 2 })
     assert.equal((await a.ok(ana, "POST", "/v1/skills", again)).skill.id, again.id) // an app that heard no answer
+    const his = await a.call(ben, "POST", "/v1/skills", again) // her ID says nothing to him
+    assert.deepEqual([his.status, his.body.skill, /at most 10 files/.test(his.body.error)], [409, undefined, true])
     await refused("POST", "/v1/skills", { ...again, id: randomUUID() }, /at most 10 files/)
     await a.stop()
     await a.start()
