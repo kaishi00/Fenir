@@ -77,7 +77,8 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     // It is gone, something in this was forgotten, or it went on meanwhile.
     if (r.goes || !tasks.is(db, r.value) || tasks.heldAt(a, r.value) !== stop) return undefined
     // They saw the words with the button.
-    return tasks.tell(a, [r.value], command, { from: r.chat, outside, words, theirs: askedBefore(db, r.chat, db.prepare("SELECT created FROM messages WHERE id = ?").get(r.message)!.created as number), asked: true, yes: true })
+    const theirs = askedBefore(db, r.chat, db.prepare("SELECT created FROM messages WHERE id = ?").get(r.message)!.created as number)
+    return tasks.tell(a, [r.value], command, { from: r.chat, outside, words, theirs, sent: theirs, asked: true, yes: true })
   })
   /** Whether the person's own message led to this answer, and not one of Fenir's. `group`: else, what Fenir told the bot of. */
   function ledBy(db: Db, chat: string, before: number): { asked: boolean; group: string | null } {
@@ -150,7 +151,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
         const what = text(input, "do") || "look"
         if (what === "tell") {
           const ids = [...new Set(code.split(/[\s,]+/).filter(Boolean).map((x) => coded(db, chat, x)))], given = text(input, "text"), led = ledBy(db, chat, now.created), clean = readable(db), outside = markOf(db, now.id) > 0
-          const own = given ? [] : askedBefore(db, chat, now.created).map((m) => clean(m, db.prepare("SELECT text FROM messages WHERE id = ?").get(m)!.text as string)), passes = given || own.join("\n\n")
+          const sent = askedBefore(db, chat, now.created), own = given ? [] : sent.map((m) => clean(m, db.prepare("SELECT text FROM messages WHERE id = ?").get(m)!.text as string)), passes = given || own.join("\n\n")
           if (!given && (!led.asked || !own.length)) throw new Refused('The person hasn\'t written since you began this. Say in "text" what to pass on.')
           const held = ids.filter((id) => tasks.isHeld(a, id)), says = new Map(held.map((id) => [id, wantsOn(a, db, chat, id, now.created)]))
           // What they wrote since then hasn't been read, and may say something else.
@@ -165,7 +166,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
           }
           // Of several, those that were stopped only get it where the person clearly wants that. The others don't wait for them.
           const not = ids.length > 1 ? held.filter((id) => says.get(id) !== "asks") : [], to = ids.filter((id) => !not.includes(id))
-          if (to.length) transaction(db, () => tasks.tell(a, to, passes, { from: chat, outside, words: !given, asked: led.asked, ...(led.asked && !outside ? { theirs: askedBefore(db, chat, now.created) } : {}), ...(to.some((id) => says.get(id) === "asks") ? { yes: true } : {}) }))()
+          if (to.length) transaction(db, () => tasks.tell(a, to, passes, { from: chat, outside, words: !given, asked: led.asked, ...(led.asked ? { sent, ...(outside ? {} : { theirs: sent }) } : {}), ...(to.some((id) => says.get(id) === "asks") ? { yes: true } : {}) }))()
           return { text: ids.map((id) => (not.includes(id) ? `It was stopped, so it hasn't got this. If the person wants it to go on, pass this on to it alone. ${line(chats.get(a, id))}` : `It has it. ${line(chats.get(a, id))}`)).join("\n") }
         }
         const id = coded(db, chat, code)

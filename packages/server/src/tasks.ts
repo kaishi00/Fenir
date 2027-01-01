@@ -577,10 +577,10 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     /** Since when, if it is. */
     heldAt: (a: Access, chat: string): number | undefined => { const t = find(a, chat); return isHeld(t) ? t.held || (t.ended ?? 0) : undefined },
     /**
-     * Its bot passes something on to one or several, which counts like what the person writes to them. `words`: these are the person's own, word for word. `theirs`: what they had written, which goes with it. `from`: the chat where it does.
+     * Its bot passes something on to one or several, which counts like what the person writes to them. `words`: these are the person's own, word for word. `theirs`: what they had written, which goes with it. `from`: the chat where it does. `sent`: the messages of theirs whose files go with it.
      * `asked`: the person had just written there. `yes`: the person wants those that were stopped to go on. In a transaction. Gives what to do once that is saved.
      */
-    tell(a: Access, to: string[], text: string, o: { from: string; outside: boolean; asked: boolean; words?: boolean; theirs?: string[]; yes?: true }): () => void {
+    tell(a: Access, to: string[], text: string, o: { from: string; outside: boolean; asked: boolean; words?: boolean; theirs?: string[]; sent?: string[]; yes?: true }): () => void {
       const db = chats.open(a)
       if (!text.trim()) throw new Refused("Say what to pass on.")
       for (const chat of new Set(to)) {
@@ -588,7 +588,10 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         if (!o.yes && isHeld(t)) throw new Refused("It was stopped, and goes on only if the person wants that. Ask them.")
         const together = db.prepare("SELECT together FROM tasks WHERE chat = ?").get(chat)!.together as string | null
         if (together !== null) (o.asked ? anew : repair)(db, together)
-        as("bot", () => takeUp(db, t, fenirSays(db, chat, { kind: "told", from: o.from, ...(o.words ? { words: true } : o.theirs?.length ? { asked: o.theirs } : {}) } satisfies Card, { now: now(), text, wakes: true, outside: o.outside }).created))
+        const { id, created } = fenirSays(db, chat, { kind: "told", from: o.from, ...(o.words ? { words: true } : o.theirs?.length ? { asked: o.theirs } : {}) } satisfies Card, { now: now(), text, wakes: true, outside: o.outside })
+        handOn(db, o.from, o.sent ?? [], id, true)
+        if (worksFor(db, chat)?.giver) handFiles(db, chat, db.prepare("SELECT file FROM message_files WHERE message = ? AND file IS NOT NULL").all(id).map((r) => r.file as string))
+        as("bot", () => takeUp(db, t, created))
       }
       return () => { chats.saved(a.space); for (const chat of to) answers?.heard(a, chat); next(a) }
     },
