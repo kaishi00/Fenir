@@ -40,7 +40,7 @@ async function lookAt(code: string): Promise<Invited> {
 /** The code in a link such as /join#abc. It stays behind the #, so the server's logs never hold it. */
 export const codeInLink = () => (location.pathname === "/join" ? location.hash.slice(1) : "")
 /** The set-up code in the link that the installer shows, such as /start#ABC. */
-const codeToStart = () => (location.pathname === "/start" ? location.hash.slice(1) : "")
+export const codeToStart = () => (location.pathname === "/start" ? location.hash.slice(1) : "")
 
 const first = (now: Getting): Screen =>
   codeInLink() ? { at: "waiting" } : now.at !== "out" ? { at: "waiting" } : !now.setUp ? { at: codeToStart() ? "yourself" : "new" } : names().length ? { at: "who" } : { at: "password", name: undefined }

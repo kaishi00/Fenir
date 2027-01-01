@@ -70,6 +70,17 @@ test("the installer's link works where someone was signed in to the Fenir before
   await expect(page.getByRole("heading", { name: "Who are you?" })).toBeVisible()
 })
 
+test("the installer's newer link counts in a page that has the older one open", { tag: "@account.start-link" }, async ({ page, open }) => {
+  await open("set-up", { path: "/start#OLD" })
+  await page.getByLabel("Name").fill("Ann")
+  await page.evaluate(() => { location.hash = "#WRONG-CODE" })
+  await expect(page.getByLabel("Name")).toHaveValue("") // it began anew
+  await page.evaluate(() => { location.hash = "#code-1" })
+  await page.waitForLoadState()
+  await expect(page.getByLabel("Name")).toBeVisible()
+  expect(new URL(page.url()).hash).toBe("#code-1")
+})
+
 test("the installer's link only leads to signing in once Fenir is set up", { tag: "@account.start-link" }, async ({ page, open }) => {
   await open("sign-in", { path: "/start#code-1" })
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible()
