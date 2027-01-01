@@ -28,6 +28,23 @@ test("what a bot would like to set waits for the person's yes, and is there once
   expect(server.asked.filter((a) => a.endsWith("/answer"))).toEqual(["POST /v1/schedules/schedule-2/answer"])
 })
 
+test("what a bot would like to change after it looked by itself has its card at what it says", { tag: "@remind.consent" }, async ({ page, open }) => {
+  await on(page)
+  // The same, in a message that no one asked for.
+  let others = 0
+  await page.route("**/v1/chats/chat-2/messages*", async (r) => {
+    if (r.request().method() !== "GET") return r.fallback()
+    const came = await r.fetch(), body = await came.json() as { messages: { from: string; did?: unknown }[] }
+    await r.fulfill({ response: came, json: { ...body, messages: body.messages.map((m) => (m.from === "model" && m.did && ++others ? { ...m, from: "fenir", card: { kind: "followed", wake: "chat-9" } } : m)) } })
+  })
+  await open("reminders", asked)
+  await expect(page.getByRole("article").filter({ hasText: "Water the tomatoes" }).last()).toContainText("Every day.")
+  expect(others).toBeGreaterThan(1)
+  await expect(page.getByRole("group", { name: "Fenir would set this reminder: Call the dentist" })).toBeVisible()
+  await button(page, "Set it").click()
+  await expect(button(page, "Set it")).toHaveCount(0)
+})
+
 test("without a connection the yes isn't taken for given, and can be said again", { tag: "@remind.consent" }, async ({ page, open }) => {
   await on(page)
   const server = await open("reminders", asked)

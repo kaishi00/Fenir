@@ -1,6 +1,6 @@
 // A bot looks by itself at what is due. The clock of the schedules says when. It is a task of the Bot Chat that no list has, with the bot's own rights and nothing that
 // the person wrote: what is due only has it look. What comes of it is saved in one step, once. What it found while something was forgotten is thrown away, and it begins anew.
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import type { Choice } from "@fenir/protocol"
 import type { Tool } from "../answers.ts"
 import { allBots, choiceOf, findBot } from "../bots.ts"
@@ -10,12 +10,12 @@ import { codeOf as taskCode } from "../context.ts"
 import { zoneNow } from "../days.ts"
 import type { Meaning } from "../memory/meaning.ts"
 import type { Models } from "../models.ts"
-import { gotOutside, markOf } from "../outside.ts"
+import { askedBefore, gotOutside, markOf } from "../outside.ts"
 import { takeBack } from "../schedules/store.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import type { Tasks, Wakes } from "../tasks.ts"
 import { comesAt, fail, finishedIn, isExact, isStale, newsFor, outcomeOf, settle, spaced, tried, wakeOf, type Wake } from "./look.ts"
-import { finishTool, isPlan, isWake } from "./is.ts"
+import { finishTool, isWake, mayUse } from "./is.ts"
 import { isUnsure, newestSaid, packOf, sinceOf } from "./pack.ts"
 import { codeOf, followsUp, openIn, rowOf, type FollowRow } from "./store.ts"
 import { dayMs } from "./when.ts"
@@ -31,6 +31,12 @@ function idOf(...of: (string | number)[]): string {
   const h = createHash("sha256").update(of.join(" ")).digest("hex")
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
 }
+/** What the person said about it: what it hangs on, or if that is the bot's promise, what it answered with that, and what they said of it later. */
+function askedFor(db: Db, f: FollowRow): string[] {
+  const m = db.prepare("SELECT chat, sender, created FROM messages WHERE id = ?").get(f.message) as { chat: string; sender: string; created: number }
+  const later = db.prepare("SELECT m.id FROM follow_sources s JOIN messages m ON m.id = s.message WHERE s.follow = ? AND m.sender = 'person' ORDER BY m.created").all(f.id).map((x) => x.id as string)
+  return [...new Set([...(m.sender === "person" ? [f.message] : askedBefore(db, m.chat, m.created)), ...later])]
+}
 const opened = "t.state IN ('queued', 'running', 'waiting')"
 
 /** `halt`: ends the answer that is being written in a chat which is gone. */
@@ -43,9 +49,9 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
 
   /** With which model it looks: less thinking is enough for that, if the model has less. Null: it may not use the one there is, so what is due waits. */
   function modelOf(a: Access, db: Db, bot: string): Choice | null {
-    const b = db.prepare("SELECT follow_model AS model, follow_plan AS plan FROM bots WHERE id = ?").get(bot) as { model: string | null; plan: number }
+    const b = db.prepare("SELECT follow_model AS model FROM bots WHERE id = ?").get(bot) as { model: string | null }
     const ref = b.model === null ? choiceOf(findBot(db, bot)) : JSON.parse(b.model) as Choice
-    if (!ref || (isPlan(ref.account) && !b.plan)) return null
+    if (!ref || !mayUse(db, bot, ref.account)) return null
     const found = models.find(a, ref), last = db.prepare("SELECT w.state, w.low, c.account, c.model FROM wakes w JOIN chats c ON c.id = w.chat WHERE w.bot = ? ORDER BY w.at DESC, w.rowid DESC LIMIT 1").get(bot)
     // Of a model at someone's own address nobody knows whether it can think less. If it couldn't, the next look goes without that.
     const no = found?.guessed && last?.state === "failed" && last.low === 1 && last.account === ref.account && last.model === ref.model
@@ -56,8 +62,8 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
   function waiting(a: Access, db: Db, bot: string): { f: FollowRow; at: number }[] {
     if (!followsUp(db, bot) || busy.has(key(a, bot)) || db.prepare("SELECT 1 FROM wakes WHERE bot = ? AND state = 'dropped'").get(bot)) return []
     // While it looks at something, only what has a set time begins beside that. The rest is looked at together afterwards.
-    const at = now(), zone = zoneNow(db), looks = new Set(db.prepare("SELECT i.follow FROM wake_items i JOIN wakes w ON w.chat = i.wake WHERE w.bot = ? AND w.state = 'open'").all(bot).map((i) => i.follow as string))
-    return openIn(db, bot, at).filter((f) => f.next !== null && !looks.has(f.id) && (!looks.size || isExact(f)) && !isUnsure(db, f)).map((f) => ({ f, at: Math.max(comesAt(f, zone, at), later.get(key(a, bot)) ?? 0) }))
+    const at = now(), zone = zoneNow(db), open = db.prepare("SELECT i.follow, t.state FROM wake_items i JOIN wakes w ON w.chat = i.wake JOIN tasks t ON t.chat = w.chat WHERE w.bot = ? AND w.state = 'open'").all(bot) as { follow: string; state: string }[], looks = new Set(open.map((i) => i.follow)), looking = open.some((i) => i.state !== "waiting")
+    return openIn(db, bot, at).filter((f) => f.next !== null && !looks.has(f.id) && (!looking || isExact(f)) && !isUnsure(db, f)).map((f) => ({ f, at: Math.max(comesAt(f, zone, at), later.get(key(a, bot)) ?? 0) }))
   }
   /** What is due, and what can as well be looked at now: only what has no moment before which it makes no sense, was never looked at and would come up within a day. */
   function dueOf(a: Access, db: Db, bot: string): FollowRow[] {
@@ -79,9 +85,8 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
         if (forgotNow() !== forgot || !followsUp(db, bot)) return
         const is = db.prepare("SELECT version FROM follows WHERE id = ?"), there = db.prepare("SELECT 1 FROM messages WHERE id = ?")
         if (some.some((d) => is.get(d.f.id)?.version !== d.f.version || d.since.some((m) => !there.get(m.id)))) return
-        const at = now(), home = findBot(db, bot).chat, { text, due, outside } = packOf(db, home, some, zoneNow(db), at), id = idOf(a.person, bot, forgot!, ...due.map((d) => `${d.f.id} ${d.f.next}`).sort())
-        if (db.prepare("SELECT 1 FROM chats WHERE id = ?1 UNION SELECT 1 FROM gone WHERE chat = ?1").get({ 1: id })) return void later.set(key(a, bot), at + againMs)
-        tasks.startIn(db, a, { id, from: home, goal: text, title: "Follow-up", outside, by: "fenir", model, long: true })
+        const at = now(), home = findBot(db, bot).chat, { text, due, outside } = packOf(db, home, some, zoneNow(db), at), id = randomUUID()
+        tasks.startIn(db, a, { id, from: home, goal: text, title: "Follow-up", outside, by: "fenir", model, long: true, asked: [] }) // it holds more than the person's words, so none of it counts as theirs
         db.prepare("INSERT INTO wakes (chat, bot, at, forgot, items, exact, low, heard) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, bot, at, forgot!, due.length, Number(due.some((d) => isExact(d.f))), Number(model.effort === "low"), heard)
         for (const d of due) db.prepare("INSERT INTO wake_items (wake, follow, version, since) VALUES (?, ?, ?, ?)").run(id, d.f.id, d.f.version, JSON.stringify(d.since.map((m) => m.id)))
       })
@@ -90,11 +95,16 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
   }
 
   /** Throws away what a look did that can't count any more. */
-  function drop(db: Db, w: Wake): void {
+  function undo(db: Db, w: Wake): void {
     db.prepare("UPDATE wakes SET state = 'dropped', ended = ? WHERE chat = ?").run(now(), w.chat)
     takeBack(db, w.chat)
+  }
+  function drop(db: Db, w: Wake): void {
+    undo(db, w)
     tasks.settle(db, w.chat, "stopped")
   }
+  /** It came to nothing. What it would only have liked to do goes with it, since nobody would see why. */
+  function lose(db: Db, w: Wake, busy?: { until?: number | undefined }): void { takeBack(db, w.chat, true); fail(db, w, now(), busy) }
   const said = (db: Db, chat: string) => db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'person' LIMIT 1").get(chat) !== undefined
   const tidying = new Set<string>()
   /** Ends what can't count any more: looks, with the tasks that they started, and tasks for something that is gone or for a bot that follows up on nothing now. */
@@ -122,11 +132,10 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
 
   const own: Wakes = {
     is: isWake,
-    may(db, chat, full) {
+    may(db, chat) {
       const w = wakeOf(db, chat)!
       if (w.state !== "open") return false
       if (isStale(db, w)) { drop(db, w); return false }
-      if (full) { fail(db, w, now()); tasks.settle(db, chat, "failed"); return false }
       return true
     },
     over: (db, chat, message) => isStale(db, wakeOf(db, chat)!) || finishedIn(db, message) !== undefined,
@@ -134,7 +143,7 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
       const w = wakeOf(db, chat)!, at = now()
       if (w.state !== "open") return true
       if (isStale(db, w)) { drop(db, w); return true }
-      const failed = (): true => { fail(db, w, at); tasks.settle(db, chat, "failed"); return true }, input = finishedIn(db, message)
+      const failed = (): true => { lose(db, w, end.wait ? { until: end.until } : undefined); tasks.settle(db, chat, "failed"); return true }, input = finishedIn(db, message)
       if (input && end.state === "done") {
         // Between the last step and now the person can have said something too.
         const news = newsFor(db, w)
@@ -145,14 +154,15 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
         tasks.settle(db, chat, "done")
         return true
       }
-      if (end.pause === "part" || end.pause === "steer") return undefined
+      if (end.pause === "part" || end.pause === "steer" || end.pause === "limit") return undefined
       if (end.wait || end.pause || stuck || (end.state !== "done" && end.state !== "too-long")) return failed()
       const asked = db.prepare("SELECT 1 FROM messages WHERE chat = ? AND card ->> 'kind' = 'how'").get(chat)
       if (asked) return failed()
       fenirSays(db, chat, { kind: "how" }, { now: at, wakes: true })
       return true
     },
-    waits(db, chat) { const w = wakeOf(db, chat)!; if (w.state === "open") { fail(db, w, now()); tasks.settle(db, chat, "failed") } },
+    waits(db, chat) { const w = wakeOf(db, chat)!; if (w.state === "open") { lose(db, w); tasks.settle(db, chat, "failed") } },
+    cut(db, chat) { const w = wakeOf(db, chat)!; if (w.state === "open") (isStale(db, w) ? undo : lose)(db, w) },
     lost: (db, task) => db.prepare("SELECT 1 FROM helps WHERE task = ? AND follow NOT IN (SELECT id FROM follows)").get(task) !== undefined,
   }
   tasks.wakes(own)
@@ -196,17 +206,19 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
           if (!follow) throw new Refused(`There is no "${code}" here.`)
           const f = rowOf(db, follow), id = idOf(chat, follow), before = db.prepare(`SELECT h.at, ${opened} AS open, t.state, (SELECT by FROM task_states WHERE chat = t.chat ORDER BY nr DESC LIMIT 1) AS by FROM helps h JOIN tasks t ON t.chat = h.task WHERE h.follow = ? AND h.wake <> '' ORDER BY h.at DESC`).all(follow) as { at: number; open: number; state: string; by: string }[]
           if (f.state !== "open" && f.state !== "told") throw new Refused("This is closed, so nothing is wanted for it.")
+          if (db.prepare("SELECT version FROM wake_items WHERE wake = ? AND follow = ?").get(chat, follow)!.version !== f.version) return newsFor(db, w, false)!
           if (before.some((h) => h.open)) throw new Refused("A task for this is under way already.")
           const theirs = before.length ? db.prepare("SELECT 1 FROM follow_sources s JOIN messages m ON m.id = s.message WHERE s.follow = ?1 AND m.sender = 'person' AND m.created > ?2 UNION SELECT 1 FROM wake_items i, json_each(i.since) s JOIN messages m ON m.id = s.value WHERE i.wake = ?3 AND i.follow = ?1 AND m.created > ?2").get({ 1: follow, 2: before[0]!.at, 3: chat }) !== undefined : true
           if (!theirs && before[0]!.state === "stopped" && before[0]!.by === "person") throw new Refused("The person stopped the task for this, so start another only once they want that.")
           if (!theirs && before.length >= failsInARow && before.slice(0, failsInARow).every((h) => h.state === "failed")) throw new Refused(`The last ${failsInARow} tasks for this failed. Tell the person what is in the way instead.`)
           if (!theirs && !(typeof input.new === "string" && input.new.trim())) throw new Refused('You started a task for this before. Say in "new" what is new since then, or leave it.')
           const { model: usual, parent } = { model: tasks.modelFor(a, w.bot) ?? choiceOf(findBot(db, w.bot)), parent: db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat)!.parent as string }
-          const allowed = usual && (!isPlan(usual.account) || db.prepare("SELECT follow_plan FROM bots WHERE id = ?").get(w.bot)!.follow_plan === 1) ? usual : chats.modelOf(a, chat)
-          tasks.startIn(db, a, { id, from: parent, by: "bot", title, goal, asked: [f.message], outside: f.outside > 0 || markOf(db, writing(db, chat)) > 0, model: allowed })
+          const allowed = usual && mayUse(db, w.bot, usual.account) ? usual : chats.modelOf(a, chat)
+          tasks.startIn(db, a, { id, from: parent, by: "bot", title, goal, asked: askedFor(db, f), outside: f.outside > 0 || markOf(db, writing(db, chat)) > 0, model: allowed })
           db.prepare("INSERT INTO helps (task, follow, wake, bot, at) VALUES (?, ?, ?, ?, ?)").run(id, follow, chat, w.bot, now())
           return id
         })
+        if (typeof id !== "string") { if (id.outside) gotOutside(db, writing(db, chat)); return { text: id.text, failed: true } }
         chats.saved(a.space)
         tasks.next(a)
         return { text: `Started: ${taskCode(id)}. The person can open and stop it. What comes of it arrives in your Bot Chat by itself, so don't wait for it.`, did: { kind: "task", id } }

@@ -54,7 +54,7 @@ export type Start = { id: string; from: string; goal: string; title?: string | u
  * Tasks that a bot began by itself, to look at what is due, see follows/wakes.ts. They run beside the others, and what they come to is their own. All of it in the caller's transaction.
  * `may`: false if it is over. `ended`: an answer of it ended. Undefined if it goes on like any other task.
  */
-export type Wakes = { is(db: Db, chat: string): boolean; may(db: Db, chat: string, full: boolean): boolean; over(db: Db, chat: string, message: string): boolean; ended(db: Db, chat: string, message: string, end: End, stuck: boolean): true | undefined; waits(db: Db, chat: string): void; /** What a task came to is for nobody any more. */ lost(db: Db, chat: string): boolean }
+export type Wakes = { is(db: Db, chat: string): boolean; may(db: Db, chat: string): boolean; over(db: Db, chat: string, message: string): boolean; ended(db: Db, chat: string, message: string, end: End, stuck: boolean): true | undefined; waits(db: Db, chat: string): void; /** It ended in another way, such as the person's Stop. */ cut(db: Db, chat: string): void; /** What a task came to is for nobody any more. */ lost(db: Db, chat: string): boolean }
 export type Outcome = { title: string; state: Task["state"]; why: Task["why"]; text: string; outside: boolean; message?: string | undefined }
 /** For a task that is one of several. `what`: what its bot does once all have ended. `repair`: the bot goes on with a group without the person. `after`: those that it begins after, `anyway` also if one of them isn't done. `hurry`: the bot wants to know at once if it fails. */
 export type Next = { together: string; what: string; repair?: boolean; after?: string[]; anyway?: boolean; hurry?: boolean }
@@ -124,6 +124,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     }
     if (state === "stopped" || state === "failed") holdWaiting(db, chat)
     if (ended || (was.why === "limit") !== (why === "limit")) for (const g of db.prepare("SELECT id, chat FROM together WHERE id = (SELECT together FROM tasks WHERE chat = ?)").all(chat)) showLimit(db, g as { id: string; chat: string })
+    if (ended && isWake(db, chat)) wakes!.cut(db, chat)
     followTask(db, chat, doer, now())
     touch(db, chat)
     showAgain(db, chat)
@@ -137,7 +138,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   /** Tells the chat it belongs to, and the person, what came of it. `quiet`: that was the person's own doing, so they know. */
   function report(db: Db, chat: string, text: string, quiet = false, message?: string): void {
     const { title, parent, state, why, next: goesOn } = db.prepare("SELECT c.title, c.parent, t.state, t.why, (SELECT 1 FROM together WHERE id = t.together AND told IS NULL) AS next FROM chats c JOIN tasks t ON t.chat = c.id WHERE c.id = ?").get(chat) as { title: string; parent: string; state: Task["state"]; why: Task["why"]; next: 1 | null }
-    if (isWake(db, chat)) return wakes!.waits(db, chat)
+    if (isWake(db, chat) && why !== "limit") return wakes!.waits(db, chat) // that the person can give it more
     if (wakes?.lost(db, chat)) return
     const to = rowOf(db, parent), hears = to !== undefined && isOpen(to)
     const outside = isOutside(db, chat)
@@ -425,7 +426,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     may(db: Db, chat: string): boolean {
       const t = rowOf(db, chat)
       if (!t || readersIn(db).has(chat)) return true
-      if (isWake(db, chat)) return t.state === "running" && transaction(db, () => wakes!.may(db, chat, isFull(db, t)))
+      if (isWake(db, chat)) return t.state === "running" && transaction(db, () => { const may = wakes!.may(db, chat), full = may && isFull(db, t); if (full) hold(db, t); return may && !full })
       if (t.state !== "running" || !isFull(db, t)) return t.state === "running"
       transaction(db, () => hold(db, t))
       return false
@@ -481,7 +482,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     pause(db: Db, chat: string, message: string, context: number | null | undefined): Pause | undefined {
       const t = rowOf(db, chat)
       if (!t) return !waitsForFiles(db, chat) && db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND created > (SELECT created FROM messages WHERE id = ?2) AND sender = 'person' LIMIT 1").get({ 1: chat, 2: message }) ? "steer" : undefined
-      if (isWake(db, chat)) return !waitsForFiles(db, chat, true) && cameSince(db, chat, message) ? "steer" : wakes!.over(db, chat, message) ? "end" : undefined
+      if (isWake(db, chat)) return !waitsForFiles(db, chat, true) && cameSince(db, chat, message) ? "steer" : wakes!.over(db, chat, message) ? "end" : isFull(db, t) ? "limit" : undefined
       if (!readersIn(db).has(chat) && hasAsked(db, chat)) return "asked" // if the person wrote meanwhile, it isn't waiting any more
       const reads = readersIn(db).has(chat)
       if (!waitsForFiles(db, chat, true) && cameSince(db, chat, message, reads)) return "steer"

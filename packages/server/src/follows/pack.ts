@@ -19,41 +19,46 @@ const compared = 200, mostSince = 3, nearFrom = 0.18
 const comparesMs = 20_000
 const lastWords = 6
 
-export type Said = { id: string; created: number; text: string; outside: number }
-export type Due = { f: FollowRow; since: Said[] }
+export type Said = { id: string; row: number; created: number; text: string; outside: number }
+/** `more`: how many others the person wrote since then. */
+export type Due = { f: FollowRow; since: Said[]; more: number }
 export const cut = (text: string, most: number): string => { const t = text.replace(/\s+/g, " ").trim(); return t.length > most ? `${t.slice(0, most - 1).trimEnd()}…` : t }
 const own = "c.id NOT IN (SELECT chat FROM wakes)"
 
-/** What the person said in this bot's chats after `row`, or after a moment, the newest first. */
+/** What the person said in this bot's chats: after `row` the next ones, or after a moment the newest first. */
 export function saidSince(db: Db, bot: string, after: { row: number } | { at: number; not: string }, most: number): Said[] {
   const read = readable(db), row = "row" in after
-  return (db.prepare(`SELECT m.id, m.created, m.text, m.outside FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?1 AND ${own} AND m.sender = 'person' AND ${row ? "m.rowid" : "m.id <> ?4 AND m.created"} > ?2 ORDER BY m.rowid DESC LIMIT ?3`)
+  return (db.prepare(`SELECT m.id, m.rowid AS row, m.created, m.text, m.outside FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?1 AND ${own} AND m.sender = 'person' AND ${row ? "m.rowid" : "m.id <> ?4 AND m.created"} > ?2 ORDER BY m.rowid ${row ? "" : "DESC"} LIMIT ?3`)
     .all({ 1: bot, 2: row ? after.row : after.at, 3: most, ...(row ? {} : { 4: after.not }) }) as Said[]).map((m) => ({ ...m, text: withoutSecrets(read(m.id, m.text)) }))
 }
+/** How many there are after `row`, or after a moment. */
+export const countSince = (db: Db, bot: string, after: { row: number } | { at: number; not: string }): number => Number(db.prepare(`SELECT count(*) AS n FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?1 AND ${own} AND m.sender = 'person' AND ${"row" in after ? "m.rowid > ?2" : "m.created > ?2 AND m.id <> ?3"}`).get({ 1: bot, ..."row" in after ? { 2: after.row } : { 2: after.at, 3: after.not } })!.n)
 /** The row of the newest one. */
 export const newestSaid = (db: Db, bot: string): number => Number(db.prepare(`SELECT max(m.rowid) AS row FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ? AND ${own} AND m.sender = 'person'`).get(bot)!.row ?? 0)
 
-/** The words that it comes from. */
-function passageOf(db: Db, f: FollowRow): string {
+/** The message that it comes from, or the part around its words if that is longer. */
+function passageOf(db: Db, f: FollowRow, most: number): string {
   const m = db.prepare("SELECT text FROM messages WHERE id = ?").get(f.message)!
-  return withoutSecrets(readable(db)(f.message, m.text as string))
+  const flat = (x: string) => x.replace(/\s+/g, " ").trim(), all = flat(withoutSecrets(readable(db)(f.message, m.text as string))), words = flat((m.text as string).slice(f.start, f.start + f.length)), at = all.indexOf(words)
+  return all.length <= most || at + words.length < most ? cut(all, most) : `…${cut(all.slice(Math.max(0, at - Math.max(0, Math.floor((most - words.length) / 3)))), most - 1)}`
 }
 
+const sinceLook = (f: FollowRow) => ({ at: Math.max(f.created, f.looked ?? 0), not: f.message })
 /** What was said since the last look that may touch each, by meaning, in whatever language. Without that search it is the newest. */
 export async function sinceOf(db: Db, bot: string, all: FollowRow[], meaning: Pick<Meaning, "ready" | "of">): Promise<Due[]> {
   const signal = AbortSignal.timeout(comparesMs), known = new Map<string, Promise<Float32Array>>()
   const means = (id: string, text: string) => { const v = known.get(id) ?? meaning.of(text, signal); known.set(id, v); return v }
   const due: Due[] = []
   // What was read before anything is waited for, since the space can be closed by then.
-  const some = all.map((f) => ({ f, about: `${f.what}\n${cut(passageOf(db, f), 400)}`, said: saidSince(db, bot, { at: Math.max(f.created, f.looked ?? 0), not: f.message }, compared).filter((m) => m.text.trim()) }))
-  for (const { f, about, said } of some) {
+  const some = all.map((f) => ({ f, about: `${f.what}\n${passageOf(db, f, 400)}`, said: saidSince(db, bot, sinceLook(f), compared).filter((m) => m.text.trim()), all: countSince(db, bot, sinceLook(f)) }))
+  for (const { f, about, said, all } of some) {
     let since = said.slice(0, mostSince)
     if (said.length > mostSince && meaning.ready()) try {
       const it = await means(f.id, about), near: { m: Said; like: number }[] = []
       for (const m of said) near.push({ m, like: likeness(it, await means(m.id, m.text)) }) // one after the other, so that an answer that searches goes in between
       since = near.filter((x) => x.like >= nearFrom).sort((a, b) => b.like - a.like).slice(0, mostSince).map((x) => x.m)
     } catch { /* it was turned off meanwhile, or takes too long */ }
-    due.push({ f, since: since.toSorted((a, b) => a.created - b.created) })
+    due.push({ f, since: since.toSorted((a, b) => a.created - b.created), more: all - since.length })
   }
   return due
 }
@@ -67,15 +72,16 @@ function helpFor(db: Db, f: FollowRow): { text(most: number): string; outside: b
 }
 
 /** One thing in at most so many tokens: long passages are cut first. */
-function oneOf(db: Db, { f, since }: Due, zone: string): { text: string; outside: boolean } {
-  const help = helpFor(db, f), passage = passageOf(db, f), at = db.prepare("SELECT created FROM messages WHERE id = ?").get(f.message)!.created as number
+function oneOf(db: Db, { f, since, more }: Due, zone: string): { text: string; outside: boolean } {
+  const help = helpFor(db, f), at = db.prepare("SELECT created FROM messages WHERE id = ?").get(f.message)!.created as number
   let text = ""
   for (let part = 1; part > 0.05; part /= 2) {
     text = [
       `- [${codeOf(f.id)}] ${f.what}`, ...(f.why ? [`  Why: ${f.why}`] : []), `  Next: ${f.look || "Nothing noted."}`, `  Known: ${f.known || "Not looked at yet."}`,
       ...(f.told_at === null ? [] : [`  You told them on ${momentInWords(f.told_at, zone)}: ${f.told}`]), ...(f.latest === null ? [] : [`  No use after: ${clockIn(f.latest, zone)}`]),
-      `  From ${clockIn(at, zone)}:\n<passage>\n${cut(passage, 1000 * part)}\n</passage>`,
-      since.length ? `  They said since, which may touch it:\n<passage>\n${since.map((m) => `${clockIn(m.created, zone)}: ${cut(m.text, 500 * part)}`).join("\n")}\n</passage>` : "  Nothing was said since that touches it.",
+      `  From ${clockIn(at, zone)}:\n<passage>\n${passageOf(db, f, 1000 * part)}\n</passage>`,
+      since.length ? `  They said since, which may touch it:\n<passage>\n${since.map((m) => `${clockIn(m.created, zone)}: ${cut(m.text, 500 * part)}`).join("\n")}\n</passage>` : more ? "  Nothing of what they said since seems to touch it." : "  They said nothing since.",
+      ...(more ? [`  ${more === 1 ? "Another message" : `${more} other messages`} of theirs since then ${more === 1 ? "isn't" : "aren't"} here. If one could have settled it, look with search_memory.`] : []),
       ...(help ? [`  A task that you started for it: ${help.text(700 * part)}`] : []),
     ].join("\n")
     if (estimate(text) <= mostOne) break

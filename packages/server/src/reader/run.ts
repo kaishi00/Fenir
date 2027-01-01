@@ -7,7 +7,7 @@ import type { Choice, ModelRef } from "@fenir/protocol"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { added, contextOf, total, type For, type Parts } from "../context.ts"
-import { followsUp } from "../follows/store.ts"
+import { followsUp, mayUse } from "../follows/is.ts"
 import { forgotIn, readable } from "../memory/readable.ts"
 import { withoutSecrets } from "../memory/secrets.ts"
 import type { Boundary as Memory } from "../memory/boundary.ts"
@@ -126,7 +126,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     const by = new Map<string, Unread & { all: { chat: string; at: number }[] }>()
     for (const c of unreadChats(db, bot)) {
       const own = chats.modelOf(a, c.chat), ref = own && readerOr(a, own)
-      if (!ref) continue
+      if (!ref || (!notices(db, bot) && !mayUse(db, bot, ref.account))) continue // it is read only for what the bot does by itself
       const k = JSON.stringify([ref.account, ref.model]), group = by.get(k) ?? { db, ref, chats: [], at: 0, all: [] }
       group.all.push(c)
       by.set(k, group)

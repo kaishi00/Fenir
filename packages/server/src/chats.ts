@@ -152,18 +152,19 @@ export function openChats(server: Server, now: () => number = Date.now) {
     ...summary(r.id), ...(r.next === null ? {} : { next: JSON.parse(r.next) }), ...(waiting.length ? { waiting } : {}), ...(r.kind === "task" ? { task: taskOf(open(a), r.id, r.parent!) } : {}),
   } }
   const messageOf = (a: Access, r: MessageRow): Message => {
+    const did = r.did === null ? {} : { did: (JSON.parse(r.did) as DidId[]).flatMap((d) => shown.get(d.kind)?.(a, d.id ?? "", d) ?? []) }
     const found = live.get(r.id), writing = found?.space === a.space ? found : undefined // apps make IDs too, so another person can have the same one
     const all = { id: r.id, chat: r.chat, n: r.n, created: r.created, text: writing ? writing.text : r.text }
     if (r.sender === "person") { const files = filesWith(open(a), now)(r.id); return { ...all, from: "person", ...(files.length ? { files } : {}) } }
     if (r.sender === "fenir") {
       const card = JSON.parse(r.card!) as Card
-      return { ...all, from: "fenir", card, ...cards.get(card.kind)?.(a, card as never, all.text) }
+      return { ...all, from: "fenir", card, ...did, ...cards.get(card.kind)?.(a, card as never, all.text) }
     }
     const work = works(open(a))(r, writing?.thinking)
     return {
       ...all, from: "model", model: { account: r.account!, model: r.model! }, state: r.state as never,
       ...(r.problem === null ? {} : { problem: r.problem }), ...(r.until === null ? {} : { until: r.until }), ...(r.since === null ? {} : { since: r.since }), ...(r.count === null ? {} : { count: JSON.parse(r.count) }),
-      ...(r.did === null ? {} : { did: (JSON.parse(r.did) as DidId[]).flatMap((d) => shown.get(d.kind)?.(a, d.id ?? "", d) ?? []) }),
+      ...did,
       ...(work ? { work } : {}), ...(r.said === null ? {} : { said: JSON.parse(r.said) }),
     }
   }

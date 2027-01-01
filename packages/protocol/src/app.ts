@@ -168,7 +168,7 @@ export type Message = { id: string; chat: string; n: number; created: number; te
   /** `files`: what they added to it. */
   | { from: "person"; files?: AddedFile[] }
   /** `card`: null for one that only a newer server knows. */
-  | { from: "fenir"; card: Card | null }
+  | { from: "fenir"; card: Card | null; /** What a bot did in a look of its own that this tells of. */ did?: Did[] }
   /** `count`: of all its requests together, as sure as the least sure of them. None: the provider refused the request, or never got one. `until`: when it can work again, if the provider said so. `since`: the first message the model was given, if the chat was too long for it to get them all. `said`: if it used tools, where in `text` each thing it said begins. The last one that is there is the answer, or the newest that it said while it is still at work. One beyond the text is still to come. */
   | { from: "model"; model: ModelRef; state: State; problem?: string; until?: number; since?: string; count?: Count; did?: Did[]; work?: Work; said?: number[] }
 )
@@ -474,7 +474,7 @@ export function parseMessage(x: unknown): Message {
   const all = { id: id(m.id), chat: id(m.chat, "chat"), n: integer(m.n, "n"), created: integer(m.created, "created"), text: text(m.text, "text") }
   const from = oneOf(m.from, "from", senders)
   if (from === "person") return { ...all, from, ...(m.files === undefined ? {} : { files: list(m.files, "files", parseAdded) }) }
-  if (from === "fenir") return { ...all, from, card: parseCard(m.card) }
+  if (from === "fenir") return { ...all, from, card: parseCard(m.card), ...(m.did === undefined ? {} : { did: list(m.did, "did", parseDid).filter((d) => d !== undefined) }) }
   return {
     ...all, from: "model", model: parseModel(m.model), state: oneOf(m.state, "state", states),
     ...(m.problem === undefined ? {} : { problem: text(m.problem, "problem") }),

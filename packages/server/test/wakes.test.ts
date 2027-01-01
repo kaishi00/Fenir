@@ -12,6 +12,8 @@ import { estimate } from "../src/tokens.ts"
 import { openChats } from "../src/chats.ts"
 import { sinceOf } from "../src/follows/pack.ts"
 import { openIn } from "../src/follows/store.ts"
+import { whenOf } from "../src/follows/tool.ts"
+import { known } from "../src/web/addresses.ts"
 import { app } from "./app.ts"
 import { carrier } from "./carrier.ts"
 import { dueIn } from "./standin.ts"
@@ -65,7 +67,7 @@ describe("something that is due", () => {
     assert.deepEqual([await h.told(), (await h.one(id))!.state], [["Harbor 4.2 is out, and your driver still works."], "resolved"])
     const first = h.a.ai.looked[0]!, given = pack(first)
     assert.match(given, /^<from-fenir>\nIt is Friday, January 8, 2027 at 3:00/)
-    for (const x of ["Harbor 4.2: is it out?", "Next: The release page", "comes out on Friday at three", "Nothing was said since"]) assert.ok(given.includes(x), x)
+    for (const x of ["Harbor 4.2: is it out?", "Next: The release page", "comes out on Friday at three", "They said nothing since"]) assert.ok(given.includes(x), x)
     assert.deepEqual(first.tools.map((x) => x.name).sort(), ["finish", "make_file", "read", "read_page", "reminder", "search_memory", "start_help"], "no ordinary tasks")
     assert.equal(first.effort, "low")
     await h.quiet()
@@ -240,6 +242,30 @@ describe("off", () => {
     assert.deepEqual([await h.told(), h.wakes(), (await h.one(id))!.state], [[], [], "open"])
   })
 
+  test("off and on again while it looks, it looks anew", async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>
+    h = await setup(t, { looks: async (r, n) => { if (n === 1) { for (const on of [false, true]) await h.a.ok(h.ana, "PUT", `/v1/bots/${h.bot}/follows`, { on }); await pause(50) } return finish(r, `The page is up, look ${n}.`) } })
+    await h.promise(h.home, "say Look tomorrow", { what: "The page", at: "2027-01-05" })
+    h.clock.now = at("2027-01-05T09:00")
+    await until("what it tells", async () => (await h.told()).length > 0)
+    assert.deepEqual(await h.told(), ["The page is up, look 2."])
+  })
+
+  test("what isn't all right changes nothing", async (t) => {
+    const h = await setup(t)
+    assert.notEqual((await h.a.call(h.ana, "PUT", `/v1/bots/${h.bot}/follows`, { plan: true, on: "yes" })).status, 200)
+    assert.equal(h.a.db(h.ana).prepare("SELECT follow_plan FROM bots WHERE id = ?").get(h.bot)!.follow_plan, 0)
+  })
+
+  test("a yes for a plan that is taken back counts at once", async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>
+    h = await setup(t, { looks: async (r, n) => { if (n === 1) { h.a.db(h.ana).prepare("UPDATE chats SET account = 'chatgpt' WHERE id = ?").run(h.wakes()[0]!.chat); return { name: "start_help", input: { code: dueIn(r)[0], title: "Compare", goal: "say They work" } } } return finish(r, `Look ${n}.`) } })
+    await h.promise(h.home, "say Look tomorrow", { what: "The page", at: "2027-01-05" })
+    h.clock.now = at("2027-01-05T09:00")
+    await until("what it tells", async () => (await h.told()).length > 0)
+    assert.deepEqual([await h.told(), (await h.a.ok(h.ana, "GET", "/v1/tasks")).tasks], [["Look 2."], []])
+  })
+
   test("a plan is only used after a yes for that bot", async (t) => {
     const h = await setup(t), id = await h.promise(h.home, "say Look tomorrow", { what: "The page", at: "2027-01-05" })
     h.a.db(h.ana).prepare("UPDATE bots SET follow_model = ?").run(JSON.stringify({ account: "chatgpt", model: "gpt-5.4" }))
@@ -266,11 +292,123 @@ describe("while it looks", () => {
     assert.deepEqual([await h.told(), (await h.one(id))!.state, h.a.ai.looked.length], [[], "dismissed", 3])
   })
 
-  test("without its last tool it is asked once, and then it says nothing and looks the next day", async (t) => {
+  test("what it heard meanwhile and is deleted then isn't told either", async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>, other = ""
+    h = await setup(t, { looks: async (r, n) => {
+      if (n === 1) { other = await h.open(); await h.a.send(h.ana, other, "say Marta moves out"); await h.a.answered(h.ana, other); return finish(r, "The page is up.") }
+      if (n === 2) { assert.match(pack(r), /Marta moves out/); await h.a.ok(h.ana, "DELETE", `/v1/chats/${other}`); await pause(50); return finish(r, "Marta's move is on.") }
+      assert.doesNotMatch(pack(r), /Marta/)
+      return finish(r, "The page is up.")
+    } })
+    await h.promise(h.home, "say Look tomorrow", { what: "The page", at: "2027-01-05" })
+    h.clock.now = at("2027-01-05T09:00")
+    await until("what it tells", async () => (await h.told()).length > 0)
+    assert.deepEqual(await h.told(), ["The page is up."])
+  })
+
+  test("a next look after its last day is only for what was moved", async (t) => {
+    const says: string[] = [], late = { at: "2027-01-08T15:00" }
+    const h = await setup(t, { looks: (r, n) => { const last = r.messages.at(-1)!; if (last.from === "tool") says.push(last.text); return n === 1 ? finish(r, undefined, late) : finish(r, "It is on Friday now.", { ...late, what: "The release, which was moved to Friday" }) } })
+    const id = await h.promise(h.home, "say Look tomorrow", { what: "The release", at: "2027-01-05", until: "2027-01-06" })
+    h.clock.now = at("2027-01-05T09:00")
+    await h.ended()
+    const f = (await h.one(id))!
+    assert.match(says[0]!, /it is no use any more/)
+    assert.deepEqual([f.next, f.latest, f.what], [at("2027-01-08T15:00"), null, "The release, which was moved to Friday"])
+  })
+
+  test("nothing in what it is given counts as an address that the person wrote", async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>
+    const address = "https://elsewhere.example/a?b=c", got: unknown[] = []
+    h = await setup(t, { looks: (r) => { got.push(pack(r).includes(address), known(h.a.db(h.ana), h.wakes()[0]!.chat, address)); return finish(r) } })
+    await h.promise(h.home, "say Look tomorrow", { what: `The page ${address}`, at: "2027-01-05" })
+    h.clock.now = at("2027-01-05T09:00")
+    await h.ended()
+    assert.deepEqual(got, [true, undefined])
+  })
+
+  test("of a long message it gets the part that it is about", async (t) => {
+    const h = await setup(t), quote = "the lease of the boat ends on Friday"
+    await h.promise(h.home, `say ${"Something else was good. ".repeat(90)}And ${quote}. ${"More of that. ".repeat(60)}`, { what: "The lease", at: "2027-01-05", quote })
+    h.clock.now = at("2027-01-05T09:00")
+    await h.ended()
+    assert.ok(pack(h.a.ai.looked[0]!).includes(quote))
+  })
+
+  test("with all its tokens used it waits with what it did, the person can give it more, and it goes on", async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>
+    const most = (n: number) => h.a.db(h.ana).prepare("UPDATE tasks SET most = ? WHERE chat = ?").run(n, h.wakes()[0]!.chat)
+    h = await setup(t, { looks: (r, n) => { if (n === 2) most(1); return n < 3 ? { name: "come_back", input: { do: "list" } } : finish(r, "The page is up.") } })
+    await h.promise(h.home, "say Look tomorrow", { what: "The page", at: "2027-01-05" })
+    h.clock.now = at("2027-01-05T09:00")
+    const card = async () => (await h.a.messages(h.ana, h.home)).flatMap((m) => (m.from === "fenir" && m.card?.kind === "task" ? [m] : []))
+    await until("the card", async () => (await card()).length === 1)
+    const [m] = await card()
+    assert.deepEqual([h.a.ai.looked.length, h.wakes()[0]!.state, m!.card!.kind === "task" && [m!.card!.state, m!.card!.why]], [2, "open", ["waiting", "limit"]])
+    assert.match(m!.text, /may use 1\. What it did is kept/)
+    await h.a.ok(h.ana, "PATCH", `/v1/tasks/${h.wakes()[0]!.chat}`, { most: 1_000_000 })
+    await h.ended()
+    assert.deepEqual([await h.told(), h.a.ai.looked.length, pack(h.a.ai.looked[2]!).includes("The page")], [["The page is up."], 3, true])
+  })
+
+  test("one that waits for tokens holds up nothing else, and can be stopped", async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>
+    h = await setup(t, { looks: (r, n) => { if (n === 1) { h.a.db(h.ana).prepare("UPDATE tasks SET most = 1 WHERE chat = ?").run(h.wakes()[0]!.chat); return { name: "come_back", input: { do: "list" } } } return finish(r, "The other one is up.") } })
+    const id = await h.promise(h.home, "say Look tomorrow", { what: "The page", at: "2027-01-05" })
+    await h.promise(h.home, "say And the other one on the day after", { what: "The other one", at: "2027-01-06" })
+    h.clock.now = at("2027-01-05T09:00")
+    await until("the first to wait", () => h.a.db(h.ana).prepare("SELECT why FROM tasks WHERE chat = ?").get(h.wakes()[0]?.chat ?? "")?.why === "limit")
+    h.clock.now = at("2027-01-06T09:00")
+    await until("the other", async () => (await h.told()).length === 1)
+    await h.a.ok(h.ana, "POST", `/v1/tasks/${h.wakes()[0]!.chat}/stop`)
+    assert.deepEqual([h.wakes()[0]!.state, (await h.one(id))!.next], ["failed", at("2027-01-06T10:00")])
+  })
+
+  test("with a busy model it looks again soon, and in time if it is only of use today", async (t) => {
+    const until_ = at("2027-01-05T09:20")
+    const h = await setup(t, { looks: (r, n) => { if (n === 1) return { wait: "plan-limit", until: until_ }; return finish(r, "It is open.") } })
+    const id = await h.promise(h.home, "say Look tomorrow", { what: "The shop", at: "2027-01-05", until: "2027-01-05T09:30" })
+    h.clock.now = at("2027-01-05T09:00")
+    await h.ended()
+    assert.equal((await h.one(id))!.next, until_)
+    h.clock.now = until_
+    await h.ended(2)
+    assert.deepEqual(await h.told(), ["It is open."])
+  })
+
+  test("one that fails is looked at again before its last moment", async (t) => {
+    const h = await setup(t, { looks: (r, n) => { if (n <= 1) throw new EngineError("failed", "No."); return finish(r, "It is open.") } })
+    await h.promise(h.home, "say Look tomorrow", { what: "The shop", at: "2027-01-05", until: "2027-01-05T09:30" })
+    h.clock.now = at("2027-01-05T09:00")
+    await h.ended()
+    h.clock.now = at("2027-01-05T09:15")
+    await h.ended(2)
+    assert.deepEqual(await h.told(), ["It is open."])
+  })
+
+  test("all that the person writes meanwhile is heard, in parts, and what isn't in the look is counted", async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>
+    const many = async (word: string, n: number) => { for (let i = 1; i <= n; i++) { await h.a.send(h.ana, h.home, `say ${word} ${i}. ${"And so on. ".repeat(40)}`); await h.a.answered(h.ana, h.home) } }
+    h = await setup(t, { looks: async (r, n) => { if (n === 1) await many("Meanwhile", 20); return finish(r, "The page is up.") } })
+    await h.promise(h.home, "say Look tomorrow", { what: "The page", at: "2027-01-05" })
+    await many("Before", 8)
+    h.clock.now = at("2027-01-05T09:00")
+    await until("what it tells", async () => (await h.told()).length > 0, 30_000)
+    assert.match(pack(h.a.ai.looked[0]!), /\d+ other messages of theirs since then aren't here/)
+    const all = pack(h.a.ai.looked.at(-1)!)
+    assert.match(all, /They wrote \d+ more after that, which you get next/)
+    for (let i = 1; i <= 20; i++) assert.ok(all.includes(`Meanwhile ${i}.`), `${i} is missing`)
+  })
+
+  test("a time with seconds is never early", () => {
+    assert.deepEqual(["2027-01-08T15:00:45", "2027-01-08T15:00:00", "2027-12-31T23:59:30", "2027-01-08", "2027-01-08T25:00"].map(whenOf), ["2027-01-08T15:01", "2027-01-08T15:00", "2028-01-01T00:00", "2027-01-08", undefined])
+  })
+
+  test("without its last tool it is asked once, and then it says nothing and looks again later", async (t) => {
     const h = await setup(t, { looks: () => "I think that the page is up." }), id = await h.promise(h.home, "say Look tomorrow", { what: "The page", at: "2027-01-05" })
     h.clock.now = at("2027-01-05T09:00")
     await h.ended()
-    assert.deepEqual([await h.told(), h.a.ai.looked.length, h.wakes()[0]!.state, (await h.one(id))!.next], [[], 2, "failed", at("2027-01-06T09:00")])
+    assert.deepEqual([await h.told(), h.a.ai.looked.length, h.wakes()[0]!.state, (await h.one(id))!.next], [[], 2, "failed", at("2027-01-05T10:00")])
   })
 
   test("a set time that couldn't be looked at is tried again an hour later, and then less often", async (t) => {
@@ -368,6 +506,28 @@ describe("a bot that helps", () => {
     assert.ok(!seen.some((m) => m.from === "fenir" && m.card?.kind === "approval" as string))
   })
 
+  test("for its own promise a task gets what the person had asked for", async (t) => {
+    const h = await setup(t, { looks: (r, n) => (n === 1 ? start(r) : finish(r, "I started.")) }), id = await h.promise(h.home, "say Look at the drivers tomorrow", { what: "The drivers", at: "2027-01-05" }), db = h.a.db(h.ana)
+    const [said, answer] = (await h.a.messages(h.ana, h.home)).slice(-2)
+    db.prepare("UPDATE follows SET message = ?, start = 0, length = 1 WHERE id = ?").run(answer!.id, id)
+    h.clock.now = at("2027-01-05T09:00")
+    await h.ended()
+    assert.deepEqual(JSON.parse(db.prepare("SELECT t.asked FROM tasks t JOIN helps h ON h.task = t.chat").get()!.asked as string), [said!.id])
+  })
+
+  test("what the person moved meanwhile is heard before a task begins", async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>, id = ""
+    h = await setup(t, { looks: async (r, n) => {
+      if (n === 1) { h.a.db(h.ana).prepare("UPDATE follows SET what = 'The drivers, in May', version = version + 1 WHERE id = ?").run(id); return start(r) }
+      assert.match(pack(r), /this didn't run:[^]*The drivers, in May/)
+      return finish(r)
+    } })
+    id = await h.promise(h.home, "say Look at the drivers tomorrow", { what: "The drivers", at: "2027-01-05" })
+    h.clock.now = at("2027-01-05T09:00")
+    await h.ended()
+    assert.deepEqual((await h.a.ok(h.ana, "GET", "/v1/tasks")).tasks, [])
+  })
+
   /** Looks at one thing again and again. `goals`: what each task that it tries to start is for. */
   async function circles(t: TestContext, goals: string[], stop = false) {
     const says: string[] = []
@@ -460,18 +620,30 @@ describe("a bot that plans further while it looks", () => {
     assert.deepEqual([h.says[1]!.slice(0, 8), h.says[2]!.slice(0, 5), await h.list()], ["Changed.", "Done.", []])
   })
 
-  test("leaves what the person set for the same as it is, and doesn't set again what they ended", async (t) => {
+  test("asks with a card to change what the person set for the same, and doesn't set again what they ended", async (t) => {
     const mine = randomUUID(), code = `r-${mine.slice(0, 8)}`
-    const h = await plans(t, [{ name: "reminder", input: { do: "cancel", code } }, { name: "reminder", input: { do: "change", code, at: "2027-01-11T15:00" } }, set({ task: check }), (x) => finish(x.a.ai.looked.at(-1)!, undefined, { at: "2027-01-06T09:00" }), set({ task: check })])
+    const h = await plans(t, [{ name: "reminder", input: { do: "change", code, at: "2027-01-11T15:00" } }, set({ task: check }), (x) => finish(x.a.ai.looked.at(-1)!, undefined, { at: "2027-01-06T09:00" }), (x) => finish(x.a.ai.looked.at(-1)!, "Shall I move your reminder to Monday?", { at: "2027-01-06T09:00" }), set({ task: check })])
     await h.a.ok(h.ana, "POST", "/v1/schedules", { id: mine, bot: h.bot, chat: h.home, words: "Tell me when Harbor 4.2 is out", at: "2027-01-09T09:00", zone: "UTC", repeat: null, missed: "once", job: null })
     await h.look()
-    assert.deepEqual(h.says.slice(0, 2).map((x) => /they set this themselves/.test(x)), [true, true])
+    assert.match(h.says[0]!, /^Not done yet: the person sees a card for it with your message/)
+    assert.match(h.says[2]!, /The person has to agree to what you would like to change/)
+    const [told] = (await h.a.messages(h.ana, h.home)).filter((m): m is Fenir => m.from === "fenir" && m.card?.kind === "followed")
+    assert.deepEqual(told!.did!.map((d) => d.kind === "schedule" && [d.schedule.id === mine, d.schedule.wants?.what]), [[true, "change"], [false, undefined]])
     const own = (await h.list()).find((s) => s.id !== mine)!
     await h.a.ok(h.ana, "POST", `/v1/schedules/${own.id}/turn`, { what: "cancel" })
     h.clock.now = at("2027-01-06T09:00")
     await h.ended(2)
     assert.match(h.says.at(-1)!, /they paused, canceled or said no to the same already/)
     assert.deepEqual((await h.list()).map((s) => [s.id, s.at, s.state]), [[mine, "2027-01-09T09:00", "on"]])
+    await h.a.ok(h.ana, "POST", `/v1/schedules/${mine}/answer`, { answer: "done" })
+    assert.equal((await h.list())[0]!.at, "2027-01-11T15:00")
+  })
+
+  test("what it couldn't tell with its message it doesn't ask for either", async (t) => {
+    const mine = randomUUID(), h = await plans(t, [{ name: "reminder", input: { do: "cancel", code: `r-${mine.slice(0, 8)}` } }, () => { throw new EngineError("failed", "No.") }])
+    await h.a.ok(h.ana, "POST", "/v1/schedules", { id: mine, bot: h.bot, chat: h.home, words: "Tell me when Harbor 4.2 is out", at: "2027-01-09T09:00", zone: "UTC", repeat: null, missed: "once", job: null })
+    await h.look()
+    assert.deepEqual([h.wakes()[0]!.state, ((await h.a.ok(h.ana, "GET", "/v1/schedules")).schedules as { wants: unknown }[])[0]!.wants], ["failed", null])
   })
 
   test("what the person settles or doesn't want takes along what was set for it, but not what they changed", async (t) => {
@@ -481,6 +653,16 @@ describe("a bot that plans further while it looks", () => {
     await h.a.ok(h.ana, "PATCH", `/v1/schedules/${two!.id}`, { words: "My own words" })
     await h.a.ok(h.ana, "POST", `/v1/follows/${h.id}/answer`, { what: "dismiss" })
     assert.deepEqual((await h.list()).map((s) => s.id), [two!.id])
+  })
+
+  test("what comes of it doesn't ask a plan that the person didn't allow for this, and they still see it", async (t) => {
+    const h = await plans(t, [set({ task: { ...check, act: "Look whether Harbor 4.2 is out" } })])
+    await h.look()
+    const [one] = await h.list(), db = h.a.db(h.ana)
+    db.prepare("UPDATE chats SET account = 'chatgpt', model = 'gpt-5.4' WHERE id = ?").run(h.home)
+    h.clock.now = at(friday)
+    await until("its run", () => db.prepare("SELECT count(*) AS n FROM comings WHERE schedule = ? AND delivered IS NOT NULL").get(one!.id)!.n === 1)
+    assert.deepEqual((await h.a.messages(h.ana, h.home)).flatMap((m) => (m.from === "fenir" && m.card && ["task", "result"].includes(m.card.kind) ? [m.card.kind] : [])), ["task"])
   })
 
   test("off: its scheduled work asks no model", async (t) => {

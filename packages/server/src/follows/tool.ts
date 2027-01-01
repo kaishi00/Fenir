@@ -21,12 +21,14 @@ function text(input: Record<string, unknown>, name: string): string | undefined 
   if (typeof v !== "string") throw new Refused(`"${name}" has to be a text.`)
   return v.trim() || undefined
 }
-/** A day, or a time on it, as a model writes them. Undefined if it is neither. */
+/** A day, or a time on it, as a model writes them. Seconds go up to the next minute, so that it is never early. Undefined if it is neither. */
 export function whenOf(x: unknown): string | undefined {
-  const [, day, time] = typeof x === "string" ? /^\s*(\d{4}-\d\d-\d\d)(?:[T ](\d\d:\d\d)(?::\d\d(?:\.\d+)?)?)?\s*$/.exec(x) ?? [] : []
+  const [, day, time, seconds] = typeof x === "string" ? /^\s*(\d{4}-\d\d-\d\d)(?:[T ](\d\d:\d\d)(?::(\d\d(?:\.\d+)?))?)?\s*$/.exec(x) ?? [] : []
   if (day === undefined) return undefined
-  try { Temporal.PlainDateTime.from(`${day}T${time ?? "00:00"}`) } catch { return undefined }
-  return time === undefined ? day : `${day}T${time}`
+  try {
+    const at = Temporal.PlainDateTime.from(`${day}T${time ?? "00:00"}`)
+    return time === undefined ? day : at.add({ minutes: Number(Number(seconds ?? 0) > 0) }).toString({ smallestUnit: "minute" })
+  } catch { return undefined }
 }
 
 export function comeBackTool(chats: Chats, now: () => number = Date.now): Tool {
@@ -74,7 +76,7 @@ export function comeBackTool(chats: Chats, now: () => number = Date.now): Tool {
           const message = source ?? asked.at(-1)
           if (message === undefined) throw new Refused("There is nothing from the person that this could be about.")
           // Noted already, by this answer or by one before it that broke off.
-          const same = db.prepare("SELECT f.id FROM follows f WHERE f.bot = ?1 AND f.made = ?2 AND f.what = ?3").get({ 1: bot, 2: answer.id, 3: about }), broke = db.prepare("SELECT 1 FROM follows f JOIN messages m ON m.id = f.made WHERE f.message = ? AND f.made <> ? AND m.state <> 'done'").get(message, answer.id)
+          const same = db.prepare("SELECT f.id FROM follows f WHERE f.bot = ?1 AND f.made = ?2 AND f.what = ?3").get({ 1: bot, 2: answer.id, 3: about.replace(/\s+/g, " ") }), broke = db.prepare("SELECT 1 FROM follows f JOIN messages m ON m.id = f.made WHERE f.message = ? AND f.made <> ? AND m.state <> 'done'").get(message, answer.id)
           const mine = randomUUID(), id = (same?.id as string | undefined) ?? saveFollow(db, bot, { id: mine, what: about, why: "", look: text(input, "look") ?? "", ...some, message, ...(source === undefined ? {} : { quote: quote! }), made: answer.id, outside, apart: !broke }, now())
           return { text: `${id === mine ? "Noted" : "It is noted already"}. ${told(rowOf(db, id))}` }
         }

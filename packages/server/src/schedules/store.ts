@@ -12,7 +12,7 @@ import { NotFound, transaction, type Access, type Db, type Server } from "../sto
 import type { Outcome, Tasks } from "../tasks.ts"
 import { isMarked } from "../outside.ts"
 import { usedIn } from "../tokens.ts"
-import { followsUp } from "../follows/is.ts"
+import { followsUp, mayUse } from "../follows/is.ts"
 import { downFrom, slower } from "./follow.ts"
 import { clockIn, dateIn, lastBy, momentInWords, nextAfter } from "./times.ts"
 
@@ -63,8 +63,8 @@ function wordsOf(text: string, job: Job | null): string {
 }
 
 /** What a look set or changed is as it was before, unless the person did something with it since. In the caller's transaction. */
-export function takeBack(db: Db, wake: string): void {
-  for (const { schedule, before } of db.prepare("SELECT w.schedule, w.before FROM wake_set w JOIN schedules s ON s.id = w.schedule AND s.version = w.version WHERE w.wake = ?").all(wake) as { schedule: string; before: string | null }[]) {
+export function takeBack(db: Db, wake: string, wants = false): void {
+  for (const { schedule, before } of db.prepare("SELECT w.schedule, w.before FROM wake_set w JOIN schedules s ON s.id = w.schedule AND s.version = w.version WHERE w.wake = ?1 AND (?2 = 0 OR (w.before IS NOT NULL AND s.wants IS NOT NULL))").all({ 1: wake, 2: Number(wants) }) as { schedule: string; before: string | null }[]) {
     if (before === null) {
       db.prepare("UPDATE helps SET follow = '' WHERE task IN (SELECT task FROM comings WHERE schedule = ?)").run(schedule) // then a run that has begun ends too
       db.prepare("DELETE FROM schedules WHERE id = ?").run(schedule)
@@ -175,6 +175,8 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
   }
 
   const isAtWork = (db: Db, id: string): boolean => db.prepare("SELECT 1 FROM comings c JOIN tasks t ON t.chat = c.task WHERE c.schedule = ? AND t.state IN ('queued', 'running', 'waiting')").get(id) !== undefined
+  /** With whose model its Bot Chat answers. */
+  const accountOf = (db: Db, bot: string) => db.prepare("SELECT coalesce(c.account, b.account) AS account FROM chats c JOIN bots b ON b.id = c.bot WHERE c.id = ?").get(botChat(db, bot))!.account as string | null
   /** Its bot set it while it followed up on something, and does nothing of the kind now. */
   const isOff = (db: Db, r: { follow: string | null; bot: string }): boolean => r.follow !== null && !followsUp(db, r.bot)
   /** Starts the task of one that came, or leaves it out: one of a schedule runs at a time, and one whose words were forgotten has nothing to do any more. */
@@ -253,7 +255,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     // Part of it may have been what they wait for, so only all of it ends it.
     if (counts && c.tell === "once" && state === "done") db.prepare("UPDATE schedules SET state = 'over', next = NULL, again = NULL, was = NULL, wants = NULL, version = version + 1 WHERE id = ?").run(c.schedule)
     if (!good || c.reaches === "inbox") here(stops ? `${fails === 1 ? "It failed" : `It failed ${fails} times in a row`}, so it is paused. Look at what went wrong above, and turn it on again under Coming up.` : undefined)
-    const to = c.reaches === "chat" ? c.chat ?? botChat(db, c.bot) : botChat(db, c.bot), acts = good && c.act !== null && !isHidden(db, c.schedule) && !isOff(db, c)
+    const to = c.reaches === "chat" ? c.chat ?? botChat(db, c.bot) : botChat(db, c.bot), acts = good && c.act !== null && !isHidden(db, c.schedule) && !isOff(db, c) && (c.follow === null || mayUse(db, c.bot, accountOf(db, c.bot)))
     if (acts) set("acted = ?").run(fenirSays(db, botChat(db, c.bot), { kind: "result", schedule: c.schedule, for: c.bot, act: c.act, ...came }, { now: at, text, wakes: true, outside: 2 }).id, chat) // whoever wrote what is in it, it is never the person
     if ((c.reaches === "chat" || c.reaches === "bot-chat") && !(acts && to === botChat(db, c.bot))) { const { id } = fenirSays(db, to, { kind: "task", ...came }, { now: at, text, outside }); if (good) note(db, id, "done", at) }
     if (good && c.reaches === "history") readTo(db, chat)
@@ -364,14 +366,14 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     /** What its runs of the last 30 days took, as far as they are still there, without what was said there afterwards. */
     used: (a: Access, id: string): number => { const db = chats.open(a); return db.prepare("SELECT task, delivered FROM comings WHERE schedule = ? AND task IS NOT NULL AND at > ?").all(id, now() - 30 * 86_400_000).reduce((n, c) => n + usedIn(db, c.task as string, c.delivered as number | null), 0) },
     /** What a bot would like to do with it, for the person to answer. */
-    propose(a: Access, id: string, what: Wants["what"], c: Change = {}): Schedule {
+    propose(a: Access, id: string, what: Wants["what"], c: Change = {}, wake?: string): Schedule {
       return edit(a, id, (db, r) => {
         if (r.state === "canceled" || r.state === "declined" || r.state === "proposed") throw new Refused("This reminder isn't on.")
         if (r.state === "over" && (what === "pause" || what === "resume")) throw new Refused("This reminder doesn't come any more.")
         const set = what === "change" ? changed(db, r, c).values : undefined
         db.prepare("UPDATE schedules SET wants = ?, version = version + 1 WHERE id = ?").run(JSON.stringify({ what, ...(set ? { set } : {}) } satisfies Wants), id)
         showAgain(db, id)
-      })
+      }, undefined, wake)
     },
     /** The person's answer. A second one changes nothing. `version`: what it was when they looked at it, so that nobody agrees to something newer. */
     answer(a: Access, id: string, agreed: boolean, version?: number): Schedule { const s = edit(a, id, (db, r) => {

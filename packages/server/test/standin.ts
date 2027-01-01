@@ -30,7 +30,7 @@ export const isNoticing = (r: AskRequest) => isReading(r) && !text(r).includes('
 const isScoping = (r: AskRequest) => isReading(r) && text(r).includes('{"limits": ')
 export type Call = { name: string; input: object }
 /** What it does when it looks by itself. */
-export type Looks = Call | Call[] | string
+export type Looks = Call | Call[] | string | Wait
 /** The codes of what is due, in the order in which they came. */
 export const dueIn = (r: AskRequest): string[] => [...new Set(r.messages.flatMap((m) => ("text" in m && m.from === "person" ? [...m.text.matchAll(/^- \[(f-[0-9a-f]{8})\]/gm)].map((x) => x[1]!) : [])))]
 type Way = { how: "done" | "partly" | "person" | "nothing" | undefined }
@@ -79,8 +79,9 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
         return { text, calls: [], tokens: { input: 50, output: 20, cached: 0 }, cut: false, kept: "{}" }
       }
       if (r.system.includes("# You are looking by yourself")) {
-        const n = looked.push(r), does = await (o.looks?.(r, n) ?? { name: "finish", input: { items: dueIn(r).map((code) => ({ code, now: "open" })) } }), calls = typeof does === "string" ? [] : [does].flat(), said = typeof does === "string" ? does : ""
+        const n = looked.push(r), does = await (o.looks?.(r, n) ?? { name: "finish", input: { items: dueIn(r).map((code) => ({ code, now: "open" })) } }), calls = typeof does === "string" || "wait" in does ? [] : [does].flat(), said = typeof does === "string" ? does : ""
         r.signal.throwIfAborted()
+        if (typeof does !== "string" && "wait" in does) return does
         if (said) r.write(said)
         return { text: said, calls: calls.map((x, i) => ({ id: `l${n}-${i}`, name: x.name, input: x.input as Record<string, unknown> })), tokens: { input: 50, output: 20, cached: 0 }, cut: false, kept: JSON.stringify({ standin: said, calls: calls.length }) }
       }
