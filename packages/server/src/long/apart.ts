@@ -12,8 +12,10 @@ import { Refused } from "../commands.ts"
 
 /** `address`: where it is from, for links that are written without the whole address. `charset`: what the site says it is. `library`: the address of the folder that it may load from. */
 export type About = { address?: string; charset?: string; library?: string }
+/** One on a page: where it is, and what the page says it shows. In the text stands `[picture 1: …]` for the first. */
+export type Picture = { address: string; words: string }
 /** `links`: the addresses it leads to. `problem`: why it can't be read, for the person. `type`: what kind of file it turned out to be, where only its reader can tell. */
-export type Read = { type?: string; title?: string; problem?: string; texts: { text: string; page?: number }[]; links?: string[] }
+export type Read = { type?: string; title?: string; problem?: string; texts: { text: string; page?: number }[]; links?: string[]; pictures?: Picture[] }
 /** What a reader's file exports as `read`. */
 export type Reader = (bytes: Uint8Array<ArrayBuffer>, about: About) => Read | Promise<Read>
 /** The file that has `read`. `with`: another one that it loads. `library`: the folder of a library that it may load from. */
