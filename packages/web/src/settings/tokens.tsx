@@ -28,15 +28,15 @@ export function TokensPage() {
   return <div className="usage">
     <section className="part">
       <div className="amounts">
-        <p ref={total}>{!both(sum.final) ? rich("<b>None</b> <m>counted by a provider</m>", drawn) : day ? rich("{n, plural, one {<b>#</b> <m>token, on {date}</m>} other {<b>#</b> <m>tokens, on {date}</m>}}", { n: both(sum.final), date: dateOf(day.at), ...drawn }) : rich("{n, plural, one {<b>#</b> <m>token, in {days} days</m>} other {<b>#</b> <m>tokens, in {days} days</m>}}", { n: both(sum.final), days: days.length, ...drawn })}</p>
+        <p ref={total}>{!both(sum.final) ? day ? rich("<b>None</b> <m>counted by a provider on {date}</m>", { date: dateOf(day.at), ...drawn }) : rich("<b>None</b> <m>counted by a provider</m>", drawn) : day ? rich("{n, plural, one {<b>#</b> <m>token, on {date}</m>} other {<b>#</b> <m>tokens, on {date}</m>}}", { n: both(sum.final), date: dateOf(day.at), ...drawn }) : rich("{n, plural, one {<b>#</b> <m>token, in {days} days</m>} other {<b>#</b> <m>tokens, in {days} days</m>}}", { n: both(sum.final), days: days.length, ...drawn })}</p>
         <Choice label={say("How far back")} all={(["7", "14", "30"] as const).map((n) => [n, say("{n, plural, one {# day} other {# days}}", { n: Number(n) })] as const)} chosen={range} onChoose={(r) => { setRange(r); pick(undefined) }} />
       </div>
       <Days days={days} picked={day} onPick={pick} />
       {both(sum.final) > 0 && <Whole sum={sum} made={made} />}
     </section>
     {input > 0 && <Sent made={made} input={input} when={when} />}
-    <Amounts name={say("What it was for")} when={when} all={grouped(shown, (s) => (work[s.purpose] ?? other)())} />
-    <Amounts name={say("By account")} when={when} all={grouped(shown, (s) => s.account).map(([id, of]) => [nameOf(id), of])} />
+    <Amounts name={say("What it was for")} when={when} all={grouped(shown, (s) => (work[s.purpose] ?? other)()).map(([name, of]) => ({ id: name, name, of }))} />
+    <Amounts name={say("By account")} when={when} apart all={grouped(shown, (s) => s.account).map(([id, of]) => ({ id, name: nameOf(id), of }))} />
     {(both(sum.estimated) > 0 || sum.unknown.requests > 0) && <section className="part">
       <h2>{say("Not in the total")} <small className="muted">{when}</small></h2>
       <dl className="apart">
@@ -51,17 +51,20 @@ export function TokensPage() {
   </div>
 }
 
-/** What each took, the largest first. */
-function Amounts({ name, when, all }: { name: string; when: string; all: [string, Spent[]][] }) {
+/** What each took, the largest first. `apart`: also says which of several has what isn't in the total. */
+function Amounts({ name, when, all, apart = false }: { name: string; when: string; all: { id: string; name: string; of: Spent[] }[]; apart?: boolean }) {
   const list = useRef<HTMLUListElement>(null)
   useGlide(list)
   if (!all.length) return null
   return <section className="part">
     <h2>{name} <small className="muted">{when}</small></h2>
-    <ul className="work" ref={list}>{all.map(([name, of]) => ({ name, sum: together(of), made: makeupOf(of) })).sort((a, b) => both(b.sum.final) - both(a.sum.final)).map((w) =>
-      <li key={w.name} data-glide={w.name}><span>{w.name}</span>{both(w.sum.final) ? <><b>{counted(w.sum)}</b><span className="muted">{reused(w.made, w.sum)}</span></> : <span className="muted none">{say("None counted")}</span>}</li>)}</ul>
+    <ul className="took" ref={list}>{all.map(({ id, name, of }) => ({ id, name, sum: together(of), made: makeupOf(of) })).sort((a, b) => both(b.sum.final) - both(a.sum.final)).map((w) =>
+      <li key={w.id} data-glide={w.id}><span>{w.name}</span>{both(w.sum.final) ? <><b>{counted(w.sum)}</b><span className="muted">{reused(w.made, w.sum)}</span></> : <span className="muted none">{say("None counted")}</span>}
+        {apart && all.length > 1 && notCounted(w.sum).map((x) => <small key={x} className="muted">{x}</small>)}</li>)}</ul>
   </section>
 }
+
+const notCounted = (t: Totals) => [...(both(t.estimated) ? [say("{amount} estimated", { amount: estimated(t) })] : []), ...(t.unknown.requests ? [say("{amount}, not known", { amount: unknown(t) })] : [])]
 
 /** Object.groupBy is missing in Safari before 17.4. */
 const grouped = (all: Spent[], by: (s: Spent) => string): [string, Spent[]][] => [...new Set(all.map(by))].map((key) => [key, all.filter((s) => by(s) === key)])
@@ -112,7 +115,7 @@ function Sent({ made: { parts, split }, input, when }: { made: Makeup; input: nu
   }
   return <section className="part">
     <h2>{say("What was sent")} <small className="muted">{when}</small></h2>
-    {split > 0 && <ul className="sent" ref={list}>{rows.filter((r) => amount(r) > 0).sort((a, b) => amount(b) - amount(a)).map((r) => <li key={r.of[0]} data-glide={r.of[0]}>
+    {split > 0 && <ul className="made-of" ref={list}>{rows.filter((r) => amount(r) > 0).sort((a, b) => amount(b) - amount(a)).map((r) => <li key={r.of[0]} data-glide={r.of[0]}>
       <div className="line-of"><span>{r.name()}{more(r) && <small className="muted">{more(r)}</small>}</span><b>{percent(amount(r), split)}</b><span className="muted">{about(amount(r))}</span></div>
       <div className="bar" style={{ width: `${amount(r) / most * 100}%` }}>{r.of.filter((p) => parts[p] > 0).map((p) => <i key={p} style={{ flexGrow: parts[p] / amount(r) }} />)}</div>
     </li>)}</ul>}
@@ -125,7 +128,7 @@ function Days({ days, picked, onPick }: { days: Day[]; picked: Day | undefined; 
   const frame = useRef<HTMLDivElement>(null), [near, setNear] = useState<number>()
   const amounts = days.map((d) => both(d.sum.final)), most = Math.max(1, ...amounts), at = picked && days.indexOf(picked), read = near !== undefined && near < days.length ? near : at ?? amounts.indexOf(most), every = days.length > 14 ? 7 : days.length > 7 ? 3 : 1
   const under = (e: React.PointerEvent | React.MouseEvent) => { const r = frame.current!.getBoundingClientRect(); return Math.max(0, Math.min(days.length - 1, Math.floor((forward() > 0 ? e.clientX - r.left : r.right - e.clientX) / r.width * days.length))) }
-  const words = (d: Day) => [say("{amount} counted", { amount: counted(d.sum) }), ...(both(d.sum.estimated) ? [say("{amount} estimated", { amount: estimated(d.sum) })] : []), ...(d.sum.unknown.requests ? [say("{amount}, not known", { amount: unknown(d.sum) })] : [])]
+  const words = (d: Day) => [say("{amount} counted", { amount: counted(d.sum) }), ...notCounted(d.sum)]
   const said = picked ?? days.at(-1)!
   return <div className="chart"><div className="days" ref={frame} role="slider" tabIndex={0} aria-label={say("Tokens a day")} aria-valuemin={1} aria-valuemax={days.length} aria-valuenow={(at ?? days.length - 1) + 1} aria-valuetext={`${dateOf(said.at)}: ${words(said).join("; ")}`}
     {...(picked ? { "data-picked": "" } : {})} onPointerMove={(e) => { if (e.pointerType === "mouse") setNear(under(e)) }} onPointerLeave={() => setNear(undefined)}
@@ -138,7 +141,7 @@ function Days({ days, picked, onPick }: { days: Day[]; picked: Day | undefined; 
       onPick(days[Math.max(0, Math.min(days.length - 1, (at ?? days.length - 1) + step))]!.at)
     }}>
     {days.map((d, i) => <span key={d.at} {...(i === at ? { "data-on": "" } : {})}>
-      <span className={!amounts[i] && d.of.length ? "day part-day" : "day"} style={{ height: `${amounts[i]! / most * 100}%` }}>{i === read && amounts[i]! > 0 && <em>{number(amounts[i]!)}</em>}{partsOf(d.sum, d.made).reverse().map((p) => <i key={p.kind} className={p.kind} style={{ flexGrow: p.n / amounts[i]! }} />)}</span>
+      <span className={!amounts[i] && d.of.length ? "day-bar part-day" : "day-bar"} style={{ height: `${amounts[i]! / most * 100}%` }}>{i === read && amounts[i]! > 0 && <em>{number(amounts[i]!)}</em>}{partsOf(d.sum, d.made).reverse().map((p) => <i key={p.kind} className={p.kind} style={{ flexGrow: p.n / amounts[i]! }} />)}</span>
       <small {...((days.length - 1 - i) % (every === 7 ? 14 : 6) ? { "data-spare": "" } : {})}>{(days.length - 1 - i) % every === 0 ? new Date(d.at).toLocaleDateString(localeNow(), { month: "short", day: "numeric" }) : ""}</small></span>)}
   </div></div>
 }

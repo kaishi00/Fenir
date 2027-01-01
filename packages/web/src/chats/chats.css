@@ -12,7 +12,9 @@
 .rows { display: grid; gap: 2px; margin: 6px -14px 0; }
 .rows a { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 0 12px; padding: 10px 14px; border-radius: calc(12px * var(--k)); transition: background-color 0.14s; }
 .rows a:hover { background: var(--raised); }
-.rows b, .last { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rows.inbox a { grid-template-columns: 22px minmax(0, max-content) minmax(max-content, 1fr) auto; }
+.rows b, .whose, .last { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.whose { max-width: 9rem; }
 .last { grid-column: 2 / -1; width: 0; min-width: 100%; }
 .last:empty { display: none; }
 

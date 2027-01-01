@@ -1,10 +1,10 @@
 import type { Web } from "@fenir/protocol"
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { useUsual, ways } from "../chats/ways.ts"
 import { Icon } from "../icon.tsx"
 import { look } from "../look/look.ts"
 import type { Me } from "../me.ts"
-import { arrive, move, useGlide, usePhone } from "../motion.ts"
+import { arrive, move, onPhone, useGlide } from "../motion.ts"
 import { telling } from "../notices.ts"
 import { linkTo, places } from "../places.ts"
 import { useStore } from "../store.ts"
@@ -24,17 +24,35 @@ const tabs = places.find((p) => p.id === "settings")!.tabs
 type Id = (typeof tabs)[number]["id"]
 const pages: Record<Id, (p: { me: Me }) => ReactNode> = { about: AboutYou, account: Account, notify: Notify, look: LookPage, writing: Writing, models: ModelsPage, web: WebPage, tokens: TokensPage, people: People }
 
+/** Whether only one of the two fits, which the styles decide at the same width. */
+function useNarrow(of: React.RefObject<HTMLElement | null>): boolean {
+  const [narrow, set] = useState(onPhone)
+  useLayoutEffect(() => {
+    const page = of.current!.closest(".page")!, look = () => set(page.clientWidth <= 640), sized = new ResizeObserver(look)
+    look()
+    sized.observe(page)
+    return () => sized.disconnect()
+  }, [of])
+  return narrow
+}
 /** The list of them, and the one that is open. Where both don't fit, there is only the list until one is picked. */
 export function Settings({ tab, me }: { tab: string | undefined; me: Me }) {
-  const all = useRef<HTMLDivElement>(null), page = useRef<HTMLDivElement>(null), was = useRef(tab), narrow = usePhone(), shown = tabs.find((t) => t.id === tab) ?? tabs[0]!, Page = pages[shown.id]
+  const all = useRef<HTMLDivElement>(null), page = useRef<HTMLDivElement>(null), was = useRef(tab), narrow = useNarrow(all), shown = tabs.find((t) => t.id === tab) ?? tabs[0]!, Page = pages[shown.id]
   useGlide(all)
-  useLayoutEffect(() => { if (was.current !== tab) { was.current = tab; arrive(page.current) } }, [tab])
+  useLayoutEffect(() => {
+    const from = was.current, now = document.activeElement
+    if (from === tab) return
+    was.current = tab
+    // Where there is one at a time, what had the focus is gone, and it goes on with what came in its place.
+    if (narrow && (!now || now === document.body || all.current!.parentElement!.contains(now))) (tab ? page.current!.querySelector<HTMLElement>(".set-back") : all.current!.querySelector<HTMLElement>(`[data-tab="${from}"]`))?.focus({ preventScroll: true })
+    arrive(page.current)
+  }, [tab, narrow])
   return <div className={`set${tab ? " deep" : ""}`}>
     <div className="set-list" ref={all}>
       <div className="myself"><span className="person" data-letter={[...me.name][0]} /><div><p className="its-name">{me.name}</p><p className="muted">{roles[me.role]?.() ?? me.role}</p></div></div>
       <nav aria-label={say("Settings", "the page with all of them")}>{[...new Set(tabs.map((t) => t.under))].map((under) => <section key={under}>{under && <h2>{under}</h2>}
         <ul>{tabs.filter((t) => t.under === under).map((t) => <Line key={t.id} of={t} on={t === shown && (!!tab || !narrow)} />)}</ul></section>)}</nav>
-      <SignOut />
+      <SignOut at={tab} />
     </div>
     <div className="set-page" ref={page} key={shown.id}>
       <a className="tool set-back" {...linkTo({ id: "settings" })} title={say("Settings", "the page with all of them")}><Icon name="back" /><span className="unseen">{say("Back to the settings")}</span></a>
@@ -46,7 +64,7 @@ const roles: Record<string, () => string> = { owner: () => say("Household owner"
 
 function Line({ of: { id, name, icon }, on }: { of: (typeof tabs)[number]; on: boolean }) {
   const wrong = useRefused(id === "models"), Value = values[id]
-  return <li><a className={wrong ? "line wrong" : "line"} {...linkTo({ id: "settings", tab: id })} {...(on ? { "aria-current": "page", "data-chosen": "" } : {})}>
+  return <li><a className={wrong ? "set-line wrong" : "set-line"} data-tab={id} {...linkTo({ id: "settings", tab: id })} {...(on ? { "aria-current": "page", "data-chosen": "" } : {})}>
     <Icon name={icon} /><span>{name}{wrong && " "}{wrong && <span className="small broken">{wrong}</span>}</span>{Value && !wrong && <span className="value" aria-hidden="true"><Value /></span>}</a></li>
 }
 /** A new key that its provider refused is the one thing here that is broken. */
@@ -59,14 +77,15 @@ const values: Partial<Record<Id, () => ReactNode>> = {
   account: () => useList("devices")?.length,
   notify: () => (useStore(telling) ? say("On", "how something is set") : say("Off", "how something is set")),
   look: () => <><i className="petals"><i /><i /></i>{{ auto: say("Like my device"), dark: say("Dark", "the colors of the app"), light: say("Light", "the colors of the app") }[useStore(look).brightness]}</>,
-  writing: () => ways[useUsual()].name,
-  models: () => { const own = useList("accounts"), gpt = useList("chatgpt"), claude = useList("claude"); return own && own.length + Number(!!gpt?.signedIn) + Number(!!claude?.signedIn) },
+  writing: () => ways[useUsual()].name(),
+  models: () => { const own = useList("accounts"), gpt = useList("chatgpt"), claude = useList("claude"); return own && gpt && claude && own.length + Number(gpt.signedIn) + Number(claude.signedIn) },
   web: () => { const w = useList("web"); return w && (w.on ? services[w.service] : say("Off", "how something is set")) },
   tokens: () => {
     const all = useList("tokens")
     if (!all) return null
-    const days = lastDays(all, 7).map((d) => both(d.sum.final)), most = Math.max(1, ...days)
-    return <><i className="spark-line">{days.map((n, i) => <i key={i} style={{ height: `${n / most * 100}%` }} />)}</i>{inShort(days.reduce((a, b) => a + b))}</>
+    const days = lastDays(all, 7).map((d) => both(d.sum.final)), most = Math.max(...days)
+    if (!most) return null // nothing, or nothing that a provider counted, which is no zero
+    return <><i className="spark-line">{days.map((n, i) => <i key={i} style={n ? { height: `${n / most * 100}%` } : { visibility: "hidden" }} />)}</i>{inShort(days.reduce((a, b) => a + b))}</>
   },
   people: () => { const all = useList("people"); return all && (all.length > 4 ? all.length : <i className="initials">{all.map((p) => <span key={p.id} className="person" data-letter={[...p.name][0]} />)}</i>) },
 }

@@ -2,7 +2,7 @@
 // what is going on and what nobody has read yet. What a chat is doing comes from status.tsx, as everywhere.
 import { nameDrawings, type Bot, type Chat } from "@fenir/protocol"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { useGlide } from "../motion.ts"
+import { touch, useGlide } from "../motion.ts"
 import { linkTo } from "../places.ts"
 import { Sign, stateOf, useDoing } from "../status.tsx"
 import { useStore } from "../store.ts"
@@ -37,10 +37,10 @@ export function useNow(): Now {
 }
 /** How things stand, in one sentence. Someone who hasn't begun is asked what they'd like. */
 export function useLead(needs: string[], name: string): string {
-  const who = useStore(app, (a) => JSON.stringify([...new Set(needs.map((id) => a.data.bots[chatIn(a, id)?.bot ?? ""]?.name ?? "Fenir"))])), begun = useStore(app, (a) => sessions(a).length > 0 || Object.values(a.data.chats).some((c) => c.active > c.created))
+  const who = useStore(app, (a) => JSON.stringify([...new Set(needs.map((id) => chatIn(a, id)?.bot ?? ""))].map((b) => a.data.bots[b]?.name ?? "Fenir"))), begun = useStore(app, (a) => sessions(a).length > 0 || Object.values(a.data.chats).some((c) => c.active > c.created))
   const [one, two, ...more] = JSON.parse(who) as string[]
   if (one === undefined) return begun ? say("Nothing needs you right now.") : say("What’s on your mind, {name}?", { name })
-  return two === undefined ? say("{bot} needs you.", { bot: one }) : more.length ? say("{n, plural, one {# bot needs you.} other {# bots need you.}}", { n: more.length + 2 }) : say("{one} and {two} need you.", { one, two })
+  return two === undefined ? say("{bot} needs you.", { bot: one }) : more.length || one === two ? say("{n, plural, one {# bot needs you.} other {# bots need you.}}", { n: more.length + 2 }) : say("{one} and {two} need you.", { one, two })
 }
 
 export function Needs({ chats }: { chats: string[] }) {
@@ -59,10 +59,11 @@ function Need({ id }: { id: string }) {
   if (!chat) return null
   const name = bot?.name ?? "Fenir", title = titleOf(chat, bot), task = isTask(chat) && chat.doing !== "asks" && chat.task.why !== "approval" ? chat : undefined
   return <article className="need its" style={inColorOf(bot)} data-glide={id} aria-label={chat.kind === "bot-chat" ? say("{bot} needs you", { bot: name }) : say("{bot} needs you in “{title}”", { bot: name, title })}>
-    <a className="need-top" title={say("Open the chat")} {...linkTo({ id: "chat", chat: id })}><BusyFace bot={bot} chat={id} size="large" /><b>{name}</b>{chat.kind !== "bot-chat" && <span className="small cut">{title}</span>}<time className="small" dateTime={new Date(chat.active).toISOString()}>{whenOf(chat.active)}</time></a>
+    <a className="need-top" title={say("Open the chat")} {...linkTo({ id: "chat", chat: id })}><BusyFace bot={bot} chat={id} size="large" /><b className="cut">{name}</b>{chat.kind !== "bot-chat" && <span className="small cut">{title}</span>}<time className="small" dateTime={new Date(chat.active).toISOString()}>{whenOf(chat.active)}</time></a>
     {!task ? <Question chat={chat} bot={bot} /> : <>
       {task.task.last && <p className="need-says">{plain(task.task.last)}</p>}
-      {task.task.why === "person" ? <Answer chat={id} name={name} title={title} /> : <TaskLine chat={task} />}
+      {task.task.why !== "person" && <TaskLine chat={task} />}
+      {(task.task.why === "person" || task.task.why === "stopped-twice") && <Answer chat={id} name={name} title={title} />}
     </>}
   </article>
 }
@@ -79,7 +80,7 @@ function Answer({ chat, name, title }: { chat: string; name: string; title: stri
   const where = `home ${chat}`, [words, setWords] = useState(() => draft(where))
   const answer = (e?: React.FormEvent) => { e?.preventDefault(); if (!words.trim()) return; keep(where, ""); send(chat, words, where) }
   return <form className="need-answer" onSubmit={answer}>
-    <textarea className="input" rows={1} aria-label={say("Your answer to {bot}, for “{title}”", { bot: name, title })} placeholder={say("Your answer")} value={words} onChange={(e) => { setWords(e.target.value); keep(where, e.target.value) }} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) answer(e) }} />
+    <textarea className="input" rows={1} aria-label={say("Your answer to {bot}, for “{title}”", { bot: name, title })} placeholder={say("Your answer")} enterKeyHint={touch.matches ? "enter" : "send"} value={words} onChange={(e) => { setWords(e.target.value); keep(where, e.target.value) }} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch.matches) answer(e) }} />
     <button className="button first" aria-disabled={!words.trim()}>{say("Send", "a button")}</button>
   </form>
 }
@@ -91,7 +92,7 @@ export function Things({ label, chats }: { label: string; chats: string[] }) {
   return chats.length ? <section><h2>{label}</h2><ul className="things" ref={all}>{chats.map((id) => <Thing key={id} id={id} />)}</ul></section> : null
 }
 function Thing({ id }: { id: string }) {
-  const { chat, bot } = useIt(id), s = useDoing(id), last = useStore(app, (a) => messagesIn(a, id).findLast((m) => m.from === "model" && m.text !== "")?.text)
+  const { chat, bot } = useIt(id), s = useDoing(id), last = useStore(app, (a) => { const m = messagesIn(a, id).findLast((m) => m.from === "fenir" || (m.from === "model" && m.text !== "")); return m?.from === "model" ? m.text : undefined }) // what Fenir itself put there came after it
   if (!chat) return null
   const said = s.doing === "unread" ? plain(nameDrawings((chat.task?.last ?? last ?? "").slice(0, 300))) : ""
   return <li data-glide={id}><a {...linkTo({ id: "chat", chat: id })}>

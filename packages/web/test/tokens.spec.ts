@@ -54,3 +54,15 @@ test("without any requests the page says what will be there", async ({ page, ope
   await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/tokens" })
   await expect(page.getByText("No tokens in the last 30 days.")).toBeVisible()
 })
+
+test("with two accounts of one name each row says what nobody counted for it, and a day without a count says which it is", { tag: "@tokens.every-request" }, async ({ page, open }) => {
+  await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12))
+  const none = { input: 0, output: 0, cached: null }, made = { told: 0, thought: 0, split: 0, parts: {} }
+  const spent = (account: string, totals: object) => ({ day: "2026-01-07", account, purpose: "chat", totals: { final: none, estimated: none, unknown: { requests: 0, input: 0 }, ...totals }, made })
+  await page.route("**/v1/tokens?*", (r) => r.fulfill({ json: { days: [spent("gone-1", { estimated: { input: 90, output: 10, cached: null } }), spent("gone-2", { unknown: { requests: 2, input: 50 } })] } }))
+  await open("tokens", there)
+  const main = page.getByRole("main")
+  await expect(main.locator("section").filter({ has: page.getByRole("heading", { name: "By account" }) }).getByRole("listitem")).toHaveText([/^An account that was removedNone countedAt least about 100 estimated$/, /^An account that was removedNone counted2 requests, about 50 sent, not known$/])
+  await main.getByRole("slider", { name: "Tokens a day" }).press("ArrowLeft")
+  await expect(main.getByText("None counted by a provider on Tuesday, January 6")).toBeVisible()
+})

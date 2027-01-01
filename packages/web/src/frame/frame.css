@@ -136,6 +136,7 @@
 .need { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 20px 24px 24px; border-radius: var(--cut); background: var(--c); }
 .need-top { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .need-top .face { width: 64px; height: 64px; box-shadow: 0 0 0 3px var(--on-c); }
+.need-top b { min-width: 2em; }
 .need-top time { margin-inline-start: auto; white-space: nowrap; }
 .need-says, .need .suggested > p[role="alert"]:first-child { font: 600 1.5rem/1.15 "Red Hat Display Variable", sans-serif; letter-spacing: -0.018em; text-wrap: balance; overflow-wrap: anywhere; }
 .need-says { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }

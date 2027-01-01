@@ -341,6 +341,25 @@ test("in a narrow chat beside a panel, what its header says stays clear of its b
   }
 })
 
+test("where only the list or one of the settings fits, the focus goes along, and only what is there is the chosen one", async ({ page, open }, { project }) => {
+  await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/settings" })
+  if (project.name === "computer") {
+    await expect(tab(page, "About you")).toHaveAttribute("aria-current", "page")
+    await page.setViewportSize({ width: 840, height: 800 }) // the list beside it leaves less than both need
+  }
+  await expect(page.getByRole("heading", { level: 1, name: "About you" })).toBeHidden()
+  await expect(tab(page, "About you")).not.toHaveAttribute("aria-current")
+  await tab(page, "Appearance").focus()
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("link", { name: "Back to the settings" })).toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect(tab(page, "Appearance")).toBeFocused()
+  if (project.name === "phone") return
+  await page.setViewportSize({ width: 700, height: 800 }) // without that list there is room for both
+  await expect(page.getByRole("heading", { level: 1, name: "About you" })).toBeVisible()
+  await expect(tab(page, "About you")).toHaveAttribute("aria-current", "page")
+})
+
 test("back goes back", async ({ page, open }, { project }) => {
   await open("sign-in", inside)
   await settings(page).click()
