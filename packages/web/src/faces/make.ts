@@ -2,6 +2,7 @@
 // All of it happens in the browser, so the server only ever gets two small pictures, without where or when they were taken.
 import { largestMoving } from "@fenir/protocol"
 import { gif } from "./gif.ts"
+import { say } from "../words.ts"
 import { png, webp, type Part } from "./files.ts"
 
 /** How wide and high it is made. The largest face is 96 pixels of the page, so this is sharp on a phone too. */
@@ -26,26 +27,26 @@ export type Made = { still: Blob; moving: Blob | null }
 /** It can't be used. The message is for the person. */
 export class Unusable extends Error {}
 
-const cant = "This browser can’t open that. A JPEG, PNG, GIF or MP4 works everywhere."
-const old = "Here the browser can’t take apart this kind of moving picture. A GIF or a video works."
+const cant = () => say("This browser can’t open that. A JPEG, PNG, GIF or MP4 works everywhere.")
+const old = () => say("Here the browser can’t take apart this kind of moving picture. A GIF or a video works.")
 
 function canvas(wide: number, high = wide): CanvasRenderingContext2D {
   const c = document.createElement("canvas")
   c.width = wide
   c.height = high
   const d = c.getContext("2d", { willReadFrequently: true })
-  if (!d) throw new Unusable(cant)
+  if (!d) throw new Unusable(cant())
   d.imageSmoothingQuality = "high"
   return d
 }
 async function written(d: CanvasRenderingContext2D, type: string, quality?: number): Promise<Blob> {
   const b = await new Promise<Blob | null>((done) => d.canvas.toBlob(done, type, quality))
-  if (!b) throw new Unusable(cant)
+  if (!b) throw new Unusable(cant())
   return b
 }
 /** Once `e` says `what`. Rejects if it can't be opened, or nothing comes. */
 const says = (e: HTMLElement, what: string, act?: () => void): Promise<void> => new Promise((done, fail) => {
-  const end = (f: () => void) => { clearTimeout(timer); e.removeEventListener(what, yes); e.removeEventListener("error", no); f() }, yes = () => end(done), no = () => end(() => fail(new Unusable(cant)))
+  const end = (f: () => void) => { clearTimeout(timer); e.removeEventListener(what, yes); e.removeEventListener("error", no); f() }, yes = () => end(done), no = () => end(() => fail(new Unusable(cant())))
   const timer = setTimeout(no, 15_000)
   e.addEventListener(what, yes)
   e.addEventListener("error", no)
@@ -59,7 +60,7 @@ async function film(url: string): Promise<HTMLVideoElement> {
   await says(v, "loadeddata", () => { v.src = url })
   // What a browser recorded itself doesn't say how long it is, until one has been at its end.
   if (!Number.isFinite(v.duration)) await says(v, "seeked", () => { v.currentTime = 1e9 })
-  if (!v.videoWidth || !Number.isFinite(v.duration)) throw new Unusable(cant)
+  if (!v.videoWidth || !Number.isFinite(v.duration)) throw new Unusable(cant())
   return v
 }
 const seek = (v: HTMLVideoElement, to: number) => says(v, "seeked", () => { v.currentTime = to })
@@ -104,7 +105,7 @@ async function moves(file: Blob, type: string): Promise<boolean> {
   if (!("ImageDecoder" in window)) {
     // Enough to tell. A moving one would come out still, and nobody would know why.
     const b = new TextDecoder("latin1").decode(await file.slice(0, 4096).arrayBuffer())
-    if (type === "image/avif" || b.includes("acTL") || b.includes("ANIM")) throw new Unusable(old)
+    if (type === "image/avif" || b.includes("acTL") || b.includes("ANIM")) throw new Unusable(old())
     return false
   }
   if (!await ImageDecoder.isTypeSupported(type)) return false
@@ -129,7 +130,7 @@ export async function open(file: Blob): Promise<Source> {
     }
     const v = await film(url)
     return { kind: "video", file, url, wide: v.videoWidth, high: v.videoHeight, seconds: v.duration, close }
-  } catch (e) { close(); throw e instanceof Unusable ? e : new Unusable(cant, { cause: e }) }
+  } catch (e) { close(); throw e instanceof Unusable ? e : new Unusable(cant(), { cause: e }) }
 }
 
 type Frame = { image: ImageBitmap; ms: number }
@@ -193,7 +194,7 @@ export async function make(s: Source, crop: Crop, part: { from: number; long: nu
       const all = parts.length === some.length ? (type === "webp" ? webp : png)(parts, size) : undefined
       if (all && all.size <= largest) return { still, moving: all }
     }
-    throw new Error("It can't be made small enough.")
+    throw new Error("too-large")
   } finally { for (const f of frames) f.image.close() }
 }
 async function stillOf(image: ImageBitmap): Promise<Blob> {
