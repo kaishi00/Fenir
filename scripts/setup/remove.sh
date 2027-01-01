@@ -1,5 +1,5 @@
 #!/bin/sh
-# Removes what server.sh installed on Linux or a Mac, run with sudo from the account of Fenir's owner:
+# Removes what server.sh installed on Linux or a Mac, run with sudo from an administrator's account:
 #   sudo sh scripts/setup/remove.sh          keeps everyone's chats and files, for installing it again
 #   sudo sh scripts/setup/remove.sh --data   removes those too, for good
 # What the box for commands needs (linux.sh) stays, since other programs can use it.
@@ -8,6 +8,7 @@ fail() { echo "$1" >&2; exit 1; }
 owner=${SUDO_USER:-} system=$(uname -s) app=/opt/fenir data_too=
 case ${1:-} in "") ;; --data) data_too=1 ;; *) fail "Usage: sudo sh scripts/setup/remove.sh [--data]" ;; esac
 [ "$(id -u)" -eq 0 ] || fail "Run this with sudo."
+. "$(dirname "$0")/owner.sh"
 [ -n "$owner" ] && [ "$(id -u "$owner")" -ne 0 ] || fail "Run this with sudo from the account that Fenir's owner uses here, not from root."
 cd / # the other accounts may not open the folder that this was started in
 
@@ -15,15 +16,12 @@ if [ "$system" = Linux ]; then
   account=fenir data=/var/lib/fenir others=/var/lib/fenir-home
   for unit in fenir-household.path fenir-household.service fenir-runner.service fenir.service; do
     systemctl disable --now "$unit" 2>/dev/null || true
-    rm -f "/etc/systemd/system/$unit"
   done
-  systemctl daemon-reload
 elif [ "$system" = Darwin ]; then
   account=_fenir data="/Library/Application Support/Fenir" others=
   for name in runner server; do
     launchctl bootout "system/dev.fenir.$name" 2>/dev/null || true
     while launchctl print "system/dev.fenir.$name" >/dev/null 2>&1; do sleep 1; done
-    rm -f "/Library/LaunchDaemons/dev.fenir.$name.plist"
   done
 else fail "This is for Linux and Mac."
 fi
@@ -45,9 +43,18 @@ gone -f "^$app/node "
 for user in "$account" ${others:+fenir-home}; do if id -u "$user" >/dev/null 2>&1; then gone -U "$user"; fi; done
 rm -rf "$app" "$app.new" /opt/fenir-browsers
 if [ "$(readlink /usr/local/bin/fenir || true)" = "$app/scripts/setup/fenir.sh" ]; then rm /usr/local/bin/fenir; fi
+# Last, since these files say whose account it worked for, which another try after a cut needs.
+forget() {
+  if [ "$system" = Linux ]; then
+    for unit in fenir-household.path fenir-household.service fenir.service fenir-runner.service; do rm -f "/etc/systemd/system/$unit"; done
+    systemctl daemon-reload
+  else rm -f /Library/LaunchDaemons/dev.fenir.server.plist /Library/LaunchDaemons/dev.fenir.runner.plist
+  fi
+}
 
 if [ -z "$data_too" ]; then
-  echo "Fenir is removed. Everyone's chats and files are still in $data${others:+ and $others}, and the files of your bots' commands in ~/.fenir."
+  forget
+  echo "Fenir is removed. Everyone's chats and files are still in $data${others:+ and $others}, and the files of the commands of the owner's bots in .fenir in the home folder of $owner."
   exit 0
 fi
 rm -rf "$data" ${others:+"$others"}
@@ -58,4 +65,5 @@ else
   if dscl . -read /Users/_fenir >/dev/null 2>&1; then dscl . -delete /Users/_fenir; fi
   if dscl . -read /Groups/_fenir >/dev/null 2>&1; then dscl . -delete /Groups/_fenir; fi
 fi
+forget
 echo "Fenir is removed, with everyone's chats and files."

@@ -26,7 +26,7 @@ fail() { words "$@" >&2; exit 1; }
 # Whether what is installed runs and has the browser for bots, so that another try can mend one that didn't get that far.
 whole() {
   curl -fsS -m 5 -o /dev/null http://127.0.0.1:8420/v1/house 2>/dev/null || return 1
-  [ "$(uname -s)" != Linux ] || ls /opt/fenir-browsers/chromium-*/INSTALLATION_COMPLETE >/dev/null 2>&1
+  [ "$(uname -s)" != Linux ] || [ -e /opt/fenir/browser-ready ]
 }
 
 # All in a function, so that a script that was cut off on its way does nothing.

@@ -104,7 +104,12 @@ jobs:
           sudo sh scripts/setup/remove.sh # again, as after one that was cut off
           sudo sh scripts/setup/server.sh "$(command -v node)"
           curl -fsS http://127.0.0.1:8420/v1/house | grep '"setUp":true' # what people had is still there
-          sudo sh scripts/setup/remove.sh --data
+          # Another administrator updates and removes it. Commands stay with the account it was installed for, and its folder goes.
+          sudo env SUDO_USER=nobody sh scripts/setup/server.sh "$(command -v node)"
+          for _ in $(seq 30); do if pgrep -u "$(id -un)" -f "^/opt/fenir/node .*/runner/src/main.ts run"; then break; fi; sleep 1; done
+          pgrep -u "$(id -un)" -f "^/opt/fenir/node .*/runner/src/main.ts run"
+          if pgrep -fl -u nobody "^/opt/fenir/"; then exit 1; fi
+          sudo env SUDO_USER=nobody sh scripts/setup/remove.sh --data
           for left in /opt/fenir /opt/fenir-browsers /var/lib/fenir /var/lib/fenir-home "/Library/Application Support/Fenir" /usr/local/bin/fenir ~/.fenir /etc/systemd/system/fenir* /Library/LaunchDaemons/dev.fenir*; do
             if [ -e "$left" ]; then echo "$left is still there"; exit 1; fi
           done

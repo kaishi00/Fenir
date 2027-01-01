@@ -1,8 +1,9 @@
 #!/bin/sh
 # Installs Fenir's server on Linux or a Mac under an account of its own, and beside it the runner that works for
-# its owner, under the account that ran sudo. So what the owner's bots run can't read the household's data.
+# its owner, under the account that ran sudo the first time. So what the owner's bots run can't read the household's data.
 # Both start with the computer. On Linux a third account runs the commands of everyone else in the household,
-# always contained, and only while someone needs it. On a Mac a small Linux machine does. Run it again to update. remove.sh removes it.
+# always contained, and only while someone needs it. On a Mac a small Linux machine does. Run it again to update, from any
+# administrator's account: the owner's stays the one it was. remove.sh removes it, and then another can install it for itself.
 # In a release (scripts/release), which has all it needs:
 #   sudo sh scripts/setup/server.sh
 # In the source, after `pnpm install`:
@@ -15,6 +16,7 @@ node=${1:-} owner=${SUDO_USER:-} system=$(uname -s)
 if [ -z "$node" ] && [ -f "$from/release.json" ]; then node=$from/node; fi
 [ "$(id -u)" -eq 0 ] || fail "Run this with sudo."
 [ -n "$node" ] || fail 'Usage: sudo sh scripts/setup/server.sh "$(command -v node)"'
+. "$from/scripts/setup/owner.sh"
 [ -n "$owner" ] && [ "$(id -u "$owner")" -ne 0 ] || fail "Run this with sudo from the account that Fenir's owner uses here, not from root."
 home=$(sudo -H -u "$owner" sh -c 'echo "$HOME"')
 case $node in /*) ;; *) node=$PWD/$node ;; esac
@@ -75,7 +77,8 @@ if [ "$system" = Linux ]; then
   export PLAYWRIGHT_SKIP_BROWSER_GC=1
   got=1
   if command -v apt-get >/dev/null; then get "$app.new" --with-deps; else get "$app.new"; fi || got=
-  [ -n "$got" ] || echo "The browser couldn't be downloaded, so bots can't use one yet. Everything else works. Run this again to get it." >&2
+  # Says that this version's browser is there, which install.sh asks for.
+  if [ -n "$got" ]; then touch "$app.new/browser-ready"; else echo "The browser couldn't be downloaded, so bots can't use one yet. Everything else works. Run this again to get it." >&2; fi
   if [ -d "$browsers" ]; then chmod -R u=rwX,go=rX "$browsers"; fi
 fi
 
