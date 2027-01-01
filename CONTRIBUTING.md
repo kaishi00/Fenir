@@ -129,7 +129,8 @@ the tests, which carry the id, and CI works out what is complete.
   in `real` passed. One that isn't says why in `open`. CI fails when evidence is
   missing without a reason, and when a reason is out of date.
 
-The table is on the summary page of every CI run. To run one behavior's tests:
+The table is on the summary page of every CI run. Where main skips its run, its
+summary links the PR's run that has it. To run one behavior's tests:
 
     node --test --experimental-test-tag-filter=work.stop "packages/*/test/*.test.ts" "gate/*.test.ts"
 
