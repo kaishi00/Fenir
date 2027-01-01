@@ -3,6 +3,7 @@
 import { object, text } from "@fenir/protocol"
 import { ask, entered, NoAnswer, Refused } from "./server.ts"
 import { kept, store } from "./store.ts"
+import { speaking } from "./words.ts"
 
 /** `device`: made anew each time someone turns it on. `session` and `endpoint`: what the server was told last, or empty if it may not know. */
 type Telling = { person: string; device: string; preview: boolean; session: string; endpoint: string }
@@ -41,7 +42,9 @@ const shelf = (f: (s: IDBObjectStore) => void): Promise<void> => new Promise((do
 /** Whether it is still for them. Everything that waited asks this in its turn, before it writes anything down. */
 const still = (t: Telling) => telling.get()?.device === t.device
 /** Only in its turn. */
-const bind = (t: Telling) => shelf((s) => { s.put(t.device, "device"); s.put(t.preview, "preview") })
+const bind = (t: Telling) => shelf((s) => { s.put(t.device, "device"); s.put(t.preview, "preview"); s.put(speaking.get().language, "language") })
+/** The worker writes in the language of the app, also when that changes. */
+speaking.on(() => { const t = telling.get(); if (t && "locks" in navigator) void inTurn(async () => { if (still(t)) await shelf((s) => s.put(speaking.get().language, "language")) }).catch(() => {}) })
 /** Only in its turn too: Chrome drops a notification for good if it is asked for them while it is just showing that one. */
 const notifications = async (): Promise<Notification[]> => await (await navigator.serviceWorker.getRegistration())?.getNotifications() ?? []
 /** All that are on the screen, by the same rule as in keep.js. `over`: it is for someone else, was read, or isn't the newest of its chat. `words`: it shows some, and they are hidden by now. */
