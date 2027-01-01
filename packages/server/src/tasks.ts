@@ -273,13 +273,13 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     }
   }
   /** Wakes those that were asked something while their work doesn't go on, as far as there is a place, or says that they don't answer. */
-  function letAnswer(db: Db, places: number): string[] {
+  function letAnswer(db: Db, places: number, can: (chat: string) => boolean): string[] {
     const all = readersIn(db), some: string[] = []
     for (const chat of askedAtRest(db)) {
       if (all.has(chat)) continue
       const t = rowOf(db, chat)!, first = db.prepare("SELECT created FROM messages WHERE id = ?").get(questionsTo(db, chat)[0]!.message)?.created as number | undefined ?? 0
       const tried = Number(db.prepare("SELECT count(*) AS n FROM messages WHERE chat = ? AND created > ? AND problem = ?").get(chat, first, cutOff)!.n)
-      const no = isFull(db, t) ? noTokens : t.why === "model" || t.why === "stopped-twice" ? "It can't go on now, so it doesn't answer." : tried > 1 ? "It couldn't answer." : undefined
+      const no = isFull(db, t) ? noTokens : t.why === "model" || t.why === "stopped-twice" || !can(chat) ? "It can't go on now, so it doesn't answer." : tried > 1 ? "It couldn't answer." : undefined
       if (no) { for (const q of readBy(db, chat, undefined)) answer(db, q, { title: titled(db, chat).title, text: no, outside: false, now: now() }); continue }
       if (some.length >= places) continue
       if (!owed(db, chat)) askAgain(db, chat, now())
@@ -306,7 +306,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       const places = () => Math.max(0, limitsOf(db).n - Number(db.prepare("SELECT count(*) AS n FROM tasks WHERE state = 'running'").get()!.n) - readersIn(db).size)
       // It may use more now, or a provider said later that it had used less.
       for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'waiting' AND why = 'limit'").all()) { const t = rowOf(db, chat as string)!; if (readersIn(db).has(t.chat)) continue; else if (!isFull(db, t)) put(db, t.chat, "queued"); else if (!ownFull(db, t)) hold(db, t) }
-      begin.push(...letAnswer(db, places())) // somebody waits for those
+      begin.push(...letAnswer(db, places(), (chat) => chats.modelOf(a, chat) !== null)) // somebody waits for those
       for (const chat of goOnNow(db)) if (readersIn(db).has(chat)) continue; else if (!isFull(db, rowOf(db, chat)!)) put(db, chat, "queued"); else hold(db, rowOf(db, chat)!)
       // Each group is counted once, however many of its tasks wait for their turn.
       const full = db.prepare("SELECT DISTINCT together AS id FROM tasks WHERE state = 'queued' AND together IS NOT NULL").all().map((g) => groupRow(db, g.id as string)!).filter((g) => g.most && isUsedUp(usedInGroup(db, g), g.most)).map((g) => g.id)

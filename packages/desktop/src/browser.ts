@@ -7,12 +7,13 @@ import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { clipboard, type BrowserWindow, type IpcMainInvokeEvent, type Rectangle, type Session, type WebContents } from "electron"
 import type { Input, Stand } from "@fenir/browser/pages"
-import { openHome, openWayOut } from "@fenir/home"
+import { openWayOut } from "@fenir/home"
 import { id, isId, list, object, text } from "@fenir/protocol"
 import { openAsks, type Doing } from "../../runner/src/asks.ts"
 import { doInBrowser } from "../../runner/src/browser-asks.ts"
 import { openKept } from "./kept.ts"
 import { openPages, type Pages } from "./pages.ts"
+import { openWay } from "./way.ts"
 
 /** What Fenir's page can ask for. `show`: the browser of this chat's bot is to be seen at this place, if it is free to come here. */
 export type Ask =
@@ -32,13 +33,13 @@ type Back = { at: string; space: string; chat: string }
 /** `fenir`: the address of the person's Fenir, and `own`: where they are signed in to it. */
 export function openBotBrowser(o: { folder: string; own: Session; fenir: () => string | undefined; window: () => BrowserWindow | undefined }) {
   const spaces = new Map<string, Promise<{ pages: Pages; close(): Promise<void> }>>()
-  let home: string[] = [], shown: Shown | undefined, asks: { at: string; close(): Promise<void> } | undefined, turn = 0
+  let home: string[] = [], doors: string[] = [], shown: Shown | undefined, asks: { at: string; close(): Promise<void> } | undefined, turn = 0
   const call = (method: string, at: string, body?: object) => o.own.fetch(`${o.fenir()}${at}`, { method, headers: { origin: o.fenir()! }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(15_000) })
 
   /** One person's pages. Another who signs in here has others, and never gets at these. */
   const of = (space: string) => spaces.getOrInsertComputed(space, () => {
     const opening = (async () => {
-      const folder = path.join(o.folder, "browsers", space), filter = openWayOut(openHome({ networks: () => home }))
+      const folder = path.join(o.folder, "browsers", space), filter = openWayOut(openWay({ networks: () => home, doors: () => doors, at: o.fenir }))
       fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
       filter.listen(0, "127.0.0.1")
       await once(filter, "listening")
@@ -48,6 +49,7 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
           const s = shown
           if (s?.on?.contents !== c) return
           void s.pages.browsers.touch(s.bot, s.chat, how).catch(() => {})
+          forget((x) => x.chat === s.chat) // they have it again
           choose(s) // before the page opens anything for this very click
         },
       })
@@ -59,6 +61,7 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
   const doing: Doing = async (space, what, how) => {
     const w = object(what, "what")
     home = list(w.home, "home", (n) => text(n, "network"))
+    doors = list(w.doors ?? [] /* an older Fenir names none */, "doors", (d) => text(d, "door"))
     return doInBrowser((await of(space)).pages.browsers, w, how)
   }
   /** Fenir can ask from now on, for as long as the person is signed in. */
@@ -80,12 +83,11 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
     if (going.has(b)) return
     going.add(b)
     try {
-      // For another Fenir or another person it stays until theirs is open here again.
+      // For another Fenir it stays until that is open here again, and for another person until they are signed in.
       for (let tries = 0; backs().includes(b) && b.at === o.fenir() && !closing.signal.aborted; tries++) {
         const me = await call("GET", "/v1/me").catch(() => undefined)
         if (me?.ok) {
-          if ((await me.json().catch(() => ({})) as { space?: unknown }).space !== b.space) return
-          const r = await call("PUT", `/v1/chats/${b.chat}/browser/turn`, { turn: "bot", given: true }).catch(() => undefined)
+          const its = (await me.json().catch(() => ({})) as { space?: unknown }).space === b.space, r = its ? await call("PUT", `/v1/chats/${b.chat}/browser/turn`, { turn: "bot", given: true }).catch(() => undefined) : undefined
           if (r?.ok || r?.status === 404 /* the chat is gone */) return forget((x) => x === b)
         }
         await pause(Math.min(500 * 2 ** tries, 30_000), undefined, { signal: closing.signal }).catch(() => {})

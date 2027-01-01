@@ -248,8 +248,9 @@ test("a bot's browser is a real page beside the chat: both use it, and the bot g
   await until("the press", async () => await shows() === "Pressed 2 ")
   await hand("walnut42")
   await until("the words", async () => /walnut42/.test(await shows()), 5000)
-  await app.evaluate(({ clipboard, Menu }) => { void clipboard.writeText("birch77"); Menu.getApplicationMenu()!.items.find((i) => i.label === "Edit")!.submenu!.items.find((i) => i.label === "Paste")!.click() })
-  await until("what was pasted", async () => /birch77/.test(await shows()), 5000)
+  const copied = await app.evaluate(({ clipboard }) => clipboard.readText())
+  await app.evaluate(async ({ clipboard, Menu }) => { await clipboard.writeText("birch77"); Menu.getApplicationMenu()!.items.find((i) => i.label === "Edit")!.submenu!.items.find((i) => i.label === "Paste")!.click() })
+  await until("what was pasted", async () => /birch77/.test(await shows()), 5000).finally(() => app.evaluate(({ clipboard }, was) => clipboard.writeText(was), copied)) // whoever's computer this is gets back what they had
   const waiting = b.act(a, chat, { do: "click", ref: ref(d.page!.text, /Press/), page: d.page!.number })
   await expect(panel.getByText("Nova is about to go on.")).toBeVisible({ timeout: 15_000 })
   if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, Buffer.from(await app.evaluate(async ({ desktopCapturer }) => (await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1600, height: 1000 } }))[0]!.thumbnail.toPNG().toString("base64")), "base64"))
