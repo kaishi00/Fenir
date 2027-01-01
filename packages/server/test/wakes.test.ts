@@ -152,6 +152,17 @@ describe("when a bot looks", () => {
     assert.ok(estimate(given) <= 3100, String(estimate(given)))
   })
 
+  test("what is due and doesn't fit is named, and looked at next", async (t) => {
+    const h = await setup(t, { looks: (r) => finish(r, undefined, { now: "closed" }) }), long = "a very long story about the garden and its fence ".repeat(60)
+    for (let i = 0; i < 12; i++) await h.promise(h.home, `say ${i}: ${long}`, { what: `Page ${i}`, at: "2027-01-05" })
+    h.clock.now = at("2027-01-05T09:00")
+    await until("all of them", async () => (await h.list(false)).length === 0)
+    const [first] = h.a.ai.looked, n = dueIn(first!).length
+    assert.ok(n < 12)
+    assert.match(pack(first!), new RegExp(`${12 - n} more things are due. You look at them next`))
+    assert.doesNotMatch(pack(h.a.ai.looked.at(-1)!), /more things? (is|are) due/)
+  })
+
   test("what has only a day waits for the morning, and what is found at night is told then", async (t) => {
     const h = await setup(t, { looks: (r) => finish(r, "It is out.", { now: "closed" }) }), late = await h.promise(h.home, "say Look today", { what: "The day page", at: "2027-01-05" })
     h.clock.now = at("2027-01-05T08:59")
@@ -306,6 +317,18 @@ describe("off", () => {
     const task = db.prepare("SELECT task FROM helps").get()!.task as string
     await h.a.ok(h.ana, "PUT", `/v1/bots/${h.bot}/follows`, { plan: true })
     await until("its answer", () => db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'model'").get(task) !== undefined, 5000)
+  })
+
+  test("a second task for the same in one look starts, once the first has ended and there is something new", async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>
+    h = await setup(t, { looks: async (r, n) => {
+      if (n === 2) await until("the first to end", () => h.a.db(h.ana).prepare("SELECT 1 FROM tasks t JOIN helps x ON x.task = t.chat WHERE t.ended IS NOT NULL").get() !== undefined)
+      return n < 3 ? { name: "start_help", input: { code: dueIn(r)[0], title: `Compare ${n}`, goal: `say They work ${n}`, ...(n === 2 ? { new: "Driver 3 came out" } : {}) } } : finish(r, "I compare them.")
+    } })
+    await h.promise(h.home, "say Look tomorrow", { what: "The drivers", at: "2027-01-05" })
+    h.clock.now = at("2027-01-05T09:00")
+    await h.ended()
+    assert.deepEqual([h.a.db(h.ana).prepare("SELECT count(*) AS n FROM helps").get()!.n, h.wakes()[0]!.state], [2, "told"])
   })
 
   test("a plan is only used after a yes for that bot", async (t) => {

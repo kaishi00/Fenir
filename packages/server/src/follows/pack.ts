@@ -103,7 +103,8 @@ export function packOf(db: Db, chat: string, all: Due[], zone: string, now: numb
     lines.push(one.text)
     outside ||= one.outside
   }
-  return { text: `${when}\n\nDue:\n${lines.join("\n")}\n\n${end}`, due, outside }
+  const later = all.filter((d) => d.f.next !== null && d.f.next <= now && !due.includes(d)).length
+  return { text: `${when}\n\nDue:\n${lines.join("\n")}${later ? `\n\n${later === 1 ? "One more thing is" : `${later} more things are`} due. You look at ${later === 1 ? "it" : "them"} next, so don't say that this is all.` : ""}\n\n${end}`, due, outside }
 }
 
 /** An answer that is still being written saved it while something was forgotten, so nobody knows yet whether it may stay. */

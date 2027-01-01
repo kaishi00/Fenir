@@ -217,9 +217,10 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
         const id = transaction(db, () => {
           const follow = db.prepare("SELECT follow FROM wake_items WHERE wake = ?").all(chat).map((i) => i.follow as string).find((f) => codeOf(f) === code)
           if (!follow) throw new Refused(`There is no "${code}" here.`)
-          const f = rowOf(db, follow), id = idOf(chat, follow), before = db.prepare(`SELECT h.at, ${opened} AS open, t.state, (SELECT by FROM task_states WHERE chat = t.chat ORDER BY nr DESC LIMIT 1) AS by FROM helps h JOIN tasks t ON t.chat = h.task WHERE h.follow = ? AND h.wake <> '' ORDER BY h.at DESC`).all(follow) as { at: number; open: number; state: string; by: string }[]
+          const f = rowOf(db, follow), before = db.prepare(`SELECT h.at, ${opened} AS open, t.state, (SELECT by FROM task_states WHERE chat = t.chat ORDER BY nr DESC LIMIT 1) AS by FROM helps h JOIN tasks t ON t.chat = h.task WHERE h.follow = ? AND h.wake <> '' ORDER BY h.at DESC`).all(follow) as { at: number; open: number; state: string; by: string }[]
           if (f.state !== "open" && f.state !== "told") throw new Refused("This is closed, so nothing is wanted for it.")
           if (db.prepare("SELECT version FROM wake_items WHERE wake = ? AND follow = ?").get(chat, follow)!.version !== f.version) return newsFor(db, w, false)!
+          const id = idOf(chat, follow, before.length)
           if (before.some((h) => h.open)) throw new Refused("A task for this is under way already.")
           const theirs = before.length ? db.prepare("SELECT 1 FROM follow_sources s JOIN messages m ON m.id = s.message WHERE s.follow = ?1 AND m.sender = 'person' AND m.created > ?2 UNION SELECT 1 FROM wake_items i, json_each(i.since) s JOIN messages m ON m.id = s.value WHERE i.wake = ?3 AND i.follow = ?1 AND m.created > ?2").get({ 1: follow, 2: before[0]!.at, 3: chat }) !== undefined : true
           if (!theirs && before[0]!.state === "stopped" && before[0]!.by === "person") throw new Refused("The person stopped the task for this, so start another only once they want that.")
