@@ -52,7 +52,7 @@ CREATE TABLE skill_uses (skill, bot, at, tokens, by) STRICT;             -- one 
 ```
 
 - Files are kept byte for byte, so exporting gives back the same skill. A file that didn't change isn't saved again.
-- The last 20 versions stay, and the first of an imported one always.
+- The last 5 versions stay (Eric, 2027-01-01), and the first of an imported one always. The owner can set another number from 2 on, or none (`/v1/skill-limits`). Each new version takes the place of one at most, so a lower number deletes nothing by itself, and then the oldest but for that first one goes for good with each change.
 - No bot has two skills of the same name, in whatever case. Names are looked up in the asking bot's skills only.
 - The server names the person and the bot in every query, never the model.
 - Deleting one leaves only its ID, so an app that asks again to save it doesn't bring it back. The log is emptied as after a forget.
@@ -62,7 +62,7 @@ CREATE TABLE skill_uses (skill, bot, at, tokens, by) STRICT;             -- one 
 - **`skills/header.ts`** reads the header of a `SKILL.md`: `name`, `description`, `compatibility`, `allowed-tools`, as plain, quoted, folded or literal text. It isn't a YAML reader. What it doesn't know stays in the file and is named in the preview.
 - A name is one line of 1 to 64 characters, a description 1 to 1,024. The standard's stricter rules for names (small letters, digits, single hyphens) hold for what is written in Fenir. An import that breaks them is taken as it is.
 - **`zip.ts`** reads and writes zip files with Node's own zlib and nothing else. C2 of web search and files reads `.docx` and `.xlsx` with it, in its closed-off process.
-- At most 200 files and 5 MB unpacked. Refused: links, encrypted ones, paths that are absolute, lead outside or name one file twice, also when only the case differs, and a file that unpacks to more than it says.
+- At most 200 files and 5 MB unpacked. The owner can change both in the settings under People, or take them away. 50 MB always stays the most, because an import is one request that the server holds in memory and reads through at once. What is there already stays when less is set, and can still be changed. Refused: links, encrypted ones, paths that are absolute, lead outside or name one file twice, also when only the case differs, and a file that unpacks to more than it says.
 - One folder around everything is left out. So are `__MACOSX` and `.DS_Store`. There has to be one `SKILL.md` at the top.
 - Text that looks like a password or key is refused the first time, with the places. The person can save it anyway.
 

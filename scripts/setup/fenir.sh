@@ -9,6 +9,7 @@ words() {
 fenir status          whether Fenir runs, and its version
 fenir code            the code to set it up with
 fenir update          gets the newest version
+fenir admin           for a bot that may administer Fenir: what it can do
 fenir remove          removes Fenir and keeps everyone's chats and files
 fenir remove --data   removes those too, for good
 HELP
@@ -45,6 +46,7 @@ case ${1:-help}:${2:-} in
   update:)
     script=$(curl -fsSL "$newest") || { words get >&2; exit 1; }
     exec sh -c "$script" ;;
+  admin:*) shift; exec "$app/node" "$app/packages/server/src/admin-cli.ts" "$@" ;;
   remove:) exec sudo sh "$app/scripts/setup/remove.sh" ;;
   remove:--data)
     words sure

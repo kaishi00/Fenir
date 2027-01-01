@@ -39,7 +39,7 @@ test("from Home, Ana goes on with a bot's Bot Chat or starts a session, with two
     await Promise.all([expect(computer.getByRole("link", { name: row })).toBeVisible(), expect(phone.getByRole("link", { name: row })).toBeVisible()])
     await expect(answers(computer)).toHaveCount(1)
     await expect(answers(computer)).toContainText(`${words}, word after word after word after word.`)
-    await expect(answers(computer).getByText(bot.name, { exact: true })).toBeVisible()
+    await expect(answers(computer).locator(".unseen", { hasText: bot.name }).first()).toHaveText(bot.name)
     await expect(phone.getByRole("link", { name: /Writing$/ })).toHaveCount(0)
     const chat = new URL(computer.url()).pathname.split("/").pop()!
     assert.equal(chat === bot.chat, kind === "Bot Chat")

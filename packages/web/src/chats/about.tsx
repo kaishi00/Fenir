@@ -13,6 +13,7 @@ import { store, useStore } from "../store.ts"
 import { OwnPicture } from "../faces/chooser.tsx"
 import { useHasPicture } from "../faces/pictures.ts"
 import { say } from "../words.ts"
+import { Administers } from "./administers.tsx"
 import { Colors, Face, Faces } from "./bot.tsx"
 import { choose, faceAs, faceIn, modelAs, modelIn, save, type, useEdit } from "./edits.ts"
 import { Rows } from "./lists.tsx"
@@ -130,7 +131,7 @@ function Browses({ bot }: { bot: Bot }) {
   const bots = useStore(app, (a) => a.data.bots), from = (s: Allowed["sites"][number]) => bots[s.giver!]?.name ?? "another bot"
   /** Which question is the last. What comes to an older one says how it was before. */
   const asked = useRef(0)
-  const look = () => { const n = ++asked.current; setAsking(true); return askMine("GET", `/v1/bots/${bot.id}/allowed`).then((x) => { if (n !== asked.current) return; setLost(undefined); const a = object(x, "answer"); setHas({ here: a.browser === true, levels: commandLevels.filter((l) => Array.isArray(a.commands) && a.commands.includes(l)), boxed: typeof a.boxed === "string" ? a.boxed : undefined, sites: list(a.allowed, "allowed", (o) => { const w = object(o, "allowed"); return { of: text(w.of, "of"), value: text(w.value, "value"), chat: w.chat === true, giver: typeof w.giver === "string" ? w.giver : undefined } }) }) }).catch((e) => { if (n === asked.current && !(e instanceof Over)) setLost((e as Error).message) }).finally(() => { if (n === asked.current) setAsking(false) }) }
+  const look = () => { const n = ++asked.current; setAsking(true); return askMine("GET", `/v1/bots/${bot.id}/allowed`).then((x) => { if (n !== asked.current) return; setLost(undefined); const a = object(x, "answer"); setHas({ here: a.browser === true, administer: a.administer === true, levels: commandLevels.filter((l) => Array.isArray(a.commands) && a.commands.includes(l)), boxed: typeof a.boxed === "string" ? a.boxed : undefined, sites: list(a.allowed, "allowed", (o) => { const w = object(o, "allowed"); return { of: text(w.of, "of"), value: text(w.value, "value"), chat: w.chat === true, giver: typeof w.giver === "string" ? w.giver : undefined } }) }) }).catch((e) => { if (n === asked.current && !(e instanceof Over)) setLost((e as Error).message) }).finally(() => { if (n === asked.current) setAsking(false) }) }
   useEffect(() => { void look() }, [bot.id, bot.n])
   async function back(s: Allowed["sites"][number]) {
     if (taking) return
@@ -151,6 +152,7 @@ function Browses({ bot }: { bot: Bot }) {
     {has.boxed !== undefined && <p className="small muted">{has.boxed}</p>}
     {runs.edit?.why && <p className="problem small" role="alert">{runs.edit.why}</p>}
   </section>}
+  {has.administer && <Administers bot={bot} unboxed={level === "ask" || level === "trusted"} />}
   {has.sites.length > 0 && <section><h2 className="label">Does without asking</h2><ul className="allowed">{has.sites.map((s) => <li key={keyOf(s)}><span className="cut">{s.of === "command" ? <code>{s.value}</code> : called(s, has.sites)}{s.giver !== undefined && <span className="muted"> for work from {from(s)}</span>}{s.chat && <span className="muted"> in some chats</span>}</span><button type="button" className="text-button" aria-label={`Ask again before ${called(s, has.sites)}${s.giver === undefined ? "" : ` for work from ${from(s)}`}`} aria-disabled={!!taking} onClick={() => void back(s)}>{taking === keyOf(s) ? "Saving" : "Ask again"}</button></li>)}</ul>
     <p className="problem small" role="alert">{problem}</p>
   </section>}</>
@@ -182,7 +184,7 @@ function Left({ chat, bot }: { chat: Chat; bot: Bot }) {
     <p className="problem small" role="alert">{it?.problem}</p>
   </section>
 }
-type Allowed = { here: boolean; levels: Bot["commands"][]; boxed: string | undefined; sites: { of: string; value: string; chat: boolean; giver: string | undefined }[] }
+type Allowed = { here: boolean; administer: boolean; levels: Bot["commands"][]; boxed: string | undefined; sites: { of: string; value: string; chat: boolean; giver: string | undefined }[] }
 function Default({ bot }: { bot: Bot }) {
   const [problem, setProblem] = useState("")
   return <section><h2 className="label">Default model</h2>

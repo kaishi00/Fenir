@@ -21,7 +21,7 @@ import { forAnswer } from "./reader/when.ts"
 import { momentInWords } from "./schedules/times.ts"
 import { inShort, shorterOf } from "./shorter.ts"
 import { asksForSkill, learnNote, learns, skillNote } from "./skills/learn.ts"
-import { resultOf, skillsWith, type Picked, type SkillRef } from "./skills/shown.ts"
+import { main, resultOf, skillsWith, type Only, type Picked, type SkillRef } from "./skills/shown.ts"
 import { fingerprint, type Db } from "./storage.ts"
 import { estimate, roomUnknown } from "./tokens.ts"
 import { addedTo, joined, lastWords } from "./turns.ts"
@@ -215,12 +215,12 @@ type Read = { items: Item[]; picked: Picked[]; whole: boolean; goesOn: boolean }
 /**
  * The newest part of a chat, after its summary: from where the last request to this model began, or else all that could fit into `room`.
  * What is before that can't be sent, so it isn't read. `answering`: the answer that is being written. Then nothing after
- * it is read. `all`: also what was said last, as for a next message. `front`: what stands before the messages takes this much. `named`: the skills that the person picked are only named.
+ * it is read. `all`: also what was said last, as for a next message. `front`: what stands before the messages takes this much. `only`: what of the skills that the person picked.
  */
-function read(db: Db, chat: string, { ref, task, tools = [], blind = false, looks }: For, room: number, front: number, { answering, all = false, summary, before: upTo = Infinity }: With, named = false): Read {
+function read(db: Db, chat: string, { ref, task, tools = [], blind = false, looks }: For, room: number, front: number, { answering, all = false, summary, before: upTo = Infinity }: With, only?: Only): Read {
   const parts = db.prepare("SELECT nr, kept, text, call, name, input, result, failed, skill FROM parts WHERE message = ? ORDER BY nr"), givenTo = givenWith(db), skillsTo = skillsWith(db, openedSince(db)), told = toldWith(db), seen = picturesWith(db), clean = readable(db), groups: Item[][] = [], picked: Picked[] = []
   /** `size`: what the message takes itself, beside its pictures. */
-  const skillsOf = (message: string, size: number, pictures: Shown[]): string => { const s = skillsTo(message, room, front + size + (blind ? 0 : pictures.reduce((n, p) => n + pictureSize(p), 0)), named); if (s.picked) picked.push(s.picked); return s.text }
+  const skillsOf = (message: string, size: number, pictures: Shown[]): string => { const s = skillsTo(message, room, front + size + (blind ? 0 : pictures.reduce((n, p) => n + pictureSize(p), 0)), only); if (s.picked) picked.push(s.picked); return s.text }
   let looked = 0, answers: Row[] = [], last: Row | undefined, goesOn = false, size = 0, whole = true, asks = 0 /* those that the bot has to answer */, earlier = false // whether what follows was answered before
 
   /** What the answers to one message come to. Asking again puts a second one behind it. Only the last with something to read counts, but what tools did in any of them did happen. `before`: the steps that go as a text, see `asText`. */
@@ -394,10 +394,10 @@ function asMany(all: string[], room: number): string {
 }
 export const codeOf = (task: string): string => `t-${task.slice(0, 8)}`
 
-/** Whether the bot opened a skill after this message of its chat. */
+/** Whether the bot opened a skill itself, not only another file of it, after this message of its chat. */
 const openedSince = (db: Db) => {
-  const any = db.prepare("SELECT 1 FROM messages m JOIN messages o ON o.chat = m.chat AND o.created > m.created JOIN parts p ON p.message = o.id WHERE m.id = ? AND p.skill ->> 'open' = ? LIMIT 1")
-  return (message: string, skill: string): boolean => any.get(message, skill) !== undefined
+  const any = db.prepare("SELECT 1 FROM messages m JOIN messages o ON o.chat = m.chat AND o.created > m.created JOIN parts p ON p.message = o.id WHERE m.id = ? AND p.skill ->> 'open' = ? AND p.skill ->> 'path' = ? AND p.skill ->> 'part' = 1 LIMIT 1")
+  return (message: string, skill: string): boolean => any.get(message, skill, main) !== undefined
 }
 
 /** The last request of each answer in a chat, if its provider counted it. */
@@ -465,19 +465,18 @@ const systemSize = (system: string, tools: Tool[]) => estimate(system, ...(tools
  * fits, the model gets the newest messages that do, and `since` says from where.
  */
 export function contextOf(db: Db, chat: string, to: For, o: With = {}): Fit {
-  const { fit, moved } = fitted(db, chat, to, o)
-  if (!moved || !fit.picked.some((p) => p.nrs.length)) return fit
+  const fit = fitted(db, chat, to, o)
+  if (!fit.picked.length || !fit.full && !(fit.since && fit.picked.some((p) => p.nrs.length))) return fit
   // What the person picked never keeps an answer from going on, and never takes the place of what was said before: the bot can open it once there is room.
-  const less = fitted(db, chat, to, o, true)
-  return fit.full || !less.moved ? less.fit : fit
+  const less = fitted(db, chat, to, o, "named")
+  return less.full ? fitted(db, chat, to, o, "counted") : fit.full || less.messages.length > fit.messages.length ? less : fit
 }
-/** `moved`: it begins later than all that was read, since not all of that fits. */
-function fitted(db: Db, chat: string, to: For, o: With, named = false): { fit: Fit; moved: boolean } {
+function fitted(db: Db, chat: string, to: For, o: With, only?: Only): Fit {
   const { bot, ref, tools = [], context = null } = to, { summary } = o, room = roomIn(context), said = to.task && summary ? saidIn(db, chat, -1, summary.upto, room) : [], its = to.skills?.(summary?.id ?? null) ?? "", system = to.task ? taskSystem(bot, to.task, its, summary?.text, said) : systemOf(bot, its, summary?.text)
-  const front = systemSize(system, tools), found = read(db, chat, to, room, front, o, named), { items, picked, whole, goesOn } = found, { size, raw } = sizes(db, chat, front, found, ref, summary, named)
+  const front = systemSize(system, tools), found = read(db, chat, to, room, front, o, only), { items, picked, whole, goesOn } = found, { size, raw } = sizes(db, chat, front, found, ref, summary, only !== undefined)
   const needs = whole ? size(0) : Infinity, newest = Math.max(0, items.findLastIndex((p) => p.said.from === "person" && !p.told)) // an empty chat has only the instructions
   const spare = Math.floor((room - size(newest)) * Math.min(1, raw(newest) / size(newest)))
-  function given(i: number, full?: true): { fit: Fit; moved: boolean } {
+  function given(i: number, full?: true): Fit {
     const from = items.slice(i)
     const messages = from.map(({ said }, at): Said => {
       if (said.from !== "person") return said
@@ -486,8 +485,7 @@ function fitted(db: Db, chat: string, to: For, o: With, named = false): { fit: F
       return { ...said, ...(notes.length ? { notes: notes.join("\n") } : {}), ...(shown.length ? { pictures: shown.map(sent) } : {}) }
     })
     const began = fingerprint(JSON.stringify([system, tools, items[i]?.id, ref.effort, ref.fast]))
-    const fit: Fit = { system, messages, tools, estimate: size(i), needs, raw: raw(i), spare, picked: picked.filter((p) => from.some((x) => x.id === p.message)), parts: partsOf(frontOf(front, to, its, summary?.text, said), from), began, ...(i || !whole ? { since: items[i]!.id } : {}), ...(full ? { full } : {}) }
-    return { fit, moved: full === true || i > 0 || !(whole || goesOn) }
+    return { system, messages, tools, estimate: size(i), needs, raw: raw(i), spare, picked: picked.filter((p) => from.some((x) => x.id === p.message)), parts: partsOf(frontOf(front, to, its, summary?.text, said), from), began, ...(i || !whole ? { since: items[i]!.id } : {}), ...(full ? { full } : {}) }
   }
   if ((whole || goesOn) && size(0) <= room) return given(0)
   if (size(newest) > room) return given(newest, true)
