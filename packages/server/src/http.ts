@@ -244,7 +244,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
       // A stranger says all of it, or goes on saying it.
       const w = req.socket
       let seen = w.got
-      const look = setInterval(() => { if (req.complete) return clearInterval(look); if (w.got === seen) w.destroy(); seen = w.got }, headersMs).unref()
+      const look = setInterval(() => { if (req.complete || w.destroyed) return clearInterval(look); if (w.got === seen) w.destroy(); seen = w.got }, headersMs).unref()
       res.on("close", () => clearInterval(look))
     }
     const [status, body, headers] = await answer(req, gone, (f) => { (req.socket instanceof Wire ? req.socket : res).once("finish", f) })
