@@ -6,6 +6,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { isId } from "@fenir/protocol"
+import { endGoingBack } from "./newer/copies.ts"
 import { openSecrets, type Secrets } from "./secrets.ts"
 import { houseSteps, spaceSteps, type Step } from "./tables.ts"
 
@@ -115,6 +116,7 @@ export function openToRead(file: string): Db {
 }
 
 export function openServer(dir: string): Server {
+  endGoingBack(dir)
   fs.mkdirSync(path.join(dir, "spaces"), { recursive: true, mode: 0o700 })
   const secrets = openSecrets(dir)
   const db = open(path.join(dir, "server.db"), houseSteps)

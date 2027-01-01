@@ -6,6 +6,8 @@ import { NoAnswer } from "../server.ts"
 import { arrows } from "../settings/settings.tsx"
 import { useGlide } from "../motion.ts"
 import { useStore } from "../store.ts"
+import { OwnPicture } from "../faces/chooser.tsx"
+import { sendPictures, useHasPicture } from "../faces/pictures.ts"
 import { Face, Faces, unused } from "./bot.tsx"
 import { letGoOf, type, useEdit, written } from "./edits.ts"
 import { useBots } from "./lists.tsx"
@@ -28,6 +30,7 @@ const alike = (a: unknown, b: unknown): boolean => a === b || (!!a && !!b && typ
 function Form({ bots }: { bots: Bot[] }) {
   const { value } = useEdit("new"), [empty] = useState((): Draft => ({ id: newId(), name: "", face: unused(bots), instructions: "", start: "fenir", texts: {}, model: null })), d = read(value) ?? empty
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), [modelProblem, setModelProblem] = useState(""), name = useRef<HTMLInputElement>(null), starts = useRef<HTMLDivElement>(null), id = useId()
+  const has = useHasPicture({ id: d.id }), making = useRef<Promise<boolean>>(undefined)
   useGlide(starts)
   const put = (o: Partial<Draft>) => { setProblem(""); type("new", JSON.stringify({ ...d, ...o })) }
   const start = personalities.find((p) => p.id === d.start) ?? personalities[0], who = d.texts[start.id] ?? start.text, model = d.model ?? bots[0]?.model ?? null, called = d.name.trim()
@@ -40,6 +43,8 @@ function Form({ bots }: { bots: Bot[] }) {
     setBusy(true)
     setProblem("")
     try {
+      // A picture that was chosen and is still being made goes with it. If it can’t be, the person sees that first.
+      if (await making.current === false) { setBusy(false); return }
       // With the same id each time, so that one whose answer was lost isn't made twice.
       const ask = asMe()
       let bot = parseBot((await ask("POST", "/v1/bots", { id: d.id, name: called, personality: who, instructions: d.instructions, face: d.face, ...(model ? { model } : {}) }) as { bot: unknown }).bot)
@@ -53,6 +58,7 @@ function Form({ bots }: { bots: Bot[] }) {
         had = all
       }
       putBots([bot])
+      sendPictures() // which shows already
       letGoOf("new")
       if (place.get().id === "bot") go({ id: "chat", chat: bot.chat })
     } catch (e) {
@@ -64,9 +70,9 @@ function Form({ bots }: { bots: Bot[] }) {
   return <form className="make" onSubmit={(e) => void make(e)}>
     <h2 className="unseen">New bot</h2>
     <div className="make-who">
-      <Face bot={{ id: d.id, name: called, face: d.face }} size="huge" />
+      <Face bot={{ id: d.id, name: called, face: d.face }} size="huge" moves />
       <input ref={name} className="input bare" aria-label="Name" placeholder="Name your bot" value={d.name} maxLength={most.name} autoComplete="off" onChange={(e) => put({ name: e.target.value })} />
-      <Faces name={called} face={d.face} onChoose={(face) => put({ face })} />
+      <div className="make-face">{!has && <Faces name={called} face={d.face} onChoose={(face) => put({ face })} />}<OwnPicture bot={{ id: d.id, name: called }} making={making} held={() => type("new", JSON.stringify(read(written("new")) ?? d)) /* as it is by now */} /></div>
     </div>
     <section className="long"><label className="label" htmlFor={`${id}-what`}>What it’s for</label>
       <textarea id={`${id}-what`} className="input" value={d.instructions} placeholder={hints.instructions} onChange={(e) => put({ instructions: e.target.value })} />
