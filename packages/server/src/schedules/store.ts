@@ -116,9 +116,11 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
   }
   /** `onResult`: a bot did it for what came of it, so what the person agreed to stays what it was. */
   function change(db: Db, r: Row, c: Change, byBot: boolean, onResult = false): void { const { values, state, ...at } = changed(db, r, c); put(db, r.id, values, state, at, wasOf(r, byBot)); if (!byBot) db.prepare("UPDATE schedules SET parent = NULL WHERE id = ?").run(r.id); db.prepare("UPDATE schedules SET agreed = ? WHERE id = ?").run(onResult ? r.agreed ?? JSON.stringify(valuesOf(r)) : null, r.id) }
+  /** Canceled for itself, or with one that was, so the one that it was canceled with before doesn't bring it back. */
+  const alone = (db: Db, id: string) => db.prepare("UPDATE schedules SET was = json_remove(was, '$.by') WHERE id = ?").run(id)
   function turn(db: Db, r: Row, what: "cancel" | "pause" | "resume", byBot: boolean, onResult = false): void {
     if (!onResult) db.prepare("UPDATE schedules SET ended = ? WHERE id = ?").run(Number(what !== "resume"), r.id) // what a result leads to never undoes what the person ended
-    if (what === "cancel") { if (r.state !== "canceled") put(db, r.id, valuesOf(r), "canceled", { next: null, last: r.last }, wasOf(r, byBot)); else if (!onResult) db.prepare("UPDATE schedules SET was = json_remove(was, '$.by') WHERE id = ?").run(r.id); return } // canceled for itself now, so another one doesn't bring it back
+    if (what === "cancel") { if (r.state !== "canceled") put(db, r.id, valuesOf(r), "canceled", { next: null, last: r.last }, wasOf(r, byBot)); else if (!onResult) alone(db, r.id); return }
     if (r.state !== "on" && r.state !== "paused") throw new Refused("This reminder doesn't come any more.")
     if ((what === "pause") === (r.state === "paused") && (what === "resume" || r.again === null)) return
     put(db, r.id, valuesOf(r), what === "pause" ? "paused" : "on", { next: what === "pause" ? null : check(db, valuesOf(r), r.last).next, last: r.last, again: what === "pause" ? null : r.again }, wasOf(r, byBot))
@@ -307,7 +309,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     turn(a: Access, id: string, what: "cancel" | "pause" | "resume", by: By = {}): Schedule {
       // What a bot set for it goes with it, unless the person made that their own or only a result ended it.
       const also = what === "cancel" && !by.onResult ? downFrom(chats.open(a), id).filter((x) => x !== id) : []
-      const s = edit(a, id, (db, r) => { turn(db, r, what, by.bot ?? false, by.onResult); for (const x of also) { const c = rowOf(db, x); if (c.state === "on" || c.state === "paused" || c.state === "proposed") { turn(db, c, "cancel", by.bot ?? false); if (by.bot) db.prepare("UPDATE schedules SET was = json_set(was, '$.by', ?) WHERE id = ?").run(id, x) } } }, by.version)
+      const s = edit(a, id, (db, r) => { turn(db, r, what, by.bot ?? false, by.onResult); for (const x of also) { const c = rowOf(db, x); if (c.state === "on" || c.state === "paused" || c.state === "proposed") { turn(db, c, "cancel", by.bot ?? false); if (by.bot) db.prepare("UPDATE schedules SET was = json_set(was, '$.by', ?) WHERE id = ?").run(id, x) } else if (c.state === "canceled") alone(db, x) } }, by.version)
       if (s.state === "canceled") for (const x of [id, ...also]) stopRun(a, x)
       return s
     },
