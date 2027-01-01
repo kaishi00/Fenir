@@ -19,7 +19,7 @@ import { bringBack } from "./back.ts"
 import { draft, keep } from "./drafts.ts"
 import { Menu, Pop, through } from "./menu.tsx"
 import { ModelMenu } from "./model.tsx"
-import { flights } from "./message.tsx"
+import { flights } from "./flow.ts"
 import { send, startWith, stop } from "./send.ts"
 import { useSlash } from "./skills.tsx"
 import { isTask, TaskLine } from "./tasks.tsx"
@@ -114,19 +114,20 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
     if (bot && !model) { setProblem(models?.models.length ? `Choose a model for ${bot.name} first.` : "Fenir has no model yet, so it can’t answer."); return }
     setProblem("")
     setWish(undefined)
-    const from = text.current!.getBoundingClientRect(), picked = skills.take()
+    // Words that don’t all show in the box have no place there to come from.
+    const box = text.current!, from = box.scrollHeight > box.clientHeight + 1 ? undefined : box.getBoundingClientRect(), picked = skills.take()
     keep(where, "")
     text.current!.value = ""
     fit()
     if (fresh && bot) {
       const { chat, message } = startWith(bot.id, choice, said, where, picked)
-      flights.set(message, from)
+      if (from) flights.set(message, from)
       if (place.id === "home") point({ fresh: false })
       setPicked(undefined)
       go({ id: "chat", chat })
     } else {
       const to = chatId ?? bot!.chat, id = send(to, said, where, wayIn(to, how ?? (!chatId && usual === "interrupt" ? "steer" : undefined)), picked), sent = app.get().unsent.find((u) => u.id === id)
-      if (!sent || !staysOut(app.get(), sent)) flights.set(id, from)
+      if (from && (!sent || !staysOut(app.get(), sent))) flights.set(id, from)
       if (place.id === "home") go({ id: "chat", chat: to })
     }
   }

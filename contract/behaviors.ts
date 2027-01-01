@@ -284,7 +284,7 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "tokens.every-request": {
-    promise: "Every request to a model is counted: with the provider's own number, as an estimate, or as not known. The three are never added up, and none is ever shown as zero.",
+    promise: "Every request to a model is counted: with the provider's own number, as an estimate, or as not known. The three are never added up, and none is ever shown as zero. They can be looked at back to the first one.",
     real: ["Server"],
     joined: true,
   },
