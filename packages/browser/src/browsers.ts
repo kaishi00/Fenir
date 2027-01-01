@@ -90,7 +90,7 @@ type Chat = {
   /** How many calls use it now. Waiting for the person isn't one. */
   using: number
   /** What the person did that hasn't ended yet, and in which page. */
-  under: Map<Promise<unknown>, Page>
+  under: Map<Promise<unknown>, { page: Page; since: number }>
   /** What the page offered, by ID: here, and on its way. */
   files: Map<string, Omit<Got, "id"> & { download: Download }>; coming: Map<Download, { name: string; done: Promise<void> }>
   /** What was brought to give to a page, the last one only. */
@@ -389,20 +389,25 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   }
 
   /** Waits for what still goes on in these pages. A page that doesn't answer is closed and opened again, so that nothing of it comes later. */
-  async function quiet(b: Browser, c: Chat, going: Promise<unknown>, pages: () => Iterable<Page>): Promise<void> {
-    const ended = () => Promise.race([going.then(() => true), pause(actMs, false)])
-    if (await ended()) return
+  async function quiet(b: Browser, c: Chat, going: Promise<unknown>, pages: () => Iterable<Page>, ms = actMs): Promise<void> {
+    const ended = (ms = actMs) => Promise.race([going.then(() => true), pause(ms, false)])
+    if (await ended(ms)) return
     for (const page of new Set(pages())) {
       const tab = c.tabs.find((x) => x.page === page), { context } = b, inFront = front(c) === tab
       if (!tab || !context) continue
-      const address = webAddress(tab.wants ?? page.url()), again = await context.then((x) => x.newPage()).catch(() => undefined)
-      if (!again) continue
+      const address = webAddress(tab.wants ?? page.url()), coming = context.then((x) => x.newPage()).catch(() => undefined)
+      // On a Mac one that hangs can hold up those that are new, until it is closed.
+      if (!await Promise.race([coming, pause(1000, "late" as const)])) continue
+      const held = [...pages()].includes(page)
+      if (held) tab.shut = true // what it still does is nobody's
+      const closing = held ? page.close().catch(() => {}) : undefined, again = await coming
+      if (!again) { if (held) lose(b, c, tab); continue }
       // It can have answered meanwhile.
-      if (![...pages()].includes(page)) { await again.close().catch(() => {}); continue }
+      if (!held) { await again.close().catch(() => {}); continue }
       lose(b, c, tab)
       c.notes.push("A page didn't answer anymore and was opened again. What was typed but not sent is gone.")
       await adopt(b, c, again, inFront, address)
-      await Promise.race([page.close().catch(() => {}), pause(actMs)])
+      await Promise.race([closing, pause(actMs)])
       if (address) void again.goto(address, { waitUntil: "commit", timeout: loadMs }).catch(() => {})
     }
     if (await ended()) return
@@ -1012,7 +1017,9 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     await inputs(c, async () => {
       if (!still()) return
       for (const t of c.tabs) { const d = t.dialog; t.dialog = undefined; await d?.dismiss().catch(() => {}) }
-      await quiet(b, c, Promise.all(c.under.keys()), () => c.under.values())
+      const all = () => [...c.under.values()]
+      // Each had its time from when it began.
+      await quiet(b, c, Promise.all(c.under.keys()), () => all().map((x) => x.page), Math.max(0, ...all().map((x) => x.since + actMs - Date.now())))
       await remember(b, c)
       if (!still()) return
       c.turn = "bot"
@@ -1025,7 +1032,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   /** False if the page refused it. One that takes too long goes on, and handing back waits for it. */
   function under(c: Chat, page: Page, run: Promise<unknown>): Promise<boolean> {
     const mine = run.then(() => true, () => false)
-    c.under.set(mine, page)
+    c.under.set(mine, { page, since: Date.now() })
     void mine.then(() => c.under.delete(mine))
     return Promise.race([mine, pause(actMs, true)])
   }
@@ -1119,11 +1126,12 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         const all = await Promise.all(c.tabs.map(async (t) => ({ tab: t, title: t.dialog ? "" : await Promise.race([t.page.title().catch(() => ""), pause(500, "")]), address: t.page.url() })))
         if (!c.standers.has(s)) return
         const tab = front(c), d = tab?.dialog, at = all.findIndex((t) => t.tab === tab), waits = c.turn === "person" && c.waiting > 0, goesOn = waits ? calmIn(c) : undefined
-        s.send({
+        const now: Stand = {
           address: all[at]?.address ?? "", title: all[at]?.title ?? "", tab: at + 1, tabs: all.length, all: all.map(({ title, address }) => ({ title, address })), turn: c.turn, waits, paused: c.turn === "person" && !c.light,
           ...(tab?.target ? { target: tab.target } : {}), ...(goesOn === undefined ? {} : { goesOn }),
           ...(d ? { asks: d.message().slice(0, 1000), ...(d.type() === "prompt" ? { words: d.defaultValue().slice(0, 1000) } : {}) } : {}),
-        })
+        }
+        try { s.send(now) } catch { c.standers.delete(s) } // its window is gone
       } while (s.late && c.standers.has(s))
       s.busy = false
     })()
@@ -1155,7 +1163,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
           // Never one of another tab: a tap would land somewhere else.
           const last = c.last?.page === tab?.page ? c.last : undefined
           const p: Picture = { width: last?.width ?? 1280, height: last?.height ?? 800, ...(jpeg && last ? { jpeg: last.jpeg } : {}), address: tab?.page.url() ?? "", title, tab: c.at + 1, tabs: c.tabs.length, turn: c.turn, ...(tab?.dialog ? { asks: tab.dialog.message().slice(0, 1000), ...(tab.dialog.type() === "prompt" ? { words: tab.dialog.defaultValue().slice(0, 1000) } : {}) } : {}), ...([...browsers.values()].some((b) => isQueued(b) && b.chats.get(c.id) === c) ? { queued: true } : {}) }
-          try { await w.send(p) } catch { c.watchers.delete(w) }
+          try { await w.send(p) } catch { c.watchers.delete(w); if (!c.watchers.size) void cast(c) }
           jpeg = true
         } while (w.late && c.watchers.has(w))
         w.busy = false

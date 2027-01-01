@@ -90,6 +90,51 @@ test("a bot's browser comes to the app that asks for it, and is back on Fenir's 
   assert.deepEqual([acts(h.own), app.acts()], [3, 1])
 })
 
+test("whoever watches a browser sees it where it is now once it moved, and no old picture", { tags: ["browser.app"] }, async (t) => {
+  const picture = { width: 1280, height: 800, address: "", tab: 1, tabs: 1, turn: "bot" }, until1 = (signal?: AbortSignal) => new Promise((_, no) => signal?.addEventListener("abort", () => no(new Error("over")), { once: true }))
+  const h = await home(t), { ana } = h, ask = h.runnerAsks.ask, seen: string[] = []
+  await h.app(ana.secret, async (_s, what, { part, signal }) => { if ((what as any).do === "watch") { await part({ ...picture, title: "In the app" }); return until1(signal) } return (what as any).do === "kept" ? [] : null })
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  h.runnerAsks.ask = async (...x) => { if (x[3].do !== "watch") return ask(...x); await x[4].part({ ...picture, title: "On Fenir's computer" }); return until1(x[4].signal) }
+  const over = new AbortController(), watching = h.browser.watch(ana.a, ana.chat, (p) => { seen.push(p.title) }, over.signal)
+  watching.catch(() => {})
+  await until("the first", () => seen.length)
+  assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), true)
+  await until("the one in the app", () => seen.length > 1)
+  assert.deepEqual(seen, ["On Fenir's computer", "In the app"])
+  over.abort()
+  await assert.rejects(watching)
+})
+
+test("it stays where it was if nobody knows whether it ended there, and can be asked for again", { tags: ["browser.app"] }, async (t) => {
+  const h = await home(t), { ana } = h, app = await h.app(ana.secret), ask = h.runnerAsks.ask
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  await h.browser.act(ana.a, ana.chat, read)
+  h.clock.now += 61_000
+  h.runnerAsks.ask = async (...x) => { if (x[3].do === "leave") throw new OutcomeUnknown(); return ask(...x) }
+  await assert.rejects(h.browser.into(ana.a, ana.bot, ana.me.session), /still where it was/)
+  await h.browser.act(ana.a, ana.chat, read)
+  assert.deepEqual([acts(h.own), app.acts()], [2, 0])
+  h.runnerAsks.ask = ask
+  h.clock.now += 61_000
+  assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), true)
+  await h.browser.act(ana.a, ana.chat, read)
+  assert.deepEqual([acts(h.own), app.acts()], [2, 1])
+})
+
+test("a browser can be given back also to a bot whose model is gone", { tags: ["browser.takeover"] }, async (t) => {
+  const h = await home(t), { ana } = h, db = h.chats.open(ana.a)
+  await h.app(ana.secret, async (_s, what) => (what as any).do === "turn" ? "bot" : (what as any).do === "kept" ? [] : null)
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), true)
+  h.clock.system = "darwin"
+  db.prepare("UPDATE bots SET browser = 1 WHERE id = ?").run(ana.bot)
+  db.prepare("UPDATE chats SET waits = 1 WHERE id = ?").run(ana.chat)
+  await ana.here() // the web server's own browser, which goes there too
+  assert.deepEqual(await h.call(ana.secret, "PUT", `/v1/chats/${ana.chat}/browser/turn`, { turn: "bot", given: true }), { status: 200, body: { turn: "bot" } })
+  assert.equal(db.prepare("SELECT waits FROM chats WHERE id = ?").get(ana.chat)!.waits, 0)
+})
+
 test("it doesn't move while the bot does something in it", { tags: ["browser.app"] }, async (t) => {
   const h = await home(t), { ana } = h, held = Promise.withResolvers<void>(), first = await h.app(ana.secret, async (_s, what) => { if ((what as any).do === "act") { await held.promise; return { done: "yes", page } } return (what as any).do === "kept" ? [] : null })
   await until("the app", () => h.appAsks.connected(ana.me.session))

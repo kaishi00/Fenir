@@ -46,10 +46,11 @@ export function openPages({ folder, wayOut }: Pick<Place, "folder"> & { wayOut: 
     contents.on("destroyed", () => { views.delete(contents); for (const w of [resting, ...BaseWindow.getAllWindows()]) if (w && !w.isDestroyed()) w.contentView.removeChildView(c) })
     contents.on("before-input-event", (_, i) => {
       if (i.type !== "keyDown" || /^(Shift|Control|Alt|Meta|CapsLock)$/.test(i.key)) return
-      const command = i.control || i.meta
+      // What Windows types with AltGr comes as Ctrl and Alt.
+      const command = (i.control && !i.alt) || i.meta
       touched?.(contents, !command && [...i.key].length === 1 ? { text: i.key } : { key: i.key })
       // What is pasted comes from nowhere else.
-      if (command && /^v$/i.test(i.key)) void Promise.resolve(clipboard.readText()).then((text) => { if (!contents.isDestroyed()) touched?.(contents, { text }) }).catch(() => {})
+      if ((command && /^v$/i.test(i.key)) || (i.shift && i.key === "Insert")) void clipboard.readText().then((text) => ({ text }), () => ({ key: "Unidentified" })).then((how) => { if (!contents.isDestroyed()) touched?.(contents, how) }).catch(() => {})
     })
     const hand = (type: string, x = 0, y = 0) => { if (wireOf(contents)?.byHand(contents, type, x, y)) touched?.(contents, { press: true }) }
     contents.on("before-mouse-event", (_, m) => { if (m.type === "mouseDown") hand(m.type, m.x, m.y) })
@@ -94,9 +95,12 @@ export function openPages({ folder, wayOut }: Pick<Place, "folder"> & { wayOut: 
     }
     own.on("will-download", offer)
     wires.set(bot, wire)
-    const context = await joinPages(wire.over, downloads)
-    context.on("close", () => { own.off("will-download", offer); wire.over.close(); if (wires.get(bot) === wire) wires.delete(bot) })
-    return context
+    const end = () => { own.off("will-download", offer); wire.over.close(); if (wires.get(bot) === wire) wires.delete(bot) }
+    try {
+      const context = await joinPages(wire.over, downloads)
+      context.on("close", end)
+      return context
+    } catch (e) { end(); throw e }
   }
 
   const browsers: Browsers = openBrowsers({ folder, wayOut, check: async () => undefined }, { most: Infinity, ...o, start })
