@@ -144,9 +144,13 @@ jobs:
       # A release, which the last of the checks install.
       - run: pnpm --filter @fenir/web build
       - run: node scripts/release/bundle.ts windows-x64 0.0.1 release
-      - shell: pwsh
-        timeout-minutes: 30 # before the job's own, so that its log says where it stood
-        run: scripts/stage4/windows-owner.ps1
+      # Each in a step of its own: a computer of GitHub's that goes away leaves no log, only the name of the step. One that waits too long ends by itself and leaves its log.
+      - { name: 'windows-owner: install', shell: pwsh, timeout-minutes: 5, run: scripts/stage4/windows-owner.ps1 install }
+      - { name: 'windows-owner: household', shell: pwsh, timeout-minutes: 10, run: scripts/stage4/windows-owner.ps1 household }
+      - { name: 'windows-owner: failed-update', shell: pwsh, timeout-minutes: 7, run: scripts/stage4/windows-owner.ps1 failed-update }
+      - { name: 'windows-owner: another-account', shell: pwsh, timeout-minutes: 5, run: scripts/stage4/windows-owner.ps1 another-account }
+      - { name: 'windows-owner: remove', shell: pwsh, timeout-minutes: 3, run: scripts/stage4/windows-owner.ps1 remove }
+      - { name: 'windows-owner: release', shell: pwsh, timeout-minutes: 18, run: scripts/stage4/windows-owner.ps1 release }
 
   # The web app in a real browser, on a computer's and a phone's size. The answers are recorded ones.
   web:

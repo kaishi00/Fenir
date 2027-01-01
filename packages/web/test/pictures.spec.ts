@@ -61,7 +61,7 @@ test("a photo is cut as one wants it, and shows at once wherever the bot does", 
   const { wide, middle: [red, green, blue] } = await inside(page, s.given[0]!.still)
   expect([wide, s.given[0]!.moving.length]).toEqual([256, 0])
   expect(red! > green! && red! > blue!).toBe(true) // the sky, where it isn't as green as the bean
-  if (project.name === "computer") for (const place of [page.locator("header").filter({ has: page.getByRole("heading", { level: 1 }) }), page.getByRole("navigation", { name: "Main" })]) await expect(place.locator(".own-picture img").first()).toBeVisible()
+  if (project.name === "computer") for (const place of [page.locator("header").filter({ has: page.getByRole("heading", { level: 1 }) }), page.getByRole("navigation", { name: "Main" }), page.getByRole("article").last()]) await expect(place.locator(".own-picture img").first()).toBeVisible()
   await expect(page.getByRole("radiogroup", { name: "Face" })).toHaveCount(0)
   await button(page, "Go back to a drawn face").click()
   await expect(page.getByRole("radiogroup", { name: "Face" })).toBeVisible()

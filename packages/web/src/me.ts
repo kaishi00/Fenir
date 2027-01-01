@@ -133,6 +133,6 @@ export const dropAll = (): void => { for (const n of [...theirs, "fenir.log"]) k
 export const tidy = (): void => { for (const n of theirs) if (read(n, (x) => (x as { person?: string }).person) !== me()?.person) kept.drop(n) }
 
 // Another tab signed out, or signed in as someone else. Starting again leaves nothing of the last person behind.
-addEventListener("storage", (e) => { if (e.key === "fenir.me" && read("fenir.me", parseMe)?.person !== me()?.person) { entered.times++; kept.drop("fenir.log"); if (me() && location.pathname !== "/join") history.replaceState(null, "", "/") /* where they were is theirs too, but for an invitation */; location.reload() } })
+addEventListener("storage", (e) => { if (e.key === "fenir.me" && read("fenir.me", parseMe)?.person !== me()?.person) { entered.times++; kept.drop("fenir.log"); if (me()) history.replaceState(null, "", "/") /* where they were is theirs too */; location.reload() } })
 addEventListener("online", () => void look())
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void look() })
