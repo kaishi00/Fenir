@@ -66,8 +66,10 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
   }
 
   /** Git at an address on the network. */
-  async function far(args: string[], address: string, how: Signal & { cwd?: string; ms?: number }): Promise<string> {
+  async function far(args: string[], address: string, how: Signal & { cwd?: string; ms?: number; idle?: number }): Promise<string> {
     const kind = addressOf(address)
+    // One without a time of its own goes on for as long as something comes.
+    if (how.ms === undefined) { args = args.map((x) => (x === "-q" ? "--progress" : x)); how = { ...how, idle: 30 * 60_000 } }
     if (!o.shared) return git(args, { ...how, reach: [kind], own: true })
     if (kind !== "https") throw new CantDo("Only an address that starts with https:// works here")
     const filter = openWayOut(openHome({ networks: () => home }))

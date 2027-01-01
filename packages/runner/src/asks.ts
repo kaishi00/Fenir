@@ -1,6 +1,8 @@
 // Does at once what the server asks for, and answers. The server can't reach
 // this computer, so the connection is opened from here and held.
 import { askAliveMs, parseAskLine, type AskAnswer } from "@fenir/protocol"
+import http from "node:http"
+import https from "node:https"
 import { setTimeout as pause } from "node:timers/promises"
 import { checkAddress } from "./loop.ts"
 
@@ -13,14 +15,26 @@ export function openAsks(o: { address: string; secret: string; can: Record<strin
   const base = checkAddress(o.address), headers = { authorization: `Bearer ${o.secret}` }, closing = new AbortController()
   const open = new Set<AbortController>()
 
+  /** Until whoever gets it has room, which can be long. `fetch` gives up on an answer after five minutes. */
+  function pass(a: AskAnswer, signal: AbortSignal): Promise<void> {
+    const at = new URL("/v1/runner/answers", base), body = JSON.stringify(a)
+    return new Promise((done, fail) => {
+      (at.protocol === "https:" ? https : http).request(at, { method: "POST", signal, headers: { ...headers, "content-type": "application/json", "content-length": Buffer.byteLength(body) } }, (r) => {
+        r.on("error", fail).resume()
+        if (r.statusCode! >= 200 && r.statusCode! < 300) done()
+        else fail(new Error(`The server answered ${r.statusCode}`))
+      }).on("error", fail).end(body)
+    })
+  }
   async function say(a: AskAnswer, signal: AbortSignal): Promise<void> {
+    if ("part" in a) return pass(a, signal)
     for (let tries = 0; ; tries++) {
       const r = await fetch(new URL("/v1/runner/answers", base), {
-        method: "POST", redirect: "error", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(a), signal: "part" in a ? signal : AbortSignal.any([signal, AbortSignal.timeout(30_000)]), // a part waits until whoever gets it has room
-      }).catch((e) => { if (tries >= 3 || signal.aborted || "part" in a) throw e })
+        method: "POST", redirect: "error", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(a), signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+      }).catch((e) => { if (tries >= 3 || signal.aborted) throw e })
       if (r) {
         await r.body?.cancel()
-        if (r.status === 404 && !("part" in a)) return // it was given up on, or a first try got there
+        if (r.status === 404) return // it was given up on, or a first try got there
         if (!r.ok) throw new Error(`The server answered ${r.status}`)
         return
       }

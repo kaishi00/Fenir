@@ -6,6 +6,7 @@ import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { CantDo } from "../src/asks.ts"
 import { addressOf, onGithub, openCode, take } from "../src/code.ts"
+import { git } from "../src/git.ts"
 import { openJobs } from "../src/jobs.ts"
 import { openRecords } from "../src/records.ts"
 import { folder, windows } from "./helpers.ts"
@@ -302,6 +303,13 @@ function github(t: TestContext, h: ReturnType<typeof kitchen>) {
   g(h.at, "remote", "add", "origin", "git@github.com:ana/kitchen.git")
   return { far, state, pulls: () => JSON.parse(fs.readFileSync(state, "utf8")) as Any[] }
 }
+
+test("Git goes on for as long as it says something, and ends when it stands still", { tags: ["code.push"], skip: windows }, async () => {
+  const signal = AbortSignal.timeout(30_000), says = (text: string) => git(["-c", `alias.x=!${text}`, "x"], { signal, idle: 1000 })
+  assert.equal(await says("for i in 1 2 3 4 5 6; do echo $i >&2; sleep 0.3; done; echo ok"), "ok\n")
+  await assert.rejects(says("exec sleep 20"), /stood still/)
+  await assert.rejects(says("printf 'Counting objects: 50%% (1/2)\\rremote: Compressing objects: 100%% (2/2), done.\\nfatal: no access\\n' >&2; exit 3"), (e: Error) => e.message === "fatal: no access")
+})
 
 describe("what is pushed", { skip: windows && "the stand-ins for GitHub are scripts for a Unix shell" }, () => {
   test("goes to the repository's address, becomes a pull request once, and is merged as it was seen", { tags: ["code.push"] }, async (t) => {
