@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import { execFile, spawn } from "node:child_process"
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { describe, test } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
@@ -18,14 +19,22 @@ describe("the bots' browser in the app", { concurrency: 2, timeout: 300_000, tag
   })
   /** `begun`: told of it, as the leader of a group of its own. */
   async function inElectron(names: string, begun?: (group: number) => Promise<void>): Promise<void> {
-    const env: NodeJS.ProcessEnv = { ...process.env, NO_PROXY: "localhost,127.0.0.1", no_proxy: "localhost,127.0.0.1" }
+    // Electron writes to its profiles until it ends, also to those whose test removed them. So all it leaves is in one folder, which goes after that.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-e-"))
+    const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: dir, TMP: dir, TEMP: dir, NO_PROXY: "localhost,127.0.0.1", no_proxy: "localhost,127.0.0.1" }
     delete env.NODE_TEST_CONTEXT
     let said = ""
     const p = spawn(electron as unknown as string, [path.join(import.meta.dirname, "pages.ts"), names], { env, detached: !!begun, stdio: ["ignore", "pipe", "pipe"] })
     for (const s of [p.stdout, p.stderr]) s.setEncoding("utf8").on("data", (x: string) => { said += x })
     const ended = new Promise((done) => { p.on("exit", done); p.on("error", done) })
-    await begun?.(p.pid!)
-    assert.equal(await ended, 0, said)
+    try {
+      await begun?.(p.pid!)
+      assert.equal(await ended, 0, said)
+    } finally {
+      p.kill()
+      await ended
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 })
+    }
     assert.match(said, /✔/, "it ran some")
   }
   for (const names of parts) test(names, () => inElectron(names))
