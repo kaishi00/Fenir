@@ -8,6 +8,7 @@ import { NoAnswer, Refused } from "../server.ts"
 import { store } from "../store.ts"
 import { line, onUpdate, start, stop } from "./connection.ts"
 import { note } from "./log.ts"
+import { forgetLooked } from "./looked.ts"
 import { app, askMine, change, heard, left, Over, putBots, putChat, putChats, putMessages, putPins, putTasks, shown, take } from "./state.ts"
 
 /** Chats that aren't there, or are someone else's. Nobody says which. */
@@ -193,4 +194,4 @@ line.on(() => { if (line.get().on) { tries = 0; void bring() } })
 /** What was open in this window. */
 export function openAgain(person: string): void { const task = comeBack(person); if (task) resize({ open: "task", task }, false) }
 export function begin(): void { opened = Date.now(); modelsOld = true; void start(); for (const c of shown) void messages(c) }
-export function end(): void { stop(); clearTimeout(retry); missing.set([]); taskPages.set({}); left.set(""); target.set(undefined); loading.set([]); running.clear(); failed.clear(); missed.clear(); resize({ open: "", task: undefined }, false); forgetOpen() }
+export function end(): void { stop(); clearTimeout(retry); missing.set([]); taskPages.set({}); left.set(""); target.set(undefined); loading.set([]); running.clear(); failed.clear(); missed.clear(); forgetLooked(); resize({ open: "", task: undefined }, false); forgetOpen() }

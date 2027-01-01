@@ -15,7 +15,8 @@ import { openAsks } from "../../runner/src/asks.ts"
 import { parseBrowserView, parseFile, type BrowserView, type Did } from "@fenir/protocol"
 import { clip as media } from "../../../e2e/clips.ts"
 import { until } from "../../runner/test/helpers.ts"
-import { app } from "./app.ts"
+import { app, model } from "./app.ts"
+import { unreadable } from "../src/long/store.ts"
 import type { Model } from "@fenir/engine"
 
 const no = () => assert.fail("no file here")
@@ -390,6 +391,7 @@ describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
         there.delete(what.id)
         return secrets
       }
+      if (what.act?.do === "attach" && !what.act.file) return { done: "yes", site: "shop.test" }
       return { done: "yes", page, ...(there.size ? { files: [...there].map(([id, f]) => ({ id, name: f.name, size: f.data.length })) } : {}) }
     } } })
     t.after(() => asks.close())
@@ -400,7 +402,19 @@ describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
       return { text: m.text, made: (m.did ?? []).filter((d): d is Extract<Did, { kind: "made" }> => d.kind === "made") }
     }
     const get = (d: typeof ana, file: string) => fetch(`${a.base}/v1/files/${file}/content`, { headers: { authorization: `Bearer ${d.secret}` } })
-    return { a, ana, ben, chat, use, get }
+    /** What a bot hears when it gives a page this file, without the person naming it, since that gives the bot the file itself. They say yes if they are asked. */
+    const attach = async (text: string, of: string) => {
+      a.ai.plans.set("Attach", [{ name: "browser", input: { do: "attach", ref: "e1", page: 3, text } }, "say There"])
+      await a.send(ana, of, "follow Attach")
+      const db = a.db(ana), asked = () => db.prepare("SELECT p.id FROM approvals p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.answer IS NULL").get(of)?.id as string | undefined
+      const done = () => db.prepare("SELECT 1 FROM messages m WHERE chat = ? AND sender = 'model' AND state = 'done' AND created > (SELECT max(created) FROM messages WHERE chat = m.chat AND sender = 'person')").get(of) !== undefined
+      await until("an answer or a question", () => done() || asked() !== undefined)
+      const id = asked()
+      if (id) await a.ok(ana, "POST", `/v1/approvals/${id}`, { answer: "chat" })
+      await until("what came of it", done)
+      return { asked: id !== undefined, text: a.ai.asked.flatMap((q) => q.messages).flatMap((m) => (m.from === "tool" && m.name === "browser" ? [m.text] : [])).at(-1)! }
+    }
+    return { a, ana, ben, chat, use, get, attach }
   }
 
   test("what a page offers is the person's file below the answer, and the bot reads it by its code", async (t) => {
@@ -462,6 +476,93 @@ describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
     db.prepare("INSERT INTO parts (message, nr, text, call, name, input) VALUES (?, 99, '', 'late', 'make_file', ?)").run(answer!.id, JSON.stringify({ name: "x.md", content: "My words" }))
     await a.ok(ana, "DELETE", `/v1/files/${m.made[1]!.file}`)
     assert.match(String(db.prepare("SELECT input FROM parts WHERE nr = 99").get()!.input), /My words/)
+  })
+
+  test("what another bot got for a task comes to the chat that handed it over, also what nobody can read", { tags: ["bot.hand-over", "browser.attach"] }, async (t) => {
+    const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), { a, chat, attach, ana } = await shop(t, { "map.png": png }), own = (await a.bots(ana))[0]!
+    const { bot: nova } = await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })
+    await a.ok(ana, "PATCH", `/v1/bots/${nova.id}`, { browser: true })
+    await a.ok(ana, "POST", "/v1/handing", { giver: own.id, doer: nova.id, of: "browser" })
+    a.ai.next.push({ name: "start_task", input: { title: "Map", goal: 'use browser 1 {"do":"read"} // say Here it is', bot: "Nova" } })
+    await a.send(ana, chat, "Hand it over")
+    await until("its end", async () => (await a.ok(ana, "GET", "/v1/tasks")).tasks[0]?.task.ended)
+    assert.match((await attach("map.png", chat)).text, /Page 3/)
+    assert.match((await attach("map.png", await a.chat(ana))).text, /You have no file/, "no other chat of that bot has it")
+  })
+
+  test("a picture goes with the work that names its code, and only with that", { tags: ["bot.hand-over", "browser.attach"] }, async (t) => {
+    const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), { a, chat, use, attach, ana } = await shop(t, { "map.png": png }), own = (await a.bots(ana))[0]!, { file } = (await use("browser", { do: "read" })).made[0]!, code = `f-${file.slice(0, 8)}`
+    const { bot: nova } = await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })
+    await a.ok(ana, "PATCH", `/v1/bots/${nova.id}`, { browser: true })
+    await a.ok(ana, "POST", "/v1/handing", { giver: own.id, doer: nova.id, of: "browser" })
+    const hand = async (title: string, says: string) => {
+      a.ai.next.push({ name: "start_task", input: { title, goal: `say Done ${says}`, bot: "Nova" } })
+      await a.send(ana, chat, "Hand it over")
+      let task: any
+      await until("its end", async () => (task = (await a.ok(ana, "GET", "/v1/tasks")).tasks.find((c: any) => c.title === title))?.task.ended)
+      return task.id as string
+    }
+    const named = await hand("With it", `with ${code}`), not = await hand("Without", "without it")
+    assert.match((await attach(code, named)).text, /Page 3/)
+    assert.match((await attach(code, not)).text, /You have no file/)
+    assert.deepEqual([unreadable(a.db(ana), chat, code), unreadable(a.db(ana), not, code)], [undefined, code], "a task can name it to others")
+  })
+
+  test("a picture that the person sent goes with the work, also to those that help with it", { tags: ["bot.hand-over", "browser.attach"] }, async (t) => {
+    const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), { a, chat, use, attach, ana } = await shop(t, { "map.png": png }), own = (await a.bots(ana))[0]!, { file } = (await use("browser", { do: "read" })).made[0]!, code = `f-${file.slice(0, 8)}`
+    const { bot: nova } = await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })
+    await a.ok(ana, "PATCH", `/v1/bots/${nova.id}`, { browser: true })
+    await a.ok(ana, "POST", "/v1/handing", { giver: own.id, doer: nova.id, of: "browser" })
+    a.ai.next.push({ name: "start_task", input: { title: "Map", goal: 'use start_helper 1 {"title":"Helps","goal":"say Here"} // say Done', bot: "Nova" } })
+    await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "Hand it over", files: [file] })
+    const db = a.db(ana), find = (title: string) => db.prepare("SELECT c.id FROM chats c JOIN tasks t ON t.chat = c.id WHERE c.title = ? AND t.ended IS NOT NULL").get(title)?.id as string | undefined
+    await until("both to end", () => find("Map") && find("Helps"))
+    for (const title of ["Map", "Helps"]) {
+      const { asked, text } = await attach(code, find(title)!)
+      assert.match(text, /Page 3/, title)
+      assert.equal(asked, false, "the person sent it for this work")
+    }
+  })
+
+  test("what the person sends later goes along when their bot passes that on, and to those that help from then on", { tags: ["bot.hand-over", "browser.attach", "task.steer"] }, async (t) => {
+    const { a, chat, use, attach, ana } = await shop(t, { "map.png": Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), "list.txt": Buffer.from("Milk and honey") }), own = (await a.bots(ana))[0]!, made = (await use("browser", { do: "read" })).made, db = a.db(ana)
+    const { bot: nova } = await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })
+    await a.ok(ana, "PATCH", `/v1/bots/${nova.id}`, { browser: true })
+    await a.ok(ana, "POST", "/v1/handing", { giver: own.id, doer: nova.id, of: "browser" })
+    a.ai.next.push({ name: "start_task", input: { title: "Map", goal: "say Done", bot: "Nova" } })
+    await a.send(ana, chat, "Hand it over")
+    const ended = (title: string) => db.prepare("SELECT c.id FROM chats c JOIN tasks t ON t.chat = c.id WHERE c.title = ? AND t.ended IS NOT NULL").get(title)?.id as string | undefined
+    await until("its end", () => ended("Map"))
+    const task = ended("Map")!, code = `t-${task.slice(0, 8)}`
+    for (const [given, says] of [[undefined, "say Mine"], ["say Theirs", "With these"]] as const) {
+      a.ai.next.push({ name: "tasks", input: { code, do: "tell", ...(given ? { text: given } : {}) } })
+      await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: says, files: made.map((m) => m.file) })
+      await until("what came of it", async () => (await a.messages(ana, task)).some((m) => m.from === "model" && m.text === (given ? "Theirs" : "Mine")) && ended("Map"))
+      const last = a.ai.notes[a.ai.asked.findLastIndex((r) => r.system.startsWith("You are Nova"))]!.join("\n")
+      assert.match(last, /map\.png/)
+      assert.match(last, /Milk and honey/)
+    }
+    // The person sent it for this work, so nobody has to ask them whether a page may have it.
+    const unasked = async (of: string) => { const { asked, text } = await attach("map.png", of); assert.equal(asked, false); return text }
+    assert.match(await unasked(task), /Page 3/)
+    await a.send(ana, task, 'use start_helper 1 {"title":"Helps","goal":"say Here"} // say Done')
+    await until("the helper's end", () => ended("Helps"))
+    assert.match(await unasked(ended("Helps")!), /Page 3/)
+  })
+
+  test("a file that both bots have a text of goes by either code", { tags: ["bot.hand-over", "browser.attach"] }, async (t) => {
+    const { a, chat, use, ana } = await shop(t, { "list.txt": Buffer.from("Milk") }), own = (await a.bots(ana))[0]!, db = a.db(ana), { file } = (await use("browser", { do: "read" })).made[0]!
+    const { bot: nova } = await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model }), [hers, first] = [randomUUID(), randomUUID()]
+    await a.ok(ana, "PATCH", `/v1/bots/${nova.id}`, { browser: true })
+    await a.ok(ana, "POST", "/v1/handing", { giver: own.id, doer: nova.id, of: "browser" })
+    db.prepare("DELETE FROM long WHERE file = ?").run(file)
+    for (const [id, bot] of [[first, own.id], [hers, nova.id]]) db.prepare("INSERT INTO long (id, kind, bot, file, name, created, whole, tokens) VALUES (?, 'file', ?, ?, 'list.txt', 1, 1, 1)").run(id!, bot!, file)
+    for (const [n, id] of [first, hers].entries()) {
+      a.ai.next.push({ name: "start_task", input: { title: `List ${n}`, goal: `use browser 1 {"do":"attach","ref":"e1","page":3,"text":"f-${id.slice(0, 8)}"} // say Done with f-${first.slice(0, 8)}`, bot: "Nova" } })
+      await a.send(ana, chat, "Hand list.txt over")
+      await until("its end", async () => (await a.ok(ana, "GET", "/v1/tasks")).tasks.find((c: any) => c.title === `List ${n}`)?.task.ended)
+    }
+    assert.doesNotMatch(JSON.stringify(a.ai.asked.map((r) => r.messages)), /You have no file/)
   })
 
   test("a picture from a page that has no copy for models isn't said to be seen", async (t) => {

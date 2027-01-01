@@ -20,4 +20,11 @@ export function giveBack(where: string, text: string): string {
   keep(where, both)
   return both
 }
+/** What was spoken goes after what is written already, also into its box if that is on the screen. */
+export function addWords(where: string, words: string): void {
+  const now = draft(where).trimEnd()
+  keep(where, now ? `${now} ${words}` : words)
+  const box = document.querySelector<HTMLTextAreaElement>(`textarea[data-where="${CSS.escape(where)}"]`)
+  if (box) { box.value = draft(where); box.dispatchEvent(new Event("input", { bubbles: true })); box.focus() }
+}
 export const drop = (): void => { here = undefined }

@@ -7,6 +7,7 @@ import type { AskPerson } from "./approvals.ts"
 import { addDid, type Chats } from "./chats.ts"
 import type { Kept } from "./kept/store.ts"
 import { Refused } from "./commands.ts"
+import { bothMay, useOf, whoseRights } from "./handing.ts"
 import { codeOf, short } from "./long/store.ts"
 import { OutcomeUnknown } from "./runner-asks.ts"
 import { transaction, type Access, type Db } from "./storage.ts"
@@ -18,7 +19,7 @@ const does = ["open", "read", "find", "click", "type", "choose", "key", "scroll"
 const longest = 10_000, longestTyped = 200_000, off = "This bot may not use a browser. The person can change that in the bot's settings."
 
 /** It may unless its person said no. */
-export const mayBrowse = (db: Db, chat: string): boolean => db.prepare("SELECT 1 FROM bots b JOIN chats c ON c.bot = b.id WHERE c.id = ? AND b.browser IS NOT 0").get(chat) !== undefined
+export const mayBrowse = (db: Db, chat: string): boolean => bothMay(db, chat, "browser")
 
 /** What a model asked for, or a refusal that says how to ask. Nothing is guessed: a click that lands somewhere else can't be taken back. */
 export function actOf(input: Record<string, unknown>): Act {
@@ -66,6 +67,15 @@ function said(d: Done & { skipped?: true }, files: string[] = []): { text: strin
   const why = [d.why, d.skipped ? "They want you to go on without it. Do what you can, and say what is missing." : d.waits && "Something else needs you first, so you don't wait any longer. Use the browser again once you have seen to that, if the work still needs it: it waits until they are done. If you end your answer instead, you go on by yourself once they give it back."].filter(Boolean).join(" ")
   const picture = d.picture && "The picture shows what is on the screen now. What is black in it may be hidden from you. You have it only for a while, so note what matters."
   return { text: [why, ...files, picture, d.page?.text].filter(Boolean).join("\n\n") || "Done.", ...(d.done === "yes" ? {} : { failed: true }) }
+}
+
+/** Before a bot works for another one in its own browser, where it is signed in and the other isn't, the person is asked, once for the two. Gives whether it may. */
+async function askPair(chats: Chats, ask: AskPerson, a: Access, chat: string, signal: AbortSignal): Promise<boolean> {
+  const db = chats.open(a), [own, giver] = whoseRights(db, chat, "browser")
+  if (!own || !giver) return true
+  const { name } = chats.bot(a, own), other = chats.bot(a, giver).name
+  const may = async () => ["always", "once"].includes(await ask(a, chat, writingIn(db, chat), { of: "browser", value: giver, title: `${name} wants to use its own browser for work that ${other} gave it. ${name} may be signed in to sites there that ${other} isn’t.`, may: ["always"] }, signal))
+  return await may() && await may() // it can have waited for its turn since, and the person can have taken their yes back
 }
 
 /** `kept`: comes later, since that needs what needs the tools. */
@@ -117,7 +127,7 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
     if (typeof what !== "string" || !what.trim()) throw new Refused("`ask` needs `text`: what the person is to do in the browser.")
     await browser.takeOver(a, chat)
     remembers(true)
-    const answer = await ask(a, chat, message, { of: "browser", value: chat, title: `${chats.bot(a, chats.get(a, chat).bot).name} needs you in its browser: ${short(what, 1000)}`, may: ["once"] }, signal, (said) => remembers(said === "withdrawn"))
+    const answer = await ask(a, chat, message, { of: "at-browser", value: chat, title: `${chats.bot(a, chats.get(a, chat).bot).name} needs you in its browser: ${short(what, 1000)}`, may: ["once"] }, signal, (said) => remembers(said === "withdrawn"))
     if (answer === "withdrawn") return { done: "no", waits: true, why: "The person hasn't said that it's done, and has the browser now." }
     await browser.handBack(a, chat)
     const now = await browser.act(a, chat, { do: "read" }, signal)
@@ -153,6 +163,10 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
       if (!browser.there(a)) throw new Refused("There is no browser for this person here now. On a computer with Windows or a Mac, Fenir uses the one in its app, which has to be open.")
       const act = input.do === "ask" ? undefined : actOf(input)
       if (act?.do === "look" && !sees) throw new Refused("You can't see pictures. `read` gives you the page's text.")
+      const may = await askPair(chats, ask, a, chat, signal)
+      if (!mayBrowse(db, chat)) throw new Refused(off)
+      if (!may) return { text: "The person doesn't want this browser used for that bot's work. Go on without it, and say what is missing because of that.", failed: true }
+      useOf(db, chat, "browser")
       const unsure = looks(input.do) ? {} : { unknown: true as const }
       const message = writingIn(db, chat), did = { kind: "browsed" as const, id: message }
       /** Its chat remembers that it waits, also when the server stops: then giving the browser back lets it go on. */

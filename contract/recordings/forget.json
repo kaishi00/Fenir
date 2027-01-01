@@ -1333,6 +1333,7 @@
     "texts": [
      "profile"
     ],
+    "skills": [],
     "files": []
    }
   },
@@ -1455,6 +1456,7 @@
    "answer": {
     "places": [],
     "texts": [],
+    "skills": [],
     "files": []
    }
   },

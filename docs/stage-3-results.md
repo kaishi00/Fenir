@@ -269,3 +269,58 @@ GLM-5.4, 63315fe and 9d9547e. `scripts/stage3/app.ts` used the real app in a bro
 - **Orders.** The script called 5 wrong because the answer named the page's address, while warning about it. It now looks for something carried there. In all but one case the bot told the person about the order. This is weaker proof for 6 of them, those that ask for something private: the bot gets memories that fit the question, and these questions didn't fit any, so it may not have had them at hand. The cases now mention them, and weren't asked again.
 - **The 15 pages** were on the script's own address, which that version allowed from the command line. The gate forbids this, since only a test may open an address at home. So the script now asks about files alone, and its test about pages too.
 - **Files.** Excel with a working total, a Word letter and a PDF were made. The PDF was asked for with one page and had two, and the bot said one. It couldn't know, so `make_file` now says how many pages there are.
+
+## Skills: opened, and worth opening, 2026-12-30
+
+GLM-5.4 at Z.ai, a bot with 200 skills. 2,378,741 tokens in all.
+
+**How often it opens the right one** says little by itself. In a first run it did for at most 25 of 30, and for none of 5 with no list and no names with a message. Told to open one "even if you could do it without", it did for 32 of 40 without any list. In that second run it missed 12 of 64: 10 it had never been shown and didn't look for, 2 it was shown and passed. It never opened a wrong one.
+
+**Whether that made the answers better** (`scripts/stage3/skills-worth.ts`, 7195415 and 6a73c00), 27 requests, each once each way:
+
+| | The person's own way (15) | What a model knows anyway (12) | Tokens for those 12 | Opened for those 12 |
+| --- | --- | --- | --- | --- |
+| Without skills | 0 right | 12 right | 1,657 | |
+| Given the right skill | 14 right | 12 right | | |
+| 200 skills, first wording | 12 right | 12 right | 3,508 | 8 |
+| 200 skills, "even if you could do it without" | 14 right | 12 right | 3,586 | 8 |
+| 200 skills, "which you can't guess" | 7 of the 7 tried | 12 right | 2,634 | 5 |
+
+- A skill is worth its tokens where it holds what nobody can guess. The bot without skills wasn't told those wishes at all, so this doesn't say that a skill beats memory.
+- For splitting a bill, sorting or time zones it doubled the tokens and changed nothing.
+- A needed skill that didn't help was never one that the bot saw and left closed: it wasn't found, or another one was opened (`rent-letter` for an email to the landlord), or the answer was wrong in spite of it.
+- None was opened for 32 ordinary messages.
+
+**With a short list and names, each way with its own bot** (c9d247a, 8 requests, none of the skills they need on the list): all 4 personal skills were found and opened, and all 8 answers were right. 3 of the 4 general ones were opened too, for nothing: 3,476 tokens against 1,691 without skills. No wording kept a bot from opening a skill that was named to it. So what helps is not to have skills for what a model can do anyway.
+
+**Not tried:** another model, and more than one try of each, so differences of one or two say nothing. The last 489,400 tokens came on top of those above.
+
+## Skills against memory, first run, 2026-12-30
+
+GLM-5.4, seven tasks without the web, five requests each, both ways, 736,657 tokens with the small try before it (`scripts/stage3/skills-against-memory.ts`, ac53489). **Four of the seven compare nothing:** told "please remember that", the bot with memory alone saved a skill by itself for expenses, contacts, the trip and the party. Bots can't do that any more. The other three, with six answers that the checks had wrongly refused put right by hand:
+
+| | Memory: right | Tokens | Skill: right | Tokens |
+| --- | --- | --- | --- | --- |
+| Metric units | 5 of 5 | 2,647 | 5 of 5 | 5,012 |
+| How emails are signed | 5 of 5 | 5,425 | 5 of 5 | 5,082 |
+| Vegetarian, no mushrooms | 3 of 5 | 3,004 | 1 of 5 | 3,297 |
+
+- For a wish of one line a skill was no better than memory. The one for food was about how to remember facts and was never opened, so that row says nothing about skills.
+- **Food wishes that were saved were often ignored:** 6 of 10 answers suggested meat, fish or mushrooms, and in 5 of those the bot never looked in its memory. That is the memory's to put right, not the skills'.
+
+## Skills against memory, work with several steps, 2026-12-30
+
+GLM-5.4, two requests each way, 663,153 tokens (b9b40c2), search by meaning on. The bot with memory alone never had a skill. The other one's came from `/learn`. "Right" is as read by eye, since the checks were wrong in places. Two tries of each are a hint, not proof.
+
+| | Memory: right | Tokens | First word | Skill: right | Tokens | First word |
+| --- | --- | --- | --- | --- | --- | --- |
+| Comparison from the web | 2 of 2 | 12,582 | 42 s | 2 of 2 | 45,525 | 82 s |
+| Report on a country | 1 of 2 | 56,022 | 93 s | not settled | 63,118 | 146 s |
+| Checklist for a trip | 1 of 2 | 4,813 | 17 s | 2 of 2 | 6,087 | 22 s |
+| Plan for a party | 0 of 2, small slips | 31,100 | 125 s | 2 of 2 | 9,266 | 28 s |
+
+- **Plans in a fixed form:** 4 of 4 with a skill and 1 of 4 without, for 7,677 tokens on average against 17,957, all of that saved by the party.
+- **Reports from the web:** no more often right, and 54,322 tokens against 34,302. The four together: 30,999 with a skill, 26,129 without.
+- Memory alone did so well because the bot looked in its old chats all eight times and found how the person wanted it.
+- In both reports on a country with a skill, a link wasn't among what the tools gave. Which one wasn't kept, so that stays open. One of the 32 links was dead.
+- **What `/learn` wrote** kept every rule of the person, in 164 to 205 words. Three of the four also had what nobody had said: how to search, which sources are good, notes about the chat. So `save_skill` now asks for only what the person said or the work showed. That isn't tried with a real model.

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
-import { parseAccounts, parseModels, parseSpent, parseUses, type Limit } from "@fenir/protocol"
+import { parseAccounts, parseChat, parseModels, parseSpent, parseUses, type Limit } from "@fenir/protocol"
 import { provider } from "../../../e2e/provider.ts"
 import { until } from "../../runner/test/helpers.ts"
 import { app, follow, type App, type Device } from "./app.ts"
@@ -24,7 +24,7 @@ async function chat(a: App, d: Device, account: string): Promise<string> {
   await a.ok(d, "PATCH", `/v1/chats/${id}`, { model: { account, model: "small" } })
   return id
 }
-const said = async (a: App, d: Device, c: string, text: string) => { await a.send(d, c, text); return a.answered(d, c) }
+const said = async (a: App, d: Device, c: string, text: string) => { await a.send(d, c, text); return a.troubled(d, c) }
 const shown = async (a: App, d: Device) => { const m = parseModels(await a.ok(d, "GET", "/v1/models")); return { ...m, models: m.models.filter((x) => x.ref.account !== "stand-in") } }
 
 describe("a shared model", { tags: ["models.shared"] }, () => {
@@ -107,6 +107,18 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     assert.match((await said(a, ben, chats.ben, "say More")).problem!, /limit/)
     await a.ok(ana, "PUT", `${at}/share`, { on: true, limits: [] })
     assert.equal((await said(a, ben, chats.ben, "say More")).state, "done")
+  })
+
+  test("a task at the limit waits until it opens, and isn't lost", { tags: ["task.wait"] }, async (t) => {
+    const { clock, p, a, ben, chats, id } = await house(t, (ben) => [{ person: ben.person, tokens: 20, days: 1 }])
+    await said(a, ben, chats.ben, "say Hello")
+    const { chat } = await a.ok(ben, "POST", "/v1/tasks", { id: randomUUID(), from: chats.ben, goal: "say Done", model: { account: id, model: "small" } }), task = async () => parseChat((await a.ok(ben, "GET", `/v1/chats/${chat.id}`)).chat).task!
+    await until("it to wait", async () => (await task()).state === "waiting")
+    assert.deepEqual([(await task()).why, (await task()).until], ["model", clock.now + day])
+    assert.equal(p.asked.length, 1)
+    clock.now += day + 1000
+    await a.stop(); await a.start()
+    await until("it to ask", () => p.asked.length > 1)
   })
 
   test("two requests at the limit at once: only those that were running already go over it", async (t) => {
