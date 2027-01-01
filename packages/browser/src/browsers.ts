@@ -131,6 +131,8 @@ const mostNotes = 20
 const arrivesMs = 10_000
 const pieceBytes = 1 << 20
 const actMs = 5000
+/** So often in a row can a picture fail before there is none. */
+const mostFailures = 3
 const loadMs = 15_000
 const refs = /^(f\d+)?e\d+$/
 const keys = /^((Control|Shift|Alt)\+)*(Enter|Tab|Backspace|Delete|Escape|Space|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right)|[a-zA-Z0-9])$/
@@ -620,8 +622,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   // What the bot reads
 
   /** What the page's fields hold that nobody may read. False if a part of the page didn't answer. */
-  async function gather(b: Browser, page: Page, focused = false): Promise<boolean> {
-    const all = await Promise.all(page.frames().map((f) => Promise.race([f.evaluate(valuesIn, focused).catch(() => f.isDetached() ? [] : undefined), pause(1500)])))
+  async function gather(b: Browser, page: Page, focused = false, ms = 1500): Promise<boolean> {
+    const all = await Promise.all(page.frames().map((f) => Promise.race([f.evaluate(valuesIn, focused).catch(() => f.isDetached() ? [] : undefined), pause(ms)])))
     for (const values of all) if (values) secretsOf(b.bot).add(...values)
     return all.every((v) => v !== undefined)
   }
@@ -655,14 +657,14 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     }
   }
 
-  /** What stands on the page that nobody may read, to be painted over. `same`: whether that is so a moment later too. Undefined if a part of the page didn't answer. */
+  /** What stands on the page that nobody may read, to be painted over. `same`: whether that is so a moment later too. Undefined if a part of the page didn't answer. On a busy computer that takes seconds for what is done at once otherwise. */
   async function covers(b: Browser, page: Page): Promise<{ over: Locator[]; same: string } | undefined> {
     const s = secretsOf(b.bot)
-    if (!await gather(b, page)) return
+    if (!await gather(b, page, false, actMs)) return
     const over: Locator[] = [], same: unknown[] = [], finds = placesOf(page.context())
     for (const f of page.frames()) {
       // The page tells what it has, and never hears what is looked for.
-      const found = await Promise.race([f.locator(`${finds}=all`).evaluateAll(wordsIn).catch(() => f.isDetached() ? [] : undefined), pause(1500)])
+      const found = await Promise.race([f.locator(`${finds}=all`).evaluateAll(wordsIn).catch(() => f.isDetached() ? [] : undefined), pause(actMs)])
       if (!found) return
       const hides = (text: string) => text !== "" && s.hide(text) !== text, has = found.map(([text]) => hides(text)), also: number[] = []
       // In a long text, one can stand in several elements next to each other.
@@ -696,13 +698,28 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   }
   /** The page in front as it is on the screen, or nothing if it can't be told what has to be painted over. */
   async function shoot(b: Browser, c: Chat, signal: AbortSignal | undefined): Promise<Shot | undefined> {
-    for (let tries = 0; tries < 4 && !signal?.aborted; tries++) {
-      const page = front(c)?.page, number = c.page, before = page && await covers(b, page)
-      if (!page || !before || c.turn !== "bot") return
-      const jpeg = await page.screenshot({ type: "jpeg", quality: 70, scale: "css", mask: before.over, maskColor: "#000000", timeout: actMs }).catch(() => undefined), after = jpeg && await covers(b, page)
-      if (!after || c.turn !== "bot") return
+    /** In a row. It changing is counted apart, in `changes`. */
+    let failures = 0
+    /** What failed is tried again, a little later each time. A page that took all its time for this one step and didn't answer is asked no more. */
+    const step = async <T>(run: () => Promise<T | undefined>): Promise<T | undefined> => {
+      const from = Date.now(), got = await run()
+      if (got === undefined) failures = Date.now() - from > actMs - 100 ? mostFailures : failures + 1
+      return got
+    }
+    for (let changes = 0; changes < 4 && failures < mostFailures && !signal?.aborted;) {
+      if (failures) await pause(200 * failures, undefined, { signal }).catch(() => {})
+      const page = front(c)?.page, number = c.page
+      if (!page || c.turn !== "bot" || signal?.aborted) return
+      const before = await step(() => covers(b, page))
+      if (c.turn !== "bot") return
+      if (!before) continue
+      const jpeg = await step(() => page.screenshot({ type: "jpeg", quality: 70, scale: "css", mask: before.over, maskColor: "#000000", timeout: actMs }).catch(() => undefined)), after = jpeg && await step(() => covers(b, page))
+      if (c.turn !== "bot") return
+      if (!after) continue
+      failures = 0
       const size = page.viewportSize() ?? await page.evaluate(() => { const w = globalThis as unknown as { innerWidth: number; innerHeight: number }; return { width: w.innerWidth, height: w.innerHeight } }).catch(() => undefined)
       if (size && c.page === number && after.same === before.same) return { jpeg: jpeg.toString("base64"), ...size }
+      changes++
     }
     return
   }

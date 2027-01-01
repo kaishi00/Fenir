@@ -337,21 +337,25 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
       ask(a, { do: "hold", bot, chat }, { signal }).catch(() => {}).finally(() => { d.now--; d.last = now() })
     },
     /** The person has it from now on, and nothing of the bot's goes on. */
-    takeOver: async (a: Access, chat: string): Promise<void> => { touched(a, chat); await ask(a, { do: "takeOver", bot: uses(a, chat), chat }) },
+    takeOver: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "takeOver", bot: uses(a, chat), chat }); touched(a, chat) },
     handBack: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "handBack", bot: botOf(a, chat), chat }) },
     /** Who has it. */
     turn: async (a: Access, chat: string): Promise<"bot" | "person"> => oneOf(await ask(a, { do: "turn", bot: botOf(a, chat), chat }), "turn", ["bot", "person"]),
-    /** They gave it back in the app, which only tells it here, maybe late. It can have moved since, and then they didn't keep it there either. Who has it now. */
-    async given(a: Access, chat: string): Promise<"bot" | "person"> {
+    /** They gave it back in the app `from`, which only tells it here, maybe late. It can have moved since, and then they didn't keep it there either. In another app they may have done something that this didn't hear of. Who has it now. */
+    async given(a: Access, chat: string, from: string): Promise<"bot" | "person"> {
       const bot = botOf(a, chat), who = async () => oneOf(await ask(a, { do: "turn", bot, chat }), "turn", ["bot", "person"]), now = await who() // it moves with that, if it has to
       const since = unheard.get(keyOf(a, bot))
-      if (now === "bot" || !since || since.has(chat)) return now
+      if (now === "bot" || !since || since.has(chat) || ![here, from].includes(appOf(a, bot) ?? here)) return now
       await ask(a, { do: "handBack", bot, chat })
       since.add(chat)
       return who()
     },
     /** False if it didn't count, because the person doesn't have the browser. */
-    input: async (a: Access, chat: string, input: Input): Promise<boolean> => { touched(a, chat); return await ask(a, { do: "input", bot: botOf(a, chat), chat, input }) === true },
+    input: async (a: Access, chat: string, input: Input): Promise<boolean> => {
+      const counts = await ask(a, { do: "input", bot: botOf(a, chat), chat, input }) === true
+      if (counts) touched(a, chat)
+      return counts
+    },
     /** Until `signal`. The next picture comes when `send` is done with one. */
     watch: async (a: Access, chat: string, send: (p: Picture) => Promise<void> | void, signal: AbortSignal): Promise<void> => {
       const bot = botOf(a, chat), all = watched.getOrInsertComputed(keyOf(a, bot), () => new Set())

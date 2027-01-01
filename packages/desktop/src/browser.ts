@@ -51,6 +51,7 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
           const s = shown
           if (s?.on?.contents !== c) return
           void s.pages.browsers.touch(s.bot, s.chat, how).catch(() => {})
+          forget((x) => x.chat === s.chat) // they have it again
           choose(s) // before the page opens anything for this very click
         },
       })
@@ -62,7 +63,7 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
   const doing: Doing = async (space, what, how) => {
     const w = object(what, "what")
     home = list(w.home, "home", (n) => text(n, "network"))
-    doors = list(w.doors, "doors", (d) => text(d, "door"))
+    doors = list(w.doors ?? [] /* an older Fenir names none */, "doors", (d) => text(d, "door"))
     const { pages } = await of(space), s = shown
     // It goes on elsewhere, so what is shown here would only be the old one. The person can bring it back.
     if (w.do === "leave" && s?.pages === pages && s.bot === w.bot) { hide(); tell({ chat: s.chat, problem: "This browser was opened somewhere else." }) }

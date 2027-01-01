@@ -20,7 +20,7 @@ route("browser-turn", "PUT", "/v1/chats/:chat/browser/turn", async (c) => {
   if (turn === "person") { await c.browser.takeOver(a, chat); return { turn } }
   const waited = c.browser.waited(a, chat)
   if (b.given !== true) await c.browser.handBack(a, chat)
-  else if (await c.browser.given(a, chat) === "person") return { turn: "person" }
+  else if (await c.browser.given(a, chat, c.session().id) === "person") return { turn: "person" }
   // What waits for it goes on by itself. Otherwise its bot may have stopped for that.
   if (!c.approvals.did(a, chat)) c.tasks.gaveBack(a, chat, () => waited)
   return { turn }
