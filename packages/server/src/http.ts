@@ -179,7 +179,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const has = () => new Set(tools.map((t) => t.name).filter((n) => n !== "search_web" || onWeb.on())), use = openSkillUse(chats, has, meaning, { ...o, roomOf: (a, chat) => roomIn(contextOf(a, chat)), could: (a, chat) => answers.could(a, chat) })
   const skills = openSkills(server, chats, has, (a) => { updates.tell("skills", a.person); use.changed(a) }, o.now), saves = openSkillSaves(chats, skills, use, meaning)
   const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now, (person) => updates.tell("tasks", person), (a, model) => models.find(a, model) !== undefined, contextOf), levelsOf = levelsIn(server, chats, pairing), levelOf = (a: Access, chat: string, doer?: string) => narrowest(levelsOf(a, chat, doer))
-  const work = openWork(server, chats, commands, runnerAsks, tasks, { ...o, levelOf, home: onWeb.home, changed: (person) => updates.tell("repositories", person) })
+  const work = openWork(server, chats, commands, runnerAsks, tasks, { ...o, levelOf, asks: askPerson(approvals, tasks), home: onWeb.home, changed: (person) => updates.tell("repositories", person) })
   const push = openWebPush(server, o), phones = openPhones(server, push, o), notices = openNotices(server, people, chats, { ...o, transports: [push, phones, ...o.transports ?? []] })
   const schedules = openSchedules(server, chats, tasks, { ...o, tell: (person) => updates.tell("schedules", person), came: notices.now })
   const follows = openFollows(chats, o)

@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 import { describe, test } from "node:test"
 import { until, windows } from "../../runner/test/helpers.ts"
 
@@ -312,6 +313,81 @@ describe("a bot that is to work in a repository which isn't there yet", { tags: 
   })
 })
 
+describe("a task whose newest code can't be had", { tags: ["code.newest"] }, () => {
+  const nowhere = (h: Awaited<ReturnType<typeof home>>) => { g(h.dir, "remote", "add", "origin", pathToFileURL(`${h.dir}-gone`).href) }
+  const first = [write("a.txt", "a\n")]
+
+  test("waits for the person, and begins from an older state only once they say so", async (t) => {
+    const h = await home(t, { level: "trusted" })
+    nowhere(h)
+    await h.add()
+    const task = await h.task(...first), q = await h.open(task)
+    assert.deepEqual([q.of, q.may, q.value], ["older", ["once"], pathToFileURL(`${h.dir}-gone`).href])
+    assert.match(q.command!, /ends with: Begin/)
+    assert.deepEqual([(await h.of(task)).state, (await h.of(task)).why], ["waiting", "approval"])
+    assert.ok(!fs.existsSync(h.work(task)))
+    await h.say(q, "once")
+    await h.ended(task)
+    assert.ok(fs.existsSync(path.join(h.work(task), "a.txt")))
+    assert.match(h.results(task)[0]!, /origin\/main can be older/)
+    assert.equal((await h.cards("approval", task)).length, 1)
+  })
+
+  test("begins from the newest after all if it can be had by then", async (t) => {
+    const h = await home(t)
+    nowhere(h)
+    await h.add()
+    const task = await h.task(...first), q = await h.open(task)
+    g(h.dir, "clone", "-q", "--bare", h.dir, `${h.dir}-gone`)
+    await h.say(q, "once")
+    await h.ended(task)
+    assert.doesNotMatch(h.results(task)[0]!, /older/)
+  })
+
+  test("begins nothing after a no, and asks again when the task goes on", async (t) => {
+    const h = await home(t)
+    nowhere(h)
+    await h.add()
+    const task = await h.task(...first)
+    await h.say(await h.open(task), "declined")
+    await h.ended(task)
+    assert.match(h.results(task)[0]!, /doesn't want this to begin from older code/)
+    assert.ok(!fs.existsSync(h.work(task)))
+    await h.more(task, ...first)
+    await h.open(task)
+  })
+
+  test("the question outlives a restart", async (t) => {
+    const h = await home(t)
+    nowhere(h)
+    await h.add()
+    const task = await h.task(...first), q = await h.open(task)
+    await h.restart()
+    h.steps.push(...first)
+    await h.say(q, "once")
+    await h.ended(task)
+    assert.ok(fs.existsSync(path.join(h.work(task), "a.txt")))
+    assert.equal((await h.cards("approval", task)).length, 1)
+  })
+
+  test("several that need the copy at once ask once", async (t) => {
+    const h = await home(t), { ask } = h.a.ai
+    nowhere(h)
+    await h.add()
+    let asked = false
+    h.a.ai.ask = async (r) => {
+      if (asked || !r.system.includes("# The task") || !r.tools.length) return ask(r)
+      asked = true
+      return { text: "", calls: [{ id: "r1", name: "read_file", input: { path: "tea.txt" } }, { id: "r2", name: "search_files", input: {} }], tokens: { input: 20, output: 5, cached: 0 }, cut: false, kept: "{}" }
+    }
+    const task = await h.task()
+    await h.say(await h.open(task), "once")
+    await h.ended(task)
+    assert.equal((await h.cards("approval", task)).length, 1)
+    assert.match(h.results(task).join("\n"), /Lines 1 to 2[^]*tea\.txt/)
+  })
+})
+
 describe("a bot that wants to bring its changes in", () => {
   test("asks each time, for exactly what is there then", { tags: ["code.ask"] }, async (t) => {
     const h = await home(t)
@@ -362,7 +438,8 @@ describe("a bot that wants to bring its changes in", () => {
   test("says where a push really goes, and a yes to one thing isn't one to another", { tags: ["code.ask", "code.push"] }, async (t) => {
     const h = await home(t), to = "https://localhost:1/theirs", push = { name: "repository", input: { do: "push" } }
     await h.add()
-    g(h.dir, "remote", "add", "origin", "https://localhost:1/mine") // it had none when it was added
+    g(h.dir, "remote", "add", "origin", pathToFileURL(h.dir).href)
+    g(h.dir, "remote", "set-url", "--push", "origin", "https://localhost:1/mine") // it had none when it was added
     g(h.dir, "remote", "set-url", "--push", "origin", to)
     const task = await h.task(write("a.txt", "a\n"), push, { name: "repository", input: { do: "pull_request", title: "Tea" } }), q = await h.open(task)
     assert.deepEqual([q.of, q.value], ["push", to])
@@ -380,7 +457,8 @@ describe("a bot that wants to bring its changes in", () => {
   test("nothing goes out, and nothing is asked, once commands were turned off while it got ready", { tags: ["code.ask"] }, async (t) => {
     for (const level of ["contained", "trusted"] as const) {
       const h = await home(t, { level, setup: "sleep 2" })
-      g(h.dir, "remote", "add", "origin", "https://localhost:1/mine")
+      g(h.dir, "remote", "add", "origin", pathToFileURL(h.dir).href)
+      g(h.dir, "remote", "set-url", "--push", "origin", "https://localhost:1/mine")
       await h.add()
       const { bot } = h.a.db(h.ana).prepare("SELECT bot FROM chats WHERE id = ?").get(h.chat)!
       if (level === "contained") h.a.db(h.ana).prepare("INSERT INTO allowed (bot, of, value, title, at) VALUES (?, 'push', 'https://localhost:1/mine', 'x', 1)").run(bot!)
@@ -398,7 +476,8 @@ describe("a bot that wants to bring its changes in", () => {
 
   test("a question about a push goes when the bot's setting changes", { tags: ["code.ask"] }, async (t) => {
     const h = await home(t)
-    g(h.dir, "remote", "add", "origin", "https://localhost:1/mine")
+    g(h.dir, "remote", "add", "origin", pathToFileURL(h.dir).href)
+    g(h.dir, "remote", "set-url", "--push", "origin", "https://localhost:1/mine")
     await h.add()
     const task = await h.task(write("a.txt", "a\n"), { name: "repository", input: { do: "push" } }), q = await h.open(task)
     await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.a.db(h.ana).prepare("SELECT bot FROM chats WHERE id = ?").get(task)!.bot}`, { commands: "off" })
