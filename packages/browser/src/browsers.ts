@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
-import { placesOf, startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page } from "./box.ts"
+import { placesOf, startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page, type Response } from "./box.ts"
 import { openKept, type Kept as KeptTabs } from "./kept.ts"
 import { NoBrowser, type Place } from "./place.ts"
 import { openSecrets, valuesIn, wordsIn, type Secrets } from "./secrets.ts"
@@ -586,7 +586,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (!tab) return no("No page is open.")
       const { page } = tab
       if (signal.aborted) return no("This was stopped.")
-      const offered = Promise.withResolvers<void>(), heard = () => offered.resolve(), answer = () => { answered = true }
+      const offered = Promise.withResolvers<void>(), heard = () => offered.resolve(), answer = (r: Response) => { answered ||= r.request().isNavigationRequest() } // not what the page before still loads
       let answered = false
       page.once("download", heard)
       page.on("response", answer)

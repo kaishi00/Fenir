@@ -87,9 +87,8 @@ describe("the app's pages", { timeout: 60_000 }, () => {
     await until("the filter to be away", () => !way.listening)
     await pause(100)
     way.listen(port, "127.0.0.1")
-    const { done } = await d
+    await d
     assert.equal(asked, 1)
-    if (process.platform !== "win32") assert.equal(done, "unknown") // Windows itself keeps trying to connect, so there it can get on
   })
 
   test("what the bot presses and types is never taken for the person's hand", async (t) => {

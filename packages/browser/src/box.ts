@@ -14,7 +14,7 @@ import { chromium, selectors, type BrowserContext, type ConnectOverCDPTransport 
 import { NoBrowser, type Place } from "./place.ts"
 import { placesIn } from "./secrets.ts"
 
-export type { BrowserContext, CDPSession, Dialog, Download, Frame, Locator, Page } from "playwright-core"
+export type { BrowserContext, CDPSession, Dialog, Download, Frame, Locator, Page, Response } from "playwright-core"
 
 /** How a picture's covered places are found. It runs beside the page's own scripts, which can't see or change it. */
 let placed: Promise<void> | undefined
