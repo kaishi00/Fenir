@@ -12,7 +12,7 @@ import type { Home } from "@fenir/home"
 export type Opened = { address: string; type: string; charset?: string; bytes: Buffer<ArrayBuffer> }
 type Ip = { address: string; family: number }
 
-const mostRedirects = 5, longestMs = 10_000, mostBytes = (type: string, start: Buffer) => (/pdf$/.test(type) || (!type && start.toString("latin1", 0, 5) === "%PDF-") ? 25 : 5) * 2 ** 20
+const mostRedirects = 5, longestMs = 10_000, mostBytes = (type: string, start: Buffer) => (/pdf$|^image\//.test(type) || (!type && start.toString("latin1", 0, 5) === "%PDF-") ? 25 : 5) * 2 ** 20
 const unpacks: Record<string, () => zlib.Unzip | zlib.BrotliDecompress | zlib.ZstdDecompress> = { gzip: zlib.createUnzip, "x-gzip": zlib.createUnzip, deflate: zlib.createUnzip, br: zlib.createBrotliDecompress, zstd: zlib.createZstdDecompress }
 
 /** An address in the one form it is compared in: without what is after `#`. Undefined if it is none, or has a name or a password in it. */

@@ -26,14 +26,14 @@ test("headings, paragraphs, lists, tables, code and links", () => same({
   "<div>a<div>b</div>c</div><span>d</span> <i>e</i>": "a\n\nb\n\nc\n\nd e",
 }))
 
-test("pictures that say what they show get a number, and the others are left out", { tags: ["web.picture"] }, () => {
+test("the pictures of a page get a number, and signs, buttons and decorations are left out", { tags: ["web.picture"] }, () => {
   const page = `<p>Beans <img src=/a.jpg alt="A [red] bean"> grow.</p><a href=/large><img src=b.png srcset="b-1.png 400w, b-2.png 1200w, b-3.png 3000w" alt="The garden"></a>
     <figure><img data-src=/c.webp src="data:image/gif;base64,AA"><figcaption>In May <a href=/x>there</a></figcaption></figure><img src=/a.jpg alt="Again">
-    <img src=/none.jpg><img src=/icon.png alt="Search" width=16><img src=/logo.svg alt="Our logo"><img src="javascript:go()" alt="Nothing here"><p>End`
+    <img src=/garden%20plan.jpg><img src=/line.jpg alt=""><img src=/count?id=7><img src=/icon.png alt="Search" width=16><img src=/logo.svg alt="Our logo"><img src="javascript:go()" alt="Nothing here"><p>End`
   const got = read(bytes(page), { address: "https://example.org/a/b" })
-  assert.equal(got.texts[0]!.text, "Beans [picture 1: A red bean] grow.\n\n[picture 2: The garden]\n\n[picture 3: In May there]\n\nIn May [there](https://example.org/x)\n\n[picture 1: Again]\n\nEnd")
-  assert.deepEqual(got.pictures!.map((p) => p.address), ["https://example.org/a.jpg", "https://example.org/a/b-2.png", "https://example.org/c.webp"])
-  assert.equal(read(bytes(Array.from({ length: 40 }, (_, i) => `<img src=/${i}.jpg alt="Number ${i}">`).join("")), { address: "https://example.org/" }).pictures!.length, 30)
+  assert.equal(got.texts[0]!.text, "Beans [picture 1: A red bean] grow.\n\n[picture 2: The garden]\n\n[picture 3: In May there]\n\nIn May [there](https://example.org/x)\n\n[picture 1: Again] [picture 4: file garden plan.jpg]\n\nEnd")
+  assert.deepEqual(got.pictures!.map((p) => p.address), ["https://example.org/a.jpg", "https://example.org/a/b-2.png", "https://example.org/c.webp", "https://example.org/garden%20plan.jpg"])
+  assert.equal(read(bytes(Array.from({ length: 40 }, (_, i) => `<img src=/${i}.jpg alt="Number ${i}">`).join("")), { address: "https://example.org/" }).pictures!.length, 40)
 })
 
 test("unusual pictures: their sizes, captions, links and places", { tags: ["web.picture"] }, () => {

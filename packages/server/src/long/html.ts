@@ -17,8 +17,8 @@ const around = set("nav header footer aside search"), aroundRoles = set("navigat
 /** As in browsers. What is nested deeper stays at that depth. */
 const deepest = 500
 const mostLinks = 5000, longestLink = 2000
-/** Pictures of a page that a bot is told of, and what is said of each at most, in letters. */
-const mostPictures = 30, longestWords = 100
+/** What a bot is told of a picture, in letters. */
+const longestWords = 100
 /** With a side shorter than this it is a sign or a button. */
 const smallest = 80, goodWide = 1000
 
@@ -165,7 +165,7 @@ const holdsBlocks = (e: Element): boolean => within(e).some((c) => blocks.has(c.
 
 /** `shows`: its pictures get a place in the text. `loose`: menus and what else is around the text too, for a page that has nothing without them. */
 function writer(base: string | undefined, loose: boolean, shows: boolean) {
-  const links = new Set<string>(), pictures: { address: string; words: string }[] = []
+  const links = new Set<string>(), pictures: { address: string; words: string }[] = [], numbers = new Map<string, number>()
   /** What is written under the picture that is being read. */
   let under = ""
   /** All of a picture's sizes. An address can hold commas and be very long, so this goes through it only once. */
@@ -190,15 +190,23 @@ function writer(base: string | undefined, loose: boolean, shows: boolean) {
     }
     return undefined
   }
-  /** What stands for a picture in the text. Only for one that says what it shows, on a page: those of a file can't be shown. */
+  /** What stands for a picture in the text, on a page: those of a file can't be shown. One that says nothing of itself goes by the name of its file. An empty `alt` is the page saying that it only decorates. */
   function picture(e: Element): string {
     if (!shows) return ""
-    const words = (e.attributes.get("alt")?.trim() || under).replace(/[[\]\s]+/g, " ").trim().slice(0, longestWords).trim().toWellFormed(), short = (key: string) => Number(e.attributes.get(key) || smallest) < smallest
-    if ((words.match(/\p{L}/gu)?.length ?? 0) < 2 || short("width") || short("height")) return ""
+    const alt = e.attributes.get("alt")?.trim(), short = (key: string) => Number(e.attributes.get(key) || smallest) < smallest
+    if ((alt === "" && !under) || short("width") || short("height")) return ""
     const from = source(e)
-    if (from === undefined || (pictures.length >= mostPictures && !pictures.some((p) => p.address === from))) return ""
-    const there = pictures.findIndex((p) => p.address === from)
-    return `[picture ${there < 0 ? pictures.push({ address: from, words }) : there + 1}: ${words}]`
+    if (from === undefined) return ""
+    let words = alt || under
+    if ((words.match(/\p{L}/gu)?.length ?? 0) < 2) {
+      const file = /[^/]+\.(?:jpe?g|png|gif|webp)$/i.exec(new URL(from).pathname)?.[0]
+      if (!file) return ""
+      try { words = `file ${decodeURIComponent(file)}` } catch { words = `file ${file}` }
+    }
+    words = words.replace(/[[\]\s]+/g, " ").trim().slice(0, longestWords).trim().toWellFormed()
+    let nr = numbers.get(from)
+    if (nr === undefined) numbers.set(from, nr = pictures.push({ address: from, words }))
+    return `[picture ${nr}: ${words}]`
   }
   function address(e: Element): string | undefined {
     const href = e.attributes.get("href")?.trim()
