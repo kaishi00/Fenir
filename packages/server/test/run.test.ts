@@ -351,7 +351,7 @@ describe("a bot whose commands are in a box", () => {
     await h.a.answered(h.ana, h.chat)
     await h.use({ command: "x", sites: ["192.168.1.5", "example.org"] })
     const q = await h.open()
-    assert.equal(q.value, "192.168.1.5")
+    assert.deepEqual([q.value, q.web], ["192.168.1.5", true])
     // Turned off while the question is open, a yes to that is none to the web.
     await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { web: false })
     await h.say(q, "once")

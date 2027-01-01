@@ -42,9 +42,10 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
   const isOpen = (a: Access, r: Row) => r.answer === null && (r.later !== null || waiting.has(key(a, r.id)))
   /** A task's name is looked up, since it can change or be forgotten. */
   const titled = (db: Db, r: Row) => { const t = r.of === "resume" && db.prepare("SELECT title FROM chats WHERE id = ?").get(r.value); return t ? `“${titleFor(db, r.value, t.title as string)}” was stopped. Let it go on?` : r.title }
+  const asked = (l: Later, of: Shown["of"]) => ({ command: l.command, ...(of === "site" && (l.what as { web?: true }).web ? { web: true as const } : {}) })
   const shown = (a: Access, r: Row): Shown => ({
     kind: "approval", id: r.id, of: r.of, value: r.value, title: titled(chats.open(a), r), may: JSON.parse(r.may) as Shown["may"],
-    ...(r.later !== null && r.of !== "command" ? { command: (JSON.parse(r.later) as Later).command } : {}), answer: r.answer ?? (isOpen(a, r) ? "open" : "withdrawn"),
+    ...(r.later !== null && r.of !== "command" ? asked(JSON.parse(r.later) as Later, r.of) : {}), answer: r.answer ?? (isOpen(a, r) ? "open" : "withdrawn"),
   })
   const each = (of: Shown["of"], value: string) => (of === "site" ? value.split(" ") : [value])
   chats.showsDid("approval", (a, id) => { const r = find(chats.open(a), id); return r && shown(a, r) })

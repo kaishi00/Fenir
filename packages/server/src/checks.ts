@@ -1,5 +1,7 @@
 // A command on the clock, without a model and with nobody there. It has the walls of a command that its bot
 // runs in a chat, and what would need the person's yes there doesn't run here: only what they always allow does.
+// Its person said yes to exactly this command, and whether its bot had read a stranger's text before isn't looked at again.
+// So whoever asks for that yes says that it reaches any public site while the bot may use the web.
 // It belongs to the Bot Chat, so what is forgotten and deleted reaches it, and has a folder of its schedule's own.
 import type { Outcome } from "@fenir/protocol"
 import type { Approvals } from "./approvals.ts"
