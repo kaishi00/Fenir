@@ -128,7 +128,7 @@ function Acts({ of }: { of: Resulted }) {
 }
 
 /** `task`: whether it is in one, which goes on when someone writes to it. Not known until the chat is loaded. */
-export const Reply = memo(function Reply({ of: m, bot, models, last, task }: { of: Answer; bot: Bot | undefined; models: Models | undefined; last: boolean; task: boolean | undefined }) {
+export const Reply = memo(function Reply({ of: m, bot, models, last, newest, task }: { of: Answer; bot: Bot | undefined; models: Models | undefined; last: boolean; newest: boolean; task: boolean | undefined }) {
   const told = useStore(line, (l) => l.told), all = useRef<HTMLElement>(null)
   const writing = m.state === "writing", came = useRef(writing || (last && sentAt.has(m.chat))) /* one can also be refused at once */, model = nameOf(models, m.model), end = ends[m.state], web = m.did?.find((d) => d.kind === "web"), count = tokens(m.count)
   useLayoutEffect(() => {
@@ -139,7 +139,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task }: { o
   const card = useRef<HTMLDivElement>(null), { menu, below } = useMessageMenu({ bot: bot?.id, chat: m.chat, message: m.id, text: m.text, whose: "this answer" })
   useLayoutEffect(() => { if (came.current && end) rise(card.current) }, [end])
   return <article className="reply" ref={all} aria-busy={writing}>
-    <p className="reply-name"><Face bot={bot} moves={last} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
+    <p className="reply-name"><Face bot={bot} moves={newest} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     {m.text && <Markdown text={m.text} live={writing} />}
     {writing && <Now asks={!!m.did?.some((d) => d.kind === "approval" && d.of !== "resume" /* nothing waits for that */ && d.answer === "open")} lost={told} wrote={m.text !== ""} model={model} site={web?.now?.site} queued={!!m.did?.some((d) => d.kind === "browsed" && d.queued)} />}
     {m.did && <MadeFiles of={m.did.filter((d) => d.kind === "made")} />}

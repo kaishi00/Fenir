@@ -4,7 +4,7 @@
 import { object, parseBot, type Bot } from "@fenir/protocol"
 import { useEffect } from "react"
 import { line } from "../chats/connection.ts"
-import { loading } from "../chats/load.ts"
+import { awaited } from "../chats/load.ts"
 import * as saves from "../chats/saves.ts"
 import { app, asMe, onGoneBot, Over, putBots } from "../chats/state.ts"
 import { newId } from "../ids.ts"
@@ -21,8 +21,15 @@ const here = store<Record<string, Here>>({})
 /** By the bot. */
 export const given = store<Record<string, saves.Given>>({})
 let blobs: Record<string, saves.Kept> = {}, whose = ""
+/** This browser couldn't keep what was chosen, so it is gone with the page. */
+export const unkept = store(false)
 
-const showable = async (b: Blob, at = -Infinity): Promise<Url> => { const url = URL.createObjectURL(b), i = new Image(); i.src = url; await i.decode().catch(() => {}); return { url, at } } // decoded, so that nothing blinks
+/** Decoded, so that nothing blinks. Throws if it is no picture. */
+async function showable(b: Blob, at = -Infinity): Promise<Url> {
+  const url = URL.createObjectURL(b), i = new Image()
+  i.src = url
+  try { await i.decode(); return { url, at } } catch (e) { URL.revokeObjectURL(url); throw e }
+}
 async function put(id: string, now: saves.Kept, at?: number): Promise<void> {
   const mine = whose, more: Here = {}
   for (const kind of ["still", "moving"] as const) if (now[kind] && !here.get()[id]?.[kind]) more[kind] = await showable(now[kind], at)
@@ -30,7 +37,7 @@ async function put(id: string, now: saves.Kept, at?: number): Promise<void> {
   blobs[id] = { ...blobs[id], ...now }
   here.set({ ...here.get(), [id]: { ...here.get()[id], ...more } })
 }
-const write = (faces: Record<string, saves.Kept | undefined>, g: Record<string, saves.Given | undefined> = {}): void => { if (whose) void saves.writeFaces(whose, faces, g).catch(() => {}) }
+const write = (faces: Record<string, saves.Kept | undefined>, g?: Parameters<typeof saves.writeFaces>[2]): void => { if (whose) void saves.writeFaces(whose, faces, g).then(() => { if (g) unkept.set(false) }, () => { if (g?.now) unkept.set(true) }) }
 /** What no bot has any more goes. */
 function tidy(): void {
   const { listed, data } = app.get(), used = new Set([...Object.values(data.bots).map((b) => b.picture?.id), ...Object.values(given.get()).map((g) => g.id)]), over = Object.keys(here.get()).filter((id) => !used.has(id))
@@ -47,15 +54,19 @@ export async function beginPictures(person: string, still: () => boolean): Promi
   const reading = saves.readFaces(person).then(async (s) => {
     if (!still()) return
     given.set({ ...Object.fromEntries(Object.entries(s.given).map(([b, g]) => [b, g.how === "saving" ? { ...g, how: "waits" as const } : g])), ...given.get() })
-    await Promise.all([...Object.entries(s.faces), ...Object.values(s.given).flatMap((g) => (g.made ? [[g.id, shown(g.made)] as const] : []))].map(([id, k]) => put(id, k)))
+    sendPictures() // this may be later than the connection
+    const all = [...Object.entries(s.faces), ...Object.values(s.given).flatMap((g) => (g.made ? [[g.id, shown(g.made)] as const] : []))], broken = (id: string) => () => { if (still()) write({ [id]: undefined }) } // it is fetched again
+    await Promise.all(all.map(([id, k]) => put(id, k.still ? { still: k.still } : {}).then(() => { if (k.moving) void put(id, k).catch(broken(id)) }, broken(id))))
   }).catch(() => {}) // it isn't allowed here. The server has them
-  await Promise.race([reading, new Promise((r) => setTimeout(r, 1000))])
+  await Promise.race([reading, new Promise((r) => setTimeout(r, 200))]) // the chats don't wait for them
 }
 /** Nothing of this person stays. */
 export function endPictures(): void {
   whose = ""
   going?.abort()
   clearTimeout(later)
+  clearTimeout(anew)
+  unkept.set(false)
   wanted.clear()
   failed.clear()
   running.clear()
@@ -66,19 +77,25 @@ export function endPictures(): void {
 }
 
 // Fetching.
-type Want = { bot: string; id: string; kind: "still" | "moving" }
+/** `n`: how many faces wait for it. */
+type Want = { bot: string; id: string; kind: "still" | "moving"; n: number }
 const wanted = new Map<string, Want>(), failed = new Set<string>()
 /** Goes up when what failed is worth another try. */
 const round = store(0)
-let going: AbortController | undefined
-function want(w: Want): void {
-  const key = `${w.kind} ${w.id}`
-  if (here.get()[w.id]?.[w.kind] || failed.has(key)) return
+let going: AbortController | undefined, anew: ReturnType<typeof setTimeout> | undefined, misses = 0
+/** What it gives takes that back. */
+function want(bot: string, id: string, kind: Want["kind"]): (() => void) | undefined {
+  const key = `${kind} ${id}`
+  if (here.get()[id]?.[kind] || failed.has(key)) return
+  const w = wanted.get(key) ?? { bot, id, kind, n: 0 }
+  w.n++
   wanted.set(key, w)
   void next()
+  return () => { if (!--w.n && wanted.get(key) === w) wanted.delete(key) }
 }
+function anewNow(): void { clearTimeout(anew); if (failed.size) { failed.clear(); round.set(round.get() + 1) } }
 async function next(): Promise<void> {
-  if (going || !whose || loading.get().length) return
+  if (going || !whose || awaited.get()) return
   const [key, w] = [...wanted].find(([, x]) => x.kind === "still") ?? [...wanted][0] ?? []
   if (!w || !key) return
   const mine = whose, stop = going = new AbortController()
@@ -93,25 +110,27 @@ async function next(): Promise<void> {
     await put(w.id, { [w.kind]: blob }, performance.now())
     write({ [w.id]: blobs[w.id] })
     wanted.delete(key)
+    misses = 0
     tidy()
-  } catch { if (late || !stop.signal.aborted) { wanted.delete(key); failed.add(key) } } finally { clearTimeout(timer); if (going === stop) going = undefined; if (mine === whose) void next() }
+  } catch { if (late || !stop.signal.aborted) { wanted.delete(key); failed.add(key); if (mine === whose) { clearTimeout(anew); anew = setTimeout(anewNow, Math.min(600_000, 5_000 * 2 ** misses++)) } } } finally { clearTimeout(timer); if (going === stop) going = undefined; if (mine === whose) void next() }
 }
 // Whoever opens a chat waits for that. Its messages get the whole connection, and this begins again after them.
-loading.on(() => { if (loading.get().length) going?.abort(); else void next() })
+awaited.on(() => { if (awaited.get()) going?.abort(); else void next() })
 let on = line.get().on
-line.on(() => { const was = on; on = line.get().on; if (!on || was) return; if (failed.size) { failed.clear(); round.set(round.get() + 1) } sendPictures() })
+line.on(() => { const was = on; on = line.get().on; if (!on || was) return; anewNow(); sendPictures() })
 
 // Giving a bot one.
 const shown = (m: Made): saves.Kept => ({ still: m.still, ...(m.moving ? { moving: m.moving } : {}) })
 function set(bot: string, g: saves.Given | undefined): void {
-  const { [bot]: _, ...rest } = given.get()
+  const { [bot]: before, ...rest } = given.get()
   given.set(g ? { ...rest, [bot]: g } : rest)
-  write({}, { [bot]: g })
+  write({}, { bot, now: g, ...(before && (!g || g.id === before.id) ? { of: before.id } : {}) })
 }
 /** Shows at once. `held`: the bot isn't made yet, and it goes once that is. Null takes the picture away. */
 export async function give(bot: string, made: Made | null, held = false): Promise<void> {
-  const id = newId()
+  const id = newId(), mine = whose
   if (made) await put(id, shown(made))
+  if (mine !== whose) return // they signed out meanwhile
   if (held && !made) { set(bot, undefined); return }
   set(bot, { id, made, how: held ? "held" : "saving" })
   if (!held) void save(bot)
@@ -125,9 +144,11 @@ async function save(bot: string): Promise<void> {
   const mine = whose, ask = asMe()
   try {
     for (let g: saves.Given | undefined; (g = given.get()[bot]) && g.how !== "refused";) {
-      if (g.how !== "saving") set(bot, g = { ...g, how: "saving" })
+      // Asked again, it says what there was the first time, so it doesn't undo what another device did since.
+      const again = g.was === undefined ? "" : `was=${g.was ?? ""}`
+      set(bot, g = { ...g, how: "saving", was: g.was === undefined ? app.get().data.bots[bot]?.picture?.id ?? null : g.was })
       const { id, made } = g
-      const said = made ? await ask("PUT", `/v1/bots/${bot}/picture?id=${id}&still=${made.still.size}`, await new Blob([made.still, ...(made.moving ? [made.moving] : [])]).arrayBuffer(), 600_000) : await ask("DELETE", `/v1/bots/${bot}/picture`)
+      const said = made ? await ask("PUT", `/v1/bots/${bot}/picture?id=${id}&still=${made.still.size}${again && `&${again}`}`, await new Blob([made.still, ...(made.moving ? [made.moving] : [])]).arrayBuffer(), 600_000) : await ask("DELETE", `/v1/bots/${bot}/picture${again && `?${again}`}`)
       if (mine !== whose) return
       if (made) write({ [id]: blobs[id] })
       putBots([parseBot(object(said, "answer").bot)])
@@ -154,6 +175,15 @@ export function sendPictures(): void {
   for (const [bot, g] of Object.entries(given.get())) if ((g.how === "waits" && line.get().on) || (g.how === "held" && Object.hasOwn(app.get().data.bots, bot))) void save(bot)
 }
 onGoneBot((bot) => { if (given.get()[bot]) set(bot, undefined) })
+// A bot was made, got another picture or went, maybe on another device.
+let bots = app.get().data.bots
+app.on(() => {
+  if (bots === app.get().data.bots) return
+  bots = app.get().data.bots
+  if (!whose) return
+  for (const [bot, g] of Object.entries(given.get())) if (g.how === "held" && Object.hasOwn(bots, bot)) void save(bot)
+  tidy()
+})
 
 /** Which one shows: what was chosen here last, or else the server's. */
 const now = (g: saves.Given | undefined, bot: Who | undefined): Bot["picture"] => (g && g.how !== "refused" ? (g.made ? { id: g.id, moves: g.made.moving !== null } : undefined) : bot?.picture)
@@ -163,8 +193,8 @@ export function usePicture(bot: Who | undefined, moves: boolean): { url: string;
   const g = useStore(given, (all) => (bot ? all[bot.id] : undefined)), p = now(g, bot), move = !useCalm() && moves && p?.moves === true, all = useStore(here, (h) => (p ? h[p.id] : undefined)), again = useStore(round)
   useEffect(() => {
     if (!bot || !p) return
-    if (!all?.still) want({ bot: bot.id, id: p.id, kind: "still" })
-    if (move && !all?.moving) want({ bot: bot.id, id: p.id, kind: "moving" })
+    const still = all?.still ? undefined : want(bot.id, p.id, "still"), moving = move && !all?.moving ? want(bot.id, p.id, "moving") : undefined
+    return () => { still?.(); moving?.() }
   }, [bot?.id, p?.id, move, all, again])
   const u = (move && all?.moving) || all?.still
   return u && { url: u.url, news: u === all?.still && performance.now() - u.at < 400 }

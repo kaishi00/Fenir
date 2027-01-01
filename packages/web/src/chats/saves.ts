@@ -40,9 +40,10 @@ const open = () => opening ??= new Promise<IDBDatabase>((done, fail) => {
   r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); opening = undefined }; done(r.result) }
   r.onerror = () => { opening = undefined; fail(r.error) }
 })
-async function shelfFor<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => T): Promise<T> {
+/** `asks`: what it does goes by what it finds there, so it isn't done yet when `f` is. */
+async function shelfFor<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => T, asks = false): Promise<T> {
   const t = (await open()).transaction(shelf, mode), got = f(t.objectStore(shelf))
-  if (mode === "readwrite") t.commit() // now, so that it also holds when the page goes the next moment
+  if (mode === "readwrite" && !asks) t.commit() // now, so that it also holds when the page goes the next moment
   await new Promise<void>((done, fail) => { t.oncomplete = () => done(); t.onabort = t.onerror = () => fail(t.error) })
   return got
 }
@@ -101,7 +102,7 @@ export const dropPicture = (id: string): Promise<unknown> => shelfFor("readwrite
 /** A bot's picture, by its ID, as far as it was fetched. */
 export type Kept = { still?: Blob; moving?: Blob }
 /** What someone chose for a bot that the server doesn't have yet. `made`: null takes its picture away. `held`: the bot isn't made yet. */
-export type Given = { id: string; made: { still: Blob; moving: Blob | null } | null; how: "held" | "saving" | "waits" | "refused"; why?: string }
+export type Given = { id: string; made: { still: Blob; moving: Blob | null } | null; how: "held" | "saving" | "waits" | "refused"; why?: string; /** The picture there was when it first went, null if none. It may have come already. */ was?: string | null }
 const begins = (word: string) => IDBKeyRange.bound(`${word} `, `${word} \uffff`)
 /** Only this person's. */
 export async function readFaces(person: string): Promise<{ faces: Record<string, Kept>; given: Record<string, Given> }> {
@@ -109,9 +110,15 @@ export async function readFaces(person: string): Promise<{ faces: Record<string,
   const by = (keys: IDBRequest, values: IDBRequest) => Object.fromEntries((keys.result as string[]).map((k, i) => [k.slice(k.indexOf(" ") + 1), values.result[i]]))
   return whose!.result === person ? { faces: by(all[0]!, all[1]!), given: by(all[2]!, all[3]!) } : { faces: {}, given: {} }
 }
-/** Undefined: it goes. */
-export const writeFaces = (person: string, faces: Record<string, Kept | undefined>, given: Record<string, Given | undefined> = {}): Promise<unknown> => shelfFor("readwrite", (s) => {
+/** Undefined: it goes. `of`: only if this is the one that is kept there, since another tab may have a newer one. */
+export const writeFaces = (person: string, faces: Record<string, Kept | undefined>, given?: { bot: string; now: Given | undefined; of?: string }): Promise<unknown> => shelfFor("readwrite", (s) => {
   s.put(person, "person")
-  for (const [word, all] of [["face", faces], ["given", given]] as const) for (const [id, x] of Object.entries(all)) if (x) s.put(x, `${word} ${id}`); else s.delete(`${word} ${id}`)
-})
+  const put = (key: string, x: Kept | Given | undefined) => { if (x) s.put(x, key); else s.delete(key) }
+  for (const [id, x] of Object.entries(faces)) put(`face ${id}`, x)
+  if (!given) return
+  const key = `given ${given.bot}`
+  if (given.of === undefined) { put(key, given.now); return }
+  const has = s.get(key)
+  has.onsuccess = () => { if ((has.result as Given | undefined)?.id === given.of) put(key, given.now) }
+}, given?.of !== undefined)
 export const clear = (): Promise<unknown> => shelfFor("readwrite", (s) => { s.clear() })

@@ -60,8 +60,10 @@ export function png(parts: Part[], edge: number): Blob {
       at += size + 12
     }
     const time = new Uint8Array(6)
-    view(time).setUint16(0, Math.min(65535, Math.round(ms)))
-    view(time).setUint16(2, 1000)
+    let parts = 1000 // of a second, and larger ones for what stands for more than a minute
+    while (ms * parts / 1000 > 65535 && parts > 1) parts /= 10
+    view(time).setUint16(0, Math.min(65535, Math.round(ms * parts / 1000)))
+    view(time).setUint16(2, parts)
     const control = block("fcTL", numbers(nr++, edge, edge, 0, 0), time)
     return [control, i ? block("fdAT", numbers(nr++), ...data) : block("IDAT", ...data)]
   })
