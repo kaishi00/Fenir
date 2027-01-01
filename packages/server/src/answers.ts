@@ -308,7 +308,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     const state = b.text ? "interrupted" : "failed"
     // Only "failed" comes after something was sent.
     const refused = e instanceof Refused || (e instanceof EngineError && e.reason !== "failed")
-    finish(db, a, chat, b, { state, ended: now(), refused }, { text: b.text, state, problem, ...(e instanceof Later ? { wait: true, until: e.until } : e instanceof EngineError && e.passes ? { passes: { free: refused, until: e.until } } : {}) })
+    finish(db, a, chat, b, { state, ended: now(), refused }, { text: b.text, state, problem, ...(e instanceof Later && tasks.is(db, chat) ? { wait: true, until: e.until } : e instanceof EngineError && e.passes ? { passes: { free: refused, until: e.until } } : {}) })
   }
 
   /** Answers with why nothing was asked. */
