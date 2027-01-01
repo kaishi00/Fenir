@@ -211,7 +211,7 @@ test("the owner lets a bot administer Fenir, is told what that is, and sees what
   expect(sent).toEqual([{ administers: true }])
   s.did([{ kind: "administered", id: "a", name: "task_tokens", was: "50000", now: "none" }, { kind: "administered", id: "b", name: "bot_instructions", bot: "Fern", was: "", now: "" }], false)
   await expect(page.getByText("Changed how many tokens a task may use from 50000 to no limit.")).toBeVisible()
-  await expect(page.getByText("Changed the instructions of Fern. The text before is in the bot’s profile.")).toBeVisible()
+  await expect(page.getByText("Changed the instructions of Fern. The text before is in its profile.")).toBeVisible()
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
 })
 

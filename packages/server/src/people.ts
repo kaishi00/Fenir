@@ -1,6 +1,7 @@
 // Who lives here and how they get in: a password, a session for each device,
 // and links that work once. Only fingerprints of secrets are saved.
 import { randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto"
+import { saying, Told, type Saying } from "@fenir/protocol"
 import { Refused } from "./commands.ts"
 import { typedCode, WrongCode } from "./pairing.ts"
 import { fingerprint, newSecret, NotFound, transaction, type Role, type Server } from "./storage.ts"
@@ -16,16 +17,17 @@ export type Device = { id: string; device: string; created: number; seen: number
 export type Invite = { id: string; name: string; role: Role; expires: number }
 
 /** The same for a wrong name. */
-export class WrongPassword extends Error {
-  constructor(message = "The name or password is wrong.") { super(message) }
+export class WrongPassword extends Told {
+  constructor(said = "The name or password is wrong.") { super(said) }
 }
 /** What was sent can't be used. */
-export class Unsuitable extends Error {}
-export class TooSoon extends Error {
+export class Unsuitable extends Told {}
+export class TooSoon extends Told {
   readonly seconds: number
-  constructor(ms: number, why: string) {
+  /** `text`: says when to try again, with {seconds}. */
+  constructor(ms: number, text: string) {
     const seconds = Math.ceil(ms / 1000)
-    super(`${why} Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`)
+    super(saying(text, { seconds }))
     this.seconds = seconds
   }
 }
@@ -60,9 +62,10 @@ export interface People {
 /** Two names that a person would call the same. */
 export const plain = (name: string) => name.trim().normalize("NFC").toLowerCase()
 
-function label(x: string, what: string): string {
+const badName = saying("The name needs 1 to 100 characters on one line."), badDevice = saying("The device's name needs 1 to 100 characters on one line.")
+function label(x: string, no: Saying): string {
   const name = x.trim().normalize("NFC")
-  if (!name || name.length > 100 || /\p{Cc}/u.test(name)) throw new Unsuitable(`The ${what} needs 1 to 100 characters on one line.`)
+  if (!name || name.length > 100 || /\p{Cc}/u.test(name)) throw new Unsuitable(no)
   return name
 }
 function suitable(password: string): void {
@@ -91,7 +94,7 @@ function openPasswords() {
   return {
     /** Throws if too many wait already. */
     room(): void {
-      if (waiting.length >= mostWaiting) throw new TooSoon(5000, "Too many people are signing in at once.")
+      if (waiting.length >= mostWaiting) throw new TooSoon(5000, "Too many people are signing in at once. Try again in {seconds, plural, one {# second} other {# seconds}}.")
     },
     async hash(password: string): Promise<string> {
       const salt = randomBytes(16), key = await work(password, salt, cost)
@@ -127,7 +130,7 @@ export function openPeople(server: Server, now: () => number = Date.now): People
     if (db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can invite people.")
   }
   function mustBeFree(name: string, except?: string): void {
-    if (rows().some((p) => p.id !== except && plain(p.name) === plain(name))) throw new Refused(`Someone here is already called ${name}.`)
+    if (rows().some((p) => p.id !== except && plain(p.name) === plain(name))) throw new Refused(saying("Someone here is already called {name}.", { name }))
   }
 
   const drop = (where: string, ...values: (string | number)[]) => db.prepare(`DELETE FROM sessions WHERE ${where} RETURNING id, person`).all(...values) as Session[]
@@ -156,7 +159,7 @@ export function openPeople(server: Server, now: () => number = Date.now): People
    */
   async function whose(name: string, password: string, meant: { id: string; password: string | null }[]): Promise<{ id: string; password: string }> {
     const key = fingerprint(plain(name)), before = wrong.get(key)
-    if (before && now() < before.until) throw new TooSoon(before.until - now(), "Too many wrong passwords.")
+    if (before && now() < before.until) throw new TooSoon(before.until - now(), "Too many wrong passwords. Try again in {seconds, plural, one {# second} other {# seconds}}.")
     passwords.room()
     const tries = (before?.tries ?? 0) + 1
     wrong.delete(key) // so that the newest is last
@@ -186,8 +189,8 @@ export function openPeople(server: Server, now: () => number = Date.now): People
         if (ready() || fingerprint(given.trim().toUpperCase()) !== fingerprint(code)) throw new WrongCode("This code is wrong or was used. The server shows a new one each time it starts.")
       }
       check()
-      name = label(name, "name")
-      device = label(device, "device's name")
+      name = label(name, badName)
+      device = label(device, badDevice)
       suitable(password)
       const owner = () => rows().find((p) => p.role === "owner")
       mustBeFree(name, owner()?.id)
@@ -208,7 +211,7 @@ export function openPeople(server: Server, now: () => number = Date.now): People
     },
 
     async signIn(name, password, device) {
-      device = label(device, "device's name")
+      device = label(device, badDevice)
       const p = await whose(name, password, rows().filter((p) => plain(p.name) === plain(name)))
       // It may have been changed while this was worked out.
       if (passwordOf(p.id) !== p.password) throw new WrongPassword()
@@ -250,9 +253,9 @@ export function openPeople(server: Server, now: () => number = Date.now): People
 
     invite(owner, name, role) {
       mustOwn(owner)
-      name = label(name, "name")
+      name = label(name, badName)
       mustBeFree(name)
-      if (this.invites(owner).some((i) => plain(i.name) === plain(name))) throw new Refused(`There is already an invite for ${name}.`)
+      if (this.invites(owner).some((i) => plain(i.name) === plain(name))) throw new Refused(saying("There is already an invite for {name}.", { name }))
       const id = randomUUID(), code = newSecret(), expires = now() + inviteMs
       db.prepare("INSERT INTO invites (id, fingerprint, name, role, expires) VALUES (?, ?, ?, ?, ?)").run(id, fingerprint(code), name, role, expires)
       return { id, code, expires }
@@ -283,7 +286,7 @@ export function openPeople(server: Server, now: () => number = Date.now): People
     async join(code, password, device) {
       const invited = () => inviteOf(code), forgot = () => forgotOf(code)
       if (!invited() && !forgot()) throw badLink()
-      device = label(device, "device's name")
+      device = label(device, badDevice)
       suitable(password)
       passwords.room()
       const hashed = await passwords.hash(password)
