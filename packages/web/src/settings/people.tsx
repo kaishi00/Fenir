@@ -1,5 +1,6 @@
 import { id, integer, object, parseSpaces, text, type Space } from "@fenir/protocol"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { copy as copyText, wordFor } from "../copy.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import { sizeOf } from "../files/files.tsx"
@@ -64,7 +65,7 @@ export function People({ me }: { me: Me }) {
         </li>)}
       </ul> : <p className="muted" role="status">Loading who is here</p>}
       <p className="problem" role="alert">{problem}</p>
-      {owner && (open ? <InviteForm close={(one) => { setOpen(false); if (one) { setSaid(`The link for ${one.name} is ready.`); requestAnimationFrame(() => document.getElementById(`copy-${one.id}`)?.focus()) } else back() }} />
+      {owner && (open ? <InviteForm close={(one) => { flushSync(() => { setOpen(false); if (one) setSaid(`The link for ${one.name} is ready.`) }); if (one) { requestAnimationFrame(() => document.getElementById(`copy-${one.id}`)?.focus()) } else back() }} />
         : <div><button className="button first" ref={opener} onClick={() => { setOpen(true); setSaid(""); setProblem("") }}><Icon name="plus" size={16} />Invite someone</button></div>)}
       <Said>{said}</Said>
     </section>
@@ -96,12 +97,14 @@ function RoomFor({ of: p, onDone }: { of: Space; onDone: (words: string) => void
   const [n, setN] = useState(p.limit === null ? "" : String(p.limit / 1e9)), input = useRef<HTMLInputElement>(null), typed = Number(n.trim().replace(",", ".")), limit = Math.round(typed * 1e9)
   const save = async (limit: number | null) => { const all = parseSpaces(await askMine("PUT", "/v1/space", { person: p.person, limit })); put("space", () => all); return limit }
   const says = (l: number | null) => onDone(l === null ? `${p.name} has no limit now.` : `${p.name} may add up to ${sizeOf(l)} now. What is there already stays.`)
-  const { busy, problem, setProblem, send } = useSend(() => save(limit), says), none = useSend(() => save(null), says)
-  return <form className="unfolds" ref={unfolds} onSubmit={(e) => { if (n.trim() && limit >= 1 && Number.isSafeInteger(limit)) return send(e); e.preventDefault(); setProblem("Type how many GB, such as 5 or 0.5."); input.current?.focus() }}>
+  // One at a time, so that saving and taking away can't cross.
+  const [taking, setTaking] = useState(false), to = useRef<number | null>(null), { busy, problem, setProblem, send } = useSend(() => save(to.current), says)
+  const go = (l: number | null, e?: React.FormEvent) => { if (busy) return e?.preventDefault(); to.current = l; setTaking(l === null); send(e) }
+  return <form className="unfolds" ref={unfolds} onSubmit={(e) => { if (n.trim() && limit >= 1 && Number.isSafeInteger(limit)) return go(limit, e); e.preventDefault(); setProblem("Type how many GB, such as 5 or 0.5."); input.current?.focus() }}>
     <Field label={`GB for ${p.name}’s files`} ref={input} value={n} onChange={setN} inputMode="decimal" autoComplete="off" placeholder="5" />
-    <p className="problem" role="alert">{problem || none.problem}</p>
-    <Submit busy={busy ? "Saving" : undefined} beside={!busy && !none.busy && <button type="button" className="text-button" onClick={() => onDone("")}>Cancel</button>}>Save the limit</Submit>
-    {p.limit !== null && !busy && <div><button type="button" className="text-button" aria-disabled={none.busy} onClick={() => none.send()}>{none.busy ? "Taking it away" : "No limit"}</button></div>}
+    <p className="problem" role="alert">{problem}</p>
+    <Submit busy={busy ? (taking ? "Taking it away" : "Saving") : undefined} beside={!busy && <button type="button" className="text-button" onClick={() => onDone("")}>Cancel</button>}>Save the limit</Submit>
+    {p.limit !== null && !busy && <div><button type="button" className="text-button" onClick={() => go(null)}>No limit</button></div>}
   </form>
 }
 const resetFor = (p: { id: string; name: string }) => wordFor(p.name) ?? p.id

@@ -61,10 +61,11 @@ describe("reading", () => {
     const names = "Anselm Bertil Cosima Dorian Elvira Fabian Gesine Hjalmar Ilaria Jorinde".split(" "), text = book(1050, (i) => (i % 105 === 52 ? `${names[(i - 52) / 105]} keeps the key number ${i} under a tile.` : "Nothing."))
     assert.ok(estimate(text) > 1_000_000)
     const h = await home(t), chat = await h.open()
-    let longest = 0, at = performance.now()
-    const beat = setInterval(() => { longest = Math.max(longest, performance.now() - at); at = performance.now() }, 1), saved = await h.save({ kind: "page", chat, name: "A book", text })
+    const own = () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000 } // its own work, however busy the computer is
+    let longest = 0, at = own()
+    const beat = setInterval(() => { longest = Math.max(longest, own() - at); at = own() }, 1), saved = await h.save({ kind: "page", chat, name: "A book", text })
     clearInterval(beat)
-    assert.ok(longest < 500, `it held up everything else for ${longest} ms`)
+    assert.ok(longest < 500, `it worked at one piece for ${longest} ms`)
     await h.restart()
     for (const [i, name] of names.entries()) assert.match(await h.read(chat, { what: saved.code, words: `Who is ${name}?` }), new RegExp(`${name} keeps the key number ${52 + 105 * i} `))
     assert.match(await h.read(chat, { what: saved.code, words: "keeping keys" }), /keeps the key/) // other forms of the words

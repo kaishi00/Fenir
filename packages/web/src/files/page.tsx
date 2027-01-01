@@ -14,6 +14,7 @@ import { NoAnswer } from "../server.ts"
 import { useList } from "../settings/lists.ts"
 import { useStore } from "../store.ts"
 import { contentOf, sizeOf } from "./files.tsx"
+import { Opens } from "./made.tsx"
 import { wayOf } from "./uploads.ts"
 import { chatsOf, remove, useFiles, words } from "./list.ts"
 
@@ -36,10 +37,10 @@ export function Files({ me }: { me: Me }) {
     ;(list.current?.querySelector<HTMLElement>(`[data-glide="${l.to}"] button`) ?? search.current)?.focus()
   }, [all])
   return <div className="known">
-    <p className="muted">What you added to messages. Only you see these files, and only bots that you gave one to can read it.{space && space.used > 0 && ` They take ${sizeOf(space.used)}${space.limit === null ? "" : ` of the ${sizeOf(space.limit)} that you have`}.`}</p>
+    <p className="muted">What you added to messages, and what your bots made. Only you see these files. A bot can read those that you gave it and those that it made.{space && space.used > 0 && ` They take ${sizeOf(space.used)}${space.limit === null ? "" : ` of the ${sizeOf(space.limit)} that you have`}.`}</p>
     <div className="known-top"><div className="find"><Icon name="look" size={18} /><input className="input" type="search" ref={search} aria-label="Search your files by name" placeholder="Search by name" value={typed} autoComplete="off" onChange={(e) => words.set(e.target.value)} /></div></div>
     {!all ? <p className="muted" role="status">{told ? "Your files haven’t been loaded on this device yet. They come when the connection is back." : "Loading"}</p>
-      : !all.length && <p className="muted" role="status">{!find ? "No files yet. Add one to a message with the plus in the message box, or drop or paste it there." : sure ? `No file is called “${find}”.` : told ? `No file that was loaded here is called “${find}”.` : "Searching"}</p>}
+      : !all.length && <p className="muted" role="status">{!find ? "No files yet. Add one to a message with the plus in the message box, or drop or paste it there. What a bot makes for you comes here too." : sure ? `No file is called “${find}”.` : told ? `No file that was loaded here is called “${find}”.` : "Searching"}</p>}
     <ul className="lines its-files" ref={list} aria-label="Your files">{all?.map((f) => <One key={f.id} of={f} onGone={(goes) => gone(f, goes)} />)}</ul>
     {more && <div><button type="button" className="button" aria-disabled={getting} onClick={() => void next()}>{getting ? "Loading" : "Show older ones"}</button></div>}
     <p className="problem small" role="alert">{problem}</p>
@@ -49,7 +50,7 @@ export function Files({ me }: { me: Me }) {
 const states = { arriving: "On its way", stalled: "Still on the device that it was added on", reading: "Fenir is reading it" }
 function One({ of: f, onGone }: { of: KeptFile; onGone: (goes: boolean) => void }) {
   const [sure, setSure] = useState(false), [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), opener = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null)
-  const up = useStore(app, (a) => a.uploads.find((u) => u.id === f.id && u.state === "going")), data = useStore(app, (a) => a.data), here = f.state === "ready" || f.state === "reading", chats = chatsOf(f.chats)
+  const up = useStore(app, (a) => a.uploads.find((u) => u.id === f.id && u.state === "going")), data = useStore(app, (a) => a.data), here = f.state === "ready" || f.state === "reading", chats = chatsOf(f.chats), versions = f.made?.versions.length ?? 0
   useLayoutEffect(() => { if (sure) box.current?.focus({ preventScroll: true }) }, [sure])
   const keep = () => { setSure(false); setProblem(""); opener.current?.focus() }
   async function go() {
@@ -60,13 +61,13 @@ function One({ of: f, onGone }: { of: KeptFile; onGone: (goes: boolean) => void 
     try { await remove(f.id) } catch (e) { if (e instanceof Over) return; onGone(false); setBusy(false); setProblem(e instanceof NoAnswer ? `${e.message} Whether it was deleted isn’t known yet.` : (e as Error).message) }
   }
   return <li data-glide={f.id}><Icon name="file" />
-    <div><b>{f.name}</b><p className="small muted">{[sizeOf(f.size), dayOf(f.created), up ? `sending, ${Math.floor(wayOf(up) * 100)}%` : ""].filter(Boolean).join(", ")}
-      {chats.map((c, i) => <span key={c.id}>{i ? ", " : ". In "}<a className="text-button" {...linkTo({ id: "chat", chat: c.id })}>{titleOf(c, data.bots[c.bot])}</a></span>)}</p>
-      {f.state === "failed" ? <p className="small problem">{f.problem}</p> : f.state !== "ready" && !up && <p className="small muted">{states[f.state]}</p>}</div>
-    <div className="buttons">{here && <a className="button" href={contentOf(f.id)} download={f.name} aria-label={`Download ${f.name}`}>Download</a>}
+    <div><b>{f.name}</b><p className="small muted">{[sizeOf(f.size), dayOf(f.created), up ? `sending, ${Math.floor(wayOf(up) * 100)}%` : "", f.made ? "made by a bot" : "", versions > 1 ? `${versions} versions` : ""].filter(Boolean).join(", ")}
+      {chats.map(({ id, chat: c }, i) => <span key={id}>{i ? ", " : ". In "}<a className="text-button" {...linkTo({ id: "chat", chat: id })}>{c ? titleOf(c, data.bots[c.bot]) : "an older chat"}</a></span>)}</p>
+      {f.state === "failed" ? <p className="small broken">{f.problem}</p> : f.state !== "ready" && !up && <p className="small muted">{states[f.state]}</p>}</div>
+    <div className="buttons">{f.made && <Opens of={{ id: f.id, name: f.name, source: f.made.source }} />}{here && <a className="button" href={contentOf(f.id)} download={f.name} aria-label={`Download ${f.name}`}>Download</a>}
       <button type="button" className="button quiet-button" ref={opener} aria-expanded={sure} aria-label={`Delete ${f.name}`} onClick={() => (sure ? keep() : setSure(true))}>Delete</button></div>
     <div className="link"><Slide open={sure} onOpen={() => box.current?.scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" })}>{() => <div className="sure" ref={box} tabIndex={-1} role="group" aria-label={`Delete ${f.name}?`} onKeyDown={(e) => { if (e.key === "Escape" && !busy) { e.stopPropagation(); keep() } }}>
-      <p><b>Delete this file?</b> <span className="muted">It can’t be brought back, and no bot can read it any more. {f.chats.length ? "Chats still show its name, and what a bot answered about it stays." : ""}</span></p>
+      <p><b>Delete this file{versions > 1 && `, all ${versions} versions of it`}?</b> <span className="muted">It can’t be brought back, and no bot can read it any more. {f.chats.length ? f.made ? "What the bot answered stays." : "Chats still show its name, and what a bot answered about it stays." : ""}</span></p>
       <p className="problem small" role="alert">{problem}</p>
       <div className="buttons"><button type="button" className="button" aria-disabled={busy} onClick={() => { if (!busy) keep() }}>Keep it</button><button type="button" className="button first" aria-disabled={busy} onClick={() => void go()}>{busy ? "Deleting" : "Delete it"}</button></div></div>}</Slide></div>
   </li>

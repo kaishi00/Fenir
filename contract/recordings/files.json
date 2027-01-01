@@ -64,7 +64,9 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false,
+      "commands": "contained"
      }
     ]
    }
@@ -1019,7 +1021,8 @@
        "chat-2"
       ]
      }
-    ]
+    ],
+    "ran": false
    }
   },
   {
@@ -1363,7 +1366,8 @@
        "chat-2"
       ]
      }
-    ]
+    ],
+    "ran": false
    }
   },
   {

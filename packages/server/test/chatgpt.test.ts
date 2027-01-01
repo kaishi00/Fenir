@@ -212,12 +212,13 @@ test("turning it off ends what others are asking and signing in to, and leaves t
   assert.deepEqual([saved(ana).length, saved(ben).length], [1, 0])
 })
 
-test("a new sign-in ends the person's earlier one, a second owner waits, and one left open is given up", async (t) => {
+test("a new sign-in ends the person's earlier one, another person waits, and one left open is given up", async (t) => {
   const { chatgpt, server, ana, saved } = setup(t, { giveUpAfterMs: 1500 })
   openai(t)
   const first = await chatgpt.startSignIn(ana), second = await chatgpt.startSignIn(ana)
   await assert.rejects(first.done, /cancelled/)
-  const id = server.addPerson("Olga", "owner"), olga = server.access(id, server.personalSpace(id))
+  const id = server.addPerson("Olga", "member"), olga = server.access(id, server.personalSpace(id))
+  chatgpt.allowOthers(ana, true)
   await assert.rejects(chatgpt.startSignIn(olga), /Someone else/)
   await assert.rejects(chatgpt.finishSignIn(olga, agreed(second.url)), /No sign-in is running/)
   second.cancel()
@@ -348,12 +349,12 @@ test("an error is told in ChatGPT's words, wherever it puts them", async (t) => 
 })
 
 test("the models are those the person's plan offers", async (t) => {
-  const { chatgpt, ana, signIn } = setup(t), soon = () => AbortSignal.timeout(30_000)
+  const { chatgpt, ana, signIn } = setup(t), soon = () => AbortSignal.timeout(30_000), cache = { cache: { seconds: 1800, cost: 0.05 } }
   let models = json({ models: offered })
   const ai = openai(t, { models: () => models })
   await assert.rejects(chatgpt.models(ana, soon()), because("not-signed-in"))
   await signIn()
-  assert.deepEqual(await chatgpt.models(ana, soon()), ["gpt-6.3-astra", "gpt-6.2-sol"].map((id) => ({ id, name: id.toUpperCase(), context: 272_000, sees: true, efforts: ["low", "medium", "high", "xhigh", "max"] })))
+  assert.deepEqual(await chatgpt.models(ana, soon()), ["gpt-6.3-astra", "gpt-6.2-sol"].map((id) => ({ id, name: id.toUpperCase(), context: 272_000, sees: true, ...cache, efforts: ["low", "medium", "high", "xhigh", "max"] })))
   assert.equal(ai.sent.at(-1)!.token, "access-secret-1")
   models = json({ error: "access-secret-1" }, 503)
   await assert.rejects(chatgpt.models(ana, soon()), { message: "ChatGPT didn't say which models the plan offers (503). Try again later." })
@@ -362,7 +363,7 @@ test("the models are those the person's plan offers", async (t) => {
     await assert.rejects(chatgpt.models(ana, soon()), { message: "ChatGPT didn't say which models the plan offers. Try again later." }, other)
   }
   models = json({ models: [{ slug: "gpt-6.2-sol", visibility: "list" }] })
-  assert.deepEqual(await chatgpt.models(ana, soon()), [{ id: "gpt-6.2-sol", name: "gpt-6.2-sol", context: 272_000, sees: true, efforts: ["low", "medium", "high", "xhigh", "max"] }])
+  assert.deepEqual(await chatgpt.models(ana, soon()), [{ id: "gpt-6.2-sol", name: "gpt-6.2-sol", context: 272_000, sees: true, ...cache, efforts: ["low", "medium", "high", "xhigh", "max"] }])
 })
 
 test("a key in the server's environment is never used", async (t) => {
@@ -411,10 +412,11 @@ test("no token is in a file, the logs or an error", async (t) => {
   for (const f of files) for (const word of ["access-secret", "refresh-secret", "id-secret", "code-secret"]) assert.ok(!fs.readFileSync(f).includes(word), `${word} in ${f}`)
 })
 
-test("a sign-in copied into another owner's space doesn't work there", async (t) => {
+test("a sign-in copied into another person's space doesn't work there", async (t) => {
   const { chatgpt, server, ana, signIn, saved } = setup(t), ai = openai(t)
   await signIn()
-  const id = server.addPerson("Olga", "owner"), olga = server.access(id, server.personalSpace(id))
+  const id = server.addPerson("Olga", "member"), olga = server.access(id, server.personalSpace(id))
+  chatgpt.allowOthers(ana, true)
   server.space(olga).prepare("INSERT INTO sign_ins (provider, sealed) VALUES (?, ?)").run("openai", saved(ana)[0]!.sealed as string)
   await assert.rejects(chatgpt.ask(olga, asks()), because("not-signed-in"))
   assert.deepEqual(ai.asks(), [])

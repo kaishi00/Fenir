@@ -64,7 +64,9 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false,
+      "commands": "contained"
      }
     ]
    }
@@ -2753,7 +2755,8 @@
      "answered": 1767605580001
     },
     "memories": 1,
-    "files": []
+    "files": [],
+    "ran": false
    }
   },
   {

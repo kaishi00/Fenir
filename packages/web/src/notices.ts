@@ -81,11 +81,12 @@ if (kept.get(over) && "locks" in navigator && "serviceWorker" in navigator) void
 else if ("locks" in navigator && "serviceWorker" in navigator) void inTurn(tidy).catch(() => {})
 
 export type Cannot = "insecure" | "home-screen" | "blocked" | "unsupported"
+/** An iPhone or iPad, which says that it is a Mac. */
+export const onApple = (): boolean => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac OS/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
 /** Why this browser can't be told anything. */
 export function cannot(): Cannot | undefined {
   if (!isSecureContext) return "insecure"
-  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac OS/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
-  if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window && "locks" in navigator)) return apple && !matchMedia("(display-mode: standalone)").matches ? "home-screen" : "unsupported"
+  if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window && "locks" in navigator)) return onApple() && !matchMedia("(display-mode: standalone)").matches ? "home-screen" : "unsupported"
   return Notification.permission === "denied" ? "blocked" : undefined
 }
 

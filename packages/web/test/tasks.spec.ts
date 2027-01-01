@@ -1,5 +1,6 @@
 // What a chat shows of a task it had done, and the task itself, against what a real server was recorded saying.
-import { button, expect, recording, test } from "./app.ts"
+import type { Page } from "@playwright/test"
+import { button, expect, problem, recording, test, write } from "./app.ts"
 
 test("what came of a task stands in the chat it came from, and leads to the task and what it was asked", { tag: "@task.run" }, async ({ page, open }) => {
   const server = await open("task", { signedIn: true, after: "PUT /v1/chats/chat-2/read", path: "/chat/chat-2" })
@@ -16,8 +17,274 @@ test("what came of a task stands in the chat it came from, and leads to the task
 test("a task whose answer was cut off says how it goes on, and offers nothing that the server refuses", { tag: "@task.steer" }, async ({ page, open }) => {
   // As it was recorded, but with an end that a stand-in for a model gives only when it is told to.
   const said = JSON.parse(JSON.stringify(recording("task")), (_, x) => (x?.from === "model" && x.chat === "chat-3" && x.state === "done" ? { ...x, state: "failed", problem: "The connection broke." } : x)) as ReturnType<typeof recording>
-  await open(said, { signedIn: true, after: "PUT /v1/chats/chat-2/read", path: "/chat/chat-3" })
-  await expect(page.getByText("There’s no answer.").last()).toBeVisible()
+  await open(said, { signedIn: true, after: "PUT /v1/chats/chat-2/read", path: "/chat/chat-2" })
+  // What was said in it can be there before what kind of chat it is.
+  let go = () => {}
+  const held = new Promise<void>((r) => (go = r))
+  await page.route((u) => u.pathname === "/v1/chats/chat-3", async (r) => { await held; await r.fallback() })
+  await page.getByRole("link", { name: "Open the task" }).first().click()
+  try {
+    await expect(page.getByText("There’s no answer.").last()).toBeVisible()
+    await expect(button(page, "Ask again")).toHaveCount(0)
+    await expect(page.getByText("Your message is saved.")).toHaveCount(0)
+  } finally { go() }
   await expect(page.getByText("Write to it to go on.")).toHaveCount(1)
   await expect(button(page, "Ask again")).toHaveCount(0)
+})
+
+const beside = { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-2" }, theTasks = (page: Page) => page.getByRole("button", { name: /^Tasks/ }), panel = (page: Page) => page.getByRole("complementary", { name: "Its tasks" })
+
+test("a bot's tasks are two presses away from its chat, those that need the person first, and one goes on with the next message", { tag: "@task.find" }, async ({ page, open }) => {
+  const server = await open("tasks", beside)
+  await expect(theTasks(page)).toHaveAccessibleName("Tasks 3 open, one needs you")
+  await theTasks(page).click()
+  await expect(panel(page).getByRole("link")).toContainText([/Find a plumber.*Needs you.*Which day suits you/, /Plan a week in Portugal.*Thinking/, /Sort the garage list.*Waits its turn/, /Go through the photos.*Done.*There are 40/, /Read the lease.*Failed/, /Compare boilers.*Done.*cheaper to run/])
+  await panel(page).getByRole("link", { name: /Compare boilers/ }).click()
+  await expect(page).toHaveURL(/\/chat\/chat-3$/)
+  await expect(page.getByRole("status").filter({ hasText: "Done" })).toBeVisible()
+  await expect(button(page, "Stop the task")).toHaveCount(0)
+  await write(page, "And the second one?")
+  await expect.poll(() => server.asked.filter((a) => a.includes("POST /v1/chats/chat-3/messages")).length).toBe(1)
+  server.unknown.length = 0 // what it answers isn't recorded
+})
+
+test("a search looks at what is here at once, and then at everything that was said in them", { tag: "@task.find" }, async ({ page, open }) => {
+  await open("tasks", beside)
+  await theTasks(page).click()
+  await page.getByRole("searchbox").fill("cheaper")
+  await expect(panel(page).getByRole("link")).toContainText([/Compare boilers/])
+  await page.getByRole("searchbox").fill("walnuts")
+  await expect(panel(page).getByText("No task about “walnuts”.")).toBeVisible()
+})
+
+test("a person stops one, and the next begins", { tag: "@task.steer" }, async ({ page, open }) => {
+  await open("tasks", { ...beside, path: "/chat/chat-7" })
+  await button(page, "Stop the task").click()
+  await expect(page.getByText("It goes on only if you write to it.")).toBeVisible()
+  await expect(button(page, "Stop the task")).toHaveCount(0)
+  await page.getByRole("link", { name: "Back to the chat it belongs to" }).click()
+  await expect(page).toHaveURL(/\/chat\/chat-2$/)
+})
+
+test("one that has used up its tokens says so, and gets more at a press", { tag: "@task.wait" }, async ({ page, open }) => {
+  const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" ? { ...x, why: "limit", ...(x.most ? { used: x.most } : {}) } : x)) as ReturnType<typeof recording>
+  let most: unknown
+  await open(said, { ...beside, path: "/chat/chat-5" })
+  await page.route("**/v1/tasks/chat-5", (r) => { most = r.request().postDataJSON(); return r.fulfill({ status: 409, json: { error: "Not now." } }) })
+  await expect(page.getByText("It has used 2 million tokens, and may use 2 million.")).toBeVisible()
+  await button(page, "Allow 2 million more").click()
+  await expect(problem(page)).toHaveText("Not now.")
+  expect(most).toEqual({ most: 4_000_000 })
+  await button(page, "No limit").click()
+  await expect.poll(() => most).toEqual({ most: null })
+  // Beside it, any number can be chosen, also after there was none.
+  await button(page, "Profile").click()
+  await button(page, "2 million tokens, change for this task").click()
+  await page.getByRole("menuitemradio", { name: "16 million tokens" }).click()
+  await expect.poll(() => most).toEqual({ most: 16_000_000 })
+})
+
+test("tasks that go on without a limit can get one again in the chat they belong to", { tag: "@task.wait" }, async ({ page, open }) => {
+  const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.from === "fenir" && x.card?.kind === "task" && x.card.why === "person" ? { ...x, card: { kind: "limit", group: "group-1", now: null } } : x)) as ReturnType<typeof recording>
+  await open(said, beside)
+  let most: unknown
+  await page.route("**/v1/groups/group-1", (r) => { most = r.request().postDataJSON(); return r.fulfill({ json: {} }) })
+  await button(page, "No limit, change for these tasks").click()
+  await page.getByRole("menuitemradio", { name: "8 million tokens" }).click()
+  await expect.poll(() => most).toEqual({ most: 8_000_000 })
+})
+
+test("one that waits for others says for which, needs nobody, and begins at a press", { tag: "@task.wait" }, async ({ page, open }) => {
+  const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" ? { ...x, why: "others", waits: ["chat-7"] } : x)) as ReturnType<typeof recording>
+  await open(said, { ...beside, path: "/chat/chat-5" })
+  let begun = 0
+  await page.route("**/v1/tasks/chat-5/begin", (r) => { begun++; return r.fulfill({ status: 409, json: { error: "Not now." } }) })
+  await expect(page.getByRole("status").filter({ hasText: "Waits for other tasks" })).toContainText("It begins once these have ended: “Plan a week in Portugal”.")
+  await button(page, "Begin now").click()
+  await expect(problem(page)).toHaveText("Not now.")
+  expect(begun).toBe(1)
+  await page.getByRole("link", { name: "Back to the chat it belongs to" }).click()
+  await expect(theTasks(page)).toHaveAccessibleName("Tasks 3 open")
+})
+
+test("tasks that used up what they may use together get more in the chat they belong to", { tag: "@task.wait" }, async ({ page, open }) => {
+  const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" && x.goal ? { ...x, why: "limit", group: "group-1" }
+    : x?.from === "fenir" && x.card?.kind === "task" && x.card.why === "person" ? { ...x, card: { kind: "limit", group: "group-1", most: 6_000_000 }, text: "The tasks for this have used all the tokens that they may use together." } : x)) as ReturnType<typeof recording>
+  await open(said, { ...beside, path: "/chat/chat-5" })
+  await expect(page.getByText("You can allow more in the chat it belongs to.")).toBeVisible()
+  await expect(button(page, "Allow 2 million more")).toHaveCount(0)
+  let most: unknown
+  await page.route("**/v1/groups/group-1", (r) => { most = r.request().postDataJSON(); return r.fulfill({ status: 409, json: { error: "Not now." } }) })
+  await page.getByRole("link", { name: "Back to the chat it belongs to" }).click()
+  await button(page, "Allow 2 million more").click()
+  await expect(problem(page)).toHaveText("Not now.")
+  expect(most).toEqual({ most: 8_000_000 })
+  await button(page, "No limit").click()
+  await expect.poll(() => most).toEqual({ most: null })
+})
+
+test("a person starts one themselves, and asking again after no answer can't start a second", { tag: "@task.start" }, async ({ page, open }) => {
+  await open("tasks", beside)
+  const asked: { id: string; from: string; goal: string }[] = []
+  await page.route("**/v1/tasks", (r) => { if (r.request().method() !== "POST") return r.fallback(); asked.push(r.request().postDataJSON()); return asked.length === 1 ? r.abort() : r.fulfill({ status: 409, json: { error: "Choose a model first." } }) })
+  await theTasks(page).click()
+  await button(page, "New task").click()
+  await page.getByLabel("What Fenir should do").fill("Find a week in Portugal")
+  await button(page, "Start").click()
+  await expect(problem(page)).toHaveText("There’s no connection to Fenir.")
+  await button(page, "Start").click()
+  await expect(problem(page)).toHaveText("Choose a model first.")
+  expect(asked[1]).toEqual(asked[0])
+  expect(asked[0]).toMatchObject({ from: "chat-2", goal: "Find a week in Portugal" })
+  await expect(page.getByLabel("What Fenir should do")).toHaveValue("Find a week in Portugal")
+})
+
+test("what was loaded of them is there without a connection", { tag: "@app.slow-connection" }, async ({ page, open }) => {
+  const server = await open("tasks", beside)
+  await theTasks(page).click()
+  await expect(panel(page).getByRole("link", { name: /Compare boilers/ })).toBeVisible()
+  await page.waitForTimeout(1500) // it is saved at most once a second
+  await page.route("**/v1/**", (r) => r.abort())
+  await page.goto(server.url + "/chat/chat-2")
+  await theTasks(page).click()
+  await expect(panel(page).getByRole("link", { name: /Compare boilers/ })).toBeVisible()
+})
+
+test("a search goes on page by page, and looks at everything once the connection is back", { tag: ["@task.find", "@app.slow-connection"] }, async ({ page, open }) => {
+  const server = await open("tasks", { ...beside, most: 1 }), rows = panel(page).getByRole("link")
+  await theTasks(page).click()
+  await expect(button(page, "Show older ones")).toBeVisible()
+  await page.getByRole("searchbox").fill("e")
+  const before = await rows.count()
+  await button(page, "Show older ones").click()
+  await expect.poll(() => server.asked.filter((a) => /words=e&before=/.test(a)).length).toBe(1)
+  expect(await rows.count()).toBeGreaterThanOrEqual(before)
+  await page.route("**/v1/tasks?*", (r) => r.abort())
+  server.down = true
+  await expect(page.getByText("No connection to Fenir.")).toBeVisible()
+  await page.getByRole("searchbox").fill("walnuts")
+  await expect(panel(page).getByText("No task about “walnuts”.")).toBeVisible()
+  await page.unroute("**/v1/tasks?*")
+  server.down = false
+  await expect.poll(() => server.asked.filter((a) => a.includes("words=walnuts")).length).toBe(1)
+})
+
+test("another device's number shows here when it came while the tasks were still loading", { tag: ["@task.find", "@app.slow-connection"] }, async ({ page, open }) => {
+  const server = await open("tasks", beside)
+  let go = () => {}, n = 0
+  const held = new Promise<void>((r) => (go = r))
+  await page.route("**/v1/tasks?*", async (r) => { const x = await (await r.fetch()).json(), first = !n++; if (first) await held; await r.fulfill({ json: { ...x, atOnce: first ? 1 : 6 } }) })
+  await theTasks(page).click()
+  await expect.poll(() => n).toBe(1)
+  server.tell({ kind: "changed", what: "tasks" })
+  await page.waitForTimeout(300)
+  go()
+  await expect(button(page, "6 at once, change")).toBeVisible()
+})
+
+test("another device's number shows here, and one that ended or went meanwhile isn't open here any more", { tag: ["@task.find", "@task.start"] }, async ({ page, open }) => {
+  const server = await open("tasks", beside)
+  await theTasks(page).click()
+  await expect(button(page, "1 at once, change")).toBeVisible()
+  await page.route("**/v1/tasks?*", async (r) => { const x = await (await r.fetch()).json(); await r.fulfill({ json: { ...x, atOnce: 6 } }) })
+  server.tell({ kind: "changed", what: "tasks" })
+  await expect(button(page, "6 at once, change")).toBeVisible()
+  // The list comes anew without two that were open, and nobody said why.
+  const row = (name: RegExp) => panel(page).getByRole("link", { name }), id = async (name: RegExp) => (await row(name).getAttribute("href"))!.split("/").at(-1)!, [ended, went] = [await id(/Plan a week/), await id(/Sort the garage/)]
+  await page.route((u) => u.pathname === "/v1/chats", async (r) => { const x = await (await r.fetch()).json(); await r.fulfill({ json: { ...x, chats: x.chats.filter((c: { id: string }) => c.id !== ended && c.id !== went) } }) })
+  await page.route((u) => u.pathname === `/v1/chats/${ended}`, async (r) => { const { chat } = await (await r.fetch()).json(); await r.fulfill({ json: { chat: { ...chat, n: chat.n + 1, doing: "nothing", task: { ...chat.task, state: "done", ended: 1767604500000, last: "Go in May" } } } }) })
+  await page.route((u) => u.pathname === `/v1/chats/${went}`, (r) => r.fulfill({ status: 404, json: { error: "Not found" } }))
+  server.tell({ kind: "start" })
+  await expect(row(/Plan a week/)).toContainText("Go in May")
+  await expect(row(/Sort the garage/)).toHaveCount(0)
+})
+
+test("one that waits for a file says that, and not that others go first", { tag: "@task.wait" }, async ({ page, open }) => {
+  const server = await open("tasks", beside)
+  await theTasks(page).click()
+  await panel(page).getByRole("link", { name: /Sort the garage/ }).click()
+  await expect(page.getByText(/It begins when another one is finished/)).toBeVisible()
+  const chat = new URL(page.url()).pathname.split("/").at(-1)!
+  server.tell({ kind: "message", message: { id: "message-91", chat, n: 9100, created: 1767604500000, text: "This too", from: "person", files: [{ id: "file-91", name: "garage.txt", type: "text/plain", size: 10, state: "arriving" }] } } as never)
+  await expect(page.getByText("It begins once its files are here.")).toBeVisible()
+})
+
+test("one that asked for permission says so, not that something went wrong", { tag: "@task.wait" }, async ({ page, open }) => {
+  const asks = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" ? { ...x, why: "approval" } : x)) as ReturnType<typeof recording>
+  await open(asks, beside)
+  await theTasks(page).click()
+  await expect(panel(page).getByRole("link", { name: /Find a plumber/ })).toContainText("Asks you")
+  await panel(page).getByRole("link", { name: /Find a plumber/ }).click()
+  await expect(page.getByText("It asked something above, and goes on when you answer.")).toBeVisible()
+  await expect(page.getByText("stopped twice")).toHaveCount(0)
+})
+
+test("one is started for the chat where it was written, also from a page without HTTPS", { tag: "@task.start" }, async ({ page, open }) => {
+  await page.addInitScript(() => Object.defineProperty(crypto, "randomUUID", { value: undefined }))
+  await open("tasks", beside)
+  let from = ""
+  await page.route("**/v1/tasks", (r) => { if (r.request().method() !== "POST") return r.fallback(); from = r.request().postDataJSON().from; return r.fulfill({ status: 409, json: { error: "Choose a model first." } }) })
+  await theTasks(page).click()
+  await button(page, "New task").click()
+  await page.getByLabel("What Fenir should do").fill("Find a week in Portugal")
+  if (test.info().project.name !== "phone") { // there the panel closes with the chat
+    await page.evaluate(() => { history.pushState(null, "", "/chat/chat-1"); dispatchEvent(new PopStateEvent("popstate")) })
+    await expect(page).toHaveURL(/chat-1$/)
+  }
+  await button(page, "Start").click()
+  await expect(problem(page)).toHaveText("Choose a model first.")
+  expect(from).toBe("chat-2")
+})
+
+test("a long title and large text leave room for both, and its keys open the profile from the tasks", { tag: "@task.find" }, async ({ page, open }) => {
+  await open("tasks", beside)
+  await theTasks(page).click()
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%" })
+  for (const b of await panel(page).locator(".rows b").all()) expect((await b.boundingBox())!.width).toBeGreaterThan(100)
+  await page.keyboard.press("Control+Alt+b")
+  await expect(page.getByRole("complementary").getByRole("heading", { name: "What it was asked to do" }).or(page.getByRole("complementary").getByLabel("Name"))).toBeVisible()
+})
+
+test("what a deleted task left behind is said where the person is then", { tag: "@task.find" }, async ({ page, open }) => {
+  await open("tasks", { ...beside, path: "/chat/chat-3" })
+  await page.route((u) => u.pathname === "/v1/chats/chat-3", (r) => (r.request().method() === "DELETE" ? r.fulfill({ json: { problem: "The memory can’t be reached." } }) : r.fallback()))
+  await button(page, "Profile").click()
+  await button(page, "Delete this task").click()
+  await button(page, "Delete").click()
+  await expect(page).toHaveURL(/chat-2$/)
+  await expect(page.getByText("The memory can’t be reached.")).toBeVisible()
+  await button(page, "Close").click()
+  await expect(page.getByText("The memory can’t be reached.")).toHaveCount(0)
+})
+
+test("what tasks may use is changed for all of them, or has no limit", { tag: "@task.start" }, async ({ page, open }) => {
+  await open("tasks", beside)
+  const asked: unknown[] = []
+  await page.route("**/v1/tasks/budget", (r) => { asked.push(r.request().postDataJSON()); return asked.length === 3 ? r.fulfill({ status: 409, json: { error: "Not now." } }) : r.fulfill({ json: {} }) })
+  await theTasks(page).click()
+  await button(page, "4 million tokens, change for tasks that belong together").click()
+  await page.getByRole("menuitemradio", { name: "No limit" }).click()
+  await button(page, "No limit, change for tasks that belong together").click()
+  await page.getByRole("menuitemradio", { name: "16 million tokens" }).click()
+  await expect(button(page, "16 million tokens, change for tasks that belong together")).toBeVisible()
+  await button(page, "2 million tokens, change for a task on its own").click()
+  await page.getByRole("menuitemradio", { name: "No limit" }).click()
+  await expect(problem(page)).toHaveText("Not now.")
+  await expect(button(page, "2 million tokens, change for a task on its own")).toBeVisible()
+  expect(asked).toEqual([{ together: null }, { together: 16_000_000 }, { one: null }])
+})
+
+test("a number that changes again while the app asks for it isn't missed", { tag: "@task.start" }, async ({ page, open }) => {
+  const server = await open("tasks", beside)
+  await theTasks(page).click()
+  await expect(button(page, "1 at once, change")).toBeVisible()
+  let asked = 0, go = () => {}
+  const held = new Promise<void>((r) => (go = r))
+  await page.route("**/v1/tasks?*", async (r) => { const n = ++asked === 1 ? 6 : 8, x = await (await r.fetch()).json(); if (n === 6) await held; await r.fulfill({ json: { ...x, atOnce: n } }) })
+  server.tell({ kind: "changed", what: "tasks" })
+  await expect.poll(() => asked).toBe(1)
+  server.tell({ kind: "changed", what: "tasks" })
+  await page.waitForTimeout(100) // it has arrived
+  go()
+  await expect(button(page, "8 at once, change")).toBeVisible()
 })

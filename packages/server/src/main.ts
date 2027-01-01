@@ -1,6 +1,7 @@
 // fenir-server: serves one household from one data folder.
 //   node main.ts serve
 //   node main.ts reset-password <name or id>     prints a link's end that sets a new password, once
+//   node main.ts local-runner [household]        prints a secret for a runner on this computer that has another account: the owner's, or the one for everyone else
 //   node main.ts claude-sign-in <name or id>     Claude Code's own sign-in, for this person's chats
 import fs from "node:fs"
 import path from "node:path"
@@ -9,7 +10,9 @@ import type { AddressInfo } from "node:net"
 import { parseArgs } from "node:util"
 import { EngineError, providerIds } from "@fenir/engine"
 import { claudeNote, openClaude } from "./claude.ts"
+import { openCommands } from "./commands.ts"
 import { openLocal } from "./local.ts"
+import { openVm } from "./vm.ts"
 import { openPairing } from "./pairing.ts"
 import { openPeople, plain, type People, type Person } from "./people.ts"
 import { serve } from "./routes.ts"
@@ -58,6 +61,11 @@ if (action === "reset-password") {
     const p = whoIn(people, who)
     if (p) console.log(`Open this at Fenir's address within an hour to set a new password for ${p.name}. It works once:\n/join#${people.reset(p.id)}`)
   } finally { server.close() }
+} else if (action === "local-runner") {
+  const [kind = "local"] = rest
+  if (kind !== "local" && kind !== "household") throw new Error("Usage: local-runner [household]")
+  const server = openServer(values.dir)
+  try { console.log(openPairing(server).handOver(kind)) } finally { server.close() }
 } else if (action === "claude-sign-in") {
   const who = rest.join(" ").trim()
   if (!who) throw new Error("Usage: claude-sign-in <name or id>")
@@ -88,12 +96,17 @@ if (action === "reset-password") {
   for (const [id, address] of at) if (!providerIds.some((p) => p === id) || !URL.canParse(address)) throw new Error(`--provider-at takes one of ${providerIds.join(", ")}, = and an address`)
   if (!values["push-at"].every((x) => URL.canParse(x))) throw new Error("--push-at takes an address")
   const server = openServer(values.dir), people = openPeople(server)
-  const web = serve(server, { people, goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], settleMs, meaning: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
-  const pairing = openPairing(server), local = openLocal(server, pairing)
+  const pairing = openPairing(server), local = openLocal(server, pairing), vm = openVm(server, pairing)
+  const web = serve(server, { people, vm, goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], settleMs, meaning: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
   // It is asked here, on this computer, whatever other addresses the server has.
   const here = ({ "0.0.0.0": "127.0.0.1", "::": "[::1]", "::1": "[::1]" } as Record<string, string>)[values.host] ?? values.host
   const runs = !values["no-runner"] && ["127.0.0.1", "localhost", "[::1]"].includes(here)
-  const startLocal = (owner: string) => { if (runs) local.start(owner, `http://${here}:${(web.address() as AddressInfo).port}`) }
+  const startLocal = (owner: string) => {
+    if (!runs) return
+    if (vm.there) vm.start(owner, here, (web.address() as AddressInfo).port)
+    else if (pairing.handed("household")) { pairing.local(owner, os.hostname(), process.platform, "household"); openCommands(server).lookAgain() }
+    local.start(owner, `http://${here}:${(web.address() as AddressInfo).port}`)
+  }
   if (!runs && !values["no-runner"]) console.log(`Fenir runs no commands on this computer, because it only answers at ${values.host}`)
   if (!runs) pairing.localOff()
   people.onSetUp(startLocal)
@@ -105,5 +118,5 @@ if (action === "reset-password") {
     if (owner && !code) startLocal(owner.id)
   })
   // Ends what it started, such as Claude Code while it waits for someone to sign in, and tidies up after it. The process ends by itself then, or soon.
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => { local.close(); web.close(); web.closeAllConnections(); setTimeout(() => process.exit(0), 3000).unref() })
-} else throw new Error("Usage: serve | reset-password <name or id> | claude-sign-in <name or id>")
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => { local.close(); vm.close(); web.close(); web.closeAllConnections(); setTimeout(() => process.exit(0), 3000).unref() })
+} else throw new Error("Usage: serve | reset-password <name or id> | local-runner | claude-sign-in <name or id>")

@@ -2,12 +2,14 @@
 import path from "node:path"
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
+import * as drawn from "./drawn.ts"
 import { browser } from "./notify-browser.ts"
 import { painted } from "../../../e2e/paint.ts"
 import { blind, button, expect, invite, password, secret, settings, signIn, taken, test } from "./app.ts"
+import { switched, watched, type Open } from "./browsing.ts"
 
-type Open = Parameters<Parameters<typeof test>[2]>[0]["open"]
 const inside = { after: "PUT /v1/me/password", signedIn: true }
+const ran = { signedIn: true, after: "POST /v1/chats/chat-2/messages" }
 const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a new server": (_, open) => open("set-up"),
   "who you are": async (page, open) => { await open("set-up"); await page.getByLabel("Set-up code").fill("code-1"); await button(page, "Continue").click() },
@@ -22,9 +24,17 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "Home with chats": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2" }),
   "a session": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" }),
   "answers that failed": (_, open) => open("failed-answer", { signedIn: true, after: "POST /v1/chats/chat-2/messages #5", path: "/chat/chat-2" }),
+  "everything a bot can draw": async (page, open) => {
+    drawn.says(await open("first-chat", { signedIn: true, after: "PATCH /v1/chats/chat-2", path: "/chat/chat-2" }), drawn.all)
+    await page.locator(".diagram img").first().waitFor(); await page.getByRole("button", { name: "Show the numbers" }).first().click(); await page.getByRole("slider", { name: /^Harvest/ }).press("ArrowRight")
+  },
   "a long Bot Chat": (_, open) => open("chat-full", { signedIn: true, after: "POST /v1/chats/chat-1/messages #4", path: "/chat/chat-1" }),
   "a model that waits for a summary": async (page, open) => { await open("chat-summary", { signedIn: true, after: "PATCH /v1/chats/chat-2", byHand: true, path: "/chat/chat-2" }); await page.getByRole("button", { name: /waiting to take over, model$/ }).click() },
   "a bot's profile": async (page, open) => { await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" }); await button(page, "Profile").click() },
+  "a bot's own browser, and what it may do without asking": async (page, open) => { await switched(page, open, ["ls"]); await button(page, "Profile").click(); await button(page, "Ask again before ls").waitFor() },
+  "a bot's browser": async (page, open) => { await watched(page, open) },
+  "a bot's browser that one took over, with a question of the page": async (page, open) => { const s = await watched(page, open); s.show({ picture: { ...s.picture, n: 2, turn: "person", tabs: 3, asks: "Leave this page?" } }); await page.getByRole("group", { name: "The page asks" }).waitFor() },
+  "what a bot asks first": async (page, open) => { const s = await switched(page, open); s.asks(); await page.getByRole("group", { name: /asks first$/ }).waitFor() },
   "a new bot": (_, open) => open("own-bots", { signedIn: true, path: "/bot/new" }),
   "a bot's personality and face": async (page, open) => { await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-2 #2", path: "/chat/chat-2" }); await button(page, "Profile").click(); await page.getByRole("button", { name: /^What it’s for/ }).click(); await button(page, "Older versions").click(); await page.getByRole("button", { name: /^Change .* face$/ }).click(); await page.getByRole("textbox", { name: "What it’s for" }).fill("Something else") },
   "a bot's own picture": async (page, open) => { await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-2 #2", path: "/chat/chat-2" }); await button(page, "Profile").click(); await page.getByRole("button", { name: /^Change Kiki’s face/ }).click(); await page.locator(".own-face input").setInputFiles(path.join(import.meta.dirname, "pictures", "video.webm")); await page.getByRole("slider", { name: "Begins at" }).waitFor() },
@@ -42,6 +52,16 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a picture, large": async (page, open) => { await open("pictures", { signedIn: true, after: "GET /v1/files", path: "/chat/chat-2" }); await button(page, "Open IMG_2041.HEIC").locator("img").waitFor(); await button(page, "Open IMG_2041.HEIC").click(); await page.getByRole("dialog").waitFor(); await page.waitForTimeout(350) },
   "a picture for a model that can’t see": async (page, open) => { await open("pictures", { signedIn: true, after: "POST /v1/chats", path: "/chat/chat-2" }); await blind(page); await taken(page); await page.locator("input[type=file]").setInputFiles({ name: "bean.png", mimeType: "", buffer: painted(900, 600) }); await page.getByText(/can’t see pictures/).waitFor() },
   "Files": async (page, open) => { await open("files", { signedIn: true, after: "PUT /v1/space", path: "/files" }); await button(page, "Delete garden.txt").click(); await page.getByText("Delete this file?").waitFor() },
+  "a download on an iPhone's home screen": async (page, open) => {
+    await page.addInitScript(() => { Object.defineProperty(navigator, "userAgent", { value: "iPhone" }); Object.defineProperty(navigator, "canShare", { value: () => true }); Object.defineProperty(navigator, "share", { value: async () => { throw new DOMException("No", "NotAllowedError") } }) })
+    await page.route("**/v1/files/*/content", (r) => r.fulfill({ body: "Sow the beans" }))
+    await open("files", { signedIn: true, after: "PUT /v1/space", path: "/files" })
+    await page.getByRole("link", { name: "Download garden.txt" }).click()
+    await button(page, "Save or open").waitFor()
+  },
+  "what a bot made": async (page, open) => { await open("made-files", { signedIn: true, after: "GET /v1/files/file-2/text", path: "/chat/chat-2" }); await button(page, "Open Garden plan.docx").first().waitFor() },
+  "a made file with versions, open": async (page, open) => { await open("made-files", { signedIn: true, after: "GET /v1/files/file-2/text", path: "/chat/chat-2" }); await button(page, "Open Garden plan.docx").last().click(); await page.getByLabel("Version").waitFor(); await page.getByRole("dialog").getByText("Water").waitFor() },
+  "a made table, open": async (page, open) => { await open("made-files", { signedIn: true, after: "GET /v1/files/file-2/text", path: "/chat/chat-2" }); await button(page, "Open Costs.xlsx").click(); await page.getByRole("cell", { name: "€30.30" }).waitFor() },
   "deleting a session with files": async (page, open) => { await open("files", { signedIn: true, after: "DELETE /v1/files/file-3", path: "/chat/chat-2" }); await button(page, "Profile").click(); await button(page, "Delete this session").click(); await page.getByText(/goes with it\.$/).waitFor() },
   "room for files": async (page, open) => { await open("files", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/settings/people" }); await button(page, "Set a limit for Ana").click() },
   "a new session": async (page, open) => { await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/new" }); await page.getByRole("button", { name: /model$/ }).click() },
@@ -52,6 +72,18 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   },
   "pinned models, and one with an effort": async (page, open) => { await open("effort", { signedIn: true, after: "PATCH /v1/bots/bot-1 #3", path: "/chat/chat-1" }); await page.getByRole("button", { name: /model$/ }).click(); await page.getByRole("button", { name: /^OpenAI/ }).click() },
   "a chat that isn't there": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/nobody" }),
+  "tasks beside a chat": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-2" }); await page.getByRole("button", { name: /^Tasks/ }).click(); await button(page, "New task").click(); await page.getByRole("link", { name: /Compare boilers/ }).last().waitFor() },
+  "a task that needs an answer": (_, open) => open("tasks", { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-5" }),
+  "about a task": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-3" }); await button(page, "Profile").click(); await button(page, "Delete this task").click() },
+  "Home with tasks": (_, open) => open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }),
+  "messages that wait": async (page, open) => {
+    const server = await open("while-working", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/chat/chat-2" })
+    await expect(button(page, "Send “say When you can”")).toBeVisible()
+    server.tell({ kind: "message", message: { id: "a", chat: "chat-2", n: 900, created: 1767700000000, text: "Let me look.", from: "model", model: { account: "stand-in", model: "stand-in" }, state: "writing" } }, { kind: "chat", chat: { id: "chat-2", bot: "bot-1", kind: "session", n: 901, title: "Milk", model: null, created: 1767603900000, active: 1767704620000, doing: "writing", ended: null, read: 0, answered: null, waiting: [{ id: "w1", text: "say When you can", how: "queue", held: true, created: 1, files: [{ id: null, name: "eggs.txt", state: "gone" }] }, { id: "w2", text: "", how: "steer", held: false, created: 2, files: [{ id: "11111111-1111-4111-8111-111111111111", name: "The shopping list for the weekend and the days after it.txt", type: "text/plain", size: 38, state: "arriving" }] }] } } as never)
+    await page.getByLabel("Message", { exact: true }).fill("And one more")
+    await page.getByRole("button", { name: "Other ways to send this" }).click()
+    await expect(page.getByRole("menuitem", { name: "Interrupt" })).toBeVisible()
+  },
   "all chats": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chats" }),
   "Account": (_, open) => open("sign-in", { ...inside, path: "/settings/account" }),
   "Account with a new password": async (page, open) => { await open("sign-in", { signedIn: true, after: "POST /v1/sign-in #7", path: "/settings/account" }); await button(page, "Change your password").click() },
@@ -79,11 +111,17 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a reminder that a bot would like to set": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/chat/chat-2" }),
   "a reminder that came": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/schedules", path: "/chat/chat-1" }),
   "what is coming up": async (page, open) => { await open("reminders", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/coming-up" }); await button(page, "Change: Water the tomatoes").click(); await button(page, "Add a reminder").click(); await button(page, "Change your time zone").click() },
+  "Home with something in Inbox": (_, open) => open("scheduled", ran),
+  "Inbox": (_, open) => open("scheduled", { ...ran, path: "/inbox" }),
+  "a scheduled task and what came of it": (_, open) => open("scheduled", { ...ran, path: "/coming-up/schedule-1" }),
+  "a scheduled task being set": async (page, open) => { await open("scheduled", { ...ran, path: "/coming-up" }); await button(page, "Add a scheduled task").click(); await page.getByLabel("Let Fenir act").check() },
+  "what a bot does with what came of one": (_, open) => open("scheduled", { ...ran, path: "/chat/chat-1" }),
   "Look": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/look" }); await page.getByRole("radio", { name: "Your own" }).click(); await page.getByText("Share this theme").click() },
 }
 
 /** Nothing sticks out at the side, and no text is cut off. */
-const sticksOut = (page: Page) => page.evaluate(() => {
+const sticksOut = (page: Page) => page.evaluate(async () => {
+  for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame) // what measures its own room has it by the next picture
   const wide = [...document.querySelectorAll("main *, nav *")].filter((e) => {
     const r = e.getBoundingClientRect()
     return r.width > 1 && !e.closest(".mark, .unseen, code, .tabs, .wide") && (r.right > innerWidth + 1 || r.left < -1)
@@ -162,10 +200,11 @@ test("the list is as wide as one drags it, collapses, and stays so", async ({ pa
   // What a heading names stands right below it.
   const under = await page.getByRole("heading", { name: "Bots" }).evaluate((h) => h.nextElementSibling!.getBoundingClientRect().top - h.getBoundingClientRect().bottom)
   expect(under).toBeLessThan(10)
-  const box = (await edge.boundingBox())!
-  await page.mouse.move(box.x + 6, 300)
+  // Also where a link reaches up to it.
+  const box = (await edge.boundingBox())!, link = (await page.locator(".list .label-row a").first().boundingBox())!, y = link.y + link.height / 2
+  await page.mouse.move(box.x + 6, y)
   await page.mouse.down()
-  await page.mouse.move(box.x + 66, 300, { steps: 4 })
+  await page.mouse.move(box.x + 66, y, { steps: 4 })
   await page.mouse.up()
   expect(await width()).toBe(312)
   await page.reload()

@@ -7,18 +7,17 @@ test("counted, estimated and unknown tokens stand side by side, and none is show
   await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12)) // the recording's last day
   const server = await open("tokens", there), main = page.getByRole("main")
   await expect(main.getByText("223 tokens, counted by the providers")).toBeVisible()
-  await expect(main.getByText("40 sent to the models, and 183 written by them")).toBeVisible()
   const account = main.getByRole("listitem").filter({ hasText: "Stand-in" })
-  await expect(account.getByRole("definition")).toHaveText(["223", "At least about 444", "1 request, about 246 sent"])
+  await expect(account.getByRole("definition")).toHaveText(["223Nothing reused", "At least about 519", "1 request, about 304 sent"])
 
   await main.getByText("Every day as a table").click()
-  await expect(main.getByRole("row")).toHaveText([/^Day/, "TodayNoneNone1 request, about 246 sent", "Yesterday200At least about 444None", "Monday23NoneNone"])
+  await expect(main.getByRole("row")).toHaveText([/^Day/, "TodayNoneNone1 request, about 304 sent", "Yesterday200At least about 519None", "Monday23NoneNone"])
   await expect(main.getByText(/\b0\b/)).toHaveCount(0)
 
   const days = main.getByRole("slider", { name: "Tokens a day" })
   await days.press("ArrowLeft")
-  await expect(days).toHaveAttribute("aria-valuetext", "Tuesday, January 6: 200 counted; At least about 444 estimated")
-  await expect(main.getByText("At least about 444 estimated")).toBeVisible()
+  await expect(days).toHaveAttribute("aria-valuetext", "Tuesday, January 6: 200 counted; At least about 519 estimated")
+  await expect(main.getByText("At least about 519 estimated")).toBeVisible()
   await main.getByRole("radio", { name: "7 days" }).click()
   await expect(days).toHaveAttribute("aria-valuemax", "7")
 
@@ -26,6 +25,16 @@ test("counted, estimated and unknown tokens stand side by side, and none is show
   const asked = () => server.asked.filter((a) => a.startsWith("GET /v1/tokens")).length, before = asked()
   server.tell({ kind: "message", message: { id: "more", chat: "chat-2", n: 9000, created: Date.UTC(2026, 0, 7, 12), from: "model", state: "done", text: "Yes", model: { account: "stand-in", model: "stand-in" } } })
   await expect.poll(asked).toBeGreaterThan(before)
+})
+
+test("what was sent splits up by what it was, with how much was reused and what it was for", { tag: "@tokens.where-they-went" }, async ({ page, open }) => {
+  await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12))
+  await open("tokens", there)
+  const main = page.getByRole("main"), part = (name: string) => main.locator("section").filter({ has: page.getByRole("heading", { name }) })
+  await expect(main.locator(".whole").getByRole("definition")).toHaveText(["40", "183"])
+  await expect(part("What was sent").getByRole("listitem")).toHaveText([/^Fenir's own instructions.*55%about 22$/, /^Personality and instructions.*28%about 11$/, /^The conversation.*10%about 4$/, /^Tools5%about 2Their descriptions/, "Their descriptions, sent every time5%about 2", /^Dates and times.*5%about 2$/])
+  await expect(part("What was sent")).toContainText("How it splits up is Fenir's estimate.")
+  await expect(part("What it was for").getByRole("listitem")).toHaveText(["Answers in chats223Nothing reused"])
 })
 
 test("each answer says what it took, or that nobody knows", { tag: "@tokens.every-request" }, async ({ page, open }) => {

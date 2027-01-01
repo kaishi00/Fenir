@@ -41,7 +41,7 @@ async function house(dir: string, can: string[]) {
   const pieces: (() => void)[] = []
   /** Whoever asks for a summary, until `summarize`. */
   const summaries: ((text: string) => void)[] = []
-  const ai = standin({ small: 4000, between: () => new Promise((go) => pieces.push(go)), reads: () => new Promise((go) => summaries.push(go)) })
+  const ai = standin({ small: 4140, between: () => new Promise((go) => pieces.push(go)), reads: () => new Promise((go) => summaries.push(go)) })
   const server = openServer(dir), people = openPeople(server, now), home = await provider({ key: "a-key-of-the-home-server" })
   // What is searched with, and one site.
   const ends: (() => void)[] = [], internet = await services({ after: (f: () => void) => { ends.push(f) } }), site = "http://garden.example"
@@ -61,13 +61,14 @@ async function house(dir: string, can: string[]) {
     return names.get(value)!
   }
   const isId = (x: string) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(x)
-  const single: Record<string, string> = { bots: "bot", chats: "chat", tasks: "chat", schedules: "schedule", messages: "message", people: "person", invites: "invite", devices: "session", accounts: "account", files: "file" }
+  const single: Record<string, string> = { bots: "bot", chats: "chat", tasks: "chat", schedules: "schedule", messages: "message", waiting: "message", people: "person", invites: "invite", devices: "session", accounts: "account", files: "file", versions: "file" }
   /** `kind`: what the thing around it is. */
   function tidy(x: unknown, kind: string, key = ""): unknown {
     if (Array.isArray(x)) return x.map((y) => tidy(y, single[key] ?? key, key))
     if (typeof x === "object" && x !== null) return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, tidy(v, typeof v === "object" ? (single[k] ?? k) : kind, k)]))
     if (typeof x !== "string") return x
     if (/\bm-[0-9a-f]{8}\b/.test(x)) return x.replace(/\bm-[0-9a-f]{8}\b/g, "m-1a2b3c4d")
+    if (/\bf-[0-9a-f]{8}\b/.test(x)) return x.replace(/\bf-[0-9a-f]{8}\b/g, "f-1a2b3c4d")
     if (x.includes(internet.base)) return x.replaceAll(internet.base, site)
     if (x === new URL(internet.base).host) return new URL(site).host
     if (x.startsWith(home.address)) return x.replace(home.address, "http://homeserver:11434/v1")
@@ -138,7 +139,7 @@ async function house(dir: string, can: string[]) {
     }
   }
   return {
-    server, people, browser, clock, internet,
+    server, people, browser, clock, internet, ai,
     /** A model service of their own. */
     home,
     /** Lets so many minutes go by. */
@@ -433,7 +434,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
   // Answers in several requests, with something said beside a tool and without, and one that breaks off after it used one.
   "tools": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
-    for (const text of ["use look_up 1 the bins go out on Thursday / Let me look that up.", "use look_up 2 walnuts", "use look_up 1 the time / One moment. // end early It is ten past"]) {
+    for (const text of ["use look_up 1 the bins go out on Thursday / Let me look that up.", "use look_up 2 walnuts %n", "use look_up 1 the time / One moment. // end early It is ten past"]) {
       await say(ana, one, text)
       await ana.updates(done)
     }
@@ -477,6 +478,62 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     const { messages } = await ana.ask("GET", `/v1/chats/${fenir.chat}/messages`)
     await ana.ask("POST", `/v1/schedules/${id}/done`, { due: messages.at(-1).card.due })
     await told()
+  },
+  // One whose result is in Inbox, one that a bot set and acts on, one that isn't news, and one that the person reads and goes on with.
+  "scheduled": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), told = async () => { await ana.updates(changed("schedules")); return (await ana.ask("GET", "/v1/schedules")).schedules }, id = randomUUID()
+    const ended = async () => { let end = false, first: Update | undefined; await ana.updates((u) => { first ??= u; if (u === first) end = false; end ||= u.kind === "chat" && u.chat.kind === "task" && u.chat.task!.ended !== null; return end && changed("schedules")(u) }) }
+    await ana.ask("PATCH", `/v1/bots/${fenir.id}`, { model })
+    await ana.updates(kind("bot"))
+    await ana.ask("PUT", "/v1/zone", { zone: "America/New_York" })
+    await told()
+    await ana.ask("POST", "/v1/schedules", { id, bot: fenir.id, words: "say It stays dry until Thursday.", at: "2026-01-05T09:30", zone: "UTC", repeat: { unit: "day" }, missed: "once", job: { title: "Morning weather" } })
+    await told()
+    h.pass(30)
+    await ended()
+    await ana.ask("GET", "/v1/schedules")
+    const { runs } = await ana.ask("GET", "/v1/inbox"), run = `/v1/chats/${runs[0].chat.id}`
+    await ana.ask("GET", `/v1/schedules/${id}`)
+    const { messages } = await ana.ask("GET", `${run}/messages`)
+    await ana.ask("PUT", `${run}/read`, { message: messages.at(-1).id })
+    await ana.updates(kind("chat"))
+    await say(ana, one, `use reminder 1 ${JSON.stringify({ do: "set", text: "say Two shops have it for less.", at: "2026-01-05T06:00", quote: "Look for a cheaper kettle at 6", task: { title: "Kettle prices", act: "say I would take the second one." } })} / Look for a cheaper kettle at 6 and tell me which to take. // say I’ll look then.`)
+    await ana.updates(done)
+    await ana.ask("GET", `${one}/messages`)
+    await ana.ask("GET", "/v1/schedules")
+    h.pass(120)
+    await ana.updates(done, 2) // the run, and what its bot does with that
+    await ana.ask("GET", "/v1/schedules")
+    await ana.ask("GET", "/v1/inbox")
+    await ana.ask("GET", `/v1/chats/${fenir.chat}/messages`)
+  },
+  // Some that ended in different ways, and some that are open. One needs the person, and one has used up its tokens and gets more.
+  "tasks": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), from = one.split("/").at(-1), ids: string[] = []
+    const start = async (title: string, goal: string, state: string, more: object = {}) => {
+      const id = randomUUID()
+      ids.push(id)
+      await ana.ask("POST", "/v1/tasks", { id, from, title, goal, ...more })
+      await ana.updates((u) => state === "queued" || state === "running" ? u.kind === "chat" && u.chat.title === title && u.chat.task?.state === state : u.kind === "message" && u.message.from === "fenir" && u.message.card?.kind === "task" && u.message.card.title === title)
+      return `/v1/tasks/${id}`
+    }
+    await say(ana, one, "say I can look into that")
+    await ana.updates(done)
+    await start("Compare boilers", "say The first one is cheaper to run.", "done")
+    await start("Read the lease", "fail", "failed")
+    await start("Find a plumber", "ask Which day suits you?", "waiting")
+    const long = await start("Go through the photos", "say There are 40 of them.", "done", { most: 1000 })
+    await ana.ask("PATCH", long, { most: 3_000_000 })
+    await ana.updates(kind("chat"))
+    await ana.ask("PUT", "/v1/tasks/at-once", { n: 1 })
+    const runs = await start("Plan a week in Portugal", "hang", "running")
+    await start("Sort the garage list", "say Sorted", "queued")
+    await ana.ask("GET", "/v1/tasks")
+    await ana.ask("POST", `${runs}/stop`)
+    await ana.updates((u) => u.kind === "message" && u.message.from === "fenir" && u.message.card?.kind === "task" && u.message.card.title === "Sort the garage list")
+    for (const id of ids) await ana.ask("GET", `/v1/chats/${id}/messages`)
+    await ana.ask("GET", "/v1/tasks")
+    await ana.ask("GET", "/v1/chats")
   },
   // One that the bot saves, one that is taken back, one from a message, and one that is typed in, corrected and put back.
   "memory": async (h, ana) => {
@@ -547,6 +604,25 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("POST", `${one}/stop`, { message: answer.id }) // another device was quicker
     await ana.ask("POST", `${one}/stop`, { message: asked.id })
     await ana.ask("POST", `${one}/again`, { message: answer.id }) // too late
+  },
+  // Written while the bot works: two wait and one is taken back, one interrupts, and one is held after a stop until it is sent.
+  "while-working": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), later = randomUUID(), never = randomUUID(), held = randomUUID()
+    const last = async () => (await ana.ask("GET", `${one}/messages`)).messages.at(-1).id, waits = async (id: string, text: string) => { await ana.ask("POST", `${one}/messages`, { id, text, how: "queue" }); await ana.updates(kind("chat")) }
+    const begins = async (pieces = 2) => { await say(ana, one, `slow ${long}`); await ana.updates(kind("text")); await h.more(pieces); await ana.updates((u) => u.kind === "text" && u.at >= 10) }
+    await begins()
+    await waits(later, "say Then this")
+    await waits(never, "say Never mind")
+    await ana.ask("DELETE", `${one}/waiting/${never}`)
+    await ana.updates(kind("chat"))
+    await ana.ask("POST", `${one}/messages`, { id: randomUUID(), text: "say This first", how: "interrupt", answer: await last() })
+    await ana.updates(done, 3)
+    await begins(3) // the one that was interrupted still waits for a piece
+    await waits(held, "say When you can")
+    await ana.ask("POST", `${one}/stop`, { message: await last() })
+    await ana.updates(done)
+    await ana.ask("PATCH", `${one}/waiting/${held}`, { how: "queue" })
+    await ana.updates(done)
   },
   // Each kind of answer that didn't get to its end, and asking again.
   "interrupted": async (h, ana) => {
@@ -804,15 +880,16 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     for (const web of [false, true]) { await ana.ask("PATCH", `/v1/bots/${fenir.id}`, { web }); await ana.updates(kind("bot")) }
     await does(`${search} / I’ll look. // use read 1 ${JSON.stringify({ what: page })} // say From the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)`)
     await ana.ask("GET", "/v1/web")
-    // What it read could have asked for these, so the person does.
-    const beans = await does(`${remember({ text: "Sows beans in the middle of May", quote: "nothing of theirs" })} // say Shall I keep that?`)
+    // Which "that" is meant could come from the page, so the person says.
+    const means = (text: string, o: object, then: string) => { h.ai.means[text] = `${remember(o)} // say ${then}`; return does(text) }
+    const beans = await means("Remember that", { text: "Sows beans in the middle of May", quote: "Remember that" }, "Shall I keep that?")
     await ana.ask("POST", `/v1/asks/${beans.id}`, { answer: "done" })
     await ana.updates(changed("memory"))
     const { memories: [{ id }] } = await ana.ask("GET", `/v1/bots/${fenir.id}/memory`), code = `m-${id.slice(0, 8)}`
-    const june = await does(`${remember({ text: "Sows beans in June", quote: "nothing of theirs", replaces: [code] })} // say Shall I change it?`)
+    const june = await means("Please remember this", { text: "Sows beans in June", quote: "Please remember this", replaces: [code] }, "Shall I change it?")
     await ana.ask("POST", `/v1/asks/${june.id}`, { answer: "declined" })
     await ana.updates(kind("message"))
-    const gone = await does(`${remember({ forget: [code], quote: "nothing of theirs" })} // say Shall I forget it?`)
+    const gone = await means("Please forget that", { forget: [code], quote: "Please forget that" }, "Shall I forget it?")
     await ana.ask("POST", `/v1/asks/${gone.id}`, { answer: "done" })
     await ana.updates(changed("memory"))
     await ana.ask("GET", `${one}/messages`)
@@ -831,6 +908,22 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.updates(done)
     await ana.ask("GET", `${one}/messages`)
     await ana.ask("GET", "/v1/files")
+  },
+  // What a bot makes: one with a newer version, a table and a page.
+  "made-files": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), plan = "# Garden 2027\n\nSow the **beans** from the middle of May.\n\n- [x] Seeds\n- [ ] Soil"
+    const make = async (o: object, says: string) => { await say(ana, one, `use make_file 1 ${JSON.stringify(o)} // say ${says}`); await ana.updates(done) }
+    await make({ name: "Garden plan.docx", content: plan }, "Here is the plan.")
+    await make({ name: "Costs.xlsx", content: "Item,Count,Price,Sum\nBeans,3,€1.50,=B2*C2\nSoil,2,€12.90,=B3*C3\nTotal,,,=SUM(D2:D3)" }, "And what it costs.")
+    await make({ name: "Label.html", content: "<h1>Beans</h1>" }, "A label for the bed.")
+    await make({ name: "Garden plan.docx", content: `${plan}\n- [ ] Water`, replaces: "Garden plan.docx" }, "Now with the water.")
+    const { files } = await ana.ask("GET", "/v1/files"), [now, , costs] = files
+    for (const { id } of [...now.made.versions, costs]) { await ana.ask("GET", `/v1/files/${id}`); await ana.ask("GET", `/v1/files/${id}/text`) }
+    await ana.ask("GET", `${one}/messages`)
+    await ana.ask("DELETE", `/v1/files/${now.id}`)
+    await ana.updates(changed("files"))
+    await ana.ask("GET", "/v1/files")
+    await ana.ask("GET", `${one}/messages`)
   },
   "files": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
@@ -869,7 +962,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
   },
 }
 /** The recordings that need them. The others stay without, since they would be in every request. */
-const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"], web: ["search_web", "read", "search_memory", "remember"], reminders: ["reminder"] }
+const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"], web: ["search_web", "read", "search_memory", "remember"], reminders: ["reminder"], scheduled: ["reminder"], "made-files": ["make_file"] }
 export const names = Object.keys(scenarios)
 
 /** `state`: what the server reports at the end. */

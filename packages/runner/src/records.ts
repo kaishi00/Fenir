@@ -5,9 +5,10 @@
 //   changes.json                how often it changed; none yet if it isn't there
 //   <command id>/order.json     received
 //   <command id>/claim.json     about to start; made once, so it starts once
-//   <command id>/output.log     everything it printed
+//   <command id>/output.log     everything it printed, until that is confirmed
 //   <command id>/end.json       how it ended
 //   <command id>/confirmed.json the server has saved how it ended
+//   <command id>/gone.json      in place of the rest once its chat is deleted: how it ended, so it never starts again
 import { randomBytes, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
@@ -32,6 +33,12 @@ export interface Records {
   outcome(id: string): { outcome: Outcome; output?: Output } | undefined
   /** Commands the server hasn't confirmed yet. */
   open(): string[]
+  /** False for one that isn't noted here, or was forgotten. */
+  known(id: string): boolean
+  /** Every command that is noted here. */
+  all(): string[]
+  /** Removes what was asked and printed, of one that the server confirmed. */
+  forget(id: string): void
   confirm(ids: string[]): void
 }
 
@@ -111,11 +118,16 @@ export function openRecords(dir: string): Records {
     get id() { return recordId },
     get changes() { return changes },
     folder,
-    stage: (id) => has(id, "end.json") ? "ended" : has(id, "claim.json") ? "claimed" : has(id, "order.json") ? "received" : "none",
+    stage: (id) => has(id, "end.json") || has(id, "gone.json") ? "ended" : has(id, "claim.json") ? "claimed" : has(id, "order.json") ? "received" : "none",
     receive(c) {
       if (has(c.id, "order.json")) {
         if (!isDeepStrictEqual(read(path.join(folder(c.id), "order.json")), c)) throw new Error("This id already belongs to another command")
         // The server asks again after it lost what it had saved: tell it again.
+        fs.rmSync(path.join(folder(c.id), "confirmed.json"), { force: true })
+        return "known"
+      }
+      if (has(c.id, "gone.json")) { // a server that was put back to an older state asks. It ended here once
+        writeDurable(path.join(folder(c.id), "order.json"), JSON.stringify(c), { exclusive: true })
         fs.rmSync(path.join(folder(c.id), "confirmed.json"), { force: true })
         return "known"
       }
@@ -132,13 +144,25 @@ export function openRecords(dir: string): Records {
     settle: (id, outcome, output) =>
       writeDurable(path.join(folder(id), "end.json"), JSON.stringify({ outcome, output }), { exclusive: true }),
     outcome(id) {
-      const end = read(path.join(folder(id), "end.json")) as { outcome: unknown; output?: unknown } | undefined
+      const end = (read(path.join(folder(id), "end.json")) ?? read(path.join(folder(id), "gone.json"))) as { outcome: unknown; output?: unknown } | undefined
       if (!end) return undefined
       return { outcome: parseOutcome(end.outcome), ...(end.output === undefined ? {} : { output: parseOutput(end.output) }) }
     },
     open: () => fs.readdirSync(dir).filter((name) => isId(name) && has(name, "order.json") && !has(name, "confirmed.json")),
+    known: (id) => has(id, "order.json"),
+    all: () => fs.readdirSync(dir).filter((name) => isId(name) && has(name, "order.json")),
+    forget(id) {
+      if (!has(id, "confirmed.json")) throw new Error("The server hasn't confirmed this command")
+      writeDurable(path.join(folder(id), "gone.json"), JSON.stringify({ outcome: this.outcome(id)!.outcome }), { exclusive: true })
+      // The order last, so that one which was only half removed is still listed.
+      for (const name of ["output.log", "cut.json", "end.json", "claim.json", "order.json"]) fs.rmSync(path.join(folder(id), name), { force: true, maxRetries: 5 })
+    },
     confirm(ids) {
-      for (const id of ids) if (has(id, "end.json")) writeDurable(path.join(folder(id), "confirmed.json"), "{}", { exclusive: true })
+      for (const id of ids) if (has(id, "end.json") || has(id, "gone.json")) {
+        writeDurable(path.join(folder(id), "confirmed.json"), "{}", { exclusive: true })
+        // The server has what it wants of it. Something that the command left running can still have it open.
+        try { fs.rmSync(path.join(folder(id), "output.log"), { force: true }) } catch { /* then it stays */ }
+      }
     },
   }
 }

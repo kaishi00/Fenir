@@ -1,7 +1,8 @@
 // Chats, their messages, and the connection that keeps an app current.
-import { id, list, object, parseChoice, text } from "@fenir/protocol"
+import { pipeline, Readable } from "node:stream"
+import { hows, id, list, object, oneOf, parseChoice, text, type How } from "@fenir/protocol"
 import { parseZone } from "../days.ts"
-import { route, Stream, type Context } from "../http.ts"
+import { onlyToSave, route, Stream, type Context } from "../http.ts"
 
 /** All of it is the asking person's own. */
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
@@ -25,8 +26,8 @@ route("chat-make", "POST", "/v1/chats", (c) => {
   }
   return { chat }
 })
-/** `memories`: how many its bot has from it. `files`: those that no other chat has, which go with it. */
-route("chat", "GET", "/v1/chats/:chat", (c) => { const a = account(c), chat = c.chats.get(a, c.params.chat!); return { chat, memories: c.memory.from(a, chat.id), files: c.kept.onlyIn(a, chat.id) } })
+/** `memories`: how many its bot has from it. `files`: those that no other chat has, which go with it. `ran`: whether its commands can have left files on a computer. */
+route("chat", "GET", "/v1/chats/:chat", (c) => { const a = account(c), chat = c.chats.get(a, c.params.chat!); return { chat, memories: c.memory.from(a, chat.id), files: c.kept.onlyIn(a, chat.id), ran: c.jobs.ran(a, chat.id) } })
 route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
   const a = account(c), b = object(c.body, "body"), model = b.model === undefined ? undefined : b.model === null ? null : parseChoice(b.model), title = b.title === undefined ? {} : { title: text(b.title, "title") }
   const how = model === undefined ? {} : { model, ...c.answers.checkModel(a, c.params.chat!, model) }
@@ -37,25 +38,54 @@ route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
 })
 /** `forget`: with what its bot remembers from it. `files=keep`: without its files, which go otherwise. `problem`: what the person should know, though the chat is gone. */
 route("chat-remove", "DELETE", "/v1/chats/:chat", async (c) => {
-  const a = account(c), chat = c.params.chat!, keep = c.query.get("files") === "keep", all = [chat, ...c.chats.tasksOf(a, chat)], gone = () => { for (const x of all) c.answers.drop(a, x) }
+  const a = account(c), chat = c.params.chat!, keep = c.query.get("files") === "keep", all = [chat, ...c.chats.tasksOf(a, chat)], gone = () => {
+    for (const x of all) c.answers.drop(a, x)
+    c.browser.gone(a)
+    c.tasks.next(a) // it can be one that others waited for
+  }
   if (c.query.get("forget") === "true") {
     const problem = await c.memory.removeWith(a, chat, gone, keep)
     return problem === undefined ? undefined : { problem }
   }
   c.chats.remove(a, chat, { keep }) // or it is refused, and what is being written goes on
   gone()
-  c.tasks.next(a) // it can be one that others waited for
 })
 route("chat-read", "PUT", "/v1/chats/:chat/read", (c) => ({ chat: c.chats.read(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
 /** What the model gets in place of the older part. Null while it gets all of the chat, or its newest messages alone. */
 route("chat-summary", "GET", "/v1/chats/:chat/summary", (c) => ({ summary: c.chats.summary(account(c), c.params.chat!) }))
 route("messages", "GET", "/v1/chats/:chat/messages", (c) => c.chats.messages(account(c), c.params.chat!, c.query.get("before") ?? undefined))
 /** Both name the message they are about, so that one that comes late, or twice, does no harm. */
+route("chat-command-stop", "POST", "/v1/chats/:chat/commands/:id/stop", (c) => {
+  const a = account(c)
+  c.chats.get(a, c.params.chat!)
+  c.commands.requestStop(a, c.params.id!, c.params.chat!)
+  return {}
+})
+/** What its commands made or changed in their own folder goes. The chat stays. */
+route("chat-command-files", "DELETE", "/v1/chats/:chat/commands/files", async (c) => { const a = account(c); await c.jobs.empty(a, c.chats.get(a, c.params.chat!).id) })
+/** All that it printed, to save it. */
+route("chat-command-output", "GET", "/v1/chats/:chat/commands/:id/output", (c) => {
+  const text = c.long.printed(account(c), c.params.chat!, c.params.id!)
+  return new Stream((res) => {
+    res.writeHead(200, { ...onlyToSave, "content-type": "text/plain; charset=utf-8", "content-disposition": 'attachment; filename="output.txt"' })
+    pipeline(Readable.from(text), res, () => {}) // whoever left doesn't get the rest
+  })
+})
 route("chat-stop", "POST", "/v1/chats/:chat/stop", (c) => ({ message: c.answers.stop(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
 route("chat-again", "POST", "/v1/chats/:chat/again", (c) => ({ message: c.answers.again(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
-/** `zone`: where the person is, such as Europe/Berlin. The model hears which day it is there. `files`: the IDs of those that go with it. They can still be on their way. */
+/** `how`: what a message does while the bot is working. `answer`: the one that an interrupt means, so that one that comes late doesn't stop the next. */
+function wayIn(b: Record<string, unknown>): [How, string | undefined] {
+  const how = b.how === undefined ? "steer" : oneOf(b.how, "how", hows)
+  return [how, how === "interrupt" ? id(b.answer, "answer") : undefined]
+}
+/** `zone`: where the person is, such as Europe/Berlin. The model hears what day and time it is there. `files`: the IDs of those that go with it. They can still be on their way. */
 route("message-send", "POST", "/v1/chats/:chat/messages", (c) => {
-  const a = account(c), b = object(c.body, "body"), zone = parseZone(b.zone), at = c.now(), message = c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text"), zone, b.files === undefined ? [] : list(b.files, "files", (x) => id(x, "file")))
-  if (typeof b.zone === "string" && message.created >= at) c.schedules.seen(a, zone) // one that is sent again says nothing new
-  return { message }
+  const a = account(c), b = object(c.body, "body"), zone = parseZone(b.zone), at = c.now()
+  const sent = c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text"), zone, b.files === undefined ? [] : list(b.files, "files", (x) => id(x, "file")), ...wayIn(b))
+  if (typeof b.zone === "string" && sent.created >= at) c.schedules.seen(a, zone) // one that is sent again says nothing new
+  return "from" in sent ? { message: sent } : { waiting: sent, chat: c.chats.get(a, c.params.chat!) }
 })
+/** One that waits for the bot to be done. With "queue" it goes on waiting, or goes now if the bot is done. */
+route("waiting-change", "PATCH", "/v1/chats/:chat/waiting/:message", (c) => ({ chat: c.answers.changeWaiting(account(c), c.params.chat!, c.params.message!, ...wayIn(object(c.body, "body"))) }))
+/** `files=drop`: its files go with it. */
+route("waiting-remove", "DELETE", "/v1/chats/:chat/waiting/:message", (c) => ({ chat: c.answers.takeBack(account(c), c.params.chat!, c.params.message!, c.query.get("files") === "drop") }))

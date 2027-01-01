@@ -6,7 +6,7 @@ import http from "node:http"
 import type { AddressInfo } from "node:net"
 import path from "node:path"
 import { isDeepStrictEqual } from "node:util"
-import { apply, type AppState, type Update } from "@fenir/protocol"
+import { apply, type AppState, type BrowserView, type Update } from "@fenir/protocol"
 import { play as shows, type Recording, type Step } from "../../../contract/recording.ts"
 import { painted } from "../../../e2e/paint.ts"
 import { files } from "../../server/src/files.ts"
@@ -24,7 +24,7 @@ export type Player = {
   /** How long an answer takes. */
   slowMs: number
   /** The same for the app's own files. */
-  slowFilesMs: number
+  slowFilesMs: number; /** Whether there is a newer version of the app. */ newer?: boolean
   /** Nobody answers, and what was open breaks. */
   down: boolean
   /** Not even the app's own files come. */
@@ -37,6 +37,10 @@ export type Player = {
   next(): boolean
   /** Sends these, which aren't in the recording. */
   tell(...updates: Update[]): void
+  /** What a bot's browser shows, to whoever watches it now or later. No recording has one, since its pictures are never saved. */
+  show(view: BrowserView): void
+  /** What was done to that browser: whose turn it is, and what the person did, one after the other. */
+  acts: unknown[]
   /** Goes on behind this change, which another device made. */
   skipTo(change: string): void
   /** Breaks the connection for updates. */
@@ -92,6 +96,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (last?.key !== key) last = { key, state: extra.reduce(apply, shows({ steps: [...beginning, ...steps.slice(0, next < 0 ? steps.length : next).filter((s, i) => isAsked(s) || i < told)] })) }
     return last.state
   }
+  const until0 = () => { const i = steps.findIndex((s, i) => i > at && changes(s)); return i < 0 ? steps.length : i }
   function read(where: string): unknown {
     const [, chat, before] = /^\/v1\/chats\/([^/]+)\/messages(?:\?before=(.+))?$/.exec(where) ?? []
     if (where === "/v1/bots") return { bots: Object.values(now().bots) }
@@ -101,7 +106,14 @@ export async function play(from: string | Recording, o: { after?: string; signed
       const from = where.split("before=")[1], chats = Object.values(now().chats)
       const sessions = chats.filter((c) => c.kind === "session").sort((x, y) => y.active - x.active || (x.id < y.id ? 1 : -1)), i = from ? sessions.findIndex((c) => c.id === from) + 1 : 0
       const page = sessions.slice(i, i + most)
-      return { chats: [...(from ? [] : chats.filter((c) => c.kind === "bot-chat")), ...page], next: i + most < sessions.length ? page.at(-1)!.id : null }
+      return { chats: [...(from ? [] : chats.filter((c) => c.kind === "bot-chat" || (c.task && c.task.ended === null))), ...page], next: i + most < sessions.length ? page.at(-1)!.id : null }
+    }
+    if (/^\/v1\/tasks(\?|$)/.test(where)) {
+      const q = new URL(where, "http://x").searchParams, words = (q.get("words") ?? "").toLowerCase(), { chats, messages } = now()
+      const said = (id: string) => [chats[id]!.title, ...(messages[id] ?? []).map((m) => m.text)].join(" ").toLowerCase()
+      const some = Object.values(chats).filter((c) => c.kind === "task" && (!q.get("bot") || c.bot === q.get("bot")) && said(c.id).includes(words)).sort((x, y) => y.active - x.active || (x.id < y.id ? 1 : -1))
+      const i = q.get("before") ? some.findIndex((c) => c.id === q.get("before")) + 1 : 0, page = some.slice(i, i + most)
+      return { tasks: page, next: i + most < some.length ? page.at(-1)!.id : null, atOnce: (steps.slice(0, until0()).filter(isAsked).findLast((s) => what(s) === "PUT /v1/tasks/at-once")?.answer as { n: number } | undefined)?.n ?? 8, budget: { one: 2_000_000, together: 4_000_000 } }
     }
     if (chat) {
       const list = now().messages[chat] ?? [], end = before ? list.findIndex((m) => m.id === before) : list.length, page = list.slice(Math.max(0, end - most), end)
@@ -123,9 +135,11 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (where === "/v1/chatgpt") return { allowed: true, signedIn: false, others: false, note: "Each person signs in to their own ChatGPT plan. OpenAI could end a person's access: https://openai.com/policies/sign-in-with-chatgpt-terms/" }
     if (where === "/v1/meaning") return { on: false, ready: false, size: 173_325_567, got: 0 }
     if (where === "/v1/claude") return { on: false, signedIn: false, note: "Fenir runs Claude Code, Anthropic's own program. Its Commercial Terms: https://www.anthropic.com/legal/commercial-terms. The rules: https://code.claude.com/docs/en/legal-and-compliance" }
+    if (/^\/v1\/bots\/[^/]+\/allowed$/.test(where)) return { allowed: [], browser: false }
     if (where === "/v1/profile") return { text: (steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && !(s.answer as { missing?: true }).missing && (s.ask.path === where || (s.answer as { suggestion?: { to: string } }).suggestion?.to === "profile"))?.answer as { text: string } | undefined)?.text ?? "" }
     if (where.startsWith("/v1/tokens")) return steps.slice(0, until).filter(isAsked).findLast((s) => s.ask.path.startsWith("/v1/tokens"))?.answer ?? { days: [] }
     if (where === "/v1/schedules") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where && s.ask.method === "GET")?.answer ?? { schedules: [], zone: { own: null, here: null } }
+    if (where === "/v1/inbox") return steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/inbox")?.answer ?? { runs: [], next: null }
     if (where === "/v1/reader") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { model: null }
     if (where === "/v1/web") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { on: false, service: "parallel", limit: null, today: 0, month: 0, note: "Parallel gets what a bot searches for.", owner: { key: null, searxng: null, firecrawl: null, home: [], people: [] } }
     if (where === "/v1/space") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { people: [] }
@@ -197,11 +211,30 @@ export async function play(from: string | Recording, o: { after?: string; signed
     res.on("close", () => open.delete(res))
   }
 
+  // A bot's browser, as far as an app sees it.
+  const seen: BrowserView[] = [], watching = new Set<http.ServerResponse>()
+  const show = (v: BrowserView, res: http.ServerResponse) => res.write(`data: ${JSON.stringify(v)}\n\n`)
+  function browser(res: http.ServerResponse, method: string, what: string | undefined, sent: any): void {
+    if (method === "GET") {
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" }).write("retry: 1000\n\n")
+      show({ view: "view-1" }, res)
+      const last = seen.at(-1)
+      if (last) show(last, res)
+      watching.add(res)
+      return void res.on("close", () => watching.delete(res))
+    }
+    if (what === "turn") { p.acts.push(sent.turn); const last = seen.at(-1); if (last && "picture" in last) p.show({ picture: { ...last.picture, turn: sent.turn } }) }
+    if (what === "input") p.acts.push(...sent.inputs)
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(what === "input" ? { done: true } : {}))
+  }
+
   const app = files(path.join(import.meta.dirname, "..", "dist"))
   let down = false
   const server = http.createServer(async (req, res) => {
     if (p.gone) return res.destroy()
     if (p.slowFilesMs && !req.url!.startsWith("/v1/")) await new Promise((go) => setTimeout(go, p.slowFilesMs))
+    if (p.newer && req.url === "/assets/index-newer.js") return void res.writeHead(200, { "content-type": "text/javascript" }).end()
+    if (p.newer && req.url === "/keep.js") return void res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-cache" }).end(fs.readFileSync(path.join(import.meta.dirname, "..", "dist", "keep.js"), "utf8").replace(/"fenir-/, '"fenir-newer-').replace(/\/assets\/index-[\w-]{8}\.js/, "/assets/index-newer.js"))
     if (await app(req, res)) return
     if (p.down) return res.destroy()
     let text = ""
@@ -211,6 +244,8 @@ export async function play(from: string | Recording, o: { after?: string; signed
     const url = new URL(req.url!, "http://fenir")
     if (url.pathname === "/v1/updates" && signedIn) { p.asked.push("GET /v1/updates"); return listen(res, url.searchParams.get("after")) }
     if (signedIn && /^\/v1\/files\/[^/]+\/picture$/.test(url.pathname)) { p.asked.push(`GET ${url.pathname}`); return res.writeHead(200, { "content-type": "image/png" }).end(painted(1200, 900)) }
+    const its = /^\/v1\/chats\/[^/]+\/browser(?:\/(\w+))?$/.exec(url.pathname)
+    if (its) return browser(res, req.method!, its[1], text ? JSON.parse(text) : undefined)
     const { status, answer: body, wait } = answer(req.method!, req.url!, text && url.pathname.endsWith("/bytes") ? undefined : text ? JSON.parse(text) : undefined)
     if (p.lost.some((l) => new RegExp(`^${l}$`).test(`${req.method} ${req.url}`))) return res.writeHead(status, { "content-length": 9 }).write("{", () => res.destroy()) // cut short, or the browser asks again itself
     res.writeHead(status, { "content-type": "application/json", ...(wait ? { "retry-after": String(wait) } : {}) }).end(JSON.stringify(body))
@@ -218,7 +253,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
   server.listen(0, "127.0.0.1")
   await once(server, "listening")
   const p: Player = {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked: [], zones: [], unknown: [], slowMs: 0, slowFilesMs: 0, gone: false, lost: [], byHand: !!o.byHand,
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked: [], zones: [], unknown: [], slowMs: 0, slowFilesMs: 0, gone: false, lost: [], acts: [], byHand: !!o.byHand,
     get down() { return down },
     set down(is) { down = is; if (is) p.cut() },
     next() {
@@ -230,7 +265,8 @@ export async function play(from: string | Recording, o: { after?: string; signed
     },
     tell(...updates) { for (const u of updates) { extra.push(u); if (last) last.state = apply(last.state, u); say(u) } },
     skipTo(change) { at = behind(change); while (told <= at || more()) told++ },
-    cut() { for (const res of open) res.destroy() },
+    show(view) { seen.push(view); for (const res of watching) show(view, res) },
+    cut() { for (const res of [...open, ...watching]) res.destroy() },
     end() { signedIn = false; p.cut() },
     async close() { const closed = once(server, "close"); server.close(); server.closeAllConnections(); await closed },
   }

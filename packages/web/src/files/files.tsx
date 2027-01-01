@@ -32,18 +32,27 @@ export function InBox({ where, onEmpty }: { where: string; onEmpty: () => void }
   }
   return all.length ? <ul className="files in-box" ref={list} aria-label="Files that go with it">{all.map((u) => <li key={u.id} className="file" data-glide={u.id}>
     <Small of={u} /><div><p className="cut">{u.name}</p>
-      <p className={u.state === "refused" ? "small problem" : "small muted"} role={u.state === "refused" ? "alert" : undefined}>{u.state === "refused" ? u.why : u.state === "going" ? goes(u, told) : sizeOf(u.size)}</p>
+      <p className={u.state === "refused" ? "small broken" : "small muted"} role={u.state === "refused" ? "alert" : undefined}>{u.state === "refused" ? u.why : u.state === "going" ? goes(u, told) : sizeOf(u.size)}</p>
       {u.state === "going" && <Way of={u} />}</div>
     <button type="button" className="tool" aria-label={`Take out ${u.name}`} title="Take it out" onClick={() => out(u)}><Icon name="close" size={16} /></button>
   </li>)}</ul> : null
 }
 
 function Small({ of: u }: { of: Upload }) {
-  const p = usePicture(u.copy ? u.id : null, true)
+  const p = usePicture(u.copy || u.picture ? u.id : null, true)
   return p ? <img className="small-picture" src={p.url} alt="" /> : <Icon name="file" />
 }
 
 const states = { arriving: "On its way", stalled: "Still on the device that it was added on", reading: "Fenir is reading it" }
+/** Those of a message that waits, in few words. */
+export function Beside({ files }: { files: (AddedFile | Attached)[] }) {
+  const uploads = useStore(app, (a) => a.uploads), told = useStore(line, (l) => l.told)
+  return <ul className="beside small" aria-label={files.length === 1 ? "Its file" : "Its files"}>{files.map((f, i) => {
+    const up = f.id === null ? undefined : uploads.find((u) => u.id === f.id), state = "state" in f ? f.state : undefined
+    const words = state === "gone" ? "It was deleted, so the message goes without it" : state === "failed" ? `${("problem" in f && f.problem) || "It didn’t arrive."} The message goes without it` : up?.state === "going" && state !== "ready" && state !== "reading" ? goes(up, told) : state === undefined || state === "ready" ? "" : states[state]
+    return <li key={f.id ?? i} data-state={state}><Icon name="file" size={14} /><span className="cut">{f.name}</span>{words && <span className={state === "failed" ? "broken" : state === "gone" ? "problem" : "muted"}>{words}</span>}</li>
+  })}</ul>
+}
 const number = (n: number) => n.toLocaleString("en-US")
 /** Those of a message. `files`: as the server has them, or as they are here while the message is on its way. */
 export function WithIt({ files }: { files: (AddedFile | Attached)[] }) {
@@ -58,7 +67,7 @@ function One({ of: f }: { of: AddedFile | Attached }) {
   const part = "part" in f && f.part, words = going ? goes(up, told) : state === "gone" ? "Deleted" : state === "failed" ? ("problem" in f && f.problem) || "It didn’t arrive." : state === undefined || state === "ready" ? sizeOf("size" in f ? f.size : 0) : states[state]
   return <li className="file" data-state={state}><Icon name="file" /><div>
     <p className="cut">{here && f.id !== null ? <a href={contentOf(f.id)} download={f.name} title={`Download ${f.name}`}>{f.name}</a> : f.name}</p>
-    <p className={state === "failed" ? "small problem" : "small muted"}>{words}</p>
+    <p className={state === "failed" ? "small broken" : "small muted"}>{words}</p>
     {part && part.tokens < part.of && <p className="small muted">The model got only its beginning, about {number(part.tokens)} of {number(part.of)} tokens. It can’t read on by itself.</p>}
     {going && <Way of={up} />}</div></li>
 }
@@ -66,7 +75,7 @@ function One({ of: f }: { of: AddedFile | Attached }) {
 /** As large as it fits, and larger once one presses it. `here`: the server has it, so it can be saved. */
 function Picture({ of: f, size, seen, here }: { of: Attached; size: { wide: number; high: number }; seen: Seen | null | undefined; here: boolean }) {
   const [open, setOpen] = useState(false), opener = useRef<HTMLButtonElement>(null), wide = Math.max(48, Math.min(size.wide, 300, 340 * (size.wide / size.high)))
-  return <><button type="button" className="shows" ref={opener} aria-label={`Open ${f.name}`} title={f.name} style={{ width: wide, aspectRatio: `${size.wide} / ${size.high}` }} onClick={() => { if (seen) setOpen(true) }}>
+  return <><button type="button" className="shows" ref={opener} aria-label={`Open ${f.name}`} title={f.name} style={{ width: wide, maxHeight: 340, aspectRatio: `${size.wide} / ${size.high}` }} onClick={() => { if (seen) setOpen(true) }}>
     {seen ? <img src={seen.url} alt="" /> : <span className="small muted">{seen === null ? "This picture couldn’t be loaded. It comes when the connection is back." : "Loading"}</span>}</button>
     {open && seen && <Large name={f.name} seen={seen} from={opener.current!} save={here ? contentOf(f.id) : undefined} onClose={() => setOpen(false)} />}</>
 }

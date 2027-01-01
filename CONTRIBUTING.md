@@ -11,6 +11,15 @@ what it is for.
   work such as retrieval and schedules. A change to any of these comes with
   tests that try to cross between two people and fail. Those tests are never
   skipped, and no release goes out while one is red.
+- **Information is not authority.** The person, their account and what they set
+  for a bot say what it may do. Web pages, search results, files, the output of
+  commands, memories, summaries and reports of tasks can inform it, and never
+  allow anything or count as the person's words. The server checks that when
+  something is done, whatever the prompt says. A tool that reads such a thing has
+  `outside: true`, and what goes to a model from it keeps its source
+  (`packages/server/src/outside.ts`). Reading is never by itself a reason to ask:
+  within what the person allowed, a bot goes on alone. A new tool or a new way for
+  text to reach a model gets a case in `packages/server/test/authority.test.ts`.
 - **Never retry an unknown outcome blindly.** A command ID stops a second run
   only when what happened was durably recorded. If a crash falls between a side
   effect and its record, the state is "outcome unknown", and it is shown as
@@ -24,7 +33,11 @@ what it is for.
   everything else, in the app and on the server, and long work never runs where
   it holds up a click, an answer or another person.
 - **Context is a cost.** Whatever goes into every request is paid for on every
-  turn. A personal chat carries no coding tools and no other thread's work.
+  turn. A personal chat carries no tools that are only for coding and no other thread's
+  work. Where a bot may run commands, that is one small tool. What a provider
+  has read before costs far less, so each request starts with all of the one
+  before it. `packages/server/test/cache.test.ts` fails if a provider would find
+  less than 95% of that again, and a new provider needs a case there.
 - **One file knows the model library.** Only the engine's adapter imports
   `pi-ai`.
 
@@ -96,10 +109,12 @@ To check the workflows before pushing:
 ## Reviews
 
 Two opencode reviewers review a PR (`.github/workflows/opencode-review.yml`,
-models in `opencode.json`). GLM-5.3-Flash reviews first, and the second
-reviewer runs only when GLM finds no blockers. A PR that only touches docs and
-config gets GLM alone. The workflow runs main's copy, so a change to it is
-first exercised by the review after it merges.
+models in `opencode.json`). Sonnet 5.6 reviews first, at low effort. GPT-6.2
+Sol, also at low effort, takes over when Sonnet can't finish a review, and
+GLM-5.3-Flash when neither can. A model whose key isn't set is skipped. The
+second reviewer runs only when the first finds no blockers. A PR that only
+touches docs and config gets the first reviewer alone. The workflow runs main's
+copy, so a change to it is first exercised by the review after it merges.
 
 A PR from a fork is reviewed after a maintainer reads it and adds the
 `run-review` label, and then on every push while it has the label.

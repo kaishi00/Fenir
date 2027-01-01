@@ -1,5 +1,5 @@
 // The bots and sessions, beside every page, on Home and as a page of their own on a phone.
-import type { Bot, Chat } from "@fenir/protocol"
+import { nameDrawings, type Bot, type Chat } from "@fenir/protocol"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { linkTo, type Place } from "../places.ts"
@@ -7,7 +7,7 @@ import { useDoing, Sign, Status } from "../status.tsx"
 import { useStore } from "../store.ts"
 import { Face } from "./bot.tsx"
 import { moreChats } from "./load.ts"
-import { plain } from "./markdown.tsx"
+import { plain } from "./split.ts"
 import { app, inOrder, messagesIn, sessions } from "./state.ts"
 import { dayOf } from "./when.ts"
 
@@ -45,7 +45,7 @@ async function find(of: string | undefined): Promise<void> {
   const count = () => sessions(app.get()).filter((c) => !of || c.bot === of).length, had = count()
   for (let at; count() === had && (at = app.get().next) !== null;) { await moreChats(); if (app.get().next === at) return }
 }
-export const titleOf = (c: Chat, bot: Bot | undefined): string => (c.kind === "bot-chat" ? bot?.name ?? "Fenir" : c.title || "New session")
+export const titleOf = (c: Chat, bot: Bot | undefined): string => (c.kind === "bot-chat" ? bot?.name ?? "Fenir" : c.title || (c.kind === "task" ? "Task" : "New session"))
 
 /** In the list beside every page. */
 export function Beside({ now }: { now: Place }) {
@@ -62,7 +62,7 @@ export function Beside({ now }: { now: Place }) {
   </>
 }
 function Session({ chat, bot, chosen }: { chat: Chat; bot: Bot | undefined; chosen: object }) {
-  const unread = useDoing(chat.id).doing === "done"
+  const unread = useDoing(chat.id).doing === "unread"
   return <li data-glide={chat.id}><a className={unread ? "pick unread" : "pick"} title={`${titleOf(chat, bot)}, with ${bot?.name ?? "Fenir"}`} {...linkTo({ id: "chat", chat: chat.id })} {...chosen}><Face bot={bot} size="small" /><span className="unseen">With {bot?.name}: </span><span className="words">{titleOf(chat, bot)}</span><Status chat={chat.id} words="unseen" /></a></li>
 }
 
@@ -73,7 +73,7 @@ export function Row({ chat, bot, named = false }: { chat: Chat; bot: Bot | undef
     <Face bot={bot} size="small" /><b>{titleOf(chat, bot)}</b>
     <span className="small muted whose">{named && `with ${bot?.name ?? "Fenir"}`}</span>
     {s.doing === "idle" ? <span className="small muted">{never ? "" : dayOf(chat.active, true)}</span> : <span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>}
-    <span className="last muted">{last ? plain(last.text.slice(0, 300)) : chat.kind === "bot-chat" && never ? `Never starts over, so ${bot?.name ?? "Fenir"} knows where you left off.` : ""}</span>
+    <span className="last muted">{last ? plain(nameDrawings(last.text.slice(0, 300))) : chat.kind === "bot-chat" && never ? `Never starts over, so ${bot?.name ?? "Fenir"} knows where you left off.` : ""}</span>
   </a></li>
 }
 export function Rows({ of, label }: { of?: string; label: string }) {

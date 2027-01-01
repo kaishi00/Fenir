@@ -57,7 +57,10 @@ test("a file that can’t be read says so before it is sent, and can be taken ou
 
 test("files are dropped and pasted, and what doesn’t fit is said", async ({ page, open }) => {
   await open("files", inChat)
-  await taken(page)
+  let looked = 0
+  await taken(page, () => { looked++ })
+  // A request that is on its way while the page changes isn't answered by the test.
+  const still = () => expect.poll(async () => { const was = looked; await page.waitForTimeout(300); return looked - was }).toBe(0)
   await expect(chat(page).getByText("Nothing said yet")).toBeVisible()
   await give(page, "drop", ["one.txt", "two.txt"])
   await give(page, "paste", ["three.png"])
@@ -73,10 +76,12 @@ test("files are dropped and pasted, and what doesn’t fit is said", async ({ pa
   await expect(added(page).getByRole("listitem")).toHaveCount(10)
   await expect(problem(page).filter({ hasText: "A message can have up to 10 files." })).toBeVisible()
   // Each page has its own, as with what one writes.
+  await still()
   await page.goto(new URL("/", page.url()).href)
   await expect(added(page)).toHaveCount(0)
   await page.goBack()
   await expect(added(page).getByRole("listitem")).toHaveCount(10)
+  await still()
 })
 
 test("without a connection a file waits, also after the app was closed, and goes once when it is back", { tag: ["@file.add", "@app.slow-connection"] }, async ({ page, open }) => {
@@ -126,7 +131,9 @@ test("a chat says what it waits for, and what to do when a file won’t come", a
   tell(100, file("arriving"))
   await expect(sent(page).last()).toContainText(/plan\.txt\s*On its way/)
   await expect(chat(page).getByText("Fenir answers once the file is there.")).toBeVisible()
-  await expect(button(page, "Send")).toBeVisible()
+  await box(page).fill("And one more")
+  await expect(button(page, "Send: Steer")).toBeVisible() // or it is queued
+  await box(page).fill("")
   tell(110, file("stalled"))
   await expect(sent(page).last()).toContainText("Still on the device that it was added on")
   tell(120, file("failed", { problem: "Not all of it arrived. Add the file again." }))
@@ -241,4 +248,124 @@ test("whoever adds a picture reads before sending that the model can’t see it"
   await expect(page.getByText(/can’t see pictures, so it only gets the name of this one/)).toBeVisible()
   await button(page, "Take out bean.png").click()
   await expect(page.getByText(/can’t see pictures/)).toHaveCount(0)
+})
+
+test("a photo that waited in the message box for days goes again, with its copy, once it is sent", { tag: "@file.add" }, async ({ page, open }) => {
+  const begun: { id: string; size: number; smallOf?: string }[] = []
+  let went = 0
+  await open("pictures", inChat)
+  const there = await taken(page, (q) => { if (q.method() === "POST") begun.push(q.postDataJSON()); if (q.method() === "PUT") went += q.postDataBuffer()!.length })
+  await add(page, photo())
+  const all = () => begun[0]!.size + begun[1]!.size
+  await expect.poll(() => begun.length === 2 && went === all()).toBe(true)
+  await expect(added(page)).not.toContainText("Sending")
+  await page.route("**/v1/chats/chat-2/messages", (r) => (r.request().method() === "POST" ? r.abort() : r.fallback())) // only its files count here
+  there.clear() // the server keeps what isn't sent for a day
+  await page.clock.setFixedTime(Date.now() + 3 * 24 * 60 * 60_000)
+  await write(page, "What is this?")
+  await expect.poll(() => went).toBe(2 * all())
+  expect(begun.map((b) => [b.id, b.smallOf])).toEqual([[begun[0]!.id, undefined], [begun[1]!.id, begun[0]!.id], [begun[0]!.id, undefined], [begun[1]!.id, begun[0]!.id]])
+})
+
+test("a file that is deleted on the files page is in no message box any more", async ({ page, open }) => {
+  await open("files", { signedIn: true, after: "PUT /v1/space", path: "/chat/chat-2" })
+  const there = await taken(page)
+  await add(page, garden)
+  await expect(added(page)).toContainText("2 KB")
+  const id = [...there.keys()][0]!
+  await page.route(/\/v1\/files$/, (r) => r.fulfill({ json: { files: [{ id, name: "garden.txt", size: 1480, has: 1480, type: "text/plain", created: 1767704620000, state: "ready", chats: ["22222222-2222-4222-8222-222222222222"] }], next: null, used: 1480, limit: null } }))
+  await page.goto(new URL("/files", page.url()).href)
+  await expect(page.getByRole("link", { name: "an older chat" })).toHaveAttribute("href", "/chat/22222222-2222-4222-8222-222222222222")
+  await button(page, "Delete garden.txt").click()
+  await button(page, "Delete it").click()
+  await expect(button(page, "Delete garden.txt")).toHaveCount(0)
+  await page.goto(new URL("/chat/chat-2", page.url()).href)
+  await expect(box(page)).toBeVisible()
+  await expect(added(page)).toHaveCount(0)
+})
+
+test("a session whose files can’t be looked up still offers to keep them", async ({ page, open }) => {
+  const asked: string[] = []
+  await open("files", { ...inChat, after: "DELETE /v1/files/file-3" })
+  await page.route(/\/v1\/chats\/chat-2(\?.*)?$/, (r) => { asked.push(`${r.request().method()} ${new URL(r.request().url()).search}`); return r.request().method() === "GET" ? r.fulfill({ status: 400, json: { error: "Not now." } }) : r.fulfill({ json: {} }) })
+  await button(page, "Profile").click()
+  await button(page, "Delete this session").click()
+  await expect(page.getByText("Files that only this session has go with it.")).toBeVisible()
+  await page.getByRole("checkbox", { name: "Keep its files, under Files" }).check()
+  await button(page, "Delete").click()
+  await expect.poll(() => asked.at(-1)).toBe("DELETE ?files=keep")
+})
+
+test("a file that was deleted while it waited in a message box doesn’t come back", async ({ page, open }) => {
+  let begun = 0
+  const server = await open("files", inChat)
+  const there = await taken(page, (q) => { if (q.method() === "POST") begun++ })
+  await add(page, garden)
+  await expect(added(page)).toContainText("2 KB")
+  there.clear()
+  await page.clock.setFixedTime(Date.now() + 14 * 60 * 60_000) // the server itself lets go of it after a day
+  server.tell({ kind: "changed", what: "files" } as never)
+  await expect(added(page)).toContainText("deleted")
+  expect(begun).toBe(1)
+})
+
+test("Stop while a file is on its way doesn’t stop the answer that is asked for without it", { tag: "@chat.reply" }, async ({ page, open }) => {
+  let stops = 0
+  await page.route("**/stop", (r) => { stops++; return r.abort() })
+  const server = await open("files", { ...inChat, after: "POST /v1/chats/chat-2/messages #2" })
+  await expect(answers(page)).toHaveCount(2)
+  const tell = (n: number, doing: string, state: string) => server.tell(
+    { kind: "message", message: { id: "late", chat: "chat-2", n, created: 1767704620000, text: "And this?", from: "person", files: [{ id: "11111111-1111-4111-8111-111111111111", name: "plan.txt", type: null, size: 9_300_000, state }] } } as never,
+    { kind: "chat", chat: { id: "chat-2", bot: "bot-1", kind: "session", n: n + 1, title: "Beans", model: null, created: 1767603900000, active: 1767704620000, doing, ended: "done", read: 1767704620001, answered: 1767604620001 } } as never)
+  tell(100, "thinking", "arriving")
+  await button(page, "Stop").click()
+  await expect(button(page, "Stop")).toHaveAttribute("aria-disabled", "true")
+  tell(110, "nothing", "failed")
+  await expect(button(page, "Answer without")).toBeVisible()
+  tell(120, "thinking", "failed")
+  await expect(button(page, "Stop")).not.toHaveAttribute("aria-disabled", "true")
+  expect(stops).toBe(0)
+})
+
+const made = { signedIn: true, after: "GET /v1/files/file-2/text", path: "/chat/chat-2" }
+test("what a bot made opens without being saved, with its versions, and can be saved", { tag: "@file.make" }, async ({ page, open }) => {
+  await open("made-files", made)
+  const card = (name: string) => chat(page).getByRole("listitem").filter({ hasText: name })
+  await expect(card("Garden plan.docx")).toHaveCount(2)
+  await expect(card("Garden plan.docx").first()).toContainText("There is a newer version")
+  await expect(card("Garden plan.docx").last()).not.toContainText("newer")
+  await expect(card("Garden plan.docx").last().getByRole("link", { name: "Download Garden plan.docx" })).toHaveAttribute("href", /^\/v1\/files\/file-\d\/content$/)
+
+  // By keyboard alone: it opens, another version is chosen, and Escape goes back to where one was.
+  const opener = button(page, "Open Garden plan.docx").last(), shown = page.getByRole("dialog", { name: "Garden plan.docx" })
+  await opener.focus()
+  await page.keyboard.press("Enter")
+  await expect(shown.getByRole("heading", { name: "Garden 2027" })).toBeVisible()
+  await expect(shown).toContainText("Water")
+  await shown.getByLabel("Version").selectOption({ index: 1 })
+  await expect(shown).not.toContainText("Water")
+  await expect(shown.getByRole("link", { name: "Download" })).toHaveAttribute("href", "/v1/files/file-1/content")
+  await page.keyboard.press("Escape")
+  await expect(shown).toHaveCount(0)
+  await expect(opener).toBeFocused()
+
+  await button(page, "Open Costs.xlsx").click()
+  await expect(page.getByRole("dialog").getByRole("row").last()).toContainText("Total€30.30")
+
+  // Deleted on another device meanwhile: what was kept of it here doesn't show any more.
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await page.route(/\/v1\/files\/file-\d+$/, (r) => r.fulfill({ status: 404, json: { error: "not found" } }))
+  await button(page, "Open Costs.xlsx").click()
+  await expect(page.getByRole("dialog").getByRole("alert")).toHaveText("This file was deleted.")
+  await expect(page.getByRole("dialog").getByRole("row")).toHaveCount(0)
+})
+test("the page of all files has those that a bot made, and once one is deleted its card says so", { tag: "@file.make" }, async ({ page, open }) => {
+  await open("made-files", { ...made, path: "/files" })
+  const row = page.getByRole("list", { name: "Your files" }).getByRole("listitem").filter({ has: page.getByText("Garden plan.docx", { exact: true }) })
+  await expect(row).toContainText("made by a bot, 2 versions")
+  await button(page, "Delete Garden plan.docx").click()
+  await expect(row).toContainText("Delete this file, all 2 versions of it?")
+  await button(page, "Delete it").click()
+  await expect(row).toHaveCount(0)
 })

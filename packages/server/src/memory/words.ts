@@ -17,8 +17,11 @@ const common = Object.values({
 
 const mostText = 4000, mostWords = 32
 /** Written without spaces between the words, so one is only found by looking inside the text. */
-const joined = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u
+export const joined = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u
 const between = new Intl.Segmenter("und", { granularity: "word" })
+
+/** Every word, number and sign of money of a text in its order, the common ones too. "$1,000.50" is "$" and "1,000.50". */
+export const piecesOf = (text: string): string[] => (text.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").match(/\p{N}+(?:[.,:/]\p{N}+)*|[\p{L}\p{M}]+(?:'[\p{L}\p{M}]+)*|\p{Sc}|%/gu) ?? []).flatMap((x) => (joined.test(x) ? Array.from(between.segment(x), (s) => s.segment) : [x]))
 
 /** Of a long text the beginning and the end, where a question usually is. */
 export function wordsOf(text: string): string[] {

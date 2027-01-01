@@ -18,6 +18,7 @@ export function openKept(own: string) {
     fs.renameSync(`${file}.new`, file)
   }
   return {
+    chats: () => Object.keys(chats),
     get: (chat: string): KeptChat | undefined => chats[chat],
     set(chat: string, c: KeptChat): void { chats[chat] = c; save() },
     drop(chat: string): void { if (delete chats[chat]) save() },

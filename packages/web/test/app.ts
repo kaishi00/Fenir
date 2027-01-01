@@ -16,9 +16,11 @@ export const test = base.extend<{ open: (recording: string | Recording, o?: Para
       await page.goto(p.url + (o.path ?? "/"))
       return p
     })
+    const unknown = players.flatMap((p) => p.unknown) // before the routes go, or what they still answer would come here
+    await page.unrouteAll({ behavior: "ignoreErrors" }) // what a test answers in its place may still be asking
     for (const p of players) await p.close()
     expect(errors).toEqual([])
-    expect(players.flatMap((p) => p.unknown)).toEqual([])
+    expect(unknown).toEqual([])
   },
 })
 
@@ -38,11 +40,17 @@ export async function signIn(page: Page): Promise<void> {
 /** The settings are at the side on a computer and at the bottom on a phone. */
 export const settings = (page: Page) => page.getByRole("link", { name: /Settings$/ })
 
+/** The next that the server says. What the app did has to arrive first, and until then there is nothing. */
+export const says = (server: { next(): boolean }): Promise<void> => expect.poll(() => server.next()).toBe(true)
+/** So many messages have reached the server, in the second chat of a recording. */
+export const sent = (server: { asked: string[] }, n: number): Promise<void> => expect.poll(() => server.asked.filter((a) => a === "POST /v1/chats/chat-2/messages").length).toBe(n)
+/** The app is connected for updates. What is said before that, it finds only by loading. */
+export const listens = (server: { asked: string[] }): Promise<void> => expect.poll(() => server.asked).toContain("GET /v1/updates")
 /** Where one writes a message. */
 export const box = (page: Page) => page.getByLabel("Message", { exact: true })
 export async function write(page: Page, text: string): Promise<void> {
   await box(page).fill(text)
-  await button(page, "Send").click()
+  await page.getByRole("button", { name: /^Send(:|$)/ }).click() // while a bot works it also says what it does
 }
 /** The chat on the screen, and one message in it, by its words. */
 export const chat = (page: Page) => page.getByRole("region", { name: "Chat" })
@@ -79,8 +87,8 @@ export async function invite(page: Page, name: string, role = "Member"): Promise
   await page.getByRole("radio", { name: role }).click()
   await button(page, "Make the link").click()
 }
-/** The server takes any file, and never says that it was read. `see`: hears of each request. */
-export const taken = async (page: Page, see: (q: Request) => void = () => {}): Promise<void> => {
+/** The server takes any file, and never says that it was read. `see`: hears of each request. Gives what it has, which a test can empty. */
+export const taken = async (page: Page, see: (q: Request) => void = () => {}): Promise<Map<string, unknown>> => {
   const all = new Map<string, { name: string; size: number; has: number }>()
   await page.route(/\/v1\/files(\/[^/]+(\/bytes.*)?)?$/, async (r) => {
     const q = r.request(), id = /files\/([^/]+)/.exec(q.url())?.[1]
@@ -88,10 +96,12 @@ export const taken = async (page: Page, see: (q: Request) => void = () => {}): P
     if (q.method() === "GET" && !id) return r.fallback()
     see(q)
     if (q.method() === "POST") { const { id, name, size } = q.postDataJSON(); all.set(id, all.get(id) ?? { name, size, has: 0 }) }
-    const at = id ?? q.postDataJSON().id, f = all.get(at)!
+    const at = id ?? q.postDataJSON().id, f = all.get(at)
+    if (!f) return r.fulfill({ status: 404, json: { error: "There is nothing here." } })
     if (q.method() === "PUT") f.has = Number(new URL(q.url()).searchParams.get("at")) + q.postDataBuffer()!.length
     await r.fulfill({ json: { file: { id: at, ...f, type: null, created: 1, state: f.has < f.size ? "arriving" : "reading", chats: [] } } })
   })
+  return all
 }
 /** No model can see. */
 export const blind = (page: Page): Promise<unknown> => page.route("**/v1/models", async (r) => { const a = await r.fetch(), body = await a.json(); await r.fulfill({ response: a, json: { ...body, models: body.models.map((m: object) => ({ ...m, sees: false })) } }) }).then(() => page.reload())

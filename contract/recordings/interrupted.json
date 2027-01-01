@@ -64,7 +64,9 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false,
+      "commands": "contained"
      }
     ]
    }
@@ -346,7 +348,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 724,
+         "input": 731,
          "output": 6,
          "cached": null
         }
@@ -388,7 +390,7 @@
       "count": {
        "kind": "estimated",
        "tokens": {
-        "input": 724,
+        "input": 731,
         "output": 6,
         "cached": null
        }
@@ -688,7 +690,7 @@
       "count": {
        "kind": "estimated",
        "tokens": {
-        "input": 724,
+        "input": 731,
         "output": 6,
         "cached": null
        }
@@ -889,7 +891,7 @@
       "count": {
        "kind": "estimated",
        "tokens": {
-        "input": 724,
+        "input": 731,
         "output": 6,
         "cached": null
        }

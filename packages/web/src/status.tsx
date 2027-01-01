@@ -3,33 +3,50 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { move } from "./motion.ts"
 import { useStore } from "./store.ts"
+import type { Task } from "@fenir/protocol"
 import { line } from "./chats/connection.ts"
 import { app, chatIn, isUnread, type App } from "./chats/state.ts"
 
-export type Doing = "idle" | "queued" | "thinking" | "working" | "writing" | "done" | "failed" | "stopped" | "disconnected"
+export type Doing = "idle" | "queued" | "waiting" | "attention" | "thinking" | "writing" | "working" | "unread" | "done" | "failed" | "stopped" | "disconnected"
 export type State = { doing: Doing; words: string }
 
+/** The same one each time, or it would look like a change. */
+const had = new Map<string, State>()
+const steady = (s: State): State => { const of = `${s.doing} ${s.words}`, have = had.get(of); if (!have) had.set(of, s); return have ?? s }
 const idle: State = { doing: "idle", words: "" }, states = {
   notSent: { doing: "failed", words: "Not sent" }, noAnswer: { doing: "failed", words: "No answer" }, cut: { doing: "failed", words: "Cut off" },
   lost: { doing: "disconnected", words: "No connection" }, sending: { doing: "queued", words: "Sending" },
-  thinking: { doing: "thinking", words: "Thinking" }, writing: { doing: "writing", words: "Writing" }, done: { doing: "done", words: "New answer" },
+  thinking: { doing: "thinking", words: "Thinking" }, writing: { doing: "writing", words: "Writing" }, unread: { doing: "unread", words: "New answer" },
+  asks: { doing: "attention", words: "Asks you" },
 } as const satisfies Record<string, State>
 
+/** How a task is, whether or not anybody has looked at it. */
+export function taskSays({ state, why }: Task): State {
+  if (state === "queued") return { doing: "queued", words: "Waits its turn" }
+  if (state === "running") return { doing: "working", words: "Working" }
+  if (state === "waiting") return why === "model" ? { doing: "waiting", words: "Waits for its model" } : why === "others" ? { doing: "waiting", words: "Waits for other tasks" } : { doing: "attention", words: why === "limit" ? "Out of tokens" : why === "approval" ? "Asks you" : "Needs you" }
+  if (state === "failed") return { doing: "failed", words: "Failed" }
+  if (state === "stopped") return { doing: "stopped", words: "Stopped" }
+  return { doing: "done", words: state === "partly" ? "Partly done" : "Done" }
+}
 export function stateOf(a: App, chat: string, told: boolean): State {
   const mine = a.unsent.length ? a.unsent.filter((u) => u.chat === chat) : [], c = chatIn(a, chat)
   if (mine.some((u) => u.how === "refused")) return states.notSent
-  const busy = mine.length > 0 || (c && c.doing !== "nothing")
+  const busy = mine.length > 0 || (c && (c.doing !== "nothing" || c.task?.state === "running"))
   if (busy && told) return states.lost // it may well go on, but nobody here knows
+  if (c?.doing === "asks") return states.asks
   if (c?.doing === "writing") return states.writing
   if (c?.doing === "thinking") return states.thinking
   if (mine.length) return states.sending
+  if (c?.task && c.task.ended === null) return steady(taskSays(c.task))
   // How the last answer ended counts until the person has read it, here or on another device.
   if (!c || !isUnread(a, c)) return idle
+  if (c.task) { const s = taskSays(c.task); return steady(s.doing === "done" ? { ...s, doing: "unread" } : s) }
   if (c.ended === "failed") return states.noAnswer
   if (c.ended === "interrupted") return states.cut
-  return c.ended === "done" || c.ended === "too-long" ? states.done : idle // whoever stopped it knows
+  return c.ended === "done" || c.ended === "too-long" ? states.unread : idle // whoever stopped it knows
 }
-const moves = (d: Doing) => d === "thinking" || d === "working" || d === "writing"
+const moves = (d: Doing) => d === "thinking" || d === "writing" || d === "working"
 /** One kind of work can follow another in a blink, so each stays long enough to be seen. Whatever isn't work shows at once. */
 export function useSteady(next: State): State {
   const [shown, show] = useState(next), since = useRef(0)

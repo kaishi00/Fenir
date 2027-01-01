@@ -1,5 +1,5 @@
-// What a bot may not remember or forget by itself, because it read something from outside in this chat:
-// a page could have told it to. So the person decides, and until then nothing changes.
+// What a bot asks about before it remembers or forgets it: it read something from outside in this chat, and the person
+// asked for it without saying what. A page could have filled that in. So the person decides, and until then nothing changes.
 import { object, text, type Bot, type Did } from "@fenir/protocol"
 import { useLayoutEffect, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
@@ -35,7 +35,7 @@ export function Asks({ of: given, bot }: { of: Ask; bot: Bot | undefined }) {
     return <p className="remembered small muted" ref={end} tabIndex={-1}><Icon name="keep" size={16} /><span>{ended[given.what][answer]}{about ? <>: {answer === "done" ? <b>{about}</b> : about}</> : "."}</span></p>
   }
   return <div className="suggested" role="group" aria-label={`${name} asks to ${d.asks}`}>
-    <p className="small muted">{name} would {d.asks}. It read something from outside in this chat, so it asks you first:</p>
+    <p className="small muted">{name} would {d.asks}. It read something from outside in this chat, so it asks whether that’s what you meant:</p>
     {given.what === "correct" ? <>{given.replaces.map((r) => <p key={r}><span className="small muted">Now</span><del>{r}</del></p>)}<p><span className="small muted">Then</span><b>{given.text}</b></p></>
       : given.what === "forget" ? <>{given.text !== null && <p><span className="small muted">All that it remembers about</span><b>{given.text}</b></p>}{given.replaces.map((r) => <p key={r}><b>{r}</b></p>)}</> : <p><b>{given.text}</b></p>}
     <div className="buttons"><button type="button" className="button first" aria-disabled={!!saying} onClick={() => void say("done")}>{saying === "done" ? d.doing : d.yes}</button>

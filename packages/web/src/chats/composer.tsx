@@ -1,5 +1,5 @@
 // The message box. On Home it says where a message goes: on in a bot's Bot Chat, or into a new session.
-import { mostFiles, type Bot, type Chat, type Choice as Chosen } from "@fenir/protocol"
+import { mostFiles, type Bot, type Chat, type Choice as Chosen, type How } from "@fenir/protocol"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { InBox, useDrop } from "../files/files.tsx"
@@ -12,11 +12,14 @@ import { Face } from "./bot.tsx"
 import { line } from "./connection.ts"
 import { bringBack } from "./back.ts"
 import { draft, keep } from "./drafts.ts"
-import { Menu } from "./menu.tsx"
+import { Menu, Pop, through } from "./menu.tsx"
 import { ModelMenu } from "./model.tsx"
 import { flights } from "./message.tsx"
 import { send, startWith, stop } from "./send.ts"
-import { app, chatIn, inOrder, messagesIn, modelFor, nameOf, same, waitsFor } from "./state.ts"
+import { isTask, TaskLine } from "./tasks.tsx"
+import { app, chatIn, inOrder, messagesIn, modelFor, nameOf, same, waitsFor, writingIn } from "./state.ts"
+import { Waits } from "./waits.tsx"
+import { allWays, staysOut, useUsual, wayIn, ways, worksIn } from "./ways.ts"
 import { dayOf } from "./when.ts"
 
 const touch = matchMedia("(pointer: coarse)")
@@ -30,21 +33,27 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   const chat = useStore(app, (a) => (chatId ? chatIn(a, chatId) : undefined)), models = useStore(app, (a) => a.models)
   const all = inOrder(bots)
   const bot: Bot | undefined = bots[(place.id === "chat" ? chat?.bot : place.id === "new" ? place.bot : target.bot) ?? ""] ?? (place.id === "chat" ? undefined : all[0])
+  // The model picker starts anew for another bot, and stays open when the first one comes after it.
+  const [turn, setTurn] = useState({ bot: bot?.id, nr: 0 })
+  if (turn.bot !== bot?.id) setTurn({ bot: bot?.id, nr: turn.nr + (turn.bot ? 1 : 0) })
   const fresh = place.id === "new" || (place.id === "home" && target.fresh)
   const box = useRef<HTMLFormElement>(null), text = useRef<HTMLTextAreaElement>(null), press = useRef<HTMLButtonElement>(null), pickFiles = useRef<HTMLInputElement>(null), at = useRef<DOMRect>(undefined)
-  const writing = useStore(app, (a) => { const m = chatId && messagesIn(a, chatId).findLast((x) => x.from === "model" && x.state === "writing"); return m ? m.id : undefined })
-  const waits = useStore(app, (a) => (chatId ? a.unsent.find((u) => u.chat === chatId && (u.how === "waiting" || u.how === "sending" || u.how === "unsure"))?.id : undefined))
+  const writing = useStore(app, (a) => (chatId ? writingIn(a, chatId) : undefined))
+  const waits = useStore(app, (a) => (chatId ? a.unsent.find((u) => u.chat === chatId && !staysOut(a, u) && (u.how === "waiting" || u.how === "sending" || u.how === "unsure"))?.id : undefined))
   // The server has the message, and hasn't said yet that it answers.
-  const owed = useStore(app, (a) => !!chatId && messagesIn(a, chatId).at(-1)?.from === "person" && !waitsFor(messagesIn(a, chatId)))
+  // One whose file didn’t come waits for the person, and gets no answer by itself.
+  const owed = useStore(app, (a) => { const last = chatId ? messagesIn(a, chatId).at(-1) : undefined; return last?.from === "person" && !last.files?.some((f) => f.state === "failed" || f.state === "gone") && !waitsFor(messagesIn(a, chatId!)) })
+  const files = useStore(app, (a) => !!chatId && waitsFor(messagesIn(a, chatId)) > 0)
   // `wish`: Stop was pressed in this chat before there was an answer to stop.
-  const [stopping, setStopping] = useState<string>(), [wish, setWish] = useState<string>(), busy = !!(writing ?? waits) || (!!chat && chat.doing !== "nothing"), spot = `${where} ${bot?.id}`, choice = picked?.where === spot ? picked.model : null // for this bot alone
+  const task = chat?.kind === "task" // it has a button of its own that stops all of it
+  const [stopping, setStopping] = useState<string>(), [wish, setWish] = useState<string>(), busy = task ? !!waits : !!(writing ?? waits) || (!!chat && chat.doing !== "nothing"), spot = `${where} ${bot?.id}`, choice = picked?.where === spot ? picked.model : null // for this bot alone
   /** The page now, for an answer that comes when one is elsewhere. */
   const now = useRef(where), tell = (why: string) => { if (now.current === where) setProblem(why) }
   const goesTo = useStore(app, (a) => (fresh ? undefined : chatId ? chatIn(a, chatId) : bot && a.data.chats[bot.chat]))
   const model = fresh ? choice ?? bot?.model ?? null : modelFor(app.get(), goesTo, bot)
 
   // Said before it is sent, so that one can choose another model.
-  const pictures = useStore(app, (a) => a.uploads.filter((u) => u.where === where && u.copy).length), blind = pictures > 0 && !!model && models?.models.find((m) => same(m.ref, model))?.sees === false
+  const pictures = useStore(app, (a) => a.uploads.filter((u) => u.where === where && (u.copy || u.picture)).length), blind = pictures > 0 && !!model && models?.models.find((m) => same(m.ref, model))?.sees === false
 
   // Its size follows its text, where the browser doesn't do that by itself.
   const fit = () => { const t = text.current!; if (!CSS.supports("field-sizing", "content")) { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px` } }
@@ -63,7 +72,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   }, [where])
   useEffect(() => { move(press.current?.firstElementChild, [{ transform: busy ? "translateY(-14px) scale(.4)" : "translateY(12px) scale(.6)", opacity: 0 }, { transform: "none", opacity: 1 }], 300, { easing: spring }) }, [busy])
 
-  const { over, listen } = useDrop((files, folders) => attach(files, folders ? "A folder can’t be added, only the files in it." : ""))
+  const { over, listen } = useDrop((files, folders) => !document.querySelector("dialog[open]") && box.current?.checkVisibility?.() !== false && !box.current?.closest("[inert]") && attach(files, folders ? "A folder can’t be added, only the files in it." : ""))
   useLayoutEffect(listen, [])
   function attach(files: File[], also = "") {
     setProblem([files.length ? add(where, files) : "", also].filter(Boolean).join(" "))
@@ -78,7 +87,11 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   }
 
   const point = (o: Partial<typeof home>) => { Object.assign(home, o); setTarget({ ...home }); if (!touch.matches) text.current!.focus() }
-  function submit(e?: React.FormEvent) {
+  // Without an answer that could be interrupted, that is no way.
+  const usual = useUsual(), first = usual === "interrupt" && !writing ? "steer" : usual, others = allWays.filter((w) => w !== first && (w !== "interrupt" || writing))
+  const works = useStore(app, (a) => !!chatId && worksIn(a, chatId)) || busy
+  const more = useRef<HTMLSpanElement>(null), holding = useRef<{ timer?: ReturnType<typeof setTimeout>; held: boolean }>({ held: false })
+  function submit(e?: React.FormEvent, how?: How) {
     e?.preventDefault()
     const said = text.current!.value, files = inBox(where), bad = files.find((u) => u.state === "refused")
     if (!said.trim() && !files.length) return
@@ -88,6 +101,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
     if (!bot && !chatId) { setProblem("Your bots are still on their way. Try again in a moment."); return }
     if (bot && !model) { setProblem(models?.models.length ? `Choose a model for ${bot.name} first.` : "Fenir has no model yet, so it can’t answer."); return }
     setProblem("")
+    setWish(undefined)
     const from = text.current!.getBoundingClientRect()
     keep(where, "")
     text.current!.value = ""
@@ -99,10 +113,18 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
       setPicked(undefined)
       go({ id: "chat", chat })
     } else {
-      const to = chatId ?? bot!.chat
-      flights.set(send(to, said, where), from)
+      const to = chatId ?? bot!.chat, id = send(to, said, where, wayIn(to, how ?? (!chatId && usual === "interrupt" ? "steer" : undefined))), sent = app.get().unsent.find((u) => u.id === id)
+      if (!sent || !staysOut(app.get(), sent)) flights.set(id, from)
       if (place.id === "home") go({ id: "chat", chat: to })
     }
+  }
+  const letOff = () => { clearTimeout(holding.current.timer); holding.current.held = false } // no click comes after that
+  // Holding Send opens the same as the arrow beside it.
+  const hold = {
+    onPointerDown: () => { holding.current = { held: false, timer: setTimeout(() => { holding.current.held = true; more.current?.querySelector<HTMLElement>("[aria-expanded=false]")?.click() }, 450) } },
+    onPointerUp: () => clearTimeout(holding.current.timer), onPointerLeave: letOff, onPointerCancel: letOff,
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    onClick: (e: React.MouseEvent) => { if (holding.current.held) e.preventDefault(); holding.current.held = false },
   }
   async function halt() {
     if (!writing) {
@@ -116,16 +138,18 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
     try { await stop(chatId!, writing) } catch (e) { tell(`${(e as Error).message} It may still be writing.`) } finally { setStopping(undefined) }
   }
   useEffect(() => {
-    if (wish === undefined || (wish === where && (busy || owed) && !writing)) return
+    if (wish === undefined || (wish === where && (busy || owed || files) && !writing)) return
     setWish(undefined)
     if (wish === where && writing) void halt()
-  }, [wish, where, busy, owed, writing])
+  }, [wish, where, busy, owed, files, writing])
   const last = useStore(app, (a) => (bot && messagesIn(a, bot.chat).at(-1)) || (bot && a.data.chats[bot.chat]?.active !== a.data.chats[bot.chat]?.created ? a.data.chats[bot.chat] : undefined))
   const hint = fresh ? "Starts empty. The Bot Chat stays as it is" : last ? `Goes on from ${dayOf("active" in last ? last.active : last.created).replace(/^(To|Yester)day$/, (d) => d.toLowerCase())}` : "Your first message"
-  const ask = fresh ? `Start a session with ${bot?.name ?? "Fenir"}` : chat?.kind === "session" ? `Reply to ${bot?.name ?? "Fenir"}` : `Message ${bot?.name ?? "Fenir"}`
+  const ask = fresh ? `Start a session with ${bot?.name ?? "Fenir"}` : task ? "Write to this task" : chat?.kind === "session" ? `Reply to ${bot?.name ?? "Fenir"}` : `Message ${bot?.name ?? "Fenir"}`
 
   return <>
     <p className="problem small" role="alert">{problem}</p>
+    {chat && isTask(chat) && <TaskLine key={chat.id} chat={chat} />}
+    {chatId && <Waits key={chatId} chat={chatId} name={chat?.kind === "task" ? "the task" : bot?.name ?? "Fenir"} onProblem={tell} />}
     <Takeover chat={goesTo} bot={bot} />
     <form className="composer" ref={box} onSubmit={submit} data-busy={busy && !told ? "" : undefined} data-over={over ? "" : undefined}>
       {place.id === "home" && <div className="composer-top">
@@ -143,10 +167,15 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
         <input type="file" multiple hidden ref={pickFiles} onChange={(e) => { attach([...e.currentTarget.files!]); e.currentTarget.value = "" }} />
         <button type="button" className="tool" aria-label="Add files" title="Add files" onClick={() => pickFiles.current!.click()}><Icon name="plus" /></button>
         <span className="space" />
-        <ModelMenu key={spot} bot={bot} chat={goesTo} picked={choice} {...(fresh ? { onPick: (m: Chosen | null) => setPicked({ where: spot, model: m }) } : {})} onProblem={tell} />
+        <ModelMenu key={`${where} ${turn.nr}`} bot={bot} chat={goesTo} picked={choice} {...(fresh ? { onPick: (m: Chosen | null) => setPicked({ where: spot, model: m }) } : {})} onProblem={tell} />
         {/* While an answer comes in, a message that is written already can still go out. */}
         {busy && <button type="button" className="go halt" ref={press} aria-label="Stop" title="Stop" aria-disabled={wish === where || (stopping === writing && !!writing)} onClick={() => void halt()}><Icon name="stop" /></button>}
-        <button className={busy ? "go also" : "go"} {...(busy ? {} : { ref: press })} aria-label="Send" title="Send"><Icon name="send" /></button>
+        {works ? <span className="also" ref={more}>
+          <button className="go worded" aria-label={`Send: ${ways[first].name}`} title={ways[first].does} {...hold}><Icon name="send" />{ways[first].name}</button>
+          <Pop kind="menu" side="right" label="Other ways to send this" button={<Icon name="down" size={16} />} inside={(close) => <div role="menu" aria-label="Other ways to send this" onKeyDown={(e) => through(e, "button", "", () => {})}>
+            {others.map((w) => <button key={w} type="button" className="pick way-to" role="menuitem" tabIndex={-1} onClick={() => { close(false); submit(undefined, w); if (!touch.matches) text.current!.focus() }}><span>{ways[w].name}</span><span className="small muted">{ways[w].does}</span></button>)}
+          </div>} />
+        </span> : <button className="go" {...(busy ? {} : { ref: press })} aria-label="Send" title="Send"><Icon name="send" /></button>}
       </div>
     </form>
   </>

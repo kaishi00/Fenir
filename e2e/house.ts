@@ -24,13 +24,15 @@ export async function houseWith(t: TestContext, main: string, ...more: string[])
   const packages = path.join(import.meta.dirname, "..", "packages")
   const h = {
     dir,
+    /** Whether the server may use a runner on its own computer, from its next start on. */
+    runner: false,
     /** All that the server printed. */
     log: () => log,
     get base() { return `http://127.0.0.1:${port}` },
     /** On the same port each time, so clients find it again. */
     async start(): Promise<void> {
       let out = ""
-      const mine = p = spawn(process.execPath, [main, "serve", "--dir", dir, "--port", String(port), "--no-downloads", "--no-runner", "--web", path.join(packages, "web", "dist"), ...more], { stdio: ["ignore", "pipe", "pipe"] })
+      const mine = p = spawn(process.execPath, [main, "serve", "--dir", dir, "--port", String(port), "--no-downloads", ...(h.runner ? [] : ["--no-runner"]), "--web", path.join(packages, "web", "dist"), ...more], { stdio: ["ignore", "pipe", "pipe"] })
       for (const s of [mine.stdout, mine.stderr]) s.on("data", (d) => { out += d; log += d })
       await until("the server", () => { assert.equal(mine.exitCode, null, out); return /Listening on \S+\s/.test(out) })
       port = Number(/Listening on http:\S+:(\d+)/.exec(out)![1])
@@ -149,5 +151,5 @@ export const asked = (page: Page, method: string, where: string, body?: unknown)
   }, [method, where, body === undefined ? undefined : JSON.stringify(body)] as const)
 
 export const home = (page: Page, name: string) => expect(page.getByRole("heading", { name: `What’s on your mind, ${name}?` })).toBeVisible()
-export const write = async (page: Page, text: string): Promise<void> => { await page.getByLabel("Message", { exact: true }).fill(text); await page.getByRole("button", { name: "Send", exact: true }).click() }
+export const write = async (page: Page, text: string): Promise<void> => { await page.getByLabel("Message", { exact: true }).fill(text); await page.getByRole("button", { name: /^Send(:|$)/ }).click() }
 export const answers = (page: Page) => page.getByRole("region", { name: "Chat" }).getByRole("article")

@@ -2,6 +2,7 @@
 // The owner sets it for everyone, and sees how often each person's bots searched, but never what for.
 import { object, parseWeb, type Web } from "@fenir/protocol"
 import { useId, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { Field, Submit } from "../gate/fields.tsx"
 import { Icon } from "../icon.tsx"
 import type { Me } from "../me.ts"
@@ -40,7 +41,7 @@ function Services({ of: w, owner: o }: { of: Web; owner: Owner }) {
   const rows = useRef<HTMLUListElement>(null), [open, setOpen] = useState<string>(), [said, setSaid] = useState("")
   useGlide(rows)
   const turn = (id: string) => (open === id ? setOpen(undefined) : (setOpen(id), setSaid("")))
-  const done = (id: string, words: string) => { setOpen(undefined); setSaid(words); requestAnimationFrame(() => rows.current?.querySelector<HTMLElement>(`[data-glide="${id}"] > button`)?.focus()) }
+  const done = (id: string, words: string) => { flushSync(() => { setOpen(undefined); setSaid(words) }); requestAnimationFrame(() => rows.current?.querySelector<HTMLElement>(`[data-glide="${id}"] > button`)?.focus()) }
   const line = (id: string, name: string, what: string, form: React.ReactNode) => <Line id={id} name={name} what={what} state="" why={undefined} open={open === id} onOpen={turn}>{form}</Line>
   const used = (is: boolean, what: string) => `${is ? "In use. " : ""}${what}`
   return <section className="part"><h2>What it is done with</h2>
@@ -101,7 +102,7 @@ function Firecrawl({ now, onDone }: { now: string | null; onDone: () => void }) 
 
 function Limits({ of: w, owner: o }: { of: Web; owner: Owner }) {
   const people = useList("people"), [open, setOpen] = useState(false), [said, setSaid] = useState(""), opener = useRef<HTMLButtonElement>(null)
-  const done = (words: string) => { setOpen(false); setSaid(words); requestAnimationFrame(() => opener.current?.focus()) }
+  const done = (words: string) => { flushSync(() => { setOpen(false); setSaid(words) }); requestAnimationFrame(() => opener.current?.focus()) }
   return <section className="part"><h2>How often</h2>
     <p className="muted">{w.limit === null ? "There’s no limit." : `Each person’s bots may search ${times(w.limit)} a day.`} You see how often they did, not what for.</p>
     {people && <ul className="lines limits">{o.people.flatMap((n) => { const p = people.find((p) => p.id === n.person); return p ? [<li key={p.id}><span className="person" data-letter={[...p.name][0]} /><div><b>{p.name}</b><p className="small muted">{often(n)}</p></div></li>] : [] })}</ul>}
@@ -111,12 +112,14 @@ function Limits({ of: w, owner: o }: { of: Web; owner: Owner }) {
 }
 function Limit({ now, onDone, onClose }: { now: number | null; onDone: (words: string) => void; onClose: () => void }) {
   const [n, setN] = useState(now === null ? "" : String(now)), input = useRef<HTMLInputElement>(null), limit = /^\s*\d+\s*$/.test(n) && Number.isSafeInteger(Number(n)) ? Number(n) : undefined
-  const { busy, problem, setProblem, send } = useSend(() => change({ limit }), () => onDone("The limit is saved."))
-  return <form className="unfolds" ref={unfolds} onSubmit={(e) => { if (limit) return send(e); e.preventDefault(); setProblem("Type a whole number, from 1 on."); input.current?.focus() }}>
+  // One at a time, so that saving and taking away can't cross.
+  const [taking, setTaking] = useState(false), to = useRef<number | null>(null), { busy, problem, setProblem, send } = useSend(() => change({ limit: to.current }), () => onDone(to.current === null ? "There’s no limit now." : "The limit is saved."))
+  const go = (limit: number | null, e?: React.FormEvent) => { if (busy) return e?.preventDefault(); to.current = limit; setTaking(limit === null); send(e) }
+  return <form className="unfolds" ref={unfolds} onSubmit={(e) => { if (limit) return go(limit, e); e.preventDefault(); setProblem("Type a whole number, from 1 on."); input.current?.focus() }}>
     <Field label="Searches a day for each person" ref={input} value={n} onChange={setN} inputMode="numeric" autoComplete="off" placeholder="50" />
     <p className="problem" role="alert">{problem}</p>
-    <Submit busy={busy ? "Saving" : undefined} beside={!busy && <button type="button" className="text-button" onClick={onClose}>Cancel</button>}>Save the limit</Submit>
-    {now !== null && !busy && <Do quiet body={{ limit: null }} busy="Taking it away" onDone={() => onDone("There’s no limit now.")}>No limit</Do>}
+    <Submit busy={busy ? (taking ? "Taking it away" : "Saving") : undefined} beside={!busy && <button type="button" className="text-button" onClick={onClose}>Cancel</button>}>Save the limit</Submit>
+    {now !== null && !busy && <div className="buttons"><button type="button" className="text-button" onClick={() => go(null)}>No limit</button></div>}
   </form>
 }
 
@@ -124,7 +127,7 @@ function Limit({ now, onDone, onClose }: { now: number | null; onDone: (words: s
 const networks = async (f: (all: string[]) => string[]): Promise<void> => { const was = (await get("web")).owner?.home ?? []; await change({ home: f(was), was }) }
 function Home({ owner: { home } }: { owner: Owner }) {
   const [adds, setAdds] = useState(false), [said, setSaid] = useState(""), opener = useRef<HTMLButtonElement>(null), more = useId()
-  const done = (words: string) => { setAdds(false); setSaid(words); requestAnimationFrame(() => opener.current?.focus()) }
+  const done = (words: string) => { flushSync(() => { setAdds(false); setSaid(words) }); requestAnimationFrame(() => opener.current?.focus()) }
   return <section className="part"><h2>Your home stays closed</h2>
     <p className="muted" id={more}>No bot opens an address in your home, such as the router’s page. Fenir finds the networks it is on by itself. If there are others, such as one for guests or behind a VPN, add them here.</p>
     {home.length > 0 && <ul className="lines">{home.map((n) => <li key={n}><div><b>{n}</b></div><Do quiet label={`Remove ${n}`} go={() => networks((all) => all.filter((x) => x !== n))} busy="Removing it" onDone={() => done(`${n} is removed.`)}>Remove</Do></li>)}</ul>}

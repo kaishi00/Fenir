@@ -17,15 +17,17 @@ export type Tool = {
 export type Picture = { type: string; read(): Promise<string | undefined> }
 export type Message =
   /** `notes`: what the server adds for the model, which the person didn't write. It says so itself. `pictures`: only for a model that may be able to see. */
-  | { from: "person"; text: string; notes?: string; pictures?: Picture[] }
+  /** `fenir`: all of it is from Fenir, such as what came of a task. Providers know only two sides, so it stands on the person's, and an adapter never says that they wrote it. */
+  | { from: "person"; text: string; notes?: string; pictures?: Picture[]; fenir?: true }
   /** `kept` is Answer.kept, unchanged. */
   | { from: "model"; kept: string }
   /** An answer that broke off, as far as the person can see it. */
   | { from: "model"; text: string }
-  | { from: "tool"; call: string; name: string; text: string; failed?: boolean }
+  /** `pictures`: as for a person's. */
+  | { from: "tool"; call: string; name: string; text: string; failed?: boolean; pictures?: Picture[] }
 
-/** `cached`: how much of the input the provider had seen before. */
-export type Tokens = { input: number; output: number; cached: number | null }
+/** `cached`: how much of the input the provider had seen before. `thought`: how much of the output nobody sees, if it said so. */
+export type Tokens = { input: number; output: number; cached: number | null; thought?: number }
 /** How much a model thinks before it answers, from nothing to all it can. */
 export const efforts = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const
 export type Effort = (typeof efforts)[number]
@@ -41,6 +43,8 @@ export type AskRequest = {
   fast?: boolean
   /** It gets the tools as before, so that what the provider has read stays good, but has to answer without them. */
   answerNow?: boolean
+  /** The same for all requests that begin alike, such as those of one chat, and for no others. Many providers find what they have read only with it. It means nothing to them. */
+  session?: string
   /** Each piece of the answer's text, as it comes. */
   write(text: string): void
   /** The provider's own id for this request and its counts so far, as soon as it says them. It leaves out what the provider hasn't said. */

@@ -96,10 +96,10 @@ test("Ana sends a photo on a slow connection: it shows at once, is there once, a
   await client.ok("PATCH", `/v1/bots/${fenir.id}`, { model: parseModels(await client.ok("GET", "/v1/models")).models[0]!.ref })
   let page = await h.enter("Ana"), open = true, n = 0
   const context = page.context(), photo = painted(2400, 1800)
-  await context.route("**/bytes?at=*", async (r) => { await new Promise((go) => setTimeout(go, 200)); if (!open) return r.abort("connectionreset").catch(() => {}); n++; await r.continue().catch(() => {}) })
+  // Only the first piece goes, so that the copy, or some of the picture, is still missing.
+  await context.route("**/bytes?at=*", async (r) => { await new Promise((go) => setTimeout(go, 200)); if (!open) return r.abort("connectionreset").catch(() => {}); if (!n++) open = false; await r.continue().catch(() => {}) })
   await page.locator("input[type=file]").setInputFiles({ name: "bean.png", mimeType: "image/png", buffer: photo })
   await expect.poll(() => n).toBeGreaterThan(0)
-  open = false // so that the copy, or some of the picture, is still missing
   await write(page, "What is this?")
   const picture = () => button(page, "Open bean.png").locator("img")
   await expect(picture()).toBeVisible({ timeout: 1000 })
@@ -117,7 +117,9 @@ test("Ana sends a photo on a slow connection: it shows at once, is there once, a
   assert.deepEqual((await client.ok("GET", "/v1/files")).files.map((f: { name: string; size: number }) => [f.name, f.size]), [["bean.png", photo.length]])
 
   // The model got the picture once, as a JPEG that is smaller than the photo.
-  const got = p.asked.map((a) => /data:image\/jpeg;base64,([^"]+)"/.exec(JSON.stringify(a.body))?.[1]).filter(Boolean)
+  const sent = () => p.asked.map((a) => /data:image\/jpeg;base64,([^"]+)"/.exec(JSON.stringify(a.body))?.[1]).filter(Boolean)
+  await expect.poll(() => sent().length).toBe(1)
+  const got = sent()
   assert.equal(got.length, 1)
   assert.equal(Buffer.from(got[0]!, "base64").subarray(0, 3).toString("hex"), "ffd8ff")
 

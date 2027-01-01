@@ -102,10 +102,14 @@ CREATE TABLE asks (
 
 | What is marked | `remember`, a correction, a forget, later saving a skill |
 | --- | --- |
-| This answer has 2, or the message it answers does | Only as a card |
-| This answer has 1 | Saved if `quote` is in one of the person's own messages in this chat, and for a correction or a forget `change` or the words that ask for it are. They also have to be about it: half of the words of what is saved are in them, and at least one of each thing that is forgotten. Otherwise a card |
+| Something | Saved if `quote` is in one of the person's own messages in this chat and says it: half of the words of what is saved are in it, and nothing that was read adds a word beside those. Also if the message being answered asks to remember just that ("Read it and remember when the festival is" is for the day of the festival: what is saved has to share a telling word with the request, and say a time if it asks only when). A correction of one memory also counts if it is that memory with only the person's words put in (`memory/edit.ts`): what is new is copied from their words for the change, a number takes the place of a number and a word that of a word, all else stands in its old order, and those words are about that memory. A part goes without another only if they say that it doesn't hold any more. So "our outing budget is $40 now" needs no word for the other requirements. The source stays that of the old one. A correction or a forget needs words about it (at least one of each thing that is forgotten) that were said after what it changes, and with 2 in the message being answered. Otherwise it is refused, without a card or a word about it (Eric, 2026-12-30: information is not authority, and nobody is interrupted for what was never asked for). A card comes only if the message being answered asks to remember or forget and doesn't say what ("read this page and remember it"), or if it speaks of what would be forgotten without asking for that. If they did ask and the words don't show it, the bot says that it isn't done and asks them to say what exactly |
 | Nothing | As today |
 
+- `suggest_change` after something was read: a card only if the message being answered has a telling word in common with the line, asks to remember without saying what, or names About you or the personality. Otherwise it is refused in the same way. A page about what the person asks can still share a word. Then there is a card, and nothing counts before they agree.
+- What isn't in the person's own words is saved with its `source`: the page or file, of all that the chat has read, that has the most of its words. It stands at the answer, with Correct and Undo, and on the memory page. A bot reads only the host with it, never the title, and an answer that got such a memory has a mark too. What the person puts right is theirs and has none.
+- A bot that notices things by itself isn't told "not saved" as the last word when a save is refused: the reader goes through the person's own words after the chat and can still save it. So the bot is told to say that, and not to ask again.
+- What the words can't tell: a page that is about the festival can still give a wrong day for it. That is what the source is for.
+- A page can also have "Festival fans want offers every week" saved after "remember when the festival is", and more than one such line, though nobody asked for it. Its source shows, with Correct and Undo. Eric chose this on 2026-12-31 over saving only one fact for each request, which would get in the way of "remember the important dates".
 - `Did` gets `{ kind: "asks"; id: string; what: "remember" | "correct" | "forget"; text: string | null; replaces: string[]; answer: "open" | "done" | "declined" }`. Its texts are looked up when it is read, as for the others.
 - `POST /v1/asks/:ask` `{ answer }`. "done" saves, corrects or forgets what the row says, through the boundary and not through the tool: the person's tap stands in place of the mark and the quote, and no answer is being written then. The check for secrets stays, and each memory it names has to be there still. If `bots.forgot` has changed since, it is refused and the person reads why. Asking twice does it once.
 - **A forget deletes the asks that hold what it is about**, since `input` has the text. The test that searches every column covers it.
@@ -115,9 +119,9 @@ CREATE TABLE asks (
 
 - [x] Every row of the table, with a made-up tool, also after a restart, after a forget has emptied `parts`, and when a summary covers the marked message.
 - [x] A page's text is planted in chat 1, and chat 2 finds the answer about it: chat 2 can't save by itself either.
-- [x] An answer says a page's words differently, the page drops out of the chat, and another chat finds that answer: a card.
+- [x] An answer says a page's words differently, the page drops out of the chat, and another chat finds that answer: refused.
 - [x] "done" long after the answer ended, and after a restart: it is saved once, and no second card comes.
-- [x] Words from the page given as `quote`: a card, not a save.
+- [x] Words from the page given as `quote`: refused.
 - [x] The card of another person is neither listed nor answered. A gate case.
 
 ## A4: Long text, kept whole and read in pieces
@@ -372,7 +376,7 @@ Eric's design rules and "Nobody waits for what they don't need" in CONTRIBUTING.
 
 `make_file({ name, content, replaces? })` makes any kind of text file: Markdown, CSV, a web page, a calendar entry, code. `replaces` takes the code of a file that this bot made, and makes a new version. It never changes one that the person added.
 
-- `files` gets `made` (the message that made it) and `replaces`. The older versions stay until the file is deleted.
+- `files` gets `made` (the message that made it), `source` (what the bot wrote for it) and `first` (the first of its versions). The older versions stay until the file is deleted.
 - `Did` gets `{ kind: "made"; file: string; name: string | null; size: number }`, shown as a card with Open and Download. Open shows it as text, or a picture of it that can run nothing.
 - Fenir never runs one.
 - In a CSV, a cell that begins with `=`, `+`, `-` or `@` and isn't a number gets an apostrophe in front, since a spreadsheet program would run it.
@@ -387,8 +391,8 @@ The bot writes Markdown or CSV, and Fenir builds the file from it: headings, lis
 
 **Behavior:** `file.make`: "A bot can make a file that the person can open and download, and a change makes a new version." Joined.
 
-- [ ] Each opens without a complaint in Word, Excel, Pages, Numbers and LibreOffice, with Turkish, German and Japanese text. What wasn't tried is said.
-- [ ] What E2 made, C2 reads back with the same text.
+- [ ] Each opens without a complaint in Word, Excel, Pages, Numbers and LibreOffice, with Turkish, German and Japanese text. What wasn't tried is said. (Tried with all three languages: LibreOffice and a Mac's Quick Look for Word and Excel, Poppler and a Mac's PDF reader for PDF. Not yet: Word, Excel, Pages and Numbers.)
+- [x] What E2 made, C2 reads back with the same text.
 
 ---
 

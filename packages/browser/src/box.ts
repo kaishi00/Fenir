@@ -9,22 +9,15 @@ import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { promisify } from "node:util"
-import { chromium, type BrowserContext } from "playwright-core"
+import { chromium, selectors, type BrowserContext } from "playwright-core"
+import { NoBrowser, type Place } from "./place.ts"
+import { placesIn } from "./secrets.ts"
 
-export type { BrowserContext, CDPSession, Dialog, Frame, Page } from "playwright-core"
+export type { BrowserContext, CDPSession, Dialog, Download, Frame, Locator, Page } from "playwright-core"
 
-/** What a person's browsers get from the household environment. */
-export type Place = {
-  /** The person's own folder. Everything that has to outlive a stop is in it. Their commands must not be able to write in its `browser`. */
-  folder: string
-  /** The socket of the filter that lets this person out, and refuses the home. It speaks HTTP, with CONNECT. */
-  wayOut: string
-  /** Why this person's work can't be kept apart here, or nothing if it can. Asked before every start. */
-  check(): Promise<string | undefined>
-}
-/** There is no browser, and why. It never runs with less. */
-export class NoBrowser extends Error {}
-
+/** How a picture's covered places are found. It runs beside the page's own scripts, which can't see or change it. */
+const places = selectors.register("fenir-at", placesIn, { contentScript: true })
+places.catch(() => {})
 /** Only inside the box, where nothing else is. */
 const port = 3128
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`
@@ -38,7 +31,7 @@ function box(program: string, own: string, wayOut: string): string[] {
     "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
     "--dir", "/etc", ...there("/etc/fonts"), ...there("/etc/ssl"), ...there("/etc/ld.so.cache"), ...there("/etc/alternatives"),
     "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--ro-bind", program, program,
-    ...["data", "home"].flatMap((d) => ["--bind", path.join(own, d), path.join(own, d)]), "--ro-bind", wayOut, "/run/way-out",
+    ...["data", "home", "downloads"].flatMap((d) => ["--bind", path.join(own, d), path.join(own, d)]), "--ro-bind", wayOut, "/run/way-out",
   ]
 }
 
@@ -62,7 +55,8 @@ export async function startChromium(place: Place, own: string, program = process
   const there = await once(filter, "connect", { signal: AbortSignal.timeout(3000) }).then(() => true, () => false)
   filter.destroy()
   if (!there) throw new NoBrowser("The filter that keeps the home network closed isn't running.")
-  for (const d of ["data", "home"]) fs.mkdirSync(path.join(own, d), { recursive: true, mode: 0o700 })
+  fs.rmSync(path.join(own, "downloads"), { recursive: true, force: true }) // what nobody took before it was stopped
+  for (const d of ["data", "home", "downloads"]) fs.mkdirSync(path.join(own, d), { recursive: true, mode: 0o700 })
   // Left behind by one that was killed. Only one runs with this profile, and in a box the number in it could belong to anyone.
   for (const f of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) fs.rmSync(path.join(own, "data", f), { force: true })
   // Not in the person's folder, since it runs outside the box.
@@ -70,9 +64,10 @@ export async function startChromium(place: Place, own: string, program = process
   const inside = `socat TCP-LISTEN:${port},bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:/run/way-out & until grep -q ':${port.toString(16).toUpperCase().padStart(4, "0")} ' /proc/net/tcp; do sleep 0.01; done; exec "$@"`
   fs.writeFileSync(start, `#!/bin/sh\nexec bwrap ${[...box(path.dirname(program), own, place.wayOut), "--", "/bin/sh", "-c", inside, "_", program].map(quote).join(" ")} "$@"\n`, { mode: 0o700 })
   try {
+    await places
     return await chromium.launchPersistentContext(path.join(own, "data"), {
       executablePath: start, headless: true, chromiumSandbox: true, env: { PATH: process.env.PATH ?? "/usr/bin:/bin" }, timeout: 30_000,
-      viewport: { width: 1280, height: 800 }, acceptDownloads: false,
+      viewport: { width: 1280, height: 800 }, acceptDownloads: true, downloadsPath: path.join(own, "downloads"),
       args: [`--proxy-server=http://127.0.0.1:${port}`, "--proxy-bypass-list=<-loopback>", "--disable-quic", "--webrtc-ip-handling-policy=disable_non_proxied_udp"],
     })
   } catch (e) {

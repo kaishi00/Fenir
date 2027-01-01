@@ -64,7 +64,9 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false,
+      "commands": "contained"
      }
     ]
    }
@@ -403,6 +405,12 @@
     {
      "update": {
       "kind": "changed",
+      "what": "tasks"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
       "what": "files"
      }
     },
@@ -639,6 +647,12 @@
      "update": {
       "kind": "changed",
       "what": "schedules"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "tasks"
      }
     },
     {

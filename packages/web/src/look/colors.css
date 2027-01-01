@@ -1,6 +1,6 @@
 /* Every color in the app. A color scheme (schemes.ts) replaces these values and nothing else.
    Two of them mean something, as the two strokes of the logo do: --turn is what waits for you
-   or is yours to press, --work is Fenir at work. */
+   or is yours to press, --work is Fenir at work. A third, --broken-text, is for what went wrong and nothing else. */
 :root {
   color-scheme: dark;
   --bg: #080b14;
@@ -17,6 +17,7 @@
   --work: #55caff;
   --work-text: #6dcffe;
   --on-work: #080b14;
+  --broken-text: #ffb454;
 
   /* The logo's two strokes, from dark to light. */
   --turn-1: #6c69fa;
@@ -32,6 +33,24 @@
   --menu-pick: #323c60;
   --veil: #05070dc4;
   --shadow: 0 18px 50px #000a;
+
+  /* What a chart tells apart, always in this order. They stay with every scheme. */
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
+
+  /* Words in code, and what was added and removed. */
+  --code-word: #c3acff;
+  --code-text: #7fd8a8;
+  --code-number: #f0b47a;
+  --code-name: #6dcffe;
+  --added: #0aac2326;
+  --removed: #eb626330;
 }
 :root[data-brightness="light"] {
   color-scheme: light;
@@ -44,12 +63,29 @@
 
   --turn-text: #5a3fd0;
   --work-text: #07668a;
+  --broken-text: #8f5200;
 
   --field: #fff;
   --menu: #fff;
   --menu-pick: #e6eaf7;
   --veil: #dfe4f4c9;
   --shadow: 0 18px 50px #28335c40;
+
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+
+  --code-word: #5a3fd0;
+  --code-text: #0a6640;
+  --code-number: #8f4300;
+  --code-name: #075e80;
+  --added: #008a1722;
+  --removed: #ec464726;
 }
 
 /* Corners come with a scheme too. The logo's ribbon is cut, so bots are. People are round. */
@@ -86,10 +122,11 @@
 @property --work { syntax: "<color>"; inherits: true; initial-value: #55caff; }
 @property --turn-text { syntax: "<color>"; inherits: true; initial-value: #aa9cfe; }
 @property --work-text { syntax: "<color>"; inherits: true; initial-value: #6dcffe; }
+@property --broken-text { syntax: "<color>"; inherits: true; initial-value: #ffb454; }
 @media (prefers-reduced-motion: no-preference) {
   :root {
     transition: --bg 0.45s, --raised 0.45s, --raised-more 0.45s, --edge 0.45s, --ink 0.45s, --muted 0.45s,
-      --turn 0.45s, --work 0.45s, --turn-text 0.45s, --work-text 0.45s;
+      --turn 0.45s, --work 0.45s, --turn-text 0.45s, --work-text 0.45s, --broken-text 0.45s;
   }
   :root[data-turned] { transition: none; }
 }
