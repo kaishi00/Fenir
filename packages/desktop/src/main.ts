@@ -17,6 +17,8 @@ let window: BrowserWindow | undefined, browser: BotBrowser | undefined, tray: Tr
 const kept = openKept(app.getPath("userData"))
 /** Goes up whenever the window gets something else to show, so that a search from before changes nothing anymore. */
 let turn = 0
+/** The page says that it opens by itself once Fenir answers. */
+let waits = false
 /** With what this computer trusts, as its browser. */
 const look = (typed: string) => find(typed, net.fetch as typeof fetch)
 
@@ -31,6 +33,7 @@ function show(): void {
 function ask(away = false): void {
   clearTimeout(again)
   turn++
+  waits = away
   void window?.loadFile(first, { query: { at: kept.get().at ?? "", ...(away ? { away: "1" } : {}) } }).catch(() => {})
   if (away) wait()
 }
@@ -46,6 +49,7 @@ const isFirst = (c: WebContents | undefined): boolean => !!c && !c.isDestroyed()
 function enter(to = kept.get().at): void {
   clearTimeout(again)
   turn++
+  waits = false
   if (!to) return ask()
   void window?.loadURL(to).catch(() => {}) // did-fail-load tells of it
 }
@@ -94,15 +98,18 @@ ipcMain.handle("connect", async (e, typed: unknown): Promise<boolean | "untruste
   // Only from the app's own page. Fenir's pages have nothing to ask here.
   if (!isFirst(e.sender) || e.senderFrame !== e.sender.mainFrame || typeof typed !== "string") return false
   clearTimeout(again)
-  const mine = ++turn, at = await look(typed).catch((e) => { if (e instanceof Untrusted) return "untrusted" as const; throw e })
-  if (mine !== turn) return true // the window shows something else by now
-  if (!at) return false
-  if (at === "untrusted") return "untrusted"
-  const was = kept.get().at
-  kept.set({ at })
-  if (was !== at) for (const w of BrowserWindow.getAllWindows()) if (w !== window) w.destroy()
-  enter(startOf(typed, at))
-  return true
+  const mine = ++turn
+  try {
+    const at = await look(typed).catch((e) => { if (e instanceof Untrusted) return "untrusted" as const; throw e })
+    if (mine !== turn) return true // the window shows something else by now
+    if (!at) return false
+    if (at === "untrusted") return "untrusted"
+    const was = kept.get().at
+    kept.set({ at })
+    if (was !== at) for (const w of BrowserWindow.getAllWindows()) if (w !== window) w.destroy()
+    enter(startOf(typed, at))
+    return true
+  } finally { if (mine === turn && waits) wait() } // it came to nothing, and the page still says that it opens by itself
 })
 
 /** What Fenir's page says about a bot's browser. */
