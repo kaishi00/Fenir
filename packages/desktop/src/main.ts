@@ -2,6 +2,7 @@
 // Fenir to build, and adds what a browser tab can't do: it goes on when its window is closed.
 import fs from "node:fs"
 import path from "node:path"
+import { setTimeout as pause } from "node:timers/promises"
 import { app, BrowserWindow, ipcMain, dialog, Menu, nativeImage, net, Notification, screen, session, shell, Tray, webContents, type MenuItemConstructorOptions, type WebContents } from "electron"
 import { find, leads, startOf, Untrusted } from "./address.ts"
 import { openBotBrowser, type BotBrowser } from "./browser.ts"
@@ -22,8 +23,28 @@ let waits = false
 /** With what this computer trusts, as its browser. */
 const look = (typed: string) => find(typed, net.fetch as typeof fetch)
 
+/** The last time that the window was closed, until someone opens it again. */
+let resting: object | undefined
+/** Hides the window, and its page goes on. On Linux, if Chromium is just drawing the page then, the page can stand still until it is shown again. So it is, without coming to the front, just until it answers. */
+async function rest(w: BrowserWindow): Promise<void> {
+  const mine = resting = {}, over = () => resting !== mine || w.isDestroyed() || w.webContents.isCrashed()
+  const answers = () => Promise.race([w.webContents.mainFrame.executeJavaScript("1").then(() => true, () => true), pause(2000, false)])
+  w.hide()
+  if (process.platform !== "linux") return
+  // It can still answer at first, and stand still at what it draws after that.
+  for (const later of [0, 300, 1000, 3000]) {
+    await pause(later)
+    if (over()) return
+    if (await answers() || over()) continue
+    w.showInactive()
+    await answers()
+    if (!over()) w.hide()
+  }
+}
+
 function show(): void {
   if (!window) return open()
+  resting = undefined
   if (window.isMinimized()) window.restore()
   window.show()
   window.focus()
@@ -67,7 +88,7 @@ function open(): void {
     if (ending) return
     // Its page stays as it is, so it is there at once the next time.
     e.preventDefault()
-    w.hide()
+    void rest(w)
     if (!kept.get().told && Notification.isSupported()) { try { kept.set({ told: true }) } catch { /* then it is said again */ } new Notification({ title: "Fenir is still running", body: mac ? "You find it in the menu bar, and quit it there." : "You find it beside the clock, and quit it there." }).show() }
   })
   w.on("closed", () => { window = undefined })
