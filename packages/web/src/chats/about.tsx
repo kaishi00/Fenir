@@ -194,7 +194,7 @@ function ForTasks({ bot }: { bot: Bot }) {
     {gone && <p className="small muted">It can’t be used right now, so new tasks use the chat’s model.</p>}
     {edit?.how === "waits" && <p className="small muted" role="status">Not saved yet. Until the connection is back, it stays as it was.</p>}
     <p className="problem small" role="alert">{edit?.why ? `${edit.why} It stays as it was.` : problem}</p>
-    <p className="small muted">A cheaper model can do {bot.name}’s tasks for much less, but may miss details in careful work. A change counts from the next task.</p>
+    <p className="small muted">A cheaper model can do {bot.name}’s tasks for much less, but may miss details in careful work. Scheduled tasks use it too, unless you chose a model for them. A change counts from the next task.</p>
     {model && <div><button type="button" className="text-button" onClick={() => { choose(key, ""); all.current?.querySelector<HTMLElement>(".all-models button")?.focus() }}>Use the chat’s model again</button></div>}
   </section>
 }

@@ -187,7 +187,9 @@ function Form({ of: s, work = !!s?.job, bots, own, onClose, onSaved }: { of?: Sc
   const [words, setWords] = useState(s?.words ?? ""), [at, setAt] = useState(s?.at ?? soon), [how, setHow] = useState(same?.id ?? "kept"), [off, setOff] = useState<Planned["missed"]>(s?.missed ?? "once"), [bot, setBot] = useState(bots[0]?.id)
   const { doing, problem, run } = useDoing(), [lacks, setLacks] = useState(""), box = useRef<HTMLFormElement>(null), first = useRef<HTMLTextAreaElement & HTMLInputElement>(null), made = useRef(crypto.randomUUID()), repeat = choices.find((r) => r.id === how)!.repeat
   const [title, setTitle] = useState(s?.job?.title ?? ""), [to, setTo] = useState<Job["to"]>(s?.job?.to ?? "inbox"), [tell, setTell] = useState<Job["tell"]>(s?.job?.tell ?? "always"), [acts, setActs] = useState(!!s?.job?.act), [act, setAct] = useState(s?.job?.act ?? ""), [model, setModel] = useState<Choice | null>(s?.job?.model ?? null), [modelProblem, setModelProblem] = useState("")
-  const all = useBots(), doer = all.find((b) => b.id === (s?.bot ?? bot))?.name ?? "Fenir", job: Job | null = work ? { title: title.trim(), to, act: acts ? act.trim() : null, tell: repeat ? tell : "always", model } : null
+  const all = useBots(), does = all.find((b) => b.id === (s?.bot ?? bot)), doer = does?.name ?? "Fenir", models = useStore(app, (a) => a.models?.models), job: Job | null = work ? { title: title.trim(), to, act: acts ? act.trim() : null, tell: repeat ? tell : "always", model } : null
+  // Without a model of its own it goes with the one for its bot's tasks, as long as that one can be used.
+  const tasked = does?.taskModel, plan = planOf[(model ?? (tasked && models?.some((m) => m.ref.account === tasked.account && m.ref.model === tasked.model) ? tasked : undefined))?.account ?? ""]
   // What happens once is meant for where the person is now. What repeats goes by their own time zone.
   const zone = s?.zone ?? (repeat ? own ?? zoneHere() : zoneHere())
   useLayoutEffect(() => { rise(box.current); first.current?.focus() }, [])
@@ -218,7 +220,7 @@ function Form({ of: s, work = !!s?.job, bots, own, onClose, onSaved }: { of?: Sc
       {work && repeat && <Field name="You hear of it">{(id) => <select id={id} className="input" value={tell} onChange={(e) => setTell(e.target.value as Job["tell"])}><option value="always">Each time</option><option value="news">Only when there is something to tell</option><option value="once">Once there is something to tell, then it ends</option></select>}</Field>}
     </div>
     {work && <><div className="field"><span className="as-label">Model</span><div className="all-models"><ModelMenu bot={undefined} chat={undefined} picked={model} otherwise={`The one ${doer} uses`} goes="for this scheduled task" side="left" onPick={(c) => { setModelProblem(""); if (c) setModel({ account: c.account, model: c.model }) }} onProblem={setModelProblem} /></div>
-        {model && planOf[model.account] && <p className="small muted">Each time uses some of what your {planOf[model.account]} plan allows.</p>}
+        {plan && <p className="small muted">Each time uses some of what your {plan} plan allows.</p>}
         {model && <div><button type="button" className="text-button" onClick={(e) => { const field = e.currentTarget.closest(".field"); setModel(null); field?.querySelector<HTMLElement>(".all-models button")?.focus() }}>Use the one {doer} uses</button></div>}</div>
       <label className="tick"><input type="checkbox" checked={acts} onChange={(e) => setActs(e.target.checked)} /><span>Let {doer} act on what comes of it</span></label>
       {acts ? <Field name={`What ${doer} should do with it`}>{(id) => <textarea id={id} className="input" rows={2} maxLength={longestReminder} value={act} onChange={(e) => setAct(e.target.value)} />}</Field> : <p className="small muted">You only get to read it. Nothing is done with it, and no further model is asked.</p>}</>}

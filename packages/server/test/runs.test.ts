@@ -369,4 +369,11 @@ test("a plan that the person picked for a bot's tasks is picked for its schedule
   const made = (await a.ok(ana, "GET", `/v1/chats/${task}`)).chat
   assert.deepEqual(made.model, plan)
   assert.notEqual(made.task.why, "model", "it doesn't wait for the person to pick the plan")
+  // A bot that is asked for one sets it at once too, and it goes on following the model for tasks.
+  const quote = "Every morning at 7 look up the weather in Tavira"
+  a.ai.next.push({ name: "reminder", input: { do: "set", text: "Look up the weather in Tavira", at: "2027-01-06T07:00", repeat: { unit: "day", every: 1 }, task: { title: "Weather report" }, quote } })
+  await a.send(ana, chat, quote)
+  await a.answered(ana, chat)
+  const asked = parseSchedules(await a.ok(ana, "GET", "/v1/schedules")).schedules.find((s) => s.job?.title === "Weather report")!
+  assert.deepEqual([asked.state, asked.job!.model], ["on", null])
 })
