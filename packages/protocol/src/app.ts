@@ -1,6 +1,6 @@
 // What an app and the server say to each other about chats, and how every app
 // keeps up. Times are milliseconds since 1970.
-import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
+import { isId, bad, id, integer, list, object, oneOf, text } from "./parse.ts"
 import { parseSchedule, type Schedule } from "./schedules.ts"
 
 export type ModelRef = { account: string; model: string }
@@ -80,6 +80,8 @@ export type Bot = {
   personality: string; instructions: string
   /** Null: the first letter of its name. */
   face: Look | null
+  /** Shown in place of its face, if the person gave it one. */
+  picture?: Picture
   /** Whether it may notice by itself what is worth remembering. */
   notices: boolean
   /** Whether it may search the web and open addresses. */
@@ -93,6 +95,11 @@ export type Bot = {
 }
 export const commandLevels = ["off", "contained", "ask", "trusted"] as const
 export type Look = { shape: (typeof shapes)[number]; color: (typeof faceColors)[number] }
+/** A picture of the person's own for a bot. `id`: another one for each picture, so what is kept under it stays right. `moves`: there is also a moving one. */
+export type Picture = { id: string; moves: boolean }
+/** The largest that the still and the moving picture of a bot can be, in bytes. Each device fetches and keeps them for every bot, also over a slow
+ *  connection. The app makes whatever a person picks fit into this, so nobody is refused for it. */
+export const largestStill = 2 ** 19, largestMoving = 2 ** 21
 export const shapes = ["letter", "wolf", "fox", "cat", "owl", "bear", "hare", "fish", "leaf", "flame", "moon", "peak"] as const
 export const faceColors = ["iris", "ice", "blue", "mint", "lime", "amber", "rose", "orchid"] as const
 /** How many characters fit into each. All but the name are paid for in every request. */
@@ -325,11 +332,16 @@ export function parseBot(x: unknown): Bot {
   const like = (x: unknown) => (x === undefined ? "" : text(x, "text")) // an older server has none of these
   return {
     id: id(b.id), n: integer(b.n, "n"), name: text(b.name, "name"), model: b.model === null ? null : parseChosen(b.model), chat: id(b.chat, "chat"), created: b.created === undefined ? 0 : integer(b.created, "created"),
-    personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), notices: b.notices !== false, web: b.web !== false, browser: b.browser === true, commands: commandLevels.find((l) => l === b.commands) ?? "off",
+    personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), ...pictureIn(b.picture), notices: b.notices !== false, web: b.web !== false, browser: b.browser === true, commands: commandLevels.find((l) => l === b.commands) ?? "off",
     ...(b.taskModel ? { taskModel: parseChosen(b.taskModel) } : {}),
   }
 }
 /** Null for one that only a newer server knows. */
+/** Nothing if there is none, or it says something that only a newer app knows. */
+function pictureIn(x: unknown): { picture?: Picture } {
+  const p = object(x ?? {}, "picture")
+  return isId(p.id) ? { picture: { id: p.id, moves: p.moves === true } } : {}
+}
 function parseFace(x: unknown): Look | null {
   const f = object(x ?? {}, "face"), shape = shapes.find((s) => s === f.shape), color = faceColors.find((c) => c === f.color)
   return shape && color ? { shape, color } : null

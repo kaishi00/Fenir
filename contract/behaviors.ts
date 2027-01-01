@@ -225,6 +225,10 @@ export const behaviors: Record<string, Behavior> = {
   "bot.hand-over": {
     promise: "A bot can hand work to another of the same person's bots, which may then do only what both may, unless the person allowed more. It gets what the first one named and nothing else of it.",
   },
+  "bot.picture": {
+    promise: "A person gives a bot a picture of their own: a photo, a GIF or a part of a video. It shows wherever the bot's face does, on all their devices, and never holds up a chat.",
+    joined: true,
+  },
   "bot.make": {
     promise: "A person makes, changes and deletes their own bots. A change counts from the next message, and everything of a deleted bot is gone.",
     joined: true,
