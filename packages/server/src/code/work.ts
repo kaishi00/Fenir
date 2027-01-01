@@ -57,7 +57,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
 
   async function ask(a: Access, what: object, how: { signal?: AbortSignal | undefined; most?: number; part?: (x: unknown) => Promise<void> } = {}): Promise<unknown> {
     const signal = how.signal ? AbortSignal.any([how.signal, closing.signal]) : closing.signal, runner = await reach(commands, runnerAsks, a, signal)
-    return runnerAsks.ask(a, runner, "code", { ...what, home: o.home() }, { most: 1 << 20, ...how, signal })
+    return runnerAsks.ask(a, runner, "code", { ...what, home: o.home(), portion: commands.portion() }, { most: 1 << 20, ...how, signal })
   }
   const about = (r: Repository) => ({ repository: { id: r.id, base: r.base, files: r.files, ...(r.folder ? { folder: r.folder } : { address: r.address }) } })
   const tidying = new Map<string, Promise<unknown>>()
@@ -85,6 +85,8 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     one.then(done, done)
     return one
   }
+  /** As long as a command of theirs may run at most. */
+  const most = (a: Access) => { const { hours } = commands.portion(); return isOwner(a) || hours === null ? 7 * day : hours * 3600_000 }
   async function make(a: Access, chat: string): Promise<void> {
     let { db, c, r } = mine(a, chat)
     if (c.state === "there") {
@@ -116,7 +118,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     if (!c.setup) { told(); return again }
     if (!db.prepare("SELECT 1 FROM commands WHERE id = ?").get(c.setup)) {
       const message = writingIn(db, chat), boxed = o.levelOf(a, chat) !== "trusted" // it runs what is in the repository, which the bot can have changed, and nobody is asked
-      commands.queue(a, undefined, { job: chat, command: r.setup, shell: commands.platform(a) === "win32" ? "powershell" : "bash", level: boxed ? "contained" : "trusted", hosts: boxed ? r.sites : [], timeoutMs: isOwner(a) ? 7 * day : 4 * 3600_000 /* as long as a command of theirs may run at most */ }, chat, { id: c.setup, message, part: -1 })
+      commands.queue(a, undefined, { job: chat, command: r.setup, shell: commands.platform(a) === "win32" ? "powershell" : "bash", level: boxed ? "contained" : "trusted", hosts: boxed ? r.sites : [], timeoutMs: most(a) }, chat, { id: c.setup, message, part: -1 })
       addDid(db, message, { kind: "command", id: c.setup })
       chats.saved(a.space)
     }

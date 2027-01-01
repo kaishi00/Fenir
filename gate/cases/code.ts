@@ -45,7 +45,7 @@ const changed = (method: string, end: string, ...bodies: unknown[]) => async (h:
   for (const [p, chat] of chats) {
     const heard = await h.listen({ secret: p === h.people.ana ? h.localSecret : h.sharedSecret })
     await h.ok(p.key, "DELETE", `/v1/chats/${chat}`)
-    assert.deepEqual((await heard.asked()).map((x: any) => [x.space, x.what]), [[p.space, { do: "tidy", repositories: [{ id: p.repository, chats: [] }], home: [] }]])
+    assert.deepEqual((await heard.asked()).map((x: any) => [x.space, x.what]), [[p.space, { do: "tidy", repositories: [{ id: p.repository, chats: [] }], home: [], portion: await h.ok(h.people.ana.key, "GET", "/v1/portion") }]])
     heard.cut()
   }
 }

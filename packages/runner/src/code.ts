@@ -10,7 +10,7 @@ import type net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { openHome, openWayOut } from "@fenir/home"
-import { isId, list, object, text, type Fields } from "@fenir/protocol"
+import { isId, list, object, parsePortion, text, usualPortion, type Fields } from "@fenir/protocol"
 import { CantDo, type Doing } from "./asks.ts"
 import { openDesks } from "./desks.ts"
 import { Failed, gh, git, maybe, withoutSecrets } from "./git.ts"
@@ -18,7 +18,6 @@ import { forgetGrants } from "./containment.ts"
 import { jobOf } from "./holder.ts"
 import { openUp } from "./jobs.ts"
 import { writeDurable } from "./records.ts"
-import { roomEach } from "./room.ts"
 
 /** `folder` or `address`: where it is from. `base`: the branch that work begins from, and goes back to. `files`: those that aren't in Git, and are copied too. */
 type Repository = { id: string; folder?: string; address?: string; base: string; files: string[] }
@@ -51,12 +50,14 @@ export function take(from: string, to: string, most = Infinity): void {
 
 /** `dir`: the runner's folder. `shared`: people who aren't its owner use this computer too. They have no folders here, and what they reach is the internet alone. */
 export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) {
-  const desks = openDesks(o), closing = new AbortController(), locks = new Map<string, Promise<unknown>>()
+  const desks = openDesks({ ...o, portion: () => portion }), closing = new AbortController(), locks = new Map<string, Promise<unknown>>()
   /** How much one of them may fill here at once. Fenir's owner has the whole disk. */
-  const most = o.shared ? roomEach : Infinity
+  const most = () => (o.shared && portion.disk !== null ? portion.disk * 1e9 : Infinity)
   let running = 0
   /** What else is home, as Fenir's owner says. It comes with whatever the server asks. */
   let home: string[] = []
+  /** What one person may take here, which comes with it too. */
+  let portion = usualPortion
 
   /** One after the other for what `key` stands for. */
   async function alone<T>(key: string, f: () => Promise<T>): Promise<T> {
@@ -207,7 +208,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
       if (said.file) {
         const from = path.join(jobOf(o.dir, space, chat), "tmp", file), taken = path.join(path.dirname(at), file)
         try {
-          take(from, taken, most)
+          take(from, taken, most())
           await alone(at, () => git(["-C", at, "fetch", "-q", "--no-tags", "--no-write-fetch-head", taken, `+refs/fenir/*:refs/in/${chat}/*`], { ...how, reach: ["file"], set: ["transfer.fsckObjects=true"] }))
         } catch (e) { throw e instanceof Failed ? new CantDo(`Git doesn't take what is in the copy: ${e.message}`) : e } finally { fs.rmSync(taken, { force: true }); fs.rmSync(from, { force: true }) }
       }
@@ -398,6 +399,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
     const w = object(what, "what"), how = { signal: AbortSignal.any([signal, closing.signal]) }
     running++
     home = list(w.home ?? [], "home", (n) => text(n, "network"))
+    portion = w.portion === undefined ? usualPortion : parsePortion(w.portion)
     try {
       if (w.do === "tidy") return await tidy(space, list(w.repositories, "repositories", (x) => { const r = object(x, "repository"); return { id: isId(r.id) ? r.id : text(undefined, "id"), chats: list(r.chats, "chats", (c) => text(c, "chat")) } }), how)
       if (w.do === "look") return await look(w, how)

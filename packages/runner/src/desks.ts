@@ -5,6 +5,7 @@ import { once } from "node:events"
 import path from "node:path"
 import { createInterface } from "node:readline"
 import { CantDo } from "./asks.ts"
+import type { Portion } from "@fenir/protocol"
 import { takeShare } from "./share.ts"
 
 const main = path.join(import.meta.dirname, "desk", "main.ts")
@@ -12,7 +13,7 @@ const main = path.join(import.meta.dirname, "desk", "main.ts")
 const longestLine = 4 << 20
 type Desk = { child: ChildProcess; asked: Map<number, PromiseWithResolvers<unknown>>; ready: Promise<void>; idle: NodeJS.Timeout | undefined; gone: Promise<unknown> }
 
-export function openDesks(o: { dir: string; shared?: boolean; idleMs?: number }) {
+export function openDesks(o: { dir: string; shared?: boolean; idleMs?: number; /** What one person may take here now. */ portion?: () => Portion }) {
   const all = new Map<string, Desk>()
   let n = 0, closed = false
 
@@ -20,7 +21,7 @@ export function openDesks(o: { dir: string; shared?: boolean; idleMs?: number })
     const child = spawn(process.execPath, [main, o.dir, space, job], { stdio: ["pipe", "pipe", "ignore"], cwd: o.dir, windowsHide: true })
     child.on("error", () => {})
     child.stdin!.on("error", () => {})
-    if (o.shared && child.pid) takeShare(space, child.pid)
+    if (o.shared && child.pid) takeShare(space, o.portion?.(), child.pid)
     const asked: Desk["asked"] = new Map(), first = Promise.withResolvers<unknown>()
     asked.set(0, first)
     let waiting = 0
