@@ -266,6 +266,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     get: (a: Access, id: string): Schedule => { const db = chats.open(a); return shown(db, rowOf(db, id)) },
     /** The times that it came, the last one first. */
     comings: (a: Access, id: string): Coming[] => { const db = chats.open(a); rowOf(db, id); return db.prepare(`SELECT ${comingCells} FROM comings WHERE schedule = ? ORDER BY due DESC LIMIT 50`).all(id).map((c) => comingOf(db, c as unknown as ComingRow)) },
+    has: (a: Access, id: string): boolean => chats.open(a).prepare("SELECT 1 FROM schedules WHERE id = ?").get(id) !== undefined,
 
     /** The same ID again gives the one there is. `chat`: where it was asked for. `proposed`: it counts only once the person agrees. */
     set(a: Access, id: string, p: Planned & { bot: string; chat?: string | undefined; proposed?: boolean; outside?: boolean }): Schedule {

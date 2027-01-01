@@ -150,7 +150,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const remembers = (person: string) => { updates.tell("memory", person); reader.remembered(server.access(person, server.personalSpace(person))) }, meaning = openMeaning(server, o.meaning, () => updates.tell("models")), memory = openBoundary(openMemory(server, chats, o.now, remembers, meaning), chats, remembers, o.now, o.otherMemory)
   const onWeb = openWeb(server, { ...o, changed: () => updates.tell("web") })
   const contextOf = (a: Access, chat: string) => { const ref = chats.modelOf(a, chat); return (ref && models.known(a, ref).context) ?? null }
-  const long = openLong(server, chats, (a, chat) => answers.left(a, chat), o.now, (...of) => pages.open(...of))
+  const long = openLong(server, chats, (a, chat) => answers.left(a, chat), o.now, (...of) => pages.open(...of), () => kept)
   const names = openNames(server), pages: Pages = openPages(chats, long.save, openOutside(openHome({ networks: onWeb.home }), { names: names.all, also: o.openAt }), o.now, onWeb.draws)
   const jobs = openJobs(server, chats, commands, runnerAsks, o)
   const browser = openBrowser(chats, commands, runnerAsks, onWeb.home, openReaches(server, {
