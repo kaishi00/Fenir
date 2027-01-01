@@ -29,6 +29,11 @@ export type View = { id: string; state: State; outcome?: Outcome; output?: Outpu
 export type Asked = { id: string; message?: string; part?: number }
 
 export class Refused extends Told {}
+/** One that ends by itself, and when. */
+export class Later extends Refused {
+  readonly until: number
+  constructor(said: Told["said"], until: number) { super(said); this.until = until }
+}
 
 const longestHoldMs = 25_000
 const withoutLocal = "Fenir was started without running commands on its own computer"

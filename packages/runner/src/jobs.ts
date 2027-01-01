@@ -23,12 +23,13 @@ export async function openUp(folder: string, may = "u+rwx"): Promise<void> {
   await promisify(execFile)("find", [folder, "-type", "d", "!", "-perm", `-${may}`, "-exec", "chmod", may, "{}", ";"], { maxBuffer: 1 << 24 }).catch(() => {})
 }
 
-/** `dir`: the runner's folder. */
-export function openJobs(o: { dir: string; records: Records; endMs?: number }) {
+/** `dir`: the runner's folder. `clear`: ends what still works in a job's copy of a repository, and removes it. */
+export function openJobs(o: { dir: string; records: Records; endMs?: number; clear?: (space: string, job: string) => Promise<void> }) {
   const { records } = o, gone = new Map<string, number>(), clearing = new Set<string>(), key = (space: string, job: string) => `${space} ${job}`
 
   async function empty(space: string, job: string): Promise<void> {
     const folder = path.join(o.dir, "jobs", space, job)
+    await o.clear?.(space, job)
     if (!fs.existsSync(folder)) return
     await forgetGrants(folder)
     await openUp(folder)

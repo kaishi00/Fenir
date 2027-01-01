@@ -1,0 +1,35 @@
+// What the server asks of a person's browsers, wherever those are: in a process of this computer, or in Fenir's app.
+import type { Browsers, JoinedBrowsers } from "@fenir/browser"
+import { NoBrowser } from "@fenir/browser/place"
+import { integer, isId, text } from "@fenir/protocol"
+import { CantDo, type Doing } from "./asks.ts"
+
+/** Until `signal`, as the other end expects it. */
+const over = (signal: AbortSignal) => new Promise<void>((end) => { if (signal.aborted) end(); else signal.addEventListener("abort", () => end(), { once: true }) })
+
+/** Their shapes are the server's to check. Nothing in them says whose browser it is. */
+export async function doInBrowser(b: Browsers | JoinedBrowsers, w: Record<string, unknown>, { signal, part }: Parameters<Doing>[2]): Promise<unknown> {
+  const bot = () => text(w.bot, "bot"), chat = () => (isId(w.chat) ? w.chat : text(undefined, "chat"))
+  try {
+    switch (w.do) {
+      case "act": {
+        let told = Promise.resolve()
+        const done = await b.act(bot(), chat(), w.act as never, signal, (queued) => { told = told.then(() => part({ queued })).catch(() => {}) })
+        await told
+        return done
+      }
+      case "input": return await b.input(bot(), chat(), w.input as never)
+      case "watch":
+        await b.watch(bot(), chat(), ({ jpeg, ...rest }) => part({ ...rest, ...(jpeg ? { jpeg: jpeg.toString("base64") } : {}) }), signal)
+        return await over(signal)
+      case "hold": return await b.hold(bot(), chat(), signal)
+      case "takeOver": case "handBack": case "turn": case "dropChat": return await b[w.do](bot(), chat())
+      case "take": return await b.take(bot(), chat(), text(w.id, "id"), (p) => part(p.toString("base64")), signal)
+      case "give": return await b.give(bot(), chat(), w.file as never, integer(w.from, "from"), Buffer.from(text(w.data, "data"), "base64"))
+      case "dropBot": return await b.dropBot(bot())
+      case "rest": return await b.rest(bot())
+      case "kept": return await b.kept()
+      default: throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")
+    }
+  } catch (e) { throw e instanceof NoBrowser ? new CantDo(e.message) : e }
+}

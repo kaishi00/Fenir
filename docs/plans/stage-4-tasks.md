@@ -10,8 +10,8 @@ Eric approved the plan on 2026-12-30. Runs with real models and installs on Eric
 | --- | --- | --- |
 | 1. Tasks on the server | First | Built, see below |
 | 2. Commands with approvals | After the isolation work has its own account for commands and its box on Linux | Built, see below |
-| 3. Coding in a repository | After 2 | |
-| 4. Screens | After 1 | Built, see below. Commands have theirs, and changes to code get theirs with that part |
+| 3. Coding in a repository | After 2 | Built, see below |
+| 4. Screens | After 1 | Built, see below. Commands and code have theirs with their own parts |
 | 5. SSH | After 2 | |
 | 6. Mac and Windows as extra computers, optional | After 3 | |
 | 7. Tried with real models | After 4, with Eric's yes to its tokens | |
@@ -146,6 +146,44 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - [x] Long ones, a restart while one runs and while a question waits, and an end that nobody knows.
 - [x] In its box a real command changes nothing outside its folder.
 - [ ] With real models: whether they read on when it is needed. That is part 7.
+
+## 3. Coding in a repository
+
+| Where | What |
+| --- | --- |
+| `packages/server/src/code/work.ts` | The records: repositories, and for each task its copy. It decides when one is made, cleared and made again, and who may do what with the changes |
+| `packages/server/src/code/adding.ts` | How a bot gets to a repository that isn't there yet, and when it asks |
+| `packages/server/src/code/tools.ts` | What a bot has in such a task, and nowhere else: `read_file`, `search_files`, `edit_file`, `write_file` and `repository` |
+| `packages/runner/src/code.ts` | Git, as the account that runs that person's commands. It keeps a store of its own for each repository |
+| `packages/runner/src/desk/` | A small helper in the box that touches the files of a copy |
+| `packages/web/src/chats/code.tsx`, `settings/repositories.tsx` | The changes beside a task with "Looks good", and the repositories |
+
+### Rules
+
+- **Nothing outside the box runs Git in a copy.** The helper in the box puts the changes in a bundle, and the runner reads that into its own store, with hooks and filters off. What stands in a copy is only data there.
+- **A state has a name:** the commit that all of it comes to, with what wasn't committed. The list, each file, a question and "Looks good" say which one they mean. If there is another by then, nothing is done. A question about a push names the address where it goes at that moment, and the yes is for that one.
+- **Asked again, nothing is done twice.** Bringing in, pushing, opening and merging first look whether it was done.
+- **The owner's own folder** changes only by a merge that Git itself calls safe. Else the branch is brought in, and the person hears why. Their own hooks don't run. If their settings have Git run programs on files, only the branch is brought in too.
+- **Files need no question,** whatever is chosen for commands, because they are touched in the box. The set-up command runs once for each copy, without a question: outside the box only for a bot that may do everything without asking, because it runs what is in the repository and the bot can have changed that. If it fails the bot hears that and goes on.
+- **Sites of a repository** need no question in its tasks. Each begins with the usual registries of packages. They are what its commands and its set-up command reach while the bot may not use the web. With the web, all public sites are open anyway.
+- **After 14 days** without use a copy goes, to save room on the disk, once all changes to the code were saved. Files that Git ignores aren't saved, and the bot is told so. Each repository has its own number of days, and without one its copies stay as long as their tasks. The next message makes it again, from what was saved, or from the newest state if all of it was brought in or merged.
+- **Members and guests** add addresses only, get their changes as a download, and never push.
+- **A bot adds a repository itself if the person named it** (Eric, 2027-01-01): its folder or address stands in their own words in that chat. One that it has from a page, a file or its own guess needs their yes first, unless the bot may do everything without asking. Nothing is read there before that. An address that is there already, however it is written, is used as it is.
+
+### Left open
+
+- Files that Git LFS keeps elsewhere, and submodules, aren't fetched into a copy.
+- What GitHub's checks say of a pull request doesn't wake the bot.
+- A helper that a coding task starts gets no copy of the repository. Part 5 of [stage-4-together.md](stage-4-together.md) says how helpers work on code.
+- A pull request is opened with the program `gh` on Fenir's computer. Without it the person gets a link that opens one.
+
+### Tests
+
+- [x] Two tasks change one repository at once, and its folder stays as it was until "Looks good". `packages/server/test/code.test.ts`, `e2e/web-code.test.ts`
+- [x] One whose copy was cleared goes on with all its changes.
+- [x] Hooks, settings, filters and links that were planted in a copy do nothing outside it. `packages/runner/test/code.test.ts`
+- [x] Nobody reaches another person's repository, copy or changes. `gate/cases/code.ts`
+- [ ] With the real GitHub, and with real models. That is part 7.
 
 ## 4. Screens
 

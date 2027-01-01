@@ -5,7 +5,10 @@
 // few minutes in the server's memory, so that it can be taken back.
 import { randomUUID } from "node:crypto"
 import { nextN, showAgain, touch } from "../chats.ts"
+import { emptyAnswered } from "../approvals.ts"
 import { followsIn, hiddenFollows, putBack, type Taken } from "../follows/forget.ts"
+import { ofBot } from "../handing.ts"
+import { botsOf } from "../kept/rows.ts"
 import { emptied } from "../kept/told.ts"
 import { askedBefore } from "../outside.ts"
 import type { Db } from "../storage.ts"
@@ -28,7 +31,7 @@ type Suggestion = Record<"id" | "bot" | "chat" | "field" | "line" | "answer", st
 /** `memories`: with their history. `messages`: old ones, all of each. `text`: a fact that no memory has. `elsewhere`: what another memory has, which deletes that itself. */
 export type Named = { bot: string; memories: string[]; messages?: string[] | undefined; text?: string | undefined; elsewhere?: MemoryRow[] | undefined }
 
-const inBot = "FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?"
+const inBot = `FROM messages m JOIN chats c ON c.id = m.chat WHERE ${ofBot("c")}`
 const key = (p: Place) => `${p.message} ${p.start} ${p.length}`
 const once = (all: Place[]): Place[] => [...new Map(all.map((p) => [key(p), p])).values()]
 const within = (a: Place, b: Place) => a.message === b.message && a.start >= b.start && a.start + a.length <= b.start + b.length
@@ -107,8 +110,9 @@ export function stillNamed(db: Db, bot: string, texts: string[]): OldMessage[] {
 /** The bot's long texts that say it, in what is in them or in what they are called. `files`: its files, or all others. */
 export function longWith(db: Db, facts: Fact[], bot: string, files: boolean): { id: string; file: string | null; name: string }[] {
   const kind = files ? "= 'file'" : "<> 'file'", piece = "(p.text || coalesce((SELECT substr(n.text, 1, 1000) FROM pieces n WHERE n.long = p.long AND n.at = p.at + 1), ''))" // a sentence can go on in the next one
-  const pages = could<{ id: string; text: string }>(db, `SELECT p.long AS id, ${piece} AS text FROM pieces p JOIN long l ON l.id = p.long WHERE l.kind ${kind} AND l.bot = ?`, piece, facts, bot)
-  const all = db.prepare(`SELECT id, file, name, name || char(10) || coalesce(address, '') AS text FROM long WHERE kind ${kind} AND bot = ? ORDER BY created DESC`).all(bot) as { id: string; file: string | null; name: string; text: string }[], called = about(db, facts, all.map((p) => p.text)), has = new Set(placesIn(db, facts, pages).map((p) => p.message))
+  const hers = "? IN (l.bot, (SELECT giver FROM tasks WHERE chat = l.chat))" // also what came into work that it handed over
+  const pages = could<{ id: string; text: string }>(db, `SELECT p.long AS id, ${piece} AS text FROM pieces p JOIN long l ON l.id = p.long WHERE l.kind ${kind} AND ${hers}`, piece, facts, bot)
+  const all = db.prepare(`SELECT id, file, name, name || char(10) || coalesce(address, '') AS text FROM long l WHERE kind ${kind} AND ${hers} ORDER BY created DESC`).all(bot) as { id: string; file: string | null; name: string; text: string }[], called = about(db, facts, all.map((p) => p.text)), has = new Set(placesIn(db, facts, pages).map((p) => p.message))
   return all.filter((p, i) => called[i] || has.has(p.id)).map(({ id, file, name }) => ({ id, file, name }))
 }
 
@@ -142,18 +146,18 @@ const toldBy = (s: { words?: string; job?: { title: string; act: string | null }
 export function forget(db: Db, named: Named, o: { at: number; asked?: string | undefined; keep?: Place[] | undefined; ask?: string | undefined }): Forgotten | undefined {
   const { bot, elsewhere = [] } = named, { memories, facts, sources, others } = lookFor(db, named), kept = new Set(o.keep?.map(key))
   if (!memories.length && !elsewhere.length && !sources.length && !facts.some((f) => f.length)) return undefined // nobody said what
-  const lines = could<{ message: string; nr: number; text: string }>(db, "SELECT g.message, g.nr, g.text FROM given g JOIN messages m ON m.id = g.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?", "g.text", facts, bot), says = about(db, facts, lines.map((l) => l.text), Infinity)
+  const lines = could<{ message: string; nr: number; text: string }>(db, `SELECT g.message, g.nr, g.text FROM given g JOIN messages m ON m.id = g.message JOIN chats c ON c.id = m.chat WHERE ${ofBot("c")}`, "g.text", facts, bot), says = about(db, facts, lines.map((l) => l.text), Infinity)
   // Whatever a tool was given or gave goes as a whole, so its lines don't have to say it one by one.
-  const used = could<{ chat: string; created: number; text: string }>(db, "SELECT m.chat, m.created, p.text || char(10) || coalesce(p.input, '') || char(10) || coalesce(p.result, '') AS text FROM parts p JOIN messages m ON m.id = p.message JOIN chats c ON c.id = m.chat WHERE c.bot = ? AND NOT (m.state = 'writing' AND p.result IS NULL)", "(p.text || char(10) || coalesce(p.input, '') || char(10) || coalesce(p.result, ''))", facts, bot)
-  // Nor does what a model showed of its thinking.
-  used.push(...could<{ chat: string; created: number; text: string }>(db, "SELECT m.chat, m.created, t.text FROM thoughts t JOIN messages m ON m.id = t.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?", "t.text", facts, bot))
+  const used = could<{ chat: string; created: number; text: string }>(db, `SELECT m.chat, m.created, p.text || char(10) || coalesce(p.input, '') || char(10) || coalesce(p.result, '') AS text FROM parts p JOIN messages m ON m.id = p.message JOIN chats c ON c.id = m.chat WHERE ${ofBot("c")} AND NOT (m.state = 'writing' AND p.result IS NULL)`, "(p.text || char(10) || coalesce(p.input, '') || char(10) || coalesce(p.result, ''))", facts, bot)
+  // Nor does what a model showed of its thinking, or what stands in place of the older steps of an answer.
+  used.push(...could<{ chat: string; created: number; text: string }>(db, `SELECT m.chat, m.created, t.text FROM thoughts t JOIN messages m ON m.id = t.message JOIN chats c ON c.id = m.chat WHERE ${ofBot("c")}`, "t.text", facts, bot), ...could<{ chat: string; created: number; text: string }>(db, `SELECT m.chat, m.created, x.text FROM shorter x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat WHERE ${ofBot("c")}`, "x.text", facts, bot))
   const holds = about(db, facts, used.map((u) => u.text))
   // What went along of a file that says it. The file can still be read, by who asks for it.
-  const told = could<{ message: string; nr: number; name: string; long: string; text: string }>(db, "SELECT x.message, x.nr, x.name, l.id AS long, x.told AS text FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat JOIN long l ON l.file = x.file AND l.bot = c.bot WHERE c.bot = ?", "x.told", facts, bot), tellsIt = new Set(placesIn(db, facts, told.map((x, i) => ({ id: String(i), text: x.text }))).map((p) => Number(p.message)))
+  const told = could<{ message: string; nr: number; name: string; long: string; text: string }>(db, `SELECT x.message, x.nr, x.name, l.id AS long, x.told AS text FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat JOIN long l ON l.id = (SELECT id FROM long WHERE file = x.file AND bot IN ${botsOf} ORDER BY bot <> c.bot LIMIT 1) WHERE ${ofBot("c")}`, "x.told", facts, bot), tellsIt = new Set(placesIn(db, facts, told.map((x, i) => ({ id: String(i), text: x.text }))).map((p) => Number(p.message)))
   // The message that asked for it can name it in fewer words.
   const last = o.asked === undefined ? [] : placesIn(db, facts, db.prepare("SELECT id, text FROM messages WHERE chat = ?1 AND sender = 'person' AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND state <> 'writing'), -1)").all({ 1: o.asked }) as { id: string; text: string }[], 1)
   // A task has a title beside what it is to do, which goes with it.
-  const titled = could<{ message: string; title: string; length: number }>(db, "SELECT m.id AS message, c.title, length(m.text) AS length FROM chats c JOIN messages m ON m.chat = c.id AND m.sender = 'fenir' AND m.card ->> 'kind' = 'goal' WHERE c.bot = ? AND c.kind = 'task'", "c.title", facts, bot), inTitle = about(db, facts, titled.map((x) => x.title)), titles = titled.filter((_, i) => inTitle[i]).map(({ message, length }) => ({ message, start: 0, length }))
+  const titled = could<{ message: string; title: string; length: number }>(db, `SELECT m.id AS message, c.title, length(m.text) AS length FROM chats c JOIN messages m ON m.chat = c.id AND m.sender = 'fenir' AND m.card ->> 'kind' = 'goal' WHERE ${ofBot("c")} AND c.kind = 'task'`, "c.title", facts, bot), inTitle = about(db, facts, titled.map((x) => x.title)), titles = titled.filter((_, i) => inTitle[i]).map(({ message, length }) => ({ message, start: 0, length }))
   // A reminder still comes, since the person asked for that. No model gets what it says.
   const reminders = could<{ id: string; words: string; job: string | null; was: string | null; wants: string | null; agreed: string | null }>(db, "SELECT id, words, job, was, wants, agreed FROM schedules s WHERE s.bot = ?", "(s.words || coalesce(s.was, '') || coalesce(s.wants, '') || coalesce(s.agreed, '') || coalesce(s.job, ''))", facts, bot)
   const reminded = reminders.filter((r) => about(db, facts, [{ words: r.words, job: r.job && JSON.parse(r.job) }, r.was && JSON.parse(r.was), r.agreed && JSON.parse(r.agreed), r.wants && JSON.parse(r.wants).set].flatMap(toldBy)).includes(true)).map((r) => r.id) // also what it said before, or would say
@@ -195,28 +199,30 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
 
   // A page or a search that has it goes whole. The person's files stay, and only they change those.
   // So does what the person sees of it.
-  const onWeb = db.prepare("SELECT w.nr, w.message, w.kind, w.long, coalesce(w.text, '') || char(10) || coalesce(w.address, '') AS text FROM web w JOIN messages m ON m.id = w.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?").all(bot) as { nr: number; message: string; kind: string; long: string | null; text: string }[], tellsWeb = about(db, facts, onWeb.map((w) => w.text))
+  const onWeb = db.prepare(`SELECT w.nr, w.message, w.kind, w.long, coalesce(w.text, '') || char(10) || coalesce(w.address, '') AS text FROM web w JOIN messages m ON m.id = w.message JOIN chats c ON c.id = m.chat WHERE ${ofBot("c")}`).all(bot) as { nr: number; message: string; kind: string; long: string | null; text: string }[], tellsWeb = about(db, facts, onWeb.map((w) => w.text))
   const goes = new Set([...longWith(db, facts, bot, false).map((p) => p.id), ...onWeb.flatMap((w, i) => (tellsWeb[i] ? w.long ?? [] : []))]), webGoes = onWeb.filter((w, i) => tellsWeb[i] || (w.long !== null && goes.has(w.long)))
   for (const page of goes) db.prepare("DELETE FROM long WHERE id = ?").run(page)
 
   for (const w of webGoes) db.prepare(w.kind === "search" ? "UPDATE web SET text = NULL WHERE nr = ?" : "DELETE FROM web WHERE nr = ?").run(w.nr)
 
   // The beginning and the end that are kept with a command itself go too. A whole output that is still on its way isn't taken any more.
-  const ends = "((c.output ->> 'head') || char(10) || (c.output ->> 'tail'))", printed = could<Said>(db, `SELECT c.id, ${ends} AS text FROM commands c JOIN chats h ON h.id = c.chat WHERE c.output IS NOT NULL AND h.bot = ?`, ends, facts, bot), prints = about(db, facts, printed.map((p) => p.text))
+  const ends = "((c.output ->> 'head') || char(10) || (c.output ->> 'tail'))", printed = could<Said>(db, `SELECT c.id, ${ends} AS text FROM commands c JOIN chats h ON h.id = c.chat WHERE c.output IS NOT NULL AND ${ofBot("h")}`, ends, facts, bot), prints = about(db, facts, printed.map((p) => p.text))
   for (const [i, p] of printed.entries()) if (prints[i]) db.prepare("UPDATE commands SET output = NULL, whole = iif(whole = 'shown', 'lost', whole) WHERE id = ?").run(p.id)
-  const lost = db.prepare("UPDATE commands SET whole = 'lost' WHERE whole = 'coming' AND chat IN (SELECT id FROM chats WHERE bot = ?) RETURNING id").all(bot).map((c) => c.id as string)
+  const lost = db.prepare(`UPDATE commands SET whole = 'lost' WHERE whole = 'coming' AND chat IN (SELECT id FROM chats h WHERE ${ofBot("h")}) RETURNING id`).all(bot).map((c) => c.id as string)
 
   db.prepare("INSERT INTO schedule_forgets (schedule, forget) SELECT value, ? FROM json_each(?)").run(id, JSON.stringify(reminded))
   // And the command itself. One that waits to be sent, or could be sent again, loses it once it has ended.
-  const ran = could<Said>(db, "SELECT c.id, c.command ->> 'command' AS text FROM commands c JOIN chats h ON h.id = c.chat WHERE c.command ->> 'command' IS NOT NULL AND h.bot = ?", "c.command", facts, bot), names = about(db, facts, ran.map((c) => c.text)), had = ran.filter((_, i) => names[i])
+  const ran = could<Said>(db, `SELECT c.id, c.command ->> 'command' AS text FROM commands c JOIN chats h ON h.id = c.chat WHERE c.command ->> 'command' IS NOT NULL AND ${ofBot("h")}`, "c.command", facts, bot), names = about(db, facts, ran.map((c) => c.text)), had = ran.filter((_, i) => names[i])
   for (const c of had) db.prepare("UPDATE commands SET goes = 1, command = iif(state = 'settled', json_set(command, '$.command', NULL), command) WHERE id = ?").run(c.id)
   // And what was asked about it, once it is answered.
-  const questions = could<Said>(db, "SELECT x.id, coalesce(x.later ->> 'command', x.value) AS text FROM approvals x JOIN messages m ON m.id = x.message JOIN chats h ON h.id = m.chat WHERE h.bot = ?", "(x.value || coalesce(x.later, ''))", facts, bot), asks = about(db, facts, questions.map((q) => q.text)), settled = questions.filter((_, i) => asks[i])
-  for (const q of settled) db.prepare("UPDATE approvals SET goes = 1, value = iif(answer IS NULL, value, ''), later = iif(answer IS NULL, later, NULL) WHERE id = ?").run(q.id)
-  // And what it was always allowed that has it.
-  const always = could<Said>(db, "SELECT g.rowid AS id, g.value AS text FROM allowed g WHERE g.bot = ?", "g.value", facts, bot), allows = about(db, facts, always.map((g) => g.text))
-  for (const [i, g] of always.entries()) if (allows[i]) db.prepare("DELETE FROM allowed WHERE rowid = ?").run(g.id)
-  if (allows.some(Boolean)) db.prepare("UPDATE bots SET n = ? WHERE id = ?").run(nextN(db), bot) // apps show what it may do
+  const questions = could<Said>(db, `SELECT x.id, x.value || char(10) || coalesce(x.later ->> 'command', '') AS text FROM approvals x JOIN messages m ON m.id = x.message JOIN chats h ON h.id = m.chat WHERE ${ofBot("h")}`, "(x.value || coalesce(x.later, ''))", facts, bot), asks = about(db, facts, questions.map((q) => q.text)), settled = questions.filter((_, i) => asks[i])
+  for (const q of settled) { db.prepare("UPDATE approvals SET goes = 1 WHERE id = ?").run(q.id); emptyAnswered(db, q.id) }
+  // And what it was always allowed that has it, also what another one was for its work.
+  const always = could<Said & { bot: string }>(db, "SELECT g.rowid AS id, g.bot, g.value AS text FROM allowed g WHERE ? IN (g.bot, g.giver)", "g.value", facts, bot), allows = about(db, facts, always.map((g) => g.text))
+  for (const [i, g] of always.entries()) if (allows[i]) {
+    db.prepare("DELETE FROM allowed WHERE rowid = ?").run(g.id)
+    db.prepare("UPDATE bots SET n = ? WHERE id = ?").run(nextN(db), g.bot) // apps show what it may do
+  }
   drop(db, id, memories)
   for (const m of elsewhere) db.prepare("INSERT INTO forgotten (id, forget) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET forget = excluded.forget, undone = 0").run(m.id, id) // so that it isn't used, even if the other memory still has it
   db.prepare("UPDATE bots SET forgot = forgot + 1 WHERE id = ?").run(bot)
@@ -245,8 +251,8 @@ function hidePictures(db: Db, forget: string, answer: string, given: (chat: stri
   if (!a) return []
   const known = given(a.chat, a.created) || db.prepare("SELECT 1 FROM hidden h JOIN messages p ON p.id = h.message WHERE h.forget = ? AND p.chat = ? AND p.sender = 'person' AND p.created < ? LIMIT 1").get(forget, a.chat, a.created) !== undefined
   const all = db.prepare(`SELECT y.message, y.nr, n.chat, n.created FROM message_files y JOIN messages n ON n.id = y.message JOIN chats c ON c.id = n.chat
-    WHERE y.seen = 1 AND c.bot = (SELECT bot FROM chats WHERE id = ?1) AND y.file IN (SELECT x.file FROM messages m JOIN message_files x ON x.message = m.id WHERE m.chat = ?1 AND x.seen = 1 AND m.created < ?2
-    AND (?3 = 0 OR m.created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created < (SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'person' AND created < ?2)), -1)))`).all({ 1: a.chat, 2: a.created, 3: Number(known) }) as { message: string; nr: number; chat: string; created: number }[]
+    WHERE y.seen = 1 AND (SELECT bot FROM forgets WHERE id = ?4) IN ${botsOf} AND y.file IN (SELECT x.file FROM messages m JOIN message_files x ON x.message = m.id WHERE m.chat = ?1 AND x.seen = 1 AND m.created < ?2
+    AND (?3 = 0 OR m.created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created < (SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'person' AND created < ?2)), -1)))`).all({ 1: a.chat, 2: a.created, 3: Number(known), 4: forget }) as { message: string; nr: number; chat: string; created: number }[]
   for (const x of all) db.prepare("INSERT INTO unseen (message, nr, forget) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(x.message, x.nr, forget)
   return all
 }
@@ -261,11 +267,11 @@ export function ended(db: Db, message: string, forgets: (id: string) => Forgotte
   for (const { forget } of db.prepare("SELECT forget FROM hidden WHERE message = ? AND length = ?").all(message, whole)) {
     const f = forgets(forget as string), m = db.prepare("SELECT id, text, chat, created FROM messages WHERE id = ?").get(message) as Said & { chat: string; created: number } | undefined
     if (!m) continue
-    const bot = db.prepare("SELECT bot FROM chats WHERE id = ?").get(m.chat)!.bot as string
+    const bot = db.prepare("SELECT bot FROM forgets WHERE id = ?").get(forget as string)!.bot as string // one that handed this over can have forgotten it
     const pictures = () => {
       const all = hidePictures(db, forget as string, message)
       for (const { chat, created } of all) dropThoughts(db, chat, created)
-      if (all.length) db.prepare("UPDATE bots SET forgot = forgot + 1 WHERE id = (SELECT bot FROM chats WHERE id = ?)").run(m.chat) // for what is being written with one of them
+      if (all.length) db.prepare("UPDATE bots SET forgot = forgot + 1 WHERE id = ?").run(bot) // for what is being written with one of them
     }
     if (!f) { pictures(); hiddenFollows(db, bot, forget as string, undefined, true); continue }
     db.prepare("DELETE FROM hidden WHERE message = ? AND forget = ?").run(message, f.id)

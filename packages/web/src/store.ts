@@ -29,3 +29,9 @@ export const kept = {
   set(name: string, value: string): boolean { try { localStorage.setItem(name, value); return true } catch { return false } },
   drop(name: string): void { try { localStorage.removeItem(name) } catch { /* not allowed */ } },
 }
+
+/** What holds of the screen or the system, such as "(max-width: 760px)". Chromium tells of a change only if nobody read the new answer before, so the one that listens is never read. */
+export function media(query: string): { readonly matches: boolean; on(f: () => void): () => void } {
+  const now = matchMedia(query), turns = matchMedia(query)
+  return { get matches() { return now.matches }, on(f) { turns.addEventListener("change", f); return () => turns.removeEventListener("change", f) } }
+}

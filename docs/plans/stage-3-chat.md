@@ -82,13 +82,29 @@ Tests: `long-html.test.ts`, `web-pages.test.ts`, `gate/cases/web.ts`, `packages/
 
 # Part 4: Sound and video
 
-First step, sending and playing. What a bot gets of a recording comes next, and until then it gets the name and hears that it can't hear it. The message box says so before one sends.
+First step, sending and playing.
 
 - **Told by the first bytes,** in `packages/protocol/src/media.ts`, by the app and the server alike. As large as the owner allows (`/v1/largest`, in the settings under People; 500 MB at first, or no limit), where other files stay at 25 MB, so a large file has to show what it is with its first piece. Once all is there, `played` in `kept/types.ts` looks whether an MP4 or WebM has a picture or only sound, and reads at most 4 MB for that.
 - **Played from `GET /v1/files/:file/content`,** which answers with the part that is asked for (`Range`). So it plays before all of it has loaded, and one can jump. Nobody but its owner gets any of it, as with every file.
 - **The player is the browser's own.** Only one that is near the screen asks for its length and first picture, and one that starts stops the others.
 - **A file with the least left goes first** when several upload, so a photo doesn't wait for a video. Those of a message that was sent go before the others.
 
-Not yet: what is said in it as text, stills from a video, voice messages. Not tried: Safari and an iPhone, and a real 500 MB file. A browser that can't play a kind offers to download it.
+Not tried: Safari and an iPhone, and a real 500 MB file. A browser that can't play a kind offers to download it.
 
 Tests: `files.test.ts` ("sound and video"), `packages/web/test/files.spec.ts`, `e2e/web-play.test.ts`. The recordings are in `e2e/media/`.
+
+Second step, what is said in it, as text.
+
+- **On Fenir's own computer.** FFmpeg takes the sound out and TinyASR hears it, both as WebAssembly in a closed-off process of their own (`packages/server/src/heard/`): it reads the one file, writes the sound beside it, and has no network. So nothing has to be installed, on any system. Neither comes with Fenir: with the first recording it fetches what it needs, each file pinned by its SHA-256 (`files.ts`). That is about 40 MB, and 30 to 40 MB more for each language. FFmpeg is GPL and runs as a program of its own.
+- **Another recognizer** only has to do what `Hears` in `hearing.ts` says.
+- **As many recordings at once as there is memory for,** and of each person at least one, at low priority. What somebody just spoke is heard beside them, so a voice message waits for no recording. Only the message with the recording waits for it, and one can go on without. A long one is heard an hour at a time and lets the others go in between, so it can be of any length. What can pass is tried again, later each time up to an hour: a download that failed, a full disk, a program that the system ended for its memory. The recording waits and says so. One that fails three times at the same part, each time with enough memory free, can't be written out.
+- **A video is also seen.** The same decoder takes stills out of it before it is heard: one a second, or spread evenly over a longer one, as many as about 8,000 tokens hold (18 of a wide video), each 768 points at its longer side. They go to the model with the message, like the pictures of it, and it hears which moments they are. They stand in one file beside the video, `<disk>.stills`.
+- **The language** is found among those that the person speaks. The app gives the browser's as a first guess, and Settings has them. One that was heard wrong is heard again as the right one.
+- **A recording is a file:** its bot gets the words with times, as something from outside. **A voice message is the person speaking:** its words are the text of their message, in every way like typed ones. "Edit first" puts them into the message box instead, and the recording goes.
+- The owner can turn it off, which also deletes what was fetched. Then a bot gets the name alone, and the message box says so.
+
+`node scripts/hear.ts en,yue <files>` tries the real programs. Tried on Linux, with M4A, WAV and WebM. Not tried: Safari and an iPhone, Mac, Windows, real English and Mandarin voices. The microphone needs HTTPS or the same computer, as browsers want it.
+
+Not yet: a tool with which a bot looks at more stills from a moment. It uses the pictures that a tool can give since the browser's.
+
+Tests: `hearing.test.ts`, `authority.test.ts`, `packages/web/test/voice.spec.ts`.
