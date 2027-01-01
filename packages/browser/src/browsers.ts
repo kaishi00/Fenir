@@ -718,13 +718,15 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (!tab) return no("No page is open.")
       const { page } = tab
       if (signal.aborted) return no("This was stopped.")
-      const offered = Promise.withResolvers<void>(), heard = () => offered.resolve()
+      const offered = Promise.withResolvers<void>(), heard = () => offered.resolve(), answer = () => { answered = true }
+      let answered = false
       page.once("download", heard)
+      page.on("response", answer)
       try { await settle(page, async () => {
-        for (let tries = 1; ; tries++) try { return await page.goto(webAddress(a.address)!, { waitUntil: "domcontentloaded", timeout: loadMs, signal }) } catch (e) {
-          // The filter was away for a moment. Nothing has left this computer, so asking again repeats nothing.
-          if (tries > 4 || signal.aborted || !/ERR_PROXY_CONNECTION_FAILED/.test((e as Error).message)) throw e
-          await pause(250)
+        for (let end = Date.now() + loadMs, next = 250; ; next *= 2) try { return await page.goto(webAddress(a.address)!, { waitUntil: "domcontentloaded", timeout: loadMs, signal }) } catch (e) {
+          // The filter is away for a moment. While no site has answered, nothing has left this computer, so asking again repeats nothing.
+          if (answered || Date.now() + next > end || signal.aborted || !/ERR_PROXY_CONNECTION_FAILED/.test((e as Error).message)) throw e
+          await pause(next)
         }
       }, signal) } catch (e) {
         // The address is a file, and no page. The file itself is announced a moment after this.
@@ -732,7 +734,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         // So that it doesn't come later, into whatever the person does then.
         if (signal.aborted) await front(c)?.cdp?.send("Page.stopLoading").catch(() => {})
         return wentWrong(e, true)
-      } finally { page.off("download", heard) }
+      } finally { page.off("download", heard); page.off("response", answer) }
       return yes
     }
     const tab = front(c)
