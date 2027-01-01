@@ -833,6 +833,4 @@ CREATE TABLE bot_picture_changes (bot TEXT NOT NULL REFERENCES bots ON DELETE CA
 ` },
   // From here on the `type` of a file can be of sound or video, which has no text. An older Fenir would look for one.
   { name: "sound-and-video", sql: "" },
-  // From here on a command can have `web`, and then its `hosts` are only what it may reach besides every public site. An older Fenir would show that it reached none.
-  { name: "commands-web", sql: "" },
 ]

@@ -71,8 +71,6 @@ describe("a check without a model", () => {
     assert.equal((await h.run(command)).kind, "ended")
     assert.equal((await h.run(`${command} you`)).kind, "person")
     h.db.prepare("UPDATE bots SET commands = 'contained'").run()
-    assert.match(JSON.stringify(await h.run(command, { sites: ["example.org", "192.168.1.5"] })), /"person".*reach 192\.168\.1\.5\./)
-    h.db.prepare("UPDATE bots SET web = 0").run()
     assert.match(JSON.stringify(await h.run(command, { sites: ["example.org"] })), /"person".*example\.org/)
     h.db.prepare("UPDATE bots SET commands = 'off'").run()
     assert.equal((await h.run(command)).kind, "person")

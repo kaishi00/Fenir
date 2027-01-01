@@ -114,7 +114,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 | The setting, for each bot | Asks | Reaches |
 | --- | --- | --- |
 | `off` | | It has no such tool |
-| `contained`, which every bot starts with | Before an address in the home, and before each site while the bot may not use the web | The folder of its chat, public sites while the bot may use the web, and what was allowed |
+| `contained`, which every bot starts with | Before a site that isn't allowed yet | The folder of its chat, and sites that were allowed |
 | `ask`, only for the owner's | Before every command that isn't always allowed | All that the owner's account on that computer can |
 | `trusted`, only for the owner's | Never | The same |
 

@@ -20,8 +20,8 @@ export const cases: Cases = {
     for (const body of [{ ...more, memory: 101 }, { ...more, disk: 0 }, { ...more, hours: "x" }, {}]) assert.equal((await h.call(ana.key, "PUT", "/v1/portion", body)).status, 400)
     assert.deepEqual(await h.ok(ana.key, "GET", "/v1/portion"), before)
     // Nobody brings a share of their own along with a command.
-    const { runner: _, ...unnamed } = h.command("", "echo x"), { id } = await h.ok(gia.key, "POST", `/v1/spaces/${gia.space}/commands`, { ...unnamed, portion: more, web: true })
-    assert.doesNotMatch(String(h.server.space(h.server.access(gia.id, gia.space)).prepare("SELECT command FROM commands WHERE id = ?").get(id)!.command), /portion|web/)
+    const { runner: _, ...unnamed } = h.command("", "echo x"), { id } = await h.ok(gia.key, "POST", `/v1/spaces/${gia.space}/commands`, { ...unnamed, portion: more })
+    assert.doesNotMatch(String(h.server.space(h.server.access(gia.id, gia.space)).prepare("SELECT command FROM commands WHERE id = ?").get(id)!.command), /portion/)
     await h.ok(gia.key, "POST", `/v1/spaces/${gia.space}/commands/${id}/stop`, {})
     await h.ok(ana.key, "PUT", "/v1/portion", { ...before, hours: 1 })
     assert.match(JSON.stringify(await h.call(gia.key, "POST", `/v1/spaces/${gia.space}/commands`, { ...unnamed, timeoutMs: 2 * 3600_000 })), /409.*1 hour at most/)
