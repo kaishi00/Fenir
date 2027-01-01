@@ -424,6 +424,24 @@ describe("a bot that acts on a result", { tags: ["schedule.act"] }, () => {
     assert.deepEqual([(await one(two)).schedule.state, await others()], ["canceled", []])
   })
 
+  test("a result doesn't set again what the person ended, and taking a cancel back brings back what went with it", async (t) => {
+    const { acts, others, a, ana, home, id, one } = await release(t), turn = (of: string, what: string) => a.ok(ana, "POST", `/v1/schedules/${of}/turn`, { what }), saturday = { ...friday, at: "2027-01-09T09:00" }
+    await acts(first, [friday, saturday])
+    const [one1, two] = (await others()).map((s) => s.id) as [string, string]
+    await turn(one1, "cancel")
+    assert.match(await acts(first + day, { ...friday, text: "See if they published it, release 5" }), /canceled or said no to the same already/)
+    await turn(two, "pause")
+    assert.match(await acts(first + 2 * day, [saturday, { ...friday, at: "2027-01-10T09:00" }]), /said no to the same already.*Set\. r-/s)
+    assert.deepEqual((await others()).map((s) => [s.at, s.state]).sort(), [["2027-01-09T09:00", "paused"], ["2027-01-10T09:00", "on"]])
+    // The person asks the bot to cancel it, and takes that back.
+    a.ai.next.push([{ name: "reminder", input: { do: "cancel", code: `r-${id.slice(0, 8)}`, quote: "Cancel the release 5 watch" } }])
+    await a.send(ana, home, "Cancel the release 5 watch")
+    await until("it to be canceled", async () => (await one(id)).schedule.state === "canceled")
+    assert.deepEqual(await others(), [])
+    await a.ok(ana, "POST", `/v1/schedules/${id}/undo`)
+    assert.deepEqual([(await one(id)).schedule.state, (await one(one1)).schedule.state, ...(await others()).map((s) => [s.at, s.state]).sort()], ["on", "canceled", ["2027-01-09T09:00", "paused"], ["2027-01-10T09:00", "on"]])
+  })
+
   test("what the person set for something like it gets a card, not a change", async (t) => {
     const { acts, a, ana, bot, one } = await release(t), own = randomUUID()
     await a.ok(ana, "POST", "/v1/schedules", { id: own, bot: bot.id, words: "Release 5 party", at: "2027-02-01T07:00" })
