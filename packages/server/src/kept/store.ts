@@ -9,6 +9,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { readable as unforgotten, whole as allOfIt } from "../memory/readable.ts"
 import fs from "node:fs"
 import path from "node:path"
+import { setTimeout as pause } from "node:timers/promises"
 import { firstLargest, isMedia, isSound, isVideo, largestCopy, largestFile, longestSide, mediaOf, mostFiles, type KeptFile, type Largest, type MadeText, type Writing, type Space, saying } from "@fenir/protocol"
 import { roleAtHome } from "../accounts.ts"
 import { addDid, nextN, showAgain as didAgain, titleOf, touch, type Chats } from "../chats.ts"
@@ -16,7 +17,7 @@ import { Refused } from "../commands.ts"
 import { openSecrets } from "@fenir/browser/secrets"
 import { linesOf, readInto, type Limits } from "../long/apart.ts"
 import { codeOf, idOf, pictureTop, short, type Long } from "../long/store.ts"
-import type { Hearing, Line } from "../heard/hearing.ts"
+import type { Hearing, Line, Said } from "../heard/hearing.ts"
 import { kindOf } from "../made/build.ts"
 import { showsTable } from "../made/excel.ts"
 import { a4, CantMake, letter } from "../made/office.ts"
@@ -334,9 +335,29 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     const mine = new AbortController()
     heeded.set(key, mine)
     const here = () => db.isOpen && !signal.aborted && !mine.signal.aborted && still(db, f) && find(db, id)?.heard === "waits"
+    let saved = false, named: (() => void) | undefined
+    const save = async (said: Said): Promise<void> => {
+      if (!saved) {
+        if (!here()) return
+        if (!f.voice && said.lines.length) await fs.promises.writeFile(textAt(a, f.disk), `{}\n${said.lines.map((l) => JSON.stringify({ text: `${stamp(l)}\n` })).join("\n")}\n`, { mode: 0o600 })
+        if (!here()) return
+        transaction(db, () => {
+          const words = f.voice && said.lines.length ? joined(said) : null
+          // Heard once more, models get it anew, except where the person had that forgotten.
+          db.prepare("DELETE FROM long WHERE file = ?").run(id)
+          db.prepare(`UPDATE message_files AS x SET told = NULL, went = NULL, whole = NULL WHERE file = ? AND NOT ${isEmptied}`).run(id)
+          db.prepare("UPDATE files SET was = NULL, wants = NULL, heard = ?, through = NULL, language = ?, words = ?, unheard = NULL WHERE id = ?").run(said.lines.length ? (f.voice ? "said" : "done") : "none", said.language ?? null, words, id)
+          if (f.voice) named = speak(db, a, id, words)
+        })
+        saved = true
+      }
+      named?.()
+      changed(a, id)
+      read(a, id)
+    }
     let shownAt = 0
     try {
-      const said = await hearing.hear(a.person, at(a, f.disk), { language: f.wants ?? undefined, first: !!f.voice, signal: AbortSignal.any([signal, mine.signal]), look: !isVideo(f.type) || db.prepare("SELECT 1 FROM stills WHERE file = ?").get(id) ? undefined : { to: `${at(a, f.disk)}.stills`, took(all) {
+      await hearing.hear(a.person, at(a, f.disk), { language: f.wants ?? undefined, first: !!f.voice, signal: AbortSignal.any([signal, mine.signal]), look: !isVideo(f.type) || db.prepare("SELECT 1 FROM stills WHERE file = ?").get(id) ? undefined : { to: `${at(a, f.disk)}.stills`, took(all) {
         if (!here()) return
         const put = db.prepare("INSERT INTO stills (file, at, wide, high, start, size) VALUES (?, ?, ?, ?, ?, ?)")
         let start = 0
@@ -351,27 +372,16 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         if (!here()) return
         db.prepare("UPDATE files SET unheard = ? WHERE id = ?").run(why, id)
         changed(a, id)
-      } })
-      if (!here()) return
-      if (!f.voice && said.lines.length) await fs.promises.writeFile(textAt(a, f.disk), `{}\n${said.lines.map((l) => JSON.stringify({ text: `${stamp(l)}\n` })).join("\n")}\n`, { mode: 0o600 })
-      if (!here()) return
-      let named: (() => void) | undefined
-      transaction(db, () => {
-        const words = f.voice && said.lines.length ? joined(said) : null
-        // Heard once more, models get it anew, except where the person had that forgotten.
-        db.prepare("DELETE FROM long WHERE file = ?").run(id)
-        db.prepare(`UPDATE message_files AS x SET told = NULL, went = NULL, whole = NULL WHERE file = ? AND NOT ${isEmptied}`).run(id)
-        db.prepare("UPDATE files SET was = NULL, wants = NULL, heard = ?, through = NULL, language = ?, words = ?, unheard = NULL WHERE id = ?").run(said.lines.length ? (f.voice ? "said" : "done") : "none", said.language ?? null, words, id)
-        if (f.voice) named = speak(db, a, id, words)
-      })
-      named?.()
-      changed(a, id)
-      read(a, id)
+      }, save })
     } catch (e) {
       if (!here()) return
       if (!(e instanceof Refused)) console.error(`A recording couldn't be heard: ${(e as Error).name} ${(e as Error).message}`)
-      unheard(db, id, e instanceof Refused ? e.message : "Something went wrong while it was written out.")
-      changed(a, id)
+      const why = e instanceof Refused ? e.message : "Something went wrong while it was written out."
+      // A full disk can keep that from being saved too, and messages wait for it.
+      for (let ms = 1000; here(); ms = Math.min(ms * 2, 3600_000)) try { transaction(db, () => unheard(db, id, why)); changed(a, id) } catch (e) {
+        console.error(`That a recording couldn't be heard isn't saved yet: ${(e as Error).message}`)
+        await pause(ms, undefined, { ref: false, signal: AbortSignal.any([signal, mine.signal]) }).catch(() => {})
+      }
     } finally { if (heeded.get(key) === mine) heeded.delete(key) }
   }
   /** Nobody hears it now. If it was heard before, that holds again. */
