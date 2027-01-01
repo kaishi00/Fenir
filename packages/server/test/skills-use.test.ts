@@ -252,9 +252,9 @@ describe("a skill in a chat", { tags: ["skill.use"] }, () => {
     const h = await home(t, { small: 8000, uncounted: true }), chat = await h.open(), one = await h.add("way-1", "Mind this step well, it matters. ".repeat(140))
     const small = (id: string) => h.a.ok(h.ana, "PATCH", `/v1/chats/${id}`, { model: { account: "stand-in", model: "stand-in-small" } }), asked = () => JSON.stringify(h.a.ai.asked.at(-1)!.messages), notes = () => h.a.ai.notes.at(-1)!.join()
     await small(chat)
-    await h.say(chat, `no count The roof is red. ${"It is about the kitchen and the stairs. ".repeat(150)}`)
-    await h.say(chat, `no count The gate is blue. ${"It is about the cellar and the attic. ".repeat(100)}`)
-    await h.say(chat, `no count Do this. ${"It is about the garden and the house. ".repeat(50)}`, [one.id])
+    await h.say(chat, `no count The roof is red. ${"It is about the kitchen and the stairs. ".repeat(100)}`)
+    await h.say(chat, `no count The gate is blue. ${"It is about the cellar and the attic. ".repeat(70)}`)
+    await h.say(chat, `no count Do this. ${"It is about the garden and the house. ".repeat(130)}`, [one.id])
     assert.deepEqual([/The roof is red/.test(asked()), /The gate is blue/.test(asked()), /<skill name/.test(notes()), /come to it: way-1\n/.test(notes())], [false, true, false, true])
 
     // Up to where the message itself is too long, it gets an answer.
