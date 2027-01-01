@@ -60,6 +60,7 @@ export function codeTools(chats: Chats, work: Work, approvals: Approvals, tasks:
       description: "What happens between your copy and the repository itself.",
       input: { type: "object", properties: { do: { type: "string", enum: ["update", "push", "pull_request", "merge"], description: "update: gets the newest state of the branch you began from, as origin/ and its name, for you to merge. push: pushes your branch. pull_request: pushes it and opens one. merge: brings your changes into the branch you began from" }, title: words("With pull_request and merge: a short title"), body: words("With pull_request: what it changes and how you checked that") }, required: ["do"] },
       async run(a, chat, input, signal) {
+        const level = levelOf(a, chat), same = () => { if (levelOf(a, chat) !== level || !there(a, chat)) throw new Refused("What this bot may do was changed meanwhile, so nothing was done.") }
         const before = await work.ready(a, chat, signal), say = (text: string, failed = false) => ({ text: [before, text].filter(Boolean).join("\n\n"), ...(failed ? { failed: true as const } : {}) })
         const r = work.repository(a, work.of(a, chat)!.repository!), base = `origin/${r.base}`
         if (input.do === "update") { const behind = await work.update(a, chat, signal); return say(behind ? `${base} is there, with ${n(behind)} commits that you don't have. Merge it when you need them.` : `You have all that is in ${base}.`) }
@@ -71,7 +72,7 @@ export function codeTools(chats: Chats, work: Work, approvals: Approvals, tasks:
         if (!now) throw new Refused("There are no changes yet.")
         const onto = how === "merge" && r.folder && !work.of(a, chat)!.url ? "bring" : how, of = how === "merge" ? "merge" : "push", to = onto === "bring" ? undefined : await work.where(a, chat, signal), what = of === "merge" ? "merge" : `${how} ${to}`
         if (onto !== "bring" && !to) throw new Refused("This repository has no address to push to. The person can bring the changes in, or you can with merge.")
-        const level = levelOf(a, chat)
+        same()
         if (level !== "trusted" && !has(db, chat, what, now)) {
           const part = Number(db.prepare("SELECT min(nr) AS nr FROM parts WHERE message = ? AND call IS NOT NULL AND result IS NULL").get(message)!.nr)
           const said = await approvals.ask(a, chat, message, of === "push"
@@ -83,7 +84,7 @@ export function codeTools(chats: Chats, work: Work, approvals: Approvals, tasks:
           await tasks.placeFor(a, chat, signal)
           if (!yes(said)) return say(no(said), true)
         }
-        if (levelOf(a, chat) !== level) throw new Refused("What this bot may do was changed meanwhile, so nothing was done.")
+        same()
         const x = await work.hand(a, chat, onto, now, { title, body, ...(of === "push" ? { to: to! } : {}) }, signal)
         if (how === "merge") return say(x.into === r.base ? `Your changes are in ${r.base} now. If you go on, you begin from its newest state.` : `The branch ${x.into} is there. ${x.why ?? ""}`)
         return say(how === "push" ? `Pushed as ${x.branch}.` : x.url ? `The pull request is ${x.url}` : `Pushed as ${x.branch}. ${x.by ? `The pull request couldn't be opened from here${x.why ? ` (${x.why})` : ""}. The person can open it: ${x.by}` : "Its address isn't on GitHub, so there is no pull request."}`)

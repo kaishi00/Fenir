@@ -361,6 +361,25 @@ describe("a bot that wants to bring its changes in", () => {
     await h.ended(task)
   })
 
+  test("nothing goes out, and nothing is asked, once commands were turned off while it got ready", { tags: ["code.ask"] }, async (t) => {
+    for (const level of ["contained", "trusted"] as const) {
+      const h = await home(t, { level, setup: "sleep 2" })
+      g(h.dir, "remote", "add", "origin", "https://localhost:1/mine")
+      await h.add()
+      const { bot } = h.a.db(h.ana).prepare("SELECT bot FROM chats WHERE id = ?").get(h.chat)!
+      if (level === "contained") h.a.db(h.ana).prepare("INSERT INTO allowed (bot, of, value, title, at) VALUES (?, 'push', 'https://localhost:1/mine', 'x', 1)").run(bot!)
+      const task = await h.task(write("a.txt", "a\n"))
+      await h.ended(task)
+      assert.equal((await h.a.call(h.ana, "DELETE", `/v1/chats/${task}/commands/files`)).status, 200) // so that it is set up once more
+      await h.more(task, { name: "repository", input: { do: "push" } })
+      await until("the set-up", () => h.a.db(h.ana).prepare("SELECT 1 FROM commands WHERE chat = ? AND state <> 'settled'").get(task))
+      await h.a.ok(h.ana, "PATCH", `/v1/bots/${bot}`, { commands: "off" })
+      await h.ended(task)
+      assert.deepEqual(await h.cards("approval", task), [])
+      assert.match(h.results(task).join("\n"), /was changed meanwhile, so nothing was done/)
+    }
+  })
+
   test("a question about a push goes when the bot's setting changes", { tags: ["code.ask"] }, async (t) => {
     const h = await home(t)
     g(h.dir, "remote", "add", "origin", "https://localhost:1/mine")
