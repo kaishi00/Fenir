@@ -47,7 +47,7 @@ import { openPins, type Pins } from "./pins.ts"
 import { openProfile, type Profile } from "./profile.ts"
 import { openReader, type Reader } from "./reader/run.ts"
 import { openJobs, type Jobs } from "./jobs.ts"
-import { videoTool } from "./heard/tool.ts"
+import { soundTool, videoTool } from "./heard/tool.ts"
 import { openAppAsks, openRunnerAsks, OutcomeUnknown, type RunnerAsks } from "./runner-asks.ts"
 import { openFollows, type FollowUps } from "./follows/store.ts"
 import { openSchedules, type Schedules } from "./schedules/store.ts"
@@ -161,7 +161,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
     changed: (a, id) => models.changed(a, id),
   })
   const profile = openProfile(chats, (person) => updates.tell("profile", person), o.now)
-  const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o)
+  const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), { ...o, sounds: () => hearing.sounds() })
   const remembers = (person: string, itsSkills = false) => { const a = server.access(person, server.personalSpace(person)); updates.tell("memory", person); if (itsSkills) { updates.tell("skills", person); use.changed(a) } reader.remembered(a) }, meaning = openMeaning(server, o.meaning, () => updates.tell("models")), memory = openBoundary(openMemory(server, chats, o.now, remembers, meaning), chats, remembers, o.now, o.otherMemory)
   const onWeb = openWeb(server, { ...o, changed: () => { updates.tell("web"); updates.tell("skills") } }) // what a skill needs may be there now, or no more
   const home = () => [...onWeb.home(), ...o.own?.() ?? []]
@@ -186,7 +186,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const follows = openFollows(chats, o)
   const forTasks = taskTools(chats, tasks, approvals, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true)) || mayHand(chats.open(a), chat), openPlaces(chats, work, levelOf, askPerson(approvals, tasks))) // a task without tools could do nothing that an answer can't
   const admin = openAdmin(server, chats, { commands, accounts, models, reader: () => reader, pins: () => pins, web: () => onWeb, meaning, updates, tasks, shares, left: (a, chat) => answers.left(a, chat) }, o)
-  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, () => kept, askPerson(approvals, tasks)), commandTool(server, chats, commands, levelsOf, approvals, tasks, () => long, () => work, { ...o, files: { fetch: jobs.fetch, got: (...f) => kept.got(...f) } }), ...codeTools(chats, work, approvals, tasks, levelOf), makeTool(() => kept), videoTool(() => kept), admin.tool, use.tool, saves.tool], tools: Tool[] = [...(o.tools?.(own, long, approvals, tasks) ?? own), ...workTools(chats, tasks, { beforeEnd: work.beforeEnd, state: work.state })]
+  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, () => kept, askPerson(approvals, tasks)), commandTool(server, chats, commands, levelsOf, approvals, tasks, () => long, () => work, { ...o, files: { fetch: jobs.fetch, got: (...f) => kept.got(...f) } }), ...codeTools(chats, work, approvals, tasks, levelOf), makeTool(() => kept), videoTool(() => kept), soundTool(() => kept), admin.tool, use.tool, saves.tool], tools: Tool[] = [...(o.tools?.(own, long, approvals, tasks) ?? own), ...workTools(chats, tasks, { beforeEnd: work.beforeEnd, state: work.state })]
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
   }, asksOf(chats, models, tools, use), o)

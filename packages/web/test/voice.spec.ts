@@ -8,7 +8,7 @@ import * as recordings from "./recordings.ts"
 
 test.use({ launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] }, permissions: ["microphone"] })
 const inChat = { signedIn: true, after: "POST /v1/chats", path: "/chat/chat-2" }
-const known: HearingState = { on: true, languages: ["yue", "zh-Hans", "en", "es", "de"], mine: ["en", "yue"], keeps: 1000 }
+const known: HearingState = { on: true, sounds: true, languages: ["yue", "zh-Hans", "en", "es", "de"], mine: ["en", "yue"], keeps: 1000 }
 const added = (page: Page) => page.getByRole("list", { name: "Files that go with it" })
 
 /** For a second. */
@@ -210,6 +210,14 @@ test("the owner turns writing out recordings off and on, and sees what is downlo
   await expect(page.getByText("Downloading, 20 of 80 MB.")).toBeVisible()
   await page.getByRole("switch", { name: "Write out what is said" }).click()
   await expect.poll(() => h.asked).toEqual([{ on: false }])
+})
+
+test("the owner keeps recordings from going to models that hear", { tag: "@file.listened" }, async ({ page, open }) => {
+  const h = await hears(page, await open("files", { signedIn: true, after: "POST /v1/chats", path: "/settings/models" })), turn = page.getByRole("switch", { name: "Let bots hear recordings" })
+  await expect(turn).toBeChecked()
+  await turn.click()
+  await expect(turn).not.toBeChecked()
+  expect(h.asked).toEqual([{ sounds: false }])
 })
 
 test("the owner says how much memory has to be free for more recordings at once, and takes that limit away", { tag: "@file.heard" }, async ({ page, open }) => {

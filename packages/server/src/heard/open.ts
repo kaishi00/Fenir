@@ -1,10 +1,10 @@
-// Takes the sound out of a recording, or stills out of a video, in a process of its own that hearing.ts starts. It is a stranger's file, and the
+// Takes the sound out of a recording, as numbers or as a small MP3, or stills out of a video, in a process of its own that hearing.ts starts. It is a stranger's file, and the
 // decoder is large, so this process can read that one file, write that one result, and nothing else.
 import fs from "node:fs"
 import { pathToFileURL } from "node:url"
 
 /** `decoder`: FFmpeg for WebAssembly, its two files. `to`: gets the sound, 16,000 numbers of two bytes for each second, or the stills, one JPEG after the other. `noRoom`: what it ends with when the disk is full. */
-export type Opens = { noRoom: number; decoder: { code: string; program: string }; from: string; to: string } & ({ /** From here on, and no more than so much. */ start: number; seconds: number } | { stills: { /** The longer side of one. */ side: number; /** How many points all of them have together. */ points: number; /** These moments and no others, in seconds. Several come side by side in one picture, each this large. */ at?: number[] } })
+export type Opens = { noRoom: number; decoder: { code: string; program: string }; from: string; to: string } & ({ /** From here on, and no more than so much. */ start: number; seconds: number; /** As an MP3 with so many bytes for each second. */ small?: number } | { stills: { /** The longer side of one. */ side: number; /** How many points all of them have together. */ points: number; /** These moments and no others, in seconds. Several come side by side in one picture, each this large. */ at?: number[] } })
 /** One of them. `at`: in seconds. `size`: its bytes. */
 export type Still = { at: number; wide: number; high: number; size: number }
 
@@ -52,11 +52,13 @@ const say = (x: object): void => { process.stdout.write(`${JSON.stringify(x)}\n`
 const inside = fs.openSync(o.from, "r"), out = fs.openSync(o.to, "w", 0o600)
 lend("in", inside)
 
-function sound(start: number, seconds: number): void {
+function sound(start: number, seconds: number, small?: number): void {
   let silent = false, long: number | undefined
   heard = (m) => { if (/does not contain any stream|matches no streams/.test(m)) silent = true; const t = /Duration: (\d+):(\d+):([\d.]+)/.exec(m); if (t) long ??= Number(t[1]) * 3600 + Number(t[2]) * 60 + Number(t[3]) }
   lend("out", out)
-  const status = decoder.exec("-nostdin", ...(start ? ["-ss", String(start)] : []), "-i", "/in", "-map", "0:a:0", "-t", String(seconds), "-ac", "1", "-ar", "16000", "-f", "s16le", "-y", "/out")
+  // What a phone writes into a recording, such as where it was made, isn't for models.
+  const as = small ? ["-map_metadata", "-1", "-map_chapters", "-1", "-ar", "24000", "-c:a", "libmp3lame", "-b:a", String(small * 8), "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3"] : ["-ar", "16000", "-f", "s16le"]
+  const status = decoder.exec("-nostdin", ...(start ? ["-ss", String(start)] : []), "-i", "/in", "-map", "0:a:0", "-t", String(seconds), "-ac", "1", ...as, "-y", "/out")
   // A video without sound isn't broken.
   say(status === 0 ? { ok: true, long } : silent ? { silent } : { ok: false })
 }
@@ -107,5 +109,5 @@ function stills({ side, points, at: asked }: { side: number; points: number; at?
   for (let i = 1; i < n; i++) { const s = still(((i + 0.5) * all) / n); if (s) say(s) }
   say({ ok: true })
 }
-if ("stills" in o) stills(o.stills); else sound(o.start, o.seconds)
+if ("stills" in o) stills(o.stills); else sound(o.start, o.seconds, o.small)
 process.stdout.write("", () => process.exit(0))

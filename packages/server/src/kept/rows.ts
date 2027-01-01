@@ -3,7 +3,7 @@
 import path from "node:path"
 import type { AddedFile, Did, HeardState, Writing } from "@fenir/protocol"
 import type { Db } from "../storage.ts"
-import { emptied } from "./told.ts"
+import { emptied, isEmptied } from "./told.ts"
 import { withText } from "./types.ts"
 
 /** After this long without a byte, a file is still on the device that it comes from. */
@@ -58,9 +58,17 @@ export const picturesWith = (db: Db) => {
 }
 /** `bytes`: how many it has at most. `start`: where it begins in a file that has several. */
 export type Shown = { file: string; wide: number; high: number; bytes: number; start?: number }
+/** Whether something in this recording was forgotten: in its words, in what the person said with it, or in an answer that may come from its sound. Then no model gets the sound, which nobody can take it out of. */
+export const keepsQuiet = (file: string) => `EXISTS (SELECT 1 FROM message_files x WHERE x.file = ${file} AND (${isEmptied} OR EXISTS (SELECT 1 FROM unseen WHERE message = x.message AND nr = x.nr) OR EXISTS (SELECT 1 FROM hidden WHERE message = x.message)))`
+/** The sound of a message's recordings, for models that hear. `voice`: the person speaking to the bot. */
+export type Played = { file: string; name: string; voice: boolean; seconds: number; bytes: number }
+export const soundsWith = (db: Db) => {
+  const all = db.prepare(`SELECT f.disk, y.name, f.voice, s.seconds, s.size FROM message_files y JOIN files f ON f.id = y.file JOIN sounds s ON s.file = f.id WHERE y.message = ? AND y.told IS NOT NULL AND NOT ${keepsQuiet("f.id")} ORDER BY y.nr`), at = db.location()
+  return (message: string): Played[] => (at ? all.all(message).map((s) => ({ file: path.join(path.dirname(at), "files", `${s.disk}.mp3`), name: s.name as string, voice: s.voice === 1, seconds: s.seconds as number, bytes: s.size as number })) : [])
+}
 /** What went to the model of the files of a message. */
 export const toldWith = (db: Db) => {
-  const all = db.prepare("SELECT told, name, file IS NOT NULL AND EXISTS (SELECT 1 FROM unseen WHERE message = x.message AND nr = x.nr) AS out FROM message_files x WHERE message = ? AND told IS NOT NULL ORDER BY nr")
+  const all = db.prepare("SELECT told, name, seen = 1 AND file IS NOT NULL AND EXISTS (SELECT 1 FROM unseen WHERE message = x.message AND nr = x.nr) AS out FROM message_files x WHERE message = ? AND told IS NOT NULL ORDER BY nr")
   return (message: string): string => all.all(message).map((r) => (r.out ? emptied(r.name as string) : r.told as string)).join("\n")
 }
 

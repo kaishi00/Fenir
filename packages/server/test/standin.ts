@@ -42,8 +42,8 @@ export const noticing = (...remember: Noticed[]) => JSON.stringify({ remember })
 /** With `cut`, the model had no room to write more. */
 type Reads = (r: AskRequest, n: number) => string | { cut: string } | Promise<string>
 /** `small`: how much the small one reads. `thinks`: what it shows of its thinking before it answers. `uncounted`: it doesn't say how much a request with a tool took. */
-export function standin(o: { small?: number; more?: Model[]; slowMs?: number; reads?: Reads; notices?: Reads; scopes?: (r: AskRequest, n: number) => string | Promise<string>; between?: () => Promise<void>; lookUp?: Asker["lookUp"]; uncounted?: boolean; thinks?: (r: AskRequest, n: number) => string | undefined } = {}): Engine & { asked: AskRequest[]; notes: string[][]; pictures: string[][]; read: AskRequest[]; noticed: AskRequest[]; scoped: AskRequest[]; next: (Call | Call[])[]; means: Record<string, string>; plans: Map<string, (string | Call | Call[])[]>; held: { until?: Promise<void> } } {
-  const asked: AskRequest[] = [], notes: string[][] = [], pictures: string[][] = [], read: AskRequest[] = [], noticed: AskRequest[] = [], scoped: AskRequest[] = [], next: (Call | Call[])[] = [], means: Record<string, string> = {}, plans = new Map<string, (string | Call | Call[])[]>(), held: { until?: Promise<void> } = {}, tried: Record<string, number> = {}
+export function standin(o: { small?: number; more?: Model[]; slowMs?: number; reads?: Reads; notices?: Reads; scopes?: (r: AskRequest, n: number) => string | Promise<string>; between?: () => Promise<void>; lookUp?: Asker["lookUp"]; uncounted?: boolean; thinks?: (r: AskRequest, n: number) => string | undefined } = {}): Engine & { asked: AskRequest[]; notes: string[][]; pictures: string[][]; sounds: string[][]; read: AskRequest[]; noticed: AskRequest[]; scoped: AskRequest[]; next: (Call | Call[])[]; means: Record<string, string>; plans: Map<string, (string | Call | Call[])[]>; held: { until?: Promise<void> } } {
+  const asked: AskRequest[] = [], notes: string[][] = [], pictures: string[][] = [], sounds: string[][] = [], read: AskRequest[] = [], noticed: AskRequest[] = [], scoped: AskRequest[] = [], next: (Call | Call[])[] = [], means: Record<string, string> = {}, plans = new Map<string, (string | Call | Call[])[]>(), held: { until?: Promise<void> } = {}, tried: Record<string, number> = {}
   const no = async () => { throw new EngineError("failed", "The stand-in has no sign-in.") }
   return {
     /** Each request, without what Fenir added to the messages. That is in `notes`, with the place of its message in front. */
@@ -52,6 +52,8 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
     means,
     /** The pictures of each request, with the place of their message in front. */
     pictures,
+    /** And what it hears, with what Fenir says of it. */
+    sounds,
     /** What the reader asked, beside the chats. `reads` answers it. */
     read,
     /** What it asked only to notice what is worth remembering. `notices` answers it. */
@@ -76,6 +78,7 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
         return { text, calls: [], tokens: { input: 50, output: 20, cached: 0 }, cut, kept: "{}" }
       }
       pictures.push((await Promise.all(r.messages.map(async (m, i) => ("pictures" in m ? (await picturesOf(m)).map((p) => `${i} ${p.type} ${p.data}`) : [])))).flat())
+      sounds.push((await Promise.all(r.messages.map(async (m, i) => ("sounds" in m ? await Promise.all((m.sounds ?? []).map(async (s) => `${i} ${m.from} ${await s.read()}${s.about ? ` ${s.about}` : ""}`)) : [])))).flat())
       notes.push(r.messages.flatMap((m, i) => (m.from === "person" && m.notes ? [`${i} ${m.notes}`] : [])))
       r = { ...r, messages: r.messages.map((m) => (m.from === "person" ? { from: m.from, text: m.text } : m)) }
       asked.push(r)

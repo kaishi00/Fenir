@@ -244,16 +244,17 @@ function dropThoughts(db: Db, chat: string, created: number): void {
 }
 
 /**
- * Nobody can look for it in a picture. But if an answer says it, it may be from one, so those go to no model any more:
+ * Nobody can look for it in a picture or in sound. But if an answer says it, it may be from one, so those go to no model any more:
  * the ones that the answer was about, and all before it too if nothing else in the chat had said it by then.
  * The same picture in another of the bot's chats goes with it. `given`: whether a memory of it was. Gives the messages that they came with.
  */
+const shown = (x: string) => `(${x}.seen = 1 OR EXISTS (SELECT 1 FROM sounds WHERE file = ${x}.file))`
 function hidePictures(db: Db, forget: string, answer: string, given: (chat: string, created: number) => boolean = () => false): { chat: string; created: number }[] {
   const a = db.prepare("SELECT chat, created FROM messages WHERE id = ? AND sender = 'model'").get(answer) as { chat: string; created: number } | undefined
   if (!a) return []
   const known = given(a.chat, a.created) || db.prepare("SELECT 1 FROM hidden h JOIN messages p ON p.id = h.message WHERE h.forget = ? AND p.chat = ? AND p.sender = 'person' AND p.created < ? LIMIT 1").get(forget, a.chat, a.created) !== undefined
   const all = db.prepare(`SELECT y.message, y.nr, n.chat, n.created FROM message_files y JOIN messages n ON n.id = y.message JOIN chats c ON c.id = n.chat
-    WHERE y.seen = 1 AND (SELECT bot FROM forgets WHERE id = ?4) IN ${botsOf} AND y.file IN (SELECT x.file FROM messages m JOIN message_files x ON x.message = m.id WHERE m.chat = ?1 AND x.seen = 1 AND m.created < ?2
+    WHERE ${shown("y")} AND (SELECT bot FROM forgets WHERE id = ?4) IN ${botsOf} AND y.file IN (SELECT x.file FROM messages m JOIN message_files x ON x.message = m.id WHERE m.chat = ?1 AND ${shown("x")} AND m.created < ?2
     AND (?3 = 0 OR m.created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created < (SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'person' AND created < ?2)), -1)))`).all({ 1: a.chat, 2: a.created, 3: Number(known), 4: forget }) as { message: string; nr: number; chat: string; created: number }[]
   for (const x of all) db.prepare("INSERT INTO unseen (message, nr, forget) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(x.message, x.nr, forget)
   return all

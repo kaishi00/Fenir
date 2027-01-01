@@ -13,6 +13,7 @@ import { describe, test, type TestContext } from "node:test"
 import { parseFile, parseHearing, type KeptFile, type Message } from "@fenir/protocol"
 import { clip as media } from "../../../e2e/clips.ts"
 import { until } from "../../runner/test/helpers.ts"
+import { EngineError } from "@fenir/engine"
 import type { Hears, Options, Said } from "../src/heard/hearing.ts"
 import { freeMemory, freeOnMac } from "../src/heard/memory.ts"
 import { emptied, handOn, tell } from "../src/kept/told.ts"
@@ -23,16 +24,16 @@ import { app, type Device } from "./app.ts"
 type Hearing = { languages: string[]; done: (part: number) => void; end: PromiseWithResolvers<Said>; signal: AbortSignal }
 /** Hears nothing by itself. Each recording waits in `all` until the test says what is in it. */
 function ears() {
-  const all: Hearing[] = [], opened: string[] = [], state = { silent: false, asked: [] as number[][], stills: [] as { at: number; wide: number; high: number; size: number }[] }
+  const all: Hearing[] = [], opened: string[] = [], state = { silent: false, /** How long a recording is, in seconds, and what was listened to. */ long: undefined as number | undefined, parts: [] as number[][], asked: [] as number[][], stills: [] as { at: number; wide: number; high: number; size: number }[] }
   const hears: Hears = {
     languages: ["yue", "en", "de"], needs: () => [],
     hear(_, sound, languages, signal, done) { assert.ok(fs.existsSync(sound)); const end = Promise.withResolvers<Said>(); signal.addEventListener("abort", () => end.reject(signal.reason)); all.push({ languages, done, end, signal }); return end.promise },
   }
-  const o: Options = { first: true, free: () => 0, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent }, async look(_, from, to, __, at) { if (at) state.asked.push(at); fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
+  const o: Options = { first: true, free: () => 0, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent && (state.long ?? true) }, async copy(_, from, to, __, start, seconds) { state.parts.push([start, seconds]); fs.writeFileSync(to, `mp3 of ${start}`); return Math.max(0, Math.min(seconds, (state.long ?? 10) - start)) }, async look(_, from, to, __, at) { if (at) state.asked.push(at); fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
   return { o, all, opened, state }
 }
 async function home(t: TestContext, more: Options = {}) {
-  const e = ears(), a = await app(t, { memory: true, hearing: { ...e.o, ...more }, more: [{ id: "seeing", name: "Seeing", sees: true, efforts: [] }] }), ana = a.person("Ana", "owner"), bot = a.bot(ana, "Fern")
+  const e = ears(), a = await app(t, { memory: true, hearing: { ...e.o, ...more }, more: [{ id: "seeing", name: "Seeing", sees: true, efforts: [] }, { id: "hearing", name: "Hearing", hears: true, efforts: [] }] }), ana = a.person("Ana", "owner"), bot = a.bot(ana, "Fern")
   const get = async (id: string, d: Device = ana): Promise<KeptFile> => parseFile((await a.ok(d, "GET", `/v1/files/${id}`)).file)
   async function add(name: Parameters<typeof media>[0], voice = false, d: Device = ana): Promise<string> {
     const id = randomUUID(), bytes = media(name)
@@ -86,7 +87,7 @@ describe("a recording that is sent", { tags: ["file.heard"] }, () => {
     await h.send(chat, "And this", [id])
     for (const n of [2, 3, 4]) (await h.nth(n)).end.reject(new Error("broken"))
     await h.a.answered(h.ana, chat)
-    assert.match(h.got(), /"voice\.ogg": a sound recording\. You can't hear or watch it/)
+    assert.match(h.got(), /"voice\.ogg": a sound recording\. You can't hear it, except if its sound comes with this message/)
     assert.deepEqual((await h.get(id)).heard, { state: "failed", problem: "Something went wrong while it was written out." })
   })
   test("what fails for a while is tried again, and the message waits for it and says so", async (t) => {
@@ -378,6 +379,130 @@ describe("a video that is sent", { tags: ["file.seen"] }, () => {
     ;(await h.nth(2)).end.resolve(lines([1, "Hallo"]))
     await until("the words", async () => (await h.get(id)).heard?.state === "done")
     assert.equal(h.db().prepare("SELECT count(*) AS n FROM stills").get()!.n, 1)
+  })
+})
+
+describe("a model that hears", { tags: ["file.listened"] }, () => {
+  const mp3 = (start = 0) => Buffer.from(`mp3 of ${start}`).toString("base64")
+  async function listening(t: TestContext) {
+    const h = await home(t), chat = await h.open(), use = (model: string, of = chat) => h.a.ok(h.ana, "PATCH", `/v1/chats/${of}`, { model: { account: "stand-in", model } }), heard = () => h.a.ai.sounds.at(-1)!
+    let n = 0
+    /** Sends a recording in which this is said, and waits for the answer. */
+    const say = async (words: string, { voice = false, name = "voice.m4a" as Parameters<typeof media>[0], text = "" } = {}) => {
+      const id = await h.add(name, voice)
+      await h.send(chat, text, [id])
+      ;(await h.nth(++n)).end.resolve(words ? lines([0, words]) : { lines: [] })
+      return { id, m: await h.a.answered(h.ana, chat) }
+    }
+    const ask = async (text: string) => { await h.send(chat, text, []); return await h.a.answered(h.ana, chat) }
+    await use("hearing")
+    return { ...h, chat, use, heard, say, ask, has: () => h.a.ai.asked.at(-1)!.tools!.some((x) => x.name === "hear_recording") }
+  }
+  test("it gets the sound beside the words, of a recording and of a voice message, and one that doesn't hear gets the words alone", async (t) => {
+    const h = await listening(t), { id } = await h.say("Call me back.", { text: "What is this?" })
+    assert.match(h.heard().join(), new RegExp(`^0 person ${mp3()} <from-fenir>\\nYou also hear "voice\\.m4a": the sound comes with this message`))
+    assert.match(h.got(), /\[0:00\] Call me back\./)
+    assert.ok(!h.has()) // all of it came along
+    await h.say("How are you?", { voice: true })
+    assert.match(h.heard()[1]!, /^2 person \S+ <from-fenir>\nYou also hear this message as they spoke it/)
+    assert.equal(h.a.ai.asked.at(-1)!.messages.at(-1)!.from, "person")
+    assert.match((h.a.ai.asked.at(-1)!.messages.at(-1) as { text: string }).text, /How are you\?/)
+    const both = h.heard(), notes = h.a.ai.notes.at(-1)
+    await h.use("stand-in")
+    await h.ask("And now?")
+    assert.deepEqual([h.heard(), h.a.ai.notes.at(-1)!.slice(0, 2)], [[], notes])
+    // What went stays the same, so that its provider finds it again.
+    await h.use("hearing")
+    await h.ask("And again?")
+    assert.deepEqual(h.heard(), both)
+    // The copy goes with the recording.
+    const disk = h.db().prepare("SELECT disk FROM files WHERE id = ?").get(id)!.disk as string, copies = () => fs.readdirSync(path.dirname(h.e.opened[0]!)).filter((f) => f === `${disk}.mp3`)
+    assert.equal(copies().length, 1)
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${id}`)
+    await h.ask("Is it gone?")
+    assert.deepEqual([h.heard().length, copies()], [1, []])
+  })
+  test("one in which nobody speaks is heard too", async (t) => {
+    const h = await listening(t)
+    await h.say("", { text: "What song is this?" })
+    assert.equal(h.heard().length, 1)
+    assert.match(h.got(), /Nobody speaks in it\. You can't hear it, except if its sound comes with this message/)
+  })
+  test("the owner can keep it from models, and nobody else can", async (t) => {
+    const h = await listening(t), ben = h.a.person("Ben", "member")
+    assert.equal((await h.a.call(ben, "PUT", "/v1/hearing", { sounds: false })).status, 409)
+    assert.equal((await h.a.call(h.ana, "PUT", "/v1/hearing", { sounds: "no" })).status, 400)
+    assert.equal(parseHearing(await h.a.ok(h.ana, "PUT", "/v1/hearing", { sounds: false })).sounds, false)
+    await h.say("Call me back.")
+    assert.deepEqual([h.heard(), /Call me back/.test(h.got())], [[], true])
+    await h.a.ok(h.ana, "PUT", "/v1/hearing", { sounds: true })
+    await h.ask("And now?")
+    assert.equal(h.heard().length, 1)
+  })
+  test("if its provider refuses sound, the answer comes from the words, and it gets none from then on", async (t) => {
+    const h = await listening(t), { ask } = h.a.ai
+    let refused = 0
+    t.mock.method(h.a.ai, "ask", async (r: Parameters<typeof ask>[0]) => {
+      if (r.messages.some((m) => "sounds" in m)) { refused++; throw new EngineError("refused", "ChatGPT answered with an error: Audio input is not supported by this model.") }
+      return ask(r)
+    })
+    assert.equal((await h.say("say Hello", { voice: true })).m.state, "done")
+    assert.equal((await h.ask("say Fine")).text, "Fine")
+    assert.equal(refused, 1)
+  })
+  test("a longer one it hears in the parts that it asks for, for that answer only", async (t) => {
+    const h = await listening(t)
+    h.e.state.long = 3000
+    const { id } = await h.say("We begin.", { text: "Listen" })
+    assert.deepEqual([h.heard(), h.has(), h.e.state.parts], [[], true, []])
+    const hear = async (input: object): Promise<string> => { h.a.ai.next.push({ name: "hear_recording", input }); return (await h.ask("Listen closer")).text }
+    assert.match(await hear({ name: "Voice.m4a", from: "1:05" }), /from 1:05 to 3:05\./)
+    assert.match(h.heard().join(), new RegExp(`^\\d+ tool ${mp3(65)}$`))
+    assert.match(await hear({ name: "voice.m4a", from: 0, to: "30:00" }), /from 0:00 to 10:00\. For what comes after it, listen again from 10:00\./)
+    assert.match(await hear({ name: "voice.m4a", from: "49:00", to: "55:00" }), /from 49:00 to 50:00\. You/)
+    assert.match(await hear({ name: "voice.m4a", from: "59:00" }), /no sound at that moment/)
+    assert.match(await hear({ name: "other.m4a", from: 0 }), /There is "voice\.m4a"/)
+    assert.deepEqual(h.e.state.parts, [[65, 120], [0, 600], [2940, 360], [3540, 120]])
+    await h.ask("And now?")
+    assert.deepEqual(h.heard(), [])
+    await h.use("stand-in")
+    await h.ask("Hello")
+    assert.ok(!h.has())
+    // What was forgotten of it can't be taken out of its sound.
+    await h.use("hearing")
+    h.db().prepare("INSERT INTO forgets (id, bot, at) VALUES ('f', ?, 1)").run(h.bot.id)
+    h.db().prepare("INSERT INTO unseen (message, nr, forget) SELECT message, nr, 'f' FROM message_files WHERE file = ?").run(id)
+    await h.ask("Hello")
+    assert.ok(!h.has())
+    assert.match(h.got(), /We begin\./) // the words have their own way
+  })
+  test("when there is more than a request can have, the oldest goes, and the bot hears which", async (t) => {
+    const h = await listening(t)
+    h.e.state.long = 700
+    await h.say("One.")
+    await h.say("Two.", { name: "clip.webm" })
+    assert.deepEqual([h.heard().length, h.has()], [1, true])
+    assert.match(h.heard()[0]!, /You also hear "clip\.webm"/)
+    assert.match(h.a.ai.notes.at(-1)![0]!, /so you don't hear "voice\.m4a" any more/)
+  })
+  test("what was forgotten of a message goes with its sound, until that is taken back", async (t) => {
+    const h = await listening(t)
+    await h.say("My code is heron.", { voice: true })
+    assert.equal(h.heard().length, 1)
+    const m = (await h.said(h.chat))[0]!
+    h.db().prepare("INSERT INTO forgets (id, bot, at) VALUES ('f', ?, 1)").run(h.bot.id)
+    h.db().prepare("INSERT INTO hidden (message, start, length, forget) VALUES (?, 11, 5, 'f')").run(m.id)
+    await h.ask("And now?")
+    assert.deepEqual(h.heard(), [])
+    h.db().prepare("DELETE FROM hidden").run()
+    await h.ask("And now?")
+    assert.equal(h.heard().length, 1)
+  })
+  test("without its sound a recording still has its words", async (t) => {
+    const h = await listening(t)
+    t.mock.method(h.e.o.opens!, "copy", async () => { throw new Error("broken") })
+    const { m } = await h.say("Call me back.")
+    assert.deepEqual([m.state, h.heard(), /Call me back/.test(h.got()), h.has()], ["done", [], true, true])
   })
 })
 
