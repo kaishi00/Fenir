@@ -53,15 +53,20 @@ async function wordsOf(language: string): Promise<Words | undefined> {
     return got.ok && got.headers.get("content-type")?.startsWith("application/json") ? await got.json() as Words : undefined
   } catch { return undefined }
 }
-/** On the first visit the words came before there was a keep.js to keep them. */
-export const keepWords = async (): Promise<void> => void await wordsOf(speaking.get().language)
+/** keep.js keeps what goes through it. Words that came before it was there are asked for once more when it is, for the next time. */
+function keep(language: string): void {
+  const all = globalThis.navigator?.serviceWorker
+  if (all?.controller) void wordsOf(language)
+  else all?.addEventListener("controllerchange", () => void wordsOf(language), { once: true })
+}
 let turn = 0
 /** Before the first picture, and when someone chooses. False: it couldn't come, and all stays as it was. */
 export async function speak(chosen: string | null = kept.get(name)): Promise<boolean> {
-  const mine = ++turn, language = chosen ?? bestOf(wanted(), languages.map(([id]) => id)) ?? "en", words = await wordsOf(language)
+  const mine = ++turn, language = chosen ?? bestOf(wanted(), languages.map(([id]) => id)) ?? "en", had = !!globalThis.navigator?.serviceWorker?.controller, words = await wordsOf(language)
   if (mine !== turn) return true // someone chose another one meanwhile
   if (!words) { if (!document.documentElement.dataset.speaks) put("en", {}, chosen); return false }
   put(language, words, chosen)
+  if (!had && language !== "en") keep(language)
   document.documentElement.dataset.speaks = ""
   return true
 }

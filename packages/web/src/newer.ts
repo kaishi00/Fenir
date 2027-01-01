@@ -3,7 +3,6 @@
 import { line } from "./chats/connection.ts"
 import { app, unkept } from "./chats/state.ts"
 import { place } from "./places.ts"
-import { keepWords } from "./words.ts"
 
 /** For so long away, nobody is in the middle of something there, such as taking a photo for a message. */
 const awayMs = 600_000
@@ -24,7 +23,7 @@ export function keepNew(): void {
   if (!all) return
   for (const e of ["pointerdown", "keydown", "wheel"]) addEventListener(e, () => { touched = true }, { passive: true, capture: true, once: true })
   let had = !!all.controller // the first one ever is no newer than this page
-  all.addEventListener("controllerchange", () => { if (!had) { had = true; void keepWords(); return } is = true; if (!touched) load() })
+  all.addEventListener("controllerchange", () => { if (!had) { had = true; return } is = true; if (!touched) load() })
   // What is written in a message box is kept on the device. Anything else, such as half a reminder, is only on the page.
   addEventListener("input", (e) => { if (!(e.target instanceof Element && e.target.closest(".composer"))) wrote = true }, { passive: true, capture: true })
   // Someone who goes elsewhere is done with what was here.

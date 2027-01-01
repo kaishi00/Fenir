@@ -54,18 +54,20 @@ export function LookPage() {
 }
 
 /** In another language the whole page is a new one, and whoever chose it goes on where they were. */
-let picked = false
+let picked: string | undefined
 /** Only where there is something to choose. A language that Fenir no longer has can be left too. */
 function LanguageChoice() {
   const { language, chosen } = useStore(speaking), [problem, setProblem] = useState(""), id = useId()
   const input = useRef<HTMLSelectElement>(null)
-  useEffect(() => { if (picked) input.current?.focus(); picked = false }, [])
+  useEffect(() => { if (picked !== undefined) input.current?.focus(); picked = undefined }, [])
   if (languages.length < 2 && language === "en" && !chosen) return null
   async function pick(to: string) {
     setProblem("")
-    picked = true
-    if (await choose(to || null)) { if (speaking.get().language === language) picked = false; return } // the same page stays
-    picked = false
+    picked = to
+    const went = await choose(to || null)
+    if (picked !== to) return // another one was chosen meanwhile
+    if (went) { if (speaking.get().language === language) picked = undefined; return } // the same page stays
+    picked = undefined
     setProblem(say("That language couldn’t be loaded. Try again when there is a connection."))
   }
   return <section className="part" data-glide="language">
