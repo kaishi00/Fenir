@@ -34,6 +34,8 @@ export const writingIn = (db: Db, chat: string): string => {
 }
 /** What the person is shown of all that an answer asked of the web, if it did. */
 export const didOnWeb = (db: Db, message: string): { did?: DidId } => (db.prepare("SELECT 1 FROM web WHERE message = ?").get(message) ? { did: { kind: "web", id: message } } : {})
+/** The page that an answer has opened at this address already: its ID in `long`. */
+export const pageIn = (db: Db, message: string, address: string): string | undefined => db.prepare("SELECT w.long FROM web w JOIN long l ON l.id = w.long WHERE w.message = ? AND w.address = ? AND l.whole = 1 ORDER BY w.nr DESC LIMIT 1").get(message, address)?.long as string | undefined
 /** Whether the chat's bot may search the web and open addresses. */
 export const mayUseWeb = (db: Db, chat: string): boolean => db.prepare("SELECT b.web FROM bots b JOIN chats c ON c.bot = b.id WHERE c.id = ?").get(chat)?.web === 1
 
@@ -69,8 +71,8 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
     /** The page at this address, which the chat may open, as it is now: its ID in `long`. Once in each answer. */
     async open(a: Access, chat: string, address: string, signal: AbortSignal): Promise<string> {
       const db = chats.open(a), message = writingIn(db, chat), { bot } = chats.get(a, chat)
-      const there = db.prepare("SELECT w.long FROM web w JOIN long l ON l.id = w.long WHERE w.message = ? AND w.address = ? AND l.whole = 1 ORDER BY w.nr DESC LIMIT 1").get(message, address)
-      if (there) return there.long as string
+      const there = pageIn(db, message, address)
+      if (there) return there
       const old = () => db.prepare("SELECT id FROM long WHERE chat = ? AND address = ? AND kind = 'page' AND whole = 1 ORDER BY created DESC LIMIT 1").get(chat, address)?.id as string | undefined
       if (!mayUseWeb(db, chat)) return old() ?? (() => { throw new Refused("This bot may not use the web, so nothing was opened. The person can change that in the bot's settings.") })()
       const show = () => { addDid(db, message, { kind: "web", id: message }); return db }

@@ -13,7 +13,7 @@ import { openThreads } from "../threads.ts"
 import { estimate } from "../tokens.ts"
 import { known } from "../web/addresses.ts"
 import { tidy } from "../web/open.ts"
-import { didOnWeb, writingIn } from "../web/pages.ts"
+import { didOnWeb, pageIn, writingIn } from "../web/pages.ts"
 import type { Asked, Found } from "./find.ts"
 import { cut, fits } from "./pieces.ts"
 import type { Shorten } from "./worker.ts"
@@ -167,7 +167,9 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
       const db = chats.open(a), { bot } = chats.get(a, chat), address = open && known(db, chat, what)
       if (address === undefined) find(db, bot, chat, what)
       room(a, chat)
-      const r = find(db, bot, chat, address === undefined ? what : codeOf(await open!(a, chat, address, signal))), tokens = left(a, chat), did = address === undefined ? {} : didOnWeb(db, writingIn(db, chat))
+      // A page is opened once in an answer, so reading it again there isn't waiting for it to change.
+      const again = address !== undefined && pageIn(db, writingIn(db, chat), address) !== undefined
+      const r = find(db, bot, chat, address === undefined ? what : codeOf(await open!(a, chat, address, signal))), tokens = left(a, chat), did = address === undefined ? {} : { ...didOnWeb(db, writingIn(db, chat)), ...(again ? { kept: true as const } : {}) }
       const get = db.prepare("SELECT at, heading, page, text FROM pieces WHERE long = ? AND at = ?"), one = (at: number) => get.get(r.id, at) as Found | undefined
       if (piece !== undefined) {
         const p = one(piece as number)

@@ -62,6 +62,15 @@ test("the person sees which site is being read while it is, and no longer once i
   assert.deepEqual(now(), read)
 })
 
+test("the same of one page again and again ends, since it comes from what was read", { tags: ["web.read"] }, async (t) => {
+  const h = await home(t, { "/": "<p>Beans." }), chat = await h.open(), what = `${h.base}/`
+  const m = await h.read(chat, `Read ${what}`, ...Array.from({ length: 6 }, () => ({ what })))
+  assert.equal(m.state, "done")
+  const ran = h.a.db(h.ana).prepare("SELECT count(*) AS n FROM step_counts WHERE message = ? AND failed = 0").get(m.id)!.n as number
+  assert.equal(ran, 3)
+  assert.equal(h.asked.length, 1)
+})
+
 test("a page is opened once in an answer, anew in a later one, and not at all by its code", { tags: ["web.read"] }, async (t) => {
   let n = 0
   const h = await home(t, { "/news": (_, r) => { r.setHeader("content-type", "text/html").end(`<h1>News ${++n}</h1><p>${"Something happened. ".repeat(800)}<p>A zebra came.`) } }), chat = await h.open(), what = `${h.base}/news`
