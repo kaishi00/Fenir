@@ -196,11 +196,11 @@ test("one that is set only reports, unless the person says what the bot does wit
   expect(sent.map((b) => b.job)).toEqual([{ title: "Backups", to: "inbox", act: null, tell: "always", model: null }, { title: "Backups 2", to: "bot-chat", act: "Tell me only if it is missing", tell: "news", model: { account: "stand-in", model: expect.any(String) } }])
 })
 
-test("the form says that a schedule uses a plan, also where that is the model for its bot's tasks, as long as it can be used", { tag: ["@schedule.run", "@models.tasks"] }, async ({ page, open }) => {
+test("the form says that a schedule uses a plan, also where that is its bot's model or the one for its tasks, as long as it can be used", { tag: ["@schedule.run", "@models.tasks"] }, async ({ page, open }) => {
   await on(page)
   const ref = { account: "chatgpt", model: "gpt-5.4" }, uses = page.getByText("Each time uses some of what your ChatGPT plan allows.")
-  let there = true
-  await page.route("**/v1/bots", async (r) => { const res = await r.fetch(), b = await res.json(); await r.fulfill({ response: res, json: { ...b, bots: b.bots.map((x: object) => ({ ...x, taskModel: ref })) } }) })
+  let there = true, as: object = { taskModel: ref }
+  await page.route("**/v1/bots", async (r) => { const res = await r.fetch(), b = await res.json(); await r.fulfill({ response: res, json: { ...b, bots: b.bots.map((x: object) => ({ ...x, ...as })) } }) })
   await page.route("**/v1/models", async (r) => { const res = await r.fetch(), b = await res.json(); await r.fulfill({ response: res, json: there ? { ...b, models: [...b.models, { ...b.models[0], ref, name: "GPT-5.4" }] } : b }) })
   await open("scheduled", { ...ran, path: "/coming-up" })
   await button(page, "Add a scheduled task").click()
@@ -214,6 +214,11 @@ test("the form says that a schedule uses a plan, also where that is the model fo
   await button(page, "Add a scheduled task").click()
   await expect(page.getByLabel("What it should do")).toBeVisible()
   await expect(uses).toHaveCount(0)
+  there = true
+  as = { model: ref }
+  await page.reload()
+  await button(page, "Add a scheduled task").click()
+  await expect(uses).toBeVisible()
 })
 
 test("one can be tried at once, and its page says how each time came out and what it took", { tag: ["@schedule.run", "@schedule.quiet"] }, async ({ page, open }) => {
@@ -242,4 +247,20 @@ test("one can be tried at once, and its page says how each time came out and wha
   await expect(page.getByText("It is being done already, or waits for you.")).toBeVisible()
   await now.click()
   await expect(page.getByText("Started: Morning weather")).toBeVisible()
+})
+
+test("after how many failures one is paused can be chosen, also never, and shows at once", { tag: "@schedule.run" }, async ({ page, open }) => {
+  await on(page)
+  await open("scheduled", { ...ran, path: "/coming-up" })
+  const asked: unknown[] = [], choice = page.getByLabel("It is paused, and you are told")
+  let fails: number | null = 3
+  await page.route("**/v1/schedules/fails", async (r) => { fails = (r.request().postDataJSON() as { fails: number | null }).fails; asked.push(fails); await r.fulfill({ json: { fails } }) })
+  await page.route("**/v1/schedules", async (r) => { const x = await (await r.fetch()).json(); await r.fulfill({ json: { ...x, fails } }) })
+  await expect(choice).toHaveValue("3")
+  await choice.selectOption("Never, it goes on trying")
+  await expect(choice).toHaveValue("")
+  await expect.poll(() => asked).toEqual([null])
+  await choice.selectOption("After a failure")
+  await expect.poll(() => asked).toEqual([null, 1])
+  await expect(choice).toHaveValue("1")
 })

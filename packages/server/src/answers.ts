@@ -202,10 +202,6 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   /** Whether there is something to answer now, and all that came with it is there. */
   const waiting = (db: Db, chat: string) => owed(db, chat) && !waitsForFiles(db, chat, tasks.is(db, chat)) && tasks.may(db, chat)
 
-  /** Whether a schedule led to this answer, and nothing that the person wrote. */
-  const unasked = (db: Db, chat: string, began: number): boolean => db.prepare("SELECT 1 FROM comings WHERE task = ?").get(chat) ? !db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'person' LIMIT 1").get(chat)
-    : db.prepare("SELECT card ->> 'kind' AS kind FROM messages WHERE chat = ? AND created < ? AND (sender = 'person' OR wakes = 1) ORDER BY created DESC LIMIT 1").get(chat, began)?.kind === "result"
-
   /** Refuses if what is in the chat now can't be sent. What is still being written isn't in it yet, or a file isn't. A summary that leaves no room for it won't be sent. */
   function fits(db: Db, a: Access, chat: string): void {
     const ref = chats.modelOf(a, chat)
@@ -269,7 +265,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     try {
       // Whoever stops it can go on at once, however long the provider takes to let go.
       return await Promise.race([stopped.promise, models.ask(a, b.ref, {
-        ...request, id: b.id, about: chat, signal, beside: unasked(db, chat, b.began),
+        ...request, id: b.id, about: chat, signal,
         think(text) {
           if (closed || signal.aborted) return
           const live = chats.live.get(b.message)
