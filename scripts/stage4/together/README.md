@@ -13,6 +13,9 @@ comes from an account in a data folder of Fenir, which is only read.
 
     node scripts/stage4/together/run.ts --dir ~/fenir-stage3-data --account Z.ai --model glm-5.4 --out first-run
 
+With `--dry --out first-run` alone, a stand-in plays the model and gets all of them
+right, to see that everything works. That costs nothing.
+
 It stops at `--most` tokens, and can be started again with the same `--out`. That
 folder then has a table of the two ways, and `read.md` with all that was said and
 done. Words settle what was right, and a person reads the rest. With
