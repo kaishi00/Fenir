@@ -442,6 +442,17 @@ test("one tap gives a file to another bot, and takes it back", { tag: "@file.rea
   await expect(moss).toBeHidden()
 })
 
+test("when a browser can’t play one, nothing below or above it moves", { tag: "@file.play" }, async ({ page, open }) => {
+  const server = await open("files", inChat), gate = Promise.withResolvers<void>(), heights = () => chat(page).locator(".plays").evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().height)))
+  await recordings.say(page, server)
+  await page.route("**/v1/files/clip-*/content", async (r) => { await gate.promise; await r.fulfill({ body: "nothing that plays" }) })
+  await expect(chat(page).locator(".plays")).toHaveCount(3)
+  const before = await heights()
+  gate.resolve()
+  await expect(chat(page).getByText("This browser couldn’t play it.")).toHaveCount(3)
+  expect(await heights()).toEqual(before)
+})
+
 test("sound and video play in the chat, one at a time, and what can’t be played says so", { tag: "@file.play" }, async ({ page, open }) => {
   await recordings.say(page, await open("files", inChat))
   const video = chat(page).locator("video").first(), sound = chat(page).locator("audio"), playing = () => page.evaluate(() => [...document.querySelectorAll<HTMLMediaElement>("audio, video")].map((e) => !e.paused))
