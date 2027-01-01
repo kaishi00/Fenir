@@ -113,8 +113,9 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
       /** Another one that is set for the same and comes at the same moment, whatever it is called and in which time zone. */
       const twin = (p: Planned, next: number, but?: string, already = (_: Schedule) => false) => schedules.list(a, true).find((s) => s.id !== but && family!.includes(s.id) && ((s.state === "on" && s.next === next) || ((s.state === "on" || s.state === "over") && already(s))) && alike(s, p))
       /** What the person paused, canceled or said no to isn't set for the same moment again by a result. One that comes every few minutes has no moment of its own. */
-      const notAgain = (p: Planned, next: number, but?: string): void => {
-        const no = schedules.unwanted(a, family!).find((s) => s.id !== but && alike(s, p) && (s.repeat?.unit === "minute" || nextAfter(s, next - 1) === next))
+      const notAgain = (p: Planned, next: number, zone: string, but?: string): void => {
+        const meets = (s: Schedule): boolean => { const at = nextAfter(s, next - 1); return at !== undefined && nextAfter({ ...p, zone }, at - 1) === at }
+        const no = schedules.unwanted(a, family!).find((s) => s.id !== but && alike(s, p) && (s.repeat?.unit === "minute" || meets(s)))
         if (no) throw new Refused(`Not done, and the person sees nothing of it: they paused, canceled or said no to the same already: ${line(db, no)}. Only they set it again. If you think it is needed after all, offer it in your answer.`)
       }
       const within = (about: string[], least?: string[]): boolean => {
@@ -139,7 +140,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         if (same && same.state !== "proposed") return { text: `It is set already: ${told(same)}`, did: { kind: "schedule", id: same.id } }
         const names = p.job ? `${p.job.title}\n${p.words}` : p.words, may = within([names, ...(p.job?.act && p.job.act !== from?.job?.act ? [p.job.act] : [])], [p.words]), ok = !plan && may
         if (!ok && !aim) mayAsk(names)
-        if (aim) { const { next, zone } = schedules.nextOf(a, p); notAgain(p, next); mayLead(db, aim, p.job, next, now(), zone, true) }
+        if (aim) { const { next, zone } = schedules.nextOf(a, p); notAgain(p, next, zone); mayLead(db, aim, p.job, next, now(), zone, true) }
         const s = same ? (ok ? schedules.answer(a, same.id, true) : same) : schedules.set(a, randomUUID(), { ...p, bot, chat: where, proposed: !ok, outside: markOf(db, answer.id) > 0, parent: aim?.schedule }), here = hereZone(db)
         const other = s.own && here !== null && here !== s.zone ? ` It goes by the person's own time zone, though their device says ${here} now.` : ""
         return { text: ok ? `Set. ${told(s)}${other}${quiet}${family ? besides(s.id) : ""}` : `${waits} ${told(s)}`, did: { kind: "schedule", id: s.id } }
@@ -156,7 +157,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
           if (v.at !== s.at || v.zone !== (s.own ? null : s.zone) || JSON.stringify(v.repeat) !== JSON.stringify(s.repeat)) {
             const { next, zone } = schedules.nextOf(a, v), other = twin(v, next, s.id)
             if (other) throw new Refused(`Not changed: ${line(db, other)} is set for the same already. Cancel the one that isn't needed.`)
-            notAgain(v, next, s.id)
+            notAgain(v, next, zone, s.id)
             mayLead(db, aim, v.job, next, now(), zone, false)
           }
         } else if (s.state !== "proposed" && !asked(`${about(s)}\n${c.words ?? ""}`)) { mayAsk(c.words ?? about(s)); schedules.propose(a, s.id, "change", c); return { text: waits, did } }

@@ -442,6 +442,24 @@ describe("a bot that acts on a result", { tags: ["schedule.act"] }, () => {
     assert.deepEqual([(await one(id)).schedule.state, (await one(one1)).schedule.state, ...(await others()).map((s) => [s.at, s.state]).sort()], ["on", "canceled", ["2027-01-09T09:00", "paused"], ["2027-01-10T09:00", "on"]])
   })
 
+  test("that also holds for moving one there and for one that starts earlier, and what they canceled for itself stays canceled", async (t) => {
+    const { acts, others, a, ana, home, id, one } = await release(t), turn = (of: string, what: string) => a.ok(ana, "POST", `/v1/schedules/${of}/turn`, { what }), no = /said no to the same already/
+    const daily = { ...friday, repeat: { unit: "day", every: 1 } }
+    await acts(first, [friday, { ...friday, at: "2027-01-09T09:00" }, daily])
+    const all = await others(), of = (at: string, again = false) => all.find((s) => s.at === at && (s.repeat !== null) === again)!.id, code = `r-${of("2027-01-09T09:00").slice(0, 8)}`
+    await turn(of("2027-01-08T09:00"), "cancel")
+    await turn(of("2027-01-08T09:00", true), "cancel")
+    assert.match(await acts(first + day, { do: "change", code, at: "2027-01-08T09:00" }), no)
+    assert.match(await acts(first + 2 * day, { ...daily, at: "2027-01-07T09:00" }), no)
+    assert.deepEqual((await others()).map((s) => s.at), ["2027-01-09T09:00"])
+    a.ai.next.push([{ name: "reminder", input: { do: "cancel", code: `r-${id.slice(0, 8)}`, quote: "Cancel the release 5 watch" } }])
+    await a.send(ana, home, "Cancel the release 5 watch")
+    await until("it to be canceled", async () => (await one(id)).schedule.state === "canceled")
+    await turn(of("2027-01-09T09:00"), "cancel")
+    await a.ok(ana, "POST", `/v1/schedules/${id}/undo`)
+    assert.deepEqual([(await one(id)).schedule.state, await others()], ["on", []])
+  })
+
   test("what the person set for something like it gets a card, not a change", async (t) => {
     const { acts, a, ana, bot, one } = await release(t), own = randomUUID()
     await a.ok(ana, "POST", "/v1/schedules", { id: own, bot: bot.id, words: "Release 5 party", at: "2027-02-01T07:00" })
