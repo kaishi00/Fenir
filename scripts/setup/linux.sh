@@ -1,16 +1,17 @@
 #!/bin/sh
 # Lets a Fenir runner contain commands on Linux. Run once, with sudo:
 #   sudo sh scripts/setup/linux.sh
+# Node needs libatomic, which a small Linux may lack. The rest is the box for commands.
 set -eu
 
 if [ "$(id -u)" -ne 0 ]; then echo "Run this with sudo." >&2; exit 1; fi
 
 if command -v apt-get >/dev/null; then
   apt-get update -q
-  apt-get install -qy bubblewrap socat ripgrep
-elif command -v dnf >/dev/null; then dnf install -y bubblewrap socat ripgrep
-elif command -v pacman >/dev/null; then pacman -S --needed --noconfirm bubblewrap socat ripgrep
-else echo "Install bubblewrap, socat and ripgrep, then run this again." >&2; exit 1
+  apt-get install -qy libatomic1 bubblewrap socat ripgrep
+elif command -v dnf >/dev/null; then dnf install -y libatomic bubblewrap socat ripgrep
+elif command -v pacman >/dev/null; then pacman -S --needed --noconfirm libatomic bubblewrap socat ripgrep
+else echo "Install libatomic, bubblewrap, socat and ripgrep, then run this again." >&2; exit 1
 fi
 
 # Ubuntu 24.04 and later stop programs from making the private spaces the
