@@ -11,7 +11,7 @@ import { app, messagesIn } from "./state.ts"
 /** Where it was last in each chat, for the answer that goes on from there. */
 const last = new Map<string, { at: number; rect: DOMRect }>()
 /** `came`: whether the answer began here, rather than being there already. */
-export function Walker({ chat, of: id, bot, does, wrote, came, children }: { chat: string; of: string; bot: Bot | undefined; does: Doing; wrote: boolean; came: boolean; children: ReactNode }) {
+export function Walker({ chat, of: id, bot, does, wrote, tool, came, children }: { chat: string; of: string; bot: Bot | undefined; does: Doing; wrote: boolean; tool: string | null; came: boolean; children: ReactNode }) {
   const all = useRef<HTMLDivElement>(null), had = useRef(wrote), face = () => all.current?.querySelector<HTMLElement>(".face")
   useLayoutEffect(() => {
     const f = face(), from = last.get(chat), since = Date.now() - (sentAt.get(chat) ?? 0), after = (ms: number) => Math.max(0, Math.min(ms, ms - since))
@@ -43,5 +43,5 @@ export function Walker({ chat, of: id, bot, does, wrote, came, children }: { cha
     if (wrote && !had.current) move(face(), [{ transformOrigin: start, transform: "scale(1.88)" }, { transformOrigin: start, transform: "none" }], 340)
     had.current = wrote
   }, [wrote])
-  return <div className="walker" data-writes={wrote ? "" : undefined} ref={all}><Face bot={bot} does={does} moves />{children}</div>
+  return <div className="walker" data-writes={wrote ? "" : undefined} data-tool={tool ?? undefined} ref={all}><Face bot={bot} does={does} moves />{children}</div>
 }

@@ -80,6 +80,47 @@
 .walker[data-writes] { min-height: 34px; }
 .walker[data-writes] .face { width: 34px; height: 34px; font-size: 1rem; }
 .walker[data-writes] .now[data-s="writing"] { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
+/* What it does, as high whatever that is, so nothing above it moves. */
+.doing { position: relative; flex: 1; min-width: 0; min-height: 64px; display: grid; align-content: end; justify-items: start; }
+.doing > * { max-width: 100%; }
+.doing .now { min-height: 24px; color: var(--ink); }
+.doing .now[data-s="attention"] { color: var(--turn-text); }
+.doing .does-what { min-width: 0; }
+.doing .thing { min-width: 0; padding-inline-start: 24px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doing .thing:empty { display: none; }
+.rolls-out { position: absolute; pointer-events: none; white-space: nowrap; }
+.beads { display: flex; align-items: center; gap: 5px; min-height: 20px; margin-bottom: 1px; }
+.beads em { font-style: normal; font-size: 0.8125rem; margin-inline-start: 2px; font-variant-numeric: tabular-nums; }
+.bead { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 5px; border-radius: 8px 3px; background: var(--raised); color: var(--muted); font-size: 0.75rem; font-weight: 600; font-style: normal; }
+.all-steps { position: absolute; inset: 0 -8px; border-radius: 12px; background: none; cursor: pointer; }
+.walker[data-writes] .doing { min-height: 0; }
+.walker[data-writes] .beads, .walker[data-writes] .thing, .walker[data-writes] .all-steps { display: none; }
+/* A letter or a picture of its own goes along with it, as the drawn ones do by themselves: from side to side while it searches, along lines while it reads, quickly while it runs something. */
+.walker:is([data-tool="search_web"], [data-tool="search_memory"]) .own-picture > img, .walker:is([data-tool="search_web"], [data-tool="search_memory"]) .face[data-letter]::before { animation: face-looks 2.2s ease-in-out infinite; }
+.walker:is([data-tool="read"], [data-tool="browser"]) .own-picture > img, .walker:is([data-tool="read"], [data-tool="browser"]) .face[data-letter]::before { animation: face-follows 2.6s linear infinite; }
+.walker[data-tool="run"] .own-picture > img, .walker[data-tool="run"] .face[data-letter]::before { animation-duration: 0.7s; }
+@keyframes face-looks { 0%, 100% { transform: translateX(-9%); } 45%, 55% { transform: translateX(9%); } }
+@keyframes face-follows { 0%, 100% { transform: translate(-7%, -6%); } 30% { transform: translate(7%, -6%); } 36% { transform: translate(-7%, 0); } 64% { transform: translate(7%, 0); } 70% { transform: translate(-7%, 6%); } 94% { transform: translate(7%, 6%); } }
+.its-words { width: 100%; transition: color 0.4s; }
+.its-words[data-past] { color: var(--muted); }
+.did-it { color: var(--muted); font-weight: 400; text-align: start; }
+.did-it .icon { display: inline-block; vertical-align: -3px; margin-inline-start: 4px; transition: rotate 0.24s; }
+.did-it[aria-expanded="true"] .icon { rotate: 180deg; }
+.reply > .slide:empty { display: none; }
+.its-steps { padding-bottom: 4px; }
+.its-steps > ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.its-steps > ol > li { display: flex; align-items: flex-start; gap: 11px; }
+.its-steps > ol > li > :is(.icon, .sign) { flex: none; margin-top: 3px; color: var(--muted); }
+.its-steps > ol > li > div { min-width: 0; }
+.its-steps > ol > .note-in { padding-inline-start: 28px; }
+.its-steps p { margin: 0; overflow-wrap: anywhere; }
+.its-steps .all-sent { white-space: pre-line; }
+.its-steps a { color: var(--turn-text); text-decoration: underline; text-underline-offset: 3px; }
+.its-thought .text-button { color: var(--ink); font-weight: 400; }
+@media (pointer: coarse) { .its-steps > ol > .its-thought > .icon { margin-top: 14px; } }
+.mine > time { flex: none; white-space: nowrap; }
+.thought { white-space: pre-line; max-width: 68ch; }
+.thought:not([data-open]) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ended { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
 .ended .sign { margin-top: 4px; }
 .ended > div:first-child { grid-column: 1 / -1; }

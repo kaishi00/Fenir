@@ -35,6 +35,8 @@ function checkModels(c: Context, a: Access, { model, taskModel }: About): void {
 }
 
 route("bots", "GET", "/v1/bots", (c) => ({ bots: c.chats.bots(account(c)) }))
+/** How many bytes a change of the long texts may bring. The app also sends what was there before. */
+const longest = 1 << 24
 /** The app makes its ID. Asked again, there is still one, as it is by then. */
 route("bot-make", "POST", "/v1/bots", (c) => {
   const a = account(c), b = object(c.body, "body"), about = aboutIn(b)
@@ -44,7 +46,7 @@ route("bot-make", "POST", "/v1/bots", (c) => {
   const bot = c.chats.makeBot(a, id(b.id), { ...about, name: text(b.name, "name") })
   for (const m of [about.model, about.taskModel]) if (m) c.pins.used(a, m)
   return { bot }
-})
+}, longest)
 /** `was`: the texts as they were when the person began. If one was changed since, somewhere else, it is refused. */
 route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
   const a = account(c), b = object(c.body, "body"), about = aboutIn(b)
@@ -57,7 +59,7 @@ route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
   if (about.browser === false) c.approvals.withdrawOf(a, bot.id, ["file", "browser"])
   for (const m of [about.model, about.taskModel]) if (m) c.pins.used(a, m)
   return { bot }
-})
+}, longest)
 /** With all that is its own. `name`: what the person typed, which has to be the bot's. */
 route("bot-remove", "DELETE", "/v1/bots/:bot", async (c) => {
   const a = account(c), name = text(object(c.body, "body").name, "name")
@@ -68,10 +70,17 @@ route("bot-remove", "DELETE", "/v1/bots/:bot", async (c) => {
   c.tasks.next(a) // another bot's can have waited for one of its own
   if (browsed) c.browser.gone(a, true) // its profile has sign-ins
 })
+/** What each message to a bot carries beside its own texts, so that an app can say what those add and how much room they leave. `chat`: for that one, which can have another model. `account` and `model`: for a bot that isn't made yet. */
+route("room", "GET", "/v1/room", (c) => {
+  const a = account(c), chat = c.query.get("chat"), to = c.query.get("account"), model = c.query.get("model")
+  if (chat !== null) return { bots: c.answers.carried(a, { chat }) }
+  if (to === null || model === null) return { bots: c.answers.carried(a) }
+  return { bots: c.answers.carried(a, { to: { account: to, model } }) } // nothing, if they have no such model
+})
 route("bot-versions", "GET", "/v1/bots/:bot/versions", (c) => c.chats.versions(account(c), c.params.bot!))
 
 route("profile", "GET", "/v1/profile", (c) => ({ text: c.profile.get(account(c)) }))
-route("profile-change", "PUT", "/v1/profile", (c) => { const { text: now, was } = maybe(object(c.body, "body"), "text", "was"); return { text: c.profile.put(account(c), text(now, "text"), was) } })
+route("profile-change", "PUT", "/v1/profile", (c) => { const { text: now, was } = maybe(object(c.body, "body"), "text", "was"); return { text: c.profile.put(account(c), text(now, "text"), was) } }, longest)
 route("profile-versions", "GET", "/v1/profile/versions", (c) => ({ versions: c.profile.versions(account(c)) }))
 /** `line`: as the person changed it. `anew`: also if what it was to replace isn't there any more. */
 route("suggestion", "POST", "/v1/suggestions/:id", (c) => {

@@ -6,7 +6,7 @@ import { draft, keep } from "../chats/drafts.ts"
 import { useBots } from "../chats/lists.tsx"
 import { newId } from "../ids.ts"
 import { askMine, Over } from "../chats/state.ts"
-import { Room, tokensIn } from "../chats/texts.tsx"
+import { tokensIn } from "../chats/texts.tsx"
 import { Field } from "../gate/fields.tsx"
 import { rise } from "../motion.ts"
 import { go, linkTo, pathOf } from "../places.ts"
@@ -29,6 +29,10 @@ export const hasDraft = (skill: string): boolean => read(pathFor(skill)) !== und
 /** As the server names it. */
 const slug = (name: string) => name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "")
 const longest = { name: 64, description: 1024 }
+function Room({ text, max }: { text: string; max: number }) {
+  const left = max - text.trim().length
+  return <span className={left < 0 ? "small problem" : "small muted"}>{left < 0 ? say("{n, plural, one {# character too long} other {# characters too long}}", { n: -left }) : say("{n, plural, one {Room for # more character} other {Room for # more characters}}", { n: left })}</span>
+}
 
 export function WriteNew() {
   const [first] = useBots()
