@@ -567,13 +567,13 @@ describe("while it looks", () => {
 
 describe("what was forgotten while a bot looks", { tags: ["memory.forget"] }, () => {
   for (const [when, restart] of [["while it writes", false], ["while it writes, with a restart", true]] as const) test(`${when}: neither it nor what the bot made of it is told, notified or kept`, async (t) => {
-    let h!: Awaited<ReturnType<typeof setup>>, first = true, memory = ""
+    let h!: Awaited<ReturnType<typeof setup>>, first = true, off = false, memory = ""
     const secret = "surprise party for Marta", paraphrase = "Marta's celebration is on"
     h = await setup(t, { looks: async (r) => {
       if (!first) return finish(r, undefined)
       first = false
       const forgotten = h.a.ok(h.ana, "DELETE", `/v1/bots/${h.bot}/memory/${memory}`)
-      if (restart) { await forgotten; await h.a.stop(); throw new Error("cut") }
+      if (restart) { await forgotten; await h.a.stop(); off = true; throw new Error("cut") }
       await forgotten
       return finish(r, paraphrase)
     } })
@@ -586,7 +586,7 @@ describe("what was forgotten while a bot looks", { tags: ["memory.forget"] }, ()
     h.a.db(h.ana).prepare("INSERT OR IGNORE INTO follow_sources (follow, message) VALUES (?, ?)").run(id, source)
     h.clock.now = at("2027-01-05T09:00")
     await until("the look", () => h.a.ai.looked.length > 0)
-    if (restart) { await pause(100); await h.a.start() }
+    if (restart) { await until("it to be off", () => off); await h.a.start() }
     await h.quiet()
     h.clock.now += 5 * minute
     await h.quiet()
@@ -794,16 +794,17 @@ describe("a bot that plans further while it looks", () => {
   })
 
   for (const restart of [false, true]) test(`what was forgotten while it looks leaves nothing set or changed${restart ? ", with a restart" : ""}`, { tags: ["memory.forget"] }, async (t) => {
+    let off = false
     const mine = randomUUID()
     const h = await plans(t, [set({ text: "Harbor 4.2 party" }), { name: "reminder", input: { do: "change", code: `r-${mine.slice(0, 8)}`, text: "Harbor 4.2 party at the page" } }, async (x) => {
       x.a.db(x.ana).prepare("UPDATE bots SET forgot = forgot + 1").run()
-      if (restart) { await x.a.stop(); throw new Error("cut") }
+      if (restart) { await x.a.stop(); off = true; throw new Error("cut") }
       return finish(x.a.ai.looked.at(-1)!, "Harbor 4.2 party")
     }])
     await h.a.ok(h.ana, "POST", "/v1/schedules", { id: mine, bot: h.bot, chat: h.home, words: "Look at the Harbor 4.2 page", at: "2027-01-09T09:00", zone: "UTC", repeat: null, missed: "once", job: null })
     h.clock.now = at("2027-01-05T09:00")
     await until("the third step", () => h.a.ai.looked.length >= 3)
-    if (restart) { await pause(100); await h.a.start() }
+    if (restart) { await until("it to be off", () => off); await h.a.start() }
     await until("another look", () => h.a.ai.looked.length >= 4)
     await h.ended()
     assert.deepEqual((await h.list()).map((s) => [s.id, s.words, s.state]), [[mine, "Look at the Harbor 4.2 page", "on"]])
