@@ -9,6 +9,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { readable as unforgotten, whole as allOfIt } from "../memory/readable.ts"
 import fs from "node:fs"
 import path from "node:path"
+import { setTimeout as pause } from "node:timers/promises"
 import { firstLargest, isMedia, isSound, isVideo, largestCopy, largestFile, longestSide, mediaOf, mostFiles, type KeptFile, type Largest, type MadeText, type Writing, type Space, saying } from "@fenir/protocol"
 import { roleAtHome } from "../accounts.ts"
 import { addDid, nextN, showAgain as didAgain, titleOf, touch, type Chats } from "../chats.ts"
@@ -374,8 +375,12 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     } catch (e) {
       if (!here()) return
       if (!(e instanceof Refused)) console.error(`A recording couldn't be heard: ${(e as Error).name} ${(e as Error).message}`)
-      try { unheard(db, id, e instanceof Refused ? e.message : "Something went wrong while it was written out.") } catch (e) { console.error(`A recording waits for the next start: ${(e as Error).message}`); return }
-      changed(a, id)
+      const why = e instanceof Refused ? e.message : "Something went wrong while it was written out."
+      // A full disk can keep that from being saved too, and messages wait for it.
+      for (let ms = 1000; here(); ms = Math.min(ms * 2, 3600_000)) try { transaction(db, () => unheard(db, id, why)); changed(a, id) } catch (e) {
+        console.error(`That a recording couldn't be heard isn't saved yet: ${(e as Error).message}`)
+        await pause(ms, undefined, { ref: false, signal: AbortSignal.any([signal, mine.signal]) }).catch(() => {})
+      }
     } finally { if (heeded.get(key) === mine) heeded.delete(key) }
   }
   /** Nobody hears it now. If it was heard before, that holds again. */

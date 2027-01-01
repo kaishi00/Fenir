@@ -163,8 +163,8 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       all.throwIfAborted()
       if (!isBroken(job, e)) throw new Passes(`No stills of a video: ${(e as Error).message}`)
       console.error(`No stills of a video: ${(e as Error).message}`) // what is said in it still counts
-      job.bad = 0
     }
+    if (look) job.bad = 0 // the sound has its own tries
     job.look = undefined
     try {
       const long = await opener.open(fs.realpathSync(dir), at, sound, all, start)
