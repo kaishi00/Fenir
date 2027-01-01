@@ -131,11 +131,18 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
    * Whether this answer may have lost sight of something that was written to it, since what it works on or since it last went through that:
    * after the answer to that it did something else, or was written to again. Its last words are no more than that answer where it did nothing since,
    * so to go through everything would only bring them again. What it did within that answer doesn't count either: it read what was written right before all of it.
+   * It does count after what its bot passed on, which a real model was seen to read and leave out.
    */
   const mayMiss = (db: Db, chat: string, began: number) => db.prepare(`SELECT 1 FROM messages w JOIN messages x ON x.chat = w.chat
     WHERE w.chat = ?1 AND w.created > max(?2, coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'fenir' AND card ->> 'kind' = 'check'), 0)) AND (w.sender = 'person' OR w.card ->> 'kind' = 'told')
-      AND x.created > (SELECT min(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created > w.created)
+      AND x.created > (SELECT min(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created > w.created) - (w.sender = 'fenir')
       AND (x.sender = 'person' OR x.card ->> 'kind' = 'told' OR EXISTS (SELECT 1 FROM parts WHERE message = x.id AND call IS NOT NULL AND name <> ?3)) LIMIT 1`).get({ 1: chat, 2: began, 3: endTool }) !== undefined
+  /** Has it go through what was written to it before it ends, if it may have missed something. */
+  function goThrough(db: Db, t: Row): boolean {
+    if (stuck(db, t.chat) || !mayMiss(db, t.chat, t.began)) return false
+    fenirSays(db, t.chat, { kind: "check" }, { now: now(), wakes: true })
+    return true
+  }
   /** What one that had ended was before it was taken up again, for as long as it only answers and does nothing. */
   const asBefore = (db: Db, t: Row) => (t.was === null || db.prepare("SELECT 1 FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created > ? AND p.call IS NOT NULL AND p.name <> ? LIMIT 1").get(t.chat, t.began, endTool) ? undefined : JSON.parse(t.was) as Pick<Row, "state" | "why">)
   /** Stopped. If it had ended and has done nothing since, it is again what it was, and what waits for it has that. */
@@ -351,6 +358,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     said(db: Db, chat: string, created: number): void { const t = rowOf(db, chat); if (t) as("person", () => takeUp(db, t, created)) },
     /** Whether a task isn't over yet. */
     works: (db: Db, chat: string): boolean => isOpen(rowOf(db, chat)!),
+    /** Whether one that wants to end has to go through what was written to it first. A real model that was told "write your last words" took itself for finished then, and no longer did what it had left out. */
+    notYet(db: Db, chat: string): boolean { const t = rowOf(db, chat); return t !== undefined && isOpen(t) && transaction(db, () => goThrough(db, t)) },
     /** Whether it has asked the person something. */
     asks: (db: Db, chat: string): boolean => { const t = rowOf(db, chat); return t?.state === "waiting" && t.why === "person" },
     /** Whether an answer has to end before its next request. `context`: what its model has room for. */
@@ -386,7 +395,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       }
       if (owed(db, chat)) return true
       const lost = end.stray && stuck(db, chat), good = lost || end.state === "done" || end.state === "too-long"
-      if (good && !stuck(db, chat) && mayMiss(db, chat, t.began)) { fenirSays(db, chat, { kind: "check" }, { now: now(), wakes: true }); return true }
+      if (good && goThrough(db, t)) return true
       // One that got nowhere has said what is in its way, and waits like one that asks, also where it wanted another tool instead.
       const { canSay } = end, said = end.said ?? (good && stuck(db, chat) ? { how: "person", left: null } satisfies Said : undefined), was = asBefore(db, t)
       // A question to one that had ended is answered there, like in any other chat, and changes nothing.
@@ -440,16 +449,16 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     /** Since when, if it is. */
     heldAt: (a: Access, chat: string): number | undefined => { const t = find(a, chat); return isHeld(t) ? t.held || (t.ended ?? 0) : undefined },
     /**
-     * Its bot passes something on, which counts like what the person writes to it. `from`: the chat where it does. `asked`: the person had just written there. `yes`: the person wants it to go on, though it was stopped.
+     * Its bot passes something on. `own`: it counts like what the person writes to it, since they saw it or had just asked for it. `from`: the chat where it does. `asked`: the person had just written there. `yes`: the person wants it to go on, though it was stopped.
      * In a transaction. Gives what to do once that is saved.
      */
-    tell(a: Access, chat: string, text: string, o: { from: string; outside: boolean; asked: boolean; yes?: true }): () => void {
+    tell(a: Access, chat: string, text: string, o: { from: string; outside: boolean; asked: boolean; yes?: true; theirs?: string[] }): () => void {
       const t = find(a, chat), db = chats.open(a)
       if (!text.trim()) throw new Refused("Say what to pass on.")
       if (!o.yes && isHeld(t)) throw new Refused("It was stopped, and goes on only if the person wants that. Ask them.")
       const together = db.prepare("SELECT together FROM tasks WHERE chat = ?").get(chat)!.together as string | null
       if (together !== null) (o.asked ? anew : repair)(db, together)
-      as("bot", () => takeUp(db, t, fenirSays(db, chat, { kind: "told", from: o.from }, { now: now(), text, wakes: true, outside: o.outside }).created))
+      as("bot", () => takeUp(db, t, fenirSays(db, chat, { kind: "told", from: o.from, ...(o.theirs?.length ? { asked: o.theirs } : {}) } satisfies Card, { now: now(), text, wakes: true, outside: o.outside }).created))
       return () => { chats.saved(a.space); answers?.heard(a, chat); next(a) }
     },
     /** What it did stays, and a message goes on with it. */
