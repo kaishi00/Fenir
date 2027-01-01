@@ -67,10 +67,12 @@ export const toldWith = (db: Db) => {
 /** Of `files f`: no newer version of it is there. */
 export const newest = "(f.first IS NULL OR f.rowid = (SELECT max(rowid) FROM files v WHERE v.first = f.first))"
 type Made = Extract<Did, { kind: "made" }>
-/** A file that a bot made, as it is now. Without a `source` it came from a page in its browser. `page`: so did one that is gone. */
-export function madeNow(db: Db, id: string, page = false): Made {
-  const f = db.prepare(`SELECT name, size, source, ${newest} AS newest FROM files f WHERE id = ?`).get(id)
-  return f ? { kind: "made", file: id, name: f.name as string, size: f.size as number, source: f.source as Writing | null, ...(f.newest ? {} : { newer: true }) } : { kind: "made", file: id, name: null, size: 0, source: page ? null : "text" }
+/** A file that a bot made, as it is now. Without a `source` it came from a page in its browser, or from its folder. `got`: so did one that is gone. */
+export function madeNow(db: Db, id: string, got = false): Made {
+  const f = db.prepare(`SELECT name, size, type, wide, high, source, ${newest} AS newest, EXISTS (SELECT 1 FROM messages m, json_each(m.did) d WHERE m.id = f.made AND m.did IS NOT NULL AND d.value ->> 'id' = f.id AND d.value ->> 'folder' = 1) AS folder FROM files f WHERE id = ?`).get(id)
+  if (!f) return { kind: "made", file: id, name: null, size: 0, source: got ? null : "text" }
+  const shows = f.source === null && f.type !== null ? { type: f.type as string, ...(f.wide === null ? {} : { wide: f.wide as number, high: f.high as number }) } : {}
+  return { kind: "made", file: id, name: f.name as string, size: f.size as number, source: f.source as Writing | null, ...(f.newest ? {} : { newer: true }), ...(f.folder ? { folder: true } : {}), ...shows }
 }
 /** What a task made or got from a page, of each file the last version from there. */
 export const madeIn = (db: Db, chat: string | null): Made[] => db.prepare("SELECT max(f.rowid), f.id FROM files f JOIN messages m ON m.id = f.made WHERE m.chat = ? GROUP BY coalesce(f.first, f.id) ORDER BY 1").all(chat).map((f) => madeNow(db, f.id as string))

@@ -47,6 +47,16 @@ export function bare(jpeg: Buffer): { bytes: Buffer; wide: number; high: number 
   }
   return undefined
 }
+/** With more points than this, a picture takes too much of a phone to be shown by itself. */
+const mostPoints = 50e6
+/** How large a picture is, for those that browsers show. Undefined if it doesn't say. */
+export function sizeIn(b: Buffer, type: string): { wide: number; high: number } | undefined {
+  const word = (at: number) => b.toString("latin1", at, at + 4)
+  const [wide, high] = type === "image/jpeg" ? Object.values(bare(b) ?? {}).slice(1) as number[]
+    : b.length < 30 ? [] : type === "image/png" ? [b.readUInt32BE(16), b.readUInt32BE(20)] : type === "image/gif" ? [b.readUInt16LE(6), b.readUInt16LE(8)] : type !== "image/webp" ? []
+    : word(12) === "VP8X" ? [b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1] : word(12) === "VP8L" ? [(b.readUInt32LE(21) & 0x3fff) + 1, (b.readUInt32LE(21) >>> 14 & 0x3fff) + 1] : word(12) === "VP8 " ? [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff] : []
+  return wide && high && wide * high <= mostPoints ? { wide, high } : undefined
+}
 /** Kinds that a browser may be told of. Any other is only bytes to it. */
 const known = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"])
 export const harmless = (type: string) => known.has(type) || isMedia(type)

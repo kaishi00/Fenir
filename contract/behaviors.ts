@@ -350,6 +350,10 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot can read a file it was given in all of that bot's chats. The person's other bots can't until the person gives it to them or names it to them, and nobody else's ever can.",
     joined: true,
   },
+  "file.give": {
+    promise: "A bot can give its person files that its commands made, only from that chat's own folder. Pictures show and sound and video play below its answer, and any other can be downloaded.",
+    joined: true,
+  },
   "file.make": {
     promise: "A bot can make a file that the person can open and download, and a change makes a new version.",
     joined: true,
@@ -362,7 +366,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "What is said in a recording is written out on Fenir's own computer, and its bot gets it as text with times. The message shows how far that is, and nothing else waits for it. A wrong language can be corrected, and one can go on without.",
   },
   "file.seen": {
-    promise: "A bot whose model can see gets pictures out of a video with their moments, one a second or spread over a longer one, beside what is said in it.",
+    promise: "A bot whose model can see gets pictures out of a video with their moments, one a second or spread over a longer one, beside what is said in it. It can look at more of it from any moment.",
   },
   "chat.voice": {
     promise: "What a person speaks into Fenir is in the chat at once, and its words appear with it. They count as the person's own, like typed ones.",
