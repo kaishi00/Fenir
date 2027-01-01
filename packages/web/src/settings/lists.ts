@@ -1,6 +1,6 @@
 // What the settings, the page for skills and others show from the server: devices, people, invitations, the web, repositories, how much room files take, where models come from and what they took. The copy from
 // last time is there at once, and the server is asked only while one looks at it, and again only when it says that something changed.
-import { id, integer, list, object, parseAccounts, parseCarried, parseHearing, parseInbox, parseLargest, parseMeaning, parseModel, parseNewer, parsePortion, parseRepositories, parseSchedules, parseSkills, parseSpaces, parseSpent, parseWeb, text, type Account, type Carried, type HearingState, type InInbox, type Largest, type MeaningState, type ModelRef, type NewerState, type Portion, type Repository, type Schedule, type Skill, type Space, type Spent, type Web, type Zones } from "@fenir/protocol"
+import { id, integer, list, object, parseAccounts, parseCarried, parseHearing, parseInbox, parseLargest, parseMeaning, parseModel, parseNewer, parsePortion, parseRepositories, parseSchedules, parseSkills, parseSpaces, parseSpent, parseWeb, text, type Account, type Carried, type HearingState, type InInbox, type Largest, type MeaningState, type ModelRef, type NewerState, type Portion, type Repository, type Schedule, type Skill, type Space, type Spent, type Update, type Web, type Zones } from "@fenir/protocol"
 import { useEffect } from "react"
 import { line, onUpdate } from "../chats/connection.ts"
 import { getting, me } from "../me.ts"
@@ -100,14 +100,16 @@ async function load(name: Name): Promise<void> {
   // It may also have changed again meanwhile, and then the next answer is the one that counts.
   if (old.has(name) && (line.get().on || !wait)) setTimeout(() => void load(name), wait)
 }
+/** Whether what goes with each message, or how much room a model has, can be another one now: with another model, other skills or rights, or once the provider counted. */
+export const changesRoom = (u: Update): boolean => u.kind === "bot" || u.kind === "chat" || (u.kind === "message" && u.message.from === "model" && u.message.state !== "writing") || (u.kind === "changed" && ["skills", "models", "web", "files"].includes(u.what))
 onUpdate((u) => {
   // From here on changes are told. What was loaded before may have missed some.
   if (u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind") for (const name of names) refresh(name)
   if (u.kind === "message" && u.message.from === "model" && u.message.state !== "writing") { refresh("tokens"); refresh("web") } // how often it searched
-  if (u.kind === "bot") refresh("room") // another model has other room
+  if (changesRoom(u)) refresh("room")
   if (u.kind === "bot-gone") for (const name of ["schedules", "inbox"] as const) refresh(name)
   if (u.kind !== "changed") return
-  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "repositories" ? ["repositories"] : u.what === "skills" ? ["skills", "room"] : u.what === "web" ? ["web"] : u.what === "files" ? ["space", "largest", "hearing"] : []
+  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "repositories" ? ["repositories"] : u.what === "skills" ? ["skills"] : u.what === "web" ? ["web"] : u.what === "files" ? ["space", "largest", "hearing"] : []
   for (const name of now) refresh(name)
 })
 line.on(() => { if (line.get().on) for (const name of names) void load(name) })

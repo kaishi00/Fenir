@@ -69,13 +69,44 @@ describe("a person's own bots", { tags: ["bot.make"] }, () => {
     await a.send(ana, fenir.chat, "say Hi")
     await a.answered(ana, fenir.chat)
     a.db(ana).prepare("UPDATE requests SET raw = 1000, input = 1300, counted = 'final'").run()
-    assert.equal((await room())[0]!.rate, 1.3)
+    assert.deepEqual((await room()).map((b) => [b.rate, b.judged]), [[1.3, 1.3]])
+    a.db(ana).prepare("UPDATE requests SET input = 800").run()
+    assert.deepEqual((await room()).map((b) => [b.rate, b.judged]), [[0.8, 1]], "Fenir never counts on texts taking less than it estimates")
     await a.ok(ana, "PATCH", `/v1/bots/${fenir.id}`, { instructions: "Plan our meals. ".repeat(50), model: { account: "stand-in", model: "stand-in-small" } })
     const [small] = await room()
     assert.deepEqual([small!.room, small!.rate, small!.rest], [1320, null, one!.rest], "its own texts aren't in the rest, and another model wasn't counted yet")
     assert.deepEqual((await room("?account=stand-in&model=stand-in-small")).map((b) => [b.bot, b.room]), [[null, 1320]], "for one that isn't made yet")
     const ben = a.person("Ben")
     assert.equal((await a.ok(ben, "GET", "/v1/room")).bots.some((b: Carried) => b.bot === fenir.id), false)
+  })
+
+  test("a session says it for its own model, and a bot that isn't made yet for itself and not for one that there is", { tags: ["bot.texts"] }, async (t) => {
+    const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), [fenir] = await a.bots(ana) as [Bot], room = async (query: string) => ((await a.ok(ana, "GET", `/v1/room?${query}`)).bots as Carried[])[0]!
+    await a.ok(ana, "PATCH", `/v1/bots/${fenir.id}`, { model: { account: "stand-in", model: "stand-in" } })
+    const chat = (await a.ok(ana, "POST", "/v1/chats", { id: randomUUID(), bot: fenir.id, model: { account: "stand-in", model: "stand-in-small" } })).chat.id as string
+    assert.deepEqual([(await room(`chat=${fenir.chat}`)).model.model, (await room(`chat=${chat}`)).model.model, (await room(`chat=${chat}`)).room], ["stand-in", "stand-in-small", 1320])
+    const fresh = await room("account=stand-in&model=stand-in"), had = await a.ok(ana, "GET", "/v1/bots")
+    await a.ok(ana, "POST", "/v1/skills", { id: randomUUID(), bots: [fenir.id], name: "meals", description: "For planning a week of meals", instructions: "Plan it." })
+    await a.ok(ana, "PATCH", `/v1/bots/${fenir.id}`, { web: false })
+    assert.deepEqual(await room("account=stand-in&model=stand-in"), fresh)
+    assert.equal((await a.ok(ana, "GET", "/v1/bots")).bots.length, had.bots.length, "and none was made for it")
+    const made = (await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Kiki", face: null, model: { account: "stand-in", model: "stand-in" } })).bot as Bot
+    assert.ok(Math.abs((await room(`chat=${made.chat}`)).rest - fresh.rest) <= 1, "it was right")
+  })
+
+  test("a message that is too long itself is what is named, however long the texts are", { tags: ["bot.texts"] }, async (t) => {
+    const { a, ana, fenir } = await setup(t)
+    await a.ok(ana, "PATCH", `/v1/bots/${fenir.id}`, { instructions: "Plan our meals. ".repeat(200).trim(), model: { account: "stand-in", model: "stand-in-small" } })
+    const sent = await a.call(ana, "POST", `/v1/chats/${fenir.chat}/messages`, { id: randomUUID(), text: "Long ".repeat(2000) })
+    assert.match(JSON.stringify(sent.body), /This message is too long for Small stand-in/)
+  })
+
+  test("a very long text can be changed again", { tags: ["bot.texts"] }, async (t) => {
+    const { a, ana, fenir } = await setup(t), was = "Plan it. ".repeat(70_000).trim()
+    await a.ok(ana, "PUT", "/v1/profile", { text: was, was: "" })
+    assert.equal((await a.ok(ana, "PUT", "/v1/profile", { text: `${was} Now.`, was })).text, `${was} Now.`)
+    await a.ok(ana, "PATCH", `/v1/bots/${fenir.id}`, { instructions: was })
+    await a.ok(ana, "PATCH", `/v1/bots/${fenir.id}`, { instructions: `${was} Now.`, was: { instructions: was } })
   })
 
   test("the list of a bot's skills counts as well", { tags: ["bot.texts"] }, async (t) => {

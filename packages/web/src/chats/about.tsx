@@ -22,7 +22,7 @@ import { ModelMenu } from "./model.tsx"
 import { Slide } from "./slide.tsx"
 import { app, askMine, left, Over, putChat, same, sessions, take } from "./state.ts"
 import { AboutTask, isTask } from "./tasks.tsx"
-import { Costs, Fate, hints, LongText, tokensIn } from "./texts.tsx"
+import { Costs, Fate, hints, LongText, tokensIn, useCarried } from "./texts.tsx"
 
 export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   if (!bot) return null
@@ -30,7 +30,7 @@ export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
     <Who key={bot.id} bot={bot} />
     {isTask(chat) && <AboutTask key={`task ${chat.id}`} chat={chat} />}
     {chat.kind !== "bot-chat" && <Session key={chat.id} chat={chat} bot={bot} />}
-    <Texts key={`texts ${bot.id}`} bot={bot} />
+    <Texts key={`texts ${bot.id}`} bot={bot} chat={isTask(chat) ? bot.chat : chat.id} />
     <Web key={`web ${bot.id}`} bot={bot} />
     <Default key={`model ${bot.id}`} bot={bot} />
     <ForTasks key={`task model ${bot.id}`} bot={bot} />
@@ -54,8 +54,8 @@ function Who({ bot }: { bot: Bot }) {
   </section>
 }
 /** What goes with every message to it. Each opens in place. */
-function Texts({ bot }: { bot: Bot }) {
-  const what = useEdit(`${bot.id} instructions`).value ?? "", who = useEdit(`${bot.id} personality`).value ?? "", [open, setOpen] = useState<"instructions" | "personality">(), room = useList("room"), about = useList("profile") ?? ""
+function Texts({ bot, chat }: { bot: Bot; chat: string }) {
+  const what = useEdit(`${bot.id} instructions`).value ?? "", who = useEdit(`${bot.id} personality`).value ?? "", [open, setOpen] = useState<"instructions" | "personality">(), carried = useCarried({ chat }), about = useList("profile") ?? ""
   const row = (id: "instructions" | "personality", name: string, text: string, hint: string) => <div className="drop" data-open={open === id || undefined}>
     <button type="button" className="pick" aria-expanded={open === id} onClick={() => setOpen(open === id ? undefined : id)}><Icon name="down" size={16} /><span className="words">{name}</span>{open !== id && <span className="at">{text ? plain(text.slice(0, 120)) : "Nothing yet"}</span>}</button>
     <Slide open={open === id}>{() => <LongText of={`${bot.id} ${id}`} label={name} unseen hint={hint} versions={`/v1/bots/${bot.id}/versions`} in={id} />}</Slide>
@@ -64,7 +64,7 @@ function Texts({ bot }: { bot: Bot }) {
     {row("instructions", "What it’s for", what, hints.instructions)}
     {row("personality", "Personality", who, hints.personality)}
     <div className="drop to"><a className="pick" {...linkTo({ id: "memory", bot: bot.id })}><Icon name="down" size={16} /><span className="words">What it remembers</span></a></div>
-    <p className="small muted"><Costs here={tokensIn(what, who)} others={tokensIn(about)} of={room?.find((r) => r.bot === bot.id)} bot={bot.name} /> A change counts from your next message.</p>
+    <p className="small muted"><Costs here={tokensIn(what, who)} others={tokensIn(about)} of={carried} bot={bot.name} /> A change counts from your next message.</p>
   </section>
 }
 /** Whether it may look on the web. Searching also needs the owner to have it on, for everyone. */

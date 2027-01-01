@@ -428,6 +428,12 @@ function sizes(db: Db, chat: string, system: number, { items, whole }: Read, ref
   return { raw, size: (i) => Math.ceil((far ?? 1) * raw(i)) }
 }
 
+/** How far our estimates were off in a chat, which is also what a request with other things in it than the last one is measured by. */
+export function offIn(db: Db, chat: string): number {
+  const r = db.prepare("SELECT input, raw FROM requests WHERE chat = ? AND counted = 'final' AND purpose = 'chat' AND ended IS NOT NULL AND raw > 0 ORDER BY started DESC, rowid DESC LIMIT 1").get(chat) as { input: number; raw: number } | undefined
+  return r ? Math.max(1, r.input / r.raw) : 1
+}
+
 /** What stands in front, by what it is. What is left of it is Fenir's own. */
 function frontOf(size: number, { bot, task, tools = [] }: For, skills: string, summary: string | undefined, said: Words[]): Parts {
   const of: Parts = {}, has = (part: Part, ...texts: (string | undefined)[]) => put(of, part, Math.min(size - total(of), estimate(...texts.map((t) => t ?? ""))))
@@ -450,8 +456,8 @@ function partsOf(front: Parts, items: Item[]): Parts {
   return all
 }
 
-/** What goes with every message beside what the person wrote for the bot and about themselves: Fenir's own rules, its tools and the list of its skills. */
-export const besideTexts = ({ bot: { name }, tools = [], skills }: For): number => systemSize(systemOf({ name }, skills?.(null) ?? "", undefined), tools)
+/** What goes with every message beside what the person wrote for the bot and about themselves: Fenir's own rules, its tools, the list of its skills and the headings of those texts. */
+export const besideTexts = ({ bot: { name }, tools = [], skills }: For): number => systemSize(systemOf({ name, personality: " ", instructions: " ", profile: " " }, skills?.(null) ?? "", undefined), tools)
 const systemSize = (system: string, tools: Tool[]) => estimate(system, ...(tools.length ? [JSON.stringify(tools)] : []))
 
 /**

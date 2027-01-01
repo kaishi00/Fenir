@@ -204,7 +204,7 @@ test("what a person wrote about themselves is there at once, and theirs to chang
 })
 
 /** What the server says of each bot, with room for so many tokens. */
-const room = (page: Page, room: number, bot: string | null = "bot-1") => page.route("**/v1/room*", (r) => r.fulfill({ json: { bots: [{ bot, model: { account: "stand-in", model: "stand-in" }, name: "Stand-in", rest: 1000, rate: 1.5, room }] } }))
+const room = (page: Page, room: number, bot: string | null = "bot-1", rate = 1.5, judged = 1.5) => page.route("**/v1/room*", (r) => r.fulfill({ json: { bots: [{ bot, model: { account: "stand-in", model: "stand-in" }, name: "Stand-in", rest: 1000, rate, judged, room }] } }))
 test("texts can be as long as they need to be, and say what they add and when they leave a model too little room", { tag: "@bot.texts" }, async ({ page, open }) => {
   await room(page, 10_000)
   const saved: string[] = []
@@ -219,6 +219,18 @@ test("texts can be as long as they need to be, and say what they add and when th
   await expect(page.getByText(/^Stand-in can’t answer like this: .* Nothing is cut off\./)).toBeVisible()
   await button(page, "Save").click() // it is theirs to decide
   await expect.poll(() => saved.map((x) => x.length)).toEqual([40_000])
+})
+
+test("whether texts fit is said as the server decides it, and for the model of the chat beside it", { tag: "@bot.texts" }, async ({ page, open: start }) => {
+  const asked: string[] = []
+  page.on("request", (r) => { const u = new URL(r.url()); if (u.pathname === "/v1/room" && u.search) asked.push(u.search) })
+  await room(page, 10_000, "bot-1", 0.8, 1)
+  await start("own-bots", kiko)
+  await open(page, /^What it’s for/)
+  await field(page, "What it’s for").fill("x".repeat(40_000))
+  await expect(page.getByText(/^Stand-in can’t answer like this: /)).toBeVisible() // 11,000 by the server, though the provider would count 8,800
+  await expect(page.getByText(/^Adds about 8,0\d+ tokens/)).toBeVisible()
+  expect(asked).toContain("?chat=chat-2")
 })
 
 test("a new bot says what its texts add for the model that it gets", { tag: "@bot.texts" }, async ({ page, open }) => {

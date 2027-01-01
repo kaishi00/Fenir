@@ -3,9 +3,9 @@ import { object, parseCarried, parseVersions, type Carried, type ModelRef, type 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { move } from "../motion.ts"
 import { useStore } from "../store.ts"
-import { useList } from "../settings/lists.ts"
+import { changesRoom, useList } from "../settings/lists.ts"
 import { say } from "../words.ts"
-import { line } from "./connection.ts"
+import { line, onUpdate } from "./connection.ts"
 import { keepMine, letGoOf, save, type, useEdit, type Key } from "./edits.ts"
 import { Slide } from "./slide.tsx"
 import { app, askMine, Over } from "./state.ts"
@@ -14,10 +14,10 @@ import { dayOf, sameDay, timeOf } from "./when.ts"
 /** The server's own rough count: one for 4 bytes. */
 export const tokensIn = (...texts: string[]): number => Math.ceil(texts.reduce((n, t) => n + new TextEncoder().encode(t.trim()).length, 0) / 4)
 
-/** What texts add to every message, in the measure of the model that reads them, and how much room they leave it. `all`: with all else that goes along. */
-export function weigh({ rate, room, rest }: Carried, here: number, others: number): { adds: number; all: number; room: number | null; left: "enough" | "little" | "none" } {
-  const by = (n: number) => Math.round(n * (rate ?? 1)), all = by(rest + here + others)
-  return { adds: by(here), all, room, left: room === null || all <= room / 2 ? "enough" : all < room ? "little" : "none" }
+/** What texts add to every message, as their model's provider counts them, and how much room they leave. `all`: with all else that goes along, as the server takes it when it decides whether a message fits. */
+export function weigh({ rate, judged, room, rest }: Carried, here: number, others: number): { adds: number; all: number; room: number | null; left: "enough" | "little" | "none" } {
+  const all = Math.ceil((rest + here + others) * judged)
+  return { adds: Math.round(here * (rate ?? 1)), all, room, left: room === null || all <= room / 2 ? "enough" : all < room ? "little" : "none" }
 }
 /** `here`: our estimate of the texts that are being written. `others`: of what else the person wrote that goes along. `of`: the bot and model that read them, if that is known yet. */
 export function Costs({ here, others, of, bot }: { here: number; others: number; of: Carried | undefined; bot: string }) {
@@ -30,16 +30,21 @@ export function Costs({ here, others, of, bot }: { here: number; others: number;
       : say("That leaves {model} little room to work: {bot} starts with about {all, number} of the {room, number} tokens that it can read, before the chat and any files. Make it shorter, or choose a model with more room.", { model, bot, all: w.all, room: w.room })}</span></>}
   </>
 }
-/** What goes along for a bot that isn't made yet, with this model. */
-export function useCarried(model: ModelRef | null): Carried | undefined {
-  const [has, setHas] = useState<Carried>(), ref = model && `account=${encodeURIComponent(model.account)}&model=${encodeURIComponent(model.model)}`
+const asking = new Set<() => void>()
+onUpdate((u) => { if (changesRoom(u) || u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind") for (const f of asking) f() })
+/** What goes along in a chat, or for a bot that isn't made yet, with its model. It is asked for again when something changed it, and when the connection is back. */
+export function useCarried(of: { chat: string } | ModelRef | null): Carried | undefined {
+  const [has, setHas] = useState<{ of: string; it: Carried | undefined }>(), ref = of && new URLSearchParams("chat" in of ? { chat: of.chat } : { account: of.account, model: of.model }).toString()
   useEffect(() => {
-    let on = true
-    setHas(undefined)
-    if (ref) void askMine("GET", `/v1/room?${ref}`).then((x) => { if (on) setHas(parseCarried(x)[0]) }).catch(() => {}) // without it, only what the texts themselves take is said
-    return () => { on = false }
+    if (!ref) return
+    let last = 0, soon: ReturnType<typeof setTimeout> | undefined
+    const load = () => { const mine = ++last; void askMine("GET", `/v1/room?${ref}`).then((x) => { if (mine === last) setHas({ of: ref, it: parseCarried(x)[0] }) }).catch(() => {}) } // without it, only what the texts themselves take is said
+    const again = () => { clearTimeout(soon); soon = setTimeout(load, 200) } // several changes often come together
+    load()
+    asking.add(again)
+    return () => { last = -1; clearTimeout(soon); asking.delete(again) }
   }, [ref])
-  return has
+  return has?.of === ref ? has?.it : undefined
 }
 /** What the person wrote about themselves goes to every bot, so this is about the one that it leaves the least room. */
 export function ProfileCosts({ text }: { text: string }) {

@@ -110,9 +110,9 @@ export const most = { name: 40, line: 300, memory: 300 } as const
 /**
  * What goes with each message to a bot beside what its person wrote for it. `bot`: null for one that isn't made yet.
  * `rest`: Fenir's estimate of its own instructions, the descriptions of tools and the list of skills, in tokens. `rate`: what the provider counted for each token that Fenir estimates,
- * null before it counted any. `room`: how many tokens the model can read, null if nobody said.
+ * null before it counted any. `judged`: what Fenir takes for each of them when it decides whether a message fits. `room`: how many tokens the model can read, null if nobody said.
  */
-export type Carried = { bot: string | null; model: ModelRef; name: string; rest: number; rate: number | null; room: number | null }
+export type Carried = { bot: string | null; model: ModelRef; name: string; rest: number; rate: number | null; judged: number; room: number | null }
 /** A text that was there before, and until when. */
 export type Version = { text: string; until: number }
 const senders = ["person", "model", "fenir"] as const
@@ -351,7 +351,7 @@ function parseMakeup(x: unknown, { final }: Totals): Makeup {
 
 export const parseCarried = (x: unknown): Carried[] => list(object(x, "answer").bots, "bots", (y) => {
   const b = object(y, "bot")
-  return { bot: b.bot === null ? null : id(b.bot), model: parseModel(b.model), name: text(b.name, "name"), rest: integer(b.rest, "rest"), rate: typeof b.rate === "number" && b.rate > 0 ? b.rate : null, room: b.room === null ? null : integer(b.room, "room") }
+  return { bot: b.bot === null ? null : id(b.bot), model: parseModel(b.model), name: text(b.name, "name"), rest: integer(b.rest, "rest"), rate: typeof b.rate === "number" && b.rate > 0 ? b.rate : null, judged: typeof b.judged === "number" && b.judged > 1 ? b.judged : 1, room: b.room === null ? null : integer(b.room, "room") }
 })
 export function parseBot(x: unknown): Bot {
   const b = object(x, "bot")
