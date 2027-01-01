@@ -80,8 +80,8 @@ test("dragging moves the picture along, and never past its end", { tag: "@bot.pi
   expect(Math.round((await img.boundingBox())!.x - was.x)).toBe(-40)
   await page.mouse.move(box.x - 900, box.y + 100, { steps: 4 })
   await page.mouse.up()
-  const now = (await img.boundingBox())!
-  expect(Math.round(now.x + now.width - box.x - box.width)).toBe(0)
+  const now = (await img.boundingBox())!, end = (await stage.boundingBox())! // the page may still have been arriving before
+  expect(Math.round(now.x + now.width - end.x - end.width)).toBe(0)
 })
 
 test("a GIF goes on moving, as long and as often as it did", { tag: "@bot.picture" }, async ({ page, open }) => {
