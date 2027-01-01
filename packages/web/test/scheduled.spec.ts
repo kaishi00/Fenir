@@ -129,7 +129,7 @@ test("what a bot does with a result says that the person wanted it, and leads to
   const card = page.getByRole("article").filter({ hasText: "Kettle prices" })
   await expect(card).toContainText("You wanted Fenir to act on it: say I would take the second one.")
   await expect(card.getByRole("link", { name: "Its schedule" })).toBeVisible()
-  await card.getByRole("link", { name: "Open the task" }).click()
+  await card.getByRole("link", { name: /^Kettle prices/ }).click()
   if (project.name === "phone") await expect(page).toHaveURL(/\/chat\/chat-4$/)
   else await expect(page.getByRole("complementary", { name: "Task" }).getByRole("link", { name: "Open it in a tab" })).toHaveAttribute("href", "/chat/chat-4")
 })
