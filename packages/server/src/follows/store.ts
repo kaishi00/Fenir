@@ -12,7 +12,7 @@ import { isHidden } from "../memory/readable.ts"
 import { looksSecret } from "../memory/secrets.ts"
 import { NotFound, transaction, type Access, type Db } from "../storage.ts"
 import { followsUp } from "./is.ts"
-import { dayMs, firstLook, movedLook, nextLook, timesOf } from "./when.ts"
+import { dayMs, firstLook, hourMs, movedLook, nextLook, timesOf } from "./when.ts"
 
 /** So many letters each may have, since all of them go into requests. */
 export const letters = { what: 200, why: 300, look: 300, known: 600, told: 300 }
@@ -186,3 +186,17 @@ export function openFollows(chats: Chats, o: { now?: () => number } = {}) {
   }
 }
 export type FollowUps = ReturnType<typeof openFollows>
+
+/** Tasks that the bot started by itself for one thing, how many of the last ones failed in a row, and when the newest of those ended. */
+export function failedFor(db: Db, follow: string): { failed: number; ended: number } {
+  const all = db.prepare("SELECT t.state, coalesce(t.ended, h.at) AS ended FROM helps h JOIN tasks t ON t.chat = h.task WHERE h.follow = ? AND h.wake <> '' ORDER BY h.at DESC, h.rowid DESC").all(follow) as { state: string; ended: number }[], worked = all.findIndex((t) => t.state !== "failed")
+  return { failed: worked < 0 ? all.length : worked, ended: all[0]?.ended ?? 0 }
+}
+/** How long after so many failures in a row the next try comes: an hour after two, then 2, 4 and so on. */
+export const waitAfter = (failed: number): number => hourMs * 2 ** (failed - 2)
+/** Has the bot look again when it makes sense to try once more, if it would look later. `none`: also if it wouldn't look at all. In the caller's transaction. */
+export function lookAfterFailure(db: Db, follow: string, now: number, none = false): void {
+  const { failed, ended } = failedFor(db, follow), at = ended + waitAfter(failed)
+  // Once that time has passed, the bot had its chance to try again and chose not to.
+  if (failed && at > now) db.prepare("UPDATE follows SET next = ?1, earliest = iif(exact = 1, ?1, earliest) WHERE id = ?2 AND state IN ('open', 'told') AND (iif(next IS NULL, ?3, next > ?1)) AND (latest IS NULL OR latest >= ?1)").run({ 1: at, 2: follow, 3: Number(none) })
+}

@@ -687,6 +687,27 @@ describe("a bot that helps", () => {
     assert.deepEqual(await h.told(), ["The site doesn’t answer.", "Still nothing.", "I try it once more."])
     assert.deepEqual(await circles(t, Array(5).fill("fail")), [0, 0, 0, 0, 0])
   })
+  test("one that fails after the look has it look again by itself", async (t) => {
+    const h = await setup(t, { looks: (r, n) => (n % 2 ? start(r, { title: `Try ${n}`, goal: n < 7 ? "fail" : "say They work" }) : finish(r, "I try it.")) }), id = await h.promise(h.home, "say Look at the drivers tomorrow", { what: "The drivers", at: "2027-01-05" }), db = h.a.db(h.ana), { ask } = h.a.ai
+    t.mock.method(h.a.ai, "ask", async (r: AskRequest) => { if (r.tools.some((x) => x.name === "end_task")) await until("the look to end", () => h.wakes().every((w) => w.state !== "open")); return ask(r) })
+    const fails = (n: number) => until("it to fail", () => db.prepare("SELECT count(*) AS n FROM tasks WHERE state = 'failed'").get()!.n === n, 5000), next = async () => (await h.one(id))!.next
+    h.clock.now = at("2027-01-05T09:00")
+    await h.ended()
+    await fails(1)
+    assert.equal(await next(), at("2027-01-05T09:30"))
+    h.clock.now = at("2027-01-05T09:30")
+    await h.ended(2)
+    await fails(2)
+    assert.equal(await next(), at("2027-01-05T10:30"))
+    h.clock.now = at("2027-01-05T10:30")
+    await h.ended(3)
+    await fails(3)
+    assert.equal(await next(), at("2027-01-05T12:30"), "also after the last look that it would have had")
+    h.clock.now = at("2027-01-05T12:30")
+    await h.ended(4)
+    await until("the fourth to work", () => db.prepare("SELECT 1 FROM tasks t JOIN helps x ON x.task = t.chat WHERE t.state = 'done'").get() !== undefined, 5000)
+    assert.equal(await next(), null, "nothing failed any more")
+  })
   test("starts none again that the person stopped", async (t) => {
     assert.deepEqual(await circles(t, Array(3).fill("hang"), true), [0, 3, 3])
   })
