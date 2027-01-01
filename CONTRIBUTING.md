@@ -134,7 +134,8 @@ checks. To contain commands, a computer is set up once with
 What people download is made by `scripts/release/bundle.ts`: one folder for each
 system with everything in it, Node too. The Release workflow makes all of them,
 installs each on a bare computer and leaves a signed draft on GitHub, which a
-person publishes. A new version of Node goes in `scripts/release/node.json` with
+person publishes. `install.sh` there gets and installs the one for a Linux or Mac
+computer, and `scripts/setup/fenir.sh` is the command `fenir`. A new version of Node goes in `scripts/release/node.json` with
 its sums from nodejs.org. `scripts/release/setup-keys.mjs`, run by Eric on their own
 computer, makes the keys that releases are signed with.
 
@@ -149,6 +150,13 @@ reader's rules, on a narrow screen and with large text. The first time,
 
     pnpm test:web       # the app in a browser, against recorded answers
     pnpm test:joined    # e2e/: the real server and the real app together
+
+The app for computers is in `packages/desktop`. It shows the same pages, in Electron, whose program a plain
+install leaves out because it is 100 MB. To get it, run the app and test it against a real server:
+
+    node packages/desktop/node_modules/electron/install.js
+    pnpm --filter @fenir/desktop start
+    pnpm test:desktop
 
 What clients are tested against is recorded from the server, in
 `contract/recordings/`. A change that alters it on purpose runs `pnpm record`

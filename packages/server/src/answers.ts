@@ -29,6 +29,7 @@ import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 import { cameSince, type End, type Tasks } from "./tasks.ts"
 import { estimate, partOfAnswer, roomUnknown, settle, sumOf, takenIn, type How } from "./tokens.ts"
 import type { Updates } from "./updates.ts"
+import { dropSteps, keepThought, type Thought } from "./steps.ts"
 import { addedTo, joined, turnsOf } from "./turns.ts"
 import { add, filesIn, goodFilesIn, hold, holdAll, known as knownWaiting, letGo, readyToSteer, take, takeBack, takeNext, takeSteers, waitingIn, type Kept as Waits } from "./waiting.ts"
 
@@ -57,7 +58,7 @@ function close(db: Db, message: string, o: { text: string; state: State; problem
 }
 
 /** An answer that is being written. `id`: its last request, and `sent`: whether that is still open. `text`: all that the person sees, and `before`: what of it was there before that request. `forgot`: how often its bot had forgotten something when that request was made, and `began`: when the answer began. `looking`: what is remembered about it, until that is there and the first request is made. `step`: the one that runs, by its number in `step_counts`. */
-type Begun = { looking?: () => Promise<Looked>; forgot: number; began: number; id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; step?: number; /** What its last request had room for, and what it had taken in by then. */ spare: number; taken: number }
+type Begun = { looking?: () => Promise<Looked>; forgot: number; began: number; id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; step?: number; thought?: Thought; /** What its last request had room for, and what it had taken in by then. */ spare: number; taken: number }
 
 /** Whether a chat has a tool now. Asked when a request is made and again when the tool runs, since the person can have changed it. */
 const has = (db: Db, a: Access, chat: string, kind: string, t: Tool): boolean => (kind === "task" ? t.work !== undefined || t.name === "search_memory" && db.prepare("SELECT 1 FROM comings WHERE task = ?").get(chat) !== undefined /* the bot itself does that */ : t.work !== "only") && (t.there?.(a, chat) ?? true)
@@ -243,6 +244,12 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     chats.saved(a.space)
   }
 
+  /** What an answer is doing changed, so apps get it again. */
+  function show(db: Db, a: Access, message: string): void {
+    db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), message)
+    chats.saved(a.space)
+  }
+
   /** Sends one request, and keeps what comes back as it comes. */
   async function ask(db: Db, a: Access, chat: string, b: Begun, signal: AbortSignal): Promise<Answer | Wait> {
     let saving: NodeJS.Timeout | undefined
@@ -250,14 +257,28 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     const { model: _, ...request } = b.request
     const stopped = Promise.withResolvers<never>()
     const stop = () => stopped.reject(signal.reason)
+    const thoughtOut = () => { const live = chats.live.get(b.message); if (live?.thinking !== undefined) { delete live.thinking; show(db, a, b.message) } }
+    delete b.thought
     signal.addEventListener("abort", stop, { once: true })
     try {
       // Whoever stops it can go on at once, however long the provider takes to let go.
       return await Promise.race([stopped.promise, models.ask(a, b.ref, {
         ...request, id: b.id, about: chat, signal,
+        think(text) {
+          if (closed || signal.aborted) return
+          const live = chats.live.get(b.message)
+          b.thought ??= { text: "", started: now(), ended: now() }
+          b.thought.text += text
+          b.thought.ended = now()
+          if (!live || live.thinking !== undefined) return
+          live.thinking = b.thought.started
+          show(db, a, b.message)
+        },
+        calls: () => { if (!closed && !signal.aborted) thoughtOut() },
         write(text) {
           if (closed || signal.aborted || !text) return
           const at = b.text.length, live = chats.live.get(b.message)
+          thoughtOut()
           if (at && b.text === b.before) text = `\n\n${text}`
           b.text += text
           if (live) live.text = b.text
@@ -271,9 +292,10 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
             .run(theirs ?? null, t?.input ?? null, t?.output ?? null, t?.cached ?? null, b.id)
         },
       })])
-    } finally { clearTimeout(saving); signal.removeEventListener("abort", stop) }
+    } finally { clearTimeout(saving); signal.removeEventListener("abort", stop); delete chats.live.get(b.message)?.thinking }
   }
 
+  const thought = (db: Db, b: Begun) => { if (!chats.live.get(b.message)?.private) keepThought(db, b.message, b.thought) }
   /** Saves how an answer ended, and its last request if that is still open. */
   function finish(db: Db, a: Access, chat: string, b: Begun, how: How, end: Parameters<typeof close>[2] & Pick<End, "wait" | "pause" | "stray">): void {
     transaction(db, () => {
@@ -281,7 +303,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       if (b.sent) settled(db, b.id, addedTo(b.before, end.text), how)
       // One that was written while something was forgotten can have that in its thoughts and in what its tools gave. So only what the person sees of it stays, without that.
       const clean = forgotIn(db, chat) === b.began, said = tasks.saidIn(db, chat, b.message)
-      if (!clean) db.prepare("DELETE FROM parts WHERE message = ?").run(b.message)
+      if (clean) thought(db, b)
+      else dropSteps(db, b.message)
       close(db, b.message, clean ? end : { ...end, kept: undefined })
       forgetMade(db, b.message)
       memory?.ended(a, b.message) // first, since a task's report repeats what it says
@@ -353,9 +376,11 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     const text = joined([b.before, said.text])
     transaction(db, () => {
       settled(db, b.id, said.text, { state: "done", ended: now(), tokens: said.tokens })
-      db.prepare("UPDATE messages SET text = ? WHERE id = ?").run(text, b.message)
+      // Where each thing it said begins, and where the next one will.
+      if (said.text) db.prepare("UPDATE messages SET text = ?1, said = json_insert(coalesce(said, json_array(?2)), '$[#]', ?3), n = ?4 WHERE id = ?5").run({ 1: text, 2: text.length - said.text.length, 3: text.length + 2, 4: nextN(db), 5: b.message })
       if (tasks.is(db, chat)) touch(db, chat) // the list of tasks says what each said last
       if (forgotIn(db, chat) !== b.forgot) return // none of them runs, and the model is asked anew
+      thought(db, b)
       let nr = Number(db.prepare("SELECT coalesce(max(nr), 0) AS nr FROM parts WHERE message = ?").get(b.message)!.nr)
       db.prepare("INSERT INTO parts (message, nr, kept, text) VALUES (?, ?, ?, ?)").run(b.message, ++nr, said.kept, said.text)
       for (const c of calls) {
@@ -365,6 +390,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       }
     })
     Object.assign(b, { sent: false, before: text, text })
+    delete b.thought // it is saved, and what ends the answer from here on would save it again
   }
 
   /** Runs one tool. What went wrong in it is told to the model, and to the log only what kind of thing it was. */
@@ -432,6 +458,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         const b = r.writing!
         const no = refusal(db, chat, c, doesOf(c))
         b.step = step(db, b.message, c)
+        db.prepare("UPDATE parts SET started = ?2 WHERE message = ?1 AND nr = (SELECT min(nr) FROM parts WHERE message = ?1 AND call IS NOT NULL AND result IS NULL)").run({ 1: b.message, 2: now() })
+        show(db, a, b.message)
         if (forgotIn(db, chat) !== b.forgot) return { text: "This didn't run.", failed: true }
         if (no) return { text: no, failed: true, refused: true } satisfies Gave
         r.news = new AbortController()
@@ -457,11 +485,11 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
           db.prepare("UPDATE step_counts SET tokens = ? WHERE message = ? AND nr = ?").run(estimate(text), message, nr)
           delete b.step
           // In order, since a model can give two calls the same ID.
-          const part = db.prepare("UPDATE parts SET result = ?2, failed = ?3 WHERE message = ?1 AND nr = (SELECT min(nr) FROM parts WHERE message = ?1 AND call IS NOT NULL AND result IS NULL) RETURNING nr").get({ 1: message, 2: text, 3: Number(given.failed ?? false) })!
+          const part = db.prepare("UPDATE parts SET result = ?2, failed = ?3, ms = max(0, ?4 - started) WHERE message = ?1 AND nr = (SELECT min(nr) FROM parts WHERE message = ?1 AND call IS NOT NULL AND result IS NULL) RETURNING nr").get({ 1: message, 2: text, 3: Number(given.failed ?? false), 4: now() })!
           if (given.picture) looks.add(message, part.nr as number, given.picture)
           if (given.did) addDid(db, message, given.did)
         })
-        if (given.did) chats.saved(a.space)
+        show(db, a, message)
         reader.look(a, chat) // one answer can fill the room by itself
       },
     })

@@ -253,6 +253,39 @@
         "model": "stand-in"
        },
        "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "make_file",
+         "of": "Garden plan.docx",
+         "started": 1767603960000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 9,
+       "created": 1767603960001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
        "did": [
         {
          "kind": "made",
@@ -261,7 +294,21 @@
          "size": 3475,
          "source": "markdown"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "make_file",
+         "of": "Garden plan.docx",
+         "started": 1767603960000
+        }
+       }
       }
      }
     },
@@ -272,14 +319,51 @@
      }
     },
     {
-     "place": "place-7",
+     "place": "place-8",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 10,
+       "created": 1767603960001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "made",
+         "file": "file-1",
+         "name": "Garden plan.docx",
+         "size": 3475,
+         "source": "markdown"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-9",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 9,
+       "n": 11,
        "title": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Gar…",
        "model": {
         "account": "stand-in",
@@ -331,14 +415,14 @@
      }
     },
     {
-     "place": "place-8",
+     "place": "place-10",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 10,
+       "n": 12,
        "title": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Gar…",
        "model": {
         "account": "stand-in",
@@ -354,13 +438,13 @@
      }
     },
     {
-     "place": "place-9",
+     "place": "place-11",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 11,
+       "n": 13,
        "created": 1767603960001,
        "text": "Here is the plan.",
        "from": "model",
@@ -385,7 +469,16 @@
          "size": 3475,
          "source": "markdown"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     }
@@ -405,7 +498,7 @@
     "message": {
      "id": "message-3",
      "chat": "chat-2",
-     "n": 12,
+     "n": 14,
      "created": 1767604020000,
      "text": "use make_file 1 {\"name\":\"Costs.xlsx\",\"content\":\"Item,Count,Price,Sum\\nBeans,3,€1.50,=B2*C2\\nSoil,2,€12.90,=B3*C3\\nTotal,,,=SUM(D2:D3)\"} // say And what it costs.",
      "from": "person"
@@ -415,13 +508,13 @@
   {
    "updates": [
     {
-     "place": "place-10",
+     "place": "place-12",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-3",
        "chat": "chat-2",
-       "n": 12,
+       "n": 14,
        "created": 1767604020000,
        "text": "use make_file 1 {\"name\":\"Costs.xlsx\",\"content\":\"Item,Count,Price,Sum\\nBeans,3,€1.50,=B2*C2\\nSoil,2,€12.90,=B3*C3\\nTotal,,,=SUM(D2:D3)\"} // say And what it costs.",
        "from": "person"
@@ -429,14 +522,14 @@
      }
     },
     {
-     "place": "place-11",
+     "place": "place-13",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 14,
+       "n": 16,
        "title": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Gar…",
        "model": {
         "account": "stand-in",
@@ -452,13 +545,13 @@
      }
     },
     {
-     "place": "place-12",
+     "place": "place-14",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 15,
+       "n": 17,
        "created": 1767604020001,
        "text": "",
        "from": "model",
@@ -471,13 +564,46 @@
      }
     },
     {
-     "place": "place-13",
+     "place": "place-15",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 16,
+       "n": 18,
+       "created": 1767604020001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "make_file",
+         "of": "Costs.xlsx",
+         "started": 1767604020000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-16",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 19,
        "created": 1767604020001,
        "text": "",
        "from": "model",
@@ -494,7 +620,21 @@
          "size": 3196,
          "source": "table"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "make_file",
+         "of": "Costs.xlsx",
+         "started": 1767604020000
+        }
+       }
       }
      }
     },
@@ -505,14 +645,51 @@
      }
     },
     {
-     "place": "place-14",
+     "place": "place-17",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 20,
+       "created": 1767604020001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "made",
+         "file": "file-2",
+         "name": "Costs.xlsx",
+         "size": 3196,
+         "source": "table"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-18",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 17,
+       "n": 21,
        "title": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Gar…",
        "model": {
         "account": "stand-in",
@@ -564,14 +741,14 @@
      }
     },
     {
-     "place": "place-15",
+     "place": "place-19",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 18,
+       "n": 22,
        "title": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Gar…",
        "model": {
         "account": "stand-in",
@@ -587,13 +764,13 @@
      }
     },
     {
-     "place": "place-16",
+     "place": "place-20",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 19,
+       "n": 23,
        "created": 1767604020001,
        "text": "And what it costs.",
        "from": "model",
@@ -618,7 +795,16 @@
          "size": 3196,
          "source": "table"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     }
@@ -638,7 +824,7 @@
     "message": {
      "id": "message-5",
      "chat": "chat-2",
-     "n": 20,
+     "n": 24,
      "created": 1767604080000,
      "text": "use make_file 1 {\"name\":\"Label.html\",\"content\":\"<h1>Beans</h1>\"} // say A label for the bed.",
      "from": "person"
@@ -648,13 +834,13 @@
   {
    "updates": [
     {
-     "place": "place-17",
+     "place": "place-21",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-5",
        "chat": "chat-2",
-       "n": 20,
+       "n": 24,
        "created": 1767604080000,
        "text": "use make_file 1 {\"name\":\"Label.html\",\"content\":\"<h1>Beans</h1>\"} // say A label for the bed.",
        "from": "person"
@@ -662,14 +848,14 @@
      }
     },
     {
-     "place": "place-18",
+     "place": "place-22",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 22,
+       "n": 26,
        "title": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Gar…",
        "model": {
         "account": "stand-in",
@@ -685,13 +871,13 @@
      }
     },
     {
-     "place": "place-19",
+     "place": "place-23",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 23,
+       "n": 27,
        "created": 1767604080001,
        "text": "",
        "from": "model",
@@ -704,13 +890,46 @@
      }
     },
     {
-     "place": "place-20",
+     "place": "place-24",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 24,
+       "n": 28,
+       "created": 1767604080001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "make_file",
+         "of": "Label.html",
+         "started": 1767604080000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-25",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 29,
        "created": 1767604080001,
        "text": "",
        "from": "model",
@@ -727,7 +946,21 @@
          "size": 14,
          "source": "page"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "make_file",
+         "of": "Label.html",
+         "started": 1767604080000
+        }
+       }
       }
      }
     },
@@ -738,14 +971,51 @@
      }
     },
     {
-     "place": "place-21",
+     "place": "place-26",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 30,
+       "created": 1767604080001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "made",
+         "file": "file-3",
+         "name": "Label.html",
+         "size": 14,
+         "source": "page"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-27",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 25,
+       "n": 31,
        "title": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Gar…",
        "model": {
         "account": "stand-in",
@@ -797,14 +1067,14 @@
      }
     },
     {
-     "place": "place-22",
+     "place": "place-28",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 26,
+       "n": 32,
        "title": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Gar…",
        "model": {
         "account": "stand-in",
@@ -820,13 +1090,13 @@
      }
     },
     {
-     "place": "place-23",
+     "place": "place-29",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 27,
+       "n": 33,
        "created": 1767604080001,
        "text": "A label for the bed.",
        "from": "model",
@@ -851,7 +1121,16 @@
          "size": 14,
          "source": "page"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     }
@@ -871,7 +1150,7 @@
     "message": {
      "id": "message-7",
      "chat": "chat-2",
-     "n": 28,
+     "n": 34,
      "created": 1767604140000,
      "text": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Garden 2027\\n\\nSow the **beans** from the middle of May.\\n\\n- [x] Seeds\\n- [ ] Soil\\n- [ ] Water\",\"replaces\":\"Garden plan.docx\"} // say Now with the water.",
      "from": "person"
@@ -881,13 +1160,13 @@
   {
    "updates": [
     {
-     "place": "place-24",
+     "place": "place-30",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-7",
        "chat": "chat-2",
-       "n": 28,
+       "n": 34,
        "created": 1767604140000,
        "text": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Garden 2027\\n\\nSow the **beans** from the middle of May.\\n\\n- [x] Seeds\\n- [ ] Soil\\n- [ ] Water\",\"replaces\":\"Garden plan.docx\"} // say Now with the water.",
        "from": "person"
@@ -895,14 +1174,14 @@
      }
     },
     {
-     "place": "place-25",
+     "place": "place-31",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 30,
+       "n": 36,
        "title": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Gar…",
        "model": {
         "account": "stand-in",
@@ -918,13 +1197,13 @@
      }
     },
     {
-     "place": "place-26",
+     "place": "place-32",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 31,
+       "n": 37,
        "created": 1767604140001,
        "text": "",
        "from": "model",
@@ -937,13 +1216,46 @@
      }
     },
     {
-     "place": "place-27",
+     "place": "place-33",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 38,
+       "created": 1767604140001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "make_file",
+         "of": "Garden plan.docx",
+         "started": 1767604140000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-34",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 32,
+       "n": 39,
        "created": 1767603960001,
        "text": "Here is the plan.",
        "from": "model",
@@ -969,19 +1281,28 @@
          "source": "markdown",
          "newer": true
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-28",
+     "place": "place-35",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 33,
+       "n": 40,
        "title": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Gar…",
        "model": {
         "account": "stand-in",
@@ -997,13 +1318,13 @@
      }
     },
     {
-     "place": "place-29",
+     "place": "place-36",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 34,
+       "n": 41,
        "created": 1767604140001,
        "text": "",
        "from": "model",
@@ -1020,7 +1341,21 @@
          "size": 3482,
          "source": "markdown"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "make_file",
+         "of": "Garden plan.docx",
+         "started": 1767604140000
+        }
+       }
       }
      }
     },
@@ -1031,14 +1366,51 @@
      }
     },
     {
-     "place": "place-30",
+     "place": "place-37",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 42,
+       "created": 1767604140001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "made",
+         "file": "file-4",
+         "name": "Garden plan.docx",
+         "size": 3482,
+         "source": "markdown"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-38",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 35,
+       "n": 43,
        "title": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Gar…",
        "model": {
         "account": "stand-in",
@@ -1090,14 +1462,14 @@
      }
     },
     {
-     "place": "place-31",
+     "place": "place-39",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 36,
+       "n": 44,
        "title": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Gar…",
        "model": {
         "account": "stand-in",
@@ -1113,13 +1485,13 @@
      }
     },
     {
-     "place": "place-32",
+     "place": "place-40",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 37,
+       "n": 45,
        "created": 1767604140001,
        "text": "Now with the water.",
        "from": "model",
@@ -1144,7 +1516,16 @@
          "size": 3482,
          "source": "markdown"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     }
@@ -1469,7 +1850,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 32,
+      "n": 39,
       "created": 1767603960001,
       "text": "Here is the plan.",
       "from": "model",
@@ -1495,12 +1876,21 @@
         "source": "markdown",
         "newer": true
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "make_file",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
      },
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 12,
+      "n": 14,
       "created": 1767604020000,
       "text": "use make_file 1 {\"name\":\"Costs.xlsx\",\"content\":\"Item,Count,Price,Sum\\nBeans,3,€1.50,=B2*C2\\nSoil,2,€12.90,=B3*C3\\nTotal,,,=SUM(D2:D3)\"} // say And what it costs.",
       "from": "person"
@@ -1508,7 +1898,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 19,
+      "n": 23,
       "created": 1767604020001,
       "text": "And what it costs.",
       "from": "model",
@@ -1533,12 +1923,21 @@
         "size": 3196,
         "source": "table"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "make_file",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
      },
      {
       "id": "message-5",
       "chat": "chat-2",
-      "n": 20,
+      "n": 24,
       "created": 1767604080000,
       "text": "use make_file 1 {\"name\":\"Label.html\",\"content\":\"<h1>Beans</h1>\"} // say A label for the bed.",
       "from": "person"
@@ -1546,7 +1945,7 @@
      {
       "id": "message-6",
       "chat": "chat-2",
-      "n": 27,
+      "n": 33,
       "created": 1767604080001,
       "text": "A label for the bed.",
       "from": "model",
@@ -1571,12 +1970,21 @@
         "size": 14,
         "source": "page"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "make_file",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
      },
      {
       "id": "message-7",
       "chat": "chat-2",
-      "n": 28,
+      "n": 34,
       "created": 1767604140000,
       "text": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Garden 2027\\n\\nSow the **beans** from the middle of May.\\n\\n- [x] Seeds\\n- [ ] Soil\\n- [ ] Water\",\"replaces\":\"Garden plan.docx\"} // say Now with the water.",
       "from": "person"
@@ -1584,7 +1992,7 @@
      {
       "id": "message-8",
       "chat": "chat-2",
-      "n": 37,
+      "n": 45,
       "created": 1767604140001,
       "text": "Now with the water.",
       "from": "model",
@@ -1609,7 +2017,16 @@
         "size": 3482,
         "source": "markdown"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "make_file",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
      }
     ],
     "next": null
@@ -1626,13 +2043,13 @@
   {
    "updates": [
     {
-     "place": "place-33",
+     "place": "place-41",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 40,
+       "n": 48,
        "created": 1767603960001,
        "text": "Here is the plan.",
        "from": "model",
@@ -1657,18 +2074,27 @@
          "size": 0,
          "source": "text"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-34",
+     "place": "place-42",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 44,
+       "n": 52,
        "created": 1767604140001,
        "text": "Now with the water.",
        "from": "model",
@@ -1693,19 +2119,28 @@
          "size": 0,
          "source": "text"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "make_file",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-35",
+     "place": "place-43",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 45,
+       "n": 53,
        "title": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Gar…",
        "model": {
         "account": "stand-in",
@@ -1805,7 +2240,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 40,
+      "n": 48,
       "created": 1767603960001,
       "text": "Here is the plan.",
       "from": "model",
@@ -1830,12 +2265,21 @@
         "size": 0,
         "source": "text"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "make_file",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
      },
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 12,
+      "n": 14,
       "created": 1767604020000,
       "text": "use make_file 1 {\"name\":\"Costs.xlsx\",\"content\":\"Item,Count,Price,Sum\\nBeans,3,€1.50,=B2*C2\\nSoil,2,€12.90,=B3*C3\\nTotal,,,=SUM(D2:D3)\"} // say And what it costs.",
       "from": "person"
@@ -1843,7 +2287,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 19,
+      "n": 23,
       "created": 1767604020001,
       "text": "And what it costs.",
       "from": "model",
@@ -1868,12 +2312,21 @@
         "size": 3196,
         "source": "table"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "make_file",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
      },
      {
       "id": "message-5",
       "chat": "chat-2",
-      "n": 20,
+      "n": 24,
       "created": 1767604080000,
       "text": "use make_file 1 {\"name\":\"Label.html\",\"content\":\"<h1>Beans</h1>\"} // say A label for the bed.",
       "from": "person"
@@ -1881,7 +2334,7 @@
      {
       "id": "message-6",
       "chat": "chat-2",
-      "n": 27,
+      "n": 33,
       "created": 1767604080001,
       "text": "A label for the bed.",
       "from": "model",
@@ -1906,12 +2359,21 @@
         "size": 14,
         "source": "page"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "make_file",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
      },
      {
       "id": "message-7",
       "chat": "chat-2",
-      "n": 28,
+      "n": 34,
       "created": 1767604140000,
       "text": "use make_file 1 {\"name\":\"Garden plan.docx\",\"content\":\"# Garden 2027\\n\\nSow the **beans** from the middle of May.\\n\\n- [x] Seeds\\n- [ ] Soil\\n- [ ] Water\",\"replaces\":\"Garden plan.docx\"} // say Now with the water.",
       "from": "person"
@@ -1919,7 +2381,7 @@
      {
       "id": "message-8",
       "chat": "chat-2",
-      "n": 44,
+      "n": 52,
       "created": 1767604140001,
       "text": "Now with the water.",
       "from": "model",
@@ -1944,7 +2406,16 @@
         "size": 0,
         "source": "text"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "make_file",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
      }
     ],
     "next": null

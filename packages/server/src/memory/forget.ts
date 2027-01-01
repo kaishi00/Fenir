@@ -144,7 +144,10 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   if (!memories.length && !elsewhere.length && !sources.length && !facts.some((f) => f.length)) return undefined // nobody said what
   const lines = could<{ message: string; nr: number; text: string }>(db, "SELECT g.message, g.nr, g.text FROM given g JOIN messages m ON m.id = g.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?", "g.text", facts, bot), says = about(db, facts, lines.map((l) => l.text), Infinity)
   // Whatever a tool was given or gave goes as a whole, so its lines don't have to say it one by one.
-  const used = could<{ chat: string; created: number; text: string }>(db, "SELECT m.chat, m.created, p.text || char(10) || coalesce(p.input, '') || char(10) || coalesce(p.result, '') AS text FROM parts p JOIN messages m ON m.id = p.message JOIN chats c ON c.id = m.chat WHERE c.bot = ? AND NOT (m.state = 'writing' AND p.result IS NULL)", "(p.text || char(10) || coalesce(p.input, '') || char(10) || coalesce(p.result, ''))", facts, bot), holds = about(db, facts, used.map((u) => u.text))
+  const used = could<{ chat: string; created: number; text: string }>(db, "SELECT m.chat, m.created, p.text || char(10) || coalesce(p.input, '') || char(10) || coalesce(p.result, '') AS text FROM parts p JOIN messages m ON m.id = p.message JOIN chats c ON c.id = m.chat WHERE c.bot = ? AND NOT (m.state = 'writing' AND p.result IS NULL)", "(p.text || char(10) || coalesce(p.input, '') || char(10) || coalesce(p.result, ''))", facts, bot)
+  // Nor does what a model showed of its thinking.
+  used.push(...could<{ chat: string; created: number; text: string }>(db, "SELECT m.chat, m.created, t.text FROM thoughts t JOIN messages m ON m.id = t.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?", "t.text", facts, bot))
+  const holds = about(db, facts, used.map((u) => u.text))
   // What went along of a file that says it. The file can still be read, by who asks for it.
   const told = could<{ message: string; nr: number; name: string; long: string; text: string }>(db, "SELECT x.message, x.nr, x.name, l.id AS long, x.told AS text FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat JOIN long l ON l.file = x.file AND l.bot = c.bot WHERE c.bot = ?", "x.told", facts, bot), tellsIt = new Set(placesIn(db, facts, told.map((x, i) => ({ id: String(i), text: x.text }))).map((p) => Number(p.message)))
   // The message that asked for it can name it in fewer words.
@@ -223,7 +226,11 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
 
 /** What models thought and what their tools gave, from there on. */
 function dropThoughts(db: Db, chat: string, created: number): void {
-  db.prepare("DELETE FROM parts WHERE message IN (SELECT id FROM messages WHERE chat = ? AND created >= ?)").run(chat, created)
+  // Apps show that there were steps.
+  const had = db.prepare("SELECT id FROM messages m WHERE chat = ? AND created >= ? AND (EXISTS (SELECT 1 FROM parts WHERE message = m.id) OR EXISTS (SELECT 1 FROM thoughts WHERE message = m.id))").all(chat, created)
+  for (const m of had) db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), m.id!)
+  if (had.length) touch(db, chat)
+  for (const kind of ["parts", "thoughts"]) db.prepare(`DELETE FROM ${kind} WHERE message IN (SELECT id FROM messages WHERE chat = ? AND created >= ?)`).run(chat, created)
   db.prepare("UPDATE messages SET kept = NULL WHERE chat = ? AND created >= ? AND kept IS NOT NULL").run(chat, created)
   dropSummaries(db, chat, created)
 }
