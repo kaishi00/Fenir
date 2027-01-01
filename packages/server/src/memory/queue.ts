@@ -4,8 +4,10 @@ import { emptyLog, transaction, type Db } from "../storage.ts"
 import { readable } from "./readable.ts"
 import { withoutSecrets } from "./secrets.ts"
 
-/** How long this may hold up everything else. */
-const stretchMs = 8
+/** How long this may hold up everything else. It often runs just after someone wrote something, when their next click comes. `few`: looked up at once, since that takes time too. */
+const stretchMs = 2, few = 50
+/** The same while a bot looks for something, which waits for this. */
+const searchMs = 8
 
 /** Puts one in. */
 function put(db: Db): (message: string, text: string) => void {
@@ -21,20 +23,20 @@ export function indexSome(db: Db): boolean {
   if (!db.prepare("SELECT 1 FROM to_index UNION ALL SELECT 1 FROM to_unindex LIMIT 1").get()) return cleared(db)
   const all = transaction(db, () => {
     const end = performance.now() + stretchMs, one = put(db)
-    const some = db.prepare("SELECT t.message, m.text FROM to_index t JOIN messages m ON m.id = t.message ORDER BY t.nr DESC LIMIT 500").all() as { message: string; text: string }[]
+    const some = db.prepare(`SELECT t.message, m.text FROM to_index t JOIN messages m ON m.id = t.message ORDER BY t.nr DESC LIMIT ${few}`).all() as { message: string; text: string }[]
     for (const m of some) {
       one(m.message, m.text)
       if (performance.now() > end) return false
     }
-    if (some.length === 500) return false
-    const old = db.prepare("SELECT nr FROM to_unindex LIMIT 500").all() as { nr: number }[], out = db.prepare("DELETE FROM message_words WHERE rowid = ?"), gone = db.prepare("DELETE FROM to_unindex WHERE nr = ?")
+    if (some.length === few) return false
+    const old = db.prepare(`SELECT nr FROM to_unindex LIMIT ${few}`).all() as { nr: number }[], out = db.prepare("DELETE FROM message_words WHERE rowid = ?"), gone = db.prepare("DELETE FROM to_unindex WHERE nr = ?")
     if (old.length) taken.add(db)
     for (const { nr } of old) {
       out.run(nr)
       gone.run(nr)
       if (performance.now() > end) return false
     }
-    return old.length < 500
+    return old.length < few
   })
   return all && cleared(db)
 }
@@ -48,7 +50,7 @@ function cleared(db: Db): true {
 /** Puts in what waits of one bot, from the chats that were used last, for a moment. So what was just said is found however many others wait. In the caller's transaction. */
 export function indexFirst(db: Db, bot: string): void {
   if (!db.prepare("SELECT 1 FROM to_index LIMIT 1").get()) return
-  const end = performance.now() + stretchMs, one = put(db)
+  const end = performance.now() + searchMs, one = put(db)
   const waiting = db.prepare("SELECT m.id, m.text, t.nr IS NOT NULL AS waits FROM messages m LEFT JOIN to_index t ON t.message = m.id WHERE m.chat = ? ORDER BY m.created DESC LIMIT 500")
   for (const c of db.prepare("SELECT id FROM chats WHERE bot = ? AND kind <> 'task' ORDER BY active DESC LIMIT 200").all(bot)) {
     for (const m of waiting.all(c.id!) as { id: string; text: string; waits: number }[]) {
