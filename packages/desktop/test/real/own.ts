@@ -6,7 +6,7 @@ import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { describe, test } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
-import { BaseWindow, webContents } from "electron"
+import { BaseWindow, clipboard, webContents } from "electron"
 import { openPages } from "../../src/pages.ts"
 import { filter, folder, lan, person, ref, site, until } from "../../../browser/test/rig.ts"
 
@@ -105,6 +105,15 @@ describe("the app's pages", { timeout: 120_000 }, () => {
     c.focus()
     c.sendInputEvent({ type: "keyDown", keyCode: "a" })
     await until("the person's own", () => touched.length)
+    // What is pasted in any way counts as their words, and so does what Windows types with AltGr, which comes as Ctrl and Alt.
+    const copied = await clipboard.readText()
+    try {
+      await clipboard.writeText("plum31")
+      c.sendInputEvent({ type: "keyDown", keyCode: "Insert", modifiers: ["shift"] })
+      await until("what was pasted", () => touched.some((x) => (x as { text?: string }).text === "plum31"))
+      c.sendInputEvent({ type: "keyDown", keyCode: "q", modifiers: ["control", "alt"] })
+      await until("what AltGr typed", () => touched.some((x) => (x as { text?: string }).text === "q"))
+    } finally { await clipboard.writeText(copied) }
   })
 
   test("a browser starts also while others are just ending", async (t) => {
