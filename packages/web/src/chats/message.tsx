@@ -1,5 +1,5 @@
 // One message. A person's stands in a bubble, and a bot's answer on the page itself.
-import type { AddedFile, Bot, Count, Message, Models } from "@fenir/protocol"
+import type { AddedFile, Bot, Count, Message, Models, Resulted } from "@fenir/protocol"
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { WithIt } from "../files/files.tsx"
 import { MadeFiles } from "../files/made.tsx"
@@ -23,7 +23,7 @@ import { Suggested } from "./suggested.tsx"
 import { MoreTogether } from "./tasks.tsx"
 import type { Attached, Unsent } from "./saves.ts"
 import { again, sentAt, tryAgain } from "./send.ts"
-import { nameOf, unkept } from "./state.ts"
+import { app, nameOf, unkept } from "./state.ts"
 import { dateOf, sameDay, timeOf } from "./when.ts"
 
 /** Where the message box was for messages that were just sent from it, so that they come out of it. */
@@ -101,22 +101,30 @@ export function Unanswered({ of }: { of: Message }) {
   return <div className="ended"><Sign of="failed" /><div><p><b>This wasn’t answered.</b><span className="muted">Your message is saved. Nothing is asked again unless you say so.</span></p><Again of={of} /></div></div>
 }
 
-const became = { queued: "It waits for its turn.", running: "It is working on it.", waiting: "It waits.", done: "It is done.", partly: "Part of it is done.", failed: "It didn’t get to the end.", stopped: "It was stopped." }
+export const became = { queued: "It waits for its turn.", running: "It is working on it.", waiting: "It waits.", done: "It is done.", partly: "Part of it is done.", failed: "It didn’t get to the end.", stopped: "It was stopped." }
 /** What Fenir says itself, such as what came of a task. What is only there for the bot isn't shown. */
 export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
-  const { card } = m
-  if (card?.kind === "goal" || card?.kind === "told") return <article className="reply"><p className="reply-name"><b>{card.kind === "goal" ? "The task" : "Passed on from the chat"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><Markdown text={m.text} live={false} /></article>
+  const { card } = m, schedule = useStore(app, (a) => (card?.kind === "goal" ? a.data.chats[m.chat]?.task?.schedule : undefined))
+  if (card?.kind === "goal" || card?.kind === "told") return <article className="reply"><p className="reply-name"><b>{card.kind === "goal" ? "The task" : "Passed on from the chat"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><Markdown text={m.text} live={false} />{schedule && <a className="text-button" {...linkTo({ id: "soon", schedule })}>Its schedule</a>}</article>
   if (card?.kind === "limit") return <article className="reply"><p className="reply-name"><b>Tasks</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><p>{m.text}</p>{(card.most !== undefined || card.now !== undefined) && <MoreTogether group={card.group} most={card.most} now={card.now} />}</article>
   if (card?.kind === "back") return <p className="remembered small muted"><Icon name="globe" size={16} /><span>You gave the browser back</span></p>
   if (card?.kind === "reminder") return <Came of={card} text={m.text} at={m.created} />
-  if (card?.kind !== "task") return null
+  if (card?.kind !== "task" && card?.kind !== "result") return null
   return <article className="reply">
     <p className="reply-name"><b>{card.title}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     <p className="small muted">{card.why === "person" ? "It needs an answer from you. Write to it there." : card.why === "unsaid" ? "It ended without saying whether all of it is done." : became[card.state]}</p>
     {m.text && <Markdown text={m.text} live={false} />}
     {card.files && <MadeFiles of={card.files} />}
-    {card.task !== null && <a className="text-button" {...linkTo({ id: "chat", chat: card.task })}>Open the task</a>}
+    {card.kind === "result" && <Acts of={card} />}
+    {(card.task !== null || (card.kind === "result" && card.schedule !== null)) && <div className="buttons links">{card.task !== null && <a className="text-button" {...linkTo({ id: "chat", chat: card.task })}>Open the task</a>}
+      {card.kind === "result" && card.schedule !== null && <a className="text-button" {...linkTo({ id: "soon", schedule: card.schedule })}>Its schedule</a>}</div>}
   </article>
+}
+
+/** Why the bot answers it without being asked: the person wanted that for this scheduled task. */
+function Acts({ of }: { of: Resulted }) {
+  const name = useStore(app, (a) => a.data.bots[of.for]?.name)
+  return <p className="small muted">You wanted {name ?? "the bot"} to act on it: {of.act}</p>
 }
 
 /** `task`: whether it is in one, which goes on when someone writes to it. Not known until the chat is loaded. */
@@ -139,8 +147,9 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task }: { o
     {m.did?.some((d) => d.kind === "command") && <Ran chat={m.chat} all={m.did.filter((d) => d.kind === "command")} />}
     {m.did?.map((d) => d.kind === "asks" ? !writing /* what it still does goes by what holds now */ && <Asks key={d.id} of={d} bot={bot} /> : d.kind === "approval" ? <Approval key={d.id} of={d} bot={bot} here={task ? "task" : "chat"} /> : d.kind === "browsed" ? <p key="browsed" className="remembered small muted"><Icon name="globe" size={16} /><span>{writing ? "Uses its browser" : "Used its browser"}</span>{bot?.browser && last && <button type="button" className="text-button" onClick={openBrowser}>{writing ? "Watch" : "See the page"}</button>}</p> : d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
     {m.did?.map((d) => d.kind === "left-out" && bot && <p key="left-out" className="small muted">{d.count === 1 ? "One important restriction" : `${d.count} important restrictions`} of yours didn’t fit beside this message, so {bot.name} may not have kept to {d.count === 1 ? "it" : "them"}. <a className="text-button" {...linkTo({ id: "memory", bot: bot.id })}>See what it remembers</a></p>)}
-    {m.did?.map((d) => d.kind === "schedule" && <SetBy key={d.schedule.id} of={d.schedule} bot={bot} />)}
-    {m.did?.map((d) => d.kind === "task" && <p key={d.task} className="small muted">{became[d.state]} <a className="text-button" {...linkTo({ id: "chat", chat: d.task })}>{d.title}</a></p>)}
+    {/* One answer can do two things with the same one. They only ever come at the end. */}
+    {m.did?.map((d, i) => d.kind === "schedule" && <SetBy key={i} of={d.schedule} bot={bot} />)}
+    {m.did?.map((d, i) => d.kind === "task" && <p key={i} className="small muted">{became[d.state]} <a className="text-button" {...linkTo({ id: "chat", chat: d.task })}>{d.title}</a></p>)}
     {end && <div className="ended" ref={card} role={came.current && end.sign === "failed" ? "alert" : undefined}>
       <Sign of={end.sign} />
       <div><p><b>{end.title(!m.text)}</b>{((task === false && end.more(!m.text)) || m.problem) && <span className="muted">{[m.state === "stopped" ? "" : m.problem, m.until && m.until > Date.now() ? `It can work again ${sameDay(m.until, Date.now()) ? "" : `on ${dateOf(m.until)} `}at ${timeOf(m.until)}.` : "", task === false ? end.more(!m.text) : ""].filter(Boolean).join(" ")}</span>}</p>
