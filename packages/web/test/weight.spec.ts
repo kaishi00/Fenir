@@ -1,4 +1,5 @@
 // Whether Fenir stays quick with years of chats: 5,000 of them, one with 3,000 messages, and an answer that is being written.
+// CI runs what is tagged @speed by itself, since other tests would take the processor it measures.
 import type { Message } from "@fenir/protocol"
 import { answers, chat, expect, test } from "./app.ts"
 import * as drawn from "./drawn.ts"
@@ -8,7 +9,7 @@ const says = (i: number) => (i % 3 ? `Answer ${i}, with **some** words and a [li
 const messages = Array.from({ length: 3000 }, (_, i) => ({ id: `m-${i}`, chat: "chat-2", n: 6000 + i, created: from + i * 1000, ...(i % 2 ? { text: says(i), from: "model", model, state: "done" } : { text: `Question ${i}`, from: "person" }) }) as Message)
 const chats = Array.from({ length: 5000 }, (_, i) => ({ id: `chat-${i + 1}`, bot: "bot-1", kind: i ? "session" as const : "bot-chat" as const, n: 100 + i, title: i ? `Session ${i}` : "", model, created: from + i, active: from + i, doing: "nothing" as const }))
 
-test("with 3,000 messages and 5,000 chats, no click waits, and an answer draws only itself", { tag: "@app.saved-copy" }, async ({ page, open }, { project }) => {
+test("with 3,000 messages and 5,000 chats, no click waits, and an answer draws only itself", { tag: ["@app.saved-copy", "@speed"] }, async ({ page, open }, { project }) => {
   test.skip(project.name === "phone", "one size is enough to see what is drawn")
   test.setTimeout(60_000)
   const server = await open("first-chat", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" })
@@ -56,7 +57,7 @@ test("with 3,000 messages and 5,000 chats, no click waits, and an answer draws o
   expect(long.filter((ms) => ms > 50)).toEqual([])
 })
 
-test("an answer full of drawings holds nothing up while it is drawn", { tag: "@chat.drawn" }, async ({ page, open }, { project }) => {
+test("an answer full of drawings holds nothing up while it is drawn", { tag: ["@chat.drawn", "@speed"] }, async ({ page, open }, { project }) => {
   test.skip(project.name === "phone", "one size is enough")
   const server = await open("first-chat", { signedIn: true, after: "PATCH /v1/chats/chat-2", path: "/chat/chat-2" })
   await expect(answers(page)).toHaveCount(1)
