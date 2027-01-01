@@ -43,7 +43,7 @@ gone() {
 }
 gone -f "^$app/node "
 for user in "$account" ${others:+fenir-home}; do if id -u "$user" >/dev/null 2>&1; then gone -U "$user"; fi; done
-rm -rf "$app" "$app.new"
+rm -rf "$app" "$app.new" /opt/fenir-browsers
 if [ "$(readlink /usr/local/bin/fenir || true)" = "$app/scripts/setup/fenir.sh" ]; then rm /usr/local/bin/fenir; fi
 
 if [ -z "$data_too" ]; then

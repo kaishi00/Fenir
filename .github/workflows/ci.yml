@@ -89,6 +89,10 @@ jobs:
           node scripts/release/list.ts 0.0.1 "$GITHUB_SHA" "$RUNNER_TEMP/files"
           said=$(cd / && PATH=/usr/bin:/bin:/usr/sbin:/sbin FENIR_FROM="file://$RUNNER_TEMP/files" sh < "$RUNNER_TEMP/files/install.sh")
           fenir status | grep "Fenir 0.0.1 runs"
+          if [ "$RUNNER_OS" = Linux ]; then sudo -u fenir-home PLAYWRIGHT_BROWSERS_PATH=/opt/fenir-browsers /opt/fenir/node --input-type=module -e '
+            const { chromium } = await import("/opt/fenir/node_modules/playwright-core/index.mjs"), { checkBox } = await import("/opt/fenir/packages/browser/src/box.ts")
+            const why = await checkBox(chromium.executablePath())
+            if (why) throw new Error(why)'; fi
           test "$(fenir code)" = "$(sed -n 's/.*Set-up code: //p' <<<"$said")"
           curl -fsS http://127.0.0.1:8420/ | grep '<title>'
           LEAVE=1 node scripts/stage4/own-account.ts "$(sed -n 's/.*Set-up code: //p' <<<"$said")"
@@ -98,7 +102,7 @@ jobs:
           sudo sh scripts/setup/server.sh "$(command -v node)"
           curl -fsS http://127.0.0.1:8420/v1/house | grep '"setUp":true' # what people had is still there
           sudo sh scripts/setup/remove.sh --data
-          for left in /opt/fenir /var/lib/fenir /var/lib/fenir-home "/Library/Application Support/Fenir" /usr/local/bin/fenir ~/.fenir /etc/systemd/system/fenir* /Library/LaunchDaemons/dev.fenir*; do
+          for left in /opt/fenir /opt/fenir-browsers /var/lib/fenir /var/lib/fenir-home "/Library/Application Support/Fenir" /usr/local/bin/fenir ~/.fenir /etc/systemd/system/fenir* /Library/LaunchDaemons/dev.fenir*; do
             if [ -e "$left" ]; then echo "$left is still there"; exit 1; fi
           done
           if pgrep -fl "^/opt/fenir/" || id fenir || id _fenir; then exit 1; fi

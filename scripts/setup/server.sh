@@ -65,6 +65,16 @@ chown -R -h 0:0 "$app.new"
 chmod -R u=rwX,go=rX "$app.new"
 "$app.new/node" --version >/dev/null 2>&1 || fail "This Node doesn't work outside its own folder. Install the one from nodejs.org and use that."
 
+# The browser of bots, for everyone here. Chats and commands work without it, so an installation doesn't fail for it.
+browsers=/opt/fenir-browsers
+if [ "$system" = Linux ]; then
+  echo "Getting the browser that bots use, which can take a minute."
+  get() { PLAYWRIGHT_BROWSERS_PATH=$browsers "$app.new/node" "$(ls -d "$app.new/packages/browser/node_modules/playwright-core/cli.js" "$app.new/node_modules/playwright-core/cli.js" 2>/dev/null | head -n 1)" install --no-shell "$@" chromium >/dev/null; }
+  # It knows what Chromium needs on Debian and Ubuntu only.
+  if command -v apt-get >/dev/null; then get --with-deps; else get; fi || echo "The browser couldn't be downloaded, so bots can't use one yet. Everything else works. Run this again to get it." >&2
+  if [ -d "$browsers" ]; then chmod -R u=rwX,go=rX "$browsers"; fi
+fi
+
 # What the runner has started goes on meanwhile, and the new one finds it.
 if [ "$system" = Linux ]; then systemctl stop fenir-household.path fenir-household fenir-runner fenir 2>/dev/null || true
 else
@@ -130,6 +140,7 @@ StartLimitIntervalSec=0
 
 [Service]
 User=$owner
+Environment=PLAYWRIGHT_BROWSERS_PATH=$browsers
 ExecStart=/bin/bash -lc '$(printf %s "$run" | sed 's/\$/$$/g')'
 Restart=always
 RestartSec=2
@@ -159,6 +170,7 @@ StartLimitIntervalSec=0
 User=fenir-home
 Group=fenir-home
 UMask=0077
+Environment=PLAYWRIGHT_BROWSERS_PATH=$browsers
 ExecStart=$app/node $app/packages/runner/src/main.ts run --dir $others/runner
 Restart=on-failure
 RestartSec=2
