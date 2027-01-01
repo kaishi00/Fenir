@@ -6,6 +6,7 @@ const drawings = {
   inbox: "M4 13l3-8h10l3 8v6H4zM4 13h5c.3 2 1.400 3 3 3s2.700-1 3-3h5",
   chats: "M5 5h9a5 5 0 0 1 5 5v9h-9a5 5 0 0 1-5-5z",
   down: "M7 10l5 5 5-5",
+  up: "M7 14l5-5 5 5",
   back: "M14 6l-6 6 6 6",
   again: "M19 12a7 7 0 1 1-2.3-5.2M19 4v4h-4",
   close: "M7 7l10 10M17 7L7 17",

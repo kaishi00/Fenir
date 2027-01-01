@@ -128,7 +128,22 @@
 .list-in li:hover .row-more, .row-more:focus-visible { opacity: 1; }
 .list-in li:hover a[data-chosen] ~ .row-more { color: var(--on-c); }
 .sessions li:hover .pick > .status { visibility: hidden; }
-.collapsed .row-more, .as-page .row-more { display: none; }
+.collapsed .row-more, .as-page :not(.many) > li > .row-more { display: none; }
+/* A finger can hold a bot to move it, and nothing shows itself under one, so there the button is always there. */
+.as-page li { position: relative; }
+.as-page .many .row-more { width: 44px; height: 44px; opacity: 1; }
+.as-page .many > li[data-bot] > .pick { padding-inline-end: 52px; }
+@media (hover: none) { .many .row-more { opacity: 1; } }
+.bots a { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.bots li[data-held] { z-index: 1; }
+.bots li[data-held="mouse"] { opacity: 0.45; }
+/* Or a row that glides under a mouse at rest would take the place of the list, and letting go there would do nothing. */
+.bots:has([data-held="mouse"]) > li { pointer-events: none; }
+.bots li > .pick { transition: scale 0.2s cubic-bezier(0.2, 0.9, 0.25, 1), box-shadow 0.2s, background-color 0.14s; }
+.bots li[data-held="finger"] > .pick { scale: 1.03; background: var(--raised-more); box-shadow: var(--shadow); }
+.open-menu [aria-disabled="true"] { opacity: 0.45; }
+.open-menu .pick .words { flex: 1; text-align: start; }
+.open-menu kbd { font-family: inherit; }
 .menu.open-menu { position: fixed; inset: auto; z-index: 30; min-width: 220px; max-width: 320px; }
 .open-menu .pick { width: 100%; }
 .drop-zone, .drop-line { position: fixed; z-index: 20; pointer-events: none; border-radius: var(--cut); background: color-mix(in srgb, var(--turn) 26%, transparent); box-shadow: inset 0 0 0 2px var(--turn); transition: left 0.2s, top 0.2s, width 0.2s, height 0.2s; }

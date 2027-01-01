@@ -241,6 +241,9 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person makes, changes and deletes their own bots. A change counts from the next message, and everything of a deleted bot is gone.",
     joined: true,
   },
+  "bot.order": {
+    promise: "A person puts their bots in the order they want, by dragging, by touch or by keyboard, and all of their devices show them that way. A new one comes last, and nobody else's change.",
+  },
   "bot.texts": {
     promise: "What a person writes for a bot or about themselves can be as long as they want, and nothing of it is cut off. The app says what it adds to every message, and warns when it leaves the model too little room.",
   },

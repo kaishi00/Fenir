@@ -21,6 +21,42 @@ async function told(a: App, d: Device, chat: string, text = "say Hi"): Promise<s
 const count = (text: string, part: string) => text.split(part).length - 1
 const setup = async (t: TestContext) => { const a = await app(t), ana = a.person("Ana", "owner"), [fenir] = await a.bots(ana) as [Bot]; return { a, ana, fenir } }
 
+describe("the order of a person's bots", { tags: ["bot.order"] }, () => {
+  const order = async (a: App, d: Device, bots: string[]) => (await a.ok(d, "PUT", "/v1/bots/order", { bots })).bots.map((b: Bot) => b.name) as string[], names = async (a: App, d: Device) => (await a.bots(d)).map((b) => b.name)
+  const three = async (t: TestContext) => {
+    const s = await setup(t), ids: Record<string, string> = { Fenir: s.fenir.id }
+    for (const name of ["Kiko", "Nova"]) ids[name] = (await s.a.ok(s.ana, "POST", "/v1/bots", { id: randomUUID(), name })).bot.id
+    return { ...s, ids }
+  }
+
+  test("they stand as the person put them, and a new one comes last", async (t) => {
+    const { a, ana, ids } = await three(t)
+    assert.deepEqual(await names(a, ana), ["Fenir", "Kiko", "Nova"])
+    assert.deepEqual(await order(a, ana, [ids.Nova!, ids.Fenir!, ids.Kiko!]), ["Nova", "Fenir", "Kiko"])
+    await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Luna" })
+    assert.deepEqual(await names(a, ana), ["Nova", "Fenir", "Kiko", "Luna"])
+    await a.ok(ana, "DELETE", `/v1/bots/${ids.Fenir}`, { name: "Fenir" })
+    assert.deepEqual(await names(a, ana), ["Nova", "Kiko", "Luna"])
+  })
+
+  test("an order from a device that doesn't know of all of them loses none, and the same again changes nothing", async (t) => {
+    const { a, ana, ids } = await three(t)
+    assert.deepEqual(await order(a, ana, [ids.Kiko!, randomUUID(), ids.Kiko!]), ["Kiko", "Fenir", "Nova"])
+    const before = await a.bots(ana)
+    await order(a, ana, [ids.Kiko!, ids.Fenir!, ids.Nova!])
+    assert.deepEqual(await a.bots(ana), before)
+    for (const bots of [undefined, "Kiko", [1], ["a/b"]]) assert.equal((await a.call(ana, "PUT", "/v1/bots/order", { bots })).status, 400)
+  })
+
+  test("what a model reads of the others doesn't change with it", async (t) => {
+    const { a, ana, fenir, ids } = await three(t), asked = async () => { await a.send(ana, fenir.chat, "say Hi"); await a.answered(ana, fenir.chat); return JSON.stringify(a.ai.asked.at(-1)!.tools) }
+    const before = await asked()
+    assert.match(before, /Kiko, Nova/)
+    await order(a, ana, [ids.Nova!, ids.Kiko!, fenir.id])
+    assert.equal(await asked(), before)
+  })
+})
+
 describe("a person's own bots", { tags: ["bot.make"] }, () => {
   test("one is made once, with what was asked for, and answers as that", async (t) => {
     const { a, ana, fenir } = await setup(t), id = randomUUID()

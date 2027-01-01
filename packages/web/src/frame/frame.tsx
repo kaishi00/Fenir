@@ -8,6 +8,7 @@ import { CodeChanges, worksInCode } from "../chats/code.tsx"
 import { line } from "../chats/connection.ts"
 import { useUnread } from "../chats/inbox.tsx"
 import { Beside, titleOf } from "../chats/lists.tsx"
+import { useRows } from "../chats/order.ts"
 import { app, chatIn, left } from "../chats/state.ts"
 import { Tasks } from "../chats/tasks.tsx"
 import { Icon } from "../icon.tsx"
@@ -130,6 +131,7 @@ const said = (p: (typeof places)[number], unread: string) => (p.id === "inbox" &
 function List({ me, now }: { me: Me; now: Place }) {
   const nav = useRef<HTMLElement>(null), collapsed = useListWidth() === strip, unread = useUnread()
   const chosen = (id: Place["id"]) => ((now.id === "skill" ? "skills" : now.id) === id ? { "aria-current": "page" as const, "data-chosen": "" } : {})
+  useRows() // or its rows would glide late, with the next thing that changes here
   useGlide(nav)
   return <nav className="list" aria-label={say("Main", "the menu of the whole app")} ref={nav}>
     <div className="brand"><Mark sign="idle" width={35} height={35} /><Word /></div>

@@ -1,23 +1,25 @@
 // What a person is changing about a bot or about themselves. It is kept on this device until the server has it, so it
 // outlives a reload and a lost connection, and what another device changes meanwhile never takes the place of it.
-import { faceColors, object, parseBot, shapes, text, type Bot, type Choice, type Look } from "@fenir/protocol"
+import { faceColors, object, parseBot, parseBots, shapes, text, type Bot, type Choice, type Look } from "@fenir/protocol"
 import { me } from "../me.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { lists, put, refresh } from "../settings/lists.ts"
 import { kept, store, useStore } from "../store.ts"
 import { line } from "./connection.ts"
-import { app, asMe, onGoneBot, Over, putBots } from "./state.ts"
+import { app, asMe, change, inOrder, onGoneBot, Over, putBots } from "./state.ts"
 
 /** `was`: what the server had when it began. `how`: still being written, on its way, or waiting for the connection. `why`: what the server had against it. */
 export type Edit = { was: string; text: string; how: "written" | "saving" | "waits"; why?: string }
 export type Field = "name" | "face" | "personality" | "instructions" | "notices" | "browser" | "web" | "commands" | "administers" | "taskModel"
-/** What is changed: "profile", or a field of one bot. "new" is a bot that isn't made yet, and never goes out by itself. */
-export type Key = "profile" | "new" | `${string} ${Field}`
+/** What is changed: "profile", the order of the bots, or a field of one bot. "new" is a bot that isn't made yet, and never goes out by itself. */
+export type Key = "profile" | "order" | "new" | `${string} ${Field}`
 type All = Record<string, Edit>
 
 const file = "fenir.edits", person = () => me()?.person
 const read = (): All => { try { const x = JSON.parse(kept.get(file)!); return x.person === person() ? x.edits : {} } catch { return {} } }
 const edits = store<All>({})
+// Every list of bots follows it.
+edits.on(() => { const order = edits.get().order?.text; if (order !== app.get().order?.join(" ")) change((a) => ({ ...a, order: order?.split(" ") })) })
 function set(key: Key, e: Edit | undefined): void {
   const swap = ({ [key]: _, ...rest }: All): All => (e ? { ...rest, [key]: e } : rest)
   edits.set(swap(edits.get()))
@@ -44,6 +46,7 @@ const inBot = (b: Bot, f: Field): string => (f === "face" ? faceAs(b.face) : f =
 function saved(key: Key, bots: Record<string, Bot>): string | undefined {
   if (key === "new") return ""
   if (key === "profile") return lists.get().profile
+  if (key === "order") return inOrder({ data: { ...app.get().data, bots }, order: undefined }).map((b) => b.id).join(" ")
   const [bot, field] = parts(key)
   return Object.hasOwn(bots, bot) ? inBot(bots[bot]!, field) : undefined
 }
@@ -52,6 +55,7 @@ const now = (key: Key) => saved(key, app.get().data.bots)
 /** Saves it, and gives what the server made of it, which another device can have changed again by now. */
 async function send(key: Key, { text: to, was }: Edit, ask: ReturnType<typeof asMe>): Promise<string> {
   if (key === "profile") { const now = text(object(await ask("PUT", "/v1/profile", { text: to, was }), "answer").text, "text"); put("profile", () => now); refresh("profile"); return now }
+  if (key === "order") { const all = parseBots(await ask("PUT", "/v1/bots/order", { bots: to.split(" ") })); putBots(all); return all.map((b) => b.id).join(" ") }
   const [bot, field] = parts(key), isText = field === "personality" || field === "instructions"
   const value = field === "face" ? faceIn(to) : field === "notices" || field === "browser" || field === "web" || field === "administers" ? to === "true" : field === "taskModel" ? modelIn(to) : to
   const b = parseBot((await ask("PATCH", `/v1/bots/${bot}`, { [field]: value, ...(isText ? { was: { [field]: was } } : {}) }) as { bot: unknown }).bot)
@@ -80,7 +84,7 @@ export async function save(key: Key): Promise<void> {
     if (e instanceof Over) return
     const then = edits.get()[key]
     if (!then) return
-    if (e instanceof Refused && e.status === 404) set(key, undefined) // the bot is gone
+    if (e instanceof Refused && (e.status === 404 || (key === "order" && e.status < 500))) set(key, undefined) // the bot is gone, or an older server keeps no order
     else if (e instanceof Refused && e.status < 500) set(key, { ...then, how: "written", why: e.message })
     else {
       if (!(e instanceof NoAnswer || e instanceof Refused)) console.error(e)

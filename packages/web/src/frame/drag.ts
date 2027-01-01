@@ -1,5 +1,6 @@
-// Dragging a chat, from the list or a tab, onto the tabs of a page, to its middle, or to one of its sides, where it gets a page of its own. The menu does the same without dragging.
+// Dragging a bot to another place in the list, or a chat, from the list or a tab, onto the tabs of a page, to its middle, or to one of its sides, where it gets a page of its own. The menu does the same without dragging.
 import { useRef, useState, type CSSProperties, type DragEvent, type RefObject } from "react"
+import { drop, hold, letGo } from "../chats/order.ts"
 import { onPhone } from "../motion.ts"
 import { placeOf, type Place } from "../places.ts"
 import { forward } from "../words.ts"
@@ -7,7 +8,7 @@ import { find, moveTo, openBeside, work } from "./tabs.ts"
 
 type Zone = { at: CSSProperties; line: boolean; drop: (p: Place) => void }
 export function useDrag(all: RefObject<HTMLElement | null>) {
-  const what = useRef<Place>(undefined), [zone, setZone] = useState<Zone>()
+  const what = useRef<Place>(undefined), bot = useRef<string>(undefined), [zone, setZone] = useState<Zone>()
   function aim(e: DragEvent): Zone | undefined {
     const of = e.target instanceof Element ? e.target.closest(".page") : null, w = work.get(), pane = of && w.panes[[...all.current!.querySelectorAll(".page")].indexOf(of)], p = what.current
     if (!of || !pane || !p) return undefined
@@ -25,23 +26,30 @@ export function useDrag(all: RefObject<HTMLElement | null>) {
     }
     return area(r, (p) => moveTo(p, pane.id, f && w.panes[f.pane] === pane ? f.at : pane.tabs.length))
   }
-  const end = () => { what.current = undefined; setZone(undefined) }
+  /** A bot is moved within its own list. */
+  const among = (e: DragEvent) => (bot.current ? (e.target as Element).closest?.(".bots") : undefined)
+  const end = () => { what.current = bot.current = undefined; letGo(); setZone(undefined) }
   return {
     zone,
     onDragStart: (e: DragEvent) => {
       const from = onPhone() ? null : (e.target as Element).closest<HTMLElement>(".list-in a, .tab")
       what.current = from ? placeOf(from.dataset.place ?? (from as HTMLAnchorElement).pathname) : undefined
+      bot.current = from?.closest<HTMLElement>("li[data-bot]")?.dataset.bot
       if (from?.dataset.place) e.dataTransfer.setData("text/uri-list", new URL(from.dataset.place, location.href).href)
     },
     // Before the message box, which would take the address as words.
     onDragOverCapture: (e: DragEvent) => {
       if (!what.current) return
+      const list = among(e)
+      if (list) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setZone(undefined); hold(bot.current!, "mouse", list, e.clientY); return }
+      letGo()
       const z = aim(e)
       if (z) { e.preventDefault(); e.dataTransfer.dropEffect = "move" }
       setZone(z)
     },
-    onDragLeave: (e: DragEvent) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setZone(undefined) },
+    onDragLeave: (e: DragEvent) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) { letGo(); setZone(undefined) } },
     onDropCapture: (e: DragEvent) => {
+      if (among(e) && drop()) { e.preventDefault(); e.stopPropagation(); end(); return }
       const p = what.current, z = aim(e)
       end()
       if (p && z) { e.preventDefault(); e.stopPropagation(); z.drop(p) }

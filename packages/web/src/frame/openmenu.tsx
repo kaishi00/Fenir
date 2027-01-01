@@ -1,13 +1,15 @@
 // Where something opens: here, in a tab, or beside. And what there is to open, for a new tab or beside this.
 import { useEffect, useLayoutEffect, useRef } from "react"
 import { useBots, useSessions } from "../chats/lists.tsx"
+import { moveBot } from "../chats/order.ts"
 import { through } from "../chats/menu.tsx"
 import { Icon, type IconName } from "../icon.tsx"
-import { move } from "../motion.ts"
+import { move, usePhone } from "../motion.ts"
 import { go, pathOf, place, type Place } from "../places.ts"
 import { forBack, useOver } from "../steps.ts"
 import { store, useStore } from "../store.ts"
 import { forward, say } from "../words.ts"
+import { keysOf } from "./keys.ts"
 import { Before, useName } from "./named.tsx"
 import { find, focusPage, openIn, work } from "./tabs.ts"
 
@@ -43,13 +45,15 @@ function Shown({ asked: a }: { asked: Asked }) {
     return () => { off(); removeEventListener("pointerdown", outside, true); removeEventListener("resize", outside) }
   })
   useOver(true, () => close(true), () => { if (a.from.isConnected) asked.set(a) })
-  const label = a.kind === "place" ? say("Ways to open it") : a.kind === "tab" ? say("Open in a new tab") : say("Open beside this")
+  const phone = usePhone(), bots = useBots(), nr = a.kind === "place" && a.place.id === "chat" ? bots.findIndex((b) => b.chat === (a.place as { chat: string }).chat) : -1, movable = nr >= 0 && bots.length > 1
+  const label = a.kind === "place" ? movable ? say("Open or move it") : say("Ways to open it") : a.kind === "tab" ? say("Open in a new tab") : say("Open beside this")
   const choose = (f: () => void) => { close(false); f(); focusPage() }
   return <div className="menu open-menu" ref={menu} role="menu" aria-label={label} onKeyDown={(e) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true) } else if (e.key === "Tab") close(true); else through(e, "button", "", () => {})
   }}>
-    {a.kind === "place" ? ([["go", say("Open", "a chat or a page, from a menu"), "chats", () => go(a.place)], ["tab", say("Open in a new tab"), "plus", () => openIn(a.place, "tab")], ["after", say("Open beside this"), "split", () => openIn(a.place, "after")]] satisfies [string, string, IconName, () => void][])
-      .map(([id, name, icon, f]) => <button key={id} type="button" className="pick" role="menuitem" tabIndex={-1} onClick={() => choose(f)}><Icon name={icon} /><span>{name}</span></button>)
+    {a.kind === "place" ? <>{([["go", say("Open", "a chat or a page, from a menu"), "chats", () => go(a.place)], ["tab", say("Open in a new tab"), "plus", () => openIn(a.place, "tab")], ["after", say("Open beside this"), "split", () => openIn(a.place, "after")]] satisfies [string, string, IconName, () => void][])
+      .filter(([id]) => id === "go" || !phone /* which shows one thing at a time */).map(([id, name, icon, f]) => <button key={id} type="button" className="pick" role="menuitem" tabIndex={-1} onClick={() => choose(f)}><Icon name={icon} /><span>{name}</span></button>)}
+      {movable && ([["up", say("Move up", "a bot in the list"), -1, nr > 0], ["down", say("Move down", "a bot in the list"), 1, nr < bots.length - 1]] as const).map(([id, name, by, can]) => <button key={id} type="button" className="pick" role="menuitem" tabIndex={-1} aria-disabled={!can} onClick={() => { if (can) { close(true); moveBot(bots[nr]!.id, by) } }}><Icon name={id} /><span className="words">{name}</span>{!phone && <kbd className="small muted">{keysOf(id)}</kbd>}</button>)}</>
       : <Choices onChoose={(p) => choose(() => openIn(p, a.kind === "tab" ? "tab" : "after"))} />}
   </div>
 }
