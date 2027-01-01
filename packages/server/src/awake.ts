@@ -18,10 +18,10 @@ while (Get-Process -Id ${server} -ErrorAction SilentlyContinue) {
   Start-Sleep 20
 }`
 
-/** What holds this computer awake while the server with this number runs. Undefined where Fenir can't. */
-export function holds(platform: string, server: number): { file: string; args: string[] } | undefined {
+/** What holds this computer awake while the server with this number runs. Null where Fenir can't. */
+export function holds(platform: string, server: number): { file: string; args: string[] } | null {
   if (platform === "darwin") return { file: "/usr/bin/caffeinate", args: ["-s", "-w", String(server)] }
-  if (platform !== "win32") return undefined
+  if (platform !== "win32") return null
   return { file: path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), args: ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(onWindows(server), "utf16le").toString("base64")] }
 }
 
