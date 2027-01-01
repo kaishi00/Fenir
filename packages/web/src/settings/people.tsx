@@ -1,4 +1,4 @@
-import { appLink, id, integer, object, largestFile, parseLargest, parseSpaces, text, type Away } from "@fenir/protocol"
+import { appLink, id, integer, object, largestFile, parseLargest, parseSpaces, text, type HowReached } from "@fenir/protocol"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { copy as copyText, wordFor } from "../copy.ts"
@@ -119,9 +119,9 @@ function LimitFor({ label, now, least = 1, save, says, onDone }: { label: string
   </form>
 }
 const resetFor = (p: { id: string; name: string }) => wordFor(p.name) ?? p.id
-const linkOf = (invite: string, away: Away | undefined) => `${(away?.address ?? location.origin).replace(/\/$/, "")}/join#${codes.get(invite)}`
+const linkOf = (invite: string, away: HowReached | undefined) => `${(away?.address ?? location.origin).replace(/\/$/, "")}/join#${codes.get(invite)}`
 /** Who Fenir is and every way to it, so that the phone needs nothing typed. An address only if there is no other way. */
-const scanned = (invite: string, { key, relay, at, address }: Away) => appLink({ key, relay, at, address: address ?? (key ? null : location.origin), code: codes.get(invite)! })
+const scanned = (invite: string, { key, relay, at, address }: HowReached) => appLink({ key, relay, at, address: address ?? (key ? null : location.origin), code: codes.get(invite)! })
 
 function InviteForm({ close }: { close: (made: Invite | undefined) => void }) {
   const [name, setName] = useState(""), [role, setRole] = useState<keyof typeof can>("member"), [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), first = useRef<HTMLInputElement>(null)

@@ -661,8 +661,8 @@ export const awayWays = ["fenir", "relay", "straight", "address", "home"] as con
  * owner's own such as Tailscale's, or not at all, and null until the owner chose. `key`: who the server is, for the first three. `at`: where it
  * is reached straight. `up`: whether it can be reached that way now. `ready`: whether Fenir's own relay is there to choose.
  */
-export type Away = { way: (typeof awayWays)[number] | null; key: string | null; relay: string | null; address: string | null; at: string[]; up: boolean; trouble: string | null; ready: boolean }
-export function parseAway(x: unknown): Away {
+export type HowReached = { way: (typeof awayWays)[number] | null; key: string | null; relay: string | null; address: string | null; at: string[]; up: boolean; trouble: string | null; ready: boolean }
+export function parseAway(x: unknown): HowReached {
   const a = object(x, "away"), or = (k: "key" | "relay" | "address" | "trouble") => (a[k] === null ? null : text(a[k], k))
   return { way: a.way === null ? null : oneOf(a.way, "way", awayWays), key: or("key"), relay: or("relay"), address: or("address"), at: list(a.at, "at", (y) => text(y, "address")), up: a.up === true, trouble: or("trouble"), ready: a.ready === true }
 }

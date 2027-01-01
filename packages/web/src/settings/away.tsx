@@ -1,5 +1,5 @@
 // How phones reach Fenir from outside the home. The owner chooses, and everyone sees what was chosen.
-import { object, parseAway, type Away } from "@fenir/protocol"
+import { object, parseAway, type HowReached } from "@fenir/protocol"
 import { useRef, useState } from "react"
 import { Field, Submit } from "../gate/fields.tsx"
 import type { Me } from "../me.ts"
@@ -10,7 +10,7 @@ import { put, refresh, useList } from "./lists.ts"
 import { say } from "../words.ts"
 import { Said } from "./settings.tsx"
 
-type Way = NonNullable<Away["way"]>
+type Way = NonNullable<HowReached["way"]>
 const ways = (): Record<Way, { name: string; what: string }> => ({
   fenir: { name: say("Automatic", "how phones reach Fenir"), what: say("Phones find your Fenir from anywhere, encrypted from end to end. Where they can’t reach it straight, Fenir’s own relay passes on what it can’t read.") },
   relay: { name: say("A relay of your own"), what: say("The same, with a relay that you run on a small server on the internet.") },
@@ -19,7 +19,7 @@ const ways = (): Record<Way, { name: string; what: string }> => ({
   home: { name: say("Only at home"), what: say("Phones reach Fenir only in your own network.") },
 })
 /** For the list of the settings. */
-export const shortly = (a: Away): string => ({ fenir: say("Automatic", "how phones reach Fenir"), relay: say("Your relay"), straight: say("Without a relay"), address: say("Your address", "how phones reach Fenir"), home: say("Only at home") })[a.way ?? "home"]
+export const shortly = (a: HowReached): string => ({ fenir: say("Automatic", "how phones reach Fenir"), relay: say("Your relay"), straight: say("Without a relay"), address: say("Your address", "how phones reach Fenir"), home: say("Only at home") })[a.way ?? "home"]
 /** What has to be typed for a way. */
 const typed = () => ({
   relay: { label: say("The relay’s address"), placeholder: "https://relay.example.com", done: say("The relay’s address is saved.") },
@@ -40,14 +40,14 @@ export function AwayPage({ me }: { me: Me }) {
 }
 
 /** How it goes at the moment. */
-function Now({ of: a }: { of: Away }) {
+function Now({ of: a }: { of: HowReached }) {
   if (a.trouble && a.way !== "address") return <p className="small broken">{say("On this computer, phones reach Fenir only at an address of your own.")}</p>
   if (!a.relay) return null
   const at = URL.parse(a.relay)?.host ?? a.relay
   return a.up ? <p className="small muted">{say("Connected to {at}.", { at })}</p> : <p className="small broken">{say("Fenir isn’t connected to {at} yet. Until it is, phones may not reach it from outside.", { at })}</p>
 }
 
-function Ways({ of: a }: { of: Away }) {
+function Ways({ of: a }: { of: HowReached }) {
   const group = useRef<HTMLUListElement>(null), [open, setOpen] = useState<Way>(), opened = useRef(open), [to, setTo] = useState<Way>(), [said, setSaid] = useState("")
   const { busy, problem, setProblem, send } = useSend(() => change({ way: next.current! }), () => { setOpen(undefined); setSaid(next.current === "home" ? say("Phones reach Fenir only at home now.") : say("That’s how phones reach Fenir now.")) }), next = useRef<Way>(undefined)
   opened.current = open

@@ -2,7 +2,7 @@
 // which phones may come in that way. Every phone has a key. One that nobody
 // signed in on gets no further than signing in.
 import { randomBytes } from "node:crypto"
-import type { Away } from "@fenir/protocol"
+import type { HowReached } from "@fenir/protocol"
 import { isNear } from "@fenir/home"
 import type { Connection } from "@number0/iroh"
 import { whatFailed } from "../log.ts"
@@ -12,7 +12,7 @@ import type { Server } from "../storage.ts"
 import type { Announce } from "./announce.ts"
 import { binds, Wire, type Bind, type End } from "./wire.ts"
 
-export type Way = NonNullable<Away["way"]>
+export type Way = NonNullable<HowReached["way"]>
 export type Options = {
   bind?: Bind
   /** The relay that comes with Fenir, once there is one. */
@@ -146,7 +146,7 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
     setTimeout(() => { if (!people.knows(phone)) for (const x of connections) if (x.phone === phone) x.c.close(1n, Buffer.from("signed out")) }, goodbyeMs).unref()
   })
 
-  function state(): Away {
+  function state(): HowReached {
     const s = set(), relay = relayOf(s), main = mainOf(s), end = ends.get(main)
     return { way: s.way, key: end?.key ?? null, relay, address: s.way === "address" ? s.address : null, at: end?.at() ?? [], up: main !== inside && (end?.up() ?? false), trouble, ready: o.relay !== undefined }
   }
@@ -158,13 +158,13 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
     knows(phone: string): void { for (const x of connections) if (x.phone === phone && !x.known) { x.known = true; x.room(); x.c.setMaxConcurrentBiStreams(BigInt(streams)) } },
     state,
     /** An app, which finds Fenir by what `state` says, has that now. */
-    told(app: Session, { relay }: Away): void {
+    told(app: Session, { relay }: HowReached): void {
       if (!running) return
       db.prepare("UPDATE sessions SET told = ? WHERE id = ? AND told IS NOT ?").run(relay, app.id, relay)
       retire()
     },
     /** Says how it is then. */
-    change(person: string, way: Way, given: { relay?: string; address?: string }): Promise<Away> {
+    change(person: string, way: Way, given: { relay?: string; address?: string }): Promise<HowReached> {
       if (db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change how Fenir is reached.")
       if (way === "fenir" && !o.relay) throw new Refused("Fenir has no relay of its own yet.")
       const typed: Partial<Settings> = { way }

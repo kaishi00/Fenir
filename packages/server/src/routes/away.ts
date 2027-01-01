@@ -1,9 +1,9 @@
 // How Fenir is reached from outside, which the owner decides and every app has to know.
-import { awayWays, object, oneOf, text, type Away } from "@fenir/protocol"
+import { awayWays, object, oneOf, text, type HowReached } from "@fenir/protocol"
 import { route, type Context } from "../http.ts"
 
 /** An app is known to have it once it got there. */
-function tell(c: Context, now: Away): Away {
+function tell(c: Context, now: HowReached): HowReached {
   const s = c.session()
   if (c.cookie === undefined) c.arrived(() => c.away.told(s, now))
   return now
