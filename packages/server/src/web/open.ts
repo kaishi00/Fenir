@@ -89,8 +89,8 @@ export function openOutside(home: Home, o: { names?: () => string[]; also?: { ad
       if (!url) throw new Refused("That isn't an address.")
       await check(url)
     },
-    /** `takes`: whether this type of thing can be read. Without that, nothing more of it is loaded. */
-    async open(address: string, signal: AbortSignal, takes: (type: string) => boolean = () => true): Promise<Opened> {
+    /** `takes`: whether this type of thing can be read. Without that, nothing more of it is loaded. `leads`: throws if it may not go on to another site that it is led to. */
+    async open(address: string, signal: AbortSignal, takes: (type: string) => boolean = () => true, leads: (address: string) => void = () => {}): Promise<Opened> {
       const late = AbortSignal.timeout(o.ms ?? longestMs), end = new AbortController(), all = AbortSignal.any([signal, late, end.signal])
       try {
         let url = URL.parse(address)
@@ -102,6 +102,7 @@ export function openOutside(home: Home, o: { names?: () => string[]; also?: { ad
             if (n === mostRedirects) throw new Refused("The site leads on to other addresses again and again.")
             const next = URL.parse(headers.location, url)
             if (!next) throw new Refused("The site leads on to something that isn't an address.")
+            if (next.host !== url.host) leads(next.href)
             url = next
             continue
           }

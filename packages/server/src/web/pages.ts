@@ -7,6 +7,7 @@ import { html, readApart, type Read } from "../long/apart.ts"
 import { readers } from "../kept/types.ts"
 import type { NewLong, Saved } from "../long/store.ts"
 import { transaction, type Access, type Db } from "../storage.ts"
+import { whyHeld } from "./carries.ts"
 import type { Drawn } from "./firecrawl.ts"
 import type { Outside } from "./open.ts"
 
@@ -51,8 +52,8 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
     }
   })
 
-  async function load(address: string, signal: AbortSignal): Promise<Read> {
-    const { address: at, type, charset, bytes } = await outside.open(address, signal, (t) => t === "" || isHtml(t) || isPdf(t) || isText(t))
+  async function load(address: string, signal: AbortSignal, leads: (address: string) => void): Promise<Read> {
+    const { address: at, type, charset, bytes } = await outside.open(address, signal, (t) => t === "" || isHtml(t) || isPdf(t) || isText(t), leads)
     if (isPdf(type) || (!type && bytes.toString("latin1", 0, 5) === "%PDF-")) return readApart(readers["application/pdf"]!, bytes, {}, signal)
     const asPage = isHtml(type) || (!type && /^\s*</.test(bytes.toString("latin1", 0, 200))), draw = draws(), read = asPage ? await readApart(html, bytes, { address: at, ...(charset ? { charset } : {}) }, signal) : plain(bytes, charset)
     const size = (r: Read) => r.texts.reduce((n, t) => n + t.text.trim().length, 0)
@@ -79,7 +80,7 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
       const nr = transaction(db, () => show().prepare("INSERT INTO web (message, kind, address, at) VALUES (?, 'page', ?, ?) RETURNING nr").get(message, address, now())!.nr as number)
       chats.saved(a.space) // the person sees at once which site is read
       try {
-        const { title, texts, links = [] } = await load(address, signal), { host, pathname } = new URL(address), name = (title || `${host}${pathname}`).slice(0, longestName).toWellFormed()
+        const { title, texts, links = [] } = await load(address, signal, (to) => { const held = whyHeld(db, chat, to); if (held) throw new Refused(held) }), { host, pathname } = new URL(address), name = (title || `${host}${pathname}`).slice(0, longestName).toWellFormed()
         const { id } = await save(a, { kind: "page", bot, chat, name, address, texts, links }, signal)
         transaction(db, () => show().prepare("UPDATE web SET text = ?, long = ?, done = 1 WHERE nr = ?").run(name, id, nr))
         chats.saved(a.space) // what is read of it can still fail

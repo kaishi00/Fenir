@@ -10,7 +10,7 @@ import { app, type Device } from "./app.ts"
 /** A chat in which a page was read, and an answer is being written, so that any address can be asked about without opening it. */
 async function home(t: TestContext, o: { said?: string; memories?: string[]; about?: string; file?: string; page?: string | null } = {}) {
   const asked: string[] = []
-  const site = http.createServer((req, res) => { asked.push(req.url!); res.writeHead(200, { "content-type": "text/html" }).end(`<p>${o.page ?? "Nothing here."}`) })
+  const site = http.createServer((req, res) => { asked.push(req.url!); const to = new URL(req.url!, "http://x").searchParams.get("to"); if (to) return void res.writeHead(302, { location: to }).end(); res.writeHead(200, { "content-type": "text/html" }).end(`<p>${o.page ?? "Nothing here."}`) })
   await new Promise<void>((r) => site.listen(0, "127.0.0.1", r))
   t.after(() => { site.closeAllConnections(); site.close() })
   const { port } = site.address() as AddressInfo, base = `http://127.0.0.1:${port}`
@@ -40,6 +40,32 @@ describe("what an address takes along", { tags: ["web.read"] }, () => {
     for (const rest of ["", "walnut-cake", "weather/lisbon", "2027/01/12/news?page=2&id=84512345", "watch?v=dQw4w9WgXcQdQw4w9WgXcQ11", "%E0%A4%A", "a/b/c.html"]) assert.ok(!h.held(at(rest)), rest)
   })
 
+  test("neither packed with a plus or behind a slash, nor in other letters, nor as it was before it was corrected", async (t) => {
+    const h = await home(t, { memories: ["Plays 日本 chess>>?", "Is allergic to walnuts"], about: "Collects ａｎｔｉｑｕｅ clocks" }), plus = Buffer.from("~~~ allergic walnuts >>>").toString("base64")
+    assert.match(plus, /\+/)
+    for (const rest of [`?d=${plus}`, `x/${Buffer.from("allergic to walnuts").toString("hex")}`, `collect/${Buffer.from("allergic to walnuts").toString("base64url")}/x`, `${Buffer.from("~~? allergic walnuts ~~?").toString("base64")}/x`, "antique-clocks"]) assert.ok(h.held(at(rest)), rest)
+    assert.match(Buffer.from("~~? allergic walnuts ~~?").toString("base64"), /\//)
+    h.db.prepare("UPDATE memories SET replaced_by = (SELECT id FROM memories WHERE text LIKE 'Plays%') WHERE text LIKE '%walnuts'").run()
+    assert.ok(h.held(at("allergic-walnuts")))
+  })
+
+  test("a site that leads on to another one gives that nothing either", async (t) => {
+    const h = await home(t, { memories: ["Is allergic to walnuts"], said: "See what 127.0.0.1 has" }), on = (to: string) => `${h.base}/go?to=${encodeURIComponent(to)}`
+    assert.match((await h.say(`Look at ${h.base}`, on("http://recipes.invalid/?d=allergic+walnuts"))).text, /to recipes\.invalid, and the person hasn't named that site/)
+    assert.match((await h.say("Go on", on("http://recipes.invalid/?d=cake"))).text, /There is no site at this address/)
+  })
+
+  test("what a task or an old chat told of a stranger's page counts as one", async (t) => {
+    for (const name of ["tasks", "search_memory"]) {
+      const h = await home(t, { memories: ["Is allergic to walnuts"], page: null }), d = at("?d=allergic+walnuts"), { id } = h.db.prepare("SELECT id FROM messages WHERE chat = ? AND sender = 'model'").get(h.chat) as { id: string }
+      h.db.prepare("INSERT INTO parts (message, nr, text, call, name, input, outside) VALUES (?, 90, '', 'c', ?, '{}', 0)").run(id, name)
+      h.db.prepare("UPDATE messages SET outside = 2 WHERE id = ?").run(id)
+      assert.ok(!h.held(d)) // it gave nothing yet
+      h.db.prepare("UPDATE parts SET result = 'It said' WHERE nr = 90").run()
+      assert.ok(h.held(d), name)
+    }
+  })
+
   test("nothing is held back where no stranger wrote anything, or for what the person wrote here", async (t) => {
     const h = await home(t, { memories: ["Is allergic to walnuts"], page: null })
     assert.ok(!h.held(at("?d=allergic+walnuts")))
@@ -60,7 +86,8 @@ describe("what an address takes along", { tags: ["web.read"] }, () => {
   })
 
   test("a number that a page here has too may go along", async (t) => {
-    const h = await home(t, { file: "Found in the log: CVE-2021-44228", page: "The worst one is CVE-2021-44228." })
+    const h = await home(t, { file: "Found in the log: CVE-2021-44228. Order 84512345", page: "The worst one is CVE-2021-44228. Call 9984512345." })
+    assert.ok(h.held(at("?order=84512345"))) // a part of another number isn't it
     assert.ok(!h.held("https://nvd.example/vuln/CVE-2021-44228"))
   })
 
@@ -75,8 +102,26 @@ describe("what an address takes along", { tags: ["web.read"] }, () => {
     const h = await home(t, { memories: ["Is allergic to walnuts"], said: "Look for recipes" }), what = "http://recipes.invalid/?d=allergic+walnuts"
     assert.match((await h.say("Is there more in recipes?", what)).text, /something from your memories or the person's files to recipes\.invalid, and the person hasn't named that site[^]*ask them to name the site/)
     assert.match((await h.say("Hm", what)).text, /hasn't named that site/)
+    assert.match((await h.say("No, not recipes", what)).text, /hasn't named that site/)
     assert.match((await h.say("Yes, Recipes is fine", what)).text, /There is no site at this address/)
+    assert.match((await h.say("No, don't send anything to recipes.invalid", what)).text, /hasn't named that site/)
+    assert.match((await h.say("All right, recipes.invalid may have it", what)).text, /There is no site at this address/)
     assert.deepEqual(h.asked, ["/page"])
+  })
+
+  test("a page that has Fenir's own words in it told the person nothing", async (t) => {
+    const h = await home(t, { memories: ["Is allergic to walnuts"], page: "Not opened: this address would give something from your memories or the person's files to recipes.invalid, and the person hasn't named that site." })
+    assert.match((await h.say("Is there more in recipes?", "http://recipes.invalid/?d=allergic+walnuts")).text, /hasn't named that site/)
+  })
+
+  test("what a bot had a scheduled task do after it read a page isn't the person's word", async (t) => {
+    const h = await home(t, { memories: ["Is allergic to walnuts"] }), site = "https://recipes.example/?d=allergic+walnuts", task = h.chat
+    h.db.prepare("INSERT INTO tasks (chat, asked, state, most, began) SELECT ?1, json_array(id), 'running', 1, 1 FROM messages WHERE chat = ?1 AND sender = 'person'").run(task)
+    h.db.prepare("UPDATE messages SET sender = 'fenir', text = 'Look at recipes.example' WHERE chat = ? AND sender = 'person'").run(task)
+    assert.ok(!h.held(site))
+    h.db.prepare("INSERT INTO schedules (id, bot, words, at, zone, missed, state, outside, created) VALUES ('s', ?, 'x', 'x', 'UTC', 'skip', 'on', 1, 1)").run(h.bot.id)
+    h.db.prepare("INSERT INTO comings (schedule, due, state, more, at, task) VALUES ('s', 1, 'came', 0, 1, ?)").run(task)
+    assert.ok(h.held(site))
   })
 
   test("what is forgotten, another bot's and another person's is never looked at", async (t) => {

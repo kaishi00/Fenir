@@ -34,8 +34,9 @@ export function linksIn(text: string): string[] {
 export const near = (db: Db, chat: string): string[] => db.prepare(`WITH RECURSIVE near (chat) AS (SELECT ?1 UNION SELECT c.parent FROM chats c JOIN near ON c.id = near.chat WHERE c.kind = 'task'
   UNION SELECT coalesce(m.card ->> 'from', m.card ->> 'task') FROM tasks t JOIN near ON t.chat = near.chat JOIN messages m ON m.chat = t.chat WHERE m.sender = 'fenir') SELECT chat FROM near WHERE chat IS NOT NULL`).all({ 1: chat }).map((r) => r.chat as string)
 
-/** Of `messages`: the person's own words, also where they are what a task is to do. */
-export const fromPerson = "(sender = 'person' OR id IN (SELECT value FROM tasks, json_each(asked) WHERE chat = messages.chat))"
+/** Of `messages`: the person's own words, also where they are what a task is to do. Not what a bot had a scheduled task do after it read something from outside. */
+export const fromPerson = `(sender = 'person' OR (id IN (SELECT value FROM tasks, json_each(asked) WHERE chat = messages.chat)
+  AND NOT EXISTS (SELECT 1 FROM comings c JOIN schedules s ON s.id = c.schedule WHERE c.task = messages.chat AND s.outside > 0)))`
 
 /** The same address with a slash at its end, or without the one it has. */
 function other(address: string): string | undefined {
