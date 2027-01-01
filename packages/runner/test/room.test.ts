@@ -3,12 +3,14 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test } from "node:test"
+import { setTimeout as pause } from "node:timers/promises"
 import type { Command } from "@fenir/protocol"
 import { NoBox } from "../src/asks.ts"
+import { openDesks } from "../src/desks.ts"
 import { openJobs } from "../src/jobs.ts"
 import { openRoom } from "../src/room.ts"
 import { computer } from "./contained.ts"
-import { folder, windows } from "./helpers.ts"
+import { folder, until, windows } from "./helpers.ts"
 
 const mb = 1e6, how = { signal: new AbortController().signal, part: async () => {} }
 
@@ -25,7 +27,7 @@ test("removing a chat's files leaves another person's alone, whatever is asked f
 })
 
 test("where nothing can run in a box, a file is handed over without one, but never while something may be in one", { tags: ["file.give"] }, async (t) => {
-  const c = computer(t), desks = { ask: async () => { throw new NoBox("This computer can't contain commands") } }, { doing } = openJobs({ dir: c.runner, records: c.records, desks }), work = c.work("j1")
+  const c = computer(t), desks = { ask: async () => { throw new NoBox("This computer can't contain commands") }, keep: () => () => {} }, { doing } = openJobs({ dir: c.runner, records: c.records, desks }), work = c.work("j1")
   fs.writeFileSync(path.join(work, "x.txt"), "two cups")
   fs.writeFileSync(path.join(c.dir, "secret.txt"), "a secret")
   const give = async (file: string) => { const all: unknown[] = []; await doing("s-ana", { do: "hand", job: "j1", file }, { ...how, part: async (x) => { all.push(x) } }); return all }
@@ -36,6 +38,15 @@ test("where nothing can run in a box, a file is handed over without one, but nev
   fs.rmSync(path.join(c.runner, "identity.json"))
   c.records.receive({ id: "c-open", space: "s-ben", job: "j2", command: "x", shell: "bash", level: "contained", hosts: [], timeoutMs: 1000 })
   await assert.rejects(give("x.txt"), /can't contain/)
+})
+
+test("a file goes on after a pause that is longer than what reads it stays without work", { tags: ["file.give"], timeout: 60_000 }, async (t) => {
+  const c = computer(t), desks = openDesks({ dir: c.runner, idleMs: 50 }), { doing } = openJobs({ dir: c.runner, records: c.records, desks }), data = Buffer.alloc(2_500_000, "cups"), got: Buffer[] = []
+  t.after(() => desks.close())
+  fs.writeFileSync(path.join(c.work("j1"), "x.bin"), data)
+  await doing("s-ana", { do: "hand", job: "j1", file: "x.bin" }, { ...how, part: async (x) => { if (typeof x === "string") got.push(Buffer.from(x, "base64")); await pause(1000) } })
+  assert.ok(Buffer.concat(got).equals(data))
+  await until("it to end", () => !desks.busy())
 })
 
 test("a command waits until its folder is empty, and others don't", { tags: ["work.clear"] }, async (t) => {

@@ -187,12 +187,12 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
     return { text: inside(`${head}\n[… ${rest} ${v.whole === "coming" ? `aren't here yet. Read them later with the code ${code}` : "NOT KEPT. Nobody can read them"} …]\n${tail}`) }
   }
 
-  /** Puts these files of the chat's folder below the answer, and says of each what became of it. */
-  async function giveFiles(a: Access, chat: string, files: string[], signal: AbortSignal): Promise<{ text: string; failed?: true }> {
+  /** Puts these files of the chat's folder below the answer, and says of each what became of it. `from`: the computer that ran the command they are given with. */
+  async function giveFiles(a: Access, chat: string, files: string[], signal: AbortSignal, from?: string): Promise<{ text: string; failed?: true }> {
     const all: string[] = []
     let failed = 0
     for (const file of files) try {
-      all.push(await o.files!.got(a, chat, { name: file.split(/[/\\]/).at(-1)!, from: "folder", bring: (put, size) => o.files!.fetch(a, chat, file, { size, put, signal }) }, signal))
+      all.push(await o.files!.got(a, chat, { name: file.split(/[/\\]/).at(-1)!, from: "folder", bring: (put, size) => o.files!.fetch(a, chat, file, { size, put, signal, from }) }, signal))
     } catch (e) {
       if (signal.aborted) throw signal.reason
       if (!(e instanceof Refused)) throw e
@@ -265,12 +265,12 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
           if (signal.reason !== closing) commands.requestStop(a, of) // the person stopped this
           throw signal.reason
         }
-        const { command: was } = db.prepare("SELECT command FROM commands WHERE id = ?").get(of) as { command: string }, c = JSON.parse(was) as Omit<Command, "command"> & { command: string | null } // null once it was forgotten
+        const { command: was, runner } = db.prepare("SELECT command, runner FROM commands WHERE id = ?").get(of) as { command: string; runner: string }, c = JSON.parse(was) as Omit<Command, "command"> & { command: string | null } // null once it was forgotten
         if (v.outcome?.kind !== "unknown" || c.level === "contained") {
           const said = await told(a, chat, of, v, (e, ms) => commands.wait(a, of, e, ms, news ? [signal, news] : [signal]), news)
           const all = note ? { ...said, text: `${note}\n\n${said.text}` } : said
           if (!files.length) return all
-          if (v.outcome?.kind === "ended" && v.outcome.exitCode === 0) return { ...all, text: `${all.text}\n${(await giveFiles(a, chat, files as string[], signal)).text}` }
+          if (v.outcome?.kind === "ended" && v.outcome.exitCode === 0) return { ...all, text: `${all.text}\n${(await giveFiles(a, chat, files as string[], signal, runner)).text}` }
           return { ...all, text: `${all.text}\n(No file was given, since ${v.outcome ? "it didn't end well" : "it hasn't ended"}. Call this with \`give\` ${v.outcome ? "alone to give one all the same" : "again once it has"}.)` }
         }
         // It could have done anything. Only the person can look, or knows whether it does harm twice.

@@ -69,8 +69,8 @@ export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, command
   }
   return {
     /** Fetches a file that its commands left. `size` hears first how large it is, and `put` gets its bytes, one piece after the other. What either throws ends it. */
-    async fetch(a: Access, chat: string, file: string, { size, put, signal }: { size(n: number): void; put(piece: Buffer): Promise<void>; signal: AbortSignal }): Promise<void> {
-      const all = where(a, chat)
+    async fetch(a: Access, chat: string, file: string, { size, put, signal, from }: { /** Only from this computer, where the command ran that it is given with. */ from?: string | undefined; size(n: number): void; put(piece: Buffer): Promise<void>; signal: AbortSignal }): Promise<void> {
+      const all = where(a, chat).filter((r) => from === undefined || r === from)
       if (!all.length) throw new Refused("This chat's folder is empty, since no command has run in it.")
       let away = false, none: Refused | undefined
       for (const runner of all) {

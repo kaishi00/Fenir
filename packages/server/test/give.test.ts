@@ -12,6 +12,7 @@ import { openJobs } from "../../runner/src/jobs.ts"
 import { runLoop } from "../../runner/src/loop.ts"
 import { openRecords } from "../../runner/src/records.ts"
 import { homeFolder, until, windows } from "../../runner/test/helpers.ts"
+import { codeOf } from "../src/long/store.ts"
 import { openPairing } from "../src/pairing.ts"
 import { app } from "./app.ts"
 
@@ -131,6 +132,19 @@ describe("a file from a bot's folder", { tags: ["file.give"] }, () => {
     fs.writeFileSync(path.join(h.work, "own.txt"), "fine")
     assert.match(await h.run({ give: ["own.txt"] }), /^Given: /)
     assert.match(await h.run({ give: ["gone.txt"] }), /^Not given: "gone\.txt"\. There is no file "gone\.txt" in this chat's folder\. This chat also has one on a computer that isn't connected\./)
+  })
+
+  test("with a command it comes from the computer that ran it", async (t) => {
+    const h = await home(t), db = h.a.db(h.ana), { code } = await h.a.ok(h.ana, "POST", "/v1/runners/code"), two = await h.a.ok(h.ana, "POST", "/v1/pair", { code, name: "two", platform: "linux" }) as { runner: string; secret: string }
+    await h.run({ command: "echo begun" })
+    fs.writeFileSync(path.join(h.work, "report.txt"), "the first's")
+    const other = openAsks({ address: h.a.base, secret: two.secret, can: { jobs: async (_space, _what, { part }) => { await part({ size: 3 }); await part(Buffer.from("two").toString("base64")) } } }), first = db.prepare("SELECT id FROM commands").get()!.id as string
+    t.after(() => other.close())
+    db.prepare("INSERT INTO commands (id, runner, person, created, command, state) VALUES ('c-two', ?, ?, ?, ?, 'settled')").run(two.runner, h.ana.person, Date.now() + 60_000, JSON.stringify({ job: h.chat }))
+    const last = async () => await (await h.get((await h.made()).at(-1)!.file!)).text()
+    await until("the other to be there", async () => { await h.run({ give: ["report.txt"] }); return await last() === "two" })
+    assert.match(await h.run({ code: codeOf(first), give: ["report.txt"] }), /\nGiven: /)
+    assert.equal(await last(), "the first's")
   })
 
   test("a large one is there to be saved, also among many, and an empty one is given too", async (t) => {

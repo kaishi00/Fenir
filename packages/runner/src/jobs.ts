@@ -26,12 +26,13 @@ type Open = { size: number; read(from: number): Promise<Buffer>; close(): Promis
  * Opens a file through what works in the job's own box. Commands that still run can change the folder at any moment,
  * also between a look at a name and opening it. In the box that leads nowhere that they couldn't read themselves.
  */
-async function openInBox(desks: Pick<Desks, "ask">, space: string, job: string, file: string, signal: AbortSignal): Promise<Open> {
-  const { id, size } = object(await desks.ask(space, job, { do: "hand", path: file }, signal), "file")
+async function openInBox(desks: Pick<Desks, "ask" | "keep">, space: string, job: string, file: string, signal: AbortSignal): Promise<Open> {
+  const done = desks.keep(space, job) // the server can take its time with a part
+  const { id, size } = object(await desks.ask(space, job, { do: "hand", path: file }, signal).catch((e) => { done(); throw e }), "file")
   return {
     size: integer(size, "size"),
     read: async (from) => Buffer.from(text(object(await desks.ask(space, job, { do: "piece", id, from }, signal), "piece").bytes, "bytes"), "base64"),
-    close: () => desks.ask(space, job, { do: "handed", id }, AbortSignal.timeout(10_000)).catch(() => {}), // it ends with the box as well
+    close: () => desks.ask(space, job, { do: "handed", id }, AbortSignal.timeout(10_000)).catch(() => {}).finally(done), // it ends with the box as well
   }
 }
 /** Without a box. Only where nothing runs in one, so that all that changes the folder may read whatever the runner can. */
@@ -57,7 +58,7 @@ export async function openUp(folder: string, may = "u+rwx"): Promise<void> {
 }
 
 /** `dir`: the runner's folder. `desks`: what reads the files of a job in its box. `clear`: ends what still works in a job's copy of a repository, and removes it. */
-export function openJobs(o: { dir: string; records: Records; endMs?: number; desks?: Pick<Desks, "ask">; clear?: (space: string, job: string) => Promise<void> }) {
+export function openJobs(o: { dir: string; records: Records; endMs?: number; desks?: Pick<Desks, "ask" | "keep">; clear?: (space: string, job: string) => Promise<void> }) {
   const { records } = o, gone = new Map<string, number>(), clearing = new Set<string>(), key = (space: string, job: string) => `${space} ${job}`
 
   async function empty(space: string, job: string): Promise<void> {

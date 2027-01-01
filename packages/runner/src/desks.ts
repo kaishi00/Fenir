@@ -20,6 +20,8 @@ const kill = (c: ChildProcess, how: "SIGTERM" | "SIGKILL" = "SIGTERM") => { if (
 export function openDesks(o: { dir: string; shared?: boolean; idleMs?: number; /** What one person may take here now. */ portion?: () => Portion }) {
   const all = new Map<string, Desk>()
   let n = 0, closed = false
+  /** How many need one to stay, also while nobody asks it anything. */
+  const kept = new Map<string, number>()
 
   function start(space: string, job: string, key: string): Desk {
     const child = spawn(process.execPath, [main, o.dir, space, job], { stdio: ["pipe", "pipe", "ignore"], cwd: o.dir, windowsHide: true })
@@ -42,6 +44,11 @@ export function openDesks(o: { dir: string; shared?: boolean; idleMs?: number; /
     const d: Desk = { child, asked, ready: first.promise as Promise<never>, idle: undefined, gone }
     d.ready.catch(() => {})
     return d
+  }
+  /** It ends if nobody uses it for a while from now on. */
+  function rest(d: Desk, key: string): void {
+    clearTimeout(d.idle)
+    if (!d.asked.size && !kept.has(key)) d.idle = setTimeout(() => void end(key), o.idleMs ?? 60_000).unref()
   }
   async function end(key: string): Promise<void> {
     const d = all.get(key)
@@ -69,9 +76,15 @@ export function openDesks(o: { dir: string; shared?: boolean; idleMs?: number; /
       } finally {
         signal.removeEventListener("abort", stop)
         d.asked.delete(mine)
-        clearTimeout(d.idle)
-        if (!d.asked.size) d.idle = setTimeout(() => void end(key), o.idleMs ?? 60_000).unref()
+        rest(d, key)
       }
+    },
+    /** The one of this job stays until what this gives is called, as a file that is open in it needs. */
+    keep(space: string, job: string): () => void {
+      const key = `${space}/${job}`, count = (by: number) => { const now = (kept.get(key) ?? 0) + by; now ? kept.set(key, now) : kept.delete(key) }
+      count(1)
+      clearTimeout(all.get(key)?.idle)
+      return () => { count(-1); const d = all.get(key); if (d) rest(d, key) }
     },
     end: (space: string, job: string) => end(`${space}/${job}`),
     busy: () => all.size > 0,
