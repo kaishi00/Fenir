@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net"
 import { test, type TestContext } from "node:test"
 import { openAsks, type Doing } from "../../runner/src/asks.ts"
 import { folder, until } from "../../runner/test/helpers.ts"
+import { openReaches } from "../src/browser-reach.ts"
 import { openBrowser, type Done } from "../src/browser.ts"
 import { openChats } from "../src/chats.ts"
 import { Refused } from "../src/commands.ts"
@@ -56,8 +57,9 @@ async function home(t: TestContext, aliveMs = 100) {
   // Fenir's own computer, which notes what it is asked.
   const chats = openChats(server), clock = { now: Date.now(), system: "linux" }, own: any[] = [], fenirs = place()
   const runnerAsks = { connected: () => true, ask: async (_a: unknown, _r: string, _to: string, what: any, how: any = {}): Promise<any> => { own.push(what); return fenirs.answer(what, how) } }
+  const far = openReaches(server, { saved: () => ({ home: "closed", administer: false }), port: () => undefined, doors: () => [] })
   /** As after a restart, it knows only what was written down. */
-  const again = () => openBrowser(chats, { ready: () => "own", runnerOf: () => undefined, preparing: () => undefined, platform: () => clock.system }, runnerAsks, server.secrets, () => [], appAsks, () => clock.now), browser = again()
+  const again = () => openBrowser(chats, { ready: () => "own", runnerOf: () => undefined, preparing: () => undefined, platform: () => clock.system }, runnerAsks, server.secrets, () => [], far, appAsks, () => clock.now), browser = again()
   async function of(secret: string) {
     const me = (await call(secret, "GET", "/v1/me")).body, a = server.access(me.person, me.space), bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id
     return { secret, me, a, bot, chat: chats.make(a, randomUUID(), bot).id, here: async (as = secret) => (await call(as, "PUT", `/v1/bots/${bot}/browser/here`)) }

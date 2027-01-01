@@ -23,7 +23,7 @@ type Hands = {
   touched?: (c: WebContents, how: Touch) => void
 }
 /** `folder`: one person's, in the app's own. `wayOut`: the address and port that everything the pages fetch goes through. */
-export function openPages({ folder, wayOut }: Pick<Place, "folder" | "wayOut">, { theirs = () => false, touched, ...o }: NonNullable<Parameters<typeof openBrowsers>[1]> & Hands = {}) {
+export function openPages({ folder, wayOut }: Pick<Place, "folder"> & { wayOut: string }, { theirs = () => false, touched, ...o }: NonNullable<Parameters<typeof openBrowsers>[1]> & Hands = {}) {
   const views = new Map<WebContents, WebContentsView>(), wires = new Map<string, Wire>()
   let resting: BaseWindow | undefined, closed = false
 

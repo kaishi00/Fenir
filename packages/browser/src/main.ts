@@ -1,14 +1,15 @@
 // One person's browsers as a process of their own, so that it can run inside
-// that person's limits. Run as: node main.ts <the person's folder> <the filter's socket>
+// that person's limits. Run as: node main.ts <the person's folder> <the folder with each bot's filter>
 //
 // It takes its orders from its input and ends when that ends. Whoever starts it
 // uses joinBrowsers in join.ts.
+import path from "node:path"
 import { openBrowsers } from "./browsers.ts"
 import { NoBrowser } from "./place.ts"
 import { cut, readLines, type FromBrowsers, type ToBrowsers } from "./lines.ts"
 
-const [folder, wayOut] = process.argv.slice(2)
-if (!folder || !wayOut) throw new Error("Run as: node main.ts <folder> <socket>")
+const [folder, ways] = process.argv.slice(2)
+if (!folder || !ways) throw new Error("Run as: node main.ts <folder> <folder of sockets>")
 
 const say = (line: FromBrowsers) => { process.stdout.write(`${JSON.stringify(line)}\n`) }
 const checks = new Map<number, (why: string | undefined) => void>()
@@ -17,7 +18,7 @@ const calls = new Map<number, { stop: AbortController; seen: (() => void) | unde
 let asked = 0
 
 const browsers = openBrowsers({
-  folder, wayOut,
+  folder, wayOut: (bot) => path.join(ways, bot),
   check: () => new Promise((answer) => { checks.set(++asked, answer); say({ n: asked, check: true }) }),
   turn: (queued, over) => new Promise((go) => {
     const n = ++asked

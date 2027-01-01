@@ -128,7 +128,7 @@ describe("one browser for both", { skip: !linux && !inApp, timeout: 60_000, conc
   })
 
   test("the buttons around the page: new, other and closed tabs, back, forward and again", async (t) => {
-    const { b, told, web } = await both(t, 60_000), now = () => told.at(-1)!, press = (i: Parameters<typeof b.input>[2]) => b.input("nova", "c1", i)
+    const { b, told, web } = await both(t, 60_000), now = () => told.at(-1)!, press = (i: Parameters<typeof b.input>[2]) => Promise.race([b.input("nova", "c1", i), pause(15_000, undefined, { ref: false }).then(() => { throw new Error(`Never ended: ${JSON.stringify(i)}`) })])
     assert.equal(await press({ do: "new" }), false, "not while the bot has it")
     await b.touch("nova", "c1", { press: true })
     assert.equal(await press({ do: "new" }), true)
