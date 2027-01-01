@@ -166,6 +166,20 @@ describe("when something is in the way, an iPhone", { tags: ["notify.iphone"] },
     await until("both to go", () => ids.length === 2 && ids.every((id) => p.got().at(-1)!.gone?.includes(id)))
   })
 
+  test("has one taken away that was on its way when the server stopped, and was read by then", async (t) => {
+    const { relay, a, ana, phone, read, chat } = await setting(t), p = await phone(ana)
+    relay.how = "silent"
+    await a.send(ana, chat, "say One")
+    await until("it to be on its way", () => p.got().length === 1)
+    await read(chat)
+    await pause(200)
+    assert.equal(p.got().length, 1) // nothing is taken away before it is there
+    await a.stop()
+    relay.how = { status: 201 }
+    await a.start()
+    await until("it to go", () => p.got().at(-1)!.gone?.[0] === p.got()[0]!.id)
+  })
+
   test("isn't kept waiting for an hour because the relay was down", async (t) => {
     const { relay, a, ana, phone, read, chat } = await setting(t), p = await phone(ana)
     await a.send(ana, chat, "say One")

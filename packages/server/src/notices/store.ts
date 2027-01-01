@@ -78,9 +78,11 @@ export const stands = (db: Db, device: string, n: Notice, sure: boolean): void =
 /** Forgets devices that aren't there any more. */
 export const only = (db: Db, devices: string[]): void => { db.prepare("DELETE FROM notices_shown WHERE device NOT IN (SELECT value FROM json_each(?))").run(JSON.stringify(devices)) }
 /** What stands on devices and is no news any more: it was read, its question was answered or taken back, or its chat is gone. */
-export const outdated = (db: Db): { device: string; notice: string }[] => db.prepare(`
-  SELECT s.device, s.notice FROM notices_shown s LEFT JOIN chats c ON c.id = s.chat
-  WHERE c.id IS NULL OR c.read >= s.at OR (s.asks IS NOT NULL AND NOT EXISTS (SELECT 1 FROM approvals WHERE id = s.asks AND ${open})) ORDER BY s.rowid`).all() as { device: string; notice: string }[]
+export const outdated = (db: Db): { device: string; place: string; notice: string }[] => db.prepare(`
+  SELECT s.device, s.place, s.notice FROM notices_shown s LEFT JOIN chats c ON c.id = s.chat
+  WHERE c.id IS NULL OR c.read >= s.at OR (s.asks IS NOT NULL AND NOT EXISTS (SELECT 1 FROM approvals WHERE id = s.asks AND ${open})) ORDER BY s.rowid`).all() as { device: string; place: string; notice: string }[]
+/** Whether this one may stand there. */
+export const standing = (db: Db, device: string, notice: string): boolean => db.prepare("SELECT 1 FROM notices_shown WHERE device = ? AND notice = ?").get(device, notice) !== undefined
 export const takenBack = (db: Db, device: string, notices?: string[]): void => transaction(db, () => {
   if (!notices) db.prepare("DELETE FROM notices_shown WHERE device = ?").run(device)
   else for (const n of notices) db.prepare("DELETE FROM notices_shown WHERE device = ? AND notice = ?").run(device, n)

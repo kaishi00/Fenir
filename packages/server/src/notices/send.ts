@@ -8,7 +8,7 @@ import { Refused } from "../commands.ts"
 import { TooSoon, type People } from "../people.ts"
 import { NotFound, type Access, type Db, type Server } from "../storage.ts"
 import * as policy from "./policy.ts"
-import { deliveries, later, notice, only, openTargets, outdated, over, share, stands, takenBack, waiting, type Asks, type Delivery, type Target } from "./store.ts"
+import { deliveries, later, notice, only, openTargets, outdated, over, share, standing, stands, takenBack, waiting, type Asks, type Delivery, type Target } from "./store.ts"
 
 /** What one device is told. `id`: the same however often it is sent. `preview`: null if the device hides it. A test has no chat. */
 /** `at`: when the answer was made, so that a device can tell which of two is newer, and whether it was read. */
@@ -48,6 +48,8 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
   const trying = new Set<string>()
   /** One of a chat, or of a reminder, at a time for a device, or an older one could arrive last and cover a newer one. */
   const key = (d: Delivery) => `${d.slot ?? d.chat} ${d.device}`
+  /** What is no news any more, without what is only on its way there. A word to take that away could arrive before it. */
+  const stale = (db: Db, going: Set<string>) => outdated(db).filter((x) => !going.has(`${x.place} ${x.device}`))
   const failed = (e: unknown) => { if (!stop.signal.aborted) console.error(`Notifications failed: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`) }
 
   /** Sessions run out without anyone saying so. */
@@ -65,18 +67,21 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
     }
   }
 
-  async function deliver(a: Access, db: Db, d: Delivery): Promise<void> {
+  async function deliver(a: Access, db: Db, d: Delivery, going: Set<string>): Promise<void> {
     const n = notice(db, d.notice), t = targets.find(a.person, d.device)
     if (!n) return
     if (!t || !signedIn(a.person, t)) return over(db, d)
     const words = n.why !== "needs-you" ? n.text : n.asks?.title ?? n.problem ?? n.text // what came of a task has no problem
-    const takesBack = transportOf(t)?.takeBack !== undefined, gone = takesBack ? outdated(db).filter((x) => x.device === t.id).slice(0, mostGone).map((x) => x.notice) : []
+    const takesBack = transportOf(t)?.takeBack !== undefined, gone = takesBack ? stale(db, going).filter((x) => x.device === t.id).slice(0, mostGone).map((x) => x.notice) : []
     const told: Told = { id: n.id, chat: n.chat, slot: n.slot, at: n.at, bot: n.bot, why: n.asks ? "question" : n.why, preview: t.preview ? policy.preview(nameDrawings(words)) : null }
+    // Before it goes, so that it can still be taken away if the server stops before it hears how that went.
+    const before = standing(db, t.id, n.id)
+    if (takesBack) stands(db, t.id, n, false)
     const result = await send(t, (x, signal) => x.send(t, told, n.created + policy.lastsMs, signal, takesBack ? { asks: t.preview ? n.asks : null, gone } : undefined))
     if (stop.signal.aborted) return // the next start does it
     if (result === "gone") targets.gone(a.person, t)
-    if (takesBack && (result === "handed-over" || result === "unknown")) stands(db, t.id, n, result === "handed-over") // it may well stand there
-    if (result === "handed-over") takenBack(db, t.id, gone)
+    if (takesBack && result === "handed-over") { stands(db, t.id, n, true); takenBack(db, t.id, gone) }
+    else if (!before && result !== "unknown") takenBack(db, t.id, [n.id]) // nobody got it, now or before
     if (result === "unknown" || typeof result === "object") later(db, d, now() + Math.max(policy.againMs(d.tries, o.againMs), typeof result === "object" ? result.again : 0))
     else over(db, d)
   }
@@ -87,7 +92,7 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
   function tidy(a: Access, db: Db, going: Set<string>): number | undefined {
     let next: number | undefined
     only(db, targets.all(a.person))
-    for (const [device, all] of Map.groupBy(outdated(db), (x) => x.device)) {
+    for (const [device, all] of Map.groupBy(stale(db, going), (x) => x.device)) {
       const t = targets.find(a.person, device), key = `back ${device}`, id = `${a.person} ${device}`
       if (going.has(key)) continue
       if (!t || !signedIn(a.person, t) || !transportOf(t)?.takeBack) { takenBack(db, device); continue }
@@ -124,7 +129,7 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
       while (!full() && rest[0] && rest[0].again <= now()) {
         const d = rest.shift()!
         going.add(key(d))
-        void deliver(a, db, d).catch((e) => { failed(e); if (!stop.signal.aborted) later(db, d, now() + 3600_000) }).catch(failed).finally(() => { going.delete(key(d)); look(person) })
+        void deliver(a, db, d, going).catch((e) => { failed(e); if (!stop.signal.aborted) later(db, d, now() + 3600_000) }).catch(failed).finally(() => { going.delete(key(d)); look(person) })
       }
       const first = waiting(db), times = [...(first === undefined ? [] : [first + settleMs]), ...(rest[0] && !full() ? [rest[0].again] : []), ...(again === undefined ? [] : [again])]
       if (times.length) lookIn(person, Math.min(3600_000, Math.max(10, Math.min(...times) - now())))

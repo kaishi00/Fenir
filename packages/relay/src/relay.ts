@@ -77,13 +77,11 @@ export function relay(o: Options): http.Server {
     return req.method === "POST" && pathname.startsWith("/p/") ? push(req, pathname.slice(3)) : { status: 404 }
   }
 
-  const server = http.createServer({ requestTimeout: 10_000, headersTimeout: 10_000, maxHeaderSize: 8192 }, (req, res) => {
+  return http.createServer({ requestTimeout: 10_000, headersTimeout: 10_000, maxHeaderSize: 8192 }, (req, res) => {
     reply(req).catch((e: Error): Reply => { if (!req.destroyed) say(`Failed: ${e.name}`); return { status: 500 } }).then(({ status, headers, body }) => {
       if (res.destroyed) return
       res.writeHead(status, { ...headers, ...(body ? { "content-type": "application/json" } : {}), ...(req.complete ? {} : { connection: "close" }) })
       res.end(body && JSON.stringify(body))
     }).catch(() => {})
   })
-  server.maxConnections = 2000
-  return server
 }
