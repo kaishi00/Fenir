@@ -310,7 +310,7 @@ function fromCard(db: Db, chat: string, m: Row, room: number): { text: string; a
         if (!f) return []
         const by = JSON.parse(f.card) as { task: string; title: string }, own = by.task === f.chat
         const what = untagged(readable(db)(id, f.text))
-        return [`- About "${title(f.chat, f.title)}", ${own ? "which says itself that it is wrong" : `from "${title(by.task, by.title)}"`}: ${cutTo(what, readableOf(what, room / card.said!.length))}`] // all of them together take what one may
+        return [`- About "${title(f.chat, f.title)}", ${own ? "which says itself that it is wrong" : `from "${title(by.task, by.title)}"`}: ${cutTo(what, readableOf(what, known(room) / card.said!.length))}`] // all of them together take what one may
       }).join("\n")
       return { asks: true, text: card.early ? `Something isn't done that you wanted to know at once. The others go on, and you are asked again when all have ended:\n${all}\n\nWhat they said is above. If something has to change now because of it, do that: start another task for the same thing, or pass something on. Otherwise say in one line what you wait for.${idle}`
         : `All the tasks that you started for this have ended:\n${all}\n\nWhat they said is above.${about ? ` This was said about work that was finished by then, and nobody has dealt with it:\n${about}\n\n` : " "}What you wanted to do then: ${said}\n\nDo that now, once for all of them. If more is needed for what the person asked for, and that can go on without them, start the next tasks for it, as often as they bring something new. Otherwise say what is missing because of that.${idle}` }
@@ -345,9 +345,10 @@ function madeBy(db: Db, task: string | null): string {
 const onlyOurs = new Set<Card["kind"]>(["goal", "part", "back", "how", "limit"])
 /** Letters of what came of a task that go to the model in the chat it belongs to. The rest it can look up. */
 const longestReport = 4000
+const known = (room: number): number => (Number.isFinite(room) ? room : roomUnknown)
 /** How many letters a task reads of what another one said, whose rest it can't look up: as many as take a quarter of its model's room, so that its own work stays in it. `room`: in tokens. */
 export function readableOf(text: string, room: number): number {
-  const most = (Number.isFinite(room) ? room : roomUnknown) / 4
+  const most = known(room) / 4
   let n = text.length
   // What stands at its ends can take more room than most of it.
   for (let size = estimate(text); size > most && n; size = estimate(text.slice(0, Math.floor(n * 0.75)), endOf(text, n))) n = Math.min(n - 1, Math.floor((n * most) / size))

@@ -355,7 +355,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     const good = end.state === "done" || end.state === "too-long"
     if (end.state === "stopped") {
       for (const q of readBy(db, chat, undefined)) answer(db, q, { title: me.title, text: "It was stopped and doesn't answer.", outside: false, now: now() })
-      if (isOpen(t)) as(doer === "fenir" ? "person" : doer, () => put(db, chat, "stopped"))
+      if (isOpen(t)) as(doer === "fenir" ? "person" : doer, () => { put(db, chat, "stopped"); hearsOfHelper(db, chat) })
     } else answerRead(db, me, message, good ? readable(db)(message, lastWords(db, message, end.text)) || (end.pause === "limit" ? noTokens : "") : "It couldn't answer.", { outside: good && isOutside(db, chat), now: now() })
   }
   const wasAsked = (db: Db, chat: string, since: number) => db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND created > ? AND sender = 'fenir' AND card ->> 'kind' = 'how'").get(chat, since)!.at !== null

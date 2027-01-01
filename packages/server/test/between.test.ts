@@ -195,6 +195,16 @@ describe("what one found", { tags: ["task.tell"] }, () => {
     for (const x of ["First on", "Second on"]) assert.ok(heard.includes(x))
     assert.ok(heard.includes("characters are left out here") && estimate(heard) < 9000, String(estimate(heard)))
   })
+  test("the same holds where nobody knows how much room a model has", async (t) => {
+    const { a, plans, go, come, rest } = await setup(t, { uncounted: true }), long = (x: string) => `${x}${" on".repeat(50_000)} closes`, ended = ["One", "Two", "Three", "Four"]
+    const all = await plans({ Finds: [note("f"), ...ended.map((x) => others({ to: [x], say: long(`About ${x}`), shows: "here" })), "say Done"], ...Object.fromEntries(ended.map((x) => [x, ["say Ended done"]])) })
+    for (const x of ended) await come(all[x]!)
+    await go("f")
+    await come(all.Finds!)
+    await rest(2)
+    const size = estimate(JSON.stringify(a.ai.asked.at(-1)!.messages))
+    assert.ok(size > 20_000 && size < 30_000, String(size))
+  })
   test("one that begins with very many others hears of as many as it has room for", async (t) => {
     const { a, ana, plans, go, come, sent } = await setup(t, { small: 6000, uncounted: true }), all = await plans({ Small: [note("s"), "say Done"], Other: ["say Done"] }), db = a.db(ana), ids = Array.from({ length: 300 }, () => randomUUID())
     await until("its step", () => sent("Small") !== "")
@@ -629,6 +639,21 @@ describe("helpers of a task", { tags: ["task.helpers"] }, () => {
     assert.equal((await come(lead)).state, "done")
     assert.match(sent("Leads"), how === "stopped" ? /Your helper \\"H\\" \(t-[0-9a-f]{8}\) was stopped\./ : /One of your helpers was deleted before it was done\./)
     assert.equal((await cards(lead, "task")).length, 1)
+  })
+  test("one that is stopped while it only answers another: their task hears that too", async (t) => {
+    const waiting = new Map<string, () => void>(), look: Tool = { name: "look", description: "x", work: true, reads: true, input: { type: "object", properties: {} }, async run(_, __, { text }) { await new Promise<void>((r) => waiting.set(String(text), r)); return { text: "seen" } } }
+    const { a, ana, plans, come, is, sent, cards } = await setup(t, { tools: [look] }), see = (text: string): Call => ({ name: "look", input: { text } })
+    const all = await plans({ Leads: [[helper("Waits"), helper("Asks")], "quiet I wait", "say All of it"], Waits: ["ask Which colour?", see("w")], Asks: [see("a"), others({ to: ["Waits"], ask: true, say: "Which key?" }), "say Done"] }, { Waits: null, Asks: null }), lead = all.Leads!
+    await is(lead, "others")
+    const h = (await a.ok(ana, "GET", `/v1/tasks?from=${lead}`)).tasks.find((x: any) => x.title === "Waits").id
+    await is(h, "person")
+    await until("its step", () => waiting.has("a"))
+    waiting.get("a")!()
+    await until("its look", () => waiting.has("w"))
+    await a.ok(ana, "POST", `/v1/tasks/${h}/stop`)
+    assert.equal((await come(lead)).state, "done")
+    assert.match(sent("Leads"), /Your helper \\"Waits\\" \(t-[0-9a-f]{8}\) was stopped\./)
+    assert.equal((await cards(lead, "task")).filter((m) => m.from === "fenir" && m.card?.kind === "task" && m.card.state === "stopped").length, 1)
   })
   test("what one used still counts once it is deleted, and their task shows what all of them used", async (t) => {
     const { a, ana, plans, go, come, is, get } = await setup(t), all = await plans({ Leads: [[helper("H"), helper("Other")], "quiet I wait", "say All of it"], H: [note("h"), "say Done"], Other: [note("o"), "say Done"] }, { H: null, Other: null }), lead = all.Leads!
