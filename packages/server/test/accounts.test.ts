@@ -286,10 +286,11 @@ describe("accounts", { tags: ["models.custom"] }, () => {
 })
 
 describe("the list of models", { tags: ["models.custom", "app.saved-copy"] }, () => {
-  /** A list has to be there before any provider could have answered. */
+  /** How long the slow provider takes. A list has to be there before it could have answered, also on a busy computer. */
+  const slowMs = 5000
   async function atOnce(a: App, d: Device): Promise<Models> {
     const started = performance.now(), all = await list(a, d), took = performance.now() - started
-    assert.ok(took < 1000, `it took ${took} ms`)
+    assert.ok(took < slowMs / 2, `it took ${took} ms`)
     return all
   }
 
@@ -307,7 +308,7 @@ describe("the list of models", { tags: ["models.custom", "app.saved-copy"] }, ()
     assert.equal(heard(), 0)
 
     p.models = [{ id: "new" }]
-    p.listMs = 3000
+    p.listMs = slowMs
     assert.deepEqual(names(await atOnce(a, ana)), ["Small", "Large"])
     assert.deepEqual(names(await atOnce(a, ana)), ["Small", "Large"])
     await until("the new list", () => heard() === 1)
