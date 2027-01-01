@@ -228,7 +228,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     b.kept.set(c.id, { page: c.page, turn: c.turn, ...(now ? { at: c.at, open: c.tabs.map(address) } : { at: old?.at ?? 0, open: old?.open ?? [] }) })
   }
   /** Nothing that the bot read before counts now. Saved before anyone hears the new number. */
-  function next(b: Browser, c: Chat): void { c.page++; keep(b, c) }
+  function next(b: Browser, c: Chat): void { c.page++; keep(b, c); wake(c) /* what is in front decides whether the bot goes on by itself */ }
 
   // Tabs
 
@@ -803,11 +803,15 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
 
   // The person
 
+  /** Whoever waits for the person looks again at how things are. */
+  function wake(c: Chat): void {
+    c.felt.resolve(true)
+    c.felt = Promise.withResolvers()
+  }
   /** They are there: what the bot waits for starts anew. */
   function feel(c: Chat): void {
     c.touchedAt = Date.now()
-    c.felt.resolve(true)
-    c.felt = Promise.withResolvers()
+    wake(c)
     if (c.waiting) show(c)
   }
   /** The person did this in a real page. That takes it over, and what they typed is never read. */
