@@ -1,5 +1,6 @@
 // The computer stays awake while Fenir runs. What holds it is a stand-in here; GitHub's Mac and Windows show the real one.
 import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { test, type TestContext } from "node:test"
@@ -12,7 +13,7 @@ function standIn(t: TestContext) {
   const dir = folder(t), log = path.join(dir, "pids"), server = openServer(path.join(dir, "server"))
   const open = () => openAwake(server, { does: { file: process.execPath, args: ["-e", `require("fs").appendFileSync(${JSON.stringify(log)}, process.pid + "\\n"); setInterval(() => {}, 1000)`] }, againMs: 50 })
   t.after(() => server.close())
-  return { server, open, pids: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map(Number) : []) }
+  return { server, open, pids: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").slice(0, -1).map(Number) : []) }
 }
 
 test("it is held awake from when there is an owner until they turn that off or Fenir ends", { tags: ["computer.awake"] }, async (t) => {
@@ -58,12 +59,16 @@ test("what can't hold it awake is tried later each time", { tags: ["computer.awa
   assert.deepEqual(waits().slice(0, 4), [0.01, 0.02, 0.04, 0.08])
 })
 
-test("the system's own way starts and ends with the server", { skip: !holds(process.platform, 1), tags: ["computer.awake"] }, async (t) => {
-  const { server } = standIn(t), { spawn } = await import("node:child_process"), its = holds(process.platform, process.pid)!
-  const p = spawn(its.file, its.args, { stdio: ["ignore", "ignore", "pipe"] })
-  let said = ""
+test("the system's own way starts, and ends when it is told to", { skip: !holds(process.platform, 1), tags: ["computer.awake"], timeout: 120_000 }, async () => {
+  const its = holds(process.platform, process.pid)!, p = spawn(its.file, its.args, { cwd: path.parse(process.cwd()).root, windowsHide: true, stdio: ["ignore", "ignore", "pipe"] })
+  let said = "", closed = false
   p.stderr.on("data", (x) => { said += x })
-  t.after(() => { p.kill(); void server })
-  await new Promise((go) => setTimeout(go, 8000))
-  assert.equal(p.exitCode, null, said)
+  p.on("close", () => { closed = true })
+  try {
+    await new Promise((go) => setTimeout(go, 8000))
+    assert.equal(p.exitCode, null, said)
+    p.kill()
+    await until("its process to end", () => p.exitCode !== null || p.signalCode !== null, 20_000)
+    await until("what it says to end", () => closed, 20_000)
+  } finally { p.kill("SIGKILL"); p.stderr.destroy() }
 })
