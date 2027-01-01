@@ -34,7 +34,7 @@ import type { SkillRef } from "./skills/shown.ts"
 import type { SkillUse } from "./skills/use.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 import { longestWait, newsSince, quietly, type End, type Tasks } from "./tasks.ts"
-import { estimate, partOfAnswer, roomUnknown, settle, sumOf, takenIn, type How } from "./tokens.ts"
+import { aside, estimate, partOfAnswer, roomUnknown, settle, sumOf, takenIn, type How } from "./tokens.ts"
 import type { Updates } from "./updates.ts"
 import { dropSteps, keepThought, type Thought } from "./steps.ts"
 import { addedTo, joined, turnsOf } from "./turns.ts"
@@ -156,7 +156,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       .run(id, chat, message, ref.account, ref.model, fit.estimate, now(), fit.summary, fit.began, fit.raw, JSON.stringify(fit.parts), Number(tasks.is(db, chat)))
     markFor(db, message, fit)
     skills?.keepList(db, chat, fit.summary)
-    skills?.keepPicked(db, fit.picked)
+    skills?.keepPicked(db, chat, fit.picked)
     return id
   }
   /** What the person said since the last answer, and from when on messages were sent for that. `before`: the last they said before that answer. */
@@ -198,8 +198,6 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   }
   /** Whether an answer is a part of a task's work, which goes on in another answer. One that only answers a question to a task is like any in a chat. */
   const inParts = (db: Db, chat: string) => tasks.is(db, chat) && !tasks.onlyReads(db, chat)
-  /** For a little of what the model says and calls itself. */
-  const aside = 600
   const roomFor = (db: Db, message: string, fit: Fit) => ({ spare: fit.spare - aside, taken: takenIn(db, message) })
   /** The person sees it at the answer, whatever the bot makes of it. */
   const says = (db: Db, message: string, left: number) => { if (left) addDid(db, message, { kind: "left-out", id: String(left) }) }
