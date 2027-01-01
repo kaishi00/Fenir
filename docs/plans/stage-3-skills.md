@@ -29,7 +29,7 @@ What waits for web search and files is E2, and nothing else. Skills in tasks, an
 | What `/learn` adds, with that one message only: the note and the tool `save_skill` | 650 |
 | Requests that nobody asked for | None. A change that takes a summary away has one made again when its chat is next used |
 | Wait before an answer, with 1,000 skills | 5 ms for 95 of 100 messages |
-| Opened in one answer, or picked for a message | As many as the work needs. What goes along with a message gets what the rest of the request leaves of the model's room, but for the room of one part, so that the work can go on beside it. The others are named there, and the bot opens them in later steps. If an answer couldn't go on beside them after all, they are only named from then on. One that doesn't fit beside what an answer just read waits for a later step, once the older ones are in short |
+| Opened in one answer, or picked for a message | As many as the work needs. What goes along with a message gets what the rest of the request leaves of the model's room, but for the room of one part, so that the work can go on beside it. The others are named there, and the bot opens them in later steps. If an answer couldn't go on beside them after all, or they would take the place of what was said before, they are only named from then on. Many names come a few at a time, the next ones as the bot opens those. One that doesn't fit beside what an answer just read waits for a later step, once the older ones are in short |
 | One reading of a skill | 5,000 tokens, or a quarter of the model's room if that is less |
 
 ---
