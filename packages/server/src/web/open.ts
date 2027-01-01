@@ -63,7 +63,7 @@ export function openOutside(home: Home, o: { names?: () => string[]; also?: { ad
     return promise
   }
 
-  async function bytesOf(res: http.IncomingMessage, type: string, signal: AbortSignal): Promise<Buffer<ArrayBuffer>> {
+  async function bytesOf(res: http.IncomingMessage, type: string, signal: AbortSignal, upTo?: number): Promise<Buffer<ArrayBuffer>> {
     const packed = (res.headers["content-encoding"] ?? "").trim().toLowerCase(), unpack = Object.hasOwn(unpacks, packed) ? unpacks[packed]!() : undefined
     if (packed && packed !== "identity" && !unpack) throw new Refused("The site sent this packed in a way that can't be read.")
     const all: Buffer[] = []
@@ -74,7 +74,7 @@ export function openOutside(home: Home, o: { names?: () => string[]; also?: { ad
       for await (const part of from as AsyncIterable<Buffer>) {
         signal.throwIfAborted() // all can have come, and only unpacking be left
         if (begins.length < 5) begins = Buffer.concat([begins, part.subarray(0, 5)]) // its first bytes can come one by one
-        const most = mostBytes(type, begins)
+        const most = upTo ?? mostBytes(type, begins)
         if ((size += part.length) > most) throw new Refused(`This is too large: more than ${most / 2 ** 20} MB.`)
         all.push(part)
       }
@@ -89,8 +89,8 @@ export function openOutside(home: Home, o: { names?: () => string[]; also?: { ad
       if (!url) throw new Refused("That isn't an address.")
       await check(url)
     },
-    /** `takes`: whether this type of thing can be read. Without that, nothing more of it is loaded. */
-    async open(address: string, signal: AbortSignal, takes: (type: string) => boolean = () => true, ms = longestMs): Promise<Opened> {
+    /** `takes`: whether this type of thing can be read. Without that, nothing more of it is loaded. `upTo`: how many bytes, if that isn't to go by what the site calls it. */
+    async open(address: string, signal: AbortSignal, takes: (type: string) => boolean = () => true, ms = longestMs, upTo?: number): Promise<Opened> {
       const late = AbortSignal.timeout(o.ms ?? ms), end = new AbortController(), all = AbortSignal.any([signal, late, end.signal])
       try {
         let url = URL.parse(address)
@@ -109,7 +109,7 @@ export function openOutside(home: Home, o: { names?: () => string[]; also?: { ad
           const [type = "", ...more] = (headers["content-type"] ?? "").split(";").map((x) => x.trim()), charset = more.map((x) => /^charset\s*=\s*"?([\w:.-]+)/i.exec(x)?.[1]).find((x) => x)
           if (!takes(type.toLowerCase())) throw new Refused(`What is at this address can't be read. It is of the type ${/^[\w.+/-]{1,100}$/.test(type) ? type : "unknown"}.`)
           url.hash = ""
-          return { address: url.href, type: type.toLowerCase(), ...(charset ? { charset } : {}), bytes: await bytesOf(res, type.toLowerCase(), all) }
+          return { address: url.href, type: type.toLowerCase(), ...(charset ? { charset } : {}), bytes: await bytesOf(res, type.toLowerCase(), all, upTo) }
         }
       } catch (e) {
         if (signal.aborted) throw signal.reason

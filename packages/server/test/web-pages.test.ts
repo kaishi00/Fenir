@@ -201,6 +201,15 @@ test("a task that begins after another opens what that one found, and one that h
   assert.deepEqual(h.asked, ["/first", "/deep"])
 })
 
+test("a page can have any number of pictures, and a large one comes whatever its site calls it", { tags: ["web.picture"] }, async (t) => {
+  const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(6 * 2 ** 20)]), n = 20_000
+  const h = await home(t, { "/": `<h1>Beans</h1><p>Sow them in May.<p>${Array.from({ length: n }, (_, i) => `<img src=/${i + 1}.png alt="Bean">`).join("")}`, [`/${n}.png`]: (_, r) => { r.writeHead(200, { "content-type": "application/octet-stream" }).end(png) } }), chat = await h.open()
+  const code = /f-[a-f0-9]{8}/.exec((await h.read(chat, `What is on ${h.base}/ ?`, { what: `${h.base}/` })).text)![0]
+  assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM page_pictures").get()!.n, n)
+  const r = await fetch(`${h.a.base}/v1/chats/${chat}/pictures/${code}/${n}`, { headers: { authorization: `Bearer ${h.ana.secret}` } })
+  assert.deepEqual([r.status, (await r.arrayBuffer()).byteLength], [200, png.length])
+})
+
 test("a picture of a page is loaded when someone looks at it, once, and stays when the site is gone", { tags: ["web.picture"] }, async (t) => {
   const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from("a bean")]), as = (type: string, bytes: Buffer | string): Page => (_, r) => { r.writeHead(200, { "content-type": type }).end(bytes) }
   const h = await home(t, { "/": `<title>Garden</title><h1>Beans</h1><p>Sow them in May.<p><img src=/bean.png alt="A bean"><img src=/page.png alt="No picture"><img src=/gone.png alt="It is gone"><img src=http://127.0.0.1:1/x.png alt="Something at home">`, "/bean.png": as("image/png", png), "/page.png": as("image/png", "<script>alert(1)</script>") }), chat = await h.open()

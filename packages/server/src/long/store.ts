@@ -73,7 +73,7 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
     chats.bot(a, bot)
     if (chat !== undefined && chats.get(a, chat).bot !== bot) throw new NotFound()
     db.prepare("INSERT INTO long (id, kind, bot, chat, file, name, address, created, gap) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, kind, bot, chat ?? null, file ?? null, name.toWellFormed(), address ?? null, now(), gap ? JSON.stringify(gap) : null)
-    let at = 0, tokens = 0
+    let at = 0, tokens = 0, seen = 0
     const pieces = function* () {
       let under: string | null = null
       for (const { text, page } of texts) {
@@ -97,10 +97,14 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
             tokens += estimate(p.text)
             if (performance.now() > end) return true
           }
+          const show = db.prepare("INSERT INTO page_pictures (long, nr, address, words) VALUES (?, ?, ?, ?)")
+          for (; seen < pictures.length;) {
+            const p = pictures[seen++]!
+            show.run(id, seen, p.address, p.words)
+            if (performance.now() > end) return true
+          }
           const lead = db.prepare("INSERT INTO links (address, long) VALUES (?, ?) ON CONFLICT DO NOTHING")
           for (const link of links) { const it = tidy(link); if (it) lead.run(it, id) }
-          const seen = db.prepare("INSERT INTO page_pictures (long, nr, address, words) VALUES (?, ?, ?, ?)")
-          for (const [i, p] of pictures.entries()) seen.run(id, i + 1, p.address, p.words)
           db.prepare("UPDATE long SET whole = 1, tokens = ? WHERE id = ?").run(tokens, id)
           return false
         })
