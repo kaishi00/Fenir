@@ -1,18 +1,58 @@
 // The long texts that go with every message: who a bot is, what it is for, and what a person wrote about themselves.
-import { object, parseVersions, type Version } from "@fenir/protocol"
+import { object, parseCarried, parseVersions, type Carried, type ModelRef, type Version } from "@fenir/protocol"
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { move } from "../motion.ts"
 import { useStore } from "../store.ts"
-import { line } from "./connection.ts"
+import { changesRoom, useList } from "../settings/lists.ts"
+import { say } from "../words.ts"
+import { line, onUpdate } from "./connection.ts"
 import { keepMine, letGoOf, save, type, useEdit, type Key } from "./edits.ts"
 import { Slide } from "./slide.tsx"
-import { askMine, Over } from "./state.ts"
+import { app, askMine, Over } from "./state.ts"
 import { dayOf, sameDay, timeOf } from "./when.ts"
 
-const number = (n: number) => n.toLocaleString("en-US")
 /** The server's own rough count: one for 4 bytes. */
 export const tokensIn = (...texts: string[]): number => Math.ceil(texts.reduce((n, t) => n + new TextEncoder().encode(t.trim()).length, 0) / 4)
-export const costs = (n: number): string => (n ? `Adds about ${number(n)} tokens to every message.` : "Nothing is added to your messages yet.")
+
+/** What texts add to every message, as their model's provider counts them, and how much room they leave. `all`: with all else that goes along, as the server takes it when it decides whether a message fits. */
+export function weigh({ rate, judged, room, rest }: Carried, here: number, others: number): { adds: number; all: number; room: number | null; left: "enough" | "little" | "none" } {
+  const all = Math.ceil((rest + here + others) * judged)
+  return { adds: Math.round(here * (rate ?? 1)), all, room, left: room === null || all <= room / 2 ? "enough" : all < room ? "little" : "none" }
+}
+/** `here`: our estimate of the texts that are being written. `others`: of what else the person wrote that goes along. `of`: the bot and model that read them, if that is known yet. */
+export function Costs({ here, others, of, bot }: { here: number; others: number; of: Carried | undefined; bot: string }) {
+  const w = of && weigh(of, here, others), model = of?.name ?? "", tokens = w?.adds ?? here
+  return <>
+    <span>{!here ? say("Nothing is added to your messages yet.") : of?.rate ? say("{tokens, plural, one {Adds about # token to every message, as {model} counts them.} other {Adds about # tokens to every message, as {model} counts them.}}", { tokens, model }) : say("{tokens, plural, one {Adds about # token to every message.} other {Adds about # tokens to every message.}}", { tokens })}
+      {w?.room && here > 0 && w.left === "enough" ? ` ${say("With all else that goes along, that is {share, number, percent} of what {model} can read.", { share: Math.max(0.01, Math.round(w.all / w.room * 100) / 100), model })}` : ""}</span>
+    {w?.room && w.left !== "enough" && <> <span className="problem" role="status">{w.left === "none"
+      ? say("{model} can’t answer like this: {bot} would start with about {all, number} tokens, and {model} has room for {room, number}. Nothing is cut off. Make it shorter, or choose a model with more room.", { model, bot, all: w.all, room: w.room })
+      : say("That leaves {model} little room to work: {bot} starts with about {all, number} of the {room, number} tokens that it can read, before the chat and any files. Make it shorter, or choose a model with more room.", { model, bot, all: w.all, room: w.room })}</span></>}
+  </>
+}
+const asking = new Set<() => void>()
+onUpdate((u) => { if (changesRoom(u) || u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind") for (const f of asking) f() })
+/** What goes along in a chat, or for a bot that isn't made yet, with its model. It is asked for again when something changed it, and when the connection is back. */
+export function useCarried(of: { chat: string } | ModelRef | null): Carried | undefined {
+  const [has, setHas] = useState<{ of: string; it: Carried | undefined }>(), ref = of && new URLSearchParams("chat" in of ? { chat: of.chat } : { account: of.account, model: of.model }).toString()
+  useEffect(() => {
+    if (!ref) return
+    let last = 0, soon: ReturnType<typeof setTimeout> | undefined
+    const load = () => { const mine = ++last; void askMine("GET", `/v1/room?${ref}`).then((x) => { if (mine === last) setHas({ of: ref, it: parseCarried(x)[0] }) }).catch(() => {}) } // without it, only what the texts themselves take is said
+    const again = () => { clearTimeout(soon); soon = setTimeout(load, 200) } // several changes often come together
+    load()
+    asking.add(again)
+    return () => { last = -1; clearTimeout(soon); asking.delete(again) }
+  }, [ref])
+  return has?.of === ref ? has?.it : undefined
+}
+/** What the person wrote about themselves goes to every bot, so this is about the one that it leaves the least room. */
+export function ProfileCosts({ text }: { text: string }) {
+  const room = useList("room"), bots = useStore(app, (a) => a.data.bots), here = tokensIn(text)
+  const all = (room ?? []).flatMap((of) => { const b = of.bot === null ? undefined : bots[of.bot], others = b ? tokensIn(b.instructions, b.personality) : 0; return b ? [{ of, others, bot: b.name, w: weigh(of, here, others) }] : [] })
+  const most = all.sort((a, b) => (b.w.room ? b.w.all / b.w.room : 0) - (a.w.room ? a.w.all / a.w.room : 0))[0]
+  return <p className="small muted"><Costs here={here} others={most?.others ?? 0} of={most?.of} bot={most?.bot ?? ""} /></p>
+}
 
 export const hints = { instructions: "Plan our meals for the week. We’re four, and one of us eats no meat. End with a shopping list.", personality: "You are patient and a little dry. Say it plainly when you disagree." }
 
@@ -39,18 +79,14 @@ export function Fate({ of: k, over = 0, onSaved }: { of: Key; over?: number; onS
   </>
 }
 
-export function Room({ text, max }: { text: string; max: number }) {
-  const left = max - text.trim().length
-  return <span className={left < 0 ? "small problem" : "small muted"}>{left < 0 ? `${number(-left)} characters too long` : `Room for ${number(left)} more characters`}</span>
-}
-type Long = { of: Key; label: string; hint: string; max: number; versions: string; /** Which of the versions in the answer. */ in: string; unseen?: boolean }
-export function LongText({ of: k, label, hint, max, versions, in: name, unseen = false }: Long) {
+type Long = { of: Key; label: string; hint: string; /** What it adds. */ costs?: ReactNode; versions: string; /** Which of the versions in the answer. */ in: string; unseen?: boolean }
+export function LongText({ of: k, label, hint, costs, versions, in: name, unseen = false }: Long) {
   const { value } = useEdit(k), id = useId(), box = useRef<HTMLTextAreaElement>(null), text = value ?? ""
   return <div className="long">
     <label htmlFor={id} className={unseen ? "unseen" : "label"}>{label}</label>
-    <textarea id={id} className="input" ref={box} value={text} readOnly={value === undefined} placeholder={value === undefined ? "Loading" : hint} aria-describedby={`${id}-room`} onChange={(e) => type(k, e.target.value)} />
-    <Fate of={k} over={text.trim().length - max} onSaved={() => box.current?.focus({ preventScroll: true })} />
-    <Older versions={versions} name={name} now={text} beside={<span id={`${id}-room`}><Room text={text} max={max} /></span>} onUse={(t) => { type(k, t); box.current?.focus() }} />
+    <textarea id={id} className="input" ref={box} value={text} readOnly={value === undefined} placeholder={value === undefined ? "Loading" : hint} {...(costs ? { "aria-describedby": `${id}-costs` } : {})} onChange={(e) => type(k, e.target.value)} />
+    <Fate of={k} onSaved={() => box.current?.focus({ preventScroll: true })} />
+    <Older versions={versions} name={name} now={text} beside={<span id={`${id}-costs`} className="small muted">{costs}</span>} onUse={(t) => { type(k, t); box.current?.focus() }} />
   </div>
 }
 
