@@ -122,6 +122,8 @@ const mostNotes = 20
 const arrivesMs = 10_000
 const pieceBytes = 1 << 20
 const actMs = 5000
+/** So often in a row can a picture fail before there is none. */
+const mostFailures = 3
 const loadMs = 15_000
 const refs = /^(f\d+)?e\d+$/
 const keys = /^((Control|Shift|Alt)\+)*(Enter|Tab|Backspace|Delete|Escape|Space|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right)|[a-zA-Z0-9])$/
@@ -563,17 +565,28 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   }
   /** The page in front as it is on the screen, or nothing if it can't be told what has to be painted over. */
   async function shoot(b: Browser, c: Chat, signal: AbortSignal | undefined): Promise<Shot | undefined> {
-    // What failed is tried again, but for a page that doesn't answer once is enough.
-    const began = Date.now(), failed = async () => { if (Date.now() - began > actMs) return true; await pause(200); return false }
-    for (let tries = 0; tries < 4 && !signal?.aborted; tries++) {
-      const page = front(c)?.page, number = c.page, before = page && await covers(b, page)
-      if (!page || c.turn !== "bot") return
-      if (!before) { if (await failed()) return; continue }
-      const jpeg = await page.screenshot({ type: "jpeg", quality: 70, scale: "css", mask: before.over, maskColor: "#000000", timeout: actMs }).catch(() => undefined), after = jpeg && await covers(b, page)
+    /** In a row. It changing is counted apart, in `changes`. */
+    let failures = 0
+    /** What failed is tried again, a little later each time. A page that took all its time for this one step and didn't answer is asked no more. */
+    const step = async <T>(run: () => Promise<T | undefined>): Promise<T | undefined> => {
+      const from = Date.now(), got = await run()
+      if (got === undefined) failures = Date.now() - from > actMs - 100 ? mostFailures : failures + 1
+      return got
+    }
+    for (let changes = 0; changes < 4 && failures < mostFailures && !signal?.aborted;) {
+      if (failures) await pause(200 * failures, undefined, { signal }).catch(() => {})
+      const page = front(c)?.page, number = c.page
+      if (!page || c.turn !== "bot" || signal?.aborted) return
+      const before = await step(() => covers(b, page))
       if (c.turn !== "bot") return
-      if (!after) { if (await failed()) return; continue }
+      if (!before) continue
+      const jpeg = await step(() => page.screenshot({ type: "jpeg", quality: 70, scale: "css", mask: before.over, maskColor: "#000000", timeout: actMs }).catch(() => undefined)), after = jpeg && await step(() => covers(b, page))
+      if (c.turn !== "bot") return
+      if (!after) continue
+      failures = 0
       const size = page.viewportSize() ?? await page.evaluate(() => { const w = globalThis as unknown as { innerWidth: number; innerHeight: number }; return { width: w.innerWidth, height: w.innerHeight } }).catch(() => undefined)
       if (size && c.page === number && after.same === before.same) return { jpeg: jpeg.toString("base64"), ...size }
+      changes++
     }
     return
   }

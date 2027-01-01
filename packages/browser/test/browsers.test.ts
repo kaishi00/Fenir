@@ -617,15 +617,16 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
   })
 
   test("a page that is slow for a moment still has one", async (t) => {
-    let tell: undefined | (() => void)
+    let tell: undefined | (() => void), busy = false
     const p = await person(t, (q, r) => {
+      if (q.url === "/busy") { busy = true; return void r.end() }
       if (q.url === "/slow") { r.setHeader("content-type", "text/event-stream"); r.write(":\n\n"); tell = () => r.write("data: now\n\n"); return }
-      r.end(`<h1>Map</h1><script>new EventSource("/slow").onmessage=()=>{const end=Date.now()+2500;while(Date.now()<end);}</script>`)
+      r.end(`<h1>Map</h1><script>new EventSource("/slow").onmessage=()=>{const x=new XMLHttpRequest();x.open("GET","/busy",false);x.send();const end=Date.now()+2500;while(Date.now()<end);}</script>`)
     }), b = p.browsers
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await until("its line to the site", () => tell)
     tell!()
-    await pause(200)
+    await until("the page being busy", () => busy)
     const d = await b.act("nova", "c1", { do: "look" })
     assert.equal(d.done, "yes", d.why)
   })
