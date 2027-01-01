@@ -59,7 +59,7 @@ function turned(): void {
   }
   // Back to the list that it was opened from.
   if (now.under && !now.spare && same(now.under, to)) return put({ ...now, side: to, spare: true })
-  if (now.spare || now.over) return put({ at: now.at, who, side: to, under: now.under ?? none })
+  if (now.spare || now.over) return put({ at: now.at, who, side: to, under: now.over ? now.side : now.under ?? none })
   push({ side: to, under: now.side })
 }
 export function watchSide(s: { get(): Side; show(s: Side): void; on(f: () => void): void }): void {

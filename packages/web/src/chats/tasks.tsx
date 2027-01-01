@@ -11,10 +11,12 @@ import { useList } from "../settings/lists.ts"
 import { linkToTask, openChanges, panels, resize } from "../frame/panels.ts"
 import { place } from "../places.ts"
 import { useStore } from "../store.ts"
+import { say } from "../words.ts"
 import { line } from "./connection.ts"
 import { worksInCode } from "./code.tsx"
 import { draft, keep } from "./drafts.ts"
 import { limitAll, moreTasks, tasks as load, taskPages, type Limits } from "./load.ts"
+import { Slide } from "./slide.tsx"
 import { plain } from "./split.ts"
 import { fits, Menu } from "./menu.tsx"
 import { app, askMine, isTaskOf, messagesIn, Over, putChat, waitsFor } from "./state.ts"
@@ -55,7 +57,7 @@ export function TaskRow({ chat, by, here = false }: { chat: Has; by?: string | u
   return <li><a {...linkToTask(chat.id)} {...(here ? { "aria-current": "page" as const, "data-here": "" } : {})}>
     <Sign of={s.doing} /><b>{chat.title}</b>
     {by && <span className="small muted whose">{by}</span>}
-    <span className="status" data-s={s.doing}>{s.words}{!isOpen(chat) && <span className="when">{dayOf(chat.active, true)}</span>}</span>
+    <span className="status" data-s={s.doing}><span className={(s.doing === "done" || s.doing === "unread") && chat.task.state === "done" ? "unseen" : ""}>{s.words}</span>{!isOpen(chat) && <span className="when">{dayOf(chat.active, true)}</span>}</span>
     <span className="last muted">{words}</span>
   </a></li>
 }
@@ -111,15 +113,15 @@ function Budget({ now, whose, side = "right", onChoose }: { now: number | null; 
 }
 /** What holds for all of the person's tasks, whichever bot does them. */
 function LimitsOfAll({ now }: { now: Limits }) {
-  const { problem, ask } = useAsk()
+  const { problem, ask } = useAsk(), [open, setOpen] = useState(false)
   const change = (to: Partial<Limits>, f: () => Promise<unknown>) => void ask("saving", async () => { await f(); limitAll(to) })
   const budget = (which: "one" | "together", says: string) => <><div className="small muted">{says}</div>
     <Budget now={now[which]} whose={which === "one" ? "a task on its own" : "tasks that belong together"} onChoose={(most) => change({ [which]: most }, () => askMine("PATCH", "/v1/tasks/budget", { [which]: most }))} /></>
-  return <section className="at-once"><div className="small muted">How many of all your tasks run. The others wait for their turn.</div>
+  return <section><button type="button" className="quiet limits-of-all" aria-expanded={open} onClick={() => setOpen(!open)}><span>{say("Limits for tasks")}</span><b>{say("{n, number} at once", { n: now.atOnce })}</b><Icon name="down" size={15} /></button><Slide open={open}>{() => <div className="at-once"><div className="small muted">How many of all your tasks run. The others wait for their turn.</div>
     <Menu side="right" label={`${now.atOnce} at once, change`} button={<><b>{now.atOnce} at once</b><Icon name="down" size={15} /></>} items={also(steps, now.atOnce).map((x) => ({ id: String(x), name: String(x) }))} chosen={String(now.atOnce)} onChoose={(x) => change({ atOnce: Number(x) }, () => askMine("PUT", "/v1/tasks/at-once", { n: Number(x) }))} />
     {budget("together", "What tasks that belong together may use")}
     {budget("one", "What a task on its own may use")}
-    <p className="small muted">At its limit a task waits with all that it did, and you are asked.</p>
+    <p className="small muted">At its limit a task waits with all that it did, and you are asked.</p></div>}</Slide>
     <p className="problem small" role="alert">{problem}</p></section>
 }
 
