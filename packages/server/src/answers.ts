@@ -73,7 +73,7 @@ export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: 
   return { bot: { name, personality, instructions, profile: profileOf(db) }, ...task, ref, context: models.known(a, ref).context, blind: seen === false, tools: able ? mine.map((t) => { const { name, description, input } = { ...t, ...t.as?.(a, chat, seen === true) }; return { name, description, input } }) : [] }
 }
 
-export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, tasks: Tasks, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, kept?: Pick<Kept, "attach" | "dropUnsent">) {
+export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, tasks: Tasks, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, kept?: Pick<Kept, "attach" | "dropUnsent" | "giveNamed">) {
   /** Apps make the IDs of chats, so two spaces can have the same one. */
   const key = (space: string, chat: string) => `${space}/${chat}`
   /** By `key`: the chats that are being answered. `writing`: the answer that is on its way, and what gives up on it. */
@@ -545,6 +545,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       const db = chats.open(a), { kind } = chats.get(a, chat), at = key(a.space, chat)
       let first: Begun | undefined, attached: (() => void) | undefined, said = false
       if (how === "interrupt" && !(answer && means(db, a, chat, answer))) how = "steer" // that answer is over
+      kept?.giveNamed(a, chats.get(a, chat).bot, text)
       transaction(db, () => {
         const known = db.prepare("SELECT chat, text, sender FROM messages WHERE id = ?").get(id) as { chat: string; text: string; sender: Message["from"] } | undefined, waits = knownWaiting(db, id)
         // It can have fewer files than it was sent with: some never came, and the person let it go without.

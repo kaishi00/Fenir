@@ -317,7 +317,7 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "file.read": {
-    promise: "A bot can read a file it was given in all of that bot's chats, and no other bot can.",
+    promise: "A bot can read a file it was given in all of that bot's chats. The person's other bots can't until the person gives it to them or names it to them, and nobody else's ever can.",
     joined: true,
   },
   "file.make": {

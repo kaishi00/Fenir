@@ -18,6 +18,7 @@ route("schedules", "GET", "/v1/schedules", (c) => { const a = account(c); return
 /** The app makes its ID. Asked again, there is still one. Without a `chat` it comes in the Bot Chat. `zone`: null for the person's own. */
 route("schedule-set", "POST", "/v1/schedules", (c) => {
   const a = account(c), b = object(c.body, "body"), p = given(b)
+  if (p.job && p.words !== undefined) c.kept.giveNamed(a, id(b.bot, "bot"), p.words)
   return { schedule: c.schedules.set(a, id(b.id), { words: p.words ?? bad("words"), at: p.at ?? bad("at"), zone: p.zone ?? null, repeat: p.repeat ?? null, missed: p.missed ?? (p.repeat?.unit === "minute" ? "skip" : "once"), job: p.job ?? null, bot: id(b.bot, "bot"), ...(b.chat === undefined ? {} : { chat: id(b.chat, "chat") }) }) }
 })
 /** What came of scheduled tasks. */
@@ -25,7 +26,11 @@ route("inbox", "GET", "/v1/inbox", (c) => c.schedules.inbox(account(c), c.query.
 /** One, and the times that it came. */
 route("schedule", "GET", "/v1/schedules/:schedule", (c) => { const a = account(c), s = c.params.schedule!; return { schedule: c.schedules.get(a, s), comings: c.schedules.comings(a, s), used: c.schedules.used(a, s) } })
 /** `version`: what it was when the person looked at it. If it is another by now, nothing changes. */
-route("schedule-change", "PATCH", "/v1/schedules/:schedule", (c) => { const b = object(c.body, "body"); return { schedule: c.schedules.change(account(c), c.params.schedule!, given(b), version(b)) } })
+route("schedule-change", "PATCH", "/v1/schedules/:schedule", (c) => {
+  const a = account(c), b = object(c.body, "body"), p = given(b), s = c.schedules.change(a, c.params.schedule!, p, version(b))
+  if (s.job && p.words !== undefined) c.kept.giveNamed(a, s.bot, p.words)
+  return { schedule: s }
+})
 route("schedule-turn", "POST", "/v1/schedules/:schedule/turn", (c) => { const b = object(c.body, "body"), what = oneOf(b.what, "what", ["cancel", "pause", "resume", "try"]); return { schedule: what === "try" ? c.schedules.tryNow(account(c), c.params.schedule!, version(b).version) : c.schedules.turn(account(c), c.params.schedule!, what, version(b)) } })
 /** To what a bot would like to do. */
 route("schedule-answer", "POST", "/v1/schedules/:schedule/answer", (c) => { const b = object(c.body, "body"); return { schedule: c.schedules.answer(account(c), c.params.schedule!, oneOf(b.answer, "answer", ["done", "declined"]) === "done", version(b).version) } })

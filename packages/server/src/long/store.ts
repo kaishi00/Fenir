@@ -63,8 +63,8 @@ function shown(r: Row, what: string, text: string, tokens: number, rest = "Cut h
   return shows && !marked.test(some) ? shown(r, what, text, tokens, rest, false) : top + some + cutHere + end
 }
 
-/** `leftIn`: the tokens that the answer that is being written in a chat can still take in. `open`: opens the page at an address and saves it here, and gives its ID. */
-export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat: string) => number, now: () => number = Date.now, open?: (a: Access, chat: string, address: string, signal: AbortSignal, given: boolean) => Promise<string>) {
+/** `leftIn`: the tokens that the answer that is being written in a chat can still take in. `open`: opens the page at an address and saves it here, and gives its ID. `ready`: waits for files that are being saved for a bot. */
+export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat: string) => number, now: () => number = Date.now, open?: (a: Access, chat: string, address: string, signal: AbortSignal, given: boolean) => Promise<string>, ready?: (a: Access, bot: string, signal: AbortSignal) => Promise<void>) {
   const threads = openThreads<Asked | Shorten, Found[] | string | null>(new URL("./worker.ts", import.meta.url))
   chats.onOpen((db) => { db.prepare("DELETE FROM long WHERE whole = 0").run() }) // the server stopped while it was saved
 
@@ -177,7 +177,7 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
       if (typeof what !== "string" || (words !== undefined && typeof words !== "string") || (piece !== undefined && !Number.isSafeInteger(piece))) throw new Refused("`what` and `words` are texts, and `piece` is a number.")
       const db = chats.open(a), { bot } = chats.get(a, chat), given = open && known(db, chat, what), address = given ?? (open && tidy(what)), held = given === undefined && address !== undefined && whyHeld(db, chat, address)
       if (held) throw new Refused(held)
-      if (address === undefined) find(db, bot, chat, what)
+      if (address === undefined) { await ready?.(a, bot, signal); find(db, bot, chat, what) }
       room(a, chat)
       // A page is opened once in an answer, so reading it again there isn't waiting for it to change.
       const again = address !== undefined && pageIn(db, writingIn(db, chat), address) !== undefined

@@ -25,8 +25,9 @@ route("tasks-budget", "PATCH", "/v1/tasks/budget", (c) => {
 })
 /** The app makes its ID. Asked again, there is still one. `from`: the chat it belongs to. */
 route("task-start", "POST", "/v1/tasks", (c) => {
-  const a = account(c), b = object(c.body, "body"), task = id(b.id)
-  c.tasks.start(a, { id: task, from: id(b.from, "from"), goal: text(b.goal, "goal"), ...(b.title === undefined ? {} : { title: text(b.title, "title") }), ...(b.most === undefined ? {} : { most: most(b.most) }) })
+  const a = account(c), b = object(c.body, "body"), task = id(b.id), from = id(b.from, "from"), goal = text(b.goal, "goal")
+  c.kept.giveNamed(a, c.chats.get(a, from).bot, goal)
+  c.tasks.start(a, { id: task, from, goal, ...(b.title === undefined ? {} : { title: text(b.title, "title") }), ...(b.most === undefined ? {} : { most: most(b.most) }) })
   return { chat: c.chats.get(a, task) }
 })
 /** How many tokens it may use in all. One that waited for more goes on. */

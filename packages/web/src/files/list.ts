@@ -82,5 +82,11 @@ export async function remove(id: string): Promise<void> {
   if (p) show({ ...p, files: p.files.filter((f) => f.id !== id) })
   changes.set(changes.get() + 1)
 }
+/** Gives a file to one more bot, or takes that back. */
+export async function share(id: string, bot: string, on: boolean): Promise<void> {
+  const f = parseFile(object(await askMine(on ? "PUT" : "DELETE", `/v1/files/${id}/bots/${bot}`), "answer").file), p = page.get()
+  if (p) show({ ...p, files: p.files.map((x) => (x.id === id ? f : x)) })
+  changes.set(changes.get() + 1)
+}
 /** The chats of these IDs. One that hasn't come to this device yet is only its ID, and comes once it is opened. */
 export const chatsOf = (ids: string[]) => ids.map((id) => { const x = app.get().data.chats; return { id, chat: Object.hasOwn(x, id) ? x[id] : undefined } })

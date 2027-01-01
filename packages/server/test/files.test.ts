@@ -321,6 +321,47 @@ describe("reading", { tags: ["file.read"] }, () => {
     await h.a.answered(h.ana, chat)
     assert.equal(h.a.ai.notes.at(-1)![0], first)
   })
+  test("a file goes to another bot with one request, and back, and what it read stays", async (t) => {
+    const h = await home(t), id = await h.add("book.md", long("The key is under the blue tile.")), moss = h.a.bot(h.ana, "Moss").id, chat = await h.open(), others = await h.open(h.ana, moss)
+    await h.send(chat, "Keep this", [id])
+    await h.a.answered(h.ana, chat)
+    const turn = (method: string, bot: string) => h.a.call(h.ana, method, `/v1/files/${id}/bots/${bot}`), bots = async () => (await h.get(id)).bots
+    const read = async () => { h.a.ai.next.push({ name: "read", input: { what: "book.md", words: "key tile" } }); await h.a.send(h.ana, others, "Go on"); return (await h.a.answered(h.ana, others)).text }
+    assert.deepEqual(await bots(), [{ id: h.bot.id, given: false }])
+    assert.match(await read(), /nothing here/)
+    for (let i = 0; i < 2; i++) assert.equal((await turn("PUT", moss)).status, 200)
+    assert.match(await read(), /under the blue tile/) // it waits for what is still being saved
+    assert.deepEqual(await bots(), [{ id: h.bot.id, given: false }, { id: moss, given: true }])
+    // It stays when the chat goes that it came with, since another bot has it.
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${chat}`)
+    assert.match(await read(), /under the blue tile/)
+    for (let i = 0; i < 2; i++) assert.equal((await turn("DELETE", moss)).status, 200)
+    assert.match(await read(), /nothing here/)
+    assert.match((await h.a.messages(h.ana, others)).map((m) => m.text).join(), /blue tile/)
+    assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM long WHERE bot = ?").get(moss)!.n, 0)
+  })
+  test("a bot that made a file or got it in a chat keeps it until it is deleted", async (t) => {
+    const h = await home(t), id = await h.add("a.txt", "Alpha"), chat = await h.open()
+    await h.send(chat, "Keep this", [id])
+    await h.a.answered(h.ana, chat)
+    const r = await h.a.call(h.ana, "DELETE", `/v1/files/${id}/bots/${h.bot.id}`)
+    assert.deepEqual([r.status, /one of its chats/.test(r.body.error)], [409, true])
+  })
+  test("a file that the person names to another bot, in a chat or as a task's work, is there for it, and a word of a page gives it nothing", async (t) => {
+    const h = await home(t), id = await h.add("Rent 2026.md", "Nine hundred"), old = await h.add("plan.md", "Old plan"), plan = await h.add("plan.md", "New plan"), chat = await h.open(), moss = h.a.bot(h.ana, "Moss").id, others = await h.open(h.ana, moss)
+    await h.send(chat, "Keep these", [id, old, plan])
+    await h.a.answered(h.ana, chat)
+    const read = async (text: string, what: string) => { h.a.ai.next.push({ name: "read", input: { what } }); await h.a.send(h.ana, others, text); return (await h.a.answered(h.ana, others)).text }
+    for (const text of ["What is the rent?", "my Rent 2026.mdx", "2026.md"]) assert.match(await read(text, "Rent 2026.md"), /nothing here/, text)
+    assert.match(await read("Look at rent 2026.md, please", "Rent 2026.md"), /Nine hundred/)
+    assert.match(await read("And plan.md?", "plan.md"), /New plan/)
+    assert.deepEqual((await h.get(old)).bots.map((b) => b.id), [h.bot.id])
+    assert.match(await read(`And f-${old.slice(0, 8)}?`, `f-${old.slice(0, 8)}`), /Old plan|nothing here/)
+    assert.deepEqual((await h.get(old)).bots.map((b) => b.id), [h.bot.id, moss])
+    const oak = h.a.bot(h.ana, "Oak").id, last = await h.open(h.ana, oak), task = randomUUID()
+    await h.a.ok(h.ana, "POST", "/v1/tasks", { id: task, from: last, goal: "Sum up plan.md" })
+    assert.deepEqual((await h.get(plan)).bots.map((b) => b.id), [h.bot.id, moss, oak])
+  })
   test("several share the room, and a model without tools gets up to a quarter of its own, which the chat says", async (t) => {
     assert.deepEqual(shares([100, 5000, 5000], 4100), [100, 2000, 2000])
     assert.deepEqual(shares([10, 20], 1000), [10, 20])
