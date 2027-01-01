@@ -12,6 +12,7 @@ import { emptyLog, NotFound, transaction, type Access, type Db, type Server } fr
 import { openThreads } from "../threads.ts"
 import { estimate } from "../tokens.ts"
 import { known } from "../web/addresses.ts"
+import { whyHeld } from "../web/carries.ts"
 import { tidy } from "../web/open.ts"
 import { didOnWeb, pageIn, writingIn } from "../web/pages.ts"
 import type { Asked, Found } from "./find.ts"
@@ -38,7 +39,7 @@ export type NewLong = { kind: Kind; id?: string; bot: string; chat?: string; fil
 export type Saved = { id: string; code: string; tokens: number; pieces: number }
 
 export const codeOf = (id: string): string => `f-${id.slice(0, 8)}`
-const nothing = "There is nothing here with this code. An address is only opened if the person wrote it here, or a search or a page here gave it."
+const nothing = "There is nothing here with this code or name. A web page needs its whole address, with https:// at its beginning."
 export const idOf = (code: string): string | undefined => /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(code.trim())?.[1]
 
 /** Without the tags that say where it begins and ends, or that Fenir's own words are in. Never longer than before. */
@@ -160,11 +161,12 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
     description: "Reads a web page, file or long text in pieces. With only `what`: its beginning and headings.",
     input: {
       type: "object", required: ["what"],
-      properties: { what: { type: "string", description: "A code such as f-1a2b3c4d, a file's name, or a page's address exactly as the person, a search or a page gave it" }, words: { type: "string", description: "Finds pieces with these words" }, piece: { type: "integer" } },
+      properties: { what: { type: "string", description: "A code such as f-1a2b3c4d, a file's name, or a page's whole address" }, words: { type: "string", description: "Finds pieces with these words" }, piece: { type: "integer" } },
     },
     async run(a, chat, { what, words, piece }, signal) {
       if (typeof what !== "string" || (words !== undefined && typeof words !== "string") || (piece !== undefined && !Number.isSafeInteger(piece))) throw new Refused("`what` and `words` are texts, and `piece` is a number.")
-      const db = chats.open(a), { bot } = chats.get(a, chat), address = open && known(db, chat, what)
+      const db = chats.open(a), { bot } = chats.get(a, chat), given = open && known(db, chat, what), address = given ?? (open && tidy(what)), held = given === undefined && address !== undefined && whyHeld(db, chat, address)
+      if (held) throw new Refused(held)
       if (address === undefined) find(db, bot, chat, what)
       room(a, chat)
       // A page is opened once in an answer, so reading it again there isn't waiting for it to change.

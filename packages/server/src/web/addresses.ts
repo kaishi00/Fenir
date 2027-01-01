@@ -1,6 +1,6 @@
-// Which addresses a bot may open in a chat: those that the person wrote there,
-// and those that a search or a page gave that the chat still has. One that a
-// model made up, or changed by a letter, could carry something out.
+// Which addresses were given in a chat: those that the person wrote there, and
+// those that a search or a page gave that the chat still has. A bot may open any
+// other too, but one that it worked out could carry something out: see carries.ts.
 import { readable } from "../memory/readable.ts"
 import type { Db } from "../storage.ts"
 import { tidy } from "./open.ts"
@@ -31,8 +31,11 @@ export function linksIn(text: string): string[] {
 }
 
 /** The chats whose addresses a chat may use: its own, and a task also those of the chats that it came from, those that told it something, and the tasks whose result it has, and what those tasks may use. */
-const near = (db: Db, chat: string): string[] => db.prepare(`WITH RECURSIVE near (chat) AS (SELECT ?1 UNION SELECT c.parent FROM chats c JOIN near ON c.id = near.chat WHERE c.kind = 'task'
+export const near = (db: Db, chat: string): string[] => db.prepare(`WITH RECURSIVE near (chat) AS (SELECT ?1 UNION SELECT c.parent FROM chats c JOIN near ON c.id = near.chat WHERE c.kind = 'task'
   UNION SELECT coalesce(m.card ->> 'from', m.card ->> 'task') FROM tasks t JOIN near ON t.chat = near.chat JOIN messages m ON m.chat = t.chat WHERE m.sender = 'fenir') SELECT chat FROM near WHERE chat IS NOT NULL`).all({ 1: chat }).map((r) => r.chat as string)
+
+/** Of `messages`: the person's own words, also where they are what a task is to do. */
+export const fromPerson = "(sender = 'person' OR id IN (SELECT value FROM tasks, json_each(asked) WHERE chat = messages.chat))"
 
 /** The same address with a slash at its end, or without the one it has. */
 function other(address: string): string | undefined {
@@ -42,7 +45,7 @@ function other(address: string): string | undefined {
   u.pathname = u.pathname.endsWith("/") ? u.pathname.slice(0, -1) : `${u.pathname}/`
   return u.href
 }
-/** The address in one form, as it was given, if it may be opened in this chat. One that differs only by a slash at its end stands for the given one, so nothing of a model's own goes out. In a goal that the person wrote it counts as theirs. */
+/** The address in one form, as it was given, if it was in this chat. One that differs only by a slash at its end stands for the given one, so nothing of a model's own goes out. In a goal that the person wrote it counts as theirs. */
 export function known(db: Db, chat: string, address: string): string | undefined {
   const all = near(db, chat)
   for (const way of [address, other(address)]) if (way !== undefined) for (const c of all) { const it = knownIn(db, c, way); if (it) return it }
@@ -55,7 +58,7 @@ function knownIn(db: Db, chat: string, address: string): string | undefined {
   // Most messages can be passed over by the name of the site, but one that isn't plain letters can be written in several ways.
   const { hostname } = new URL(it), site = /^[a-z][a-z0-9.-]*$/.test(hostname) && !hostname.includes("xn--") ? hostname : ""
   const read = readable(db, "\0") // what is left of an address isn't another one
-  for (const { id, text } of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND (sender = 'person' OR id IN (SELECT value FROM tasks, json_each(asked) WHERE chat = messages.chat)) AND instr(lower(text), ?) AND (instr(text, '.') OR instr(text, '://')) ORDER BY created DESC").iterate(chat, site) as Iterable<{ id: string; text: string }>) {
+  for (const { id, text } of db.prepare(`SELECT id, text FROM messages WHERE chat = ? AND ${fromPerson} AND instr(lower(text), ?) AND (instr(text, '.') OR instr(text, '://')) ORDER BY created DESC`).iterate(chat, site) as Iterable<{ id: string; text: string }>) {
     for (const said of addressesIn(read(id, text))) if (said === it) return it
   }
   return undefined

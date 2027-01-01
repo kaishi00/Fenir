@@ -259,7 +259,7 @@ describe("reading", { tags: ["file.read"] }, () => {
     const elsewhere = await h.open(), others = await h.open(h.ana, h.a.bot(h.ana, "Moss").id)
     for (const what of [code, "book.md", "BOOK"]) assert.match(await read(elsewhere, { what, words: "key tile" }), /under the blue tile/)
     assert.match(await read(elsewhere, { what: "cook" }), /nothing here.*\n?.*book\.md/)
-    for (const what of [code, "book.md"]) assert.equal(await read(others, { what }), "There is nothing here with this code. An address is only opened if the person wrote it here, or a search or a page here gave it.")
+    for (const what of [code, "book.md"]) assert.equal(await read(others, { what }), "There is nothing here with this code or name. A web page needs its whole address, with https:// at its beginning.")
     // Given to the other bot too, each has its own.
     await h.send(others, "You too", [id])
     await h.a.answered(h.ana, others)

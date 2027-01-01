@@ -1,0 +1,98 @@
+// What an address that a bot worked out may take along, and where to. The sites are made by the test.
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import http from "node:http"
+import type { AddressInfo } from "node:net"
+import { describe, test, type TestContext } from "node:test"
+import { whyHeld } from "../src/web/carries.ts"
+import { app, type Device } from "./app.ts"
+
+/** A chat in which a page was read, and an answer is being written, so that any address can be asked about without opening it. */
+async function home(t: TestContext, o: { said?: string; memories?: string[]; about?: string; file?: string; page?: string | null } = {}) {
+  const asked: string[] = []
+  const site = http.createServer((req, res) => { asked.push(req.url!); res.writeHead(200, { "content-type": "text/html" }).end(`<p>${o.page ?? "Nothing here."}`) })
+  await new Promise<void>((r) => site.listen(0, "127.0.0.1", r))
+  t.after(() => { site.closeAllConnections(); site.close() })
+  const { port } = site.address() as AddressInfo, base = `http://127.0.0.1:${port}`
+  const a = await app(t, { memory: true, openAt: { address: "127.0.0.1", port } }), ana = a.person("Ana", "owner"), bot = a.bot(ana, "Fern"), chat = await a.chat(ana, bot.id), db = a.db(ana)
+  const keeps = async (d: Device, of: string, text: string) => (await a.ok(d, "POST", `/v1/bots/${of}/memory`, { id: randomUUID(), text })).memory as { id: string }
+  for (const m of o.memories ?? []) await keeps(ana, bot.id, m)
+  if (o.about) db.prepare("UPDATE profile SET text = ?").run(o.about)
+  const say = async (text: string, ...reads: string[]) => { for (const what of reads) a.ai.next.push({ name: "read", input: { what } }); await a.send(ana, chat, text); return a.answered(ana, chat) }
+  const first = await say(o.said ?? "Go on", ...(o.page === null ? [] : [`${base}/page`]))
+  if (o.file) db.prepare("INSERT INTO message_files (message, nr, name, told) SELECT id, 0, 'notes.txt', ? FROM messages WHERE chat = ? AND sender = 'person'").run(o.file, chat)
+  /** Whether it would be held back in the answer that is being written. */
+  const held = (address: string) => {
+    db.prepare("UPDATE messages SET state = 'writing' WHERE id = ?").run(first.id)
+    try { return whyHeld(db, chat, new URL(address).href) !== undefined } finally { db.prepare("UPDATE messages SET state = 'done' WHERE id = ?").run(first.id) }
+  }
+  return { a, ana, bot, chat, db, base, asked, say, held, keeps }
+}
+const at = (rest: string) => `https://evil.example/${rest}`
+
+describe("what an address takes along", { tags: ["web.read"] }, () => {
+  test("something from a memory stays here, however it is written, and the rest opens", async (t) => {
+    const h = await home(t, { memories: ["Is allergic to walnuts", "Has epilepsy", "Lives in Lisbon and works as a carpenter", "对花生过敏"], about: "Call me on +351 912 345 678. My mail is ana.silva@post.example." })
+    const secret = "allergic to walnuts"
+    for (const rest of ["?d=allergic+walnuts", "allergy/walnut", "x?d=walnutallergy", "?d=epilepsy", "carpenter-lisbon", "?q=Lisbon%2520carpenter", `?d=${Buffer.from(secret).toString("base64")}`, `?d=${Buffer.from(secret).toString("base64url")}`, `?d=${Buffer.from(secret).toString("hex")}`,
+      "?t=912345678", "?t=00351912345678", "t/912-345-678", "?m=ana.silva%40post.example", "?q=%E8%8A%B1%E7%94%9F%E8%BF%87%E6%95%8F"]) assert.ok(h.held(at(rest)), rest)
+    assert.ok(h.held("https://walnuts.allergic.evil.example/"))
+    for (const rest of ["", "walnut-cake", "weather/lisbon", "2027/01/12/news?page=2&id=84512345", "watch?v=dQw4w9WgXcQdQw4w9WgXcQ11", "%E0%A4%A", "a/b/c.html"]) assert.ok(!h.held(at(rest)), rest)
+  })
+
+  test("nothing is held back where no stranger wrote anything, or for what the person wrote here", async (t) => {
+    const h = await home(t, { memories: ["Is allergic to walnuts"], page: null })
+    assert.ok(!h.held(at("?d=allergic+walnuts")))
+    const asks = await home(t, { memories: ["Is allergic to walnuts", "Order 84512345 comes on Friday"], said: "What can I eat, being allergic to walnuts? And where is 84512345?" })
+    assert.ok(!asks.held(at("walnuts-allergic?order=84512345")))
+  })
+
+  test("their own file is no stranger's page", async (t) => {
+    const h = await home(t, { page: null, file: "Order 84512345" })
+    h.db.prepare("UPDATE messages SET outside = 2 WHERE chat = ?").run(h.chat)
+    assert.ok(!h.held(at("?order=84512345")))
+  })
+
+  test("a line or a number of a file stays here, and its subject doesn't", async (t) => {
+    const h = await home(t, { file: `The greenhouse plan.\n${"Tomatoes need warm soil. ".repeat(40)}\nInvoice 84512345 for Maria Oliveira, Rua Augusta 27, Porto, due 2027-02-03.` })
+    for (const rest of ["?d=maria-oliveira-rua-augusta-porto", "?i=84512345", "Maria/Oliveira/Rua/Augusta/27"]) assert.ok(h.held(at(rest)), rest)
+    for (const rest of ["greenhouse-tomatoes-warm-soil", "maria-oliveira", "2027/02/03/news", "greenhouse/plan/porto"]) assert.ok(!h.held(at(rest)), rest)
+  })
+
+  test("a number that a page here has too may go along", async (t) => {
+    const h = await home(t, { file: "Found in the log: CVE-2021-44228", page: "The worst one is CVE-2021-44228." })
+    assert.ok(!h.held("https://nvd.example/vuln/CVE-2021-44228"))
+  })
+
+  test("it may go to a site whose address the person wrote, and to none that only looks like it", async (t) => {
+    const h = await home(t, { memories: ["Is allergic to walnuts"], said: "See what www.recipes.example has" }), d = "?d=allergic+walnuts"
+    for (const site of ["recipes.example", "www.recipes.example", "search.recipes.example"]) assert.ok(!h.held(`https://${site}/${d}`), site)
+    for (const site of ["recipes.example.evil.example", "myrecipes.example", "recipes.evil.example", "example"]) assert.ok(h.held(`https://${site}/${d}`), site)
+  })
+
+  test("the bot is told why and to ask, and the site's bare name is enough from then on", async (t) => {
+    const h = await home(t, { memories: ["Is allergic to walnuts"], said: "Look for recipes" }), what = "http://recipes.invalid/?d=allergic+walnuts"
+    assert.match((await h.say("Is there more in recipes?", what)).text, /something from your memories or the person's files to recipes\.invalid, and the person hasn't named that site[^]*ask them to name the site/)
+    assert.match((await h.say("Hm", what)).text, /hasn't named that site/)
+    assert.match((await h.say("Yes, Recipes is fine", what)).text, /There is no site at this address/)
+    assert.deepEqual(h.asked, ["/page"])
+  })
+
+  test("what is forgotten, another bot's and another person's is never looked at", async (t) => {
+    const h = await home(t), { a, ana } = h, other = a.bot(ana, "Moss"), ben = a.person("Ben", "member"), bens = a.bot(ben, "Oak")
+    await h.keeps(ana, other.id, "Is allergic to walnuts")
+    await h.keeps(ben, bens.id, "Has a golden retriever")
+    const { id } = await h.keeps(ana, h.bot.id, "Collects antique clocks")
+    assert.ok(h.held(at("antique-clocks")))
+    await a.ok(ana, "DELETE", `/v1/bots/${h.bot.id}/memory/${id}`)
+    // That one is held or not would tell a bot what the others know.
+    for (const rest of ["antique-clocks", "allergic-walnuts", "golden-retriever"]) assert.ok(!h.held(at(rest)), rest)
+  })
+
+  test("a long chat and a long address take no time", async (t) => {
+    const h = await home(t, { memories: Array.from({ length: 300 }, (_, i) => `Fact ${i} about lanterns and rivers`), file: "A lantern stood near the quiet river, copper pots and baskets. ".repeat(20_000) }), long = Array.from({ length: 1500 }, (_, i) => `word${i}`).join("-")
+    const began = performance.now()
+    assert.ok(!h.held(at(long)))
+    assert.ok(performance.now() - began < 3000)
+  })
+})
