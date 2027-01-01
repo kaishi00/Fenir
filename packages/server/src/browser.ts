@@ -49,9 +49,9 @@ function parsePicture(x: unknown): Picture {
 
 type What = { do: string; bot?: string; [more: string]: unknown }
 
-export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "preparing" | "platform">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[], far: ReturnType<typeof openReaches>, appAsks?: Pick<RunnerAsks, "ask" | "connected" | "of">, now: () => number = Date.now) {
+export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "preparing" | "platform" | "portion">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[], far: ReturnType<typeof openReaches>, appAsks?: Pick<RunnerAsks, "ask" | "connected" | "of">, now: () => number = Date.now) {
   /** `home`: what else is home, as the owner says. */
-  const send = (a: Access, runner: string, what: What, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home(), ...(what.bot === undefined ? {} : { reach: { ...far(a, what.bot), run, at: ++sent } }) }, how)
+  const send = (a: Access, runner: string, what: What, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home(), portion: commands.portion(), ...(what.bot === undefined ? {} : { reach: { ...far(a, what.bot), run, at: ++sent } }) }, how)
   let sent = 0
   const run = randomUUID()
   /** The bots whose browser is in an app, by space and bot: which one. And what is known of how busy each is. */

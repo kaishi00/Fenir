@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
 import { joinBrowsers, type JoinedBrowsers } from "@fenir/browser/join"
 import { homeLevels, openHome, openReach, openWayOut, type Fenir, type Reach, type WayOut as Filter } from "@fenir/home"
-import { integer, list, object, oneOf, text } from "@fenir/protocol"
+import { integer, list, object, oneOf, parsePortion, text, usualPortion, type Portion } from "@fenir/protocol"
 import { CantDo, type Doing } from "./asks.ts"
 import { doInBrowser } from "./browser-asks.ts"
 import { takeShare } from "./share.ts"
@@ -28,13 +28,15 @@ function parseFar(x: unknown): Far {
   const r = object(x, "reach"), f = object(r.fenir, "fenir"), words = (y: unknown, what: string) => list(y, what, (w) => text(w, what))
   return { run: text(r.run, "run"), at: integer(r.at, "at"), home: oneOf(r.home, "home", [...homeLevels]), administer: r.administer === true, fenir: { port: integer(f.port, "port", 0, 65535), doors: words(f.doors, "doors"), addresses: words(f.addresses, "addresses") } }
 }
-type One = { ways: Map<string, { far: Far; filter: WayOut }>; outside: string;  browsers: JoinedBrowsers; child: ChildProcess; open: number; used: number; end(): void; gone: Promise<unknown> }
+type One = { ways: Map<string, { far: Far; filter: WayOut }>; outside: string;  browsers: JoinedBrowsers; child: ChildProcess; portion: Portion; open: number; used: number; end(): void; gone: Promise<unknown> }
 
 /** `answerMs`: how long one has to say whether it can end, so that one that hangs holds nobody up. `restMs`: how long nobody may have used a browser before it is stopped for someone else's: longer than a bot thinks between two steps. `dir`: the runner's folder. `shared`: people who aren't its owner use this computer too. `wayOut`: what stands between them and the internet, for tests. */
 export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number; waitMs?: number; restMs?: number; answerMs?: number; wayOut?: (networks: () => string[], far: () => Far) => WayOut }) {
   const all = new Map<string, Promise<One>>(), wayOut = o.wayOut ?? ((networks, far): WayOut => openWayOut(openReach(openHome({ networks }), { reach: far, fenir: () => far().fenir, here: true })))
   /** What else is home, as Fenir's owner says. It comes with whatever the server asks. */
   let home: string[] = []
+  /** What one person may take here, which comes with it too. */
+  let portion = usualPortion
   /** For the sockets of those that run. A runner that has to end at once doesn't wait for its browsers, which end by themselves. */
   const outsides = new Set<string>(), clear = (at: string) => { outsides.delete(at); fs.rmSync(at, { recursive: true, force: true }) }
   const clearAll = () => { for (const at of outsides) clear(at) }
@@ -74,7 +76,7 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
     outsides.add(outside)
     const child = spawn(process.execPath, [main, folder, outside, ...(o.waitMs ? [String(o.waitMs)] : [])], { stdio: ["pipe", "pipe", "inherit"], cwd: folder })
     child.on("error", () => {})
-    if (o.shared && child.pid) takeShare(space, child.pid)
+    if (o.shared && child.pid) takeShare(space, portion, child.pid)
     // What keeps people apart is the box, which is tried before every start. This only shares out the memory, as for commands.
     const browsers = joinBrowsers(child.stdin!, child.stdout!, async () => undefined, turn)
     const gone = browsers.ended.then(() => {
@@ -84,7 +86,7 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
       for (const { filter } of ways.values()) { filter.close(); filter.closeAllConnections() }
       clear(outside)
     })
-    return { ways, outside, browsers, child, open: 0, used: Date.now(), end: () => browsers.close(), gone }
+    return { ways, outside, browsers, child, portion, open: 0, used: Date.now(), end: () => browsers.close(), gone }
   }
   /** Each bot's browser has a filter of its own, and it is there before the browser asks for it. What may not be open any more ends at once. */
   async function goes(one: One, bot: string, far: Far): Promise<void> {
@@ -105,7 +107,13 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
   }
   function of(space: string): Promise<One> {
     if (closed) return Promise.reject(new CantDo("This computer is shutting down"))
-    return all.getOrInsertComputed(space, () => { const one = start(space); one.catch(() => all.delete(space)); return one })
+    const given = portion, had = all.get(space)
+    // What the owner changed since counts for what this person has now.
+    if (had) return had.then((one) => { if (o.shared && one.child.pid && !isDeepStrictEqual(one.portion, given)) { one.portion = given; takeShare(space, given, one.child.pid) } return one })
+    const one = start(space)
+    all.set(space, one)
+    one.catch(() => all.delete(space))
+    return one
   }
 
   const looking = setInterval(async () => {
@@ -121,6 +129,7 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
   const doing: Doing = async (space, what, { signal, part }) => {
     const w = object(what, "what")
     home = list(w.home, "home", (n) => text(n, "network"))
+    portion = w.portion === undefined ? usualPortion : parsePortion(w.portion)
     // Whoever shares this computer stays out of the home, whatever the server says.
     const said = w.reach === undefined ? nowhere : parseFar(w.reach), far: Far = o.shared ? { ...said, home: "closed", administer: false } : said
     if (w.do === "reach") { const one = await all.get(space)?.catch(() => undefined), its = text(w.bot, "bot"); if (one?.ways.has(its)) await goes(one, its, far); return null }
