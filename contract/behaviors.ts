@@ -340,6 +340,10 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot can make a file that the person can open and download, and a change makes a new version.",
     joined: true,
   },
+  "file.play": {
+    promise: "A person can send sound and video, up to a size that the owner sets or takes away, and play them in the chat before all of it has loaded.",
+    joined: true,
+  },
   "memory.remember": {
     promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",
     joined: true,

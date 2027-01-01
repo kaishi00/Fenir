@@ -355,6 +355,9 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     show(c)
   }
 
+  /** Closes one. Nobody waits for it, since Chromium can take long over a page that is just loading, and whatever comes next would wait too. */
+  function shut(b: Browser, c: Chat, tab: Tab): void { lose(b, c, tab); void tab.page.close().catch(() => {}) }
+
   async function stop(b: Browser): Promise<void> {
     const { context } = b
     if (!context) return b.ending as Promise<void>
@@ -614,7 +617,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     if (a.do === "tab" || a.do === "close") {
       const other = c.tabs[a.tab - 1]
       if (!other) return no("There is no such tab.")
-      if (a.do === "close") { await other.page.close(); lose(b, c, other) }
+      if (a.do === "close") shut(b, c, other)
       else { c.at = a.tab - 1; next(b, c); await wanted(other); await cast(c) }
       return yes
     }
@@ -951,7 +954,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       } else if (i.do === "go") {
         void page.goto(address!, { waitUntil: "commit", timeout: loadMs }).catch(() => {})
       } else if (i.do === "new") await adopt(b, c, await context.newPage())
-      else if (i.do === "close") { const other = c.tabs[i.tab - 1]; if (!other) return false; lose(b, c, other); await other.page.close().catch(() => {}) }
+      else if (i.do === "close") { const other = c.tabs[i.tab - 1]; if (!other) return false; shut(b, c, other) }
       else if (i.do === "back") void page.goBack({ waitUntil: "commit", timeout: loadMs }).catch(() => {})
       else if (i.do === "forward") void page.goForward({ waitUntil: "commit", timeout: loadMs }).catch(() => {})
       else if (i.do === "reload") void page.reload({ waitUntil: "commit", timeout: loadMs }).catch(() => {})

@@ -200,8 +200,8 @@ export type MadeText = { source: Writing; text: string; sheets?: MadeSheet[] }
 export type KeptFile = { id: string; name: string; type: string | null; size: number; has: number; created: number; state: (typeof fileStates)[number]; problem?: string; chats: string[]; made?: MadeFile }
 /** A file as its message shows it. "gone": it was deleted, and only its name is left. `wide`, `high`: of a picture, as "/picture" gives it. `part`: how many tokens of it went to a model that can't read on by itself, if not all did. */
 export type AddedFile = { id: string; name: string; type: string | null; size: number; state: (typeof fileStates)[number]; problem?: string; part?: { tokens: number; of: number }; wide?: number; high?: number } | { id: null; name: string; state: "gone" }
-/** How many files fit into a message, how large each can be, and how much of it goes in one piece at most, in bytes. */
-export const mostFiles = 10, largestFile = 25 * 2 ** 20, largestPiece = 2 ** 20
+/** How many files fit into a message, how large each can be, sound and video apart, and how much of it goes in one piece at most, in bytes. */
+export const mostFiles = 10, largestFile = 25 * 2 ** 20, firstLargest = 500_000_000, largestPiece = 2 ** 20
 /** For models, the app makes a copy of a picture: a JPEG with at most so many pixels a side, and at most so many bytes. It is sent as a file of its own, with the ID of the picture as `smallOf`. The picture is ready once both are there. */
 export const longestSide = 1600, largestCopy = 3 * 2 ** 20
 /** How much a person's files take, in bytes. `limit`: null if there is none. */
@@ -453,6 +453,9 @@ export const parseSpaces = (x: unknown): Space[] => list(object(x, "answer").peo
   const p = object(y, "person")
   return { person: id(p.person, "person"), name: text(p.name, "name"), used: integer(p.used, "used"), limit: p.limit === null ? null : integer(p.limit, "limit") }
 })
+/** How large sound or a video can be, in bytes, as the owner says. Null: as large as there is room for. */
+export type Largest = { bytes: number | null }
+export const parseLargest = (x: unknown): Largest => { const { bytes } = object(x, "answer"); return { bytes: bytes === null ? null : integer(bytes, "bytes") } }
 function parseAdded(x: unknown): AddedFile {
   const f = object(x, "file")
   if (f.id === null) return { id: null, name: text(f.name, "name"), state: "gone" }

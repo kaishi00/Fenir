@@ -2,6 +2,8 @@
 import assert from "node:assert/strict"
 import { setTimeout as pause } from "node:timers/promises"
 import { describe, test } from "node:test"
+import { startChromium } from "../src/box.ts"
+import type { Done } from "../src/index.ts"
 import type { Stand } from "../src/pages.ts"
 import { inApp, linux, person, ref, until } from "./rig.ts"
 
@@ -153,5 +155,18 @@ describe("one browser for both", { skip: !linux && !inApp, timeout: 60_000, conc
     await until("no tab", () => now().tabs === 0)
     await press({ do: "new" })
     await until("a new one", () => now().tabs === 1)
+  })
+
+  test("a tab is closed at once, also when Chromium never says so", { skip: inApp }, async (t) => {
+    const p = await person(t, one, { quietMs: 60_000, start: async (_, own) => {
+      const context = await startChromium({ ...p.place, wayOut: p.filter.at }, own)
+      context.on("page", (page) => { page.close = () => new Promise(() => {}) })
+      return context
+    } }), b = p.browsers, soon = <T>(what: Promise<T>) => Promise.race([what, pause(3000, "never")])
+    const first = await b.act("nova", "c1", { do: "open", address: at }), { page } = await b.act("nova", "c1", { do: "open", address: at, tab: "new", page: first.page!.number })
+    assert.equal((await soon(b.act("nova", "c1", { do: "close", tab: 2, page: page!.number })) as Done).done, "yes")
+    await b.touch("nova", "c1", { press: true })
+    assert.equal(await soon(b.input("nova", "c1", { do: "close", tab: 1 })), true)
+    assert.equal(await soon(b.input("nova", "c1", { do: "new" })), true, "and what comes after it goes on")
   })
 })

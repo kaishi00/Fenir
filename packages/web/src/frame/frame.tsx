@@ -22,7 +22,7 @@ import { Icon } from "../icon.tsx"
 import { Mark, Word } from "../mark/mark.tsx"
 import type { Me } from "../me.ts"
 import { arrive, move, onPhone, useGlide, usePhone } from "../motion.ts"
-import { linkTo, pathOf, place, places, type Place } from "../places.ts"
+import { go, linkTo, pathOf, place, places, type Place } from "../places.ts"
 import { Settings } from "../settings/settings.tsx"
 import { Sign, Status } from "../status.tsx"
 import { useStore } from "../store.ts"
@@ -30,25 +30,28 @@ import { dateOf } from "../chats/when.ts"
 import { forward, rich, say } from "../words.ts"
 import { AboutEdge, ListEdge } from "./edge.tsx"
 import { Home } from "./home.tsx"
-import { beside, panels, type Panels, resize, strip, turnList, useAboutWidth, useListWidth } from "./panels.ts"
+import { beside, opener, openTask, panels, type Panels, resize, strip, turnList, useAboutWidth, useListWidth } from "./panels.ts"
+import { TaskBeside } from "./task.tsx"
 
 /** How deep a page lies: what opens from another comes in from the right, and going back leads left. */
 const depth = (p: Place) => (p.id === "home" ? 0 : p.id === "inbox" ? 1 : p.id === "chats" ? 2 : p.id === "files" ? 3 : p.id === "settings" ? 10 + places.find((x) => x.id === "settings")!.tabs.findIndex((t) => t.id === p.tab) : p.id === "memory" || (p.id === "soon" && p.schedule) ? 6 : 5)
 
 export function Frame({ me }: { me: Me }) {
-  const now = useStore(place), { open } = useStore(panels), width = useListWidth(), aboutWidth = useAboutWidth(), collapsed = width === strip
+  const now = useStore(place), { open, task } = useStore(panels), width = useListWidth(), aboutWidth = useAboutWidth(), collapsed = width === strip
   const frame = useRef<HTMLDivElement>(null), page = useRef<HTMLDivElement>(null), was = useRef({ now, collapsed, width })
   const chatId = now.id === "chat" ? now.chat : undefined, chat = useStore(app, (a) => (chatId ? chatIn(a, chatId) : undefined)), bot = useStore(app, (a) => (chat ? a.data.bots[chat.bot] : undefined))
   // A chat, a new session and what a bot remembers are that bot's place, in its color.
   const its = useStore(app, (a) => (now.id === "chat" ? bot : now.id === "memory" ? a.data.bots[now.bot] : now.id === "new" ? (now.bot && a.data.bots[now.bot]) || inOrder(a.data.bots)[0] : undefined))
   const about = beside(panels.get())
+  // A task beside another place than its bot's has that bot's color over it.
+  const own = useStore(app, (a) => open === "task" && chatIn(a, task ?? "")?.bot !== its?.id)
 
   useLayoutEffect(() => {
     const before = was.current
     was.current = { now, collapsed, width }
     if (before.now !== now) {
       if (now.id !== "chat") page.current!.scrollTop = 0
-      if (panels.get().open && onPhone()) resize({ open: "" }, false)
+      if (panels.get().open && (onPhone() || (panels.get().open === "task" && now.id === "chat" && now.chat === panels.get().task))) resize({ open: "" }, false)
       if (now.id !== "settings" || before.now.id !== "settings") arrive(page.current!.firstElementChild, depth(now) < depth(before.now) ? -20 : 20)
     }
     if (before.collapsed !== collapsed) move(frame.current, [{ "--list": `${before.width}px` } as Keyframe, { "--list": `${width}px` } as Keyframe], 280)
@@ -70,7 +73,7 @@ export function Frame({ me }: { me: Me }) {
   useEffect(() => { document.title = chat ? `${titleOf(chat, bot)}, Fenir` : "Fenir"; return () => { document.title = "Fenir" } }, [chat, bot])
 
   const gone = useGone(chatId), writes = now.id === "home" || (now.id === "chat" && !gone) || now.id === "new", covered = usePhone() && about
-  return <div className={`app${collapsed ? " collapsed" : ""}${about ? " with-about" : ""}`} ref={frame} style={{ "--list": `${width}px`, "--about": about ? `${aboutWidth}px` : "0px", ...(its ? inColorOf(its) : {}) }}>
+  return <div className={`app${collapsed ? " collapsed" : ""}${about ? ` with-about${own ? " own-side" : ""}` : ""}`} ref={frame} style={{ "--list": `${width}px`, "--about": about ? `${aboutWidth}px` : "0px", ...(its ? inColorOf(its) : {}) }}>
     <List me={me} now={now} />
     <ListEdge />
     <main className="page" data-page={now.id} inert={covered}>
@@ -80,7 +83,7 @@ export function Frame({ me }: { me: Me }) {
       </div></div>
       <div className="dock"><div className={now.id === "home" ? "in wide-in" : "in"}><div className="home-main"><Told /><Left />{chat && bot && <Taken chat={chat.id} bot={bot} />}{writes && <Composer place={now} />}</div></div></div>
     </main>
-    <Side open={about ? open : ""} width={aboutWidth} browser={bot ? say("{bot}’s browser", { bot: bot.name }) : ""} edge={<AboutEdge />}>{(view) => chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && (fenirApp ? <AppBrowser key={chat.id} app={fenirApp} chat={chat.id} bot={bot} /> : <BotBrowser key={chat.id} chat={chat.id} bot={bot} />) : <About chat={chat} bot={bot} />)}</Side>
+    <Side open={about ? open : ""} width={aboutWidth} browser={bot ? say("{bot}’s browser", { bot: bot.name }) : ""} edge={<AboutEdge />}>{(view) => view === "task" ? task !== undefined && <TaskBeside key={task} id={task} beside={chatId} /> : chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && (fenirApp ? <AppBrowser key={chat.id} app={fenirApp} chat={chat.id} bot={bot} /> : <BotBrowser key={chat.id} chat={chat.id} bot={bot} />) : <About chat={chat} bot={bot} />)}</Side>
     <Bar now={now} covered={covered} />
   </div>
 }
@@ -102,6 +105,7 @@ function Top({ now, chat, bot, open }: { now: Place; chat: Known; bot: Parameter
     <span className="space" />
     {chat && bot?.browser && <button className="tool" data-panel="browser" aria-expanded={open === "browser"} title={say("{bot}’s browser", { bot: bot.name })} onClick={() => resize({ open: open === "browser" ? "" : "browser" }, false)}><Icon name="globe" /><span className="unseen">{say("{bot}’s browser", { bot: bot.name })}</span></button>}
     {chat && bot && <ItsTasks bot={bot.id} open={open === "tasks"} />}
+    {from !== undefined && <button className="tool with-room" title={say("Show it beside its chat")} onClick={() => { const { id } = chat!; go({ id: "chat", chat: from }); openTask(id) }}><Icon name="beside" /><span className="unseen">{say("Show it beside its chat")}</span></button>}
     {chat && <button className="button quiet-button" data-panel="profile" aria-expanded={open === "profile"} title={say("About this chat (Ctrl Alt B)")} onClick={() => resize({ open: open === "profile" ? "" : "profile" }, false)}>{say("Profile", "what there is to know about a chat and its bot")}</button>}</>
 }
 /** Opens them beside the chat, and says how many are open. */
@@ -144,12 +148,13 @@ function Left() {
 function Side({ open: view, width, browser, edge, children }: { open: Panels["open"]; width: number; browser: string; edge: React.ReactNode; children: (view: Panels["open"]) => React.ReactNode }) {
   const open = !!view, side: RefObject<HTMLElement | null> = useRef(null), was = useRef(open), [there, setThere] = useState(open), last = useRef(view), full = useRef(width)
   if (view) { last.current = view; full.current = width } // it still shows that while it slides out
-  const shows = last.current, name = shows === "tasks" ? say("Tasks", "of a bot") : shows === "browser" ? browser : say("Profile", "what there is to know about a chat and its bot"), showed = useRef({ shows, wide: 0 })
+  const shows = last.current, name = shows === "tasks" ? say("Tasks", "of a bot") : shows === "browser" ? browser : shows === "task" ? say("Task", "over the one that is open") : say("Profile", "what there is to know about a chat and its bot"), showed = useRef({ shows, wide: 0 })
   useLayoutEffect(() => {
     if (open === was.current) return
     was.current = open
     // On a phone it covers the page. The focus goes in with it, and back to where it was opened.
     if (open && onPhone()) side.current?.querySelector("button")?.focus({ preventScroll: true })
+    else if (!open && last.current === "task") { if (side.current?.contains(document.activeElement) || document.activeElement === document.body) (opener.from?.isConnected ? opener.from as HTMLElement : document.getElementById("message"))?.focus({ preventScroll: true }) }
     else if (!open && (onPhone() || side.current?.contains(document.activeElement) || document.activeElement === document.body /* its edge was dragged shut */)) side.current?.parentElement?.querySelector<HTMLElement>(`.top [data-panel="${last.current}"]`)?.focus({ preventScroll: true })
     const app = side.current?.parentElement, wide = `${side.current?.offsetWidth || 340}px`
     if (open) { setThere(true); if (onPhone()) move(side.current, [{ transform: `translateX(${100 * forward()}%)` }, { transform: "none" }], 300); else move(app, [{ "--about": "0px" } as Keyframe, { "--about": app!.style.getPropertyValue("--about") } as Keyframe], 340); return }
@@ -160,12 +165,14 @@ function Side({ open: view, width, browser, edge, children }: { open: Panels["op
   useLayoutEffect(() => {
     const { shows: before, wide } = showed.current, e = side.current
     if (open && before !== shows && wide && !onPhone()) move(e!.parentElement, [{ "--about": `${wide}px` } as Keyframe, { "--about": e!.parentElement!.style.getPropertyValue("--about") } as Keyframe], 280)
+    // The button that led back to all of them is gone.
+    if (open && before === "task" && shows === "tasks" && document.activeElement === document.body) e!.querySelector<HTMLElement>(".side-in a, button")?.focus({ preventScroll: true })
     showed.current = { shows, wide: open ? parseFloat(e?.parentElement?.style.getPropertyValue("--about") ?? "") || 0 : 0 }
   })
   if (!open && !there) return null
-  return <>{open && edge}<aside className="side" ref={side} aria-label={shows === "tasks" ? say("Its tasks") : shows === "browser" ? name : say("About this chat")} data-shows={shows} inert={!open}>
-    <div className="side-top"><h2 className="cut">{name}</h2><button className="tool" title={say("Close", "a button")} onClick={() => resize({ open: "" }, false)}><Icon name="close" /><span className="unseen">{shows === "browser" ? say("Close {what}", { what: name }) : shows === "tasks" ? say("Close the tasks") : say("Close the profile")}</span></button></div>
-    <div className="side-in" key={shows} style={{ "--wide": `${full.current}px` }}>{children(shows)}</div></aside></>
+  return <>{open && edge}<aside className="side" ref={side} aria-label={shows === "tasks" ? say("Its tasks") : shows === "browser" || shows === "task" ? name : say("About this chat")} data-shows={shows} inert={!open}>
+    {shows === "task" ? <div className="side-whole" style={{ "--wide": `${full.current}px` }}>{children(shows)}</div> : <><div className="side-top"><h2 className="cut">{name}</h2><button className="tool" title={say("Close", "a button")} onClick={() => resize({ open: "" }, false)}><Icon name="close" /><span className="unseen">{shows === "browser" ? say("Close {what}", { what: name }) : shows === "tasks" ? say("Close the tasks") : say("Close the profile")}</span></button></div>
+    <div className="side-in" key={shows} style={{ "--wide": `${full.current}px` }}>{children(shows)}</div></>}</aside></>
 }
 
 /** How much is new there, beside the name or at the corner of the icon. */

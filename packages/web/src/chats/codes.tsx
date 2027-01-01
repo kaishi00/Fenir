@@ -3,7 +3,7 @@
 import type { Did, Message } from "@fenir/protocol"
 import { createContext, useContext, type ReactNode } from "react"
 import { contentOf } from "../files/files.tsx"
-import { linkTo } from "../places.ts"
+import { linkToTask } from "../frame/panels.ts"
 import { useStore } from "../store.ts"
 import { app, messagesIn } from "./state.ts"
 
@@ -33,6 +33,6 @@ export function ByCode({ code, children }: { code: string; children: ReactNode }
   const file = useStore(app, (a) => (chat !== undefined && code.startsWith("f-") ? fileIn(messagesIn(a, chat), code) : undefined))
   const task = useStore(app, (a) => { const id = chat !== undefined && code.startsWith("t-") ? taskIn(messagesIn(a, chat), code) : undefined; return id !== undefined && a.data.gone.includes(id) ? undefined : id })
   if (file && file.name !== null) return <a href={contentOf(file.file)} download={file.name}>{children}</a>
-  if (task !== undefined) return <a {...linkTo({ id: "chat", chat: task })}>{children}</a>
+  if (task !== undefined) return <a {...linkToTask(task)}>{children}</a>
   return <span>{children}</span>
 }

@@ -6,7 +6,7 @@ import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
 import { newId } from "../ids.ts"
 import { rise } from "../motion.ts"
-import { linkTo } from "../places.ts"
+import { linkToTask } from "../frame/panels.ts"
 import { Sign, taskSays, useDoing } from "../status.tsx"
 import { useStore } from "../store.ts"
 import { line } from "./connection.ts"
@@ -48,7 +48,7 @@ function useAsk() {
 /** One task. */
 export function TaskRow({ chat, here = false }: { chat: Has; here?: boolean }) {
   const now = useDoing(chat.id), s = now.doing === "idle" ? taskSays(chat.task) : now, words = plain(chat.task.last ?? "") || (isOpen(chat) ? plain(chat.task.goal.slice(0, 200)) : "")
-  return <li><a {...linkTo({ id: "chat", chat: chat.id })} {...(here ? { "aria-current": "page" as const, "data-here": "" } : {})}>
+  return <li><a {...linkToTask(chat.id)} {...(here ? { "aria-current": "page" as const, "data-here": "" } : {})}>
     <Sign of={s.doing} /><b>{chat.title}</b>
     <span className="status" data-s={s.doing}>{s.words}{!isOpen(chat) && <span className="when">{dayOf(chat.active, true)}</span>}</span>
     <span className="last muted">{words}</span>

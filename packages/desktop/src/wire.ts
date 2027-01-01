@@ -6,6 +6,9 @@ import type { Session, WebContents } from "electron"
 type Message = { id?: number; method?: string; params?: Record<string, unknown>; sessionId?: string; result?: unknown; error?: { message: string } }
 type One = { contents: WebContents; target: string; frame: string; /** Who listens to the page itself. The first is its driver. */ sessions: string[]; children: Set<string> }
 
+/** Something has drawn a page in this app. */
+let draws = false
+
 /** `create`: makes a page. Popups come through `add`. */
 export function openWire(own: Session, create: () => Promise<WebContents>) {
   const pages = new Map<WebContents, One>(), context = "fenir", wholes = new Set<string>()
@@ -14,8 +17,8 @@ export function openWire(own: Session, create: () => Promise<WebContents>) {
   const say = (m: Message) => { if (!closed) over.onmessage?.(m) }
   const attached = (p: One, sessionId: string, opener?: One) => say({ method: "Target.attachedToTarget", params: { sessionId, targetInfo: info(p, opener), waitingForDebugger: false } })
 
-  /** What draws for the pages can take seconds to start on a busy computer. Until then they lose every key, and nothing can be clicked. If it never does, they can still be read. */
-  const drawn = (c: WebContents) => Promise.race([c.executeJavaScript("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(0))))").catch(() => {}), pause(30_000, undefined, { ref: false })])
+  /** What draws for the pages can take seconds to start on a busy computer. Until then they lose every key, and nothing can be clicked. If it never does, they can still be read. Once it draws one, no other waits: on a Mac, one that hangs holds up those that are new. */
+  const drawn = async (c: WebContents): Promise<void> => { if (!draws && await Promise.race([c.executeJavaScript("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(0))))").then(() => true, () => false), pause(30_000, false, { ref: false })])) draws = true }
 
   async function add(contents: WebContents, opener?: WebContents): Promise<One> {
     const d = contents.debugger

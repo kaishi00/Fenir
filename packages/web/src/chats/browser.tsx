@@ -2,15 +2,15 @@
 import type { Bot, BrowserInput, BrowserPicture } from "@fenir/protocol"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { panels, resize } from "../frame/panels.ts"
+import { go, place } from "../places.ts"
 import { Icon } from "../icon.tsx"
 import { move, onPhone, rise } from "../motion.ts"
-import { go, place } from "../places.ts"
 import { useStore } from "../store.ts"
 import { say } from "../words.ts"
 import { askMine, Over } from "./state.ts"
 import { taken, turn, useWatching } from "./watching.ts"
 
-/** Beside its chat, which comes up first if something else is shown. */
+/** Beside this chat. Where that is a task in the panel, the browser takes its place there, and the task becomes the page. */
 export function openBrowser(chat: string): void {
   const now = place.get()
   if (now.id !== "chat" || now.chat !== chat) go({ id: "chat", chat })
