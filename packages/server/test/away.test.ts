@@ -80,7 +80,7 @@ describe("from anywhere", { tags: ["away.reach"] }, () => {
     assert.deepEqual([r.open, r.router], [["https://relay.example.org/"], [false, true]])
     for (const next of [{ way: "home" }, { way: "address", address: "https://fenir.example.org" }]) {
       await s.ok(ana, "PUT", "/v1/away", next)
-      assert.deepEqual(r.open, [])
+      await until("the relay to be left", () => r.open.length === 0)
       const now = await s.ok(ana, "GET", "/v1/away")
       assert.deepEqual([now.way, now.up, r.router.at(-1), now.key], [next.way, false, false, is.key])
     }
@@ -112,7 +112,7 @@ describe("from anywhere", { tags: ["away.reach"] }, () => {
   })
 
   test("another computer finds it by what it says", { tags: ["away.found"], skip: process.platform === "linux" ? false : "only tried on Linux" }, async (t) => {
-    const key = "b".repeat(64), stop = announce({ key, port: 45871, fresh: true }), { Bonjour } = await import("bonjour-service"), looks = new Bonjour()
+    const key = "b".repeat(64), stop = announce({ key, port: 45871, fresh: true }, assert.fail), { Bonjour } = await import("bonjour-service"), looks = new Bonjour()
     t.after(() => { stop(); looks.destroy() })
     let found: any
     looks.find({ type: "fenir", protocol: "udp" }, (one) => { if (one.txt.key === key) found = one })
@@ -188,7 +188,33 @@ describe("from anywhere", { tags: ["away.reach"] }, () => {
   })
 })
 
-describe("what is given up on", () => {
+describe("what goes wrong for a while", () => {
+  test("what doesn't open is tried again, and so is saying that it is here", { tags: ["away.reach"] }, async (t) => {
+    let opens = 0, says = 0
+    const bind: Bind = (o) => (++opens < 3 ? Promise.reject(new Error("no network yet")) : binds(o))
+    const s = await app(t, { away: { bind, againMs: 20, announce: (_, failed) => { if (++says < 3) setTimeout(() => failed(new Error("nor here")), 5); return () => {} } } }), ana = s.person("Ana", "owner")
+    await until("the third try", async () => says === 3)
+    assert.equal(opens, 3)
+    assert.equal((await s.ok(ana, "GET", "/v1/away")).trouble, null)
+  })
+
+  test("whoever turns off the way they came by still hears that it worked", { tags: ["away.reach"] }, async (t) => {
+    const { ana, to } = await home(t), p = await phone(t, await to())
+    assert.deepEqual((({ status, body }) => [status, body.way])(await p.call("PUT", "/v1/away", { secret: ana.secret, body: { way: "address", address: "https://fenir.example.org" } })), [200, "address"])
+    await p.connection!.closed()
+  })
+
+  test("a phone that nobody signed in on has four requests at a time, and the others wait", { tags: ["away.keys"] }, async (t) => {
+    const { to } = await home(t), p = await phone(t, await to()), c = await p.connect()
+    const held = await Promise.all(Array.from({ length: 4 }, async () => { const s = await c.openBi(); await s.send.writeAll(Buffer.from("GET /v1/house HTTP/1.1\r\n")); return s }))
+    let answered = false
+    const fifth = p.call("GET", "/v1/house").then(() => { answered = true })
+    await new Promise((f) => setTimeout(f, 300))
+    assert.equal(answered, false)
+    await held[0]!.send.reset(0n)
+    await fifth
+  })
+
   test("a request that doesn't get to its end ends, and others go on", async (t) => {
     const { to } = await home(t, { away: { headersMs: 400 } }), p = await phone(t, await to()), s = await (await p.connect()).openBi()
     await s.send.writeAll(Buffer.from("GET /v1/house HTTP/1.1\r\nhost: fen"))

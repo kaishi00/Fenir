@@ -24,6 +24,8 @@ export type Options = {
   announce?: Announce
   /** How long what a request says first may take to come. */
   headersMs?: number
+  /** When what didn't open is tried again, at first. Each time it waits twice as long, at most five minutes. */
+  againMs?: number
 }
 /** As it is saved. `before`: relays that some phones still look for it at. */
 type Settings = { way: Way | null; relay: string | null; address: string | null; before: string[]; port: number | null }
@@ -45,11 +47,11 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
   const set = (): Settings => ({ way: null, relay: null, address: null, before: [], port: null, ...JSON.parse(server.setting("away", () => "{}")) as Partial<Settings> })
   const save = (s: Partial<Settings>) => server.changeSetting("away", JSON.stringify({ ...set(), ...s }))
   /** By relay, "" without one, and `inside` for the home alone. */
-  const ends = new Map<string, End>(), connections = new Set<{ c: Connection; phone: string; known: boolean }>()
+  const ends = new Map<string, End>(), connections = new Set<{ c: Connection; phone: string; known: boolean; room: () => void }>()
   /** Iroh says the same several times over, and every app asks again each time it is told. */
   let said = ""
   const moved = () => { const now = JSON.stringify([...ends].map(([relay, end]) => [relay, end.at(), end.up()])); if (now !== said) { said = now; changed() } }
-  let trouble: string | null = null, running = false, last: Promise<void> = Promise.resolve()
+  let trouble: string | null = null, wrong = "", tries = 0, soon: NodeJS.Timeout | undefined, running = false, last: Promise<void> = Promise.resolve()
 
   const relayOf = (s: Settings) => (s.way === "fenir" ? o.relay ?? null : s.way === "relay" ? s.relay : null)
   /** Where it has to be open now, the one that counts first. The home always reaches it, so that an app there needs no address. */
@@ -62,7 +64,12 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
     if (!o.announce || now === announced) return
     silent()
     announced = now
-    silent = x ? o.announce(x) : () => {}
+    silent = x ? o.announce(x, (e) => { if (announced !== now) return; silent(); silent = () => {}; announced = ""; failed(`Apps can't find Fenir by themselves on this network: ${e.message}`) }) : () => {}
+  }
+  /** It may have been for a moment only, such as before there was a network. */
+  function failed(why: string): void {
+    if (why !== wrong) console.error(wrong = why)
+    if (running) soon ??= setTimeout(() => { soon = undefined; void again() }, Math.min(300_000, (o.againMs ?? 5000) * 2 ** tries++)).unref()
   }
   function secret(): Buffer {
     const make = () => server.secrets.seal(randomBytes(32).toString("base64"), about)
@@ -72,18 +79,33 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
   }
 
   function connected(c: Connection): void {
-    const phone = c.remoteId().toString(), one = { c, phone, known: people.knows(phone) }
+    const phone = c.remoteId().toString(), one = { c, phone, known: people.knows(phone), room: () => {} }
     connections.add(one)
-    void c.closed().finally(() => connections.delete(one))
+    void c.closed().finally(() => { connections.delete(one); one.room() })
     const strangers = [...connections].filter((x) => !x.known)
     for (const { c } of strangers.slice(0, Math.max(0, strangers.length - (o.mostUnknown ?? 50)))) c.close(0n, Buffer.from("busy"))
     c.setMaxConcurrentBiStreams(BigInt(one.known ? streams : streamsOfUnknown))
-    void (async () => { for (;;) { const w = new Wire(await c.acceptBi(), phone); w.on("error", () => {}); came(w) } })().catch(() => {})
+    // The other side may have been allowed more before this was said, so the rest waits here.
+    let open = 0
+    void (async () => {
+      for (;;) {
+        while (!one.known && open >= streamsOfUnknown && c.closeReason() === null) await new Promise<void>((f) => { one.room = f })
+        const w = new Wire(await c.acceptBi(), phone)
+        open++
+        w.on("error", () => {}).on("close", () => { open--; one.room() })
+        came(w)
+      }
+    })().catch(() => {})
   }
 
+  const leaving = new Set<End>()
+  async function leave(): Promise<void> { const gone = [...leaving]; leaving.clear(); await Promise.all(gone.map((e) => e.close())) }
   async function look(): Promise<void> {
     const want = running ? wanted(set()) : [] // by then the database may be closed
-    for (const [relay, end] of ends) if (!want.includes(relay)) { ends.delete(relay); await end.close() }
+    for (const [relay, end] of ends) if (!want.includes(relay)) { ends.delete(relay); leaving.add(end) }
+    // The answer to whoever changed it may be on its way there.
+    if (running) setTimeout(() => void leave(), goodbyeMs).unref()
+    else await leave()
     for (const [i, relay] of want.entries()) {
       if (!running) return
       if (ends.has(relay)) continue
@@ -91,10 +113,10 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
         const end = await bind({ secret: secret(), relay: relay === inside ? null : relay || null, port: i ? null : set().port, router: relay !== inside, near: relay === inside ? o.near ?? isNear : null, on: connected, changed: moved })
         ends.set(relay, end)
         if (!running) return // whoever closed it looks next, and ends this one too
-        trouble = null
+        if (!i) trouble = null
       } catch (e) {
-        trouble = "On this computer, phones reach Fenir only at an address of your own."
-        console.error(`Phones can't reach Fenir without an address: ${(e as Error).message}`)
+        if (!i) trouble = "On this computer, phones reach Fenir only at an address of your own."
+        failed(`Phones can't reach Fenir without an address: ${(e as Error).message}`)
       }
     }
     // The same one after a restart, so that a phone without a relay still finds it.
@@ -105,12 +127,12 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
   }
   /** One after the other. */
   const again = (): Promise<void> => (last = last.then(look))
-  /** Ends the ways from before once nobody looks there any more, and the one that counts works. What told the last phone of that may still be on its way. */
+  /** Ends the ways from before once nobody looks there any more, and the one that counts works. */
   function retire(): void {
     const s = set()
     if (!running || !s.before.length || !ends.get(mainOf(s))?.up() || people.behind(relayOf(s))) return
     save({ before: [] })
-    setTimeout(() => void again(), goodbyeMs).unref()
+    void again()
   }
 
   people.onSetUp(() => { if (running) announce() })
@@ -121,24 +143,25 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
     setTimeout(() => { if (!people.knows(phone)) for (const x of connections) if (x.phone === phone) x.c.close(1n, Buffer.from("signed out")) }, goodbyeMs).unref()
   })
 
-  function state(app?: Session): Away {
+  function state(): Away {
     const s = set(), relay = relayOf(s), main = mainOf(s), end = ends.get(main)
-    if (app) {
-      db.prepare("UPDATE sessions SET told = ? WHERE id = ? AND told IS NOT ?").run(relay, app.id, relay)
-      retire()
-    }
     return { way: s.way, key: end?.key ?? null, relay, address: s.way === "address" ? s.address : null, at: end?.at() ?? [], up: main !== inside && (end?.up() ?? false), trouble, ready: o.relay !== undefined }
   }
 
   return {
     start(): Promise<void> { running = true; return again() },
-    close(): Promise<void> { running = false; changed = () => {}; return again() },
+    close(): Promise<void> { running = false; clearTimeout(soon); changed = () => {}; return again() },
     /** Someone is signed in on this phone now. */
-    knows(phone: string): void { for (const x of connections) if (x.phone === phone && !x.known) { x.known = true; x.c.setMaxConcurrentBiStreams(BigInt(streams)) } },
-    /** `app`: the session of an app, which finds Fenir by what it is told here. */
+    knows(phone: string): void { for (const x of connections) if (x.phone === phone && !x.known) { x.known = true; x.room(); x.c.setMaxConcurrentBiStreams(BigInt(streams)) } },
     state,
-    /** Says how it is then. `app` as in `state`. */
-    change(person: string, way: Way, given: { relay?: string; address?: string }, app?: Session): Promise<Away> {
+    /** An app, which finds Fenir by what `state` says, has that now. */
+    told(app: Session, { relay }: Away): void {
+      if (!running) return
+      db.prepare("UPDATE sessions SET told = ? WHERE id = ? AND told IS NOT ?").run(relay, app.id, relay)
+      retire()
+    },
+    /** Says how it is then. */
+    change(person: string, way: Way, given: { relay?: string; address?: string }): Promise<Away> {
       if (db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change how Fenir is reached.")
       if (way === "fenir" && !o.relay) throw new Refused("Fenir has no relay of its own yet.")
       const typed: Partial<Settings> = { way }
@@ -152,9 +175,10 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
         const was = set(), next: Settings = { ...was, ...typed }, [old, now] = [relayOf(was), relayOf(next)]
         next.before = now === null ? [] : [...new Set([...was.before, ...(old === null ? [] : [old])])].filter((r) => r !== now)
         save(next)
+        tries = 0
         await look()
         changed()
-        return state(app)
+        return state()
       })
       last = made.then(() => {}, () => {})
       return made

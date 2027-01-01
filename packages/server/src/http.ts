@@ -89,6 +89,8 @@ export type Context = {
   setCookie(secret: string | undefined): void
   /** The key of the phone that asks, if it came by iroh. */
   phone: string | undefined
+  /** `f` is called once the answer is with whoever asked. */
+  arrived(f: () => void): void
   /** The secret, if a cookie brought it. */
   cookie: string | undefined
   /** Throws unless the browser says that one of Fenir's own pages sent this. */
@@ -183,7 +185,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const working = new Map<AbortSignal, { session: string; end: () => void }>()
   people.onEnd((s) => { for (const w of working.values()) if (w.session === s.id) w.end() })
 
-  async function answer(req: http.IncomingMessage, stop: AbortController): Promise<[number, unknown, http.OutgoingHttpHeaders?]> {
+  async function answer(req: http.IncomingMessage, stop: AbortController, arrived: (f: () => void) => void): Promise<[number, unknown, http.OutgoingHttpHeaders?]> {
     const gone = stop.signal, phone = req.socket instanceof Wire ? req.socket.phone : undefined
     let ended = false
     try {
@@ -208,7 +210,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
         }
         if (phone && !beforeSignIn.has(r.name)) session()
         const c: Omit<Context, "body"> = {
-          server, people, commands, runnerAsks, jobs, browser, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, schedules, follows, reader, memory, asks, approvals, kept, long, skills, meaning, notices, push, phones, web: onWeb, pages, away, phone, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, runnerAsks, jobs, browser, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, schedules, follows, reader, memory, asks, approvals, kept, long, skills, meaning, notices, push, phones, web: onWeb, pages, away, phone, params, query, gone, now: o.now ?? Date.now, arrived, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),
@@ -236,7 +238,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
     if (app && !(req.socket instanceof Wire) && await app(req, res)) return
     const gone = new AbortController()
     res.on("close", () => { gone.abort(); working.delete(gone.signal) }) // updates look at their session again and again, which puts them back
-    const [status, body, headers] = await answer(req, gone)
+    const [status, body, headers] = await answer(req, gone, (f) => { (req.socket instanceof Wire ? req.socket : res).once("finish", f) })
     if (res.destroyed) return body instanceof Stream ? body.drop() : undefined
     if (body instanceof Stream) return body.start(res)
     const said = await smaller(req, Buffer.from(JSON.stringify(body)))

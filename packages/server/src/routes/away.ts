@@ -1,11 +1,15 @@
 // How Fenir is reached from outside, which the owner decides and every app has to know.
-import { awayWays, object, oneOf, text } from "@fenir/protocol"
+import { awayWays, object, oneOf, text, type Away } from "@fenir/protocol"
 import { route, type Context } from "../http.ts"
 
-/** The session that asks, if it is an app's. */
-const app = (c: Context) => { const s = c.session(); return c.cookie === undefined ? s : undefined }
-route("away", "GET", "/v1/away", (c) => c.away.state(app(c)))
-route("away-change", "PUT", "/v1/away", (c) => {
+/** An app is known to have it once it got there. */
+function tell(c: Context, now: Away): Away {
+  const s = c.session()
+  if (c.cookie === undefined) c.arrived(() => c.away.told(s, now))
+  return now
+}
+route("away", "GET", "/v1/away", (c) => tell(c, c.away.state()))
+route("away-change", "PUT", "/v1/away", async (c) => {
   const person = c.person(), b = object(c.body, "body")
-  return c.away.change(person, oneOf(b.way, "way", awayWays), { ...(b.relay === undefined ? {} : { relay: text(b.relay, "relay") }), ...(b.address === undefined ? {} : { address: text(b.address, "address") }) }, app(c))
+  return tell(c, await c.away.change(person, oneOf(b.way, "way", awayWays), { ...(b.relay === undefined ? {} : { relay: text(b.relay, "relay") }), ...(b.address === undefined ? {} : { address: text(b.address, "address") }) }))
 })
