@@ -572,6 +572,12 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
   const box = (y: number, css = "") => `style="position:absolute;left:20px;top:${y}px;width:300px;height:30px;margin:0;border:0;padding:0;background:rgb(255,220,0);color:red;${css}"`
   /** Says which color a picture has at some places. */
   const reader = `<p id=o></p><script>const i=new Image();i.onload=()=>{const c=document.createElement("canvas");c.width=i.width;c.height=i.height;const g=c.getContext("2d");g.drawImage(i,0,0);const r=[i.width+"x"+i.height];for(const y of location.search.slice(1).split(",")){const [a,b,d]=g.getImageData(300,+y,1,1).data;r.push(y+" "+(a<40&&b<40&&d<40?"black":a>200&&b>180&&d<80?"yellow":[a,b,d].join("/")))}o.textContent=r.join(", ")};i.src="/shot"</script>`
+  /** It writes them once the picture is there. */
+  async function colors(b: Awaited<ReturnType<typeof person>>["browsers"], address: string): Promise<string> {
+    let { text } = (await b.act("mira", "c9", { do: "open", address })).page!
+    await until("the colors", async () => text.includes("1280x") || ({ text } = (await b.act("mira", "c9", { do: "read" })).page!, false))
+    return text
+  }
 
   test("it is what the screen shows, without what the bot must not read", { tags: ["browser.secrets"] }, async (t) => {
     let shot = ""
@@ -592,8 +598,7 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
     const d = await b.act("nova", "c1", { do: "look" })
     assert.deepEqual([d.done, d.picture?.width, d.picture?.height], ["yes", 1280, 800], d.why)
     shot = d.picture!.jpeg
-    const seen = await b.act("mira", "c9", { do: "open", address: "http://site.test/colors?35,85,135,185,235,285" })
-    assert.match(seen.page!.text, /1280x800, 35 yellow, 85 black, 135 black, 185 black, 235 black, 285 black/)
+    assert.match(await colors(b, "http://site.test/colors?35,85,135,185,235,285"), /1280x800, 35 yellow, 85 black, 135 black, 185 black, 235 black, 285 black/)
   })
 
   test("what must not be read is painted over also in a box without a shape of its own, or in pieces of a long text", { tags: ["browser.secrets"] }, async (t) => {
@@ -608,8 +613,44 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
     const d = await b.act("nova", "c1", { do: "look" })
     assert.equal(d.done, "yes", d.why)
     shot = d.picture!.jpeg
-    const seen = await b.act("mira", "c9", { do: "open", address: "http://site.test/colors?35,85,135,185,235,285,335,385,615" })
-    assert.match(seen.page!.text, /35 black, 85 black, 135 black, 185 yellow, 235 black, 285 black, 335 black, 385 black, 615 yellow/)
+    assert.match(await colors(b, "http://site.test/colors?35,85,135,185,235,285,335,385,615"), /35 black, 85 black, 135 black, 185 yellow, 235 black, 285 black, 335 black, 385 black, 615 yellow/)
+  })
+
+  test("a page that is slow for a moment still has one", async (t) => {
+    let tell: undefined | (() => void), busy = false
+    const p = await person(t, (q, r) => {
+      if (q.url === "/busy") { busy = true; return void r.end() }
+      if (q.url === "/slow") { r.setHeader("content-type", "text/event-stream"); r.write(":\n\n"); tell = () => r.write("data: now\n\n"); return }
+      r.end(`<h1>Map</h1><script>new EventSource("/slow").onmessage=()=>{const x=new XMLHttpRequest();x.open("GET","/busy",false);x.send();const end=Date.now()+2500;while(Date.now()<end);}</script>`)
+    }), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await until("its line to the site", () => tell)
+    tell!()
+    await until("the page being busy", () => busy)
+    const d = await b.act("nova", "c1", { do: "look" })
+    assert.equal(d.done, "yes", d.why)
+  })
+
+  test("one that fails again and again at first is still made, and has nothing that the bot must not read", { tags: ["browser.secrets"] }, async (t) => {
+    let shot = "", tell: undefined | (() => void), armed = false, failed = 0
+    const p = await person(t, (q, r) => {
+      if (q.url === "/shot") return void r.setHeader("content-type", "image/jpeg").end(Buffer.from(shot, "base64"))
+      if (q.url!.startsWith("/colors")) return void r.end(reader)
+      if (q.url === "/armed") { armed = true; return void r.end() }
+      if (q.url === "/failed") { failed++; return void r.end() }
+      if (q.url === "/arm") { r.setHeader("content-type", "text/event-stream"); r.write(":\n\n"); tell = () => r.write("data: now\n\n"); return }
+      // The next four times that it is asked what stands on it, it fails.
+      r.end(`<input type=password value=walnut42 style="position:absolute;top:700px"><p ${box(20)}>Nothing here</p><p ${box(70)}>walnut42</p><script>new EventSource("/arm").onmessage=()=>{const all=document.querySelectorAll.bind(document);let n=4;document.querySelectorAll=(x)=>{if(n-->0){fetch("/failed");throw Error("Not now")}return all(x)};fetch("/armed")}</script>`)
+    }), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await until("its line to the site", () => tell)
+    tell!()
+    await until("the page being ready to fail", () => armed)
+    const d = await b.act("nova", "c1", { do: "look" })
+    assert.equal(d.done, "yes", d.why)
+    await until("word of all four", () => failed === 4)
+    shot = d.picture!.jpeg
+    assert.match(await colors(b, "http://site.test/colors?35,85"), /35 yellow, 85 black/)
   })
 
   test("there is none while the person has the browser, or without a page", async (t) => {

@@ -1,11 +1,17 @@
 // Hearing recordings: the owner's switch for it, and which languages a person speaks.
-import { useEffect, useRef, useState } from "react"
+import { parseHearing } from "@fenir/protocol"
+import { useEffect, useId, useRef, useState } from "react"
+import { flushSync } from "react-dom"
+import { askMine } from "../chats/state.ts"
+import { Field, Submit } from "../gate/fields.tsx"
 import { Icon } from "../icon.tsx"
 import { useGlide } from "../motion.ts"
 import { languageOf, speak } from "./languages.ts"
 import { put, refresh, useList } from "./lists.ts"
 import { localeNow, number, say } from "../words.ts"
+import { unfolds, useSend } from "./adder.tsx"
 import { Allow } from "./models.tsx"
+import { Said } from "./settings.tsx"
 
 const mb = (bytes: number) => number(Math.round(bytes / 1e6))
 
@@ -22,7 +28,26 @@ export function Hearing() {
       onLost={() => refresh("hearing")} onDone={(on) => { put("hearing", (now) => ({ ...now, on })); refresh("hearing") }} />
     {h.fetching && <p className="small muted">{say("Downloading, {got} of {all} MB.", { got: mb(h.fetching.got), all: mb(h.fetching.size) })}</p>}
     {h.on && h.problem && <p className="small broken" role="alert">{h.problem}</p>}
+    {h.on && <Keeps now={h.keeps} />}
   </section>
+}
+/** How much memory has to be free before a person's further recording begins. Empty is no limit. */
+function Keeps({ now }: { now: number | null }) {
+  const [open, setOpen] = useState(false), [said, setSaid] = useState(""), opener = useRef<HTMLButtonElement>(null)
+  const done = (words: string) => { flushSync(() => { setOpen(false); setSaid(words) }); requestAnimationFrame(() => opener.current?.focus()) }
+  return <>{open ? <KeepsForm now={now} onDone={done} /> : <><p>{now === null ? say("More at once for one person: no limit") : say("More at once for one person: while {n, number} MB of memory are free", { n: now })}</p>
+    <div><button type="button" className="button" ref={opener} onClick={() => { setOpen(true); setSaid("") }}>{say("Change this limit")}</button></div></>}
+    <Said>{said}</Said></>
+}
+function KeepsForm({ now, onDone }: { now: number | null; onDone: (words: string) => void }) {
+  const [typed, setTyped] = useState<string>(), shown = typed ?? (now === null ? "" : String(now)), field = useRef<HTMLInputElement>(null), more = useId(), fits = !shown.trim() || (Number.isSafeInteger(Number(shown)) && Number(shown) > 0)
+  const { busy, problem, setProblem, send } = useSend(async () => { const next = parseHearing(await askMine("PUT", "/v1/hearing", { keeps: shown.trim() ? Number(shown) : null })); put("hearing", () => next) }, () => onDone(say("Saved. It counts from now on.")))
+  return <form className="unfolds" ref={unfolds} onSubmit={(e) => { if (fits) return send(e); e.preventDefault(); setProblem(say("This is a whole number from 1 on, or empty for no limit.")); field.current?.focus() }}>
+    <p className="small muted" id={more}>{say("One recording of each person is always written out, and so is what somebody just spoke. Each takes about 400 MB of memory. Further ones wait until this much is free. Leave it empty and none waits, but then the computer can run out of memory.")}</p>
+    <Field label={say("MB that must be free for one more")} ref={field} value={shown} onChange={setTyped} inputMode="numeric" autoComplete="off" aria-describedby={more} />
+    <p className="problem" role="alert">{problem}</p>
+    <Submit busy={busy ? say("Saving", "what was typed in") : undefined} beside={!busy && <button type="button" className="text-button" onClick={() => onDone("")}>{say("Cancel", "a button that changes nothing")}</button>}>{say("Save this limit")}</Submit>
+  </form>
 }
 
 /** Each person's own. */

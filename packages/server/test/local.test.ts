@@ -6,14 +6,14 @@ import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { tools } from "../../runner/test/contained.ts"
-import { folder, kill, lines, running, until, windows } from "../../runner/test/helpers.ts"
+import { homeFolder, kill, lines, running, until, windows } from "../../runner/test/helpers.ts"
 
 const main = path.join(import.meta.dirname, "..", "src", "main.ts")
 const pause = (seconds: number) => (windows ? `Start-Sleep ${seconds}` : `sleep ${seconds}`)
 const count = windows ? "Add-Content tally x" : "echo x >> tally"
 
 async function home(t: TestContext, ...first: string[]) {
-  const dir = path.join(folder(t), "server"), runner = path.join(dir, "runner")
+  const dir = path.join(homeFolder(t), "server"), runner = path.join(dir, "runner")
   fs.mkdirSync(runner, { recursive: true })
   fs.writeFileSync(path.join(runner, "settings.json"), JSON.stringify({ readable: tools }))
   let p: ChildProcess | undefined, base = "", log = "", key = ""
