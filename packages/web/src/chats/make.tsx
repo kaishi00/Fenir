@@ -8,7 +8,7 @@ import { useGlide } from "../motion.ts"
 import { useStore } from "../store.ts"
 import { OwnPicture } from "../faces/chooser.tsx"
 import { sendPictures, useHasPicture } from "../faces/pictures.ts"
-import { Face, Faces, unused } from "./bot.tsx"
+import { Colors, Face, Faces, unused } from "./bot.tsx"
 import { letGoOf, type, useEdit, written } from "./edits.ts"
 import { useBots } from "./lists.tsx"
 import { ModelMenu } from "./model.tsx"
@@ -72,7 +72,7 @@ function Form({ bots }: { bots: Bot[] }) {
     <div className="make-who">
       <Face bot={{ id: d.id, name: called, face: d.face }} size="huge" moves />
       <input ref={name} className="input bare" aria-label="Name" placeholder="Name your bot" value={d.name} maxLength={most.name} autoComplete="off" onChange={(e) => put({ name: e.target.value })} />
-      <div className="make-face">{!has && <Faces name={called} face={d.face} onChoose={(face) => put({ face })} />}<OwnPicture bot={{ id: d.id, name: called }} making={making} held={() => type("new", JSON.stringify(read(written("new")) ?? d)) /* as it is by now */} /></div>
+      <div className="make-face">{!has && <Faces name={called} face={d.face} onChoose={(face) => put({ face })} />}<OwnPicture bot={{ id: d.id, name: called }} making={making} held={() => type("new", JSON.stringify(read(written("new")) ?? d)) /* as it is by now */} /><Colors face={d.face} onChoose={(face) => put({ face })} /></div>
     </div>
     <section className="long"><label className="label" htmlFor={`${id}-what`}>What it’s for</label>
       <textarea id={`${id}-what`} className="input" value={d.instructions} placeholder={hints.instructions} onChange={(e) => put({ instructions: e.target.value })} />

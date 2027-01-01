@@ -325,6 +325,7 @@
 .faces .pick { width: auto; min-width: 48px; min-height: 48px; padding: 0; justify-content: center; }
 .faces .pick:has(> i) { min-width: 40px; min-height: 40px; }
 .faces i { width: 22px; height: 22px; border-radius: var(--ribbon); }
+.faces i[data-own] { border: 7px solid currentColor; }
 .slide > .faces { padding: 6px 0 8px; }
 .own-face { display: grid; gap: 10px; padding: 4px 0 8px; justify-items: start; }
 .make-face { grid-column: 1 / -1; display: grid; gap: 6px; }

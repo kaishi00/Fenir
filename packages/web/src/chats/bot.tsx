@@ -7,7 +7,6 @@ import { useGlide } from "../motion.ts"
 import { arrows } from "../settings/settings.tsx"
 import { useDoing, whileSeen, type Doing } from "../status.tsx"
 import { say } from "../words.ts"
-import { Slide } from "./slide.tsx"
 
 const colors = ["#a490ff", "#62ceff", "#7fdcc4", "#d99cf5", "#f0b98a", "#9fb4ff"] // a bot keeps its own, whatever the scheme
 const named: Record<NonNullable<Look["color"]>, string> = { iris: "#a490ff", ice: "#62ceff", blue: "#8fb0ff", mint: "#7fdcc4", lime: "#c5df7c", amber: "#f0b98a", rose: "#f79ab8", orchid: "#d99cf5" }
@@ -72,17 +71,22 @@ const colorNames: Record<NonNullable<Look["color"]>, () => string> = {
   rose: () => say("Rose", "a color"),
   orchid: () => say("Orchid", "a color"),
 }
-/** `name`: whose, for the letter, which is the only one that needs a color. */
+const radio = (on: boolean) => ({ type: "button" as const, className: "pick", role: "radio", "aria-checked": on, tabIndex: on ? 0 : -1, ...(on ? { "data-chosen": "" } : {}) })
+/** `name`: whose, for the letter. A color that was picked stays with the next drawing, and a letter's own goes with it. */
 export function Faces({ name, face, onChoose }: { name: string; face: Look; onChoose: (l: Look) => void }) {
-  const one = useRef<HTMLDivElement>(null), two = useRef<HTMLDivElement>(null)
-  useGlide(one)
-  useGlide(two)
-  const radio = (on: boolean) => ({ type: "button" as const, className: "pick", role: "radio", "aria-checked": on, tabIndex: on ? 0 : -1, ...(on ? { "data-chosen": "" } : {}) })
-  return <div className="faces">
-    <div role="radiogroup" aria-label={say("Face", "a bot's picture")} ref={one} onKeyDown={arrows}>{[...shapes.slice(1), shapes[0]].map((shape) => {
-      const called = titles[shape](), look: Look = { shape, color: shape === "letter" ? face.color ?? "iris" : null }
-      return <button key={shape} {...radio(shape === face.shape)} aria-label={called} title={called} onClick={() => onChoose(look)}><Face bot={{ id: "", name, face: look }} /></button>
-    })}</div>
-    <Slide open={face.shape === "letter"}>{() => <div role="radiogroup" aria-label={say("Color", "of a bot's letter")} ref={two} onKeyDown={arrows}>{faceColors.map((color) => <button key={color} {...radio(color === face.color)} aria-label={colorNames[color]()} title={colorNames[color]()} onClick={() => onChoose({ ...face, color })}><i style={{ background: named[color] }} /></button>)}</div>}</Slide>
-  </div>
+  const all = useRef<HTMLDivElement>(null)
+  useGlide(all)
+  return <div className="faces"><div role="radiogroup" aria-label={say("Face", "a bot's picture")} ref={all} onKeyDown={arrows}>{[...shapes.slice(1), shapes[0]].map((shape) => {
+    const called = titles[shape](), look: Look = { shape, color: shape === "letter" ? face.color ?? "iris" : face.shape === "letter" ? null : face.color }
+    return <button key={shape} {...radio(shape === face.shape)} aria-label={called} title={called} onClick={() => onChoose(look)}><Face bot={{ id: "", name, face: look }} /></button>
+  })}</div></div>
+}
+/** The color of what belongs to a bot. A drawing brings one, and the person can pick another. A letter has none of its own. */
+export function Colors({ face, onChoose }: { face: Look; onChoose: (l: Look) => void }) {
+  const all = useRef<HTMLDivElement>(null), own = say("Its own", "the color that a bot's face brings")
+  useGlide(all)
+  return <div className="faces"><div role="radiogroup" aria-label={say("Color", "of a bot")} ref={all} onKeyDown={arrows}>
+    {face.shape !== "letter" && <button {...radio(face.color === null)} aria-label={own} title={own} onClick={() => onChoose({ ...face, color: null })}><i data-own="" style={{ color: drawings[face.shape].color }} /></button>}
+    {faceColors.map((color) => <button key={color} {...radio(color === face.color)} aria-label={colorNames[color]()} title={colorNames[color]()} onClick={() => onChoose({ ...face, color })}><i style={{ background: named[color] }} /></button>)}
+  </div></div>
 }

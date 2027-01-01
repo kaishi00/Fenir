@@ -290,7 +290,7 @@ test("a refusal says why, and is over after a reload", { tag: "@bot.picture" }, 
   await page.reload()
   if (!await profile(page).isVisible()) await button(page, "Profile").click()
   await face(page).click()
-  await expect(page.getByRole("radiogroup", { name: "Shape" })).toBeVisible()
+  await expect(page.getByRole("radiogroup", { name: "Face" })).toBeVisible()
   await expect(page.getByText("It stays as it was.")).toHaveCount(0)
 })
 

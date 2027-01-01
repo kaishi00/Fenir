@@ -41,24 +41,32 @@ test("a new bot is made from a starting point that can be written over, and noth
   await expect(field(page, "Name")).toHaveValue("")
 })
 
-test("a new bot starts with a face that no other has, and only a letter asks for a color", { tag: "@bot.make" }, async ({ page, open }) => {
+test("a new bot starts with a face that no other has, which brings its color, and another can be picked", { tag: "@bot.make" }, async ({ page, open }) => {
   await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-1" })
   await (await lists(page)).getByRole("link", { name: "New bot" }).click()
   const faces = page.getByRole("radiogroup", { name: "Face" }).getByRole("radio"), colors = page.getByRole("radiogroup", { name: "Color" }), face = page.locator(".face.huge")
   await expect(faces).toHaveCount(17)
   await expect(page.getByRole("radio", { name: "Cat" })).toBeChecked() // Fenir is the wolf
   await expect(face.locator("svg")).toBeVisible()
-  await expect(colors).toHaveCount(0)
+  const own = colors.getByRole("radio", { name: "Its own" }), mint = colors.getByRole("radio", { name: "Mint" })
+  await expect(own).toBeChecked()
   // All of them are pictures that a browser can draw, and no two are the same.
   const drawn = await faces.locator("img").evaluateAll((all) => Promise.all((all as HTMLImageElement[]).map(async (i) => { await i.decode(); return i.src })))
   expect(new Set(drawn).size).toBe(16)
   await page.getByRole("radio", { name: "Letter" }).click()
   await field(page, "Name").fill("Kiko")
   await expect(face).toHaveAttribute("data-letter", "K")
-  await colors.getByRole("radio", { name: "Mint" }).click()
+  await expect(own).toHaveCount(0)
+  await mint.click()
   await expect(face).toHaveCSS("background-color", "rgb(127, 220, 196)")
   await page.getByRole("radio", { name: "Teapot" }).click()
-  await expect(colors).toHaveCount(0)
+  await expect(own).toBeChecked()
+  // One that was picked stays with the next drawing.
+  await mint.click()
+  await page.getByRole("radio", { name: "Moon" }).click()
+  await expect(mint).toBeChecked()
+  await own.click()
+  await expect(own).toBeChecked()
 })
 
 test("a bot's face sleeps in the list, is awake in its chat, and goes along with an answer", { tag: "@chat.activity" }, async ({ page, open }, { project }) => {
