@@ -224,6 +224,7 @@ export const behaviors: Record<string, Behavior> = {
   },
   "chat.steps": {
     promise: "A person can look at how an answer came about: what the bot said on the way, what it did and for how long, and what the model shows of its thinking. Nobody else sees it, no other model and no memory gets the thinking, and what they have forgotten is gone from it.",
+    joined: true,
     open: "Only the server has it. No app shows it yet.",
   },
   "chat.read": {
