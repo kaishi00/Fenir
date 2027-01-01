@@ -883,6 +883,11 @@ test("a bot's tasks use the model that was chosen for them, and else their chat'
   assert.deepEqual((await used())[1], "stand-in-small")
   assert.equal((await a.ok(ana, "PATCH", of, { taskModel: null })).bot.taskModel, undefined)
   assert.deepEqual((await used())[1], "stand-in-small")
+  // It is enough, also where neither the chat nor its bot has one.
+  a.server.space(a.server.access(ana.person, ana.space)).exec("UPDATE bots SET account = NULL, model = NULL; UPDATE chats SET account = NULL, model = NULL")
+  assert.equal((await a.call(ana, "POST", "/v1/tasks", { id: randomUUID(), from: chat, goal: "say Done" })).status, 409)
+  await a.ok(ana, "PATCH", of, { taskModel: small })
+  assert.equal((await used())[1], small.model)
   // A new bot can have one from the start.
   assert.deepEqual((await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Kiko", taskModel: small })).bot.taskModel, small)
 })

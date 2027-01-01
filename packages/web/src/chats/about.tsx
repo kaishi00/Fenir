@@ -188,7 +188,7 @@ function Default({ bot }: { bot: Bot }) {
 /** Its tasks can have another one, such as a cheaper one. */
 function ForTasks({ bot }: { bot: Bot }) {
   const key = `${bot.id} taskModel` as const, { value, edit, saved } = useEdit(key), models = useStore(app, (a) => a.models), [problem, setProblem] = useState(""), all = useRef<HTMLElement>(null)
-  const model = modelIn((edit?.why ? saved : value) ?? ""), gone = !!model && !!models && !models.loading.length && !models.models.some((m) => same(m.ref, model))
+  const model = modelIn((edit?.why ? saved : value) ?? ""), gone = !!model && !!models && !models.loading.includes(model.account) && !models.models.some((m) => same(m.ref, model))
   return <section ref={all}><h2 className="label">Model for tasks</h2>
     <div className="all-models"><ModelMenu bot={undefined} chat={undefined} picked={model} otherwise="Same as the chat" tunes goes={`for ${bot.name}’s tasks`} side="left" onPick={(c) => { if (c) choose(key, modelAs(c)) }} onProblem={setProblem} /></div>
     {gone && <p className="small muted">It can’t be used right now, so new tasks use the chat’s model.</p>}

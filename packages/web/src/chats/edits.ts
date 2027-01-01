@@ -98,7 +98,12 @@ export function type(key: Key, text: string): void {
   set(key, text === now(key) && !running.has(key) ? undefined : { was, text, how: "written" })
 }
 /** For what is chosen at a press. */
-export const choose = (key: Key, value: string): void => { type(key, value); void save(key) }
+export function choose(key: Key, value: string): void {
+  const e = edits.get()[key]
+  if (e?.how === "waits") set(key, { ...e, text: value, how: "written" }) // it may have arrived, so going back to what was there has to be sent too
+  else type(key, value)
+  void save(key)
+}
 /** What is written now, whatever is on the screen. */
 export const written = (key: Key): string | undefined => edits.get()[key]?.text
 export const letGoOf = (key: Key): void => set(key, undefined)

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
+import { until } from "../../packages/runner/test/helpers.ts"
 import { others, type Cases, type Household } from "../household.ts"
 
 const own = (h: Household) => Object.values(h.people)
@@ -37,13 +38,19 @@ export const cases: Cases = {
       await others(h, (me, them) => h.same(me.key, "PATCH", `/v1/bots/${them.bot}`, `/v1/bots/${h.madeUp}`, body))
       await closed(h, "PATCH", `/v1/bots/${h.people.ana.bot}`, body)
     }
-    // Nor can anyone have their tasks use a model that isn't theirs to use.
-    for (const [p, account] of [["ben", h.address], ["gia", h.address], ["ana", h.key], ["gia", h.key]] as const) {
-      const { key, bot } = h.people[p], as = (of: string) => h.call(key, "PATCH", `/v1/bots/${bot}`, { taskModel: { account: of, model: "gpt-5.4" } })
-      assert.deepEqual(await as(account), await as(h.madeUp))
-      assert.equal((await as(account)).status, 409)
-    }
     assert.equal(await all(h), before)
+    // Nor can anyone have their tasks use a model that isn't theirs to use.
+    const { ana, ben, gia } = h.people, as = (p: typeof ana, account: string, model: string) => h.call(p.key, "PATCH", `/v1/bots/${p.bot}`, { taskModel: { account, model } })
+    let hers: any
+    await until("the address's list", async () => hers = (await h.ok(ana.key, "GET", "/v1/models")).models.find((m: any) => m.ref.account === h.address))
+    const { model } = hers.ref
+    assert.equal((await as(ana, h.address, model)).status, 200)
+    await h.ok(ana.key, "PATCH", `/v1/bots/${ana.bot}`, { taskModel: null })
+    for (const p of [ben, gia]) {
+      const tried = await as(p, h.address, model)
+      assert.equal(tried.status, 409)
+      assert.deepEqual(tried, await as(p, h.madeUp, model))
+    }
   },
   "bot-remove": async (h) => {
     const before = await all(h)

@@ -215,11 +215,12 @@ test("nothing in the profile moves up or down while it slides in, so a press the
 
 test("a bot's tasks get a model of their own, with how much it thinks, and go back to the chat's", { tag: "@models.tasks" }, async ({ page, open: start }) => {
   const server = await start("own-bots", kiko), sent: unknown[] = []
-  let refused = false
+  let refused = false, lost = false
   await page.route("**/v1/bots/bot-2", async (r) => {
     if (r.request().method() !== "PATCH") return r.continue()
     const { taskModel } = r.request().postDataJSON(), { bots } = await (await fetch(`${server.url}/v1/bots`, { headers: await r.request().allHeaders() })).json(), { taskModel: _, ...bot } = bots.find((b: { id: string }) => b.id === "bot-2")
     sent.push(taskModel)
+    if (lost) return r.abort()
     await r.fulfill(refused ? { status: 409, json: { error: "That model isn’t there." } } : { json: { bot: { ...bot, ...(taskModel ? { taskModel } : {}), n: 900 + sent.length } } })
   })
   await button(page, "Profile").click()
@@ -239,4 +240,16 @@ test("a bot's tasks get a model of their own, with how much it thinks, and go ba
   await again.click()
   await expect(part.getByRole("button", { name: "Same as the chat, model" })).toBeFocused()
   await expect.poll(() => sent.at(-1)).toBeNull()
+
+  // Whether one arrived isn't known, so going back is sent too.
+  lost = true
+  await part.getByRole("button", { name: "Same as the chat, model" }).click()
+  await picker.getByRole("button", { name: /^Another stand-in/ }).first().click()
+  await page.keyboard.press("Escape")
+  await expect(part.getByText("Not saved yet.")).toBeVisible()
+  const before = sent.length
+  await again.click()
+  lost = false
+  await expect.poll(() => sent.slice(before).at(-1)).toBeNull()
+  await expect(part.getByText("Not saved yet.")).toHaveCount(0)
 })
