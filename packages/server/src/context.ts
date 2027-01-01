@@ -401,15 +401,15 @@ const openedSince = (db: Db) => {
   return (message: string, skill: string): boolean => any.get(message, skill, main) !== undefined
 }
 
+/** The last request of each answer in a chat, if its provider counted it. */
+const lasts = "FROM requests r WHERE chat = ? AND counted = 'final' AND purpose = 'chat' AND ended IS NOT NULL AND NOT EXISTS (SELECT 1 FROM requests WHERE message = r.message AND rowid > r.rowid)"
 /** How many tokens the messages from one on take, with the system prompt and the tools. `raw`: by our estimate alone. */
 function sizes(db: Db, chat: string, system: number, { items, whole }: Read, ref: ModelRef, summary: Summary | undefined, named: boolean): { size(i: number): number; raw(i: number): number } {
   const rest = [0] // what comes from each one on, from the end
   for (const p of items.toReversed()) rest.push(rest.at(-1)! + p.size)
   const after = (i: number) => rest[items.length - i]!, raw = (i: number) => system + after(i)
   // The last request of an answer says how much was read by then. Those before it are part of that, so an answer's own count, which is their sum, says nothing here.
-  const requests = db.prepare(`
-    SELECT message, input, output, raw, summary, EXISTS (SELECT 1 FROM shorter WHERE message = r.message AND request = r.id) AS shortened FROM requests r WHERE chat = ? AND counted = 'final' AND purpose = 'chat' AND ended IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM requests WHERE message = r.message AND rowid > r.rowid) ORDER BY started DESC, rowid DESC`)
+  const requests = db.prepare(`SELECT message, input, output, raw, summary, EXISTS (SELECT 1 FROM shorter WHERE message = r.message AND request = r.id) AS shortened ${lasts} ORDER BY started DESC, rowid DESC`)
   const at = new Map(items.flatMap((p, i) => (p.row ? [[p.row.id, i] as const] : [])))
   let far: number | undefined
   for (const r of requests.iterate(chat) as Iterable<{ message: string; input: number; output: number; raw: number | null; summary: string | null; shortened: number }>) {
@@ -427,6 +427,12 @@ function sizes(db: Db, chat: string, system: number, { items, whole }: Read, ref
     return { raw, size: (i) => (isSame(ref, row) && i === begin ? r.input + grown + r.output + Math.ceil(off * after(counted + 1)) : Math.ceil(off * raw(i))) }
   }
   return { raw, size: (i) => Math.ceil((far ?? 1) * raw(i)) }
+}
+
+/** How far our estimates were off in a chat, which is also what a request with other things in it than the last one is measured by. */
+export function offIn(db: Db, chat: string): number {
+  const r = db.prepare(`SELECT input, raw ${lasts} AND raw > 0 ORDER BY started DESC, rowid DESC LIMIT 1`).get(chat) as { input: number; raw: number } | undefined
+  return r ? Math.max(1, r.input / r.raw) : 1
 }
 
 /** What stands in front, by what it is. What is left of it is Fenir's own. */
@@ -451,6 +457,8 @@ function partsOf(front: Parts, items: Item[]): Parts {
   return all
 }
 
+/** What goes with every message beside what the person wrote for the bot and about themselves: Fenir's own rules, its tools, the list of its skills and the headings of those texts. */
+export const besideTexts = ({ bot: { name }, tools = [], skills }: For): number => systemSize(systemOf({ name, personality: " ", instructions: " ", profile: " " }, skills?.(null) ?? "", undefined), tools)
 const systemSize = (system: string, tools: Tool[]) => estimate(system, ...(tools.length ? [JSON.stringify(tools)] : []))
 
 /**
