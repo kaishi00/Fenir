@@ -685,7 +685,7 @@ describe("a bot that needs its person", { tags: ["browser.waits"] }, () => {
     assert.deepEqual(did.slice(0, 2), ["click person", "handBack"])
   })
 
-  test("as a task it leaves its place to another, and takes one again after that", { tags: ["work.tasks"] }, async (t) => {
+  test("as a task it leaves its place to another, and takes one again after that", { tags: ["task.run"] }, async (t) => {
     const { a, ana, give, state, task } = await waiting(t)
     a.db(ana).prepare("INSERT INTO tasks_at_once (n, one, together) VALUES (1, 0, 0)").run()
     const first = await task(`${click} // say Bought`)

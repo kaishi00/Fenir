@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
 import path from "node:path"
 import { createInterface } from "node:readline"
-import { CantDo } from "./asks.ts"
+import { CantDo, NoBox } from "./asks.ts"
 import type { Portion } from "@fenir/protocol"
 import { endAll } from "./git.ts"
 import { takeShare } from "./share.ts"
@@ -20,6 +20,8 @@ const kill = (c: ChildProcess, how: "SIGTERM" | "SIGKILL" = "SIGTERM") => { if (
 export function openDesks(o: { dir: string; shared?: boolean; idleMs?: number; /** What one person may take here now. */ portion?: () => Portion }) {
   const all = new Map<string, Desk>()
   let n = 0, closed = false
+  /** How many need one to stay, also while nobody asks it anything. */
+  const kept = new Map<string, number>()
 
   function start(space: string, job: string, key: string): Desk {
     const child = spawn(process.execPath, [main, o.dir, space, job], { stdio: ["pipe", "pipe", "ignore"], cwd: o.dir, windowsHide: true })
@@ -35,13 +37,18 @@ export function openDesks(o: { dir: string; shared?: boolean; idleMs?: number; /
       try { x = JSON.parse(line) } catch { return void kill(child, "SIGKILL") }
       const a = asked.get(x?.n)
       asked.delete(x?.n)
-      if (x?.none !== undefined) a?.reject(new CantDo(String(x.none).slice(0, 2000)))
+      if (x?.none !== undefined) a?.reject(new (x.n === 0 ? NoBox : CantDo)(String(x.none).slice(0, 2000)))
       else a?.resolve(x?.result)
     })
     const gone = once(child, "close").catch(() => {}).then(() => { if (all.get(key) === d) all.delete(key); clearTimeout(d.idle); for (const a of asked.values()) a.reject(new Error("It ended")) })
     const d: Desk = { child, asked, ready: first.promise as Promise<never>, idle: undefined, gone }
     d.ready.catch(() => {})
     return d
+  }
+  /** It ends if nobody uses it for a while from now on. */
+  function rest(d: Desk, key: string): void {
+    clearTimeout(d.idle)
+    if (!d.asked.size && !kept.has(key)) d.idle = setTimeout(() => void end(key), o.idleMs ?? 60_000).unref()
   }
   async function end(key: string): Promise<void> {
     const d = all.get(key)
@@ -56,10 +63,10 @@ export function openDesks(o: { dir: string; shared?: boolean; idleMs?: number; /
     /** Throws CantDo with what it says if it wasn't done. */
     async ask(space: string, job: string, what: object, signal: AbortSignal): Promise<unknown> {
       if (closed) throw new CantDo("This computer is shutting down")
+      signal.throwIfAborted() // before one is started for it
       const key = `${space}/${job}`, d = all.getOrInsertComputed(key, () => start(space, job, key)), mine = ++n, done = Promise.withResolvers<unknown>()
       clearTimeout(d.idle)
       const stop = () => { if (d.asked.has(mine)) d.child.stdin!.write(`${JSON.stringify({ do: "stop", n: mine })}\n`); done.reject(signal.reason) }
-      signal.throwIfAborted()
       signal.addEventListener("abort", stop, { once: true })
       try {
         await Promise.race([d.ready, done.promise])
@@ -69,9 +76,15 @@ export function openDesks(o: { dir: string; shared?: boolean; idleMs?: number; /
       } finally {
         signal.removeEventListener("abort", stop)
         d.asked.delete(mine)
-        clearTimeout(d.idle)
-        if (!d.asked.size) d.idle = setTimeout(() => void end(key), o.idleMs ?? 60_000).unref()
+        rest(d, key)
       }
+    },
+    /** The one of this job stays until what this gives is called, as a file that is open in it needs. */
+    keep(space: string, job: string): () => void {
+      const key = `${space}/${job}`, count = (by: number) => { const now = (kept.get(key) ?? 0) + by; now ? kept.set(key, now) : kept.delete(key) }
+      count(1)
+      clearTimeout(all.get(key)?.idle)
+      return () => { count(-1); const d = all.get(key); if (d) rest(d, key) }
     },
     end: (space: string, job: string) => end(`${space}/${job}`),
     busy: () => all.size > 0,

@@ -48,6 +48,7 @@ import { openPins, type Pins } from "./pins.ts"
 import { openProfile, type Profile } from "./profile.ts"
 import { openReader, type Reader } from "./reader/run.ts"
 import { openJobs, type Jobs } from "./jobs.ts"
+import { videoTool } from "./heard/tool.ts"
 import { openAppAsks, openRunnerAsks, OutcomeUnknown, type RunnerAsks } from "./runner-asks.ts"
 import { openFollows, type FollowUps } from "./follows/store.ts"
 import { openWakes, type OpenWakes } from "./follows/wakes.ts"
@@ -108,12 +109,14 @@ export type Context = {
   /** Throws unless the browser says that one of Fenir's own pages sent this. */
   ownSite(): void
 }
-export type Route = { name: string; method: string; path: string; handler: (c: Context) => unknown; largest: number | ((c: Omit<Context, "body">) => number); as: "json" | "bytes" }
+export type Route = { name: string; method: string; path: string; handler: (c: Context) => unknown; largest: number | ((c: Omit<Context, "body">) => number); as: "json" | "bytes"; arrives?: Arrives | undefined }
+/** Hears how many bytes of a body are here, while the rest still comes. */
+type Arrives = (c: Omit<Context, "body">) => (size: number) => void
 export const routes: Route[] = []
 
 /** `largest`: how many bytes a request may bring. What that throws is the answer. `as`: what its body is. Bytes come as a Buffer. */
-export function route(name: string, method: string, path: string, handler: Route["handler"], largest: Route["largest"] = 1 << 20, as: Route["as"] = "json"): void {
-  routes.push({ name, method, path, handler, largest, as })
+export function route(name: string, method: string, path: string, handler: Route["handler"], largest: Route["largest"] = 1 << 20, as: Route["as"] = "json", arrives?: Arrives): void {
+  routes.push({ name, method, path, handler, largest, as, arrives })
 }
 
 function match(pattern: string, path: string): Record<string, string> | undefined {
@@ -131,9 +134,10 @@ function none(): never {
   throw new NotSignedIn("not signed in")
 }
 
-async function read(req: http.IncomingMessage, { largest, as }: Route, c: Omit<Context, "body">): Promise<unknown> {
-  let most = 0, no: unknown
+async function read(req: http.IncomingMessage, { largest, as, arrives }: Route, c: Omit<Context, "body">): Promise<unknown> {
+  let most = 0, no: unknown, heard: ((size: number) => void) | undefined
   try { most = typeof largest === "number" ? largest : largest(c) } catch (e) { no = e }
+  try { heard = arrives?.(c) } catch { /* its handler says why */ }
   const all = await new Promise<Buffer>((resolve, reject) => {
     const parts: Buffer[] = []
     let size = 0
@@ -141,6 +145,7 @@ async function read(req: http.IncomingMessage, { largest, as }: Route, c: Omit<C
     req.on("data", (part: Buffer) => {
       if ((size += part.length) <= most) parts.push(part)
       else parts.length = 0
+      heard?.(size)
     })
     req.on("end", () => (size <= most ? resolve(Buffer.concat(parts)) : reject(no ?? new BadRequest("too large"))))
     req.on("error", reject)
@@ -188,7 +193,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const follows = openFollows(chats, o)
   const forTasks = taskTools(chats, tasks, approvals, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true)) || mayHand(chats.open(a), chat), openPlaces(chats, work, levelOf, askPerson(approvals, tasks))) // a task without tools could do nothing that an answer can't
   const admin = openAdmin(server, chats, { commands, accounts, models, reader: () => reader, pins: () => pins, web: () => onWeb, meaning, updates, tasks, shares, left: (a, chat) => answers.left(a, chat) }, o)
-  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), comeBackTool(chats, o.now), ...wakes.tools, ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, () => kept, askPerson(approvals, tasks), tasks), commandTool(server, chats, commands, levelsOf, approvals, tasks, () => long, () => work, o), ...codeTools(chats, work, approvals, tasks, levelOf), makeTool(() => kept), admin.tool, use.tool, saves.tool], tools: Tool[] = [...(o.tools?.(own, long, approvals, tasks) ?? own), ...workTools(chats, tasks, { beforeEnd: work.beforeEnd, state: work.state })]
+  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), comeBackTool(chats, o.now), ...wakes.tools, ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, () => kept, askPerson(approvals, tasks), tasks), commandTool(server, chats, commands, levelsOf, approvals, tasks, () => long, () => work, { ...o, files: { fetch: jobs.fetch, got: (...f) => kept.got(...f) } }), ...codeTools(chats, work, approvals, tasks, levelOf), makeTool(() => kept), videoTool(() => kept), admin.tool, use.tool, saves.tool], tools: Tool[] = [...(o.tools?.(own, long, approvals, tasks) ?? own), ...workTools(chats, tasks, { beforeEnd: work.beforeEnd, state: work.state })]
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
   }, asksOf(chats, models, tools, use), o)

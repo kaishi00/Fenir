@@ -255,14 +255,16 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     if (r.state === "canceled" || was?.checking === 2) checks.stop(a, id) // the server can have stopped before it asked for that
     // What was changed, paused or canceled before its command began doesn't begin any more.
     const dropped = !checks.begun(a, id) && (!what || was?.old === 1 || was?.checking === 2)
-    const end: Checked = dropped ? { kind: "stopped", by: "person" } : await checks.run(a, { id, bot: r.bot, schedule, ...what!, agreed: r.yes }, closing.signal, () => {
+    let ended: number | undefined
+    const end: Checked = dropped ? { kind: "stopped", by: "person" } : await checks.run(a, { id, bot: r.bot, schedule, ...what!, agreed: r.yes }, closing.signal, (what) => {
+      if (what === "ended") { ended = now(); return } // how long its output takes to get here isn't how long it ran
       if (!chats.open(a).prepare("UPDATE comings SET began = ? WHERE schedule = ? AND due = ? AND began IS NULL").run(now(), schedule, due).changes) return
       transaction(chats.open(a), () => showAgain(chats.open(a), schedule))
       chats.saved(a.space)
       o.tell?.(a.person)
     }), db = chats.open(a), at = now()
     transaction(db, () => {
-      const c = db.prepare("UPDATE comings SET checking = 0, away = NULL, took = iif(?3, ?4 - coalesce(began, ?4), NULL) WHERE schedule = ?1 AND due = ?2 AND checking > 0 RETURNING old, tried").get({ 1: schedule, 2: due, 3: Number(end.kind === "ended"), 4: at }) as { old: number; tried: number } | undefined, r = rowOf(db, schedule), job = valuesOf(r).job
+      const c = db.prepare("UPDATE comings SET checking = 0, away = NULL, took = iif(?3, ?4 - coalesce(began, ?4), NULL) WHERE schedule = ?1 AND due = ?2 AND checking > 0 RETURNING old, tried").get({ 1: schedule, 2: due, 3: Number(end.kind === "ended"), 4: ended ?? at }) as { old: number; tried: number } | undefined, r = rowOf(db, schedule), job = valuesOf(r).job
       const over = (how: Run["how"], found: string | null) => db.prepare("UPDATE comings SET how = ?, delivered = ?, found = ? WHERE schedule = ? AND due = ?").run(how, at, found, schedule, due)
       if (!c) return
       noMore(db, schedule) // what was said about how long it takes

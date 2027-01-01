@@ -1,20 +1,59 @@
-// Removes the folder that a deleted chat's commands worked in, and what this
-// computer noted about them.
+// The folders that commands work in, one for each chat. Hands over a file that
+// a bot gives its person, and removes the folder of a deleted chat, with what
+// this computer noted about its commands.
 import { execFile } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { promisify } from "node:util"
-import { isId, object, text, type Command } from "@fenir/protocol"
-import { CantDo, type Doing } from "./asks.ts"
+import { integer, isId, object, text, type Command } from "@fenir/protocol"
+import { CantDo, NoBox, type Doing } from "./asks.ts"
 import { forgetGrants } from "./containment.ts"
-import { askToStop } from "./holder.ts"
+import type { Desks } from "./desks.ts"
+import { askToStop, jobOf, onlyInBoxes } from "./holder.ts"
 import type { Records } from "./records.ts"
 
 /** A stopped command has 5 seconds to end, and the server then has to hear of it. */
 const endMs = 60_000
 /** For this long, a command of a removed job can still be on its way here. */
 const lateMs = 600_000
+
+const pieceBytes = 1 << 20
+/** What gives a file's parts: its size, and what is in it from a place on. */
+type Open = { size: number; read(from: number): Promise<Buffer>; close(): Promise<unknown> }
+
+/**
+ * Opens a file through what works in the job's own box. Commands that still run can change the folder at any moment,
+ * also between a look at a name and opening it. In the box that leads nowhere that they couldn't read themselves.
+ */
+async function openInBox(desks: Pick<Desks, "ask" | "keep">, space: string, job: string, file: string, signal: AbortSignal): Promise<Open> {
+  const done = desks.keep(space, job) // the server can take its time with a part
+  let id: unknown, size: number
+  try {
+    const is = object(await desks.ask(space, job, { do: "hand", path: file }, signal), "file")
+    id = is.id
+    size = integer(is.size, "size")
+  } catch (e) { done(); throw e }
+  return {
+    size,
+    read: async (from) => Buffer.from(text(object(await desks.ask(space, job, { do: "piece", id, from }, signal), "piece").bytes, "bytes"), "base64"),
+    close: () => desks.ask(space, job, { do: "handed", id }, AbortSignal.timeout(10_000)).catch(() => {}).finally(done), // it ends with the box as well
+  }
+}
+/** Without a box. Only where nothing runs in one, so that all that changes the folder may read whatever the runner can. */
+async function openHere(work: string, name: string): Promise<Open> {
+  const said = JSON.stringify(name.slice(0, 200)), none = new CantDo(`There is no file ${said} in this chat's folder`), at = path.resolve(work, name), to = fs.promises
+  const real = await to.realpath(at).catch(() => { throw none })
+  if (!real.startsWith(await to.realpath(work) + path.sep)) throw none
+  if ((await to.stat(real)).isDirectory()) throw new CantDo(`${said} is a folder. Pack it into one file first`)
+  const file = await to.open(real, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0)).catch(() => { throw none })
+  try {
+    const is = await file.stat()
+    if (!is.isFile()) throw none
+    if (is.nlink !== 1) throw new CantDo(`${said} is in more than one place on this computer. Make a copy of it, and give that`)
+    return { size: is.size, read: async (from) => { const { bytesRead, buffer } = await file.read(Buffer.alloc(Math.min(pieceBytes, is.size - from)), 0, undefined, from); return buffer.subarray(0, bytesRead) }, close: () => file.close() }
+  } catch (e) { await file.close(); throw e }
+}
 
 /** A command can have left folders that not even their owner may open or change, as package managers do. `may`: what is needed in them. */
 export async function openUp(folder: string, may = "u+rwx"): Promise<void> {
@@ -23,8 +62,8 @@ export async function openUp(folder: string, may = "u+rwx"): Promise<void> {
   await promisify(execFile)("find", [folder, "-type", "d", "!", "-perm", `-${may}`, "-exec", "chmod", may, "{}", ";"], { maxBuffer: 1 << 24 }).catch(() => {})
 }
 
-/** `dir`: the runner's folder. `clear`: ends what still works in a job's copy of a repository, and removes it. */
-export function openJobs(o: { dir: string; records: Records; endMs?: number; clear?: (space: string, job: string) => Promise<void> }) {
+/** `dir`: the runner's folder. `desks`: what reads the files of a job in its box. `clear`: ends what still works in a job's copy of a repository, and removes it. */
+export function openJobs(o: { dir: string; records: Records; endMs?: number; desks?: Pick<Desks, "ask" | "keep">; clear?: (space: string, job: string) => Promise<void> }) {
   const { records } = o, gone = new Map<string, number>(), clearing = new Set<string>(), key = (space: string, job: string) => `${space} ${job}`
 
   async function empty(space: string, job: string): Promise<void> {
@@ -50,12 +89,34 @@ export function openJobs(o: { dir: string; records: Records; endMs?: number; cle
     if (left.size) throw new Error("Its commands haven't ended yet")
   }
 
-  const doing: Doing = async (space, what, { signal }) => {
+  /** Hands over one file of a job's folder, in pieces, after its size. */
+  async function hand(space: string, job: string, name: string, part: (x: unknown) => Promise<void>, signal: AbortSignal): Promise<void> {
+    const said = JSON.stringify(name.slice(0, 200)), work = path.join(jobOf(o.dir, space, job), "work")
+    // Commands can't change what the folder itself is, only what is in it.
+    if (name.includes("\0") || !o.desks || !(await fs.promises.lstat(work).catch(() => undefined))?.isDirectory()) throw new CantDo(`There is no file ${said} in this chat's folder`)
+    const file = await openInBox(o.desks, space, job, name, signal).catch((e) => {
+      if (!(e instanceof NoBox) || onlyInBoxes(o.dir) || records.open().some((id) => records.command(id).level === "contained")) throw e
+      return openHere(work, name)
+    })
+    try {
+      await part({ size: file.size })
+      for (let from = 0; from < file.size;) {
+        signal.throwIfAborted()
+        const piece = await file.read(from)
+        if (!piece.length) throw new CantDo(`${said} changed while it was read. Give it once it is finished`)
+        await part(piece.toString("base64"))
+        from += piece.length
+      }
+    } finally { await file.close() }
+  }
+
+  const doing: Doing = async (space, what, { signal, part }) => {
     const w = object(what, "what")
-    if (w.do !== "drop" && w.do !== "clear") throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")
+    if (w.do !== "drop" && w.do !== "clear" && w.do !== "hand") throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")
     if (!isId(space) || !isId(w.job)) text(undefined, "job")
     const job = w.job as string
     if (w.do === "drop") return await drop(space, job, signal)
+    if (w.do === "hand") return await hand(space, job, text(w.file, "file"), part, signal)
     // Its files alone: the chat goes on, and what is known of its commands stays.
     if (records.open().some((id) => { const c = records.command(id); return c.space === space && c.job === job && records.stage(id) !== "ended" })) throw new CantDo("A command of this chat still runs. Stop it first")
     const it = key(space, job)

@@ -400,6 +400,27 @@ describe("a check without a model", { tags: ["schedule.check"] }, () => {
     assert.deepEqual([await sent(null), await sent(4)], [undefined, 4 * 3600_000])
   })
 
+  test("a long output that comes slowly is waited for, and isn't counted as time that the command ran", async (t) => {
+    const h = await setup(t, "trusted", { sendsMs: 1500 }), id = await h.set(shows(h.saw)), db = h.a.db(h.ana), text = "a line of it\n".repeat(20_000)
+    fs.writeFileSync(h.saw, text)
+    const real = globalThis.fetch // this computer's connection, slower than the time that nothing may come for
+    t.after(() => { globalThis.fetch = real })
+    let slow = 0
+    globalThis.fetch = async (to, init) => {
+      if (!String(to).includes("/output")) return real(to, init)
+      slow++
+      const all = Buffer.from(String(init!.body)), part = Math.ceil(all.length / 8)
+      return real(to, { ...init, duplex: "half", body: new ReadableStream({ async pull(c) { for (let at = 0; at < all.length; at += part) { c.enqueue(all.subarray(at, at + part)); await new Promise((r) => setTimeout(r, 400)); h.clock.now += 60_000 } c.close() } }) } as RequestInit)
+    }
+    h.runner()
+    h.clock.now = first
+    const run = await h.came(id), said = (await h.a.messages(h.ana, run.task!)).at(-1)!.text
+    assert.deepEqual([run.how, slow], ["done", 1])
+    assert.equal(db.prepare("SELECT whole FROM commands WHERE command ->> 'job' = ?").get(id)!.whole, "saved")
+    assert.match(said, /The rest: /)
+    assert.ok(run.took! < 60_000, String(run.took))
+  })
+
   test("a long output that never comes holds nothing up", async (t) => {
     const h = await setup(t, "trusted", { sendsMs: 300 }), id = await h.set(shows(h.saw)), db = h.a.db(h.ana)
     fs.writeFileSync(h.saw, "a line of it\n".repeat(20_000))
