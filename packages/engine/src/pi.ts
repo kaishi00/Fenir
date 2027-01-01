@@ -305,9 +305,13 @@ async function run(models: Models, model: PiModel<Api>, r: AskRequest, saidCache
     ...o, ...(effort && effort !== "off" ? { reasoning: effort } : {}), signal: r.signal, maxRetries: 0, ...(r.session ? { sessionId: r.session } : {}),
     onPayload: (x) => { const given = x as Record<string, any>; return request(model, r, onPayload?.(given) ?? given) },
   }), tell = listener(r, saidCached)
+  let thought = false
   for await (const e of stream) {
     tell(e.type === "done" ? e.message : e.type === "error" ? e.error : e.partial)
     if (e.type === "text_delta") r.write(e.delta)
+    if (e.type === "toolcall_start") r.calls?.()
+    if (e.type === "thinking_start") r.think?.(thought ? "\n\n" : "")
+    if (e.type === "thinking_delta" && e.delta) { thought = true; r.think?.(e.delta) }
   }
   const m = await stream.result()
   r.signal.throwIfAborted()
