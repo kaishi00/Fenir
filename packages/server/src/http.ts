@@ -3,6 +3,7 @@
 import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { EngineError, type Asker, type Provider } from "@fenir/engine"
+import { Told } from "@fenir/protocol"
 import { openAccounts, type Accounts } from "./accounts.ts"
 import { asksOf, openAnswers, type Answers, type Tool } from "./answers.ts"
 import { askPerson, openApprovals, type Approvals } from "./approvals.ts"
@@ -47,6 +48,7 @@ import { endTask, taskTools } from "./tasktools.ts"
 import { openLookUps } from "./tokens.ts"
 import { openUpdates, type Updates } from "./updates.ts"
 import type { Vm } from "./vm.ts"
+import { openWords } from "./words.ts"
 import { openNames } from "./web/names.ts"
 import { openOutside } from "./web/open.ts"
 import { openPages, type Pages } from "./web/pages.ts"
@@ -127,8 +129,9 @@ async function read(req: http.IncomingMessage, { largest, as }: Route): Promise<
   try { return JSON.parse(all.toString("utf8")) } catch { throw new BadRequest("not JSON") }
 }
 
-/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `relayAt`: relays for iPhones that may be used although they have no HTTPS. `tools`: what a bot can do in a chat, made of what comes with the server, and of the long texts there. `otherMemory`: what a person's bots remember with in place of Fenir's own memory. `openAt`: an address and port that a bot may open although it is at home, which only a test's code gives. `parallelAt`: where Parallel is, if not at its own address. */
-export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; vm?: Pick<Vm, "onSay">; runnerAsks?: RunnerAsks; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long, approvals: Approvals) => Tool[]; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number } = {}): http.Server {
+/** `words`: a folder with a file for each language, if not the server's own. `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `relayAt`: relays for iPhones that may be used although they have no HTTPS. `tools`: what a bot can do in a chat, made of what comes with the server, and of the long texts there. `otherMemory`: what a person's bots remember with in place of Fenir's own memory. `openAt`: an address and port that a bot may open although it is at home, which only a test's code gives. `parallelAt`: where Parallel is, if not at its own address. */
+export function serve(server: Server, o: { words?: string; goneAfterMs?: number; web?: string; people?: People; vm?: Pick<Vm, "onSay">; runnerAsks?: RunnerAsks; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long, approvals: Approvals) => Tool[]; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number } = {}): http.Server {
+  const words = openWords(o.words)
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, { ...o, save: (a, x) => long.save(a, x), home: () => onWeb.home(), changed: (space) => chats.saved(space) }), runnerAsks = o.runnerAsks ?? openRunnerAsks(server), chatgpt = openChatGPT(server), claude = openClaude(server, o.claude)
   o.vm?.onSay(commands.sayWhy)
@@ -210,7 +213,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
         : e instanceof Refused || e instanceof EngineError ? 409 : e instanceof BadRequest || e instanceof Unsuitable || (e as Error).message.startsWith("Not a valid message") ? 400 : 500
       // The log names what went wrong, never what was sent.
       if (status === 500 && !req.errored) console.error(`${req.method} failed: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
-      return [status, { error: status === 500 ? "Something went wrong on the server" : (e as Error).message, ...(e instanceof Gap ? { has: e.has } : {}) }, e instanceof TooSoon ? { "retry-after": String(e.seconds) } : {}]
+      return [status, { error: words.inTheirs(req.headers["accept-language"], status === 500 ? "Something went wrong on the server" : e instanceof Told ? e.said : (e as Error).message), ...(e instanceof Gap ? { has: e.has } : {}) }, e instanceof TooSoon ? { "retry-after": String(e.seconds) } : {}]
     } finally { working.delete(gone) }
   }
 

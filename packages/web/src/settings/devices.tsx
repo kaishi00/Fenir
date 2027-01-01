@@ -2,7 +2,7 @@ import { useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Password, shortest, Submit } from "../gate/fields.tsx"
 import { useWait } from "../gate/wait.ts"
-import { dayOf, timeOf } from "../chats/when.ts"
+import { dayOf, sameDay, timeOf } from "../chats/when.ts"
 import type { Me } from "../me.ts"
 import { rise, useGlide } from "../motion.ts"
 import { askMine } from "../chats/state.ts"
@@ -10,7 +10,7 @@ import { NoAnswer, Refused } from "../server.ts"
 import { get, put, useList, type Device } from "./lists.ts"
 import { Said } from "./settings.tsx"
 
-const last = (d: Device) => { const day = dayOf(d.seen); return day === "Today" ? `Last used today at ${timeOf(d.seen)}` : day === "Yesterday" ? "Last used yesterday" : `Last used on ${day}` }
+const last = (d: Device) => { const day = dayOf(d.seen), now = Date.now(); return sameDay(d.seen, now) ? `Last used today at ${timeOf(d.seen)}` : sameDay(d.seen, now - 86_400_000) ? "Last used yesterday" : `Last used on ${day}` }
 
 /** What a phone's own service has already taken can't be called back. */
 const late = "If a notification was already on its way there, it can still show."
