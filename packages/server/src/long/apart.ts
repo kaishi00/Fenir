@@ -45,6 +45,8 @@ function asked(h: Head): Head { if (h.problem !== undefined) throw new Refused(h
 export type TooMuch = Refused & { of: keyof typeof reasons }
 export const reasons = { time: "it takes too long", memory: "it takes too much memory", ended: "Fenir's computer had too little memory", broke: "reading it broke off", text: "there is too much text in it", room: "there is too much text in it" }
 const needsMore = (of: TooMuch["of"]): TooMuch => Object.assign(new Refused(`It couldn't be read: ${reasons[of]}.`), { of })
+/** What may pass by itself. */
+export const canPass = (e: unknown): e is TooMuch => isTooMuch(e) && (e.of === "ended" || e.of === "broke")
 export const isTooMuch = (e: unknown): e is TooMuch => e instanceof Refused && "of" in e
 /** A file on the disk, or a part of it: its first and its last byte. */
 export type OnDisk = { file: string; start?: number; end?: number }
@@ -119,7 +121,7 @@ function run(from: Source, bytes: Uint8Array | OnDisk, about: About, signal: Abo
     if (why) return reject(why)
     if (status === tooMuch) return reject(needsMore("memory"))
     if (by === "SIGKILL") return reject(needsMore("ended")) // the system does that when memory is short
-    if (status === null || status >= 128) return reject(needsMore("broke")) // it is no reader's own way to end
+    if (status === null || status >= 128) return reject(needsMore("broke")) // it is no reader's own way to end: it crashed, or Node gave up because the computer had no more memory
     if (status === tooLong) return reject(needsMore("text"))
     if (status !== 0) return reject(new Refused(damaged))
     resolve()

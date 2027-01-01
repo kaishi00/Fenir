@@ -8,7 +8,7 @@ import { describe, test, type TestContext } from "node:test"
 import { beginning, readFile, type Parts } from "../src/kept/read.ts"
 import { readers } from "../src/kept/types.ts"
 import { isTooMuch, limitsFor, linesOf, mostMemory, readApart, type Limits } from "../src/long/apart.ts"
-import { page, pdf } from "./made.ts"
+import { docx, p, page, pdf } from "./made.ts"
 
 const parts: Parts = { text: 1000, ms: 20_000, letters: 1 }, short: Limits = { ms: 1, megabytes: 512, output: 2 ** 25 }
 async function read(t: TestContext, bytes: Buffer, type: string, o: { limits?: Limits; parts?: Parts; memory?: number; room?: number } = {}) {
@@ -79,7 +79,16 @@ describe("a file that is too much for one go", { tags: ["file.read"] }, () => {
     fs.writeFileSync(file, `export const read = () => process.kill(process.pid, "SIGKILL")`)
     const end = (by: string) => { fs.writeFileSync(file, `export const read = () => process.kill(process.pid, "${by}")`); return readApart(pathToFileURL(file), Buffer.from("x"), {}, new AbortController().signal) }
     await assert.rejects(end("SIGKILL"), (e) => isTooMuch(e) && e.of === "ended")
-    await assert.rejects(end("SIGSEGV"), (e) => isTooMuch(e) && e.of === "broke") // which isn't tried again and again
+    await assert.rejects(end("SIGSEGV"), (e) => isTooMuch(e) && e.of === "broke") // it may have crashed
+  })
+  test("one that was read whole and only couldn't be saved then is still known for what it is", async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-whole-")), file = path.join(dir, "x"), to = path.join(dir, "x.text"), again = beginning()
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+    fs.writeFileSync(file, docx(p("The key hangs behind the door.")))
+    const go = () => readFile(to, file, "application/zip", new AbortController().signal, { memory: null, room: () => 1e12, again }), first = await go()
+    assert.match(first.type, /wordprocessing/)
+    assert.deepEqual(await go(), first)
+    assert.match([...linesOf(to)].map((x) => x.text).join(""), /behind the door/)
   })
   for (const [type, bytes, all] of [["application/pdf", pdf([page("One"), page("Two"), page("Three")]), ["One", "Two", "Three"]], ["text/plain", Buffer.from("The well is checked in spring.\n".repeat(90)), ["The well is checked in spring.\n".repeat(90).trim()]]] as const) test(`after a wait ${type} goes on where it was, and what was read stays`, { skip: process.platform === "win32" }, async (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-goes-on-")), file = path.join(dir, "x"), to = path.join(dir, "x.text"), killer = path.join(dir, "reader.ts"), usual = readers[type]!, again = beginning()

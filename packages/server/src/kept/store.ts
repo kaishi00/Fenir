@@ -14,7 +14,7 @@ import { roleAtHome } from "../accounts.ts"
 import { addDid, nextN, showAgain as didAgain, touch, type Chats } from "../chats.ts"
 import { NoSpace, Refused } from "../commands.ts"
 import { openSecrets } from "@fenir/browser/secrets"
-import { firstMemory, isTooMuch, linesOf, type Limits } from "../long/apart.ts"
+import { canPass, firstMemory, linesOf, type Limits } from "../long/apart.ts"
 import { codeOf, idOf, pictureTop, short, type Long } from "../long/store.ts"
 import { kindOf } from "../made/build.ts"
 import { showsTable } from "../made/excel.ts"
@@ -37,8 +37,9 @@ const leastFree = 1e9
 /** The process that reads needs some of it for itself. */
 const leastMemory = 256 * 2 ** 20
 const noSpace = "There is no space left on Fenir's computer."
-/** Of a file that is here and waits to be read. */
-const waitsForSpace = `${noSpace} It is read once there is some.`, waitsForMemory = "Fenir's computer has too little memory to read it now. Fenir tries again by itself."
+/** Of a file that is here and waits to be read: what for. */
+const waitsForSpace = `${noSpace} It is read once there is some.`, waitsForMemory = "Fenir's computer has too little memory to read it now. Fenir tries again by itself.", waitsForReader = "Reading it broke off, maybe because Fenir's computer had too little memory. Fenir tries again by itself. Delete it if you don't want to wait for it."
+const waitings = [waitsForSpace, waitsForMemory, waitsForReader]
 const isFull = (e: unknown): boolean => e instanceof NoSpace || ["ENOSPC", "EDQUOT"].includes((e as NodeJS.ErrnoException).code ?? "") || (e as { errcode?: number }).errcode === 13 // SQLite's
 const inMb = (bytes: number) => `${Number((bytes / 2 ** 20).toFixed(bytes < 10 * 2 ** 20 ? 1 : 0))} MB`
 
@@ -305,16 +306,16 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         if (!(e instanceof Refused)) console.error(`A file couldn't be read: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
         // It was read, and only isn't saved for a bot yet, or its text has no place on a full disk.
         const full = isFull(e)
-        waits = full ? waitsForSpace : isTooMuch(e) && e.of === "ended" ? waitsForMemory : undefined
+        waits = full ? waitsForSpace : canPass(e) ? (e.of === "ended" ? waitsForMemory : waitsForReader) : undefined
         if (any(db, id)!.state === "ready" || waits) later.set(key, { at: now() + wait, wait: Math.min(2 * wait, full ? 600_000 : waits ? 3600_000 : day), full, place, disk: f.disk })
         else fail(a, id, e instanceof Refused ? e.message : "Something went wrong on the server. Add the file again.")
-        if (waits) try { if (db.prepare("UPDATE files SET problem = ?1 WHERE id = ?2 AND (problem IS NULL OR problem IN (?3, ?4) AND problem <> ?1)").run({ 1: waits, 2: f.small_of ?? id, 3: waitsForSpace, 4: waitsForMemory }).changes) changed(a, f.small_of ?? id) } catch { /* not even this has space now */ }
+        if (waits) try { if (db.prepare("UPDATE files SET problem = ?1 WHERE id = ?2 AND (problem IS NULL OR problem IN (SELECT value FROM json_each(?3)) AND problem <> ?1)").run({ 1: waits, 2: f.small_of ?? id, 3: JSON.stringify(waitings) }).changes) changed(a, f.small_of ?? id) } catch { /* not even this has space now */ }
       }
     } finally {
       if (f && !signal.aborted) {
         const db = chats.open(a), of = f.small_of ?? id
         if (!still(db, f)) wipe(a, [f.disk]) // it was deleted meanwhile
-        if (!waits && db.prepare("UPDATE files SET problem = NULL WHERE id = ? AND problem IN (?, ?)").run(of, waitsForSpace, waitsForMemory).changes) changed(a, of)
+        if (!waits && db.prepare("UPDATE files SET problem = NULL WHERE id = ? AND problem IN (SELECT value FROM json_each(?))").run(of, JSON.stringify(waitings)).changes) changed(a, of)
       }
     }
   }

@@ -213,9 +213,9 @@ describe("adding", { tags: ["file.add"] }, () => {
     const { state, problem } = await h.get(id)
     assert.deepEqual([state, problem], ["ready", undefined])
   })
-  test("one whose reader the computer ends again and again waits, says so, and is read once that is over", { skip: process.platform === "win32" }, async (t) => {
+  for (const [by, says] of [["SIGKILL", /too little memory to read it now/], ["SIGABRT", /Reading it broke off/]] as const) test(`one whose reader ends with ${by} again and again waits, says so, and is read once that is over`, { skip: process.platform === "win32" }, async (t) => {
     const h = await home(t), dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-killed-")), killed = path.join(dir, "reader.ts"), usual = readers["text/plain"]!
-    fs.writeFileSync(killed, `export const read = () => process.kill(process.pid, "SIGKILL")`)
+    fs.writeFileSync(killed, `export const read = () => process.kill(process.pid, "${by}")`)
     const back = () => Object.defineProperty(readers, "text/plain", { configurable: true, enumerable: true, writable: true, value: usual })
     t.after(() => { back(); fs.rmSync(dir, { recursive: true, force: true }) })
     let times = 0
@@ -224,7 +224,7 @@ describe("adding", { tags: ["file.add"] }, () => {
     await h.put(id, 0, "The key hangs behind the door.")
     for (let n = 1; n <= 5; n++) {
       await until("another try", () => { if (times < n) h.forward(3600_000); return times >= n }) // as often as it takes, since the last one may still end
-      await until("what it waits for", async () => /too little memory to read it now/.test((await h.get(id)).problem ?? ""))
+      await until("what it waits for", async () => says.test((await h.get(id)).problem ?? ""))
       assert.equal((await h.get(id)).state, "reading")
     }
     back()
