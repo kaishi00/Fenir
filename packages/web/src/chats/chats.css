@@ -455,6 +455,23 @@
 }
 @media (forced-colors: active) { .screen { border: 2px solid ButtonBorder; } .screen[data-turn="person"] { border-color: Highlight; } }
 
+/* In Fenir's app the page itself is laid over the frame, so it gets all the room there is. */
+.browser.real { grid-template-rows: auto auto 1fr auto; height: 100%; align-content: stretch; }
+.browser.real:not(:has(> .tabs)) { grid-template-rows: auto 1fr auto; }
+.real .screen { min-height: 120px; }
+.real-page { display: grid; min-width: 0; border-radius: calc(11px * var(--k)); background: var(--raised); }
+.real-page p { display: grid; place-items: center; padding: 24px; text-align: center; text-wrap: balance; }
+.tabs { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.tabs > .tool { flex: none; }
+.page-tab { flex: 0 1 200px; display: flex; align-items: center; min-width: 52px; height: 36px; padding-left: 12px; border-radius: calc(10px * var(--k)); color: var(--muted); transition: background-color 0.18s, color 0.18s; }
+.page-tab[data-on] { background: var(--raised); color: var(--ink); }
+.page-tab > .cut { flex: 1; min-width: 0; height: 100%; text-align: left; font-size: 0.9375rem; }
+.page-tab > .tool { flex: none; scale: 0.8; }
+.who { flex: 1 1 15rem; display: grid; gap: 4px; }
+.who p { flex: none; }
+.left { height: 3px; border-radius: 2px; background: var(--turn); transform-origin: 0 0; transition: transform 0.25s linear; }
+@media (forced-colors: active) { .page-tab[data-on] { outline: 1px solid Highlight; } .left { background: Highlight; } }
+
 /* The commands of an answer, and the one that is asked about. */
 .rans { display: grid; justify-items: start; gap: 2px; width: 100%; min-width: 0; }
 .ran { width: 100%; min-width: 0; }

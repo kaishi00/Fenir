@@ -3,6 +3,7 @@
 import path from "node:path"
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, screen, session, shell, Tray, type MenuItemConstructorOptions, type WebContents } from "electron"
 import { find, leads } from "./address.ts"
+import { openBotBrowser, type BotBrowser } from "./browser.ts"
 import { openKept } from "./kept.ts"
 
 const here = import.meta.dirname, icon = path.join(here, "icon.png"), first = path.join(here, "first.html"), mac = process.platform === "darwin"
@@ -11,7 +12,7 @@ app.enableSandbox()
 // For tests and for trying two at once.
 if (process.env.FENIR_APP_FOLDER) app.setPath("userData", process.env.FENIR_APP_FOLDER)
 
-let window: BrowserWindow | undefined, tray: Tray | undefined, ending = false, again: NodeJS.Timeout | undefined
+let window: BrowserWindow | undefined, browser: BotBrowser | undefined, tray: Tray | undefined, ending = false, again: NodeJS.Timeout | undefined
 const kept = openKept(app.getPath("userData"))
 
 function show(): void {
@@ -60,12 +61,15 @@ function open(): void {
     if (!kept.get().told && Notification.isSupported()) { kept.set({ told: true }); new Notification({ title: "Fenir is still running", body: mac ? "You find it in the menu bar, and quit it there." : "You find it beside the clock, and quit it there." }).show() }
   })
   w.on("closed", () => { window = undefined })
+  for (const e of ["show", "hide", "minimize", "restore"] as const) w.on(e as "show", () => browser?.lay())
+  w.webContents.on("did-start-navigation", (e) => { if (e.isMainFrame && !e.isSameDocument) browser?.hide() })
   w.webContents.on("did-fail-load", (_, code, _why, _url, isMain) => { if (isMain && code !== -3) ask(true) }) // -3: another page came instead
   enter()
 }
 
-/** Only Fenir's pages are shown here. Everything else is for the computer's own browser. */
+/** Only Fenir's pages are shown here. Everything else is for the computer's own browser. The bots' pages go by rules of their own, in pages.ts. */
 app.on("web-contents-created", (_, c) => {
+  if (c.session !== session.fromPartition("persist:fenir")) return
   const out = (to: string) => { if (leads(to, kept.get().at) === "outside") void shell.openExternal(to) }
   const stay = (e: { preventDefault(): void; url: string; isMainFrame?: boolean }) => { if (e.isMainFrame !== false && leads(e.url, kept.get().at) !== "fenir") { e.preventDefault(); out(e.url) } }
   c.on("will-navigate", stay)
@@ -87,6 +91,12 @@ ipcMain.handle("connect", async (e, typed: unknown): Promise<boolean> => {
   return true
 })
 
+/** What Fenir's page says about a bot's browser. */
+ipcMain.handle("browser", (e, x: unknown) => {
+  if (!window || e.sender !== window.webContents || e.senderFrame !== e.sender.mainFrame || leads(e.senderFrame?.url ?? "", kept.get().at) !== "fenir") return
+  return browser?.asked(e, x)
+})
+
 function menus(): void {
   const other: MenuItemConstructorOptions = { label: "Use another Fenir", click: () => { show(); ask() } }, quit: MenuItemConstructorOptions = { label: "Quit Fenir", accelerator: "CommandOrControl+Q", click: () => app.quit() }
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -105,7 +115,15 @@ if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on("second-instance", show)
   app.on("activate", show)
-  app.on("before-quit", () => { ending = true })
+  app.on("before-quit", (e) => {
+    ending = true
+    if (!browser) return
+    // Its pages are kept first, so that they are there again the next time.
+    e.preventDefault()
+    const closing = browser
+    browser = undefined
+    void Promise.race([closing.close(), new Promise((r) => setTimeout(r, 5000))]).finally(() => app.quit())
+  })
   app.on("window-all-closed", () => {}) // it goes on without one
   // Not awaited: Electron is only ready once this file has run to its end.
   void app.whenReady().then(begin)
@@ -116,6 +134,7 @@ function begin(): void {
   // As in a browser, but nobody is asked: it is their own Fenir, which asks by itself where that matters.
   own.setPermissionRequestHandler((_, _what, answer, { requestingUrl }) => answer(may(requestingUrl)))
   own.setPermissionCheckHandler((_, _what, from) => may(from))
+  browser = openBotBrowser({ folder: app.getPath("userData"), own, fenir: () => kept.get().at, window: () => window })
   menus()
   open()
 }

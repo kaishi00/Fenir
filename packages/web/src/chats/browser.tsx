@@ -36,7 +36,7 @@ export function BotBrowser({ chat, bot }: { chat: string; bot: Bot }) {
 }
 
 /** A question of the page's own, which nothing goes on without. */
-function Asks({ what, words, act }: { what: string; words: string | undefined; act: (i: BrowserInput) => void }) {
+export function Asks({ what, words, act }: { what: string; words: string | undefined; act: (i: Extract<BrowserInput, { do: "answer" }>) => void }) {
   const [text, setText] = useState(words ?? "")
   return <form className="page-asks" role="group" aria-label="The page asks" onSubmit={(e) => { e.preventDefault(); act({ do: "answer", yes: true, ...(words === undefined ? {} : { text }) }) }}><p>{what || "The page wants to know whether to go on."}</p>
     {words !== undefined && <input className="input" aria-label="Your answer" autoComplete="off" autoFocus maxLength={10_000} value={text} onChange={(e) => setText(e.target.value)} />}

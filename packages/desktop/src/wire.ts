@@ -55,6 +55,11 @@ export function openWire(own: Session, create: () => Promise<WebContents>) {
     if (method === "Target.attachToTarget" || (method === "Target.detachFromTarget" && !p.children.has(params.sessionId as string))) return whole(method, params)
     // Electron answers in order, so this would wait for the very page that it should stop.
     if (method === "Page.stopLoading") { p.contents.stop(); return {} }
+    if (method === "Input.dispatchMouseEvent" && params.type !== "mouseMoved") {
+      const one = { contents: p.contents, type: params.type === "mousePressed" ? "mouseDown" : params.type === "mouseReleased" ? "mouseUp" : "mouseWheel", x: Math.round(params.x as number), y: Math.round(params.y as number) }
+      ours.push(one)
+      try { return await p.contents.debugger.sendCommand(method, params) } finally { setTimeout(() => { const i = ours.indexOf(one); if (i >= 0) ours.splice(i, 1) }, 200) }
+    }
     return p.contents.debugger.sendCommand(method, params)
   }
   async function run({ method = "", params = {}, sessionId }: Message): Promise<unknown> {
@@ -72,6 +77,8 @@ export function openWire(own: Session, create: () => Promise<WebContents>) {
     close() { if (closed) return; closed = true; for (const { contents: c } of pages.values()) if (!c.isDestroyed()) c.close(); over.onclose?.() },
   }
 
+  /** What is pressed or turned for the bot, which a page can't tell from a hand. */
+  const ours: { contents: WebContents; type: string; x: number; y: number }[] = []
   const offers = new Map<string, () => void>()
   return {
     over, add,
@@ -81,6 +88,14 @@ export function openWire(own: Session, create: () => Promise<WebContents>) {
       say({ method: "Browser.downloadWillBegin", params: { frameId: pages.get(contents)?.frame ?? "", guid, url: item.url, suggestedFilename: item.name } })
     },
     arrived(guid: string, whole: boolean): void { offers.delete(guid); say({ method: "Browser.downloadProgress", params: { guid, totalBytes: 0, receivedBytes: 0, state: whole ? "completed" : "canceled" } }) },
+    /** Whether the person's own hand did this, and nothing that drives the page. */
+    byHand: (contents: WebContents, type: string, x: number, y: number): boolean => !ours.some((o) => o.contents === contents && o.type === type && Math.abs(o.x - x) < 2 && Math.abs(o.y - y) < 2),
+    /** Whether a page's wish for a file goes to who drives it. Otherwise the person gets to choose one. */
+    async asks(contents: WebContents, enabled: boolean): Promise<void> {
+      const p = pages.get(contents)
+      for (const s of p ? [undefined, ...p.children] : []) await contents.debugger.sendCommand("Page.setInterceptFileChooserDialog", { enabled }, s).catch(() => {})
+    },
+    has: (contents: WebContents): boolean => pages.has(contents),
     of: (target: string): WebContents | undefined => [...pages.values()].find((p) => p.target === target)?.contents,
   }
 }

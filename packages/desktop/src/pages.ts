@@ -3,8 +3,8 @@
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { BaseWindow, session, WebContentsView, type Rectangle, type Session, type WebContents } from "electron"
-import { joinPages, openBrowsers, type Browsers, type BrowserContext, type Place } from "@fenir/browser/pages"
+import { BaseWindow, clipboard, session, WebContentsView, type Rectangle, type Session, type WebContents } from "electron"
+import { joinPages, openBrowsers, type Browsers, type BrowserContext, type Place, type Touch } from "@fenir/browser/pages"
 import { openWire, type Wire } from "./wire.ts"
 
 /** As large as the server's are, until something shows them. */
@@ -12,10 +12,18 @@ const size = { width: 1280, height: 800 }
 /** macOS moves a window that lies outside the screens back into view, but lets a hidden one draw. The others don't. */
 const hides = process.platform === "darwin"
 
+type Hands = {
+  /** What this page offers for download is for the person, who has it now. */
+  theirs?: (c: WebContents) => boolean
+  /** The person did this in a page, with their own hand. */
+  touched?: (c: WebContents, how: Touch) => void
+}
 /** `folder`: one person's, in the app's own. `wayOut`: the address and port that everything the pages fetch goes through. */
-export function openPages({ folder, wayOut }: Pick<Place, "folder" | "wayOut">, o: Parameters<typeof openBrowsers>[1] = {}) {
+export function openPages({ folder, wayOut }: Pick<Place, "folder" | "wayOut">, { theirs = () => false, touched, ...o }: NonNullable<Parameters<typeof openBrowsers>[1]> & Hands = {}) {
   const views = new Map<WebContents, WebContentsView>(), wires = new Map<string, Wire>()
   let resting: BaseWindow | undefined, closed = false
+
+  const wireOf = (c: WebContents) => [...wires.values()].find((w) => w.has(c))
 
   function rest(v: WebContentsView): void {
     if (!resting) {
@@ -23,6 +31,7 @@ export function openPages({ folder, wayOut }: Pick<Place, "folder" | "wayOut">, 
       if (!hides) resting.showInactive()
     }
     resting.contentView.addChildView(v)
+    v.setBorderRadius(0)
     v.setBounds({ x: 0, y: 0, ...size })
   }
   function take(c: WebContentsView): WebContents {
@@ -31,6 +40,16 @@ export function openPages({ folder, wayOut }: Pick<Place, "folder" | "wayOut">, 
     // Before anything is loaded: otherwise a page could ask around the proxy.
     contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp")
     contents.on("destroyed", () => { views.delete(contents); for (const w of [resting, ...BaseWindow.getAllWindows()]) if (w && !w.isDestroyed()) w.contentView.removeChildView(c) })
+    contents.on("before-input-event", (_, i) => {
+      if (i.type !== "keyDown" || /^(Shift|Control|Alt|Meta|CapsLock)$/.test(i.key)) return
+      const command = i.control || i.meta
+      touched?.(contents, !command && [...i.key].length === 1 ? { text: i.key } : { key: i.key })
+      // What is pasted comes from nowhere else.
+      if (command && /^v$/i.test(i.key)) void Promise.resolve(clipboard.readText()).then((text) => { if (!contents.isDestroyed()) touched?.(contents, { text }) }).catch(() => {})
+    })
+    const hand = (type: string, x = 0, y = 0) => { if (wireOf(contents)?.byHand(contents, type, x, y)) touched?.(contents, { press: true }) }
+    contents.on("before-mouse-event", (_, m) => { if (m.type === "mouseDown") hand(m.type, m.x, m.y) })
+    contents.on("input-event", (_, i) => { const m = i as Electron.MouseInputEvent; if (m.type === "mouseWheel") hand(m.type, m.x, m.y) })
     rest(c)
     return contents
   }
@@ -60,6 +79,7 @@ export function openPages({ folder, wayOut }: Pick<Place, "folder" | "wayOut">, 
       createWindow: (options) => { const contents = take(new WebContentsView({ ...options, webPreferences: { ...options.webPreferences, ...webPreferences } })); opens(contents); void wire.add(contents, c).catch(() => {}); return contents },
     }))
     const offer = (_: unknown, item: Electron.DownloadItem, from: WebContents) => {
+      if (theirs(from)) return // as in any browser, they are asked where it goes
       const guid = randomUUID()
       item.setSavePath(path.join(downloads, guid))
       wire.offered(from, guid, { url: item.getURL(), name: item.getFilename(), cancel: () => item.cancel() })
@@ -75,14 +95,18 @@ export function openPages({ folder, wayOut }: Pick<Place, "folder" | "wayOut">, 
   const browsers: Browsers = openBrowsers({ folder, wayOut, check: async () => undefined }, { most: Infinity, ...o, start })
   return {
     browsers,
-    /** Shows a page in a window, or lets it rest again. */
-    show(bot: string, target: string, where?: { window: BaseWindow; at: Rectangle }): void {
+    /** Shows a page in a window, or lets it rest again. Gives the page, if it is there. */
+    show(bot: string, target: string, where?: { window: BaseWindow; at: Rectangle }): WebContents | undefined {
       const contents = wires.get(bot)?.of(target), v = contents && views.get(contents)
       if (!v) return
-      if (!where) return rest(v)
-      where.window.contentView.addChildView(v)
+      if (!where) { rest(v); return contents }
+      if (!where.window.contentView.children.includes(v)) where.window.contentView.addChildView(v)
+      v.setBorderRadius(10)
       v.setBounds(where.at)
+      return contents
     },
+    /** Who gets to choose when the page in front asks for a file. */
+    choosing: async (bot: string, target: string, who: "bot" | "person"): Promise<void> => { const w = wires.get(bot), c = w?.of(target); if (w && c) await w.asks(c, who === "bot") },
     async close(): Promise<void> {
       if (closed) return
       closed = true

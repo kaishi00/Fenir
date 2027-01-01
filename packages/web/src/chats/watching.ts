@@ -11,6 +11,8 @@ export type Watching = { picture?: BrowserPicture; lost: boolean; problem?: stri
 export const taken = store<string[]>([])
 const mine = (chat: string, on: boolean) => { const all = taken.get(); if (all.includes(chat) !== on) taken.set(on ? [...all, chat] : all.filter((c) => c !== chat)) }
 
+export const noteTaken = mine
+
 const at = (chat: string) => `/v1/chats/${chat}/browser`
 export async function turn(chat: string, to: "bot" | "person"): Promise<void> {
   await askMine("PUT", `${at(chat)}/turn`, { turn: to })

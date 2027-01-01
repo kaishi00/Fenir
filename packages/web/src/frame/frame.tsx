@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { About } from "../chats/about.tsx"
 import { Face } from "../chats/bot.tsx"
+import { AppBrowser, fenirApp } from "../chats/app-browser.tsx"
 import { BotBrowser, Taken } from "../chats/browser.tsx"
 import { Chat, useGone } from "../chats/chat.tsx"
 import { Composer } from "../chats/composer.tsx"
@@ -72,7 +73,7 @@ export function Frame({ me }: { me: Me }) {
       </div></div>
       <div className="dock"><div className={now.id === "home" ? "in wide-in home" : "in"}><div className="home-main"><Told /><Left />{chat && bot && <Taken chat={chat.id} bot={bot} />}{writes && <Composer place={now} />}</div></div></div>
     </main>
-    <Side open={about ? open : ""} width={aboutWidth} browser={`${bot?.name}’s browser`} edge={<AboutEdge />}>{(view) => chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && <BotBrowser key={chat.id} chat={chat.id} bot={bot} /> : <About chat={chat} bot={bot} />)}</Side>
+    <Side open={about ? open : ""} width={aboutWidth} browser={`${bot?.name}’s browser`} edge={<AboutEdge />}>{(view) => chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && (fenirApp ? <AppBrowser key={chat.id} app={fenirApp} chat={chat.id} bot={bot} /> : <BotBrowser key={chat.id} chat={chat.id} bot={bot} />) : <About chat={chat} bot={bot} />)}</Side>
     <Bar now={now} covered={covered} />
   </div>
 }

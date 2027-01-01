@@ -209,10 +209,17 @@ importers:
         version: 1.63.0
 
   packages/desktop:
-    devDependencies:
+    dependencies:
       '@fenir/browser':
         specifier: workspace:*
         version: link:../browser
+      '@fenir/home':
+        specifier: workspace:*
+        version: link:../home
+      '@fenir/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
       '@fenir/web':
         specifier: workspace:*
         version: link:../web

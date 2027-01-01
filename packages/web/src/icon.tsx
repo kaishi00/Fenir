@@ -7,6 +7,7 @@ const drawings = {
   chats: "M5 5h9a5 5 0 0 1 5 5v9h-9a5 5 0 0 1-5-5z",
   down: "M7 10l5 5 5-5",
   back: "M14 6l-6 6 6 6",
+  again: "M19 12a7 7 0 1 1-2.3-5.2M19 4v4h-4",
   close: "M7 7l10 10M17 7L7 17",
   send: "M12 19V5M6 11l6-6 6 6",
   stop: "M8 8h8v8H8z",
