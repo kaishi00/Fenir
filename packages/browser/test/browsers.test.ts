@@ -111,6 +111,14 @@ describe("a bot uses a page", real, () => {
     }
   })
 
+  test("a page that is slow to answer is still read, with what anybody may read", async (t) => {
+    const p = await person(t, { "/": `<input aria-label="Zip" value=12345><input type=password aria-label="Password" value=walnut-42><script>const busy = () => { for (const end = Date.now() + 2200; Date.now() < end;); setTimeout(busy, 200) }; addEventListener("load", () => setTimeout(busy, 10))</script>` }), b = p.browsers
+    const text = (await b.act("nova", "c1", { do: "open", address: "http://site.test/" })).page!.text + (await b.act("nova", "c1", { do: "read" })).page!.text
+    assert.doesNotMatch(text, /"Zip"[^\n]*hidden/)
+    assert.match(text, /"Zip" \[\w+\]: 12345/)
+    assert.doesNotMatch(text, /walnut/)
+  })
+
   test("what is in a password, code or card field is never read", { tags: ["browser.secrets"] }, async (t) => {
     const p = await person(t, { "/": `<input type=password value="s3cret-pass" aria-label=Password><input autocomplete=cc-number value="4242424242424242" aria-label=Card><input name=smsCode maxlength=6 value=771203 aria-label=Code><input name=zip_code maxlength=5 value=12345 aria-label=Zip><b id=l>Verification code</b><input aria-labelledby=l value=labelled-9><p>You typed s3cret-pass and 4242 4242 4242 4242</p><iframe srcdoc="<input type=password aria-label=Inner value=inner-pass>"></iframe><div id=h></div><script>h.attachShadow({mode:"open"}).innerHTML='<input type=password aria-label=Shadow value=shadow-pass>'</script>` })
     const { page } = await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" })
@@ -613,7 +621,83 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
     await pause(500)
     await b.handBack("nova", "c1")
     const d = await b.act("nova", "c1", { do: "read" })
-    assert.deepEqual([d.files, /März/.test(d.page!.text), fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads"))], [undefined, false, []])
+    assert.deepEqual([d.files, /März/.test(d.page!.text)], [undefined, false])
+    await until("it to be gone", () => !fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")).length)
+  })
+
+  test("a file that the person asked for and that comes once the bot has the browser again doesn't reach it either", async (t) => {
+    const p = await person(t, (q, r) => q.url === "/late" ? void setTimeout(() => r.writeHead(302, { location: "/report" }).end(), 1500) : files(q, r)), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.takeOver("nova", "c1")
+    await b.input("nova", "c1", { do: "go", address: "http://site.test/late" })
+    await until("the file", () => p.web.seen.includes("/late"))
+    await b.handBack("nova", "c1")
+    // Having it once more in between doesn't change whose it is.
+    await b.takeOver("nova", "c1")
+    await b.handBack("nova", "c1")
+    await pause(3000)
+    const d = await b.act("nova", "c1", { do: "read" })
+    assert.deepEqual([d.files, /März/.test(d.page!.text)], [undefined, false])
+    await until("it to be gone", () => !fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")).length)
+    // The same file is the bot's once it asks for it itself.
+    const own = await b.act("nova", "c1", { do: "open", address: "http://site.test/late", page: d.page!.number })
+    assert.deepEqual(own.files?.map((f) => f.name), ["März ☕.bin"], own.why)
+  })
+
+  test("a file that the person asked for stays theirs also when the bot asks for the same one in another tab meanwhile", async (t) => {
+    // The person's is let through once both wait, and the bot's only after that one got there.
+    let came = 0
+    const waiting: (() => void)[] = []
+    const p = await person(t, (q, r) => q.url === "/late" ? void waiting.push(() => r.writeHead(302, { location: "/report" }).end()) : q.url === "/report" ? void r.writeHead(200, { "content-disposition": `attachment; filename="${came++ ? "bot" : "person"}.txt"` }).end("x") : files(q, r)), b = p.browsers
+    const { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.takeOver("nova", "c1")
+    await b.input("nova", "c1", { do: "go", address: "http://site.test/late" })
+    await until("the file", () => p.web.seen.includes("/late"))
+    await b.handBack("nova", "c1")
+    // Reading would wait for the person's. Taking it over and giving it back made two new pages of it.
+    const opens = b.act("nova", "c1", { do: "open", tab: "new", address: "http://site.test/late", page: page!.number + 2 })
+    // It gives the person's page 20 seconds to come first.
+    await until("both", () => waiting.length === 2, 60_000)
+    waiting[0]!()
+    await until("the person's", () => came === 1)
+    waiting[1]!()
+    const own = await opens
+    await until("the bot's", () => came === 2)
+    await pause(1000)
+    const last = await b.act("nova", "c1", { do: "read" })
+    assert.deepEqual([...new Set([own, last].flatMap((x) => x.files ?? []).map((f) => f.name))], ["bot.txt"])
+  })
+
+  test("a file that the person asked for stays theirs also when the bot asks for the same one in another part of the page", async (t) => {
+    // Each is let through by hand: the bot's first, and the person's once the bot heard of that.
+    const waiting: (() => void)[] = []
+    const p = await person(t, (q, r) => {
+      if (q.url === "/same") { const who = waiting.length ? "bot" : "person"; return void waiting.push(() => r.writeHead(200, { "content-disposition": `attachment; filename="${who}.txt"` }).end("x")) }
+      r.end(`<input aria-label=Name oninput="a.src = '/same'"><button onclick="b.src = '/same'">Get it</button><iframe id=a></iframe><iframe id=b></iframe>`)
+    }), b = p.browsers, told = /both asked for.*new tab/
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.takeOver("nova", "c1")
+    await b.input("nova", "c1", { do: "key", key: "Tab" })
+    await b.input("nova", "c1", { do: "text", text: "x" })
+    await until("the person's", () => waiting.length === 1)
+    await b.handBack("nova", "c1")
+    const files: string[] = [], act = async (a: Parameters<typeof b.act>[2]) => { const d = await b.act("nova", "c1", a); files.push(...(d.files ?? []).map((f) => f.name)); return d }
+    const { page } = await act({ do: "read" }), click = act({ do: "click", ref: ref(page!.text, /Get it/), page: page!.number })
+    await until("the bot's", () => waiting.length === 2)
+    waiting[1]!()
+    let d = await click
+    const hears = async () => { for (const end = Date.now() + 30_000; !told.test(d.page?.text ?? "");) { assert.ok(Date.now() < end, "it hears nothing"); d = await act({ do: "read" }) } }
+    await hears()
+    waiting[0]!()
+    d = await act({ do: "read" })
+    await hears()
+    assert.deepEqual(files, [])
+    // Its own comes as it was told.
+    const own = act({ do: "open", tab: "new", address: "http://site.test/same", page: d.page!.number })
+    await until("its own", () => waiting.length === 3)
+    waiting[2]!()
+    await own
+    assert.deepEqual(files, ["bot.txt"])
   })
 
   const give = async (b: import("../src/index.ts").Browsers) => { for (let from = 0; from < report.length; from += 1 << 19) await b.give("nova", "c1", { id: "f1", name: "Zürich.pdf", type: "application/pdf", size: report.length }, from, report.subarray(from, from + (1 << 19))) }
