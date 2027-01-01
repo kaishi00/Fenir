@@ -79,12 +79,15 @@ export async function look(than: { version: string; system: string }, o: { at?: 
 export async function get({ file }: Newer, folder: string, o: { at?: string; signal?: AbortSignal } = {}): Promise<string> {
   const { at = newestAt } = o, to = path.join(folder, file.name), part = `${to}.part`, hash = createHash("sha256")
   if (fs.existsSync(to) && await sumOf(to) === file.sha256) return to
-  const r = await fetch(`${at}/${file.name}`, { signal: AbortSignal.any([AbortSignal.timeout(3600_000), ...(o.signal ? [o.signal] : [])]) })
-  if (!r.ok || !r.body) throw new Error(`${file.name}: answered ${r.status}`)
+  // A slow connection takes as long as it needs. Only one that brings nothing for two minutes is given up.
+  const still = new AbortController(), stuck = setTimeout(() => still.abort(new Error(`${file.name}: nothing came for two minutes`)), 120_000)
+  const r = await fetch(`${at}/${file.name}`, { signal: AbortSignal.any([still.signal, ...(o.signal ? [o.signal] : [])]) }).catch((e) => { clearTimeout(stuck); throw e })
+  if (!r.ok || !r.body) { clearTimeout(stuck); throw new Error(`${file.name}: answered ${r.status}`) }
   const out = await fs.promises.open(part, "w", 0o600)
   let size = 0
   try {
     for await (const p of r.body) {
+      stuck.refresh()
       if ((size += p.length) > file.size) throw new Error(`${file.name} is longer than it should be`)
       hash.update(p)
       await out.writeFile(p)
@@ -94,5 +97,5 @@ export async function get({ file }: Newer, folder: string, o: { at?: string; sig
     await out.close()
     fs.renameSync(part, to)
     return to
-  } catch (e) { await out.close().catch(() => {}); fs.rmSync(part, { force: true }); throw e }
+  } catch (e) { await out.close().catch(() => {}); fs.rmSync(part, { force: true }); throw e } finally { clearTimeout(stuck) }
 }
