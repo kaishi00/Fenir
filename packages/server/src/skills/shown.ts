@@ -12,7 +12,8 @@ export type SkillRef = { open: string; path: string; part: number; size: number;
 /** Tokens of a file that a model gets at once. One with little room gets less, so that a skill of any length can be read by it, in more parts. `room`: in tokens. */
 const onePart = 5000
 export const perPart = (room: number): number => Math.min(onePart, Math.floor(room / 4))
-const main = "SKILL.md", mostLine = 100, mostFound = 300
+export const main = "SKILL.md"
+const mostLine = 100, mostFound = 300
 export const isGone = "This skill isn't available to you any more."
 
 /** On one line, and without the tags that Fenir's own words are in. A skill's writer could be anyone. */
@@ -58,15 +59,18 @@ export function resultOf(db: Db, ref: SkillRef, said: string): string {
 }
 /** Which picks of a message a request has the beginning of, `per` tokens long at most. The others are only named. */
 export type Picked = { message: string; per: number; nrs: number[]; /** From now on, all are. */ named?: true }
+/** What goes along where the beginnings don't fit: their names, or where not even those do, how many they are. */
+export type Only = "named" | "counted"
 /**
  * What goes with a person's message: the skills that they picked for it, in their order, and those that may fit. `room`: of the model, in tokens.
- * `taken`: what has to be in the request with this message, without them. They get what that leaves but for the room of one part, so that the work can go on beside them. `named`: none of them fits after all, so all are only named. If even their names are too many, those that the bot has opened since make room for the next. `since`: whether it opened one after a message.
+ * `taken`: what has to be in the request with this message, without them. They get what that leaves but for the room of one part, so that the work can go on beside them. `less`: what it is where that doesn't fit after all. If even their names are too many, those that the bot has opened since make room for the next. `since`: whether it opened one after a message.
  */
 export const skillsWith = (db: Db, since: (message: string, skill: string) => boolean) => {
   const picks = db.prepare("SELECT nr, skill, per FROM skill_picks WHERE message = ? ORDER BY nr"), hints = db.prepare("SELECT s.name, s.description FROM skill_hints h JOIN skills s ON s.id = h.skill WHERE h.message = ? ORDER BY h.nr")
-  return (message: string, room: number, taken: number, named = false): { text: string; picked?: Picked } => {
+  return (message: string, room: number, taken: number, less?: Only): { text: string; picked?: Picked } => {
     const all = picks.all(message) as { nr: number; skill: string | null; per: number | null }[], near = hints.all(message) as { name: string; description: string }[], per = perPart(room), shown: string[] = [], later: { skill: string; name: string }[] = [], nrs: number[] = []
-    const only = named || all.some((p) => p.per === 0)
+    if (less === "counted" && all.length) return { text: `Skills that the person picked for this: ${all.length}. There is no room here to name them, so say that.`, picked: { message, per, nrs, named: true } }
+    const only = less !== undefined || all.some((p) => p.per === 0)
     // The names come out of what the beginnings may take, so that there is room to open one.
     const size = (name: string) => estimate(`, ${name}`), forNames = Math.min(per / 4, (room - taken) / 2), called = new Map(all.flatMap(({ skill }) => skill === null ? [] : [[skill, plain(nameOf(db, skill)!.name)] as const]))
     let left = only ? 0 : room - taken - per - aside - Math.min(forNames, called.values().reduce((n, name) => n + size(name), 0))

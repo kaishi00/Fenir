@@ -7,31 +7,46 @@ import { dayOf, dateOf } from "../chats/when.ts"
 import { move, useGlide } from "../motion.ts"
 import { useStore } from "../store.ts"
 import { forward, localeNow, number, rich, say } from "../words.ts"
-import { daysAgo, longest, useList } from "./lists.ts"
+import { daysAgo, useList } from "./lists.ts"
 import { Choice } from "./settings.tsx"
 import { about, both, counted, estimated, makeupOf, percent, reused, together, unknown, type Makeup } from "./totals.ts"
 
 const keyOf = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }
 
+const ranges = ["7", "14", "30", "year", "all"] as const
+type Range = typeof ranges[number]
+/** A day, or a whole month. */
 type Day = { at: number; of: Spent[]; sum: Totals; made: Makeup }
 export const lastDays = (all: Spent[], n: number): Day[] => Array.from({ length: n }, (_, i) => { const at = daysAgo(n - 1 - i), key = keyOf(at), of = all.filter((s) => s.day === key); return { at, of, sum: together(of), made: makeupOf(of) } })
 
-/** Some days, or the one that is picked. Everything below the days is about those. */
+/** Every month up to this one, from the first that has any, or only the last so many. */
+function lastMonths(all: Spent[], n?: number): Day[] {
+  const now = new Date(), [year, month] = (all.at(-1)?.day ?? "").split("-").map(Number), since = year && month ? (now.getFullYear() - year) * 12 + now.getMonth() + 1 - month + 1 : 1
+  const length = Math.max(1, n ?? since)
+  return Array.from({ length }, (_, i) => { const at = new Date(now.getFullYear(), now.getMonth() - (length - 1 - i), 1).getTime(), key = keyOf(at).slice(0, 7), of = all.filter((s) => s.day === key); return { at, of, sum: together(of), made: makeupOf(of) } })
+}
+const monthOf = (at: number) => new Date(at).toLocaleDateString(localeNow(), { month: "long", year: "numeric" })
+
+/** Some days or months, or the one that is picked. Everything below them is about those. */
 export function TokensPage() {
-  const all = useList("tokens"), accounts = useList("accounts"), models = useStore(app, (a) => a.models), [range, setRange] = useState<"7" | "14" | "30">("14"), [picked, pick] = useState<number>(), total = useRef<HTMLParagraphElement>(null)
+  const all = useList("tokens"), accounts = useList("accounts"), models = useStore(app, (a) => a.models), [wanted, setRange] = useState<Range>(), [picked, pick] = useState<number>(), total = useRef<HTMLParagraphElement>(null)
+  const range = wanted ?? (all?.length === 0 ? "all" : "14"), far = range === "year" || range === "all", months = useList("months", far && all !== undefined)
   useEffect(() => { move(total.current, [{ opacity: 0.2 }, { opacity: 1 }], 220) }, [picked, range])
   if (!all) return <section className="part"><p className="muted" role="status">{say("Loading your tokens")}</p></section>
-  if (!all.length) return <section className="part"><p className="muted">{say("{days, plural, one {No tokens in the last # day.} other {No tokens in the last # days.}} Every request to a model shows up here with what it took.", { days: longest })}</p></section>
-  const days = lastDays(all, Number(range)), day = days.find((d) => d.at === picked), shown = day ? day.of : days.flatMap((d) => d.of), sum = together(shown), made = makeupOf(shown), { input } = sum.final, when = day ? say("on {date}", { date: dateOf(day.at) }) : say("{days, plural, one {in # day} other {in # days}}", { days: days.length })
+  if (!all.length && months?.length === 0) return <section className="part"><p className="muted">{say("No tokens yet. Every request to a model shows up here with what it took.")}</p></section>
+  const back = <Choice label={say("How far back")} all={ranges.map((r) => [r, r === "all" ? say("All", "how far back") : r === "year" ? say("{n, plural, one {# month} other {# months}}", { n: 12 }) : say("{n, plural, one {# day} other {# days}}", { n: Number(r) })] as const)} chosen={range} onChoose={(r) => { setRange(r); pick(undefined) }} />
+  if (far && !months) return <div className="usage"><section className="part"><div className="amounts"><p className="muted" role="status">{say("Adding up every month")}</p>{back}</div></section></div>
+  const days = far ? lastMonths(months!, range === "year" ? 12 : undefined) : lastDays(all, Number(range)), day = days.find((d) => d.at === picked), shown = day ? day.of : days.flatMap((d) => d.of), sum = together(shown), made = makeupOf(shown), { input } = sum.final, first = days[0]!.at
+  const when = day ? (far ? say("in {month}", { month: monthOf(day.at) }) : say("on {date}", { date: dateOf(day.at) })) : range === "all" ? say("since {month}", { month: monthOf(first) }) : far ? say("{n, plural, one {in # month} other {in # months}}", { n: days.length }) : say("{days, plural, one {in # day} other {in # days}}", { days: days.length })
   const from = (id: string) => { const m = models?.models.find((m) => m.ref.account === id); return m && accountOf(m) }
   const nameOf = (id: string) => (id === "chatgpt" ? say("ChatGPT plan") : id === "claude" ? say("Claude plan") : accounts?.find((a) => a.id === id)?.name ?? from(id) ?? (accounts && models ? say("An account that was removed") : say("Loading its name")))
   return <div className="usage">
     <section className="part">
       <div className="amounts">
-        <p ref={total}>{!both(sum.final) ? day ? rich("<b>None</b> <m>counted by a provider on {date}</m>", { date: dateOf(day.at), ...drawn }) : rich("<b>None</b> <m>counted by a provider</m>", drawn) : day ? rich("{n, plural, one {<b>#</b> <m>token, on {date}</m>} other {<b>#</b> <m>tokens, on {date}</m>}}", { n: both(sum.final), date: dateOf(day.at), ...drawn }) : rich("{n, plural, one {<b>#</b> <m>token, in {days} days</m>} other {<b>#</b> <m>tokens, in {days} days</m>}}", { n: both(sum.final), days: days.length, ...drawn })}</p>
-        <Choice label={say("How far back")} all={(["7", "14", "30"] as const).map((n) => [n, say("{n, plural, one {# day} other {# days}}", { n: Number(n) })] as const)} chosen={range} onChoose={(r) => { setRange(r); pick(undefined) }} />
+        <p ref={total}>{!both(sum.final) ? far && day ? rich("<b>None</b> <m>counted by a provider in {month}</m>", { month: monthOf(day.at), ...drawn }) : day ? rich("<b>None</b> <m>counted by a provider on {date}</m>", { date: dateOf(day.at), ...drawn }) : rich("<b>None</b> <m>counted by a provider</m>", drawn) : far && day ? rich("{n, plural, one {<b>#</b> <m>token, in {month}</m>} other {<b>#</b> <m>tokens, in {month}</m>}}", { n: both(sum.final), month: monthOf(day.at), ...drawn }) : day ? rich("{n, plural, one {<b>#</b> <m>token, on {date}</m>} other {<b>#</b> <m>tokens, on {date}</m>}}", { n: both(sum.final), date: dateOf(day.at), ...drawn }) : range === "all" ? rich("{n, plural, one {<b>#</b> <m>token, since {month}</m>} other {<b>#</b> <m>tokens, since {month}</m>}}", { n: both(sum.final), month: monthOf(first), ...drawn }) : far ? rich("{n, plural, one {<b>#</b> <m>token, in {months} months</m>} other {<b>#</b> <m>tokens, in {months} months</m>}}", { n: both(sum.final), months: days.length, ...drawn }) : rich("{n, plural, one {<b>#</b> <m>token, in {days} days</m>} other {<b>#</b> <m>tokens, in {days} days</m>}}", { n: both(sum.final), days: days.length, ...drawn })}</p>
+        {back}
       </div>
-      <Days days={days} picked={day} onPick={pick} />
+      <Days days={days} months={far} picked={day} onPick={pick} />
       {both(sum.final) > 0 && <Whole sum={sum} made={made} />}
     </section>
     {input > 0 && <Sent made={made} input={input} when={when} />}
@@ -44,9 +59,9 @@ export function TokensPage() {
         {sum.unknown.requests > 0 && <div><dt>{say("Not known")}</dt><dd>{unknown(sum)}</dd><dd className="small muted">{say("Requests that broke off before anything came back.")}</dd></div>}
       </dl>
     </section>}
-    <section className="part"><details><summary>{say("Every day as a table")}</summary><div className="wide" tabIndex={0} role="region" aria-label={say("Every day")}><table>
-      <thead><tr><th scope="col">{say("Day", "over a column of days")}</th><th scope="col">{say("Counted", "over a part of the tokens")}</th><th scope="col">{say("Estimated", "over a part of the tokens")}</th><th scope="col">{say("Not known")}</th></tr></thead>
-      <tbody>{days.filter((d) => d.of.length).reverse().map((d) => <tr key={d.at}><th scope="row">{dayOf(d.at, true)}</th><td>{counted(d.sum)}</td><td>{estimated(d.sum)}</td><td>{unknown(d.sum)}</td></tr>)}</tbody>
+    <section className="part"><details><summary>{far ? say("Every month as a table") : say("Every day as a table")}</summary><div className="wide" tabIndex={0} role="region" aria-label={far ? say("Every month") : say("Every day")}><table>
+      <thead><tr><th scope="col">{far ? say("Month", "over a column of months") : say("Day", "over a column of days")}</th><th scope="col">{say("Counted", "over a part of the tokens")}</th><th scope="col">{say("Estimated", "over a part of the tokens")}</th><th scope="col">{say("Not known")}</th></tr></thead>
+      <tbody>{days.filter((d) => d.of.length).reverse().map((d) => <tr key={d.at}><th scope="row">{far ? monthOf(d.at) : dayOf(d.at, true)}</th><td>{counted(d.sum)}</td><td>{estimated(d.sum)}</td><td>{unknown(d.sum)}</td></tr>)}</tbody>
     </table></div></details></section>
   </div>
 }
@@ -124,14 +139,14 @@ function Sent({ made: { parts, split }, input, when }: { made: Makeup; input: nu
   </section>
 }
 
-/** One bar for each day, as high as what was counted. The mouse reads a day; a click or the arrow keys pick it, and the same one again lets go of it. */
-function Days({ days, picked, onPick }: { days: Day[]; picked: Day | undefined; onPick: (at: number | undefined) => void }) {
+/** One bar for each day or month, as high as what was counted. The mouse reads one; a click or the arrow keys pick it, and the same one again lets go of it. */
+function Days({ days, months, picked, onPick }: { days: Day[]; months: boolean; picked: Day | undefined; onPick: (at: number | undefined) => void }) {
   const frame = useRef<HTMLDivElement>(null), [near, setNear] = useState<number>()
-  const amounts = days.map((d) => both(d.sum.final)), most = Math.max(1, ...amounts), at = picked && days.indexOf(picked), read = near !== undefined && near < days.length ? near : at ?? amounts.indexOf(most), every = days.length > 14 ? 7 : days.length > 7 ? 3 : 1
+  const amounts = days.map((d) => both(d.sum.final)), most = Math.max(1, ...amounts), at = picked && days.indexOf(picked), read = near !== undefined && near < days.length ? near : at ?? amounts.indexOf(most), every = months ? Math.max(1, Math.ceil(days.length / (days.length > 12 ? 4 : 6))) : days.length > 14 ? 7 : days.length > 7 ? 3 : 1
   const under = (e: React.PointerEvent | React.MouseEvent) => { const r = frame.current!.getBoundingClientRect(); return Math.max(0, Math.min(days.length - 1, Math.floor((forward() > 0 ? e.clientX - r.left : r.right - e.clientX) / r.width * days.length))) }
   const words = (d: Day) => [say("{amount} counted", { amount: counted(d.sum) }), ...notCounted(d.sum)]
   const said = picked ?? days.at(-1)!
-  return <div className="chart"><div className="days" ref={frame} role="slider" tabIndex={0} aria-label={say("Tokens a day")} aria-valuemin={1} aria-valuemax={days.length} aria-valuenow={(at ?? days.length - 1) + 1} aria-valuetext={`${dateOf(said.at)}: ${words(said).join("; ")}`}
+  return <div className="chart"><div className="days" ref={frame} role="slider" tabIndex={0} aria-label={months ? say("Tokens a month") : say("Tokens a day")} aria-valuemin={1} aria-valuemax={days.length} aria-valuenow={(at ?? days.length - 1) + 1} aria-valuetext={`${months ? monthOf(said.at) : dateOf(said.at)}: ${words(said).join("; ")}`}
     {...(picked ? { "data-picked": "" } : {})} onPointerMove={(e) => { if (e.pointerType === "mouse") setNear(under(e)) }} onPointerLeave={() => setNear(undefined)}
     onClick={(e) => { const i = under(e); onPick(i === at ? undefined : days[i]!.at) }}
     onKeyDown={(e) => {
@@ -143,6 +158,6 @@ function Days({ days, picked, onPick }: { days: Day[]; picked: Day | undefined; 
     }}>
     {days.map((d, i) => <span key={d.at} {...(i === at ? { "data-on": "" } : {})}>
       <span className={!amounts[i] && d.of.length ? "day-bar part-day" : "day-bar"} style={{ height: `${amounts[i]! / most * 100}%` }}>{i === read && amounts[i]! > 0 && <em>{number(amounts[i]!)}</em>}{partsOf(d.sum, d.made).reverse().map((p) => <i key={p.kind} className={p.kind} style={{ flexGrow: p.n / amounts[i]! }} />)}</span>
-      <small {...((days.length - 1 - i) % (every === 7 ? 14 : 6) ? { "data-spare": "" } : {})}>{(days.length - 1 - i) % every === 0 ? new Date(d.at).toLocaleDateString(localeNow(), { month: "short", day: "numeric" }) : ""}</small></span>)}
+      <small {...((days.length - 1 - i) % (months ? 2 * every : every === 7 ? 14 : 6) ? { "data-spare": "" } : {})}>{(days.length - 1 - i) % every === 0 ? new Date(d.at).toLocaleDateString(localeNow(), months ? { month: "short", ...(days.length > 12 ? { year: "numeric" } : {}) } : { month: "short", day: "numeric" }) : ""}</small></span>)}
   </div></div>
 }

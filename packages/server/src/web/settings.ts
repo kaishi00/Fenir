@@ -92,8 +92,8 @@ export function openWeb(server: Server, o: { now?: (() => number) | undefined; p
         owner: !isOwner(person) ? null : { key: is.key === null ? null : key, searxng: is.searxng, firecrawl: is.firecrawl, home: is.home, browsers: is.browsers, people: (db.prepare("SELECT id FROM people ORDER BY rowid").all() as { id: string }[]).map(({ id }) => ({ person: id, ...counts(id) })) },
       }
     },
-    /** Tries what is new, and saves nothing if that doesn't work. */
-    async change(person: string, { outside, were, ...given }: GivenWeb, signal: AbortSignal): Promise<void> {
+    /** Tries what is new, and saves nothing if that doesn't work. `check`: throws if it may not be saved any more. */
+    async change(person: string, { outside, were, ...given }: GivenWeb, signal: AbortSignal, check = () => {}): Promise<void> {
       if (!isOwner(person)) throw new Refused("Only the owner can change how Fenir uses the web.")
       const was = set(), next: Settings = { ...was, ...given }, tries = new Set<Web["service"]>()
       if (were && JSON.stringify(were) !== JSON.stringify(was.home)) throw new Refused(elsewhere)
@@ -116,6 +116,7 @@ export function openWeb(server: Server, o: { now?: (() => number) | undefined; p
       await Promise.all([...[...tries].map((which) => serviceOf(next, which).search(trial, signal)), ...(draws ? [drawn(next.firecrawl!, trialPage, signal)] : [])])
       signal.throwIfAborted()
       transaction(db, () => {
+        check()
         if (JSON.stringify(set()) !== JSON.stringify(was)) throw new Refused(elsewhere)
         server.changeSetting("web", JSON.stringify(next))
       })

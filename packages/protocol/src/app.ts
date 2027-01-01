@@ -90,6 +90,8 @@ export type Bot = {
   browser: boolean
   /** What it may do with commands. "contained": in a box of its own. "ask": with all that Fenir's owner can, each after a yes. "trusted": the same, without asking. Only the owner's bots can have the last two. */
   commands: (typeof commandLevels)[number]
+  /** Whether it may administer Fenir itself: see how it is, read its log and change its settings. Only the owner's bots can. */
+  administers: boolean
   /** What its tasks use. Left out: the model of the chat that each belongs to. */
   taskModel?: Choice
 }
@@ -224,6 +226,8 @@ export type Space = { person: string; name: string; used: number; limit: number 
  * `text`: null once it was forgotten. `count`: in how many places it was said. `until`: how long it can be undone, null once it can't.
  */
 const approvable = ["command", "site", "doubt", "resume", "file", "push", "merge", "repository", "browser", "at-browser"] as const, commandStates = ["waiting", "running", "ended", "stopped", "refused", "unknown"] as const
+/** What a bot that may administer Fenir can change. Nothing that gives a bot more than it has is among them. */
+export const adminSettings = ["model", "task_model", "reader_model", "search", "search_service", "searches_a_day", "search_by_meaning", "tasks_at_once", "task_tokens", "task_tokens_together", "shared_limit", "log_mb", "bot_name", "bot_personality", "bot_instructions"] as const
 /** The kinds of yes. The last two are answers about a command that nobody knows the end of: it did what it was to do, or it didn't and may run once more. */
 export const yeses = ["once", "chat", "always", "happened", "again"] as const
 export type Did =
@@ -245,6 +249,8 @@ export type Did =
   | { kind: "web"; searches: { words: string | null }[]; pages: { title: string; address: string }[]; now?: { site: string | null } }
   /** It made a file. `name`: null once that is deleted. `newer`: there is a version after this one. */
   | { kind: "made"; file: string; name: string | null; size: number; source: Writing | null; newer?: true }
+  /** It changed a setting of Fenir. `bot`: whose, by its name, if it is a bot's. `was` and `now`: as they read, empty for a long text, whose versions are in the bot's profile. */
+  | { kind: "administered"; id: string; name: (typeof adminSettings)[number]; bot?: string; was: string; now: string }
   | { kind: "suggested"; id: string; to: (typeof suggestedTo)[number]; line: string; replaces: string | null; answer: (typeof suggestionAnswers)[number] }
   /** How many restrictions that could do harm, such as an allergy, had no room beside this message. */
   | { kind: "left-out"; count: number }
@@ -348,7 +354,7 @@ export function parseBot(x: unknown): Bot {
   const like = (x: unknown) => (x === undefined ? "" : text(x, "text")) // an older server has none of these
   return {
     id: id(b.id), n: integer(b.n, "n"), name: text(b.name, "name"), model: b.model === null ? null : parseChosen(b.model), chat: id(b.chat, "chat"), created: b.created === undefined ? 0 : integer(b.created, "created"),
-    personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), ...pictureIn(b.picture), notices: b.notices !== false, web: b.web !== false, browser: b.browser === true, commands: commandLevels.find((l) => l === b.commands) ?? "off",
+    personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), ...pictureIn(b.picture), notices: b.notices !== false, web: b.web !== false, browser: b.browser === true, commands: commandLevels.find((l) => l === b.commands) ?? "off", administers: b.administers === true,
     ...(b.taskModel ? { taskModel: parseChosen(b.taskModel) } : {}),
   }
 }
@@ -406,6 +412,7 @@ export function parseDid(x: unknown): Did | undefined {
     case "forgot": return { kind: d.kind, forget: id(d.forget, "forget"), count: integer(d.count, "count"), until: d.until === null ? null : integer(d.until, "until"), undone: d.undone === true }
     case "task": return { kind: d.kind, task: id(d.task, "task"), title: text(d.title, "title"), state: oneOf(d.state, "state", taskStates) }
     case "searched": return { kind: d.kind }
+    case "administered": { const name = adminSettings.find((n) => n === d.name); return name && { kind: d.kind, id: id(d.id), name, ...(d.bot === undefined ? {} : { bot: text(d.bot, "bot") }), was: text(d.was, "was"), now: text(d.now, "now") } }
     case "browsed": return { kind: d.kind, ...(d.queued === true ? { queued: true } : {}), ...(d.yours === true ? { yours: true } : {}) }
     case "edited": return { kind: d.kind, files: list(d.files, "files", (f) => text(f, "file")) }
     case "approval": return !approvable.some((of) => of === text(d.of, "of")) ? undefined : {

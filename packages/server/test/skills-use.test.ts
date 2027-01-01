@@ -241,6 +241,36 @@ describe("a skill in a chat", { tags: ["skill.use"] }, () => {
     assert.match(listed[0]!, /-name-1$/)
     assert.match(then[1]!.split(", ")[0]!, /-name-2$/)
     assert.equal(then[1]!.split(", ").length + Number(then[2]), 119)
+    // Another file of the next one isn't what the person picked.
+    h.db.prepare("UPDATE parts SET skill = json_set(skill, '$.path', 'more.md') WHERE skill IS NOT NULL").run()
+    h.a.ai.next.push({ name: "skill", input: { do: "find", words: "garden" } })
+    await h.say(chat, "no count Go on")
+    assert.match(names()![1]!.split(", ")[0]!, /-name-1$/)
+  })
+
+  test("of two beginnings of a chat, the one counts that keeps more of what was said, and a message that just fits is answered without the names of its skills", async (t) => {
+    const h = await home(t, { small: 8000, uncounted: true }), chat = await h.open(), one = await h.add("way-1", "Mind this step well, it matters. ".repeat(140))
+    const small = (id: string) => h.a.ok(h.ana, "PATCH", `/v1/chats/${id}`, { model: { account: "stand-in", model: "stand-in-small" } }), asked = () => JSON.stringify(h.a.ai.asked.at(-1)!.messages), notes = () => h.a.ai.notes.at(-1)!.join()
+    await small(chat)
+    await h.say(chat, `no count The roof is red. ${"It is about the kitchen and the stairs. ".repeat(100)}`)
+    await h.say(chat, `no count The gate is blue. ${"It is about the cellar and the attic. ".repeat(70)}`)
+    await h.say(chat, `no count Do this. ${"It is about the garden and the house. ".repeat(130)}`, [one.id])
+    assert.deepEqual([/The roof is red/.test(asked()), /The gate is blue/.test(asked()), /<skill name/.test(notes()), /come to it: way-1\n/.test(notes())], [false, true, false, true])
+
+    // Up to where the message itself is too long, it gets an answer.
+    const long = (n: number) => `no count Do this. ${"It is so. ".repeat(n)}`
+    let least = 1000, most = 2400
+    while (most - least > 1) {
+      const n = (least + most) >> 1, other = await h.open()
+      await small(other)
+      if (await h.say(other, long(n)).then((m) => m.state === "done", () => false)) least = n; else most = n
+    }
+    for (const n of [least - 12, least - 60]) {
+      const other = await h.open()
+      await small(other)
+      assert.equal((await h.say(other, long(n), [one.id])).state, "done")
+      assert.match(notes(), n === least - 12 ? /picked for this: 1\. There is no room/ : /come to it: way-1\n/)
+    }
   })
 
   test("a search says when it found more, and gives those too", async (t) => {
@@ -394,7 +424,7 @@ describe("a skill that changes", { tags: ["skill.change"] }, () => {
 
   /** Changes one right after the next request has gone out, before anything came back. */
   const meanwhile = (h: Awaited<ReturnType<typeof home>>, s: Skill) => {
-    const { asked } = h.a.ai, at = asked.length + 1, push = asked.push.bind(asked), { server } = h.a, skills = openSkills(openChats(server), () => new Set())
+    const { asked } = h.a.ai, at = asked.length + 1, push = asked.push.bind(asked), { server } = h.a, skills = openSkills(server, openChats(server), () => new Set())
     asked.push = (r) => { const n = push(r); if (n === at) skills.update(server.access(h.ana.person, h.ana.space), s.id, filesOf(s.name, s.description, "NEWWAY now"), { by: "person", was: s.version }); return n }
   }
   test("while the model decides on a tool: that doesn't run, and it is asked again", async (t) => {
