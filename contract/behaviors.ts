@@ -133,6 +133,10 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot reads a page that the person links to or a search found, and never opens an address inside the home.",
     joined: true,
   },
+  "web.picture": {
+    promise: "A bot can show pictures of a page that it read. Fenir gets them from the site and keeps them, so that no site hears from the person's own device.",
+    joined: true,
+  },
   "web.outside": {
     promise: "What a bot read on the web or in a file can't make it save or forget anything. What the person asked for themselves goes through without another question, also in the same answer, and allows nothing else that a page wants. That is refused without a question, and so is a line for About you or a bot's personality.",
     joined: true,
@@ -411,5 +415,11 @@ export const behaviors: Record<string, Behavior> = {
   "browser.secrets": {
     promise: "A bot never reads what is in a field for a password, a code or a card, or what a person typed while they had the browser.",
     joined: true,
+  },
+  "desktop.open": {
+    promise: "Fenir's app for computers finds the person's Fenir by its address and shows the same as the web app. It goes on when its window is closed, and comes back by itself when Fenir didn't answer.",
+  },
+  "desktop.own": {
+    promise: "The app shows only the person's own Fenir. Every other link opens in the computer's browser, and no page gets at the computer.",
   },
 }

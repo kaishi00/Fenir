@@ -7,11 +7,12 @@ import { test } from "node:test"
 import { parseModels } from "@fenir/protocol"
 import { parallelSays, services } from "../packages/server/test/search-services.ts"
 import { answers, expect, houseWith, write, type Page } from "./house.ts"
+import { painted } from "./paint.ts"
 import { provider } from "./provider.ts"
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true })
 
-test("Ana turns on searching, sees what her bot looks up while it does, and decides what it keeps from there", { tags: ["web.search", "web.read", "web.outside"] }, async (t) => {
+test("Ana turns on searching, sees what her bot looks up while it does, and decides what it keeps from there", { tags: ["web.search", "web.read", "web.picture", "web.outside"] }, async (t) => {
   const p = await provider(), internet = await services(t)
   t.after(() => p.close())
   const h = await houseWith(t, path.join(import.meta.dirname, "web-server.ts"), "--internet", internet.base), client = await h.owner("Ana")
@@ -19,7 +20,7 @@ test("Ana turns on searching, sees what her bot looks up while it does, and deci
   const [fenir] = (await client.ok("GET", "/v1/bots")).bots
   await client.ok("PATCH", `/v1/bots/${fenir.id}`, { model: parseModels(await client.ok("GET", "/v1/models")).models[0]!.ref })
   const page = await h.enter("Ana"), phone = await h.enter("Ana", "phone"), elsewhere: string[] = []
-  for (const one of [page, phone]) one.on("request", (r) => { if (!r.url().startsWith(h.base)) elsewhere.push(r.url()) })
+  for (const one of [page, phone]) one.on("request", (r) => { if (!r.url().startsWith(h.base) && !r.url().startsWith(`blob:${h.base}`)) elsewhere.push(r.url()) })
   const last = () => answers(page).last(), says = async (text: string) => { const n = await answers(page).count(); await write(page, text); await expect(answers(page)).toHaveCount(n + 1) }
 
   // Only a search that worked turns it on, and it counts from the next message, without a restart.
@@ -50,13 +51,24 @@ test("Ana turns on searching, sees what her bot looks up while it does, and deci
   assert.doesNotMatch(sent.raw + JSON.stringify(sent.headers), /Ana|Fenir's/)
 
   wait = held()
-  internet.page = wait.then(() => `<title>Beans</title><h1>Beans</h1><p>Sow them in the middle of May. ${"They like it warm. ".repeat(20)}</p><img src="${internet.base}/bean.png">`)
+  internet.picture = painted(400, 300)
+  internet.page = wait.then(() => `<title>Beans</title><h1>Beans</h1><p>Sow them in the middle of May. ${"They like it warm. ".repeat(20)}</p><img src="/bean.png" alt="A bean">`)
   const site = new URL(internet.base).host
   await says(`use read {"what":"${internet.base}/app"}`)
   await expect(last().getByText(`Reading ${site}`)).toBeVisible()
   go()
   await button(page, "Read one page").click()
   await expect(last().getByRole("link", { name: "Beans", exact: true })).toHaveAttribute("href", `${internet.base}/app`)
+
+  // A picture of that page. Fenir gets it once, for both devices, and it is still there when the site isn't.
+  await expect(last()).toContainText(/f-[a-f0-9]{8}/)
+  const code = /f-[a-f0-9]{8}/.exec(await last().innerText())![0], bean = (one: Page) => answers(one).last().getByRole("button", { name: "Open A bean" }).locator("img")
+  await says(`say ![A bean](${code}/1)`)
+  await expect(bean(page)).toBeVisible()
+  internet.picture = undefined
+  await phone.goto(page.url())
+  await expect(bean(phone)).toBeVisible()
+  assert.equal(internet.asked.filter((q) => q.path === "/bean.png").length, 1)
 
   // Fenir's own computer is at home, so nothing is opened there, also if Ana gives the address.
   await says(`use read {"what":"${h.base}/v1/house"}`)

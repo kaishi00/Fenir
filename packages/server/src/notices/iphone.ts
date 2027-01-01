@@ -45,7 +45,7 @@ export function openPhones(server: Server, push: WebPush, o: { relayAt?: string[
       const topic = topicOf(told), least = { device: id, ...told, bot: shortName(told.bot) }
       // Whoever says yes there has to see all of what they say yes to. One that is too long, or of another kind, is answered in the app.
       const asks = more.asks && kinds.includes(more.asks.of) && more.asks.what && bytes({ ...least, asks: more.asks }) <= longest ? { asks: more.asks } : {}
-      if (bytes({ ...least, ...asks, gone: more.gone }) > longest) more.gone.length = 0
+      if (more.gone.length && bytes({ ...least, ...asks, gone: more.gone }) > longest) more.gone.length = 0
       return push.post(address, JSON.stringify({ ...least, ...asks, ...(more.gone.length ? { gone: more.gone } : {}) }), { until, ...(topic === undefined ? {} : { topic }) }, allowed, signal)
     },
     async takeBack({ id, address }, gone, until, signal): Promise<Result> {
