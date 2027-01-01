@@ -14,8 +14,8 @@ import { plain } from "./split.ts"
 import { app, askMine, chatIn, isUnread, Over, take, type App } from "./state.ts"
 import { dayOf, sameDay, timeOf } from "./when.ts"
 
-/** The newer of what the list said and what the app has heard since. */
-const latest = (a: App, c: Chat): Chat => { const here = chatIn(a, c.id); return here && here.n > c.n ? here : c }
+/** The newer of what the list said and what the app has heard since, which also knows what was read a moment ago. */
+const latest = (a: App, c: Chat): Chat => { const here = chatIn(a, c.id); return here && here.n >= c.n ? here : c }
 const isNew = (a: App, r: InInbox) => isUnread(a, latest(a, r.chat))
 /** What is still there, as chats that the app knows from then on, so that they say what they are doing. */
 function useRuns(all: InInbox[] | undefined): InInbox[] | undefined {
@@ -45,14 +45,6 @@ function Item({ of: r }: { of: InInbox }) {
 export function useUnread(): string {
   const all = useList("inbox"), runs = useRuns(all?.runs), n = useStore(app, (a) => runs?.filter((r) => isNew(a, r)).length ?? 0)
   return n ? `${n}${all!.next !== null && n === runs!.length ? "+" : ""}` : ""
-}
-
-/** On Home, once there is something in it. Those that nobody has read come first, and keep their places while one looks. */
-export function InboxOnHome() {
-  const runs = useKept(useRuns(useList("inbox")?.runs)), fresh = useStore(app, (a) => runs?.filter((r) => isNew(a, r)).length ?? 0)
-  if (!runs?.length) return null
-  return <section><div className="label-row"><h2 className="label">Inbox{fresh > 0 && `, ${fresh} new`}</h2><a className="text-button" {...linkTo({ id: "inbox" })}>See all<span className="unseen"> in Inbox</span></a></div>
-    <ul className="rows inbox">{runs.slice(0, 3).map((r) => <Item key={r.chat.id} of={r} />)}</ul></section>
 }
 
 export function Inbox() {

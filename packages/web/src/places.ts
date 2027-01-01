@@ -3,22 +3,29 @@ import { isId } from "@fenir/protocol"
 import type { MouseEvent } from "react"
 import type { IconName } from "./icon.tsx"
 import { store } from "./store.ts"
+import { say } from "./words.ts"
 
-export type Tab = { id: string; name: string }
-/** `order`: from left to right, for which way a page comes in. */
+export type Tab = { id: string; name: string; icon: IconName; under: string }
+/** Names are read when they are shown, in the language of then. */
 type Entry = { id: string; name: string; path: string; icon: IconName; tabs?: Tab[] }
 export const places = [
-  { id: "home", name: "Home", path: "/", icon: "home" },
-  { id: "inbox", name: "Inbox", path: "/inbox", icon: "inbox" },
-  { id: "chats", name: "Chats", path: "/chats", icon: "chats" },
-  { id: "files", name: "Files", path: "/files", icon: "file" },
-  { id: "settings", name: "Settings", path: "/settings", icon: "gear", tabs: [{ id: "account", name: "Account" }, { id: "about", name: "About you" }, { id: "models", name: "Models" }, { id: "web", name: "Web" }, { id: "tokens", name: "Tokens" }, { id: "people", name: "People" }, { id: "look", name: "Look" }] },
+  { id: "home", get name() { return say("Home", "the first page") }, path: "/", icon: "home" },
+  { id: "inbox", get name() { return say("Inbox", "the page with what is new") }, path: "/inbox", icon: "inbox" },
+  { id: "chats", get name() { return say("Chats", "the page with all of them") }, path: "/chats", icon: "chats" },
+  { id: "files", get name() { return say("Files", "the page with all of them") }, path: "/files", icon: "file" },
+  { id: "settings", get name() { return say("Settings", "the page with all of them") }, path: "/settings", icon: "gear", tabs: [
+    { id: "about", get name() { return say("About you") }, icon: "person", under: "" }, { id: "account", get name() { return say("Devices & password") }, icon: "phone", under: "" },
+    { id: "notify", get name() { return say("Notifications", "a page of the settings") }, icon: "bell", get under() { return say("Preferences", "over some of the settings") } }, { id: "look", get name() { return say("Appearance", "a page of the settings") }, icon: "drop", get under() { return say("Preferences", "over some of the settings") } }, { id: "writing", get name() { return say("Default send action") }, icon: "send", get under() { return say("Preferences", "over some of the settings") } },
+    { id: "models", get name() { return say("Model accounts") }, icon: "chip", get under() { return say("AI & usage") } }, { id: "web", get name() { return say("Web search") }, icon: "globe", get under() { return say("AI & usage") } }, { id: "tokens", get name() { return say("Token usage") }, icon: "bars", get under() { return say("AI & usage") } },
+    { id: "people", get name() { return say("People", "a page of the settings") }, icon: "people", get under() { return say("Household & connection") } },
+  ] },
 ] as const satisfies Entry[]
 
 /** A chat isn't on the menu: it is one of the person's own. `bot`: making one. `memory`: what one remembers. `soon`: what is still to come, which Home leads to, or one of them with all that came of it. `new`: a session with that bot that hasn't begun, or with the first one. */
 type OnMenu = (typeof places)[number]["id"]
 export type Place = { [Id in OnMenu]: { id: Id; tab?: string } }[OnMenu] | { id: "chat"; chat: string } | { id: "new"; bot?: string } | { id: "bot" } | { id: "memory"; bot: string } | { id: "soon"; schedule?: string }
 
+/** Settings without a tab: the list of them, with the first one open beside it where there is room. */
 export function placeOf(path: string): Place {
   const [, first = "", tab, last] = path.split("/")
   if (first === "chat" && isId(tab)) return { id: "chat", chat: tab }
@@ -29,7 +36,8 @@ export function placeOf(path: string): Place {
   const p: Entry | undefined = places.find((x) => x.path === `/${first}`)
   if (!p) return { id: "home" }
   const id = p.id as OnMenu
-  return p.tabs ? { id, tab: (p.tabs.find((t) => t.id === tab) ?? p.tabs[0]!).id } : { id }
+  const one = p.tabs?.find((t) => t.id === tab)
+  return one ? { id, tab: one.id } : { id }
 }
 export const pathOf = (p: Place) => {
   if (p.id === "chat") return `/chat/${p.chat}`
