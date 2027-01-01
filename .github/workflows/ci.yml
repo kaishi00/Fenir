@@ -105,6 +105,7 @@ jobs:
           fenir status | grep "Fenir 0.0.7 runs"
           # Only now, since it leaves a command running, which an update by itself would wait for.
           LEAVE=1 node scripts/stage4/own-account.ts "$(fenir code | sed -n 1p)"
+          if [ "$RUNNER_OS" = macOS ]; then pmset -g assertions; pmset -g assertions | grep -q 'caffeinate.*PreventSystemSleep'; fi
           sudo sh scripts/setup/remove.sh
           if pgrep -fl "sleep 987"; then exit 1; fi
           sudo sh scripts/setup/remove.sh # again, as after one that was cut off

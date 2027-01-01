@@ -18,7 +18,9 @@ export type Claude = { on: boolean; signedIn: boolean; note: string }
 export type Reader = { model: ModelRef | null }
 /** What can still come, the next one first, and the person's time zone. */
 export type Reminders = { schedules: Schedule[]; zone: Zones }
-type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; profile: string; meaning: MeaningState; newer: NewerState; schedules: Reminders; web: Web; space: Space[]; inbox: { runs: InInbox[]; next: string | null } }
+/** Whether Fenir keeps its computer awake. Null if that isn't for this person, or not possible. */
+export type Awake = { on: boolean | null }
+type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; profile: string; meaning: MeaningState; newer: NewerState; awake: Awake; schedules: Reminders; web: Web; space: Space[]; inbox: { runs: InInbox[]; next: string | null } }
 type Name = keyof All
 
 const person = (x: unknown): Person => { const p = object(x, "person"); return { id: id(p.id), name: text(p.name, "name"), role: text(p.role, "role") } }
@@ -35,6 +37,7 @@ const read: { [N in Name]: (x: unknown) => All[N] } = {
   meaning: parseMeaning,
   web: parseWeb,
   newer: parseNewer,
+  awake: (x) => { const { on } = object(x, "answer"); return { on: typeof on === "boolean" ? on : null } },
   space: (x) => { const s = object(x, "answer"); return parseSpaces({ people: s.space ?? s.people }) },
   schedules: parseSchedules,
   inbox: parseInbox,
@@ -47,7 +50,7 @@ function saved(): Partial<All> {
   try {
     const copy = object(JSON.parse(kept.get(file)!), "lists")
     if (copy.person !== me()?.person) return {}
-    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "claude" || n === "reader" || n === "meaning" || n === "web" || n === "newer" || n === "schedules" || n === "inbox" ? copy[n] : copy)]])))
+    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "claude" || n === "reader" || n === "meaning" || n === "web" || n === "newer" || n === "awake" || n === "schedules" || n === "inbox" ? copy[n] : copy)]])))
   } catch { return {} }
 }
 export const lists = store<Partial<All>>(saved())

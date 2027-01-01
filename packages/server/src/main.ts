@@ -10,6 +10,7 @@ import type { AddressInfo } from "node:net"
 import { parseArgs } from "node:util"
 import { EngineError, providerIds } from "@fenir/engine"
 import { claudeNote, openClaude } from "./claude.ts"
+import { openAwake } from "./awake.ts"
 import { openCommands } from "./commands.ts"
 import { ask, said } from "./newer/apply.ts"
 import { itRuns } from "./newer/copies.ts"
@@ -106,7 +107,8 @@ if (action === "reset-password") {
   const pairing = openPairing(server), local = openLocal(server, pairing), vm = openVm(server, pairing)
   // Only a release can be replaced by a newer one, and only one that Fenir signed.
   const keeper = installed() && keys.length ? openKeeper(server, { install: (newer, now) => ask(values.dir, newer, now), said, folder: path.join(values.dir, "update"), looks: !values["no-downloads"] }) : undefined
-  const web = serve(server, { people, vm, ...(keeper ? { newer: keeper } : {}), goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], relayAt: values["relay-at"], settleMs, meaning: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
+  const awake = installed() ? openAwake(server) : undefined
+  const web = serve(server, { people, vm, ...(awake ? { awake } : {}), ...(keeper ? { newer: keeper } : {}), goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], relayAt: values["relay-at"], settleMs, meaning: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
   // It is asked here, on this computer, whatever other addresses the server has.
   const here = ({ "0.0.0.0": "127.0.0.1", "::": "[::1]", "::1": "[::1]" } as Record<string, string>)[values.host] ?? values.host
   const runs = !values["no-runner"] && ["127.0.0.1", "localhost", "[::1]"].includes(here)
@@ -119,6 +121,7 @@ if (action === "reset-password") {
   if (!runs && !values["no-runner"]) console.log(`Fenir runs no commands on this computer, because it only answers at ${values.host}`)
   if (!runs) pairing.localOff()
   people.onSetUp(startLocal)
+  people.onSetUp(() => awake?.start())
   web.listen(Number(values.port), values.host, () => {
     const code = people.setUpCode()
     if (code) console.log(`Nobody has set up Fenir yet. Set-up code: ${code}`)
@@ -126,10 +129,10 @@ if (action === "reset-password") {
     if (code && values.web !== undefined) console.log(`Set it up at http://${here}:${(web.address() as AddressInfo).port}/start#${code}`)
     console.log(`Listening on http://${values.host}:${(web.address() as AddressInfo).port}`)
     const owner = people.all().find((p) => p.role === "owner")
-    if (owner && !code) startLocal(owner.id)
+    if (owner && !code) { startLocal(owner.id); awake?.start() }
     try { itRuns(values.dir) } catch (e) { console.error(`What an update has to know couldn't be saved: ${(e as Error).message}`) }
     void keeper?.start()
   })
   // Ends what it started, such as Claude Code while it waits for someone to sign in, and tidies up after it. The process ends by itself then, or soon.
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => { keeper?.close(); local.close(); vm.close(); web.close(); web.closeAllConnections(); setTimeout(() => process.exit(0), 3000).unref() })
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => { keeper?.close(); awake?.close(); local.close(); vm.close(); web.close(); web.closeAllConnections(); setTimeout(() => process.exit(0), 3000).unref() })
 } else throw new Error("Usage: serve | reset-password <name or id> | local-runner | claude-sign-in <name or id>")
