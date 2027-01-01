@@ -4,9 +4,11 @@ import { spawn, type ChildProcess } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { describe, test } from "node:test"
+import { describe, test, type TestContext } from "node:test"
+import { EngineError } from "@fenir/engine"
 import { parseChats, parseMessages, type Message } from "@fenir/protocol"
 import { folder, kill, until } from "../../runner/test/helpers.ts"
+import { againIn, type Tool } from "../src/answers.ts"
 import { openChats } from "../src/chats.ts"
 import { openServer } from "../src/storage.ts"
 import { app, model, type App, type Device } from "./app.ts"
@@ -82,6 +84,161 @@ describe("stopping", { tags: ["chat.reply"] }, () => {
     await a.ok(ana, "DELETE", `/v1/chats/${chat}`)
     assert.deepEqual(requests(a, ana).map((r) => [r.state, r.counted]), [["stopped", "estimated"]])
     assert.equal(a.ai.asked.length, 1)
+  })
+})
+
+describe("a model that can't be asked for a moment", { tags: ["chat.retry"] }, () => {
+  const waiting = (a: App, d: Device, chat: string, n = 1) => until("it to wait", async () => { const m = await last(a, d, chat); return m.from === "model" && m.until && requests(a, d).filter((r) => r.message === m.id && r.state !== "sent").length >= n })
+
+  test("the same answer asks again by itself, and says so while it waits", async (t) => {
+    const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana), f = a.follow(ana)
+    await f.has("start")
+    await a.send(ana, chat, "busy 1 say Here it is")
+    await waiting(a, ana, chat)
+    const m = await last(a, ana, chat)
+    assert.deepEqual([m.state, m.problem, m.until! > Date.now(), m.until! < Date.now() + 5000], ["writing", "The stand-in is busy.", true, true])
+    await until("every device to see it", () => (f.state.messages[chat]?.at(-1) as Answer)?.until === m.until)
+    const done = await a.answered(ana, chat)
+    assert.deepEqual([done.id, done.state, done.text, done.problem, done.until], [m.id, "done", "Here it is", undefined, undefined])
+    assert.deepEqual(requests(a, ana).map((r) => [r.message, r.state]), [[m.id, "failed"], [m.id, "done"]])
+  })
+
+  /** One whose model can't be asked right after a tool ran. */
+  async function afterTool(t: TestContext) {
+    let ran = 0, n = 0
+    const tool: Tool = { name: "note", description: "Notes something", input: { type: "object", properties: {} }, run: async () => ({ text: `noted ${++ran}` }) }
+    const a = await app(t, { tools: [tool] }), ana = a.person("Ana", "owner"), chat = await a.chat(ana), real = a.ai.ask
+    a.ai.ask = async (r) => { if (++n === 2) throw new EngineError("failed", "It broke there.", 503, { passes: true }); return real.call(a.ai, r) }
+    await a.send(ana, chat, "use note 1 it / Let me see.")
+    await waiting(a, ana, chat, 2)
+    return { a, ana, chat, ran: () => ran }
+  }
+  test("what its tools did isn't done again", async (t) => {
+    const { a, ana, chat, ran } = await afterTool(t), m = await a.answered(ana, chat)
+    assert.deepEqual([m.state, ran(), m.text === "Let me see.\n\nnoted 1"], ["done", 1, true])
+  })
+  test("nor after the server started anew, or with another model", async (t) => {
+    const { a, ana, chat, ran } = await afterTool(t)
+    await a.stop(); await a.start()
+    await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { ...model, model: "stand-in-2" } })
+    const m = await a.answered(ana, chat)
+    assert.deepEqual([m.state, ran(), m.text === "Let me see.\n\nnoted 1", m.model.model], ["done", 1, true, "stand-in-2"])
+    const kept = a.ai.asked.at(-1)!.messages.flatMap((x) => ("kept" in x ? [x.kept] : []))
+    assert.ok(kept.length && kept.every((k) => typeof k === "string"), "a real provider's adapter reads what the other model said")
+  })
+  test("nor if something was forgotten meanwhile, and then none of its steps stay", async (t) => {
+    const { a, ana, chat, ran } = await afterTool(t)
+    a.db(ana).prepare("UPDATE bots SET forgot = forgot + 1").run()
+    await until("it to wait again", async () => requests(a, ana).length > 1)
+    await a.stop()
+    await a.start()
+    const m = await a.answered(ana, chat)
+    assert.deepEqual([m.state, ran(), a.db(ana).prepare("SELECT count(*) AS n FROM parts").get()!.n], ["done", 1, 0])
+  })
+  test("a model that is chosen while a tool runs doesn't cut that short", async (t) => {
+    const go = Promise.withResolvers<void>(), ran = Promise.withResolvers<void>(), heard: boolean[] = []
+    const tool: Tool = { name: "note", description: "Notes something", input: { type: "object", properties: {} }, run: async (_, __, ___, ____, news) => { ran.resolve(); await go.promise; heard.push(news!.aborted); return { text: "noted" } } }
+    const a = await app(t, { tools: [tool] }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+    await a.send(ana, chat, "use note 1 it")
+    await ran.promise
+    await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { ...model, model: "stand-in-2" } })
+    go.resolve()
+    await a.answered(ana, chat)
+    assert.deepEqual(heard, [false])
+  })
+
+  test("one that broke off in the middle of its words isn't written anew", async (t) => {
+    const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana), real = a.ai.ask
+    a.ai.ask = async (r) => { r.write("Half a"); throw new EngineError("failed", "The connection broke.", undefined, { passes: true }) }
+    await a.send(ana, chat, "say Whole")
+    const m = await a.answered(ana, chat)
+    a.ai.ask = real
+    assert.deepEqual([m.state, m.text, m.problem, requests(a, ana).length], ["interrupted", "Half a", "The connection broke.", 1])
+  })
+
+  test("it can be stopped while it waits, and then it doesn't ask again", async (t) => {
+    const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+    await a.send(ana, chat, "busy 99 say Never")
+    await waiting(a, ana, chat)
+    const { message } = (await stop(a, ana, chat, (await last(a, ana, chat)).id)).body
+    assert.deepEqual([message.state, message.problem, message.until], ["stopped", undefined, undefined])
+    await new Promise((r) => setTimeout(r, 2500))
+    assert.equal(requests(a, ana).length, 1)
+  })
+
+  test("what the person writes meanwhile is asked at once", async (t) => {
+    const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+    await a.send(ana, chat, "busy 99 say Never")
+    await waiting(a, ana, chat, 2)
+    await a.send(ana, chat, "say Something else")
+    const before = Date.now(), m = await a.answered(ana, chat)
+    assert.deepEqual([m.state, m.text, Date.now() - before < 2000], ["done", "Something else", true])
+  })
+
+  test("another model that is chosen meanwhile is asked at once, in the same answer", async (t) => {
+    const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+    await a.send(ana, chat, "busy 2 say Here it is")
+    await waiting(a, ana, chat, 2)
+    const m = await last(a, ana, chat), other = { ...model, model: "stand-in-2" }
+    await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: other })
+    const before = Date.now(), done = await a.answered(ana, chat)
+    assert.deepEqual([done.id, done.model.model, done.text, Date.now() - before < 2000], [m.id, "stand-in-2", "Here it is", true])
+  })
+
+  /** One whose provider says that it can be asked again in two hours. */
+  async function inTwoHours(t: TestContext) {
+    const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana), real = a.ai.ask, at = Date.now() + 7200_000
+    let n = 0
+    a.ai.ask = async (r) => { if (!n++) throw new EngineError("refused", "Not now.", 429, { passes: true, until: at }); return real.call(a.ai, r) }
+    await a.send(ana, chat, "say Here it is")
+    await waiting(a, ana, chat)
+    return { a, ana, chat, at, asked: () => n }
+  }
+  test("a wait that the provider asks for is kept however long it is, and the person hears of it", async (t) => {
+    const { a, ana, chat, at, asked } = await inTwoHours(t), m = await last(a, ana, chat)
+    assert.deepEqual([m.state, m.problem, m.until, asked()], ["writing", "Not now.", at, 1])
+    assert.deepEqual(a.db(ana).prepare("SELECT message, why FROM notices").all().map((r) => ({ ...r })), [{ message: m.id, why: "needs-you" }])
+  })
+  test("another model that it gets in any other way, as from its bot, is found too", async (t) => {
+    const { a, ana, chat } = await inTwoHours(t)
+    a.db(ana).prepare("UPDATE chats SET model = 'stand-in-2' WHERE id = ?").run(chat)
+    const m = await a.answered(ana, chat)
+    assert.deepEqual([m.text, m.model.model], ["Here it is", "stand-in-2"])
+  })
+  test("what comes to the chat but isn't for this answer doesn't make it ask sooner", async (t) => {
+    const { a, ana, chat, asked } = await inTwoHours(t), db = a.db(ana)
+    db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, card, wakes) VALUES ('card', ?, 9999, ?, 'x', 'fenir', '{\"kind\":\"back\"}', 1)").run(chat, Date.now() + 60_000)
+    await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { title: "Another" })
+    await new Promise((r) => setTimeout(r, 500))
+    assert.equal(asked(), 1)
+  })
+
+  test("it goes on after the server started anew", async (t) => {
+    const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+    await a.send(ana, chat, "busy 2 say Here it is")
+    await waiting(a, ana, chat, 2)
+    const m = await last(a, ana, chat)
+    await a.stop(); await a.start()
+    const done = await a.answered(ana, chat)
+    assert.deepEqual([done.id, done.state, done.text], [m.id, "done", "Here it is"])
+  })
+
+  for (const stops of [true, false]) test(stops ? "when it takes longer than a moment the person is told, and not any more once they stop it" : "the person is told of that only once", async (t) => {
+    const clock = { now: Date.now() }, a = await app(t, { now: () => clock.now }), ana = a.person("Ana", "owner"), chat = await a.chat(ana), told = () => a.db(ana).prepare("SELECT message, why FROM notices").all().map((r) => ({ ...r }))
+    await a.send(ana, chat, "busy 99 say Never")
+    for (let n = 1; n < 7; n++) {
+      await waiting(a, ana, chat, n)
+      const m = await last(a, ana, chat)
+      assert.deepEqual(told(), n === 4 ? [{ message: m.id, why: "needs-you" }] : [], String(n)) // nobody has a device here, so one that was sent is gone
+      if (n === 4 && stops) { await stop(a, ana, chat, m.id); assert.deepEqual(told(), []); return }
+      clock.now = m.until! + 1000
+      await a.stop(); await a.start()
+    }
+  })
+
+  test("it waits longer each time, and at most once an hour for what may have cost something", () => {
+    assert.deepEqual([1, 2, 3, 4, 5, 6, 20].map((n) => againIn(n, true) / 1000), [2, 8, 32, 128, 512, 900, 900])
+    assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 20].map((n) => againIn(n, false) / 1000), [2, 8, 32, 128, 512, 2048, 3600, 3600])
   })
 })
 

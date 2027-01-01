@@ -26,6 +26,7 @@ import type { Attached, Unsent } from "./saves.ts"
 import { again, sentAt, tryAgain } from "./send.ts"
 import { app, nameOf, unkept } from "./state.ts"
 import { dateOf, sameDay, timeOf } from "./when.ts"
+import { say } from "../words.ts"
 
 /** Where the message box was for messages that were just sent from it, so that they come out of it. */
 export const flights = new Map<string, DOMRect>()
@@ -79,9 +80,10 @@ const ends: Partial<Record<Answer["state"], { sign: Doing; title: (empty: boolea
 
 const now = { doing: { doing: "thinking", words: "thinking" }, writes: { doing: "writing", words: "writing" }, asks: { doing: "attention", words: "waiting for your answer" }, lost: { doing: "disconnected", words: "" } } as const
 /** `site`: what it is reading, null while it searches the web, and undefined while it does neither. */
-function Now({ lost, asks, wrote, model, site, queued }: { lost: boolean; asks: boolean; queued: boolean; wrote: boolean; model: string; site: string | null | undefined }) {
+function Now({ lost, asks, wrote, model, site, queued, problem, until }: { problem: string | undefined; until: number | undefined; lost: boolean; asks: boolean; queued: boolean; wrote: boolean; model: string; site: string | null | undefined }) {
   const web = useMemo((): State | undefined => (queued ? { doing: "working", words: "Waiting for a browser to be free. As many are in use here as can run at once" } : site === undefined ? undefined : { doing: "working", words: site === null ? "Searching the web" : `Reading ${site}` }), [site, queued])
-  const s = useSteady(lost ? now.lost : asks ? now.asks : web ?? (wrote ? now.writes : now.doing))
+  const waits = problem !== undefined && !lost, s = useSteady(lost ? now.lost : asks ? now.asks : web ?? (wrote ? now.writes : now.doing))
+  if (waits) return <p className="now small muted" role="status"><Sign of="attention" /><span>{problem} {until === undefined || until < Date.now() + 60_000 ? say("It tries again in a moment.") : sameDay(until, Date.now()) ? say("It tries again at {time}.", { time: timeOf(until) }) : say("It tries again on {day} at {time}.", { day: dateOf(until), time: timeOf(until) })}</span></p>
   return <p className="now small muted"><Sign of={s.doing} />{lost ? "No connection. The answer goes on, and you’ll see it when it’s back." : s.doing === "working" ? s.words : `${model} is ${s.words}`}</p>
 }
 
@@ -145,10 +147,10 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, newest, tas
   const queued = !!m.did?.some((d) => d.kind === "browsed" && d.queued), asks = !!m.did?.some((d) => d.kind === "approval" && d.of !== "resume" /* nothing waits for that */ && d.answer === "open")
   const card = useRef<HTMLDivElement>(null), { menu, below } = useMessageMenu({ bot: bot?.id, chat: m.chat, message: m.id, text: m.text, whose: "this answer" })
   useLayoutEffect(() => { if (came.current && end) rise(card.current) }, [end])
-  return <article className="reply" ref={all} aria-busy={writing}>
-    <p className="reply-name"><Face bot={bot} moves={newest} does={!writing ? undefined : told ? "disconnected" : asks ? "attention" : queued || web?.now ? "working" : m.text ? "writing" : "thinking"} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
+  return <article className="reply" ref={all} aria-busy={writing && m.problem === undefined /* or nobody hears why it waits */}>
+    <p className="reply-name"><Face bot={bot} moves={newest} does={!writing ? undefined : told ? "disconnected" : asks || m.problem !== undefined ? "attention" : queued || web?.now ? "working" : m.text ? "writing" : "thinking"} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     {m.text && <Markdown text={m.text} live={writing} />}
-    {writing && <Now asks={asks} lost={told} wrote={m.text !== ""} model={model} site={web?.now?.site} queued={queued} />}
+    {writing && <Now asks={asks} lost={told} wrote={m.text !== ""} model={model} problem={m.problem} until={m.until} site={web?.now?.site} queued={queued} />}
     {m.did && <MadeFiles of={m.did.filter((d) => d.kind === "made")} />}
     {web && !writing && <Looked of={web} />}
     {m.did?.some((d) => d.kind === "command") && <Ran chat={m.chat} all={m.did.filter((d) => d.kind === "command")} />}

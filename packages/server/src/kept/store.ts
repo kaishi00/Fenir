@@ -159,12 +159,13 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   }
   const changed = (a: Access, file: string): void => { const db = chats.open(a); say(a, transaction(db, () => showAgain(db, file))) }
 
-  /** What models showed of their thinking from there on in its chat can quote a file that was there. In a transaction. */
+  /** What models showed of their thinking from there on in its chat can quote a file that was there, and so can what stands in place of older steps. In a transaction. */
   function dropThinking(db: Db, message: string): void {
     for (const m of db.prepare("SELECT m.id FROM messages s JOIN messages m ON m.chat = s.chat AND m.created >= s.created WHERE s.id = ? AND m.state = 'writing'").all(message)) {
       const live = chats.live.get(m.id as string)
-      if (live) live.private = true
+      if (live) Object.assign(live, { private: true, gone: (live.gone ?? 0) + 1 })
     }
+    db.prepare("DELETE FROM shorter WHERE message IN (SELECT m.id FROM messages s JOIN messages m ON m.chat = s.chat AND m.created >= s.created WHERE s.id = ?)").run(message)
     const all = db.prepare("SELECT DISTINCT m.id, m.chat FROM messages s JOIN messages m ON m.chat = s.chat AND m.created >= s.created JOIN thoughts t ON t.message = m.id WHERE s.id = ?").all(message) as { id: string; chat: string }[]
     for (const m of all) {
       db.prepare("DELETE FROM thoughts WHERE message = ?").run(m.id)
@@ -180,7 +181,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       for (const c of showAgain(db, id)) seen.add(c)
       for (const x of db.prepare("SELECT message, nr, name FROM message_files WHERE file = ? AND told IS NOT NULL").all(id)) db.prepare("UPDATE message_files SET told = ?, went = NULL, whole = NULL WHERE message = ? AND nr = ?").run(deleted(x.name as string), x.message!, x.nr!)
       const had = db.prepare("SELECT message FROM message_files WHERE file = ?1 UNION SELECT made FROM files WHERE id = ?1 AND made IS NOT NULL").all({ 1: id }).map((m) => m.message as string)
-      for (const l of db.prepare("SELECT id, bot FROM long WHERE file = ?").all(id))
+      for (const l of db.prepare("SELECT id, bot FROM long WHERE file = ?1 UNION SELECT id, bot FROM read_before WHERE file = ?1").all({ 1: id }))
         had.push(...db.prepare("UPDATE parts SET result = 'The person deleted this file.' WHERE name = 'read' AND instr(substr(result, 1, 300), ?) AND message IN (SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?) RETURNING message").all(`\n${codeOf(l.id as string)}, "`, l.bot!).map((m) => m.message as string))
       had.push(...db.prepare("UPDATE parts SET result = 'The person deleted this file.' WHERE name = 'read' AND instr(substr(result, 1, 300), ?) RETURNING message").all(`${pictureTop}${codeOf(id)}, "`).map((m) => m.message as string))
       for (const m of new Set(had)) dropThinking(db, m)

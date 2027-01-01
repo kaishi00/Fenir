@@ -33,6 +33,7 @@ route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
   const how = model === undefined ? {} : { model, ...c.answers.checkModel(a, c.params.chat!, model) }
   const chat = c.chats.change(a, c.params.chat!, { ...title, ...how })
   if (chat.next) c.reader.look(a, chat.id)
+  c.answers.chose(a, chat.id)
   if (model !== undefined) c.pins.used(a, chat.next ? c.chats.wouldUse(a, chat.id, chat.next.model) : c.chats.modelOf(a, chat.id)) // which is its bot's again, if it has none of its own now
   return { chat }
 })

@@ -143,7 +143,7 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
   /** How much one more result may hold. Throws if that is next to nothing. */
   function room(a: Access, chat: string): number {
     const n = left(a, chat)
-    if (n < least) throw new Refused("There is no more room in this answer. Answer with what you have, and say what you didn't get to.")
+    if (n < least) throw new Refused("There is no room for more right now. If your older steps are put in short before your next one, read on then. Otherwise answer with what you have, and say what you didn't get to.")
     return n
   }
   /** What a model gets first of something that was just saved. `text`: makes it, in about so many bytes. */

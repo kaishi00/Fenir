@@ -244,7 +244,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
     res.end(said.data)
   })
   const lookUps = openLookUps(server, chats, models, { ...o, counted: tasks.next })
-  web.on("listening", () => { void notices.start(); void schedules.start(); void tasks.resume(); void reader.start(); void kept.start() })
+  web.on("listening", () => { void notices.start(); void schedules.start(); void tasks.resume((a) => answers.goOn(a)); void reader.start(); void kept.start() })
   web.on("close", () => { views.close(); runnerAsks.close(); appAsks.close(); schedules.close(); notices.close(); lookUps.close(); tasks.close(); kept.close(); void hearing.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
   return web
 }

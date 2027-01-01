@@ -250,6 +250,27 @@ describe("a message with files", { tags: ["file.add"] }, () => {
     const m = await h.a.answered(h.ana, chat)
     assert.deepEqual(parseSteps(await h.a.ok(h.ana, "GET", `/v1/chats/${chat}/messages/${m.id}/steps`)).filter((s) => s.kind === "thought"), [])
   })
+  test("nor do the older steps in short that quote it stay, also if it is deleted while they are written", { tags: ["chat.long-answer"] }, async (t) => {
+    const h = await home(t, { small: 6000, tools: [{ name: "look", description: "Looks something up.", input: { type: "object", properties: {} }, run: async () => ({ text: `Found. ${"More words. ".repeat(700)}` }) }] }), chat = await h.open(), { ai } = h.a
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${chat}`, { model: { ...model, model: "stand-in-small" } })
+    const shortens = (r: (typeof ai.asked)[number]) => JSON.stringify(r.messages).includes("are about to be taken out"), plain = ai.ask, db = () => h.a.db(h.ana).prepare("SELECT text FROM shorter").all().map((r) => r.text)
+    let meanwhile = async () => {}
+    ai.ask = async function (r) { const said = await plain.call(this, r); if (!shortens(r) || "wait" in said) return said; await meanwhile(); return { ...said, text: `${said.text}. The marigold` } }
+    const ask = async (id: string) => { await h.send(chat, "use look 2 {} // say Done", [id]); return h.a.answered(h.ana, chat) }
+
+    const first = await h.add("one.txt", "The marigold"), one = await ask(first)
+    assert.deepEqual([one.state, db().length], ["done", 1])
+    assert.match(String(db()[0]), /marigold/)
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${first}`)
+    assert.deepEqual(db(), [])
+
+    const second = await h.add("two.txt", "The marigold"), from = ai.asked.length
+    meanwhile = async () => { meanwhile = async () => {}; await h.a.ok(h.ana, "DELETE", `/v1/files/${second}`) }
+    await ask(second)
+    const after = ai.asked.slice(from), at = after.findIndex(shortens)
+    assert.ok(at >= 0 && after.length > at + 1)
+    assert.doesNotMatch(JSON.stringify(after[at + 1]), /marigold/)
+  })
   test("if its file is deleted, nothing is sent until the person says so", async (t) => {
     const h = await waits(t)
     await h.a.ok(h.ana, "DELETE", `/v1/files/${h.id}`)
@@ -365,6 +386,25 @@ describe("reading", { tags: ["file.read"] }, () => {
     assert.match(await read(), /nothing here/)
     assert.match((await h.a.messages(h.ana, others)).map((m) => m.text).join(), /blue tile/)
     assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM long WHERE bot = ?").get(moss)!.n, 0)
+  })
+  test("once it is deleted, a bot that it was taken back from before keeps nothing of it", async (t) => {
+    const h = await home(t), id = await h.add("book.md", "The key is under the blue tile."), moss = h.a.bot(h.ana, "Moss").id, others = await h.open(h.ana, moss), chat = await h.open(), db = h.a.db(h.ana)
+    await h.send(chat, "Keep this", [id])
+    await h.a.answered(h.ana, chat)
+    for (let i = 0; i < 2; i++) { // given and taken back twice, so read under two codes
+      await h.a.ok(h.ana, "PUT", `/v1/files/${id}/bots/${moss}`)
+      await h.a.send(h.ana, others, 'use read 1 {"what":"book.md"} // say Read it')
+      await h.a.answered(h.ana, others)
+      await h.a.ok(h.ana, "DELETE", `/v1/files/${id}/bots/${moss}`)
+    }
+    const results = () => db.prepare("SELECT p.result FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.name = 'read'").all(others).map((r) => String(r.result))
+    assert.equal(results().filter((r) => r.includes("blue tile")).length, 2)
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${id}`)
+    assert.deepEqual(results(), ["The person deleted this file.", "The person deleted this file."])
+    await h.a.send(h.ana, others, "What did it say?")
+    await h.a.answered(h.ana, others)
+    assert.doesNotMatch(JSON.stringify(h.a.ai.asked.at(-1)!.messages), /blue tile/)
+    assert.equal(db.prepare("SELECT count(*) AS n FROM read_before").get()!.n, 0)
   })
   test("a bot that made a file or got it in a chat keeps it until it is deleted", async (t) => {
     const h = await home(t), id = await h.add("a.txt", "Alpha"), chat = await h.open()

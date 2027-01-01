@@ -48,8 +48,18 @@ export function tidyAddress(typed: string, style: Style): string | undefined {
 
 /** Nothing was sent, because no connection came about. */
 const unreached = /\b(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|EHOSTDOWN|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT|ERR_TLS_\w+|ERR_SSL_\w+|CERT_\w+|\w+_CERT(_\w+)?|\w+_SIGNATURE)\b/
+/** Of those: it answered, and its certificate isn't one to trust. That stays so until someone changes something there. */
+const distrusted = /\b(ERR_TLS_CERT_\w+|CERT_\w+|\w+_CERT(_\w+)?|\w+_SIGNATURE)\b/
+/** Answers that say "not now": too busy, too much at once, or something broke there. */
+export const passing = (status: number) => status >= 500 || [408, 425, 429].includes(status)
+/** From a Retry-After header, which is a number of seconds or a date. */
+export function retryAt(said: string | undefined): number | undefined {
+  const at = said === undefined ? NaN : /^\d+$/.test(said) ? Date.now() + Number(said) * 1000 : Date.parse(said)
+  return at > Date.now() && Number.isSafeInteger(at) ? at : undefined
+}
 /** For errors of which only the words are left. */
 export const unreachedIn = (problem: string) => unreached.test(problem)
+export const distrustedIn = (problem: string) => distrusted.test(problem)
 function codeOf(e: unknown): string {
   let code = ""
   for (let at = e as { code?: unknown; cause?: unknown; errors?: unknown[] } | undefined, i = 0; at && i < 6; at = (at.cause ?? at.errors?.[0]) as typeof at, i++) if (typeof at.code === "string") code = at.code
@@ -102,11 +112,11 @@ export function guarded(to: Endpoint, quietMs = 4 * 60_000, most = mostBytes): {
     const over = () => clearTimeout(quiet)
     const heard = () => {
       over()
-      quiet = setTimeout(() => stop.abort(wrong(new EngineError("failed", `${to.name} said nothing for ${length(quietMs)}.`))), quietMs)
+      quiet = setTimeout(() => stop.abort(wrong(new EngineError("failed", `${to.name} said nothing for ${length(quietMs)}.`, undefined, { passes: true }))), quietMs)
     }
     const broke = (e: unknown) => (given?.aborted ? e : wrong(unreached.test(codeOf(e))
-      ? new EngineError("refused", `${to.name} can't be reached (${codeOf(e)}).`)
-      : new EngineError("failed", `The connection to ${to.name} broke.`)))
+      ? new EngineError("refused", `${to.name} can't be reached (${codeOf(e)}).`, undefined, { passes: !distrustedIn(codeOf(e)) })
+      : new EngineError("failed", `The connection to ${to.name} broke.`, undefined, { passes: true })))
     // "manual" gives back the redirect itself.
     const request = new Request(input, { ...init, redirect: "manual", signal: given ? AbortSignal.any([given, stop.signal]) : stop.signal })
     // The libraries fill these in from the server's environment.
@@ -140,7 +150,7 @@ export function guarded(to: Endpoint, quietMs = 4 * 60_000, most = mostBytes): {
     if (res.ok) return new Response(body ?? null, res)
     const why = await new Response(body ?? null).text().catch(() => "")
     // A clear no, also when its reason breaks off. After an error of its own, nobody knows how far it got.
-    throw (found = new EngineError(res.status < 500 ? "refused" : "failed", said(to, res.status, why), res.status))
+    throw (found = new EngineError(res.status < 500 ? "refused" : "failed", said(to, res.status, why), res.status, { passes: passing(res.status), until: retryAt(res.headers.get("retry-after") ?? undefined) }))
   }
   return { fetch: guardedFetch as typeof fetch, found: () => found, saidCached: () => to.provider !== "google" && cached.said() }
 }

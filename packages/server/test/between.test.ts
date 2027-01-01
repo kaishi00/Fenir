@@ -300,6 +300,16 @@ describe("what one asks another", { tags: ["task.ask"] }, () => {
     await rest(2)
   })
 
+  test("one that is finished still answers if its model can't be asked for a moment", async (t) => {
+    const { plans, go, come, sent, state, results, cards } = await setup(t)
+    const all = await plans({ Asks: [note("a"), ask("Knows"), "say Opened"], Knows: ["say Knows done", "busy 1 now", reply("The blue one")] })
+    await come(all.Knows!)
+    await go("a")
+    await come(all.Asks!)
+    assert.match(sent("Asks"), /answers what you asked it.*The blue one/)
+    assert.deepEqual([await state(all.Knows!), results(all.Knows!).length, (await cards(all.Knows!, "question")).length], ["done", 2, 1])
+  })
+
   test("one that is finished is woken for one answer that can only read, and nothing of it changes", async (t) => {
     const did: string[] = [], act = { type: "object", properties: {} }, tool = (name: string, reads?: Tool["reads"]): Tool => ({ name, description: "x", work: true, input: act, ...(reads === undefined ? {} : { reads }), async run() { did.push(name); return { text: `${name} ran` } } })
     const { a, ana, plans, come, results, history, sent, get, cards, rest } = await setup(t, { tools: [tool("write"), tool("look", true), tool("maybe", (i) => i.only === "read"), { ...tool("note"), async run() { await new Promise<void>((r) => { on = r }); return { text: "noted" } } }] })
