@@ -65,7 +65,7 @@ export type Touch = { text: string } | { key: string } | { press: true }
 type Stander = { send(s: Stand): void; busy: boolean; late: boolean }
 type Watcher = { send(p: Picture): Promise<void> | void; busy: boolean; late: boolean }
 /** `wants`: what it is about to open again, and `session` what its site kept for this tab alone where the browser was before. `at`: the screen it is on, which a page can change without another document. */
-type Tab = { page: Page; target: string | undefined; cdp: CDPSession | undefined; dialog: Dialog | undefined; wants: string | undefined; session?: [origin: string, items: Record<string, string>] | undefined; at: string; /** A page opened it by itself. */ byPage: boolean }
+type Tab = { /** Someone closed it, whatever Chromium makes of that. */ shut?: true; page: Page; target: string | undefined; cdp: CDPSession | undefined; dialog: Dialog | undefined; wants: string | undefined; session?: [origin: string, items: Record<string, string>] | undefined; at: string; /** A page opened it by itself. */ byPage: boolean }
 type Chat = {
   id: string; tabs: Tab[]; at: number; page: number; turn: "bot" | "person"
   /** Goes up at every takeover, so that whatever waited knows of it, also if the browser was given back since. */
@@ -243,7 +243,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     if (byPage && c.tabs.filter((t) => t.byPage).length >= mostByPages) { const why = `Pages opened ${mostByPages} tabs by themselves, and want to open more. Close some of those, or open the address yourself.`; if (!c.notes.includes(why)) c.notes.push(why); await page.close().catch(() => {}); return }
     const tab: Tab = { page, target: undefined, cdp: undefined, dialog: undefined, wants, at: screen(page.url()), byPage }
     c.tabs.push(tab)
-    page.on("popup", (p) => void adopt(b, c, p, true, undefined, true))
+    page.on("popup", (p) => void (tab.shut ? p.close().catch(() => {}) : adopt(b, c, p, true, undefined, true)))
     // When the whole browser ends, its tabs close first. Those are opened again, so this waits to see which it is.
     page.on("close", () => { setTimeout(() => lose(b, c, tab), 50) })
     page.on("framenavigated", (f) => {
@@ -257,9 +257,10 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     })
     page.on("domcontentloaded", () => show(c))
     page.on("framenavigated", (f) => { if (f === page.mainFrame() && /^https?:/.test(f.url())) { const { origin } = new URL(f.url()); b.ledger.at(origin); b.fresh.add(origin); b.changed = true } })
-    page.on("filechooser", () => { if (c.turn === "bot" && !c.choosing) c.notes.push("The page asks for a file. `attach` gives it one, with the reference of what you pressed.") })
-    page.on("download", (d) => load(b, c, d))
+    page.on("filechooser", () => { if (!tab.shut && c.turn === "bot" && !c.choosing) c.notes.push("The page asks for a file. `attach` gives it one, with the reference of what you pressed.") })
+    page.on("download", (d) => tab.shut ? void d.cancel().catch(() => {}) : load(b, c, d))
     page.on("dialog", (d) => {
+      if (tab.shut) return void d.dismiss().catch(() => {})
       if (d.type() === "beforeunload") return void d.accept().catch(() => {})
       if (c.turn === "person") { tab.dialog = d; return show(c) }
       c.notes.push(`The page asked: ${JSON.stringify(d.message())}. ${d.type() === "alert" ? "It was closed." : "It was answered with no."}`)
@@ -363,8 +364,13 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     show(c)
   }
 
-  /** Closes one. Nobody waits for it, since Chromium can take long over a page that is just loading, and whatever comes next would wait too. */
-  function shut(b: Browser, c: Chat, tab: Tab): void { lose(b, c, tab); void tab.page.close().catch(() => {}) }
+  /** Closes one. Nobody waits for it, since Chromium can take long over a page that is just loading, and whatever comes next would wait too. What its page does until then is nobody's (`adopt`), and if it stays, it is emptied. */
+  function shut(b: Browser, c: Chat, tab: Tab): void {
+    const { page } = tab
+    tab.shut = true
+    lose(b, c, tab)
+    void Promise.race([page.close().then(() => true), pause(actMs, false)]).then(async (ended) => { if (!ended) { await page.goto("about:blank", { timeout: loadMs }); await page.close() } }).catch(() => {})
+  }
 
   async function stop(b: Browser): Promise<void> {
     const { context } = b

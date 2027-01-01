@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { setTimeout as pause } from "node:timers/promises"
 import { describe, test } from "node:test"
-import { startChromium } from "../src/box.ts"
+import { startChromium, type Page } from "../src/box.ts"
 import type { Done } from "../src/index.ts"
 import type { Stand } from "../src/pages.ts"
 import { inApp, linux, person, ref, until } from "./rig.ts"
@@ -157,16 +157,26 @@ describe("one browser for both", { skip: !linux && !inApp, timeout: 60_000, conc
     await until("a new one", () => now().tabs === 1)
   })
 
-  test("a tab is closed at once, also when Chromium never says so", { skip: inApp }, async (t) => {
-    const p = await person(t, one, { quietMs: 60_000, start: async (_, own) => {
+  test("a tab is closed at once, also when Chromium never says so, and what its page still does comes to nobody", { skip: inApp }, async (t) => {
+    const pages: Page[] = [], p = await person(t, one, { quietMs: 60_000, start: async (_, own) => {
       const context = await startChromium({ ...p.place, wayOut: p.filter.at }, own)
-      context.on("page", (page) => { page.close = () => new Promise(() => {}) })
+      context.on("page", (page) => { pages.push(page); page.close = () => new Promise(() => {}) })
       return context
-    } }), b = p.browsers, soon = <T>(what: Promise<T>) => Promise.race([what, pause(3000, "never")])
-    const first = await b.act("nova", "c1", { do: "open", address: at }), { page } = await b.act("nova", "c1", { do: "open", address: at, tab: "new", page: first.page!.number })
+    } }), b = p.browsers, soon = <T>(what: Promise<T>) => Promise.race([what, pause(3000, "never")]), still = () => p.web.seen.filter((u) => u === "/still").length
+    const first = await b.act("nova", "c1", { do: "open", address: at }), { page } = await b.act("nova", "c1", { do: "open", address: at, tab: "new", page: first.page!.number }), told: Stand[] = [], over = new AbortController()
+    t.after(() => over.abort())
+    await b.stand("nova", "c1", (s) => void told.push(s), over.signal)
+    await pages[1]!.evaluate("setTimeout(() => open('/two'), 1000); setInterval(() => fetch('/still'), 200); 0")
     assert.equal((await soon(b.act("nova", "c1", { do: "close", tab: 2, page: page!.number })) as Done).done, "yes")
+    await until("its pop-up", () => pages.length === 3)
+    await pause(300)
+    assert.equal(told.at(-1)!.tabs, 1)
     await b.touch("nova", "c1", { press: true })
     assert.equal(await soon(b.input("nova", "c1", { do: "close", tab: 1 })), true)
     assert.equal(await soon(b.input("nova", "c1", { do: "new" })), true, "and what comes after it goes on")
+    await until("its page to be empty", () => pages[1]!.url() === "about:blank")
+    const was = still()
+    await pause(600)
+    assert.equal(still(), was)
   })
 })
