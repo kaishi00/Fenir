@@ -4,11 +4,14 @@
 // the bot are told what is missing and how to get it.
 import fs from "node:fs"
 import { Refused } from "../commands.ts"
-import { isTooMuch, limitsFor, linesOf, readInto, reasons, type Limits, type TooMuch } from "../long/apart.ts"
+import { isTooMuch, limitsFor, linesOf, mostMemory, readInto, reasons, type Limits, type TooMuch } from "../long/apart.ts"
 import { readers } from "./types.ts"
 
 /** `text`: how many bytes of a text are read at once. `ms`, `letters`: after how much a PDF goes on in another process. */
 export type Parts = { text: number; ms: number; letters: number }
+/** How far it was read into the same file before, by bytes of a text or by pages of a PDF, when it goes on after a wait. `some`: whether there was text. `bytes`: how long that file was then. */
+export type Place = { at: number; page: number; some: number; bytes: number }
+export const beginning = (): Place => ({ at: 0, page: 1, some: 0, bytes: 0 })
 const usual: Parts = { text: 32 * 2 ** 20, ms: 20_000, letters: 8 * 2 ** 20 }
 
 /** How the letters of a text are written, and whether it has any. Told once for all of it, since a part can look like something else. */
@@ -46,13 +49,15 @@ async function partFrom(from: fs.promises.FileHandle, at: number, size: number, 
 /** How much smaller a part of a text gets before it is given up. */
 const smallest = 32
 
-/** Puts it into `to`, for `linesOf`. `left`: what wasn't read, and what can be done about it. `memory`: how many bytes reading may take, null for all there are. `room`: how many are free for its text. */
-export async function readFile(to: string, file: string, type: string, signal: AbortSignal, { memory, room, again = false, limits, parts = usual }: { memory: number | null; room: () => number; /** It is tried again later if the computer had too little memory. */ again?: boolean; limits?: Limits | undefined; parts?: Parts | undefined }): Promise<{ type: string; left?: string }> {
-  const { size } = await fs.promises.stat(file), next = `${to}.next`, go = (bytes = size) => limits ?? limitsFor(bytes, memory, room())
+/** Puts it into `to`, for `linesOf`. `left`: what wasn't read, and what can be done about it. `memory`: how many bytes reading may take, null for as many as it needs. `room`: how many are free for its text. */
+export async function readFile(to: string, file: string, type: string, signal: AbortSignal, { memory, room, again, limits, parts = usual }: { memory: number | null; room: () => number; /** It is tried again later if the computer had too little memory, from there on. */ again?: Place | undefined; limits?: Limits | undefined; parts?: Parts | undefined }): Promise<{ type: string; left?: string }> {
+  const place = again ?? beginning(), { size } = await fs.promises.stat(file), next = `${to}.next`, go = (bytes = size) => limits ?? limitsFor(bytes, memory, room())
   const more = (texts: Iterable<{ text: string; page?: number }>) => { for (const t of texts) fs.appendFileSync(to, `\n${JSON.stringify(t)}`) }
+  const keep = () => { place.bytes = fs.statSync(to).size }
+  if (place.bytes) await fs.promises.truncate(to, place.bytes) // a full disk may have left half a line
   /** `what`: as a sentence that goes on with why. */
   function leave(what: string, { of }: TooMuch): string {
-    const left = `${what}, because ${of === "room" ? "there is no space for its text on Fenir's computer" : reasons[of]}. The file itself is here and can be downloaded. ${of === "room" ? "To have all of it read, add it again once there is more space." : of === "ended" ? "To have all of it read, add it again when the computer has less to do, or split it into smaller files." : `To have all of it read, split it into smaller files${of === "memory" && memory !== null ? ", or have the owner of this Fenir allow more memory for reading and add it again" : ""}.`}`
+    const left = `${what}, because ${of === "room" ? "there is no space for its text on Fenir's computer" : reasons[of]}. The file itself is here and can be downloaded. ${of === "room" ? "To have all of it read, add it again once there is more space." : of === "ended" ? "To have all of it read, add it again when the computer has less to do, or split it into smaller files." : `To have all of it read, split it into smaller files${of === "memory" && memory !== null && memory < mostMemory ? ", or have the owner of this Fenir allow more memory for reading and add it again" : ""}.`}`
     more([{ text: `[${left}]` }])
     return left
   }
@@ -61,13 +66,15 @@ export async function readFile(to: string, file: string, type: string, signal: A
     try {
       const { charset, some } = await writtenIn(from, size)
       if (!some) throw new Refused("There is no text in this file.")
-      await fs.promises.writeFile(to, "{}", { mode: 0o600 })
-      for (let at = 0, most = parts.text; at < size;) {
+      if (!place.at) await fs.promises.writeFile(to, "{}", { mode: 0o600 })
+      for (let most = parts.text; place.at < size;) {
+        const { at } = place
         const end = at + await partFrom(from, at, size, most, charset)
         try {
           await readInto(next, readers["text/plain"]!, { file, start: at, end: end - 1 }, { charset }, signal, go(end - at))
           more(linesOf(next))
-          at = end
+          place.at = end
+          keep()
         } catch (e) {
           if (!isTooMuch(e)) throw e
           if (e.of === "ended" && again && most <= parts.text / smallest) throw e
@@ -78,32 +85,32 @@ export async function readFile(to: string, file: string, type: string, signal: A
       return { type }
     } finally { await from.close(); await fs.promises.rm(next, { force: true }) }
   }
-  if (type === "text/plain" && size > parts.text) return await inParts()
-  let page = 1, each = parts
+  if ((type === "text/plain" && size > parts.text) || place.at) return await inParts()
+  let each = parts
   try {
     /** All of it, or of a PDF some pages. If they are too much together, one after the other, so that only what can't be read is missing. */
     const pages = async (into: string) => {
-      const some = () => readInto(into, readers[type]!, { file }, type === "application/pdf" ? { parts: each, page } : {}, signal, go())
+      const some = () => readInto(into, readers[type]!, { file }, type === "application/pdf" ? { parts: each, page: place.page } : {}, signal, go())
       try { return await some() } catch (e) {
         if (!isTooMuch(e) || type !== "application/pdf" || each !== parts) throw e
         each = { ...parts, letters: -1 }
         return await some()
       }
     }
-    const first = await pages(to)
-    let some = first.texts
-    for (page = first.next ?? 0; page;) {
-      const part = await pages(next)
-      some += part.texts
-      more(linesOf(next))
-      page = part.next ?? 0
+    while (place.page) {
+      const from = place.page, part = await pages(from === 1 ? to : next)
+      if (from !== 1) more(linesOf(next))
+      type = part.type ?? type
+      place.some += part.texts
+      place.page = part.next ?? 0
+      keep()
     }
-    if (!some && (first.type ?? type) !== "application/zip") throw new Refused(type === "application/pdf" ? "There is no text in this PDF, only pictures of pages. Fenir can't read those yet." : "There is no text in this file.")
-    return { type: first.type ?? type }
+    if (!place.some && type !== "application/zip") throw new Refused(type === "application/pdf" ? "There is no text in this PDF, only pictures of pages. Fenir can't read those yet." : "There is no text in this file.")
+    return { type }
   } catch (e) {
     if (!isTooMuch(e) || (e.of === "ended" && again)) throw e
     if (type === "text/html") return await inParts() // with its tags, which is better than nothing
-    if (page === 1) await fs.promises.writeFile(to, "{}", { mode: 0o600 })
-    return { type, left: leave(page > 1 ? `Fenir couldn't read it from page ${page} on` : "Fenir couldn't read what is in it", e) }
+    if (place.page === 1) await fs.promises.writeFile(to, "{}", { mode: 0o600 })
+    return { type, left: leave(place.page > 1 ? `Fenir couldn't read it from page ${place.page} on` : "Fenir couldn't read what is in it", e) }
   } finally { await fs.promises.rm(next, { force: true }) }
 }

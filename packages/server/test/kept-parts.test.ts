@@ -5,8 +5,9 @@ import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { describe, test, type TestContext } from "node:test"
-import { readFile, type Parts } from "../src/kept/read.ts"
-import { isTooMuch, limitsFor, linesOf, readApart, type Limits } from "../src/long/apart.ts"
+import { beginning, readFile, type Parts } from "../src/kept/read.ts"
+import { readers } from "../src/kept/types.ts"
+import { isTooMuch, limitsFor, linesOf, mostMemory, readApart, type Limits } from "../src/long/apart.ts"
 import { page, pdf } from "./made.ts"
 
 const parts: Parts = { text: 1000, ms: 20_000, letters: 1 }, short: Limits = { ms: 1, megabytes: 512, output: 2 ** 25 }
@@ -76,10 +77,33 @@ describe("a file that is too much for one go", { tags: ["file.read"] }, () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-killed-")), file = path.join(dir, "reader.ts")
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
     fs.writeFileSync(file, `export const read = () => process.kill(process.pid, "SIGKILL")`)
-    await assert.rejects(readApart(pathToFileURL(file), Buffer.from("x"), {}, new AbortController().signal), (e) => isTooMuch(e) && e.of === "ended")
+    const end = (by: string) => { fs.writeFileSync(file, `export const read = () => process.kill(process.pid, "${by}")`); return readApart(pathToFileURL(file), Buffer.from("x"), {}, new AbortController().signal) }
+    await assert.rejects(end("SIGKILL"), (e) => isTooMuch(e) && e.of === "ended")
+    await assert.rejects(end("SIGSEGV"), (e) => isTooMuch(e) && e.of === "broke") // which isn't tried again and again
+  })
+  for (const [type, bytes, all] of [["application/pdf", pdf([page("One"), page("Two"), page("Three")]), ["One", "Two", "Three"]], ["text/plain", Buffer.from("The well is checked in spring.\n".repeat(90)), ["The well is checked in spring.\n".repeat(90).trim()]]] as const) test(`after a wait ${type} goes on where it was, and what was read stays`, { skip: process.platform === "win32" }, async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-goes-on-")), file = path.join(dir, "x"), to = path.join(dir, "x.text"), killer = path.join(dir, "reader.ts"), usual = readers[type]!, again = beginning()
+    let ended = false, begun = 0
+    const is = (o: PropertyDescriptor) => Object.defineProperty(readers, type, { configurable: true, enumerable: true, ...o })
+    t.after(() => { is({ writable: true, value: usual }); fs.rmSync(dir, { recursive: true, force: true }) })
+    fs.writeFileSync(file, bytes)
+    fs.writeFileSync(killer, `export const read = () => process.kill(process.pid, "SIGKILL")`)
+    is({ get: () => (++begun > 1 && ended ? pathToFileURL(killer) : usual) })
+    const go = () => readFile(to, file, type, new AbortController().signal, { memory: null, room: () => 1e12, parts, again })
+    ended = true
+    await assert.rejects(go(), (e) => isTooMuch(e) && e.of === "ended")
+    const was = { ...again }, text = fs.readFileSync(to, "utf8")
+    assert.ok(type === "text/plain" ? was.at > 0 : was.page === 2)
+    fs.appendFileSync(to, '\n{"text":"hal') // as a full disk leaves it
+    ended = false
+    begun = 0
+    assert.deepEqual(await go(), { type })
+    assert.equal(begun, 2) // the first part isn't read again
+    assert.ok(fs.readFileSync(to, "utf8").startsWith(text))
+    assert.equal([...linesOf(to)].map((x) => x.text.trim()).join(type === "text/plain" ? "\n" : " "), all.join(" "))
   })
   test("a reader gets the memory that the owner allows, whatever the size of the file", () => {
-    assert.equal(limitsFor(1000, 2 ** 33, 0).megabytes, 8192)
-    assert.equal(limitsFor(1000, null, 0).megabytes, os.totalmem() / 2 ** 20)
+    assert.equal(limitsFor(1000, 2 ** 30, 0).megabytes, 1024)
+    assert.equal(limitsFor(1000, null, 0).megabytes, mostMemory / 2 ** 20)
   })
 })

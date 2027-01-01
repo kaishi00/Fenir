@@ -26,9 +26,11 @@ export type Limits = { ms: number; megabytes: number; output: number }
 const limits: Limits = { ms: 60_000, megabytes: 512, output: 32 * 2 ** 20 }
 /** How much memory reading one file may take until the owner says otherwise: a quarter of what the computer has, since two can be read at once. */
 export const firstMemory = (): number => Math.max(limits.megabytes * 2 ** 20, Math.floor(os.totalmem() / 4))
-/** For a person's file with this many bytes. `memory`: how many bytes of that it may take, null for all there are. `room`: how many its text may have on the disk. Its time only ends one that hangs, which would hold up other files. */
+/** What the rest of the computer, and Fenir itself, needs stays. Without that the system ends programs by itself, and a file that is too much could never be told from a short shortage. */
+export const mostMemory = Math.floor(os.totalmem() * 0.75)
+/** For a person's file with this many bytes. `memory`: how many bytes of that it may take, null for `mostMemory`. `room`: how many its text may have on the disk. Its time only ends one that hangs, which would hold up other files. */
 export const limitsFor = (size: number, memory: number | null, room: number): Limits => ({
-  ms: Math.max(10 * limits.ms, size / (25 * 2 ** 20) * limits.ms), output: Math.max(limits.output, room), megabytes: (memory ?? os.totalmem()) / 2 ** 20,
+  ms: Math.max(10 * limits.ms, size / (25 * 2 ** 20) * limits.ms), output: Math.max(limits.output, room), megabytes: Math.min(memory ?? Infinity, mostMemory) / 2 ** 20,
 })
 const inside = new URL("./inside.ts", import.meta.url)
 /** How it ends when it took too much memory, and when its text is longer than one process can give. */
@@ -41,7 +43,7 @@ function asked(h: Head): Head { if (h.problem !== undefined) throw new Refused(h
 
 /** It is a good file, as far as anybody knows, and only needs more than reading it may take. */
 export type TooMuch = Refused & { of: keyof typeof reasons }
-export const reasons = { time: "it takes too long", memory: "it takes too much memory", ended: "Fenir's computer had too little memory", text: "there is too much text in it", room: "there is too much text in it" }
+export const reasons = { time: "it takes too long", memory: "it takes too much memory", ended: "Fenir's computer had too little memory", broke: "reading it broke off", text: "there is too much text in it", room: "there is too much text in it" }
 const needsMore = (of: TooMuch["of"]): TooMuch => Object.assign(new Refused(`It couldn't be read: ${reasons[of]}.`), { of })
 export const isTooMuch = (e: unknown): e is TooMuch => e instanceof Refused && "of" in e
 /** A file on the disk, or a part of it: its first and its last byte. */
@@ -110,13 +112,14 @@ function run(from: Source, bytes: Uint8Array | OnDisk, about: About, signal: Abo
     }
   })
   child.on("error", (e) => { why ??= e })
-  child.on("close", (status) => {
+  child.on("close", (status, by) => {
     clearTimeout(late)
     source?.destroy() // it may have ended before it had everything
     signal.removeEventListener("abort", stop)
     if (why) return reject(why)
     if (status === tooMuch) return reject(needsMore("memory"))
-    if (status === null || status >= 128) return reject(needsMore("ended")) // by the system, or by Node where it got no more
+    if (by === "SIGKILL") return reject(needsMore("ended")) // the system does that when memory is short
+    if (status === null || status >= 128) return reject(needsMore("broke")) // it is no reader's own way to end
     if (status === tooLong) return reject(needsMore("text"))
     if (status !== 0) return reject(new Refused(damaged))
     resolve()

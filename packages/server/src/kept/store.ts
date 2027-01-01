@@ -24,7 +24,7 @@ import { plain } from "../memory/places.ts"
 import { hereZone, ownZone } from "../schedules/store.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { forgetMade } from "./forget.ts"
-import { readFile } from "./read.ts"
+import { beginning, readFile, type Place } from "./read.ts"
 import { chatsToLookAt, madeNow, newest, stallsAfter, stateOf } from "./rows.ts"
 import { deleted } from "./told.ts"
 import { bare, enoughToTell, harmless, isPicture, played, typeIn, typeOf, withText, works } from "./types.ts"
@@ -262,10 +262,11 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     changed(a, of)
   }
   /** By file: those whose text couldn't be saved for a bot, and when that is tried again. */
-  const later = new Map<string, { at: number; wait: number; full: boolean }>()
+  const later = new Map<string, { at: number; wait: number; full: boolean; /** How far the file `disk` was read. */ place: Place; disk: string }>()
   /** Has its text read if that isn't done, and saves it for each bot that it was given to. */
   async function work(a: Access, id: string): Promise<void> {
-    const db = chats.open(a), key = `${a.space}/${id}`, wait = later.get(key)?.wait ?? 60_000
+    const db = chats.open(a), key = `${a.space}/${id}`, before = later.get(key), wait = before?.wait ?? 60_000
+    let place = beginning()
     let f: Row | undefined, waits: string | undefined
     later.delete(key)
     try {
@@ -286,8 +287,9 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
           changed(a, id)
           return failWith(a, id)
         }
+        if (before?.disk === f.disk) place = before.place
         roomFor(0)
-        const { type, left } = await readFile(textAt(a, f.disk), from, looks, signal, { memory: memory(), room, again: true, limits: reading })
+        const { type, left } = await readFile(textAt(a, f.disk), from, looks, signal, { memory: memory(), room, again: place, limits: reading })
         if (type === "application/zip" && left === undefined) throw new Refused(works)
         const { disk } = f, copies = transaction(db, () => (db.prepare("UPDATE files SET state = 'ready', type = ?, problem = ? WHERE id = ? AND disk = ?").run(type, left ?? null, id, disk).changes ? dropCopies(db, id) : undefined))
         if (copies) { wipe(a, copies); changed(a, id) }
@@ -304,7 +306,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         // It was read, and only isn't saved for a bot yet, or its text has no place on a full disk.
         const full = isFull(e)
         waits = full ? waitsForSpace : isTooMuch(e) && e.of === "ended" ? waitsForMemory : undefined
-        if (any(db, id)!.state === "ready" || waits) later.set(key, { at: now() + wait, wait: Math.min(2 * wait, full ? 600_000 : waits ? 3600_000 : day), full })
+        if (any(db, id)!.state === "ready" || waits) later.set(key, { at: now() + wait, wait: Math.min(2 * wait, full ? 600_000 : waits ? 3600_000 : day), full, place, disk: f.disk })
         else fail(a, id, e instanceof Refused ? e.message : "Something went wrong on the server. Add the file again.")
         if (waits) try { if (db.prepare("UPDATE files SET problem = ?1 WHERE id = ?2 AND (problem IS NULL OR problem IN (?3, ?4) AND problem <> ?1)").run({ 1: waits, 2: f.small_of ?? id, 3: waitsForSpace, 4: waitsForMemory }).changes) changed(a, f.small_of ?? id) } catch { /* not even this has space now */ }
       }
