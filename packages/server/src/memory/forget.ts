@@ -5,6 +5,7 @@
 // few minutes in the server's memory, so that it can be taken back.
 import { randomUUID } from "node:crypto"
 import { nextN, showAgain, touch } from "../chats.ts"
+import { emptyAnswered } from "../approvals.ts"
 import { followsIn, hiddenFollows, putBack, type Taken } from "../follows/forget.ts"
 import { ofBot } from "../handing.ts"
 import { botsOf } from "../kept/rows.ts"
@@ -214,8 +215,8 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   const ran = could<Said>(db, `SELECT c.id, c.command ->> 'command' AS text FROM commands c JOIN chats h ON h.id = c.chat WHERE c.command ->> 'command' IS NOT NULL AND ${ofBot("h")}`, "c.command", facts, bot), names = about(db, facts, ran.map((c) => c.text)), had = ran.filter((_, i) => names[i])
   for (const c of had) db.prepare("UPDATE commands SET goes = 1, command = iif(state = 'settled', json_set(command, '$.command', NULL), command) WHERE id = ?").run(c.id)
   // And what was asked about it, once it is answered.
-  const questions = could<Said>(db, `SELECT x.id, coalesce(x.later ->> 'command', x.value) AS text FROM approvals x JOIN messages m ON m.id = x.message JOIN chats h ON h.id = m.chat WHERE ${ofBot("h")}`, "(x.value || coalesce(x.later, ''))", facts, bot), asks = about(db, facts, questions.map((q) => q.text)), settled = questions.filter((_, i) => asks[i])
-  for (const q of settled) db.prepare("UPDATE approvals SET goes = 1, value = iif(answer IS NULL, value, ''), later = iif(answer IS NULL, later, NULL) WHERE id = ?").run(q.id)
+  const questions = could<Said>(db, `SELECT x.id, x.value || char(10) || coalesce(x.later ->> 'command', '') AS text FROM approvals x JOIN messages m ON m.id = x.message JOIN chats h ON h.id = m.chat WHERE ${ofBot("h")}`, "(x.value || coalesce(x.later, ''))", facts, bot), asks = about(db, facts, questions.map((q) => q.text)), settled = questions.filter((_, i) => asks[i])
+  for (const q of settled) { db.prepare("UPDATE approvals SET goes = 1 WHERE id = ?").run(q.id); emptyAnswered(db, q.id) }
   // And what it was always allowed that has it, also what another one was for its work.
   const always = could<Said & { bot: string }>(db, "SELECT g.rowid AS id, g.bot, g.value AS text FROM allowed g WHERE ? IN (g.bot, g.giver)", "g.value", facts, bot), allows = about(db, facts, always.map((g) => g.text))
   for (const [i, g] of always.entries()) if (allows[i]) {

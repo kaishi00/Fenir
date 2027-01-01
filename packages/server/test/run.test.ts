@@ -372,6 +372,19 @@ describe("commands in work that another bot handed over", { tags: ["bot.hand-ove
     assert.equal((await other.open(other.id)).boxed, undefined)
   })
 
+  test("what was asked about a command says none of its sites once they are forgotten, answered before or after", { tags: ["commands.ask", "memory.forget"] }, async (t) => {
+    for (const [hers, of] of [["ask", "command"], ["contained", "site"]] as const) for (const first of [true, false]) {
+      const h = await handed(t, hers, "contained", false, { sites: ["tavira.test"] }), q = await h.open(h.id), at = `/v1/bots/${q.giver}/memory`, answer = () => h.say(q, "declined")
+      assert.deepEqual([q.of, /tavira/.test(q.title)], [of, true])
+      if (first) await answer()
+      const { memory } = await h.a.ok(h.ana, "POST", at, { id: randomUUID(), text: "Tavira" })
+      await h.a.ok(h.ana, "DELETE", `${at}/${memory.id}`)
+      if (!first) await answer()
+      const all = h.a.db(h.ana).prepare("SELECT value, title FROM approvals").all()
+      assert.deepEqual(all.map((x) => ({ ...x })), [{ value: "", title: "For Fenir, Nova wants to run a command." }])
+    }
+  })
+
   test("a yes to a site is none to a command that the first bot has to ask about by then", { tags: ["commands.ask"] }, async (t) => {
     for (const change of ["level", "exception"] as const) {
       const h = await handed(t, change === "level" ? "trusted" : "ask", "contained", change === "exception", { sites: ["one.test"] }), q = await h.open(h.id)

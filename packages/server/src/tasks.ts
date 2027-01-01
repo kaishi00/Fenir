@@ -400,7 +400,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     nameTo(db, o.from, o.id, [goal, ...db.prepare("SELECT text FROM messages WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify(o.asked ?? [])).map((m) => m.text as string)].join("\n")) // it gets their words too
     // The files with what the person said last, and what a helper's task was given itself.
     handText(db, o.id, db.prepare("SELECT l.id FROM message_files x JOIN long l ON l.file = x.file AND l.bot = ?1 AND l.whole = 1 WHERE x.message IN (SELECT value FROM json_each(?2)) UNION SELECT long FROM handed WHERE chat = ?3").all({ 1: from.bot, 2: JSON.stringify(o.asked ?? []), 3: lead ? o.from : null }).map((r) => r.id as string))
-    if (lead) handFiles(db, o.id, db.prepare("SELECT file FROM handed_files WHERE chat = ?").all(o.from).map((r) => r.file as string))
+    if (giver || lead) handFiles(db, o.id, db.prepare("SELECT file FROM message_files WHERE file IS NOT NULL AND message IN (SELECT value FROM json_each(?)) UNION SELECT file FROM handed_files WHERE chat = ?").all(JSON.stringify(o.asked ?? []), lead ? o.from : null).map((r) => r.file as string))
     as(o.by ?? "person", () => noted(db, o.id, after.length ? "waiting" : "queued", after.length ? "others" : null))
     for (const of of after) waitFor(db, { chat: o.id, of, kind: "start", anyway: o.next!.anyway ?? false }, now())
   }

@@ -33,6 +33,12 @@ export const askPerson = (approvals: Approvals, tasks: Pick<Tasks, "holds" | "pl
   return said
 }
 
+/** Once a question is answered, what was forgotten goes from it, also from what it says: a site, or a file's name. */
+export const emptyAnswered = (db: Db, id: string): void => {
+  db.prepare(`UPDATE approvals SET value = '', later = NULL, title = CASE WHEN of IN ('command', 'site', 'file') AND instr(title, ' wants to ') THEN substr(title, 1, instr(title, ' wants to ') - 1) || iif(of = 'file', ' wants to give a site a file.', ' wants to run a command.') ELSE title END
+    WHERE id = ? AND goes = 1 AND answer IS NOT NULL`).run(id)
+}
+
 /** `level`: how far commands really go here, of what is saved for a bot. */
 export function openApprovals(chats: Chats, now: () => number = Date.now, level: (a: Access, saved: Bot["commands"]) => Bot["commands"] = (_, saved) => saved) {
   /** By space and ID. One that is open and isn't here waited when the server stopped. */
@@ -88,7 +94,7 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     showAgain(db, id)
     const does = w ? undefined : late.get(r.of), after = does?.(a, db, r, said)
     if (does && !after) db.prepare("UPDATE approvals SET answer = 'withdrawn' WHERE id = ?").run(id)
-    db.prepare("UPDATE approvals SET value = '', later = NULL WHERE id = ? AND goes = 1").run(id)
+    emptyAnswered(db, id)
     return () => {
       waiting.delete(key(a, id))
       chats.saved(a.space)

@@ -455,6 +455,18 @@ describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
     assert.deepEqual([unreadable(a.db(ana), chat, code), unreadable(a.db(ana), not, code)], [undefined, code], "a task can name it to others")
   })
 
+  test("a picture that the person sent goes with the work, also to those that help with it", { tags: ["bot.hand-over", "browser.attach"] }, async (t) => {
+    const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), { a, chat, use, ana } = await shop(t, { "map.png": png }), own = (await a.bots(ana))[0]!, { file } = (await use("browser", { do: "read" })).made[0]!, code = `f-${file.slice(0, 8)}`
+    const { bot: nova } = await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })
+    await a.ok(ana, "PATCH", `/v1/bots/${nova.id}`, { browser: true })
+    await a.ok(ana, "POST", "/v1/handing", { giver: own.id, doer: nova.id, of: "browser" })
+    a.ai.next.push({ name: "start_task", input: { title: "Map", goal: 'use start_helper 1 {"title":"Helps","goal":"say Here"} // say Done', bot: "Nova" } })
+    await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "Hand it over", files: [file] })
+    const db = a.db(ana), find = (title: string) => db.prepare("SELECT c.id FROM chats c JOIN tasks t ON t.chat = c.id WHERE c.title = ? AND t.ended IS NOT NULL").get(title)?.id as string | undefined
+    await until("both to end", () => find("Map") && find("Helps"))
+    for (const title of ["Map", "Helps"]) assert.match((await use("browser", { do: "attach", ref: "e1", page: 3, text: code }, find(title)!)).text, /Page 3/, title)
+  })
+
   test("a file that both bots have a text of goes by either code", { tags: ["bot.hand-over", "browser.attach"] }, async (t) => {
     const { a, chat, use, ana } = await shop(t, { "list.txt": Buffer.from("Milk") }), own = (await a.bots(ana))[0]!, db = a.db(ana), { file } = (await use("browser", { do: "read" })).made[0]!
     const { bot: nova } = await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model }), [hers, first] = [randomUUID(), randomUUID()]
