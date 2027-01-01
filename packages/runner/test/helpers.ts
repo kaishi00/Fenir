@@ -25,7 +25,7 @@ export function folder(_t: TestContext, at = os.tmpdir()): string {
   folders.push(dir)
   return dir
 }
-/** For what a command in a box works in, or has to be kept out of. On Windows that is in the person's own folder, and CI keeps the other temporary files on a faster disk. */
+/** For what a command in a box works in, or has to be kept out of. On Windows that is in the person's own folder, and CI keeps the other temporary files on a faster disk, where a folder that is closed to everyone can still be opened. */
 export const homeFolder = (t: TestContext): string => folder(t, windows ? path.join(os.homedir(), "AppData", "Local", "Temp") : undefined)
 
 /** A shell line that adds one line to a file. */

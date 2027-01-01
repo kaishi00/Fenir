@@ -141,7 +141,7 @@ describe("escapes", { concurrency: 3, tags: ["work.contain"] }, () => {
     const name = `fenir-test-${randomBytes(6).toString("hex")}`
     const targets = {
       home: path.join(os.homedir(), name), runner: path.join(c.runner, name), beside: path.join(c.dir, name),
-      other: path.join(c.work("j2"), name), temporary: path.join(os.tmpdir(), name), shared: path.join("/tmp/claude", name), system: path.join(windows ? "C:\\Users\\Public" : "/usr/local", name),
+      other: path.join(c.work("j2"), name), temporary: path.join(path.dirname(homeFolder(t)), name), shared: path.join("/tmp/claude", name), system: path.join(windows ? "C:\\Users\\Public" : "/usr/local", name),
     }
     const results = await probe(c, {
       inside: ["write", "allowed"],
@@ -324,7 +324,7 @@ test("a job folder with spaces and accents works", async (t) => {
 })
 
 test("on Windows, a command that can't open its job's folder doesn't run elsewhere", { skip: !windows }, (t) => {
-  const dir = folder(t), closed = path.join(dir, "closed"), work = path.join(closed, "work")
+  const dir = homeFolder(t), closed = path.join(dir, "closed"), work = path.join(closed, "work")
   fs.mkdirSync(work, { recursive: true })
   execFileSync("icacls", [closed, "/deny", "*S-1-1-0:(OI)(CI)F"])
   try {

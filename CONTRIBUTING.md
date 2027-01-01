@@ -142,8 +142,9 @@ summary links the PR's run that has it. To run one behavior's tests:
 - The Mac jobs start once the Linux tests passed, because GitHub gives the whole
   account five Macs. Main skips its own run if a PR passed with exactly its files.
 - A browser test that measures how long something takes has the tag `@speed`, so
-  that CI runs it alone. A test whose commands run in a box works in
-  `homeFolder`, since CI keeps other temporary files on another disk on Windows.
+  that CI runs it alone. A test whose commands run in a box, or that closes a
+  folder, works in `homeFolder`, since CI keeps other temporary files on another
+  disk on Windows, where a closed folder can still be opened.
 - Say in the PR what you tested and what you couldn't.
 
 Fenir runs on Node 26 and needs no build step. CI runs these on Linux, Mac and
