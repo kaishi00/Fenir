@@ -151,7 +151,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   }, o)
   const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now, (person) => updates.tell("tasks", person))
   const push = openWebPush(server, o), phones = openPhones(server, push, o), notices = openNotices(server, people, chats, { ...o, transports: [push, phones, ...o.transports ?? []] })
-  const schedules = openSchedules(server, chats, { ...o, tell: (person) => updates.tell("schedules", person), came: notices.now })
+  const schedules = openSchedules(server, chats, tasks, { ...o, tell: (person) => updates.tell("schedules", person), came: notices.now })
   const follows = openFollows(chats, o)
   const forTasks = taskTools(chats, tasks, approvals, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true))) // a task without tools could do nothing that an answer can't
   const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, o.now), ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, commands, () => kept, askPerson(approvals, tasks)), commandTool(server, chats, commands, pairing, approvals, tasks, () => long, o), makeTool(() => kept)], tools: Tool[] = [...(o.tools?.(own, long, approvals) ?? own), endTask(chats)]
