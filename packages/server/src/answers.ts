@@ -53,11 +53,11 @@ const longStep = 5 * 60_000
 const startsMost = 3
 /** What of a text that was cut off can stay: up to the end of its last whole paragraph, and never half of a block of code. */
 export function wholeOf(text: string): string {
-  let at = 0, end = 0, fence = ""
+  let at = 0, end = 0, fence = "", deep = 0 // how far in its block of code begins, which can be in a list
   for (const line of text.split(/(?<=\n)/)) {
-    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1]
-    if (mark && !fence) fence = mark
-    else if (mark && mark.startsWith(fence) && !line.trim().slice(mark.length)) fence = ""
+    const [, list = "", mark] = /^((?:\s*(?:[-*+]|\d+[.)]|>)(?=\s))*\s*)(`{3,}|~{3,})/.exec(line) ?? []
+    if (mark && !fence) { fence = mark; deep = list.length }
+    else if (mark && mark.startsWith(fence) && list.length <= deep + 3 && !line.trim().slice(mark.length)) fence = ""
     else if (!fence && !line.trim() && line.endsWith("\n")) end = at
     at += line.length
   }
@@ -158,6 +158,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       db.prepare("UPDATE parts SET result = ?, failed = 1 WHERE message = ? AND nr = ?").run(text, message, p.nr)
       if (asked) db.prepare("UPDATE step_counts SET came = ?2 WHERE message = ?1 AND nr = (SELECT max(nr) FROM step_counts WHERE message = ?1)").run({ 1: message, 2: came.nothing })
     }
+    db.prepare("UPDATE approvals SET answer = 'withdrawn', at = ? WHERE message = ? AND later IS NULL AND answer IS NULL").run(now(), message)
   }
   /** A person's chats, with the answers that were under way when the server stopped under way again. */
   function open(a: Access): Db {
@@ -571,7 +572,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       }
     })
     Object.assign(b, { sent: false, before: text, text })
-    delete b.was
+    if (said.text) delete b.was
     delete b.thought // it is saved, and what ends the answer from here on would save it again
   }
 
@@ -610,6 +611,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         }
         if (r.writing) {
           transaction(db, () => (back ? takeUp : goOn)(db, a, chat, r.writing!))
+          if (back) chats.saved(a.space) // it can be shorter now, and what an app has only grows by itself
           if (!r.writing.looking) return r.writing.request
           next = r.writing
         }

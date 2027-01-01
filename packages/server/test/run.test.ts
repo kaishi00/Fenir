@@ -275,11 +275,13 @@ describe("a bot that asks before each command", () => {
     const q = await h.open()
     await h.restart()
     assert.equal((await h.open()).id, q.id)
+    h.a.db(h.ana).prepare("UPDATE messages SET starts = 2 WHERE state = 'writing'").run()
     const asked = (await h.a.messages(h.ana, h.chat)).at(-1)!
     assert.deepEqual([asked.from === "model" && asked.state, asked.from === "model" && asked.problem, h.count()], ["writing", undefined, 0])
     assert.deepEqual(await Promise.all([h.say(q, "once"), h.say(q, "always")]), ["once", "once"])
     const went = await h.a.answered(h.ana, h.chat)
     assert.deepEqual([went.id, went.state, (await h.a.messages(h.ana, h.chat)).length], [asked.id, "done", 2], "the same answer goes on")
+    assert.equal(h.a.db(h.ana).prepare("SELECT starts FROM messages WHERE id = ?").get(asked.id)!.starts, 0, "what ran got it further")
     const code = /The person allowed it, and it runs now\. To see how it went, call this with the code (f-[0-9a-f]{8})/.exec(JSON.stringify(h.a.ai.asked.at(-1)!.messages))![1]
     assert.match(await h.run({ code }), /^exit 0\n<outside>\nover/)
     assert.equal(h.count(), 1)

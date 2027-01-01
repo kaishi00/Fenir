@@ -49,6 +49,20 @@ describe("an answer that was under way when the server stopped", { tags: ["chat.
     assert.deepEqual(a.ai.asked[2]!.messages.slice(0, 3), a.ai.asked[1]!.messages)
   })
 
+  test("an app that had more of it has what the server has, before its model writes on", async (t) => {
+    const { a, ana, chat, restart } = await setup(t)
+    a.ai.means["Tell it"] = `slow ${story}${"On and on. ".repeat(80)}`
+    const first = a.follow(ana, { state: await a.fresh(ana) })
+    await first.has("start")
+    await a.send(ana, chat, "Tell it")
+    await until("some of it", () => String(a.db(ana).prepare("SELECT text FROM messages WHERE state = 'writing'").get()?.text).includes("wide"))
+    a.ai.means["Tell it"] = "hang"
+    await restart()
+    const back = a.follow(ana, { after: first.place!, state: first.state })
+    await until("the shorter text", () => back.state.messages[chat]?.at(-1)?.text === "The canoe left at dawn.")
+    await back.cut()
+  })
+
   test("with nothing whole there, or nothing at all, it is written from the beginning", async (t) => {
     const { a, ana, chat } = await setup(t), none = await a.chat(ana), before = await a.chat(ana)
     a.ai.means["Tell it"] = `slow ${"One long sentence that goes on and on ".repeat(40)}`
@@ -139,6 +153,20 @@ describe("an answer that was under way when the server stopped", { tags: ["chat.
     assert.match(m.text, /^The canoe left at dawn\.\n\nThe river was wide/)
   })
 
+  test("also if it only used a tool before that, without a word", async (t) => {
+    const { a, ana, chat, ran, restart } = await setup(t)
+    a.ai.means["Tell it"] = `slow ${story}${"On and on. ".repeat(80)}`
+    await a.send(ana, chat, "Tell it")
+    await until("some of it", () => String(a.db(ana).prepare("SELECT text FROM messages WHERE state = 'writing'").get()?.text).includes("wide"))
+    a.ai.next.push({ name: "note", input: { text: "milk" } })
+    await restart()
+    await until("the tool", () => ran.length)
+    await a.ok(ana, "POST", `/v1/chats/${chat}/stop`, { message: (await last(a, ana, chat)).id })
+    const m = await a.answered(ana, chat)
+    assert.equal(m.state, "stopped")
+    assert.match(m.text, /^The canoe left at dawn\.\n\nThe river was wide/)
+  })
+
   test("words that may have what was forgotten meanwhile aren't given to the model", async (t) => {
     const { a, ana, chat, restart } = await setup(t)
     a.ai.means["Tell it"] = `slow ${story}${"On and on. ".repeat(80)}`
@@ -155,6 +183,8 @@ describe("an answer that was under way when the server stopped", { tags: ["chat.
     for (const [text, whole] of [
       ["", ""], ["One line", ""], ["One.\n\nTwo", "One."], ["One.\n\nTwo.\n\n", "One.\n\nTwo."], ["One.\n  \nTwo", "One."], ["One.\r\n\r\nTwo", "One."],
       ["See:\n\n```js\na\n\nb\n\nc", "See:"], ["See:\n\n```js\na\n\nb\n```\n\nThen", "See:\n\n```js\na\n\nb\n```"], ["````\n```\n\nx\n```\n\ny", ""],
+      ["See:\n\n- ```js\n  a\n\n  b", "See:"], ["- ```js\n  a\n\n  b\n  ```\n\nThen", "- ```js\n  a\n\n  b\n  ```"], ["1. One\n\n   ```\n   a\n\n   b\n   ```\n\nThen", "1. One\n\n   ```\n   a\n\n   b\n   ```"],
+      ["See:\n\n```\na\n    ```\n\nb", "See:"],
     ]) assert.equal(wholeOf(text!), whole, JSON.stringify(text))
   })
 })

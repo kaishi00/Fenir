@@ -151,6 +151,7 @@ describe("when something is in the way, an iPhone", { tags: ["notify.iphone"] },
       else await until("what came of it", () => p.got().some((g) => g.id && g.id !== p.got()[0]!.id))
       const g = p.got().findLast((x) => x.id)!
       assert.deepEqual([g.why, g.preview === asks.title, "asks" in g], later ? ["question", true, true] : ["answered", false, false])
+      assert.equal(a.db(ana).prepare("SELECT answer FROM approvals").get()!.answer, later ? null : "withdrawn")
     }
   })
 

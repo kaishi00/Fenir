@@ -151,6 +151,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
       failed = false
     } catch (e) { if (!(e instanceof Refused)) throw e; text = e.message }
     give(db, r.message, part, text, failed)
+    if (!failed) db.prepare("UPDATE messages SET starts = 0 WHERE id = ?").run(r.message) // that got it further
     const task = tasks.is(db, r.chat)
     if (said !== "withdrawn" || task) tasks.goesOn(db, r.chat, r.message)
     return () => { if (said !== "withdrawn") tasks.next(a) }
