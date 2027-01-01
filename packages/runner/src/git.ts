@@ -14,7 +14,8 @@ export class Failed extends Error {
 /** Addresses can carry a password. */
 export const withoutSecrets = (text: string) => text.replace(/(\w+:\/\/)[^\s/@]+@/g, "$1")
 
-function endAll(pid: number): void {
+/** With all that it started. */
+export function endAll(pid: number): void {
   if (process.platform === "win32") spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => {})
   else try { process.kill(-pid, "SIGKILL") } catch { /* it had ended */ }
 }

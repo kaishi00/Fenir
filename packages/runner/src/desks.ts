@@ -6,12 +6,16 @@ import path from "node:path"
 import { createInterface } from "node:readline"
 import { CantDo } from "./asks.ts"
 import type { Portion } from "@fenir/protocol"
+import { endAll } from "./git.ts"
 import { takeShare } from "./share.ts"
 
 const main = path.join(import.meta.dirname, "desk", "main.ts")
 /** Longer than any answer may be. Whatever goes on in the box can't fill this computer's memory. */
 const longestLine = 4 << 20
 type Desk = { child: ChildProcess; asked: Map<number, PromiseWithResolvers<unknown>>; ready: Promise<void>; idle: NodeJS.Timeout | undefined; gone: Promise<unknown> }
+
+/** On Windows only this process would end, and its box go on. */
+const kill = (c: ChildProcess, how: "SIGTERM" | "SIGKILL" = "SIGTERM") => { if (process.platform === "win32" && c.pid) endAll(c.pid); else c.kill(how) }
 
 export function openDesks(o: { dir: string; shared?: boolean; idleMs?: number; /** What one person may take here now. */ portion?: () => Portion }) {
   const all = new Map<string, Desk>()
@@ -25,10 +29,10 @@ export function openDesks(o: { dir: string; shared?: boolean; idleMs?: number; /
     const asked: Desk["asked"] = new Map(), first = Promise.withResolvers<unknown>()
     asked.set(0, first)
     let waiting = 0
-    child.stdout!.on("data", (d: Buffer) => { const end = d.lastIndexOf(10); waiting = end < 0 ? waiting + d.length : d.length - end; if (waiting > longestLine) child.kill("SIGKILL") })
+    child.stdout!.on("data", (d: Buffer) => { const end = d.lastIndexOf(10); waiting = end < 0 ? waiting + d.length : d.length - end; if (waiting > longestLine) kill(child, "SIGKILL") })
     createInterface({ input: child.stdout! }).on("line", (line) => {
       let x: { n: number; none?: unknown; result?: unknown }
-      try { x = JSON.parse(line) } catch { return void child.kill("SIGKILL") }
+      try { x = JSON.parse(line) } catch { return void kill(child, "SIGKILL") }
       const a = asked.get(x?.n)
       asked.delete(x?.n)
       if (x?.none !== undefined) a?.reject(new CantDo(String(x.none).slice(0, 2000)))
@@ -43,7 +47,7 @@ export function openDesks(o: { dir: string; shared?: boolean; idleMs?: number; /
     const d = all.get(key)
     if (!d) return
     d.child.stdin!.end()
-    const late = setTimeout(() => d.child.kill(), 5000)
+    const late = setTimeout(() => kill(d.child), 5000)
     await d.gone
     clearTimeout(late)
   }

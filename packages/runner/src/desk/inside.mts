@@ -22,14 +22,19 @@ function git(args: string[], env: Record<string, string> = {}, ok: number[] = [0
     })
   })
 }
+/** On Windows, "git" is a small program that starts the real one, which would go on when only the small one is ended. */
+let real: Promise<string> | undefined
+const program = (): Promise<string> => real ??= process.platform !== "win32" ? Promise.resolve("git") : git(["--exec-path"]).then((at) => path.join(at.trim(), "git.exe")).then((at) => (fs.existsSync(at) ? at : "git"))
 /** What ends a search that goes on, by the request's number. */
 const ends = new Map<number, () => void>()
 /** Each line, or whatever `end` ends, as it comes. There can be any number of them, each of any length. */
-function each(n: number, args: string[], end: string, take: (one: string) => void): Promise<void> {
+async function each(n: number, args: string[], end: string, take: (one: string) => void): Promise<void> {
+  const file = await program()
+  if (stopped.has(n)) throw new No("It was stopped.")
   return new Promise((done, fail) => {
-    const child = spawn("git", ["-c", "core.quotePath=false", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], { cwd: work, stdio: ["ignore", "pipe", "pipe"], windowsHide: true })
+    const child = spawn(file, ["-c", "core.quotePath=false", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], { cwd: work, stdio: ["ignore", "pipe", "pipe"], windowsHide: true })
     let rest = "", err = ""
-    ends.set(n, () => child.kill("SIGKILL"))
+    ends.set(n, () => { child.kill("SIGKILL"); child.stdout.destroy(); child.stderr.destroy() })
     child.stdout.setEncoding("utf8").on("data", (text: string) => {
       const [first, ...more] = text.split(end) as [string, ...string[]]
       rest += first
