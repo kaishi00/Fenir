@@ -154,6 +154,14 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
     withdrawOf(a: Access, bot: string, kinds: Shown["of"][]): void {
       for (const r of open(chats.open(a))) if (r.bot === bot && kinds.includes(r.of)) settle(a, r.id, "withdrawn")
     },
+    /** Whether a question of this kind is open in a chat. */
+    waits: (a: Access, chat: string, kind: Shown["of"]): boolean => open(chats.open(a)).some((r) => r.chat === chat && r.of === kind),
+    /** They did what a bot asked for in its browser. False if it asked for nothing. */
+    did(a: Access, chat: string): boolean {
+      const all = open(chats.open(a)).filter((r) => r.chat === chat && r.of === "browser")
+      for (const r of all) settle(a, r.id, "once")
+      return all.length > 0
+    },
     /** What they said last of something, if they did. */
     said: (a: Access, of: Shown["of"], value: string): Said | undefined => chats.open(a).prepare("SELECT answer FROM approvals WHERE of = ? AND value = ? AND answer IS NOT NULL AND answer <> 'withdrawn' ORDER BY at DESC, rowid DESC LIMIT 1").get(of, value)?.answer as Said | undefined,
     /** What a bot may do without asking. `chat`: only in some of its chats. */

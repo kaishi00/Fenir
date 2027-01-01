@@ -51,6 +51,9 @@ export async function checkBox(program: string): Promise<string | undefined> {
   }
 }
 
+/** Why no browser can run here, if none can. */
+export const cannot = async (place: Place, program = process.env.FENIR_CHROMIUM ?? chromium.executablePath()): Promise<string | undefined> => await place.check() ?? await checkBox(program)
+
 /** Pages that run already, as in Fenir's app. `over`: how they are driven. `downloads`: where what they offer arrives. */
 export async function joinPages(over: ConnectOverCDPTransport, downloads: string): Promise<BrowserContext> {
   // They are a person's real pages, so nothing about them is pretended.
@@ -64,7 +67,7 @@ export async function joinPages(over: ConnectOverCDPTransport, downloads: string
 
 /** `own`: the folder of this one profile. */
 export async function startChromium(place: Place, own: string, { program = process.env.FENIR_CHROMIUM ?? chromium.executablePath(), anew = false, like }: { program?: string; /** What was in it before goes. */ anew?: boolean; like?: Like | undefined } = {}): Promise<BrowserContext> {
-  const why = await place.check() ?? await checkBox(program)
+  const why = await cannot(place, program)
   if (why) throw new NoBrowser(why)
   // A filter that ended can leave its socket behind.
   const filter = net.connect(place.wayOut)

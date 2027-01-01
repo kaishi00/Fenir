@@ -385,13 +385,16 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "browser.turns": {
-    promise: "Two browsers run at once for everyone who shares Fenir's computer. The next one gets its turn once one has rested for a minute, and whoever waits sees why.",
+    promise: "As many of the bots' browsers run at once on Fenir's computer as fit into its memory, or as the owner says. The next one gets its turn once one has rested for a minute, and whoever waits sees why.",
   },
   "browser.takeover": {
     promise: "A person watches a bot's browser and takes it over at once. Nothing the bot had planned happens afterwards: it sees the page as it is then, and decides anew.",
     real: ["Phone"],
     joined: true,
     open: "Tested in a phone's size. It hasn't been tried on a real phone yet.",
+  },
+  "browser.waits": {
+    promise: "A bot that needs its person in the browser, or whose browser they have, waits for as long as it takes and holds up no other task. It goes on when they are done, or without it when they say so, and never by itself while they sign in.",
   },
   "browser.app": {
     promise: "In Fenir's app a bot's browser is made of real pages beside the chat, which both use, also with the window closed. Each bot's is in one place at a time, and never moves while the bot is in the middle of something.",

@@ -27,7 +27,7 @@ async function setup(t: TestContext, does: (act: Act) => Promise<Done> | Done = 
   const a = await app(t, { more, tools: () => {
     // The server isn't there yet when its tools are asked for.
     const late = { open: (x) => a.server.space(x), showsDid: () => {} } as Pick<Chats, "open" | "showsDid"> as Chats
-    return [tool = browserTool(late, { act: async (_, __, act) => { acts.push(act); return does(act) }, take: no, give: no, hold: no, there: () => here.platform === "linux" }, no, no)]
+    return [tool = browserTool(late, { act: async (_, __, act) => { acts.push(act); return does(act) }, take: no, give: no, hold: no, there: () => here.platform === "linux", takeOver: no, handBack: no }, no, no, { holds: () => {}, placeFor: async () => {} })]
   } })
   const ana = a.person("Ana", "owner"), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
   const use = async (input: object) => {
@@ -43,31 +43,40 @@ test("what a model asks for is one action, or it hears how to ask", { tags: ["br
   assert.deepEqual(actOf({ do: "click", ref: "e1", page: "4", text: "", tab: null }), { do: "click", ref: "e1", page: 4 })
   assert.deepEqual(actOf({ do: "type", ref: "e1", text: "", page: 4 }), { do: "type", ref: "e1", text: "", page: 4 })
   assert.deepEqual(actOf({ do: "choose", ref: "e1", text: "Blue", page: 4 }), { do: "choose", ref: "e1", option: "Blue", page: 4 })
-  for (const bad of [{}, { do: "run" }, { do: "open" }, { do: "click", page: 4 }, { do: "click", ref: ["e1"], page: 4 }, { do: "click", ref: "e1", page: 1.5 }, { do: "tab", tab: -1 }, { do: "type", ref: "e1", text: "x".repeat(10_001) }]) assert.throws(() => actOf(bad), Refused, JSON.stringify(bad).slice(0, 80))
+  for (const bad of [{}, { do: "run" }, { do: "open" }, { do: "click", page: 4 }, { do: "click", ref: ["e1"], page: 4 }, { do: "click", ref: "e1", page: 1.5 }, { do: "tab", tab: -1 }, { do: "type", ref: "e1", text: "x".repeat(200_001) }]) assert.throws(() => actOf(bad), Refused, JSON.stringify(bad).slice(0, 80))
 })
 
 test("what each action doesn't read says nothing about what is asked for, also of one that isn't there", { tags: ["work.loops"] }, () => {
-  const { aside } = browserTool({ showsDid: () => {} } as unknown as Chats, { act: no, take: no, give: no, hold: no, there: () => true }, no, no)
+  const { aside } = browserTool({ showsDid: () => {} } as unknown as Chats, { act: no, take: no, give: no, hold: no, there: () => true, takeOver: no, handBack: no }, no, no, { holds: () => {}, placeFor: async () => {} })
   assert.deepEqual([aside!({ do: "click", ref: "e1", page: 2, why: "x" }), aside!({ do: "look", ref: "e1" }), aside!({ do: "constructor", ref: "e1" })], [["page", "why"], ["ref"], ["ref"]])
 })
 
 describe("a bot with a browser", () => {
-  test("nobody has it until it is turned on, and never where there is none", { tags: ["browser.box"] }, async (t) => {
+  test("every bot has it where there is one, unless its person turned it off", { tags: ["browser.box"] }, async (t) => {
     const { a, ana, bot, chat, here, acts, use, allow } = await setup(t), names = () => a.ai.asked.at(-1)!.tools.map((x) => x.name)
-    assert.equal(bot.browser, false)
+    assert.equal(bot.browser, true)
     await a.send(ana, chat, "say hello")
     await a.answered(ana, chat)
-    assert.deepEqual(names(), [])
-    assert.equal((await allow(true)).bot.browser, true)
+    assert.deepEqual(names(), ["browser"])
     here.platform = undefined
     await use({ do: "read" })
     assert.deepEqual([names(), acts], [[], []])
     here.platform = "linux"
     await use({ do: "read" })
     assert.deepEqual([names(), acts], [["browser"], [{ do: "read" }]])
-    await allow(false)
+    assert.equal((await allow(false)).bot.browser, false)
     await use({ do: "read" })
     assert.deepEqual([names(), acts.length], [[], 1])
+  })
+
+  test("nobody has one on a computer that can't keep it apart", { tags: ["browser.box"] }, async (t) => {
+    const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), bot = (await a.bots(ana))[0]!, { secret } = openPairing(a.server).local(ana.person, "here", "linux"), asked: string[] = []
+    const runner = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what) => { asked.push((what as { do: string }).do); return "bubblewrap isn't installed." } } })
+    t.after(() => runner.close())
+    a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+    const here = async () => (await a.ok(ana, "GET", `/v1/bots/${bot.id}/allowed`)).browser as boolean
+    await until("the answer", async () => !await here())
+    assert.deepEqual(asked, ["cannot"])
   })
 
   test("it is refused when it is turned off while it answers", { tags: ["browser.box"] }, async (t) => {
@@ -100,8 +109,9 @@ describe("a bot with a browser", () => {
   test("an answer that waits for a browser says so, until it has one", { tags: ["browser.turns"] }, async (t) => {
     const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana), { secret } = openPairing(a.server).local(ana.person, "here", "linux"), free = Promise.withResolvers<void>()
     const runner = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what, { part }) => {
+      if ((what as { do: string }).do === "cannot") return null
       if ((what as { do: string }).do === "kept") return []
-      await part({ queued: true })
+      await part({ waits: "turn" })
       await free.promise
       return { done: "yes", page }
     } } })
@@ -160,7 +170,8 @@ test("a person watches, two pictures ahead at most, takes over and does things i
   a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
   let sent = 0
   const asks = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what: any, { signal, part }) => {
-    if (what.do === "kept") return []
+    if (what.do === "cannot") return null
+      if (what.do === "kept") return []
     if (what.do !== "watch") { heard.push(what.do === "input" ? what.input : what.do); return what.do !== "input" || what.input.do !== "back" }
     for (; !signal.aborted; sent++) await part({ jpeg: Buffer.from([0xff, 0xd8, sent]).toString("base64"), width: 1280, height: 800, address: "http://shop.test/", title: "Shop", tab: 1, tabs: 1, turn: "bot" })
   } } })
@@ -194,6 +205,7 @@ describe("a bot that stopped because the person had its browser", { tags: ["brow
     let turn = "person"
     const line = { lost: false }
     const asks = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what: any, { part }) => {
+      if (what.do === "cannot") return null
       if (what.do === "kept") return []
       if (what.do === "watch") return void await part({ width: 1280, height: 800, address: "http://shop.test/", title: "Shop", tab: 1, tabs: 1, turn })
       did.push(what.do === "act" ? `${what.act.do} ${turn}` : what.do)
@@ -354,6 +366,7 @@ describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
     a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
     const there = new Map(Object.entries(files).map(([name, data], i) => [`d${i}`, { name, data }]))
     const asks = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what: any, { part }) => {
+      if (what.do === "cannot") return null
       if (what.do === "kept") return []
       if (what.do === "take") {
         const { data } = there.get(what.id)!
@@ -491,5 +504,127 @@ describe("pictures of a page", { tags: ["browser.look"] }, () => {
     await s.a.send(s.ana, s.chat, `use browser 12 ${JSON.stringify({ do: "look" })}`)
     await s.a.answered(s.ana, s.chat)
     assert.deepEqual(s.sent(), [7, 8, 9, 10, 11, 12])
+  })
+})
+
+describe("a bot that needs its person", { tags: ["browser.waits"] }, () => {
+  /** A computer whose browser waits for the person like the real one. */
+  async function waiting(t: TestContext) {
+    const a = await app(t, { memory: true, tasks: true }), ana = a.person("Ana", "owner"), { secret } = openPairing(a.server).local(ana.person, "here", "linux"), chat = await a.chat(ana), did: string[] = []
+    a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+    let turn = "person", back = Promise.withResolvers<void>()
+    const connect = () => openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what: any, { part, signal }) => {
+      if (what.do === "cannot") return null
+      if (what.do === "kept") return []
+      did.push(what.do === "act" ? `${what.act.do} ${turn}` : what.do)
+      if (what.do === "takeOver") { turn = "person"; back = Promise.withResolvers(); return true }
+      if (what.do === "handBack") { turn = "bot"; back.resolve(); return true }
+      if (turn === "bot") return { done: "yes", page }
+      await part({ waits: "person" })
+      await Promise.race([back.promise, new Promise<void>((r) => { signal.addEventListener("abort", () => r(), { once: true }) })])
+      if (turn === "person") return { done: "no", waits: true, why: "This was not done. They still have it." }
+      await part({ waits: null })
+      return { done: "no", why: "This was not done. They have given it back.", page }
+    } } })
+    let asks = connect()
+    t.after(() => asks.close())
+    await a.ok(ana, "PATCH", `/v1/bots/${(await a.bots(ana))[0]!.id}`, { browser: true })
+    const at = (of: string) => `/v1/chats/${of}/browser`, give = (of = chat) => a.ok(ana, "PUT", `${at(of)}/turn`, { turn: "bot" }), without = (of = chat) => a.ok(ana, "POST", `${at(of)}/without`, {})
+    const last = async (of = chat) => (await a.messages(ana, of)).at(-1)! as { state: string; text: string; did?: Did[] }, state = async (of: string) => { const { state, why } = (await a.ok(ana, "GET", `/v1/chats/${of}`)).chat.task; return why ? `${state} ${why}` : state as string }
+    const heard = () => a.ai.asked.at(-1)!.messages.at(-1) as { text: string }
+    const task = async (goal: string) => (await a.ok(ana, "POST", "/v1/tasks", { id: randomUUID(), from: chat, goal })).chat.id as string
+    const question = async (of = chat) => { let d: Did | undefined; await until("the question", async () => (d = (await last(of)).did?.find((x) => x.kind === "approval" && x.answer === "open"))); return d as Extract<Did, { kind: "approval" }> }
+    return { a, ana, chat, did, give, without, last, state, heard, task, question, again: async () => { await asks.close(); return () => { asks = connect() } } }
+  }
+  const click = `use browser 1 ${JSON.stringify({ do: "click", ref: "e1", page: 2 })}`, asks = `use browser 1 ${JSON.stringify({ do: "ask", text: "Sign in to the shop" })}`
+
+  test("waits in the same answer, and goes on in it once the browser is given back", async (t) => {
+    const { a, ana, chat, did, give, last, heard } = await waiting(t)
+    await a.send(ana, chat, click)
+    await until("that it waits", async () => (await last()).did?.length)
+    assert.deepEqual((await last()).did, [{ kind: "browsed", yours: true }])
+    await give()
+    assert.deepEqual((await a.answered(ana, chat)).did, [{ kind: "browsed" }])
+    assert.match(heard().text, /given it back/)
+    await give()
+    await new Promise((r) => setTimeout(r, 100))
+    assert.equal((await a.messages(ana, chat)).length, 2, "nothing is said twice")
+    assert.deepEqual(did.slice(0, 2), ["click person", "handBack"])
+  })
+
+  test("as a task it leaves its place to another, and takes one again after that", { tags: ["work.tasks"] }, async (t) => {
+    const { a, ana, give, state, task } = await waiting(t)
+    a.db(ana).prepare("INSERT INTO tasks_at_once (n, one, together) VALUES (1, 0, 0)").run()
+    const first = await task(`${click} // say Bought`)
+    await until("it to wait", async () => await state(first) === "waiting browser")
+    const second = await task("say Two")
+    await until("the other", async () => await state(second) !== "queued" && await state(second) !== "running")
+    assert.equal(await state(first), "waiting browser")
+    await give(first)
+    await until("its end", async () => !/waiting|queued|running/.test(await state(first)))
+  })
+
+  test("goes on without it when the person says so, and they keep it", async (t) => {
+    const { a, ana, chat, did, without, last, heard, give } = await waiting(t)
+    assert.deepEqual(await without(), { went: false })
+    await a.send(ana, chat, click)
+    await until("that it waits", async () => (await last()).did?.length)
+    assert.deepEqual(await without(), { went: true })
+    await a.answered(ana, chat)
+    assert.match(heard().text, /go on without it/)
+    assert.deepEqual(did, ["click person"])
+    await give()
+    await new Promise((r) => setTimeout(r, 100))
+    assert.equal((await a.messages(ana, chat)).length, 2)
+  })
+
+  test("waits on after the connection broke, and looks again", async (t) => {
+    const { a, ana, chat, did, give, last, heard, again } = await waiting(t)
+    await a.send(ana, chat, click)
+    await until("that it waits", async () => (await last()).did?.length)
+    const back = await again()
+    await new Promise((r) => setTimeout(r, 300))
+    assert.equal((await last()).state, "writing")
+    back()
+    await until("another look", () => did.at(-1) === "read person")
+    await give()
+    await a.answered(ana, chat)
+    assert.match(heard().text, /connection to it broke/)
+  })
+
+  test("asks for what only they can do, and goes on once they say that it's done", async (t) => {
+    const { a, ana, chat, did, give, question, heard } = await waiting(t)
+    await give()
+    await a.send(ana, chat, asks)
+    const q = await question()
+    assert.match(q.title, /needs you in its browser: Sign in to the shop$/)
+    assert.deepEqual(did, ["handBack", "takeOver"])
+    await a.ok(ana, "POST", `/v1/approvals/${q.id}`, { answer: "once" })
+    await a.answered(ana, chat)
+    assert.deepEqual(did.slice(2), ["handBack", "read bot"])
+    assert.match(heard().text, /says that it's done[^]*Shop/)
+  })
+
+  test("giving the browser back says so too, and a no lets it go on without", async (t) => {
+    const { a, ana, chat, give, question, heard, task, state } = await waiting(t)
+    await a.send(ana, chat, asks)
+    await question()
+    await give()
+    await a.answered(ana, chat)
+    assert.match(heard().text, /says that it's done/)
+    assert.equal((await a.messages(ana, chat)).length, 2)
+    const one = await task(`${asks} // say Left out`), q = await question(one)
+    assert.equal(await state(one), "waiting approval")
+    await a.ok(ana, "POST", `/v1/approvals/${q.id}`, { answer: "declined" })
+    await until("its end", async () => !/waiting|queued|running/.test(await state(one)))
+    assert.ok(a.ai.asked.some((r) => r.messages.some((m) => "text" in m && /won't do this/.test(m.text))))
+  })
+
+  test("a message goes in while it waits", async (t) => {
+    const { a, ana, state, task, heard } = await waiting(t), one = await task(`${click} // ask Give it back, please`)
+    await until("it to wait", async () => await state(one) === "waiting browser")
+    await a.send(ana, one, "say I do it myself")
+    await until("its end", async () => !/browser|queued|running/.test(await state(one)))
+    assert.ok(a.ai.asked.some((r) => r.messages.some((m) => "text" in m && /Something else needs you first/.test(m.text))), heard().text)
   })
 })

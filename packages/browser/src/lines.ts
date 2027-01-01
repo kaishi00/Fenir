@@ -1,7 +1,7 @@
 // What the browsers' process and whoever started it say to each other: one JSON
 // value in each line.
 import type { Readable } from "node:stream"
-import type { Act, Done, Given, Input, Kept, Picture } from "./browsers.ts"
+import type { Act, Done, Given, Input, Kept, Picture, Waits } from "./browsers.ts"
 
 /** `n` is the number of a call, and everything about it carries that. */
 export type ToBrowsers = { n: number } & (
@@ -13,7 +13,7 @@ export type ToBrowsers = { n: number } & (
   | { do: "bring"; bot: string; epoch: number; size: number; from: number; data: string; secrets: string[] }
   | { do: "take"; bot: string; chat: string; id: string }
   | { do: "give"; bot: string; chat: string; file: Given; from: number; data: string }
-  | { do: "running" | "kept" }
+  | { do: "running" | "kept" | "cannot" }
   /** Makes room for someone else's: stops the one that nobody has used for longest, if that is at least `ms`. */
   | { do: "spare"; ms: number }
   /** Gives up on an earlier call with this number. */
@@ -39,8 +39,8 @@ export type FromBrowsers =
   | { n: number; turn: true }
   /** The one that got this turn has ended, or doesn't want it anymore. */
   | { n: number; over: true }
-  /** What was asked for waits until a browser may run, or doesn't anymore. */
-  | { n: number; queued: boolean }
+  /** What was asked for waits, or doesn't anymore. */
+  | { n: number; waits: Waits | null }
 
 /** Something large in pieces, each once the one before was taken. */
 export async function cut(data: Buffer, send: (piece: Buffer) => Promise<void>): Promise<void> { for (let at = 0; at < data.length; at += 1 << 20) await send(data.subarray(at, at + (1 << 20))) }

@@ -16,6 +16,24 @@ import { openServer } from "../src/storage.ts"
 
 const password = "a password of Ana's", page = { number: 1, text: "Page 1" }
 
+/** Somewhere that a browser can be: what it holds, and which move brought it. */
+function place(holds = "", typed: string[] = []) {
+  const p = { holds, typed, epoch: 0, /** The newest is sent to Fenir. */ copy: undefined as undefined | (() => Promise<void>), fails: false, answer }
+  async function answer(what: any, how: { signal?: AbortSignal | undefined; part?: ((x: unknown) => unknown) | undefined }): Promise<unknown> {
+    const give = () => how.part!({ piece: Buffer.from(p.holds).toString("base64") })
+    switch (what.do) {
+      case "kept": return []
+      case "act": return { done: "yes", page }
+      case "epoch": return p.epoch
+      case "leave": if (p.fails) throw new OutcomeUnknown(); await give(); return p.typed
+      case "bring": assert.equal(what.size, Buffer.from(what.data, "base64").length); Object.assign(p, { holds: Buffer.from(what.data, "base64").toString(), typed: what.secrets, epoch: what.epoch }); return null
+      case "follow": p.copy = async () => { await give(); await how.part!({ whole: true, secrets: p.typed }) }; await new Promise((r) => how.signal!.addEventListener("abort", r, { once: true })); return null
+      default: return null
+    }
+  }
+  return p
+}
+
 async function home(t: TestContext) {
   const server = openServer(folder(t)), people = openPeople(server), appAsks = openAppAsks(server, people, { aliveMs: 100 }), web = serve(server, { people, appAsks }), owner = await people.setUp(people.setUpCode()!, "Ana", password, "The start")
   web.listen(0, "127.0.0.1")
@@ -25,7 +43,7 @@ async function home(t: TestContext) {
   const closing: (() => Promise<void>)[] = []
   t.after(async () => { for (const c of closing) await c(); const gone = once(web, "close"); web.close(); web.closeAllConnections(); await gone; server.close() })
   /** An app that is signed in with this, and what it was asked. */
-  async function app(secret: string, answer: Doing = async (_space, what) => (what as any).do === "kept" ? [] : (what as any).do === "act" ? { done: "yes", page } : null) {
+  async function app(secret: string, answer: Doing = (_space, what, how) => place().answer(what, how)) {
     const asked: any[] = [], asks = openAsks({ address: base, secret, at: "/v1/app", can: { browser: async (space, what, how) => { asked.push({ space, ...(what as object) }); return answer(space, what, how) } } })
     closing.push(() => asks.close())
     return { asked, acts: () => asked.filter((x) => x.do === "act").length, close: asks.close }
@@ -36,14 +54,15 @@ async function home(t: TestContext) {
     return (await people.join(code, `${name}'s long password`, "The start")).secret
   }
   // Fenir's own computer, which notes what it is asked.
-  const chats = openChats(server), clock = { now: Date.now(), system: "linux" }, own: any[] = []
-  const runnerAsks = { connected: () => true, ask: async (_a: unknown, _r: string, _to: string, what: any) => { own.push(what); return what.do === "kept" ? [] : what.do === "act" ? { done: "yes", page } : null } }
-  const browser = openBrowser(chats, { ready: () => "own", preparing: () => undefined, platform: () => clock.system }, runnerAsks, () => [], appAsks, () => clock.now)
+  const chats = openChats(server), clock = { now: Date.now(), system: "linux" }, own: any[] = [], fenirs = place()
+  const runnerAsks = { connected: () => true, ask: async (_a: unknown, _r: string, _to: string, what: any, how: any = {}) => { own.push(what); return fenirs.answer(what, how) } }
+  /** As after a restart, it knows only what was written down. */
+  const again = () => openBrowser(chats, { ready: () => "own", runnerOf: () => undefined, preparing: () => undefined, platform: () => clock.system }, runnerAsks, server.secrets, () => [], appAsks, () => clock.now), browser = again()
   async function of(secret: string) {
     const me = (await call(secret, "GET", "/v1/me")).body, a = server.access(me.person, me.space), bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id
     return { secret, me, a, bot, chat: chats.make(a, randomUUID(), bot).id, here: async (as = secret) => (await call(as, "PUT", `/v1/bots/${bot}/browser/here`)) }
   }
-  return { server, people, base, call, app, signIn, join, chats, browser, clock, own, appAsks, ana: await of(owner.secret), of }
+  return { server, people, base, call, app, signIn, join, chats, browser, again, fenirs, clock, own, appAsks, ana: await of(owner.secret), of }
 }
 const read = { do: "read" } as const
 const acts = (all: any[]) => all.filter((x) => x.do === "act").length
@@ -59,7 +78,7 @@ test("a bot's browser comes to the app that asks for it, and is back on Fenir's 
   assert.deepEqual([acts(h.own), app.acts()], [2, 0])
   h.clock.now += 61_000
   assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), true)
-  assert.equal(h.own.at(-1).do, "rest", "there is never more than one")
+  assert.equal(h.own.at(-1).do, "leave", "there is never more than one")
   await h.browser.act(ana.a, ana.chat, read)
   assert.deepEqual([acts(h.own), app.acts()], [2, 1])
   await app.close()
@@ -80,7 +99,7 @@ test("it doesn't move while the bot does something in it", { tags: ["browser.app
   assert.equal((await acting as Done).done, "yes")
   h.clock.now += 61_000
   assert.equal(await h.browser.into(ana.a, ana.bot, session), true)
-  assert.equal(first.asked.at(-1).do, "rest")
+  assert.equal(first.asked.at(-1).do, "leave")
   await h.browser.act(ana.a, ana.chat, read)
   assert.deepEqual([first.acts(), second.acts()], [1, 1])
 })
@@ -148,4 +167,90 @@ test("a Fenir that has no browser of its own uses the one in the person's app, w
   assert.deepEqual([h.browser.there(ana.a), h.browser.there(ben.a)], [true, false])
   await h.browser.act(ana.a, ana.chat, read)
   assert.deepEqual([acts(h.own), app.acts()], [0, 1])
+})
+
+const moves = { tags: ["browser.moves"] }
+test("all that the browser holds goes along, sealed while Fenir keeps it, and comes back when the app is suddenly gone", moves, async (t) => {
+  const h = await home(t), { ana } = h, hers = place(), app = await h.app(ana.secret, (_s, what, how) => hers.answer(what, how))
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  Object.assign(h.fenirs, { holds: "cookies of the shop", typed: ["walnut-42"] })
+  assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), true)
+  assert.deepEqual([hers.holds, hers.typed, hers.epoch], ["cookies of the shop", ["walnut-42"], 1])
+  await until("the app's copies", () => hers.copy)
+  Object.assign(hers, { holds: "cookies of the shop and the bank", typed: ["walnut-42", "hazel-7"] })
+  await hers.copy!()
+  const kept = JSON.stringify(h.chats.open(ana.a).prepare("SELECT * FROM browsers").all())
+  for (const x of ["bank", "walnut", "hazel", Buffer.from("bank").toString("base64").slice(0, 4)]) assert.ok(!kept.includes(x), x)
+  // What it holds since the last copy is lost with it, and nothing else.
+  hers.holds = "something newer"
+  await app.close()
+  await until("that it is gone", () => !h.appAsks.connected(ana.me.session))
+  await h.browser.act(ana.a, ana.chat, read)
+  assert.deepEqual([h.fenirs.holds, h.fenirs.typed, h.fenirs.epoch], ["cookies of the shop and the bank", ["walnut-42", "hazel-7"], 2])
+  // The app comes back with something old, which never counts again.
+  h.fenirs.holds = "and a new order"
+  h.clock.now += 61_000
+  await h.app(ana.secret, (_s, what, how) => hers.answer(what, how))
+  await until("the app again", () => h.appAsks.connected(ana.me.session))
+  assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), true)
+  assert.deepEqual([hers.holds, hers.epoch], ["and a new order", 3])
+})
+
+test("an app that is back at once keeps its browser, also when Fenir was started again meanwhile", moves, async (t) => {
+  const h = await home(t), { ana } = h, hers = place(), answer: Doing = (_s, what, how) => hers.answer(what, how), first = await h.app(ana.secret, answer)
+  h.fenirs.holds = "a sign-in"
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), true)
+  await first.close()
+  await until("that it is gone", () => !h.appAsks.connected(ana.me.session))
+  const was = h.own.length, next = h.again(), acting = next.act(ana.a, ana.chat, read), second = await h.app(ana.secret, answer)
+  await acting
+  assert.deepEqual([second.acts(), h.own.length, hers.epoch], [1, was, 1])
+  assert.ok(!second.asked.some((x) => x.do === "bring"), "it has the newest")
+  // One that lost what it had gets it again.
+  await until("its copies", () => hers.copy)
+  hers.holds = "the newest"
+  await hers.copy!()
+  hers.epoch = 0
+  hers.holds = ""
+  await h.again().act(ana.a, ana.chat, read)
+  assert.deepEqual([hers.holds, hers.epoch], ["the newest", 1])
+})
+
+test("a browser that can't be taken out stays where it is, and is used there", moves, async (t) => {
+  const h = await home(t), { ana } = h, app = await h.app(ana.secret)
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  h.fenirs.fails = true
+  await assert.rejects(h.browser.into(ana.a, ana.bot, ana.me.session), /still where it was/)
+  await h.browser.act(ana.a, ana.chat, read)
+  assert.deepEqual([acts(h.own), app.acts()], [1, 0])
+  h.fenirs.fails = false
+  h.clock.now += 61_000
+  assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), true)
+})
+
+test("a bot that waits for its person goes on waiting where the browser goes on, and nothing that it was about to do is done", { tags: ["browser.moves", "browser.waits"] }, async (t) => {
+  const h = await home(t), { ana } = h, hers = place(), back = Promise.withResolvers<void>(), did: string[] = []
+  const waits = (who: ReturnType<typeof place>, name: string) => { const { answer } = who; who.answer = async (what: any, how) => {
+    if (what.do !== "act") return answer(what, how)
+    did.push(`${name} ${what.act.do}`)
+    await how.part!({ waits: "person" })
+    await Promise.race([back.promise, new Promise((_, no) => how.signal!.addEventListener("abort", () => no(new OutcomeUnknown()), { once: true }))])
+    await how.part!({ waits: null })
+    return answer(what, how)
+  } }
+  waits(h.fenirs, "here")
+  waits(hers, "app")
+  await h.app(ana.secret, (_s, what, how) => hers.answer(what, how))
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  const heard: unknown[] = [], acting = h.browser.act(ana.a, ana.chat, { do: "click", ref: "e1", page: 1 }, undefined, (on) => { heard.push(on) })
+  await until("that it waits", () => h.browser.waited(ana.a, ana.chat))
+  assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), true)
+  await until("it there", () => did.length === 2)
+  assert.ok(h.browser.waited(ana.a, ana.chat))
+  back.resolve()
+  const d = await acting
+  assert.deepEqual([did, d.done, d.page?.number], [["here click", "app read"], "unknown", 1])
+  assert.match(d.why!, /moved[^]*Decide again/)
+  assert.deepEqual([heard[0], heard.at(-1)], ["person", null])
 })

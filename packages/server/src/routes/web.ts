@@ -9,7 +9,7 @@ function given(x: unknown): GivenWeb {
   return {
     ...yes("on"), ...yes("outside"), ...(b.service === undefined ? {} : { service: oneOf(b.service, "service", webServices) }),
     ...Object.fromEntries((["key", "searxng", "firecrawl"] as const).flatMap((k) => (b[k] === undefined ? [] : [[k, maybe(b[k], (v) => text(v, k))]]))),
-    ...(b.limit === undefined ? {} : { limit: maybe(b.limit, (v) => integer(v, "limit")) }), ...(b.home === undefined ? {} : { home: list(b.home, "home", (n) => text(n, "network")) }),
+    ...(b.limit === undefined ? {} : { limit: maybe(b.limit, (v) => integer(v, "limit")) }), ...(b.browsers === undefined ? {} : { browsers: b.browsers === "auto" ? "auto" : maybe(b.browsers, (v) => integer(v, "browsers")) }), ...(b.home === undefined ? {} : { home: list(b.home, "home", (n) => text(n, "network")) }),
     ...(b.was === undefined ? {} : { were: list(b.was, "was", (n) => text(n, "network")) }),
   }
 }

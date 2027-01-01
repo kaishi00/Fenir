@@ -6,7 +6,7 @@ import { Icon } from "../icon.tsx"
 import { rise } from "../motion.ts"
 import { rich, say } from "../words.ts"
 import { Asks, BotBrowser } from "./browser.tsx"
-import { noteTaken } from "./watching.ts"
+import { noteTaken, turn as giveBack } from "./watching.ts"
 
 type Stand = { address: string; title: string; tab: number; tabs: number; all: { title: string; address: string }[]; turn: "bot" | "person"; waits: boolean; paused: boolean; goesOn?: number; asks?: string; words?: string }
 type Told = { chat: string; stand?: Stand; away?: true; problem?: string }
@@ -48,7 +48,11 @@ export function AppBrowser({ app, chat, bot }: { app: App; chat: string; bot: Bo
   }, [app])
   const s = now.stand, who = !s ? "" : s.paused ? "paused" : s.turn === "bot" ? "bot" : s.waits ? "soon" : "person", was = useRef(who)
   useLayoutEffect(() => { if (was.current !== who) { was.current = who; rise(bar.current) } }, [who])
-  const act = (input: object) => void app.browser({ do: "input", input }), turn = (to: "bot" | "person") => void app.browser({ do: "turn", turn: to })
+  const act = (input: object) => void app.browser({ do: "input", input }), turn = async (to: "bot" | "person") => {
+    await app.browser({ do: "turn", turn: to })
+    // What waits in the chat hears it from Fenir. If it can't be told now, the chat still asks.
+    if (to === "bot") await giveBack(chat, to).catch(() => {})
+  }
   if (now.problem) return <div className="browser"><p role="alert"><b>{say("There’s nothing to see.")}</b> <span className="muted">{now.problem}</span></p><div><button type="button" className="button" onClick={() => setAgain((n) => n + 1)}>{say("Try again")}</button></div></div>
   // Until it can come here it is seen where it is.
   if (now.away) return <div className="browser"><p className="small muted">{say("{name} is in the middle of something, so its browser comes here once it’s done. Until then you see pictures of it.", { name: bot.name })}</p><BotBrowser chat={chat} bot={bot} /></div>
@@ -68,8 +72,8 @@ export function AppBrowser({ app, chat, bot }: { app: App; chat: string; bot: Bo
     {s && <div className="whose-turn" ref={bar}>
       <Who who={who} name={bot.name} ends={ends} />
       <div className="buttons">
-        {who === "soon" && <button type="button" className="button" onClick={() => turn("bot")}>{say("Go on now")}</button>}
-        <button type="button" className="button first" onClick={() => turn(s.paused ? "bot" : "person")}>{s.paused ? say("Let {name} go on", { name: bot.name }) : say("Pause", "a bot that uses the browser")}</button></div>
+        {who === "soon" && <button type="button" className="button" onClick={() => void turn("bot")}>{say("Go on now")}</button>}
+        <button type="button" className="button first" onClick={() => void turn(s.paused ? "bot" : "person")}>{s.paused ? say("Let {name} go on", { name: bot.name }) : say("Pause", "a bot that uses the browser")}</button></div>
     </div>}
   </div>
 }

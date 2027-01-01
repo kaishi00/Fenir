@@ -120,11 +120,11 @@ export type Waiting = { id: string; text: string; how: "steer" | "queue"; held: 
  */
 export const hows = ["steer", "interrupt", "queue"] as const
 export type How = (typeof hows)[number]
-const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", "stopped"] as const, reasons = ["limit", "model", "person", "approval", "stopped-twice", "others", "unsaid", "before", "nothing"] as const
+const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", "stopped"] as const, reasons = ["limit", "model", "person", "approval", "browser", "stopped-twice", "others", "unsaid", "before", "nothing"] as const
 /**
  * Work that a bot does by itself, in a conversation of its own. `from`: the chat it belongs to. `goal`: what it is to do, as it was when it began.
  * `state`: a task says itself how it came out, since an answer that ended doesn't mean that the work is done. "partly": what it reported says what is missing.
- * `why`: what it waits for: more tokens, a model that is at its limit, an answer from the person, their yes to something that it asked first, their word after the server stopped twice in the same step, or other tasks that it begins after. "unsaid", with "partly": it ended without saying how it came out. "before", with "failed": it never began, since one of those isn't done. "nothing", with "done": a run of a scheduled task that had nothing to tell.
+ * `why`: what it waits for: more tokens, a model that is at its limit, an answer from the person, their yes to something that it asked first, its browser, which they have, their word after the server stopped twice in the same step, or other tasks that it begins after. "unsaid", with "partly": it ended without saying how it came out. "before", with "failed": it never began, since one of those isn't done. "nothing", with "done": a run of a scheduled task that had nothing to tell.
  * `until`: when it goes on by itself, if it does. `used` of at most `most` tokens, as far as anybody knows. `most`: null for as many as it needs, or for what its group may use. `ended`: null while it isn't.
  * `schedule`: only for a run of a scheduled task, which one it is.
  * `last`: how the last thing that it wrote begins, for a list. `group`: what its bot started for one thing, if it is one of several. `waits`: the tasks that it waits for now.
@@ -182,7 +182,7 @@ export type Space = { person: string; name: string; used: number; limit: number 
  * What Fenir did beside answering, for the person to see and take back. An app skips one it doesn't know.
  * `text`: null once it was forgotten. `count`: in how many places it was said. `until`: how long it can be undone, null once it can't.
  */
-const approvable = ["command", "site", "doubt", "resume", "file"] as const, commandStates = ["waiting", "running", "ended", "stopped", "refused", "unknown"] as const
+const approvable = ["command", "site", "doubt", "resume", "file", "browser"] as const, commandStates = ["waiting", "running", "ended", "stopped", "refused", "unknown"] as const
 /** The kinds of yes. The last two are answers about a command that nobody knows the end of: it did what it was to do, or it didn't and may run once more. */
 export const yeses = ["once", "chat", "always", "happened", "again"] as const
 export type Did =
@@ -190,9 +190,9 @@ export type Did =
   | { kind: "remembered"; memory: string; text: string | null; undone: boolean; source?: Source; now?: string }
   | { kind: "forgot"; forget: string; count: number; until: number | null; undone: boolean }
   | { kind: "searched" }
-  /** It used its browser. `queued`: it waits for one, because as many run already as may. */
-  | { kind: "browsed"; queued?: true }
-  /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. A "site" is what a contained command wants to reach, several with a space between them. A "file" goes to a page: `value` has the site, the file's ID and its name. "doubt": nobody knows how a command ended. `command`: the one that those two are about. "resume": it wants a task that was stopped to go on. `value`: that task, `command`: what it passes on to it. */
+  /** It used its browser. `queued`: it waits for one, because as many run already as may. `yours`: it waits until the person, who has it, gives it back. */
+  | { kind: "browsed"; queued?: true; yours?: true }
+  /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. A "site" is what a contained command wants to reach, several with a space between them. A "file" goes to a page: `value` has the site, the file's ID and its name. "doubt": nobody knows how a command ended. `command`: the one that those two are about. "browser": the person is to do something in its browser, such as signing in, and has it meanwhile. "resume": it wants a task that was stopped to go on. `value`: that task, `command`: what it passes on to it. */
   | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; command?: string; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
   /** It ran a command on Fenir's computer, or wants to. As that is now. `text`: exactly what, null once it was forgotten. `boxed`: it could only change its chat's own folder, and reach the `sites`. `code`: how it ended, once it did. `why`: why it was refused, or what it waits for. `output`: of a long one the beginning and the end, `tail`. `rest`: whether all of it can be had, or nobody can read more than that. */
   | { kind: "command"; id: string; text: string | null; boxed: boolean; sites: string[]; state: (typeof commandStates)[number]; code: number | null; why: string | null; output: { head: string; tail: string; bytes: number } | null; rest?: "saved" | "lost" }
@@ -348,7 +348,7 @@ export function parseDid(x: unknown): Did | undefined {
     case "forgot": return { kind: d.kind, forget: id(d.forget, "forget"), count: integer(d.count, "count"), until: d.until === null ? null : integer(d.until, "until"), undone: d.undone === true }
     case "task": return { kind: d.kind, task: id(d.task, "task"), title: text(d.title, "title"), state: oneOf(d.state, "state", taskStates) }
     case "searched": return { kind: d.kind }
-    case "browsed": return { kind: d.kind, ...(d.queued === true ? { queued: true } : {}) }
+    case "browsed": return { kind: d.kind, ...(d.queued === true ? { queued: true } : {}), ...(d.yours === true ? { yours: true } : {}) }
     case "approval": return !approvable.some((of) => of === text(d.of, "of")) ? undefined : {
       kind: d.kind, id: id(d.id), of: oneOf(d.of, "of", approvable), value: text(d.value, "value"), title: text(d.title, "title"), may: list(d.may, "may", (x) => oneOf(x, "may", yeses)),
       ...(d.command === undefined ? {} : { command: text(d.command, "command") }),
@@ -522,11 +522,11 @@ export const webServices = ["parallel", "searxng"] as const
 /**
  * How bots search the web, as this person sees it. `limit`: searches a day for each person. `today`, `month`: how often theirs searched, `month` in the
  * last 30 days. `note`: what to know before turning it on. `owner`: the rest, which only the owner gets. `key`: the end of Parallel's, null without one.
- * `home`: networks that are home too. `people`: how often those of each person searched, never what for.
+ * `home`: networks that are home too. `browsers`: how many of the bots' browsers run at once on Fenir's computer, null for no fixed number. `people`: how often those of each person searched, never what for.
  */
 export type Web = {
   on: boolean; service: (typeof webServices)[number]; limit: number | null; today: number; month: number; note: string
-  owner: { key: string | null; searxng: string | null; firecrawl: string | null; home: string[]; people: { person: string; today: number; month: number }[] } | null
+  owner: { key: string | null; searxng: string | null; firecrawl: string | null; home: string[]; browsers: "auto" | number | null; people: { person: string; today: number; month: number }[] } | null
 }
 export function parseWeb(x: unknown): Web {
   const w = object(x, "web"), or = <T>(v: unknown, f: (v: unknown) => T): T | null => (v === null ? null : f(v))
@@ -536,7 +536,7 @@ export function parseWeb(x: unknown): Web {
     on: w.on, service: oneOf(w.service, "service", webServices), limit: or(w.limit, (v) => integer(v, "limit")), ...counts(w), note: text(w.note, "note"),
     owner: or(w.owner, (y) => {
       const o = object(y, "owner"), some = (k: "key" | "searxng" | "firecrawl") => or(o[k], (v) => text(v, k))
-      return { key: some("key"), searxng: some("searxng"), firecrawl: some("firecrawl"), home: list(o.home, "home", (n) => text(n, "network")), people: list(o.people, "people", (z) => { const p = object(z, "person"); return { person: id(p.person, "person"), ...counts(p) } }) }
+      return { key: some("key"), searxng: some("searxng"), firecrawl: some("firecrawl"), home: list(o.home, "home", (n) => text(n, "network")), browsers: o.browsers === undefined || o.browsers === "auto" ? "auto" : or(o.browsers, (v) => integer(v, "browsers")), people: list(o.people, "people", (z) => { const p = object(z, "person"); return { person: id(p.person, "person"), ...counts(p) } }) }
     }),
   }
 }

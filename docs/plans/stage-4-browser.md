@@ -41,15 +41,16 @@ Profiles and pages of deleted bots and chats are removed at once, or before the 
 
 ## In a chat
 
-- Each bot has a switch, "Its own browser", off at first. The tool is there only for people whose runner on Fenir's own
-  computer is there and can keep a browser apart. Today that is Linux. Everywhere else it is refused, not only hidden.
-  Whether Chromium is installed and the box works is tried at every start. If not, nothing starts, and the first use says why.
+- Each bot has a switch, "Its own browser", on unless the person turns it off (Eric, 2027-01-01). The tool is there only
+  where a browser can be kept apart: on Fenir's own computer if that is Linux, or in the person's app. Everywhere else it
+  is refused, not only hidden. Whether Chromium is installed and the box works is asked of that computer now and then, so a
+  bot has no tool that can't work, and tried at every start. If not, nothing starts.
 - A bot clicks and types on every site without asking, also where its browser is signed in as the person (Eric,
   2026-12-31). The person can watch, take over or stop it at any moment, and turn its browser off.
 - What a page offers for download becomes a file below the bot's answer, of any kind and up to 25 MB, as for files that a
   person adds. The browser's process takes it in, the server fetches it in pieces, and then it is gone from there. The bot
-  reads it by its code with `read`, if Fenir can read that kind, and what is in it counts as what the page says. At most
-  ten wait at once, so that a page can't fill the computer. What the bot must not read on a page is hidden from it in the
+  reads it by its code with `read`, if Fenir can read that kind, and what is in it counts as what the page says. So
+  that a page can't fill the computer, at most 100 wait at once, and none is taken in when less than 1 GB is free there. What the bot must not read on a page is hidden from it in the
   file's text too. The person's file stays as it came. A slow one comes with the bot's next look at the page.
 - With `attach` a bot gives a page a file by its code or name: one that its person gave it, that it made or that it
   downloaded, never another person's or another bot's. It works for a file field and for a button that opens one.
@@ -73,15 +74,26 @@ Profiles and pages of deleted bots and chats are removed at once, or before the 
   is dropped, because the page may be another one by then. Whoever closes the view still has the browser, and the line
   above the message box says so.
 
-- An answer waits at most 30 minutes for the browser. Then the bot says that it waits, and its chat remembers that
-  (`chats.waits`). Giving the browser back lets it go on by itself, in a chat and in a task: Fenir tells it to read the
-  page first and to decide again. What it had asked for before is never done, and it counts as no word of the person's.
-  It doesn't go on if the person stopped it or turned its browser off meanwhile, or if its task has ended.
+- An answer waits for the browser for as long as the person has it. Nothing is asked of a model meanwhile, and a task
+  leaves its place to another (`waiting`, `browser`). It ends when the person gives the browser back, lets the bot go on
+  without it, writes to it, or stops it. If the connection breaks, it waits on and looks again afterwards.
+- A bot asks for what only the person can do, such as signing in, with `ask`: they get the browser and a question in the
+  chat, and it goes on when they say that it's done or give the browser back. It never takes the browser back by itself
+  while they sign in, in the app neither.
+- What it had asked for before is never done. It decides again from a new look at the page. If its answer ended
+  meanwhile, as when the server stopped, its chat remembers that it waited (`chats.waits`), and giving the browser back
+  lets it go on: Fenir tells it to read the page first, which counts as no word of the person's. It doesn't go on if the
+  person stopped it or turned its browser off meanwhile, or if its task has ended.
 
-- Two browsers run at once for everyone who shares Fenir's own computer, and two more for its owner, whose bots have a runner
-  of their own. The next one waits its turn, first come first served. One that nobody has used for a minute is stopped for
-  it, and its pages are there again when it is next used. Whoever waits sees why, in the chat and in the live view. After ten
-  minutes the bot hears that none became free. A page that someone watches counts as used.
+- As many browsers run at once on Fenir's own computer as fit into a quarter of its memory, at 350 MB each and two at least
+  (Eric, 2027-01-01: no fixed number, and the host is never at risk). The owner sets another number, or none, in Settings.
+  Whatever is set, no further one starts when the memory is almost used up. The owner's bots have a runner of their own, so
+  theirs are counted apart from everyone else's. The next one waits its turn, first come first served. One that nobody has used for a minute is stopped for
+  it, and its pages are there again when it is next used. Whoever waits sees why, in the chat and in the live view, and
+  waits until one is free. A page that someone watches counts as used.
+- A bot and its person open as many tabs as they want. Only tabs that pages open by themselves are limited, to eight a chat,
+  because a page can open any number. When a browser starts again, four of its tabs load at a time, the one in front first.
+- `type` takes up to 200,000 characters in one step. Anything longer goes to the page as a file.
 
 ## Still to come
 

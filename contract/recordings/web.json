@@ -65,7 +65,7 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
+      "browser": true,
       "commands": "contained"
      }
     ]
@@ -192,6 +192,7 @@
      "searxng": null,
      "firecrawl": null,
      "home": [],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -223,6 +224,7 @@
      "searxng": null,
      "firecrawl": null,
      "home": [],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -264,6 +266,7 @@
      "searxng": null,
      "firecrawl": null,
      "home": [],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -305,6 +308,7 @@
      "searxng": null,
      "firecrawl": null,
      "home": [],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -347,6 +351,7 @@
      "searxng": "http://garden.example/searx",
      "firecrawl": null,
      "home": [],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -403,6 +408,7 @@
      "searxng": "http://garden.example/searx",
      "firecrawl": "http://garden.example/draw",
      "home": [],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -449,6 +455,7 @@
      "home": [
       "203.0.113.0/24"
      ],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -511,6 +518,7 @@
      "home": [
       "203.0.113.0/24"
      ],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -556,7 +564,7 @@
      },
      "notices": true,
      "web": false,
-     "browser": false,
+     "browser": true,
      "commands": "contained"
     }
    }
@@ -582,7 +590,7 @@
        },
        "notices": true,
        "web": false,
-       "browser": false,
+       "browser": true,
        "commands": "contained"
       }
      }
@@ -614,7 +622,7 @@
      },
      "notices": true,
      "web": true,
-     "browser": false,
+     "browser": true,
      "commands": "contained"
     }
    }
@@ -640,7 +648,7 @@
        },
        "notices": true,
        "web": true,
-       "browser": false,
+       "browser": true,
        "commands": "contained"
       }
      }
@@ -3690,6 +3698,7 @@
      "home": [
       "203.0.113.0/24"
      ],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",

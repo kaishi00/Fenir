@@ -51,7 +51,7 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
+      "browser": true,
       "commands": "contained"
      }
     ]
@@ -228,7 +228,7 @@
      },
      "notices": true,
      "web": true,
-     "browser": false,
+     "browser": true,
      "commands": "contained"
     }
    }
@@ -257,7 +257,7 @@
        },
        "notices": true,
        "web": true,
-       "browser": false,
+       "browser": true,
        "commands": "contained"
       }
      }

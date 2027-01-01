@@ -65,7 +65,7 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
+      "browser": true,
       "commands": "contained"
      },
      {
@@ -80,7 +80,7 @@
       "face": null,
       "notices": true,
       "web": true,
-      "browser": false,
+      "browser": true,
       "commands": "contained"
      }
     ]
@@ -171,7 +171,7 @@
      },
      "notices": true,
      "web": true,
-     "browser": false,
+     "browser": true,
      "commands": "contained"
     }
    }
@@ -200,7 +200,7 @@
        },
        "notices": true,
        "web": true,
-       "browser": false,
+       "browser": true,
        "commands": "contained"
       }
      }
@@ -235,7 +235,7 @@
      "face": null,
      "notices": true,
      "web": true,
-     "browser": false,
+     "browser": true,
      "commands": "contained"
     }
    }
@@ -261,7 +261,7 @@
        "face": null,
        "notices": true,
        "web": true,
-       "browser": false,
+       "browser": true,
        "commands": "contained"
       }
      }
@@ -1357,7 +1357,7 @@
      "face": null,
      "notices": true,
      "web": true,
-     "browser": false,
+     "browser": true,
      "commands": "contained"
     }
    }
@@ -1383,7 +1383,7 @@
        "face": null,
        "notices": true,
        "web": true,
-       "browser": false,
+       "browser": true,
        "commands": "contained"
       }
      }
@@ -1607,7 +1607,7 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
+      "browser": true,
       "commands": "contained"
      },
      {
@@ -1625,7 +1625,7 @@
       "face": null,
       "notices": true,
       "web": true,
-      "browser": false,
+      "browser": true,
       "commands": "contained"
      }
     ]

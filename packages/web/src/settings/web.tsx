@@ -12,6 +12,7 @@ import { secret, unfolds, useSend } from "./adder.tsx"
 import { get, put, refresh, useList } from "./lists.ts"
 import { Allow, Line } from "./models.tsx"
 import { Said } from "./settings.tsx"
+import { number, say } from "../words.ts"
 
 type Owner = NonNullable<Web["owner"]>
 /** Only what differs is sent, and the server answers with all that counts now. */
@@ -33,7 +34,7 @@ export function WebPage({ me }: { me: Me }) {
       <p className="small muted">{always}</p>
       {me.role !== "owner" && (w.on || w.month > 0) && <p className="small">{often(w)}{w.limit === null ? "" : `. At most ${times(w.limit)} a day`}</p>}
     </section>
-    {w.owner && <><Services of={w} owner={w.owner} /><Limits of={w} owner={w.owner} /><Home owner={w.owner} /></>}
+    {w.owner && <><Services of={w} owner={w.owner} /><Limits of={w} owner={w.owner} /><Browsers owner={w.owner} /><Home owner={w.owner} /></>}
   </>
 }
 
@@ -120,6 +121,29 @@ function Limit({ now, onDone, onClose }: { now: number | null; onDone: (words: s
     <p className="problem" role="alert">{problem}</p>
     <Submit busy={busy ? (taking ? "Taking it away" : "Saving") : undefined} beside={!busy && <button type="button" className="text-button" onClick={onClose}>Cancel</button>}>Save the limit</Submit>
     {now !== null && !busy && <div className="buttons"><button type="button" className="text-button" onClick={() => go(null)}>No limit</button></div>}
+  </form>
+}
+
+/** How many browsers of bots run at once on Fenir's computer. */
+function Browsers({ owner: { browsers: now } }: { owner: Owner }) {
+  const [open, setOpen] = useState(false), [said, setSaid] = useState(""), opener = useRef<HTMLButtonElement>(null)
+  const done = (words: string) => { flushSync(() => { setOpen(false); setSaid(words) }); requestAnimationFrame(() => opener.current?.focus()) }
+  return <section className="part"><h2>{say("Browsers at the same time")}</h2>
+    <p className="muted">{now === "auto" ? say("Fenir runs as many of the bots’ browsers at once as fit well into its computer’s memory.") : now === null ? say("There’s no fixed number of browsers that run at once.") : say("Fenir runs {n, plural, one {# browser} other {# browsers}} at once.", { n: now })} {say("Each takes about {n} MB. A bot that has to wait for one goes on as soon as one is free. When the memory is almost used up, the next one waits whatever you choose here.", { n: number(350) })}</p>
+    <p className="muted">{say("Your own bots’ browsers and those of everyone else are counted apart. Browsers in the Fenir app on someone’s own computer don’t count.")}</p>
+    {open ? <AtOnce now={now} onDone={done} onClose={() => done("")} /> : <div><button type="button" className="button" ref={opener} onClick={() => { setOpen(true); setSaid("") }}>{say("Change how many run")}</button></div>}
+    <Said>{said}</Said>
+  </section>
+}
+function AtOnce({ now, onDone, onClose }: { now: Owner["browsers"]; onDone: (words: string) => void; onClose: () => void }) {
+  const [n, setN] = useState(typeof now === "number" ? String(now) : ""), input = useRef<HTMLInputElement>(null), to = useRef<Owner["browsers"]>(now)
+  const { busy, problem, setProblem, send } = useSend(() => change({ browsers: to.current }), () => onDone(say("How many browsers run at once is saved.")))
+  const go = (browsers: Owner["browsers"], e?: React.FormEvent) => { if (busy) return e?.preventDefault(); to.current = browsers; send(e) }
+  return <form className="unfolds" ref={unfolds} onSubmit={(e) => { const count = /^\s*\d+\s*$/.test(n) ? Number(n) : 0; if (count > 0 && Number.isSafeInteger(count)) return go(count, e); e.preventDefault(); setProblem(say("Type a whole number, from 1 on.")); input.current?.focus() }}>
+    <Field label={say("Browsers that run at once")} ref={input} value={n} onChange={setN} inputMode="numeric" autoComplete="off" placeholder="4" />
+    <p className="problem" role="alert">{problem}</p>
+    <Submit busy={busy ? say("Saving", "a button, while it saves") : undefined} beside={!busy && <button type="button" className="text-button" onClick={onClose}>{say("Cancel", "a button that closes a form")}</button>}>{say("Save this number")}</Submit>
+    {!busy && <div className="buttons">{now !== "auto" && <button type="button" className="text-button" onClick={() => go("auto")}>{say("Let Fenir decide")}</button>}{now !== null && <button type="button" className="text-button" onClick={() => go(null)}>{say("No fixed number")}</button>}</div>}
   </form>
 }
 
