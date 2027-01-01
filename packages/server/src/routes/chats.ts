@@ -85,6 +85,8 @@ route("message-send", "POST", "/v1/chats/:chat/messages", (c) => {
   if (typeof b.zone === "string" && sent.created >= at) c.schedules.seen(a, zone) // one that is sent again says nothing new
   return "from" in sent ? { message: sent } : { waiting: sent, chat: c.chats.get(a, c.params.chat!) }
 })
+/** How an answer came about, step by step. */
+route("message-steps", "GET", "/v1/chats/:chat/messages/:message/steps", (c) => ({ steps: c.chats.steps(account(c), c.params.chat!, c.params.message!) }))
 /** One that waits for the bot to be done. With "queue" it goes on waiting, or goes now if the bot is done. */
 route("waiting-change", "PATCH", "/v1/chats/:chat/waiting/:message", (c) => ({ chat: c.answers.changeWaiting(account(c), c.params.chat!, c.params.message!, ...wayIn(object(c.body, "body"))) }))
 /** `files=drop`: its files go with it. */

@@ -23,8 +23,8 @@ export type Whole = "shown" | "coming" | "saved" | "lost"
 /** `code`: what the tool `read` knows the whole output by, once it is saved. */
 export type View = { id: string; state: State; outcome?: Outcome; output?: Output; whole?: Whole; code?: string; connection: Connection; waiting?: string }
 
-/** What a chat's command says of its place in there. `id`: made by whoever asks, so that the same one never starts a second. `part`: the call in the answer `message` that it came from. */
-export type Asked = { id: string; message: string; part: number }
+/** What a chat's command says of its place in there. `id`: made by whoever asks, so that the same one never starts a second. `part`: the call in the answer `message` that it came from, if one asked for it. */
+export type Asked = { id: string; message?: string; part?: number }
 
 export class Refused extends Told {}
 
@@ -178,6 +178,8 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
 
     /** Why this may not run there for this person, before anyone is asked about it. */
     refuses: (a: Access, c: Pick<Command, "level" | "hosts" | "timeoutMs">): string | undefined => refusal(server, a.person, c),
+    /** These were deleted, so whoever waits for one is told at once. */
+    gone(ids: string[]): void { for (const id of ids) for (const f of [...watching.get(id) ?? []]) f() },
     /** Its state, as soon as `enough` says so, but no later than after `ms`, or once one of `ends` says that nobody waits any more. It asks no model and nobody's computer. */
     async wait(a: Access, id: string, enough: (v: View) => boolean, ms: number, ends: AbortSignal[]): Promise<View> {
       const over = AbortSignal.any([...ends, AbortSignal.timeout(Math.max(0, Math.round(ms)))])
@@ -194,8 +196,8 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
         }
       }
     },
-    /** Those of a chat that haven't ended, the last one first. */
-    open: (a: Access, chat: string): string[] => server.space(a).prepare("SELECT id FROM commands WHERE chat = ? AND state <> 'settled' ORDER BY created DESC, rowid DESC").all(chat).map((r) => r.id as string),
+    /** Those that a chat asked for and that haven't ended, the last one first. What a schedule of its bot runs isn't its own. */
+    open: (a: Access, chat: string): string[] => server.space(a).prepare("SELECT id FROM commands WHERE chat = ?1 AND command ->> 'job' = ?1 AND state <> 'settled' ORDER BY created DESC, rowid DESC").all({ 1: chat }).map((r) => r.id as string),
 
     /** One answer, without waiting. Everything it says is saved before it returns. */
     sync(runner: string, r: SyncRequest): SyncResponse {

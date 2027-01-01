@@ -93,6 +93,7 @@ if (args[0] === "auth") {
       if (ask === "wait") { write("So far"); await after(60_000) }
       if (ask === "too long") { write("Cut"); stop("max_tokens"); await after(2000); note({ again: true }) }
       if (calls) {
+        for (const thinking of ["", "They want ", "a note."]) event(thinking ? { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking } } : { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking } })
         write("Let me see.")
         for (let i = 1; i <= (calls[1] === "calls" ? 2 : 1); i++) {
           const json = JSON.stringify({ text: calls[3]! }), known = listed.some((t) => t.name === calls[2])
