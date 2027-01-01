@@ -532,6 +532,60 @@ describe("what a copy begins from", { tags: ["code.newest"], skip: windows && "t
     }
   })
 
+  test("a folder's branch can be from another remote, and from a branch with another name", async (t) => {
+    const h = kitchen(t), { far } = github(t, h)
+    g(h.at, "remote", "add", "up", far)
+    g(h.at, "push", "-q", far, "main:trunk")
+    pushed(t, far, { "news.txt": "news\n" })
+    g(far, "update-ref", "refs/heads/trunk", "refs/heads/main")
+    g(far, "update-ref", "refs/heads/main", "refs/heads/main~1")
+    g(h.at, "config", "branch.main.remote", "up")
+    g(h.at, "config", "branch.main.merge", "refs/heads/trunk")
+    g(h.at, "remote", "remove", "origin")
+    const made = await h.make("t1")
+    assert.ok(made.head && made.older === undefined)
+    assert.ok(has(h, "t1", "news.txt"))
+  })
+
+  test("an address can be a path beside the folder's own files", async (t) => {
+    const h = kitchen(t), { far } = github(t, h)
+    pushed(t, far, { "news.txt": "news\n" })
+    fs.cpSync(far, path.join(h.at, "repos", "upstream.git"), { recursive: true })
+    g(h.at, "remote", "set-url", "origin", "repos/upstream.git")
+    const made = await h.make("t1")
+    assert.ok(made.head && made.older === undefined)
+    assert.ok(has(h, "t1", "news.txt"))
+  })
+
+  test("only what the person's folder has is there after a task's changes came in", async (t) => {
+    const h = kitchen(t), { far } = github(t, h)
+    await h.make("t1")
+    pushed(t, far, { "news.txt": "news\n", "src/tea.txt": "theirs\n" })
+    await h.file("t1", { do: "write", path: "src/tea.txt", text: "mine\n" })
+    assert.deepEqual(await h.run({ do: "bring", now: (await h.run({ do: "save", chat: "t1" })).now, branch: "fenir/t1", title: "Tea" }), { into: "main" })
+    assert.equal(textOf(path.join(h.at, "src", "tea.txt")), "mine\n")
+    assert.ok(!fs.existsSync(path.join(h.at, "news.txt")))
+  })
+
+  test("two with no history in common don't go together, and it says so", async (t) => {
+    const h = kitchen(t), { far } = github(t, h)
+    g(h.at, "checkout", "-q", "--orphan", "other")
+    g(h.at, "commit", "-q", "-m", "Another beginning")
+    g(h.at, "push", "-q", "-f", far, "other:main")
+    g(h.at, "checkout", "-q", "main")
+    const made = await h.make("t1")
+    assert.ok(made.head)
+    assert.match(JSON.stringify(made.from), /no history in common/)
+  })
+
+  test("one whose answer was lost says again that it is from older code", async (t) => {
+    const h = kitchen(t)
+    broken(github(t, h), "ssh: Could not resolve host github.com")
+    const make = () => h.run({ do: "make", chat: "t1", nr: 1, branch: "fenir/t1", begin: "new", older: true }), one = await make()
+    assert.ok(one.older)
+    assert.deepEqual(await make(), one)
+  })
+
   test("a branch that only the folder has is its newest state", async (t) => {
     const h = kitchen(t)
     github(t, h)

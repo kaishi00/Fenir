@@ -3,6 +3,7 @@
 // (packages/runner/src/code.ts). A copy is made when a task first needs it, and again after
 // it was cleared. Its number is saved before that is asked for, so the same one is never made twice.
 import { randomUUID } from "node:crypto"
+import { setTimeout as pause } from "node:timers/promises"
 import { hasPublicName } from "@fenir/home"
 import { object, parseChanges, parseHanded, parsePatch, text, type Changes, type Did, type Handed, type Handing, type Repository } from "@fenir/protocol"
 import { closing as shutting, type AskPerson } from "../approvals.ts"
@@ -38,7 +39,7 @@ function filesOf(all: string[]): string[] {
 const keepsOf = (x: number | null) => { if (x !== null && (!Number.isSafeInteger(x) || x < 1)) throw new Refused("Copies stay for a day at least, or for as long as their tasks."); return x }
 const setupOf = (x: string) => { if (x.length > 2000 || x.includes("\0")) throw new Refused("The set-up command can have at most 2,000 characters."); return x.trim() }
 
-export function openWork(server: Server, chats: Chats, commands: Commands, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, tasks: Tasks, o: { levelOf(a: Access, chat: string): Level; asks: AskPerson; home(): string[]; changed(person: string): void; now?: (() => number) | undefined; clearEveryMs?: number | undefined }) {
+export function openWork(server: Server, chats: Chats, commands: Commands, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, tasks: Tasks, o: { levelOf(a: Access, chat: string): Level; asks: AskPerson; /** Takes back whether a chat may begin from an older state, since nobody has to answer that any more. */ withdraw(a: Access, chat: string): void; newestAgainMs?: number | undefined; home(): string[]; changed(person: string): void; now?: (() => number) | undefined; clearEveryMs?: number | undefined }) {
   const now = o.now ?? Date.now, closing = new AbortController()
   const isOwner = (a: Access) => server.db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role === "owner"
   const shown = (r: Row): Repository => ({ ...r, sites: JSON.parse(r.sites), files: JSON.parse(r.files) })
@@ -98,8 +99,22 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     at: string
     constructor(why: string, last: string, at: string, base: string) { super(`The newest state of ${base} can't be had now, so nothing was begun: ${why}`); this.why = why; this.last = last; this.at = at }
   }
-  const mayBeOlder = (db: Db, c: Copy) => db.prepare("SELECT 1 FROM handing WHERE chat = ? AND what = 'older' AND now = ?").get(c.chat, String(c.nr)) !== undefined
-  const asking = new Map<string, Promise<unknown>>()
+  /** A yes is for this copy, from this branch of this repository. */
+  const copyFrom = (c: Copy, r: Repository) => `${c.nr} ${r.base} ${r.folder ?? r.address}`
+  const mayBeOlder = (db: Db, c: Copy, r: Repository) => db.prepare("SELECT 1 FROM handing WHERE chat = ? AND what = 'older' AND now = ?").get(c.chat, copyFrom(c, r)) !== undefined
+  /** `declined`: by space and chat, the answer in which the person said no, so that the same isn't asked again until it ends, in however many parts it is written. */
+  const asking = new Map<string, Promise<unknown>>(), declined = new Map<string, string>()
+  const makeOnce = (a: Access, chat: string): Promise<void> => { const at = `${a.space}/${chat}`, one = making.getOrInsertComputed(at, () => alone(a, chat, () => make(a, chat)).finally(() => making.delete(at))); one.catch(() => {}); return one }
+  /** While the person is asked, it looks for the newest state again, later each time. Once that is there, nobody has to answer. */
+  async function triesAgain(a: Access, chat: string, signal: AbortSignal): Promise<void> {
+    for (let ms = o.newestAgainMs ?? 30_000; ; ms = Math.min(2 * ms, 15 * 60_000)) try {
+      await pause(ms, undefined, { signal, ref: false })
+      if (!chats.open(a).prepare("SELECT 1 FROM approvals x JOIN messages m ON m.id = x.message WHERE m.chat = ? AND x.of = 'older' AND x.answer IS NULL").get(chat)) return
+      await makeOnce(a, chat)
+      if (!signal.aborted) o.withdraw(a, chat)
+      return
+    } catch (e) { if (signal.aborted || e instanceof NotFound) return } // the question is still there
+  }
   /** Makes it from the newest state. If that can't be had, the person hears of it and says whether an older one will do. Nobody decides that for them. */
   async function begin(a: Access, chat: string, signal: AbortSignal): Promise<void> {
     const at = `${a.space}/${chat}`, gone = Promise.withResolvers<never>(), stop = () => gone.reject(signal.reason)
@@ -109,11 +124,12 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     try {
       for (;;) try {
         // It goes on when the one who asked is gone: whoever asks next needs it too.
-        const one = making.getOrInsertComputed(at, () => alone(a, chat, () => make(a, chat)).finally(() => making.delete(at)))
-        one.catch(() => {})
-        return await Promise.race([one, gone.promise])
+        return await Promise.race([makeOnce(a, chat), gone.promise])
       } catch (e) {
         if (!(e instanceof Older)) throw e
+        // They said yes while it was being tried without that.
+        const { db, c, r } = mine(a, chat)
+        if (mayBeOlder(db, c, r)) continue
         // Several tools can need the copy at once, and the person is asked once.
         await asking.getOrInsertComputed(at, () => askOlder(a, chat, e, signal).finally(() => asking.delete(at)))
       }
@@ -122,10 +138,17 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
   async function askOlder(a: Access, chat: string, e: Older, signal: AbortSignal): Promise<void> {
     const { db, c, r } = mine(a, chat), by = db.prepare("SELECT m.id, m.chat FROM messages m JOIN parts p ON p.message = m.id WHERE m.chat = ? AND m.id = ? AND p.call IS NOT NULL AND p.result IS NULL LIMIT 1").get(chat, writingIn(db, chat))
     if (!by) throw e
-    const message = by.id as string, part = Number(db.prepare("SELECT min(nr) AS nr FROM parts WHERE message = ? AND call IS NOT NULL AND result IS NULL").get(message)!.nr), what = { what: "older", now: String(c.nr) }
-    const said = await o.asks(a, chat, message, { of: "older", value: e.at, title: `The newest state of ${r.base} in ${r.name} can’t be had now. Begin from an older one?`, may: ["once"], later: { part, what, command: e.last ? `${e.why}\n\nThe newest that is here ends with: ${e.last}` : e.why } }, signal)
-    if (said !== "once") throw new Refused(said === "declined" ? `The person doesn't want this to begin from older code, so nothing was begun. ${e.message}. Say so, and go on once they write that it can be had.` : "The person wrote something instead of a yes, or stopped this, so nothing was begun. Read what they said.")
-    db.prepare("INSERT OR IGNORE INTO handing (chat, what, now) VALUES (?, ?, ?)").run(chat, what.what, what.now)
+    const no = `The person doesn't want this to begin from older code, so nothing was begun. ${e.message}. Say so, and go on once they write that it can be had.`, at = `${a.space}/${chat}`
+    const before = declined.get(at)
+    if (before === by.id || before !== undefined && !db.prepare("SELECT 1 FROM messages m, messages d WHERE d.id = ? AND m.chat = d.chat AND m.id <> ? AND m.created >= d.created AND iif(m.sender = 'model', m.state IS NOT 'steered', m.card ->> 'kind' IS NOT 'part')").get(before, by.id as string)) throw new Refused(no)
+    const message = by.id as string, part = Number(db.prepare("SELECT min(nr) AS nr FROM parts WHERE message = ? AND call IS NOT NULL AND result IS NULL").get(message)!.nr), what = { what: "older", now: copyFrom(c, r) }, over = new AbortController()
+    void triesAgain(a, chat, AbortSignal.any([signal, closing.signal, over.signal]))
+    const allow = (said: string) => { if (said === "once") db.prepare("INSERT OR IGNORE INTO handing (chat, what, now) VALUES (?, ?, ?)").run(chat, what.what, what.now) }
+    const again = "Fenir tries again by itself, and goes on once it can be had."
+    const said = await o.asks(a, chat, message, { of: "older", value: e.at, title: `The newest state of ${r.base} in ${r.name} can’t be had now. Begin from an older one?`, may: ["once"], later: { part, what, command: [e.why, again, ...(e.last ? [`The newest that is here ends with: ${e.last}`] : [])].join("\n\n") } }, signal, allow).finally(() => over.abort())
+    if (said === "declined") declined.set(at, message)
+    if (said === "withdrawn" && copyOf(db, chat)?.state === "there") return // the newest came meanwhile
+    if (said !== "once") throw new Refused(said === "declined" ? no : "The person wrote something instead of a yes, or stopped this, so nothing was begun. Read what they said.")
   }
   async function make(a: Access, chat: string): Promise<void> {
     let { db, c, r } = mine(a, chat)
@@ -139,7 +162,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     }
     if (commands.open(a, chat).length) throw new Refused("A command still runs in the copy from before. Wait for it, or stop it first.")
     // What came in has all that it began with, so it begins with the newest state alone then.
-    const made = object(await ask(a, { do: "make", ...about(r), chat, nr: c.nr, branch: c.branch, begin: c.saved ? "saved" : "new", ...(mayBeOlder(db, c) ? { older: true } : {}), ...(c.saved || c.nr === 1 ? { from: beginsWith(db, chat) } : {}) }), "copy")
+    const made = object(await ask(a, { do: "make", ...about(r), chat, nr: c.nr, branch: c.branch, begin: c.saved ? "saved" : "new", ...(mayBeOlder(db, c, r) ? { older: true } : {}), ...(c.saved || c.nr === 1 ? { from: beginsWith(db, chat) } : {}) }), "copy")
     if (made.head === undefined) throw new Older(text(made.older, "older"), text(made.last, "last"), text(made.at, "at"), r.base)
     const from = made.from === undefined ? null : JSON.stringify(made.from as Begun)
     if (made.older === undefined) olders.delete(`${a.space}/${chat}`)
@@ -249,6 +272,14 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
 
   return {
     list, repository, look, ready, changes, hand, isOwner, clear, away,
+    /** After a start, it goes on trying for those whose question is still open. */
+    start(): Promise<void> {
+      for (const p of server.db.prepare("SELECT id, space FROM people").all()) {
+        const a = server.access(p.id as string, p.space as string)
+        for (const { chat } of chats.open(a).prepare("SELECT DISTINCT m.chat FROM approvals x JOIN messages m ON m.id = x.message WHERE x.of = 'older' AND x.answer IS NULL").all()) void triesAgain(a, chat as string, closing.signal)
+      }
+      return everyone()
+    },
     /** For tests: after a chat or a repository is gone. */
     tidied: (a: Access) => tidying.get(a.space),
     /** Whether folders of Fenir's computer are theirs to name. */
@@ -335,7 +366,6 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
       const { r } = mine(a, chat)
       await ask(a, { do: "patch", ...about(r), chat, now: state }, { signal, part: (x) => part(Buffer.from(text(x, "part"), "base64")) })
     },
-    start: everyone,
     close(): void { closing.abort(); clearInterval(looking) },
   }
   function check(a: Access, sites: string[]): void {

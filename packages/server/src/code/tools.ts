@@ -42,8 +42,9 @@ export function codeTools(chats: Chats, work: Work, approvals: Approvals, tasks:
   // They answered after a restart. The yes is kept for exactly these changes, and the bot carries it out in a new answer.
   for (const kind of ["push", "merge", "older"] as const) approvals.late(kind, (a, db, r, said) => {
     const { part, what: x } = JSON.parse(r.later!) as Later
+    const came = kind === "older" && said === "withdrawn" && db.prepare("SELECT 1 FROM copies WHERE chat = ? AND state = 'there'").get(r.chat) !== undefined
     if (yes(said)) { const { now, what } = x as { now: string; what: string }; allow(db, r.chat, what, now) }
-    db.prepare("UPDATE parts SET result = ?, failed = ? WHERE message = ? AND nr = ? AND result IS NULL").run(yes(said) ? "The person allowed it. Call this again in the same way, and it is done." : no(said), Number(!yes(said)), r.message, part)
+    db.prepare("UPDATE parts SET result = ?, failed = ? WHERE message = ? AND nr = ? AND result IS NULL").run(came ? "The newest state could be had meanwhile, so your copy is there. Call this again." : yes(said) ? "The person allowed it. Call this again in the same way, and it is done." : no(said), Number(!yes(said) && !came), r.message, part)
     tasks.goesOn(db, r.chat)
     return () => { tasks.next(a) }
   })

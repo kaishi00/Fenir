@@ -456,7 +456,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     /** They answered. It goes on as soon as there is a place. */
     async placeFor(a: Access, chat: string, signal: AbortSignal): Promise<void> {
       const db = chats.open(a), at = `${a.space}/${chat}`, t = rowOf(db, chat)
-      if (!t || t.state === "running") return
+      if (!t || t.state === "running" || readersIn(db).has(chat)) return // one that only answers a question has no place
       const place = Promise.withResolvers<void>(), stop = () => place.reject(signal.reason)
       signal.throwIfAborted()
       places.set(at, place.resolve)

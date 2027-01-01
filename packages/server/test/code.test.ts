@@ -344,6 +344,47 @@ describe("a task whose newest code can't be had", { tags: ["code.newest"] }, () 
     assert.doesNotMatch(h.results(task)[0]!, /older/)
   })
 
+  test("goes on by itself once the newest can be had, and takes the question back", async (t) => {
+    const h = await home(t, { newestAgainMs: 100 })
+    nowhere(h)
+    await h.add()
+    const task = await h.task(...first), q = await h.open(task)
+    assert.match(q.command!, /Fenir tries again by itself/)
+    await new Promise((f) => setTimeout(f, 500)) // it was tried more than once, and the question stays
+    assert.equal((await h.open(task)).id, q.id)
+    g(h.dir, "clone", "-q", "--bare", h.dir, `${h.dir}-gone`)
+    assert.equal((await h.ended(task)).state, "done")
+    assert.ok(fs.existsSync(path.join(h.work(task), "a.txt")))
+    assert.doesNotMatch(h.results(task)[0]!, /older/)
+    assert.deepEqual((await h.cards("approval", task)).map((x) => x.answer), ["withdrawn"])
+  })
+
+  test("goes on by itself after a restart, too", async (t) => {
+    const h = await home(t, { newestAgainMs: 300 })
+    nowhere(h)
+    await h.add()
+    const task = await h.task(...first)
+    await h.open(task)
+    await h.restart()
+    h.steps.push(...first)
+    g(h.dir, "clone", "-q", "--bare", h.dir, `${h.dir}-gone`)
+    await h.ended(task)
+    assert.ok(fs.existsSync(path.join(h.work(task), "a.txt")))
+    assert.match(h.results(task)[0]!, /could be had meanwhile/)
+    assert.equal((await h.cards("approval", task)).length, 1)
+  })
+
+  test("a no counts for the whole answer", async (t) => {
+    const h = await home(t)
+    nowhere(h)
+    await h.add()
+    const task = await h.task(...first, ...first)
+    await h.say(await h.open(task), "declined")
+    await h.ended(task)
+    assert.equal(h.results(task).filter((r) => /doesn't want this to begin from older code/.test(r)).length, 2)
+    assert.equal((await h.cards("approval", task)).length, 1)
+  })
+
   test("begins nothing after a no, and asks again when the task goes on", async (t) => {
     const h = await home(t)
     nowhere(h)
