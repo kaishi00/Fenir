@@ -124,7 +124,7 @@ const shown = (m: Made): saves.Kept => ({ still: m.still, ...(m.moving ? { movin
 function set(bot: string, g: saves.Given | undefined): void {
   const { [bot]: before, ...rest } = given.get()
   given.set(g ? { ...rest, [bot]: g } : rest)
-  write({}, { bot, now: g, ...(before && (!g || g.id === before.id) ? { of: before.id } : {}) })
+  write({}, { bot, now: g?.how === "refused" ? undefined : g, ...(before && (!g || g.id === before.id) ? { of: before.id } : {}) })
 }
 /** Shows at once. `held`: the bot isn't made yet, and it goes once that is. Null takes the picture away. */
 export async function give(bot: string, made: Made | null, held = false): Promise<void> {

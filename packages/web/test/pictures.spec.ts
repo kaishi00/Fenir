@@ -279,6 +279,22 @@ test("a newer choice goes out also when the one before it is refused, and isn’
   await expect(face(page).locator("img")).toBeVisible()
 })
 
+test("a refusal says why, and is over after a reload", { tag: "@bot.picture" }, async ({ page, open }) => {
+  await open("own-bots", kiko)
+  await start(page)
+  await page.route(/\/v1\/bots\/[^/]+\/picture\?/, (r) => r.fulfill({ status: 409, json: { error: "This can't be a bot's picture." } }))
+  await pick(page, photo())
+  await button(page, "Use it").click()
+  await expect(page.getByText("It stays as it was.")).toBeVisible()
+  await expect(face(page).locator("img")).toHaveCount(0)
+  await page.waitForTimeout(500) // until it is saved
+  await page.reload()
+  if (!await profile(page).isVisible()) await button(page, "Profile").click()
+  await face(page).click()
+  await expect(page.getByRole("radiogroup", { name: "Shape" })).toBeVisible()
+  await expect(page.getByText("It stays as it was.")).toHaveCount(0)
+})
+
 test("a moving one stands still for whoever wants no motion, and isn’t even fetched", { tag: "@bot.picture" }, async ({ page, open }) => {
   await page.emulateMedia({ reducedMotion: "reduce" })
   const server = await open("own-bots", kiko), s = await start(page)
