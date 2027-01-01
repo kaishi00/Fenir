@@ -218,9 +218,11 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
       if (!chats.open(a).prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) throw new NotFound()
       if (!appAsks?.connected(app)) throw new Refused("This app isn't connected")
       const key = keyOf(a, bot), was = appOf(a, bot), d = doing.get(key)
-      if (was === app) return true
-      if (d && (d.now > 0 || now() - d.last < thinksMs)) return false
       const waits = chats.open(a).prepare("SELECT id FROM chats WHERE bot = ? AND waits = 1").all(bot).map((c) => c.id as string)
+      // The app shows who has it without asking here.
+      const told = async () => { for (const chat of waits) await ask(a, { do: "turn", bot, chat }); return true }
+      if (was === app) return told() // the last try can have ended before that
+      if (d && (d.now > 0 || now() - d.last < thinksMs)) return false
       for (const chat of waits) theirs.getOrInsertComputed(`${a.space} ${chat}`, () => was ?? here)
       bring(a, bot, app)
       known(a, bot) // the person can sign in there without Fenir hearing of it
@@ -235,9 +237,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
           return false
         }
       }
-      // The app shows who has it without asking here.
-      for (const chat of waits) await ask(a, { do: "turn", bot, chat })
-      return true
+      return told()
     },
     /** One that a page offered, whole. It is gone from there afterwards. `secrets`: what the bot must not read, which can be in it too. */
     async take(a: Access, chat: string, file: string, signal?: AbortSignal): Promise<{ data: Buffer; secrets: string[] }> {

@@ -130,6 +130,23 @@ test("what the person took stays theirs when the browser moves, so a bot that wa
   assert.deepEqual(seen, ["here person", "app person", "here again person"])
 })
 
+test("an app that couldn't be told yet that the person has the browser hears it before the browser counts as there", { tags: ["browser.app", "browser.takeover"] }, async (t) => {
+  const h = await home(t), { ana } = h
+  let turn = "bot", fails = true
+  await h.app(ana.secret, async (_s, what: any) => {
+    if (what.do === "takeOver") { if (fails) throw new Error("not now"); turn = "person" }
+    return what.do === "kept" ? [] : what.do === "turn" ? turn : null
+  })
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  h.chats.open(ana.a).prepare("UPDATE chats SET waits = 1 WHERE id = ?").run(ana.chat)
+  const into = () => h.browser.into(ana.a, ana.bot, ana.me.session)
+  for (let i = 0; i < 2; i++) await assert.rejects(into())
+  assert.equal(turn, "bot")
+  fails = false
+  assert.equal(await into(), true)
+  assert.equal(turn, "person")
+})
+
 test("it stays where it was if nobody knows whether it ended there, and can be asked for again", { tags: ["browser.app"] }, async (t) => {
   const h = await home(t), { ana } = h, app = await h.app(ana.secret), ask = h.runnerAsks.ask
   await until("the app", () => h.appAsks.connected(ana.me.session))
