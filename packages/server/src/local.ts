@@ -39,6 +39,7 @@ export function openLocal(server: Server, pairing: Pairing) {
     start(owner: string, address: string): void {
       if (child || closed) return
       const { secret } = pairing.local(owner, os.hostname(), process.platform)
+      if (!secret) return
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
       // Beside it first, since a runner may be reading it.
       fs.writeFileSync(`${identity}.new`, JSON.stringify({ address, secret, server: path.resolve(server.dir) }), { mode: 0o600 })

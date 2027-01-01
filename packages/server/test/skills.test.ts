@@ -22,7 +22,7 @@ async function home(t: TestContext, o: Parameters<typeof app>[1] = {}) {
   const get = async (skill: string): Promise<SkillWhole> => (await a.ok(ana, "GET", `/v1/skills/${skill}`)).skill
   const list = async (): Promise<Skill[]> => (await a.ok(ana, "GET", "/v1/skills")).skills
   const files = async (skill: string): Promise<File[]> => unzip(Buffer.from((await a.ok(ana, "GET", `/v1/skills/${skill}/export`)).zip, "base64"), most)
-  const refused = async (method: string, at: string, body: object, why: RegExp) => { const r = await a.call(ana, method, at, body); assert.equal(r.status, 409, JSON.stringify(r.body)); assert.match(r.body.error, why) }
+  const refused = async (method: string, at: string, body: object, why: RegExp, status = 409) => { const r = await a.call(ana, method, at, body); assert.equal(r.status, status, JSON.stringify(r.body)); assert.match(r.body.error, why) }
   return { a, ana, fern, moss, add, get, list, files, refused }
 }
 
@@ -169,7 +169,7 @@ describe("a skill", { tags: ["skill.library"] }, () => {
     const { look } = await a.ok(ana, "POST", "/v1/skills/look", asked)
     assert.deepEqual({ ...look, text: "", tokens: 0 }, { name: "mail", description: "What mail is for", text: "", compatibility: "Needs a mail program", also: ["license"], files: [{ path: "SKILL.md", size: files[0]!.data.length }, { path: "run.sh", size: 7 }, { path: "two.md", size: files[2]!.data.length }], fits: { how: "partly", missing: ["programs"] }, tokens: 0, secrets: [{ path: "SKILL.md", line: 10 }, { path: "two.md", line: 2 }], taken: [] })
     assert.deepEqual(await list(), [])
-    await refused("POST", "/v1/skills", { id: randomUUID(), bots: [], ...asked }, /Line 10 of SKILL\.md looks like a password/)
+    await refused("POST", "/v1/skills", { id: randomUUID(), bots: [], ...asked }, /Line 10 of SKILL\.md looks like a password/, 422)
     assert.deepEqual(await list(), [])
     assert.equal((await add({ ...asked, anyway: true })).origin, "imported")
   })

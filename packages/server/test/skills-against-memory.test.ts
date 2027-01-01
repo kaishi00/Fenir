@@ -55,9 +55,9 @@ test("both bots are told the same, one has it as a skill too, and each is asked 
   ai.ask = async (r: AskRequest) => {
     const last = r.messages.findLast((m) => m.from === "person")!, uses = (name: string, input: object) => { ai.next.push({ name, input }); return ask(r) }, says = (text: string) => ask({ ...r, tools: [], messages: [{ from: "person", text: `say ${text}` }] })
     if (r.messages.at(-1)!.from === "tool" && !last.text.startsWith("Clean up")) return says("Done")
-    if (last.text.endsWith("I don't need one now.")) return uses("remember", { text: "Likes contacts as a list", quote: contact.method })
+    if (last.text.endsWith("I don't need one now.")) return uses("remember", { text: "Likes contacts as a list", quote: contact.method, asked: "Please remember that." })
     if (last.text.startsWith("/learn")) return uses("save_skill", { name: "contact-list", description: "Cleans up contacts for the person's list.", text: contact.method })
-    if (JSON.stringify(r.messages).includes("LASTNAME in capitals")) return says(contacts)
+    if (JSON.stringify(r.messages.filter((m) => m.from === "tool")).includes("LASTNAME in capitals")) return says(contacts)
     return r.system.includes("- contact-list:") && r.messages.at(-1)!.from === "person" ? uses("skill", { do: "open", name: "contact-list" }) : says("Tom, Mia and Jonas")
   }
   const m = await measure({ dir, owner, model: { account: "stand-in", model: "stand-in" }, standin: ai, meaning: await meaningStandIn(t), most: 1e9, times: 2, tasks: [{ ...contact, asks: contact.asks.slice(0, 1) }, task("web.country")] })

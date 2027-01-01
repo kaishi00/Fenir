@@ -1,9 +1,10 @@
 // What a bot wants to save or forget and may not by itself, since it read
-// something that a stranger wrote, see outside.ts. The person sees a card, and
+// something that a stranger wrote, see outside.ts, and the person asked for
+// something like it without saying what. They see a card, and
 // their tap stands in place of their own words. No answer is being written by
 // then, so nothing of this goes through the bot's tools.
 import { randomUUID } from "node:crypto"
-import type { Did } from "@fenir/protocol"
+import type { Did, Source } from "@fenir/protocol"
 import { showAgain, type Chats, type DidId } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { NotFound, transaction, type Access, type Db } from "../storage.ts"
@@ -13,7 +14,7 @@ import { withoutSecrets } from "./secrets.ts"
 
 type Asks = Extract<Did, { kind: "asks" }>
 /** What would be done. `memories` are replaced or forgotten, and `messages` are old ones that are forgotten too. `elsewhere`: what those say that another memory than Fenir's own has. */
-export type Wanted = { what: Asks["what"]; text?: string; applies?: string; memories?: string[]; messages?: string[]; elsewhere?: string[] }
+export type Wanted = { what: Asks["what"]; text?: string; applies?: string; memories?: string[]; messages?: string[]; elsewhere?: string[]; source?: Source }
 type Row = { id: string; message: string; input: string; forgot: number; answer: "done" | "declined" | null; bot: string; chat: string }
 
 const rows = "SELECT x.*, m.chat, c.bot FROM asks x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat"
@@ -47,7 +48,7 @@ export function openAsks(memory: Boundary, chats: Chats, now: () => number = Dat
     if (!saved || still) {
       if (!saved && !(await Promise.all(memories.map(there))).every((x) => x)) throw new Refused("What this is about isn't remembered any more.")
       if (memory.forgot(a, bot) !== forgot || !find(db, id)) throw new Refused(since) // while this looked
-      const m = { id, text: text ?? "", basis: "said" as const, chat, message, ...(w.applies === undefined ? {} : { applies: w.applies }) }
+      const m = { id, text: text ?? "", basis: "said" as const, chat, message, ...(w.source === undefined ? {} : { source: w.source }), ...(w.applies === undefined ? {} : { applies: w.applies }) }
       if (w.what === "forget") await memory.forget(a, bot, memories, { text, messages, ask: id })
       else if (w.what === "correct") await memory.replace(a, bot, memories, m, m.text)
       else await memory.add(a, bot, m)

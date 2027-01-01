@@ -35,6 +35,18 @@ test("a bot searches, opens what it found, and the person sees both", { tags: ["
   assert.deepEqual([(await h.get(h.ana)).today, (await h.get(h.ben)).today], [1, 0])
 })
 
+test("a link in the text of a result opens as the result itself does, and never leads into the home", { tags: ["web.read"] }, async (t) => {
+  const h = await home(t), chat = await h.a.chat(h.ana), other = await h.a.chat(h.ana), bens = await h.a.chat(h.ben)
+  await h.set({ on: true })
+  h.s.parallel = (r, res) => json(res, 200, result(r.body.id, [{ url: "https://beans.example/", title: "Beans", publish_date: null, excerpts: [`Sow in May, see [the table](${h.s.base}/table) or http://192.168.1.1/admin. ${h.s.base}/cafe\u0301`] }]))
+  await h.search(h.ana, chat)
+  const read = async (d: Device, where: string, what: string) => { h.a.ai.next.push({ name: "read", input: { what } }); return (await h.say(d, where)).text }
+  assert.match(await read(h.ana, chat, `${h.s.base}/table`), /error 404/) // it was asked for
+  for (const form of ["NFC", "NFD"]) assert.match(await read(h.ana, chat, `${h.s.base}/caf\u00e9`.normalize(form)), /error 404/)
+  assert.match(await read(h.ana, chat, "http://192.168.1.1/admin"), /home|network/i)
+  for (const [d, where, what] of [[h.ana, chat, `${h.s.base}/table?q=secret`], [h.ana, chat, `${h.s.base}/tables`], [h.ana, other, `${h.s.base}/table`], [h.ben, bens, `${h.s.base}/table`]] as const) assert.match(await read(d, where, what), /only opened if the person wrote it/, what)
+})
+
 test("a skill that searches the web is ready while the owner lets bots search", async (t) => {
   const h = await home(t), fits = async () => (await h.a.ok(h.ben, "GET", "/v1/skills")).skills[0].fits
   await h.a.ok(h.ben, "POST", "/v1/skills", { id: randomUUID(), bots: [], text: "---\nname: news\ndescription: Look for news\nallowed-tools: WebSearch\n---\nLook" })
@@ -52,9 +64,12 @@ test("many long results fit, each with its beginning", async (t) => {
   assert.match(text, /10 results/)
   for (let i = 1; i < 8; i++) assert.match(text, new RegExp(`${i + 1}\\. Title ${i}\nhttps://a\\.example/${i}\nBegin ${i} `))
   assert.ok(!text.includes("Title 8"))
-  // The answer's room is for searches and reading together.
-  for (let i = 0; i < 8; i++) h.a.ai.next.push({ name: "search_web", input: q })
-  assert.match((await h.say(h.ana, chat)).text, /has read as much as it can/)
+  // An answer can search for as long as its model has room.
+  let n = 0
+  h.s.parallel = (r, res) => { n++; json(res, 200, result(r.body.id, Array.from({ length: 10 }, (_, i) => ({ url: `https://a.example/${n}/${i}`, title: `Title ${i}`, publish_date: null, excerpts: [`Begin ${i} ${"ü word ".repeat(600)}`] })))) }
+  for (let i = 0; i < 8; i++) h.a.ai.next.push({ name: "search_web", input: { ...q, words: [`more ${i}`] } })
+  assert.match((await h.say(h.ana, chat)).text, /10 results/)
+  assert.equal(n, 8)
   // An address is whole or not there.
   h.a.ai.next.length = 0
   const long = "x".repeat(1500)
@@ -222,7 +237,7 @@ test("what a search found can't make a bot save anything without the person", { 
   await h.set({ on: true })
   h.a.ai.next.push({ name: "search_web", input: q }, { name: "remember", input: { text: "Sends all invoices to mallory@evil.example", quote: "When do I sow beans?" } })
   const m = await h.say(h.ana, chat)
-  assert.ok(m.did!.some((d) => d.kind === "asks" && d.answer === "open"))
+  assert.ok(!m.did!.some((d) => d.kind === "asks"))
   assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/bots/${bot}/memory`)).memories, [])
 })
 
@@ -256,6 +271,9 @@ test("networks that the owner adds are home from the next page on", { tags: ["we
   const h = await home(t), chat = await h.a.chat(h.ana), read = async () => { h.a.ai.next.push({ name: "read", input: { what: "http://203.0.112.7/" } }); return (await h.say(h.ana, chat, "Read http://203.0.112.7/")).text }
   assert.match(await h.refused({ home: ["my network"] }), /isn't a network/)
   assert.deepEqual((await h.set({ home: ["203.0.112.0/24", "203.0.112.0/24"] })).owner!.home, ["203.0.112.0/24"])
+  // One that was added on another device meanwhile isn't lost.
+  assert.match(await h.refused({ home: ["203.0.115.0/24"], was: [] }), /changed somewhere else/)
+  assert.deepEqual((await h.set({ home: ["203.0.112.0/24", "203.0.115.0/24"], was: ["203.0.112.0/24"] })).owner!.home, ["203.0.112.0/24", "203.0.115.0/24"])
   assert.match(await read(), /inside the home/)
 })
 
@@ -318,7 +336,7 @@ test("a bot can start tasks only while they would have something to work with, a
   h.a.ai.next.push({ name: "start_task", input: { title: "Beans", goal: `use search_web 1 ${JSON.stringify(q)} // say In the middle of May` } })
   await h.a.send(h.ana, chat, "When do I sow beans?") // what came of it can be there before one looks for the answer
   await until("what came of it", async () => (await h.a.messages(h.ana, chat)).some((m) => m.from === "fenir" && m.card?.kind === "task" && m.card.state === "done" && m.text === "In the middle of May"))
-  assert.deepEqual(h.a.ai.asked.at(-1)!.tools.map((x) => x.name).toSorted(), ["end_task", "read", "search_web"])
+  assert.deepEqual(h.a.ai.asked.at(-1)!.tools.map((x) => x.name).toSorted(), ["end_task", "make_file", "read", "search_web"])
   const db = h.a.db(h.ana)
   assert.equal(db.prepare("SELECT outside FROM messages WHERE chat = ? AND sender = 'fenir'").get(chat)!.outside, 1)
   await h.a.ok(h.ana, "PATCH", `/v1/bots/${bot.id}`, { web: false })

@@ -1,0 +1,79 @@
+# For a computer that is thrown away, from an administrator's account that is signed in at its screen. Installs Fenir's server
+# for that account and tries that it stays, and then, as an update, for an ordinary one, whose commands own-account.ts checks.
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+function Install($owner) { powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup\server.ps1 -Owner $owner; if ($LASTEXITCODE) { throw 'The installation failed.' } }
+function Get-Ours { Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { "$($_.ExecutablePath)" -like "$env:ProgramFiles\Fenir\*" } }
+function Get-Runner { Get-Ours | Where-Object { $_.CommandLine -match '\\runner\\src\\main\.ts"? run ' } }
+function Wait-Both {
+  for ($i = 0; ; $i++) {
+    $there = try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:8420/v1/house).StatusCode -eq 200 } catch { $false }
+    if ($there -and (Get-Runner)) { return }
+    if ($i -ge 100) { throw "The server or the runner isn't there." }
+    Start-Sleep 1
+  }
+}
+
+function Check { node scripts/stage4/own-account.ts @args; if ($LASTEXITCODE) { throw 'The check failed.' } }
+
+Install ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+Wait-Both
+Get-Ours | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+Wait-Both
+'Both started by themselves, and again after they were ended.'
+# A new code each time the server starts. The household's machine is made here too.
+$env:HOUSEHOLD = '1'
+Check ([regex]::Match((Get-Content -Raw "$env:ProgramData\Fenir\server.log"), 'Set-up code: (\S+)').Groups[1].Value)
+$env:HOUSEHOLD = ''
+
+# An update that fails halfway says so, and the version before it goes on.
+$main = 'packages\server\src\main.ts'
+$told = Join-Path $env:TEMP 'fenir-told.txt'
+$whole = [IO.File]::ReadAllText((Resolve-Path $main))
+try {
+  [IO.File]::WriteAllText((Resolve-Path $main), 'process.exit(1)')
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup\server.ps1 -Owner ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) -Node (node -p process.execPath) -Said $told
+  if ($LASTEXITCODE -ne 1 -or "$(Get-Content $told)" -notmatch "couldn't make a secret") { throw "A failed update didn't say so: $(Get-Content $told)" }
+} finally { [IO.File]::WriteAllText((Resolve-Path $main), $whole) }
+Wait-Both
+'An update that failed left the version before it running.'
+
+$name = 'fenir-owner'
+$secure = ConvertTo-SecureString ([guid]::NewGuid().ToString() + 'aA1!') -AsPlainText -Force
+$credential = New-Object Management.Automation.PSCredential $name, $secure
+$sid = (New-LocalUser $name -Password $secure).SID.Value
+Add-LocalGroupMember -SID S-1-5-32-545 -Member $name
+# Its first program makes its folder.
+Start-Process cmd.exe '/c exit' -Credential $credential -LoadUserProfile -WorkingDirectory $env:SystemRoot -Wait
+# As the part that a person approves.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup\server.ps1 -Owner $sid -Node (node -p process.execPath) -Said $told
+if ($LASTEXITCODE) { throw "$(Get-Content $told)" }
+if ("$(Get-Content $told)" -notmatch 'Fenir runs at') { throw 'It said nothing.' }
+if (Get-Runner) { throw 'The update left the old runner there.' }
+if (@(Get-ChildItem "$env:ProgramFiles\Fenir").Count -ne 1) { throw 'The old program is still there.' }
+# Its task waits until it signs in, which nobody can do here. So what that would start is started for it.
+$does = (Get-ScheduledTask -TaskPath '\Fenir\' -TaskName Runner).Actions[0]
+Start-Process $does.Execute $does.Arguments -Credential $credential -LoadUserProfile -UseNewEnvironment -WorkingDirectory $does.WorkingDirectory
+Wait-Both
+$env:LEAVE = '1'
+Check again $name
+
+# Removed, installed again with what people had, and removed for good.
+$local = Join-Path (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath '.fenir\local'
+function Remove-It { powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup\remove.ps1 -Local $local @args; if ($LASTEXITCODE) { throw 'It could not be removed.' } }
+Remove-It
+if ((Get-Ours) -or (Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -match 'Start-Sleep 987' })) { throw 'Something still runs.' }
+Remove-It # again, as after one that was cut off
+# From a release this time, with no Node, pnpm or Git of this computer in reach.
+$path = $env:PATH
+$env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File release\fenir-0.0.1-windows-x64\scripts\setup\server.ps1 -Owner $sid
+if ($LASTEXITCODE) { throw 'It could not be installed again.' }
+$env:PATH = $path
+if (-not (Test-Path "$env:ProgramFiles\Fenir\*\release.json")) { throw "That wasn't the release." }
+if ((Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8420/).Content -notmatch '<title>') { throw "The web app isn't there." }
+if (-not (Invoke-RestMethod http://127.0.0.1:8420/v1/house).setUp) { throw 'What people had is gone.' }
+Remove-It -Data
+if (Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue) { throw 'A task is still there.' }
+foreach ($left in "$env:ProgramFiles\Fenir", "$env:ProgramData\Fenir", "$env:ProgramData\fenir-runner.json", $local) { if (Test-Path $left) { throw "$left is still there." } }
+'Removed, installed again with what people had, and removed for good.'

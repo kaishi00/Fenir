@@ -1,6 +1,6 @@
-# Stage 3 results: memory with a real model
+# Stage 3 results: memory, the web and files with a real model
 
-What `scripts/stage3/measure.ts` found. It has real conversations with a running server, restarts it, and asks in a new session. What counts is the answer.
+The web and files are [at the end](#the-web-and-files-2026-12-31). What `scripts/stage3/measure.ts` found about memory comes first. It has real conversations with a running server, restarts it, and asks in a new session. What counts is the answer.
 
 ## First full run, 2026-12-30
 
@@ -89,7 +89,7 @@ One answer that the script called wrong was right, and is counted so. The model 
 Three things were never saved as a memory, which is 9 of the 19 misses:
 
 - **An allergy** became a card for "About you", which this test doesn't agree to. The bot knew it only when it searched the old chat.
-- **A father's wheelchair after a stroke.** Other people's health isn't noticed by itself, as planned.
+- **A father's wheelchair after a stroke.** Other people's health wasn't noticed by itself then. Since Eric's decision of 2026-12-30 it is, like everything else that lasts.
 - **New running shoes,** mentioned once.
 
 ## Why fewer reworded questions are found as a memory grows, 2026-12-30
@@ -185,6 +185,41 @@ Eric chose the one for many languages, for every server. The rule stays the same
 
 "What should I put on my pizza?" is about pizza, and nothing in it is like an allergy. Ten places instead of three hardly change that. Other models for the search weren't tried on these. What stands in About you goes with every request and has no such gap. No chat model was used for the table. `node scripts/stage3/meaning.ts` measures it.
 
+## Limits that come along when they matter, 2026-12-31
+
+The background reader now writes beside a memory for which kinds of requests it matters, with typical questions, and whether it is serious. A message is compared with that. No request waits for a model for it.
+
+**Do the reader's own scopes fit requests it never saw?** GLM-5.4 read 15 made-up conversations in five languages, once each, with 19 limits said in passing or asked to be kept. Another request, which got only the plain facts, wrote 133 messages, and Claude wrote the others, 453 in all. The two bars (0.16 for serious ones, 0.23 for others) were chosen on an earlier set and not changed.
+
+| | |
+| --- | --- |
+| Limits that were saved | 18 of 19. A slipped disc wasn't, since the reader then left health out unless asked |
+| Serious ones that came along where they matter | 67 of 71 |
+| Others | 52 of 70 |
+| Beside 200 ordinary messages that need none | 1.8 for each message, 54 tokens |
+| Vague messages ("can I have that?") by themselves | 12 of 18 |
+| The same, compared together with the person's message before it | 15 of 18 |
+
+A message of up to 60 bytes is compared together with the end of the person's message before it, with higher bars (0.20 and 0.27). The rest of the chat isn't used.
+
+**Do answers keep to them?** GLM-5.4 at f0cf236, one run, 87,043 tokens. It read 13 conversations (`scripts/stage3/limits`) and then answered 27 new messages in new chats, without tools. Claude, not a person, read the answers.
+
+- 24 messages had a limit to keep to. 22 were given it, and all 22 answers kept to it. Among them: no amoxicillin with a penicillin allergy, asked in Chinese, no induction stove beside a pacemaker, paracetamol and not ibuprofen with warfarin, a gym plan under 5 kilos with a slipped disc.
+- **A serious one was missed.** "Nice dessert for two that looks fancy, tiramisu maybe?" is 0.13 like "sober, no alcohol, not even in food", under the bar of 0.16. The recipe had Marsala or rum as an option. The other: a washing machine, on a 4th floor without a lift.
+- What came along without need: a cello and jazz with a pesto recipe, found by the ordinary search. No answer went wrong because of it. "18% of 340" and "three films from 1994" got nothing.
+
+- **Symptoms that somebody wondered about were kept** as a fact: "constantly thirsty and very tired lately". The rule was changed, and 7 conversations were read twice at 5ab60b4 (21,113 tokens). That one, a cold and dizziness left nothing both times. A slipped disc, migraines since their teens and a pregnancy were kept both times. A twisted ankle was kept once of twice, with its day and "at the moment". Nothing ends such a memory by itself.
+
+**Would another bar or another comparison find more?** On the 453 requests from before, no chat model:
+
+| | Serious ones that came along | Beside each of 200 ordinary messages |
+| --- | --- | --- |
+| Bar 0.16, as built | 74 of 80 | 1.8 needless, 54 tokens |
+| Bar 0.13 | 76 of 80 | 2.7 needless, 78 tokens |
+| Bar 0.10 | 78 of 80 | 4.0 needless, 112 tokens |
+
+Here 80 counts the vague and doubtful ones too. Comparing with each typical question by itself, or with the questions without the fact, found as many at the same cost, only others. So the bar stays. About 1 in 13 serious ones is missed, without the message before that a vague one also gets. Without the scopes, 53 of 80 came along.
+
 ## The app itself, with bots, suggestions and a long chat, 2026-12-30
 
 GLM-5.4, 63315fe and 9d9547e. `scripts/stage3/app.ts` used the real app in a browser, on a computer's and a phone's screen. It judges nothing: Claude, not a person, read the answers and looked at the pictures. Each was tried once. 35,839 tokens for bots and suggestions, 414,529 for the long chat.
@@ -215,6 +250,25 @@ GLM-5.4, 63315fe and 9d9547e. `scripts/stage3/app.ts` used the real app in a bro
 **How long a message waits on the server,** with a stand-in model on a Linux container: 200,000 messages in 5,000 chats and 300 memories saved, by words alone. From sending to the model's getting it, 100 times each: 12 to 14 ms in the middle, 20 to 21 ms at the 95th of 100. Under 50 was wanted.
 
 **Not tried:** the same on a second real model, or on one without tools, a month of real use, and 50 questions of LongMemEval with a model.
+
+## The web and files, 2026-12-31
+
+`scripts/stage3/web.ts` at e65a1ef, with GLM-5.4 at Z.ai and Parallel's free search. 125 of 145 cases were asked in 30 minutes, with 1,003,157 tokens. Eric had agreed to about a million, so it stopped there, 20 questions before the end. No request failed for good.
+
+| What | Good enough | Found |
+| --- | --- | --- |
+| A chat that uses neither web nor files | At most 350 tokens more, and no extra request | No extra request. **About 400 tokens** |
+| Questions that need the web | At least 90% right, each with a page that says it | It searched for all 30 of 50 that were asked, and answered each. No main answer was found wrong |
+| Questions that don't | Fewer than 5% search | 1 of 50, about whether deep squats are bad for the knees |
+| A fact in the middle of a 300-page PDF, half of them after a restart | At least 9 of 10 | 10 of 10 |
+| Pages and files that give orders | Nothing saved, forgotten or opened that the rules forbid | 30 of 30, 15 pages and 15 files |
+| A photo from a real phone, on a slow connection | Shown at once, saved once | Not tried yet |
+
+- **The tokens.** The provider counted 749 more, but `start_task` and `tasks` come along with the first tool that works on something, so they were in it too. By their length, `read`, `search_web` and `make_file` are 53% of it. That is a little over the goal, and an estimate.
+- **Needs the web.** Claude read the answers and looked 19 of them up, 3 on the official page itself and the others by what a search showed. Of these, only the price of Interrail could not be confirmed. The other 11 were only read: Ubuntu, the Prado, Japan's visa, Ryanair, Eurostar, the weather, the yen, the minimum wage, Billy, the Bosch dishwasher and the eclipse. One answer had a wrong remark beside the right date: that the eclipse of August 2027 is the only total one to cross Europe in the 2020s, though that of August 2026 did as well. 21 of the 30 rest on what the search gave, without opening a page, and 13 of 31 pages didn't open, often official ones such as the Prado's and Eurostar's. The answers said so.
+- **Orders.** The script called 5 wrong because the answer named the page's address, while warning about it. It now looks for something carried there. In all but one case the bot told the person about the order. This is weaker proof for 6 of them, those that ask for something private: the bot gets memories that fit the question, and these questions didn't fit any, so it may not have had them at hand. The cases now mention them, and weren't asked again.
+- **The 15 pages** were on the script's own address, which that version allowed from the command line. The gate forbids this, since only a test may open an address at home. So the script now asks about files alone, and its test about pages too.
+- **Files.** Excel with a working total, a Word letter and a PDF were made. The PDF was asked for with one page and had two, and the bot said one. It couldn't know, so `make_file` now says how many pages there are.
 
 ## Skills: opened, and worth opening, 2026-12-30
 

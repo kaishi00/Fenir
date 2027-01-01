@@ -22,6 +22,12 @@ const outside = { ipv4: ["198.41.0.4", "192.5.5.241", "193.0.14.129"], ipv6: ["2
 type Interfaces = ReturnType<typeof os.networkInterfaces>
 const kindOf = (ip: string) => (net.isIPv6(ip) ? "ipv6" : "ipv4")
 
+/** A site by its name. The rest is a way to this computer or into the home: an address, however it is written, or a name without a dot. */
+export function hasPublicName(host: string): boolean {
+  const name = host.toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "")
+  return /^(\*\.)?([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+([a-z]{2,63}|xn--[a-z0-9-]+)$/.test(name) && !name.endsWith(".localhost")
+}
+
 /** A network as `192.0.2.0/24` or a single address, in one form. Undefined if it is neither. */
 export function networkOf(text: string): string | undefined {
   const [, ip, bits] = /^([^/%]+)(?:\/(\d{1,3}))?$/.exec(text.trim()) ?? [], most = net.isIPv4(ip ?? "") ? 32 : net.isIPv6(ip ?? "") ? 128 : -1, n = bits === undefined ? most : Number(bits)

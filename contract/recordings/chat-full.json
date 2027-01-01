@@ -64,7 +64,9 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false,
+      "commands": "contained"
      }
     ]
    }
@@ -1232,7 +1234,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 1290,
+         "input": 1297,
          "output": 578,
          "cached": null
         }
@@ -2259,7 +2261,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 2448,
+         "input": 2480,
          "output": 578,
          "cached": null
         }
@@ -3288,7 +3290,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 1478,
+         "input": 1485,
          "output": 578,
          "cached": null
         }
@@ -3328,7 +3330,9 @@
       "color": "blue"
      },
      "notices": true,
-     "web": true
+     "web": true,
+     "browser": false,
+     "commands": "contained"
     }
    }
   },
@@ -3355,7 +3359,9 @@
         "color": "blue"
        },
        "notices": true,
-       "web": true
+       "web": true,
+       "browser": false,
+       "commands": "contained"
       }
      }
     }
@@ -4369,7 +4375,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 1564,
+         "input": 1571,
          "output": 578,
          "cached": null
         }
@@ -5387,7 +5393,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 2996,
+         "input": 3028,
          "output": 578,
          "cached": null
         }
@@ -6407,7 +6413,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 1564,
+         "input": 1571,
          "output": 578,
          "cached": null
         }
@@ -7427,7 +7433,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 2996,
+         "input": 3028,
          "output": 578,
          "cached": null
         }
@@ -7468,7 +7474,7 @@
       "count": {
        "kind": "estimated",
        "tokens": {
-        "input": 1564,
+        "input": 1571,
         "output": 578,
         "cached": null
        }
@@ -7497,7 +7503,7 @@
       "count": {
        "kind": "estimated",
        "tokens": {
-        "input": 2996,
+        "input": 3028,
         "output": 578,
         "cached": null
        }
@@ -7527,7 +7533,7 @@
       "count": {
        "kind": "estimated",
        "tokens": {
-        "input": 1564,
+        "input": 1571,
         "output": 578,
         "cached": null
        }
@@ -7557,7 +7563,7 @@
       "count": {
        "kind": "estimated",
        "tokens": {
-        "input": 2996,
+        "input": 3028,
         "output": 578,
         "cached": null
        }

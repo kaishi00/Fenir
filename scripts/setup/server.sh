@@ -1,0 +1,238 @@
+#!/bin/sh
+# Installs Fenir's server on Linux or a Mac under an account of its own, and beside it the runner that works for
+# its owner, under the account that ran sudo the first time. So what the owner's bots run can't read the household's data.
+# Both start with the computer. On Linux a third account runs the commands of everyone else in the household,
+# always contained, and only while someone needs it. On a Mac a small Linux machine does. Run it again to update, from any
+# administrator's account: the owner's stays the one it was. remove.sh removes it, and then another can install it for itself.
+# In a release (scripts/release), which has all it needs:
+#   sudo sh scripts/setup/server.sh
+# In the source, after `pnpm install`:
+#   sudo sh scripts/setup/server.sh "$(command -v node)"
+set -eu
+
+fail() { echo "$1" >&2; exit 1; }
+from=$(cd "$(dirname "$0")/../.." && pwd) app=/opt/fenir at=http://127.0.0.1:8420
+node=${1:-} owner=${SUDO_USER:-} system=$(uname -s)
+if [ -z "$node" ] && [ -f "$from/release.json" ]; then node=$from/node; fi
+[ "$(id -u)" -eq 0 ] || fail "Run this with sudo."
+[ -n "$node" ] || fail 'Usage: sudo sh scripts/setup/server.sh "$(command -v node)"'
+. "$from/scripts/setup/owner.sh"
+[ -n "$owner" ] && [ "$(id -u "$owner")" -ne 0 ] || fail "Run this with sudo from the account that Fenir's owner uses here, not from root."
+home=$(sudo -H -u "$owner" sh -c 'echo "$HOME"')
+case $node in /*) ;; *) node=$PWD/$node ;; esac
+cd / # the other accounts may not open the folder that this was started in
+[ -d "$from/node_modules" ] || fail "Run pnpm install first."
+if [ "$system" = Linux ]; then
+  [ -d /run/systemd/system ] || fail "This needs systemd, which starts Fenir with the computer."
+  sh "$from/scripts/setup/linux.sh" # with what Node itself needs, so before it is used
+fi
+"$node" -e 'const [a, b, c] = process.versions.node.split(".").map(Number); process.exit(a > 26 || (a === 26 && (b > 15 || (b === 15 && c >= 1))) ? 0 : 1)' || fail "Fenir needs Node 26.15.1 or later."
+
+if [ "$system" = Linux ]; then
+  account=fenir data=/var/lib/fenir
+  getent passwd fenir >/dev/null || useradd --system --user-group --home-dir "$data" --shell /usr/sbin/nologin fenir
+  others=/var/lib/fenir-home
+  getent passwd fenir-home >/dev/null || useradd --system --user-group --home-dir "$others" --shell /usr/sbin/nologin fenir-home
+  install -d -o fenir-home -g fenir-home -m 700 "$others"
+elif [ "$system" = Darwin ]; then
+  account=_fenir data="/Library/Application Support/Fenir"
+  if ! dscl . -read /Users/_fenir >/dev/null 2>&1; then
+    # A free number among those for services, which the sign-in window leaves out.
+    number=300
+    while dscl . -list /Users UniqueID | grep -q " $number\$" || dscl . -list /Groups PrimaryGroupID | grep -q " $number\$"; do number=$((number + 1)); done
+    dscl . -create /Groups/_fenir PrimaryGroupID "$number"
+    dscl . -create /Users/_fenir UniqueID "$number"
+    dscl . -create /Users/_fenir PrimaryGroupID "$number"
+    dscl . -create /Users/_fenir UserShell /usr/bin/false
+    dscl . -create /Users/_fenir NFSHomeDirectory "$data"
+    dscl . -create /Users/_fenir RealName "Fenir's server"
+    dscl . -create /Users/_fenir IsHidden 1
+  fi
+else fail "This is for Linux and Mac."
+fi
+
+install -d -o "$account" -g "$account" -m 700 "$data"
+
+# Nobody but root changes the program, which both accounts run.
+rm -rf "$app.new"
+mkdir -p "$app.new"
+cp -R -P "$from/packages" "$from/node_modules" "$from/package.json" "$app.new/"
+if [ -f "$from/release.json" ]; then cp "$from/release.json" "$from/LICENSE" "$from/LICENSE.node" "$app.new/"; fi
+mkdir "$app.new/scripts"
+cp -R "$from/scripts/setup" "$app.new/scripts/"
+cp "$from/pnpm-lock.yaml" "$from/pnpm-workspace.yaml" "$app.new/"
+install -m 755 "$node" "$app.new/node"
+if [ -f "$from/release.json" ]; then "$node" "$app.new/scripts/setup/links.ts" "$app.new"; fi
+chown -R -h 0:0 "$app.new"
+chmod -R u=rwX,go=rX "$app.new"
+"$app.new/node" --version >/dev/null 2>&1 || fail "This Node doesn't work outside its own folder. Install the one from nodejs.org and use that."
+
+# The browser of bots, for everyone here. Chats and commands work without it, so an installation doesn't fail for it.
+browsers=/opt/fenir-browsers
+if [ "$system" = Linux ]; then
+  echo "Getting the browser that bots use, which can take a minute."
+  # get <the program's folder> [more]
+  get() { in=$1; shift; PLAYWRIGHT_BROWSERS_PATH=$browsers "$in/node" "$(ls -d "$in/packages/browser/node_modules/playwright-core/cli.js" "$in/node_modules/playwright-core/cli.js" 2>/dev/null | head -n 1)" install --no-shell "$@" chromium >/dev/null; }
+  # The one before stays until the new Fenir runs, since bots may be using it. What Chromium needs is known on Debian and Ubuntu only.
+  export PLAYWRIGHT_SKIP_BROWSER_GC=1
+  got=1
+  if command -v apt-get >/dev/null; then get "$app.new" --with-deps; else get "$app.new"; fi || got=
+  # Says that this version's browser is there, which install.sh asks for.
+  if [ -n "$got" ]; then touch "$app.new/browser-ready"; else echo "The browser couldn't be downloaded, so bots can't use one yet. Everything else works. Run this again to get it." >&2; fi
+  if [ -d "$browsers" ]; then chmod -R u=rwX,go=rX "$browsers"; fi
+fi
+
+# What the runner has started goes on meanwhile, and the new one finds it.
+if [ "$system" = Linux ]; then systemctl stop fenir-household.path fenir-household fenir-runner fenir 2>/dev/null || true
+else
+  for name in runner server; do
+    launchctl bootout "system/dev.fenir.$name" 2>/dev/null || true
+    while launchctl print "system/dev.fenir.$name" >/dev/null 2>&1; do sleep 1; done
+  done
+fi
+"$app.new/node" -e 'require("node:net").connect(8420, "127.0.0.1").on("connect", () => process.exit(1)).on("error", () => process.exit(0))' || fail "Another program already answers at $at. End it, then run this again."
+rm -rf "$app"
+mv "$app.new" "$app"
+chmod 755 "$app/scripts/setup/fenir.sh"
+command=/usr/local/bin/fenir
+if [ -L "$command" ] || [ ! -e "$command" ]; then mkdir -p /usr/local/bin; ln -sfn "$app/scripts/setup/fenir.sh" "$command"; else echo "$command is something else already, so it was left alone." >&2; fi
+
+# The runner's secret, new each time. It goes from one account to the other without being in a file or a command line that others can read.
+# hand_over <account> <folder in its home> <whose commands> <more that the runner has to know>
+hand_over() {
+  secret=$(sudo -H -u "$account" sh -c 'umask 077; cd /; exec "$1/node" "$1/packages/server/src/main.ts" local-runner "$3" --dir "$2"' sh "$app" "$data" "$3")
+  printf '{"address":"%s","secret":"%s","server":"%s"%s}' "$at" "$secret" "$data" "$4" |
+    sudo -H -u "$1" sh -c 'umask 077; mkdir -p "$HOME/$1"; cd "$HOME/$1"; cat > identity.json.new; mv identity.json.new identity.json' sh "$2"
+  if sudo -H -u "$1" ls "$data" >/dev/null 2>&1; then fail "$1 can read $data, so Fenir isn't started."; fi
+}
+hand_over "$owner" .fenir/local local ""
+if [ "$system" = Linux ]; then hand_over fenir-home runner household ',"containedOnly":true,"idleMs":600000'
+# Everyone else's commands need Linux, so on a Mac they are in a small machine of their own. The server makes it when the first of them needs it.
+else sudo -H -u "$account" "$app/node" "$app/packages/server/src/vm-make.ts" "$data" plan; fi
+
+web=
+if [ -f "$app/packages/web/dist/index.html" ]; then web=$app/packages/web/dist; fi
+# From a login shell, so that commands find what the owner finds.
+run="exec $app/node $app/packages/runner/src/main.ts run --dir \"\$HOME/.fenir/local\""
+if [ "$system" = Linux ]; then
+  cat > /etc/systemd/system/fenir.service <<UNIT
+[Unit]
+Description=Fenir's server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=$account
+Group=$account
+UMask=0077
+ExecStart=$app/node $app/packages/server/src/main.ts serve --dir $data${web:+ --web $web}
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths="-$home"
+PrivateTmp=yes
+ReadWritePaths=$data
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  # Only the runner itself is ended with it, not the commands.
+  cat > /etc/systemd/system/fenir-runner.service <<UNIT
+[Unit]
+Description=Runs commands for Fenir's owner
+After=fenir.service
+StartLimitIntervalSec=0
+
+[Service]
+User=$owner
+Environment=PLAYWRIGHT_BROWSERS_PATH=$browsers
+ExecStart=/bin/bash -lc '$(printf %s "$run" | sed 's/\$/$$/g')'
+Restart=always
+RestartSec=2
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  # The server asks for this one with a file. Whatever the household runs stays within these limits together, and
+  # inside them each person has a share, which the runner sets where systemd is new enough (254).
+  cat > /etc/systemd/system/fenir-household.path <<UNIT
+[Unit]
+Description=Starts what runs commands for the rest of the household
+
+[Path]
+PathExists=$data/household-wanted
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  cat > /etc/systemd/system/fenir-household.service <<UNIT
+[Unit]
+Description=Runs commands for the rest of Fenir's household
+StartLimitIntervalSec=0
+
+[Service]
+User=fenir-home
+Group=fenir-home
+UMask=0077
+Environment=PLAYWRIGHT_BROWSERS_PATH=$browsers
+ExecStart=$app/node $app/packages/runner/src/main.ts run --dir $others/runner
+Restart=on-failure
+RestartSec=2
+KillMode=process
+OOMPolicy=continue
+MemoryMax=50%
+Delegate=memory pids
+DelegateSubgroup=runner
+TasksMax=2048
+CPUWeight=50
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths="-$home"
+PrivateTmp=yes
+ReadWritePaths=$others
+UNIT
+  systemctl daemon-reload
+  systemctl enable --now fenir fenir-runner fenir-household.path
+  log() { journalctl -o cat "_SYSTEMD_INVOCATION_ID=$(systemctl show -P InvocationID fenir)"; }
+else
+  # job <name> <account> <file for what it says> <program and arguments, as XML>
+  job() {
+    cat > "/Library/LaunchDaemons/dev.fenir.$1.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>dev.fenir.$1</string>
+<key>UserName</key><string>$2</string>
+<key>ProgramArguments</key><array>$4</array>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><true/>
+<key>ThrottleInterval</key><integer>2</integer>
+<key>AbandonProcessGroup</key><true/>
+<key>Umask</key><integer>63</integer>
+<key>StandardOutPath</key><string>$3</string>
+<key>StandardErrorPath</key><string>$3</string>
+</dict></plist>
+PLIST
+    chmod 644 "/Library/LaunchDaemons/dev.fenir.$1.plist"
+    launchctl bootstrap system "/Library/LaunchDaemons/dev.fenir.$1.plist"
+  }
+  said="$data/server.log"
+  install -o "$account" -g "$account" -m 600 /dev/null "$said"
+  s() { printf '<string>%s</string>' "$@"; }
+  if [ -n "$web" ]; then set -- --web "$web"; else set --; fi
+  job server "$account" "$said" "$(s "$app/node" "$app/packages/server/src/main.ts" serve --dir "$data" "$@")"
+  job runner "$owner" /dev/null "$(s /bin/zsh -lc "$run")"
+  log() { cat "$said"; }
+fi
+
+"$app/node" --input-type=module -e 'const at = process.argv[1], end = Date.now() + 60_000
+while (!await fetch(`${at}/v1/house`).then((r) => r.ok, () => false)) { if (Date.now() > end) process.exit(1); await new Promise((r) => setTimeout(r, 500)) }' "$at" || { log | tail -n 20 >&2; fail "Fenir didn't start."; }
+if [ -n "${got:-}" ]; then
+  unset PLAYWRIGHT_SKIP_BROWSER_GC
+  get "$app" || true # it is there, so this only takes the older ones away
+fi
+echo "Fenir runs at $at"
+log | grep "Set-up code: " | tail -n 1

@@ -82,6 +82,22 @@ describe("a bot looks back and suggests a skill", { tags: ["skill.save"] }, () =
     assert.deepEqual((await h.shown()).filter((d) => d.kind === "skill-card"), [])
   })
 
+  test("a /learn that something else steers is still answered as one", async (t) => {
+    let go = () => {}
+    const held = new Promise<void>((r) => { go = r }), h = await home(t, { tools: [{ name: "note", description: "Writes something down.", input: { type: "object", properties: {} }, run: async () => { await held; return { text: "noted" } } }] })
+    const post = (text: string) => h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text }), saves = () => h.a.ai.asked.at(-1)!.tools.some((x) => x.name === "save_skill"), ends = (text: string) => until("the answer", async () => (await h.a.messages(h.ana, h.chat)).some((m) => m.from === "model" && m.state === "done" && m.text === text))
+    h.a.ai.next.push({ name: "note", input: {} })
+    await post("/learn how we did this")
+    await until("the step", async () => (await h.a.messages(h.ana, h.chat)).some((m) => m.from === "model" && m.work?.now?.tool === "note"))
+    await post("say The short way")
+    go()
+    await ends("The short way")
+    assert.deepEqual([saves(), (await h.a.messages(h.ana, h.chat)).map((m) => m.from === "model" && m.state)], [true, [false, "steered", false, "done"]])
+    await post("say Thanks")
+    await ends("Thanks")
+    assert.equal(saves(), false)
+  })
+
   test("a /learn that waits is still one when something else comes to be answered with it", async (t) => {
     const h = await home(t, { slowMs: 20 }), post = (text: string) => h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text }), about = () => [h.a.ai.asked.at(-1)!.tools.some((x) => x.name === "save_skill"), JSON.stringify([h.a.ai.asked.at(-1)!.messages, h.a.ai.notes.at(-1)]).split("With /learn").length - 1]
     await post("slow What is new, and what else is there to say?")

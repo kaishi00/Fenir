@@ -4,8 +4,13 @@
 import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
 
 export * from "./app.ts"
+export * from "./asks.ts"
+export * from "./browser.ts"
+export { charts, nameDrawings, readChart, type Chart } from "./chart.ts"
 export * from "./schedules.ts"
+export * from "./follows.ts"
 export * from "./skills.ts"
+export * from "./words.ts"
 export { personalities } from "./personalities.ts"
 export { bad, id, integer, isId, list, object, oneOf, text, type Fields } from "./parse.ts"
 
@@ -14,14 +19,25 @@ export type Command = {
   id: string; space: string; job: string
   command: string; shell: "bash" | "powershell"
   level: Level; hosts: string[]; timeoutMs: number
+  /** Networks that are home besides those the runner sees for itself, as Fenir's owner says. */
+  home?: string[]
 }
 export type Outcome =
   | { kind: "ended"; exitCode: number }
-  | { kind: "stopped"; by: "person" | "timeout" }
+  /** "disk": its person has no room left on that computer. What it printed ends with the reason. */
+  | { kind: "stopped"; by: "person" | "timeout" | "disk" }
   | { kind: "refused"; why: string }
   /** The command's effect may or may not have happened. It is never run again automatically. */
   | { kind: "unknown"; why: "holder-lost" | "record-lost" | "stop-unconfirmed" | "shutdown" | "computer-removed" }
+/** Of a short one, `head` is all of it. */
 export type Output = { bytes: number; head: string; tail: string }
+/** What of a very long output wasn't kept: its lines, if whole ones are missing, and its bytes. */
+export type Gap = { from?: number; to?: number; bytes: number }
+/** Said wherever someone reads or searches such an output, so that nobody takes the rest for all of it. */
+export function notKept({ from, to, bytes }: Gap): string {
+  const n = (x: number) => x.toLocaleString("en-US")
+  return `NOT KEPT: ${from === undefined || to === undefined ? `${n(bytes)} bytes` : `${n(to - from + 1)} lines (${n(from)} to ${n(to)}, ${n(bytes)} bytes)`} from the middle. Nobody can read or search them.`
+}
 export type Report = {
   id: string; space: string
   state: "received" | "running" | "settled"
@@ -36,8 +52,11 @@ export type SyncRequest = {
   protocol: 1; record: { id: string; changes: number }; turn: { start: string; n: number }
   reports: Report[]; closing?: true
 }
-/** `notFound`: reported commands this runner has no access to, or that don't exist. It isn't told which. */
-export type SyncResponse = { run: Command[]; stop: string[]; settled: string[]; notFound: string[] }
+/**
+ * `notFound`: reported commands this runner has no access to, or that don't exist. It isn't told which.
+ * `send`: those of `settled` that the server wants the whole output of. The runner keeps them until it has sent that.
+ */
+export type SyncResponse = { run: Command[]; stop: string[]; settled: string[]; send: string[]; notFound: string[] }
 
 export function parseCommand(x: unknown): Command {
   const c = object(x, "command")
@@ -48,6 +67,7 @@ export function parseCommand(x: unknown): Command {
     level: oneOf(c.level, "level", ["contained", "ask", "trusted"]),
     hosts: list(c.hosts, "hosts", (h) => text(h, "host")),
     timeoutMs: integer(c.timeoutMs, "timeoutMs", 1, 2 ** 31 - 1), // the longest a timer can wait, 24 days
+    ...(c.home === undefined ? {} : { home: list(c.home, "home", (n) => text(n, "network")) }),
   }
 }
 
@@ -57,7 +77,7 @@ export function parseOutcome(x: unknown): Outcome {
   switch (kind) {
     // Windows exit codes go above 2^31, and some shells report negative ones.
     case "ended": return { kind, exitCode: integer(o.exitCode, "exitCode", Number.MIN_SAFE_INTEGER) }
-    case "stopped": return { kind, by: oneOf(o.by, "by", ["person", "timeout"]) }
+    case "stopped": return { kind, by: oneOf(o.by, "by", ["person", "timeout", "disk"]) }
     case "refused": return { kind, why: text(o.why, "why") }
     case "unknown": return { kind, why: oneOf(o.why, "why", ["holder-lost", "record-lost", "stop-unconfirmed", "shutdown", "computer-removed"]) }
   }
@@ -101,6 +121,7 @@ export function parseSyncResponse(x: unknown): SyncResponse {
     run: list(r.run, "run", parseCommand),
     stop: list(r.stop, "stop", (i) => id(i)),
     settled: list(r.settled, "settled", (i) => id(i)),
+    send: list(r.send, "send", (i) => id(i)),
     notFound: list(r.notFound, "notFound", (i) => id(i)),
   }
 }

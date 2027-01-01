@@ -186,14 +186,14 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
         db.prepare("INSERT INTO skill_hints (message, nr, skill) VALUES (?, ?, ?)").run(message, nr++, id)
       }
     },
-    /** Saves with a message what the person picked for it. In the caller's transaction. */
-    pick(db: Db, chat: string, message: string, ids: string[]): void {
+    /** Saves with a message what the person picked for it. In the caller's transaction. `waited`: the message waited, and one that was deleted or turned off since holds up nothing. */
+    pick(db: Db, chat: string, message: string, ids: string[], waited = false): void {
       const { bot } = db.prepare("SELECT bot FROM chats WHERE id = ?").get(chat) as { bot: string }
       for (const [nr, id] of [...new Set(ids)].entries()) {
         const s = db.prepare("SELECT s.id, s.tokens FROM skills s JOIN skill_bots b ON b.skill = s.id WHERE s.id = ? AND b.bot = ? AND s.off = 0").get(id, bot) as Pick<Row, "id" | "tokens"> | undefined
-        if (!s) throw new Refused("This bot doesn't have that skill, or it is turned off.")
-        db.prepare("INSERT INTO skill_picks (message, nr, skill) VALUES (?, ?, ?)").run(message, nr, id)
-        used(db, s, bot, "person")
+        if (!s && !waited) throw new Refused("This bot doesn't have that skill, or it is turned off.")
+        db.prepare("INSERT INTO skill_picks (message, nr, skill) VALUES (?, ?, ?)").run(message, nr, s ? id : null)
+        if (s) used(db, s, bot, "person")
       }
     },
     /** A person's skills have changed. */

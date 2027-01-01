@@ -1,5 +1,5 @@
 // What someone notices of a slow connection, or of none.
-import { answers, box, button, chat, expect, lists, settings, test, write } from "./app.ts"
+import { answers, box, button, chat, expect, listens, lists, says, sent, settings, test, write } from "./app.ts"
 
 const inChat = { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }
 const saved = (page: import("@playwright/test").Page) => page.evaluate(() => new Promise<unknown[]>((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => { if (!r.result.objectStoreNames.contains("saved")) return done([]); const k = r.result.transaction("saved").objectStore("saved").getAllKeys(); k.onsuccess = () => { r.result.close(); done(k.result) } } }))
@@ -85,7 +85,7 @@ test("one whose answer was lost is asked for again with the same id, and is ther
 test("a lost connection stays quiet for 3 seconds, keeps everything, and catches up", { tag: "@chat.reconnect" }, async ({ page, open }) => {
   const server = await open("answer-in-pieces", { signedIn: true, after: "POST /v1/chats", byHand: true, path: "/chat/chat-2" })
   await write(page, "slow Once there was a wolf who counted to ten, slowly: é, 😀, three.")
-  server.next()
+  await says(server)
   await expect(answers(page)).toContainText("Once")
   server.down = true
   const from = Date.now()
@@ -97,7 +97,7 @@ test("a lost connection stays quiet for 3 seconds, keeps everything, and catches
   await expect(chat(page).getByText("Waits for the connection")).toBeVisible()
   server.down = false
   await expect(page.getByText("No connection to Fenir.")).toHaveCount(0, { timeout: 15_000 })
-  await expect(chat(page).getByText("Waits")).toHaveCount(0)
+  await sent(server, 2)
   while (server.next());
   await expect(answers(page)).toHaveCount(2)
   await expect(answers(page).first()).toContainText("Once there was a wolf who counted to ten, slowly: é, 😀, three.")
@@ -198,13 +198,50 @@ test("one can write in a chat that is still loading", { tag: "@app.slow-connecti
 })
 
 test("what was said before is there too when one's own message was faster", { tag: "@app.slow-connection" }, async ({ page, open }) => {
-  await page.route("**/v1/chats/chat-2/messages", async (r) => { if (r.request().method() === "GET") await new Promise((go) => setTimeout(go, 1500)); await r.fallback() })
-  await open("first-chat", { ...inChat, after: "PATCH /v1/chats/chat-2" })
+  const before = Promise.withResolvers<void>()
+  await page.route("**/v1/chats/chat-2/messages", async (r) => { if (r.request().method() === "GET") await before.promise; await r.fallback() })
+  const server = await open("first-chat", { ...inChat, after: "PATCH /v1/chats/chat-2" })
+  await listens(server) // or the answer comes with what was said before, which is held back here
   await write(page, "And again?")
-  await expect(answers(page)).toHaveText([/And again\?/], { timeout: 1200 })
+  await expect(answers(page)).toHaveText([/And again\?/])
+  before.resolve()
   await expect(answers(page)).toHaveText([/Hello Ana/, /And again\?/])
   await expect(chat(page).locator(".said")).toHaveCount(2)
   await expect(button(page, "Earlier messages")).toHaveCount(0)
+})
+
+/** As if an app that doesn't know files yet had saved what is on this device. */
+const leaveOut = (page: import("@playwright/test").Page) => page.evaluate(() => new Promise<void>((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => {
+  const t = r.result.transaction("saved", "readwrite"), s = t.objectStore("saved"), head = s.get("head"), all = s.get("chat chat-2")
+  head.onsuccess = () => { delete head.result.by; s.put(head.result, "head") }
+  all.onsuccess = () => s.put(all.result.map(({ files: _, did: __, ...m }: any) => m), "chat chat-2")
+  t.oncomplete = () => { r.result.close(); done() }
+} }))
+for (const [of, after, role, name] of [["files", "POST /v1/chats/chat-2/messages", "link", "garden.txt"], ["made-files", "GET /v1/files/file-2/text", "button", "Open Garden plan.docx"]] as const) test(`what an older version of the app left out of its saved copy comes back by itself: ${of}`, { tag: "@app.saved-copy" }, async ({ page, open }) => {
+  const server = await open(of, { signedIn: true, after, path: "/chat/chat-2" }), its = chat(page).getByRole(role, { name })
+  await expect(its.first()).toBeVisible()
+  await isSaved(page)
+  await page.waitForTimeout(1500) // it saves once a second
+  await leaveOut(page)
+  server.slowMs = 1000
+  await page.reload({ waitUntil: "commit" })
+  await expect(answers(page).first()).toBeVisible({ timeout: 900 }) // the copy is still what shows first
+  await expect(its).toHaveCount(0)
+  await expect(its.first()).toBeVisible()
+})
+test("what an older version left out also comes back in a chat that is opened only later", { tag: "@app.saved-copy" }, async ({ page, open }) => {
+  const server = await open("files", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }), its = chat(page).getByRole("link", { name: "garden.txt" })
+  await expect(its.first()).toBeVisible()
+  await isSaved(page)
+  await page.waitForTimeout(1500)
+  await page.goto(`${server.url}/settings/account`)
+  await page.waitForTimeout(2500) // what this page still had to save itself
+  await leaveOut(page)
+  await page.reload()
+  await expect.poll(() => page.evaluate(() => new Promise((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => { const head = r.result.transaction("saved").objectStore("saved").get("head"); head.onsuccess = () => { r.result.close(); done(typeof head.result.by) } } }))).toBe("string") // this version has saved it
+  await page.goto(`${server.url}/chat/chat-2`)
+  await expect(answers(page).first()).toBeVisible()
+  await expect(its.first()).toBeVisible()
 })
 
 test.describe("with the app kept on the device", () => {
@@ -221,5 +258,89 @@ test.describe("with the app kept on the device", () => {
     await page.reload({ waitUntil: "commit" })
     await expect(answers(page)).toContainText("Hello Ana", { timeout: 1500 })
     expect(await page.evaluate(async () => (await Promise.all((await caches.keys()).map(async (n) => (await (await caches.open(n)).keys()).map((r) => new URL(r.url).pathname)))).flat().filter((p) => p.startsWith("/v1")))).toEqual([])
+  })
+  for (const busy of [false, true]) test(`an open page moves to a new version of the app${busy ? " once its person goes elsewhere" : " by itself"}`, { tag: "@app.saved-copy" }, async ({ page, open }) => {
+    const server = await open("first-chat", inChat), old = () => page.evaluate(() => (window as any).old === true).catch(() => true)
+    await expect(answers(page)).toContainText("Hello Ana")
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    await page.reload()
+    await expect(answers(page)).toContainText("Hello Ana")
+    await page.evaluate(() => { (window as any).old = true; navigator.serviceWorker.addEventListener("controllerchange", () => { (window as any).came = true }) })
+    if (busy) { await box(page).click(); await box(page).pressSequentially("half a thought") }
+    await page.waitForTimeout(2500) // it looks for one from then on
+    server.newer = true
+    server.cut()
+    if (busy) {
+      await page.waitForFunction(() => (window as any).came)
+      await expect(box(page)).toHaveValue("half a thought")
+      expect(await old()).toBe(true)
+      await (await lists(page)).getByRole("link", { name: /^Fenir/ }).click()
+    }
+    await expect.poll(old).toBe(false)
+    if (busy) await page.goto(`${server.url}/chat/chat-2`)
+    await expect(answers(page)).toContainText("Hello Ana")
+    if (busy) await expect(box(page)).toHaveValue("half a thought")
+  })
+  test("the settings say which version this is, and get a newer one at once", async ({ page, open }) => {
+    const server = await open("first-chat", { ...inChat, path: "/settings/account" })
+    await expect(page.getByText("This is the newest version.")).toBeVisible()
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    const script = (await page.evaluate(() => document.querySelector<HTMLScriptElement>("script[type=module]")!.src)).split("/").at(-1)!
+    await expect(page.getByText(`Version ${/-([\w-]{8})\.js$/.exec(script)![1]}`)).toBeVisible()
+    server.newer = true
+    await page.reload()
+    await expect(page.getByText("There’s a newer version.")).toBeVisible()
+    await page.evaluate(() => { (window as any).old = true })
+    await button(page, "Use the new version").click()
+    await expect.poll(() => page.evaluate(() => (window as any).old === true).catch(() => true)).toBe(false)
+  })
+  test("a page of someone's first visit moves to a new version too", { tag: "@app.saved-copy" }, async ({ page, open }) => {
+    const server = await open("first-chat", inChat), old = () => page.evaluate(() => (window as any).old === true).catch(() => true)
+    await expect(answers(page)).toContainText("Hello Ana")
+    await page.evaluate(() => { (window as any).old = true })
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    await page.waitForTimeout(500)
+    expect(await old()).toBe(true) // the first one is no newer than the page
+    server.newer = true
+    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update() })
+    await expect.poll(old).toBe(false)
+  })
+  for (const writes of [false, true]) test(`back after ten minutes, a page ${writes ? "with something half written stays as it is" : "moves to a new version"}`, { tag: "@app.saved-copy" }, async ({ page, open }) => {
+    const server = await open("reminders", { signedIn: true, after: "POST /v1/schedules/schedule-2/answer", path: "/coming-up" }), old = () => page.evaluate(() => (window as any).old === true).catch(() => true), words = page.getByLabel("What to remind you of")
+    await button(page, "Add a reminder").click()
+    if (writes) await words.pressSequentially("Water the")
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    await page.evaluate(() => { (window as any).old = true; navigator.serviceWorker.addEventListener("controllerchange", () => { (window as any).came = true }) })
+    server.newer = true
+    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update() })
+    await page.waitForFunction(() => (window as any).came)
+    const turn = (to: string, later: number) => page.evaluate(([to, later]) => {
+      const now = Date.now
+      Date.now = () => now() + (later as number)
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => to })
+      document.dispatchEvent(new Event("visibilitychange"))
+    }, [to, later] as const).catch(() => {}) // it may be loading already
+    await turn("hidden", 0)
+    await turn("visible", 660_000)
+    if (!writes) return expect.poll(old).toBe(false)
+    await page.waitForTimeout(1000)
+    expect(await old()).toBe(true)
+    await expect(words).toHaveValue("Water the")
+    await page.getByRole("link", { name: "Home", exact: true }).click()
+    await expect.poll(old).toBe(false)
+  })
+  test("a newer version that already came opens without waiting for another", async ({ page, open }) => {
+    const server = await open("first-chat", { ...inChat, path: "/settings/account" })
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    await page.reload()
+    await expect(page.getByText("This is the newest version.")).toBeVisible()
+    await page.getByRole("heading", { name: "This app" }).click() // someone is busy here, so it doesn't move by itself
+    await page.evaluate(() => { (window as any).old = true; navigator.serviceWorker.addEventListener("controllerchange", () => { (window as any).came = true }) })
+    server.newer = true
+    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update() })
+    await page.waitForFunction(() => (window as any).came)
+    await expect(page.getByText("There’s a newer version.")).toBeVisible()
+    await button(page, "Use the new version").click()
+    await expect.poll(() => page.evaluate(() => (window as any).old === true).catch(() => true)).toBe(false)
   })
 })

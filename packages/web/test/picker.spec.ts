@@ -7,7 +7,7 @@ const inChat = { signedIn: true, after: "GET /v1/models", path: "/chat/chat-1" }
 /** What it says on the button, and to a screen reader. */
 const says = (page: Page, name: string) => expect(page.getByRole("button", { name: /model$/ })).toHaveAccessibleName(name)
 const one = (account: string, name: string, o: { from?: string; efforts?: Effort[]; guessed?: boolean; effort?: Effort; fast?: Fast } = {}): Offered => ({
-  ref: { account, model: name.toLowerCase().replaceAll(" ", "-") }, name, accountName: o.from ?? "OpenRouter", from: null, context: null, efforts: o.efforts ?? [], guessed: o.guessed ?? false, effort: o.effort ?? null, fast: o.fast ?? null, tools: true,
+  ref: { account, model: name.toLowerCase().replaceAll(" ", "-") }, name, accountName: o.from ?? "OpenRouter", from: null, context: null, efforts: o.efforts ?? [], guessed: o.guessed ?? false, effort: o.effort ?? null, fast: o.fast ?? null, tools: true, sees: null,
 })
 /** These instead of the recording's. Gives what the app sent to the pins. */
 async function have(page: Page, all: Offered[], pins: unknown[] = []) {
@@ -305,6 +305,27 @@ test("the picker works by keyboard alone", async ({ page, open }) => {
   await expect(page.getByRole("dialog", { name: "Model" })).toHaveCount(0)
 })
 
+test("the picker stays open when the bots come after it", async ({ page, open }) => {
+  let come = () => {}
+  const held = new Promise<void>((go) => { come = go })
+  await page.route("**/v1/bots", async (r) => { await held; await r.fallback() })
+  await open("first-chat", { signedIn: true, after: "GET /v1/chats", path: "/new" })
+  await page.getByRole("button", { name: "Models are loading, model" }).click()
+  const picker = page.getByRole("dialog", { name: "Model" })
+  await expect(picker).toHaveText("Loading the models")
+  come()
+  await expect(picker.getByRole("textbox", { name: "Find a model" })).toBeVisible()
+})
+
+test("a picker closes when its bot is deleted on another device, so that nothing is chosen for the next one", async ({ page, open }) => {
+  const server = await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-2 #5" }), picker = page.getByRole("dialog", { name: "Model" })
+  await page.getByRole("button", { name: /model$/ }).click()
+  await expect(picker).toBeVisible()
+  server.tell({ kind: "bot-gone", bot: "bot-1" })
+  await expect(picker).toHaveCount(0)
+  await expect(page.getByPlaceholder("Message Kiki")).toBeVisible()
+})
+
 test("the keyboard stays in the picker when another device takes a pin away", { tag: "@models.pins" }, async ({ page, open, isMobile }) => {
   const server = await open("effort", { ...inChat, after: "PATCH /v1/bots/bot-1 #3" }), { picker, model } = await models(page)
   await model(/^GPT-6\.3 Astra/).first().focus()
@@ -337,7 +358,7 @@ test("a window that is low or narrow, or large text, never cuts the picker off",
   const picker = page.getByRole("dialog", { name: "Model" }), find = page.getByRole("textbox", { name: "Find a model" }), text = (size: string) => page.evaluate((s) => { document.documentElement.style.fontSize = s }, size)
   /** Whether all of the picker, or of what is in it, can be seen where it is. */
   const cut = () => picker.evaluate((p) => { const r = p.getBoundingClientRect(); return [[r.left + 2, r.top + 20], [r.right - 2, r.top + 20], [r.left + 20, r.bottom - 2]].filter(([x, y]) => !p.contains(document.elementFromPoint(x!, y!))) })
-  for (const from of [page.locator(".composer"), page.locator(".all-models")]) {
+  for (const from of [page.locator(".composer"), page.locator(".all-models").first()]) {
     await from.getByRole("button", { name: /model$/ }).click()
     await expect(find).toBeInViewport({ ratio: 1 })
     await expect.poll(cut).toEqual([])

@@ -7,21 +7,45 @@ import { tidy } from "./open.ts"
 
 /** What a sentence or a mark can have put behind an address. */
 const behind = /[)\]}>.,;:!?'"*_~…’”»]$/, mostBehind = 10, longest = 4000
+/** Where a sentence can go on right behind an address, since Chinese and Japanese have no space there. */
+const wide = /[。，、；：！？（）「」『』【】〔〕《》〈〉“”‘’…｡､｢｣]/
 /** Every address in a text, also one written without `https://`. An end that may not belong to it is tried both ways. */
 export function* addressesIn(text: string): Generator<string> {
   for (const { 0: word, index } of text.matchAll(/https?:\/\/[^\s<>"`]+|(?<![\p{L}\p{N}@/:.\0-])[\p{L}\p{N}](?:[\p{L}\p{N}-]*\.)+\p{L}{2,}(?![\p{L}\p{N}@\0])(?::\d{1,5})?(?:[/?][^\s<>"`]*)?/giu)) {
     if (word.length > longest || word.includes("\0") || text[index + word.length] === "\0") continue // a part of it was forgotten
-    for (let some = word, n = 0; some && n <= mostBehind; some = some.slice(0, -1), n++) {
+    const ends = word.search(wide)
+    for (const way of ends < 0 ? [word] : [word, word.slice(0, ends)]) for (let some = way, n = 0; some && n <= mostBehind; some = some.slice(0, -1), n++) {
       for (const whole of /^https?:/i.test(some) ? [some] : [`https://${some}`, `http://${some}`]) { const it = tidy(whole); if (it) yield it }
       if (!behind.test(some)) break
     }
   }
 }
 
-/** The address in one form if it may be opened in this chat. A task may open what the chats that it came from and that told it something may, and what is in a goal that the person wrote. */
+const mostLinks = 2000
+/** The whole addresses in a text from the web, such as the links in what a search gave. A mere name such as node.js is none there. */
+export function linksIn(text: string): string[] {
+  const all = new Set<string>()
+  for (const [, link] of text.matchAll(/\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)/gi)) all.add(link!)
+  for (const [word] of text.matchAll(/https?:\/\/[^\s<>"`]+/gi)) { if (all.size >= mostLinks) break; for (const one of new Set([word, ...word.split(/(?=https?:\/\/)/i)])) for (const it of addressesIn(one)) all.add(it) } // two can stand side by side
+  return [...all].slice(0, mostLinks)
+}
+
+/** The chats whose addresses a chat may use: its own, and a task also those of the chats that it came from, those that told it something, and the tasks whose result it has, and what those tasks may use. */
+const near = (db: Db, chat: string): string[] => db.prepare(`WITH RECURSIVE near (chat) AS (SELECT ?1 UNION SELECT c.parent FROM chats c JOIN near ON c.id = near.chat WHERE c.kind = 'task'
+  UNION SELECT coalesce(m.card ->> 'from', m.card ->> 'task') FROM tasks t JOIN near ON t.chat = near.chat JOIN messages m ON m.chat = t.chat WHERE m.sender = 'fenir') SELECT chat FROM near WHERE chat IS NOT NULL`).all({ 1: chat }).map((r) => r.chat as string)
+
+/** The same address with a slash at its end, or without the one it has. */
+function other(address: string): string | undefined {
+  const it = tidy(address)
+  if (it === undefined) return undefined
+  const u = new URL(it)
+  u.pathname = u.pathname.endsWith("/") ? u.pathname.slice(0, -1) : `${u.pathname}/`
+  return u.href
+}
+/** The address in one form, as it was given, if it may be opened in this chat. One that differs only by a slash at its end stands for the given one, so nothing of a model's own goes out. In a goal that the person wrote it counts as theirs. */
 export function known(db: Db, chat: string, address: string): string | undefined {
-  const others = db.prepare("SELECT parent AS chat FROM chats WHERE id = ?1 AND kind = 'task' UNION SELECT card ->> 'from' FROM messages WHERE chat = ?1 AND card ->> 'kind' = 'told'").all({ 1: chat }).map((r) => r.chat as string)
-  for (const c of [chat, ...others]) { const it = knownIn(db, c, address); if (it) return it }
+  const all = near(db, chat)
+  for (const way of [address, other(address)]) if (way !== undefined) for (const c of all) { const it = knownIn(db, c, way); if (it) return it }
   return undefined
 }
 function knownIn(db: Db, chat: string, address: string): string | undefined {

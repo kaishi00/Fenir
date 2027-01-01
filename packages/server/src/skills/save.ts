@@ -35,9 +35,9 @@ const tool = {
 
 /** Whether something that is being answered asks for it, or else what was answered last. Several can wait for one answer, and more can have come since that began. */
 export const learnsNow = (db: Db, chat: string): boolean => {
-  const asked = db.prepare(`WITH before AS (SELECT id, text, sender, wakes, created FROM messages WHERE chat = ?1 AND created < coalesce((SELECT created FROM messages WHERE chat = ?1 AND state = 'writing'), 9e15)),
+  const asked = db.prepare(`WITH before AS (SELECT id, text, sender, wakes, state, created FROM messages WHERE chat = ?1 AND created < coalesce((SELECT created FROM messages WHERE chat = ?1 AND state = 'writing'), 9e15)),
     last AS (SELECT max(created) AS at FROM before WHERE sender = 'person' OR wakes = 1)
-    SELECT id, text FROM before, last WHERE sender = 'person' AND created <= at AND created > coalesce((SELECT max(created) FROM before, last WHERE sender = 'model' AND created < at), -1)`).all({ 1: chat }) as { id: string; text: string }[], clean = readable(db)
+    SELECT id, text FROM before, last WHERE sender = 'person' AND created <= at AND created > coalesce((SELECT max(created) FROM before, last WHERE sender = 'model' AND state IS NOT 'steered' AND created < at), -1)`).all({ 1: chat }) as { id: string; text: string }[], clean = readable(db)
   return asked.map((m) => clean(m.id, m.text)).some((t) => learns(t) || asksForSkill(t)) // as the request has it
 }
 

@@ -2,6 +2,8 @@
 // still in the message for them to see, and never goes to a model again.
 import type { Db } from "../storage.ts"
 
+/** The length of all of a message, however long it gets: of an answer that is still being written, nobody knows yet what it will say. */
+export const whole = 2 ** 40
 const removed = "[removed by the person]"
 
 /** Messages without their hidden parts. `instead`: what is there in place of one. */

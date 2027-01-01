@@ -6,7 +6,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { pathToFileURL } from "node:url"
 import { askToStop, probe, startHolder } from "../src/holder.ts"
-import { fixture, folder, holderFile, kill, lines, memoryMb, node, pausedHolder, received, running, tally, until, windows } from "./helpers.ts"
+import { fixture, folder, holderFile, kill, lines, node, pausedHolder, received, running, tally, until, windows } from "./helpers.ts"
 
 const pause = (seconds: number) => (windows ? `Start-Sleep ${seconds}` : `sleep ${seconds}`)
 
@@ -101,12 +101,10 @@ test("a command stopped before its holder claims it never runs", async (t) => {
 test("2 GB of output doesn't fill the holder's memory", async (t) => {
   const dir = folder(t)
   const { records, at } = received(dir, "c1", node("print.ts", "big"))
-  const holder = spawn(process.execPath, [holderFile, at], { stdio: "inherit" })
-  let most = 0
-  while (holder.exitCode === null) {
-    try { most = Math.max(most, memoryMb(holder.pid!)) } catch { /* it just left */ }
-    await new Promise((r) => setTimeout(r, 200))
-  }
+  // It says itself how much it ever had. Asking from outside can take longer than the command.
+  const says = `data:text/javascript,import fs from "node:fs"; process.on("exit", () => { fs.writeFileSync(process.env.MOST, String(process.resourceUsage().maxRSS / 1024)) })`
+  const most = path.join(dir, "most"), holder = spawn(process.execPath, ["--import", says, holderFile, at], { stdio: "inherit", env: { ...process.env, MOST: most } })
+  await once(holder, "exit")
   const { outcome, output } = records.outcome("c1")!
   assert.deepEqual(outcome, { kind: "ended", exitCode: 0 })
   assert.equal(output!.bytes, 2048 * 2 ** 20 + 9)
@@ -114,7 +112,8 @@ test("2 GB of output doesn't fill the holder's memory", async (t) => {
   assert.ok(output!.head.startsWith("first0123"))
   assert.equal(output!.tail.length, 1200)
   assert.ok(output!.tail.endsWith("cdeflast"))
-  assert.ok(most > 0 && most < 150, `${most} MB`)
+  const mb = Number(fs.readFileSync(most, "utf8"))
+  assert.ok(mb > 0 && mb < 150, `${mb} MB`)
 })
 
 test("output that isn't text still gives a result", async (t) => {
@@ -150,6 +149,30 @@ test("a command that reads its input finds none and ends", async (t) => {
   startHolder(at)
   await until("the end", () => records.stage("c1") === "ended", 20_000)
   assert.deepEqual(records.outcome("c1")!.outcome, { kind: "ended", exitCode: 0 })
+})
+
+test("before a runner is removed, a command that doesn't end when it is asked to is ended anyway", async (t) => {
+  const dir = folder(t), { records, at } = received(dir, "c1", windows ? "echo $PID\nStart-Sleep 986" : "trap '' TERM\necho $$\nwhile true; do sleep 986; done")
+  startHolder(at)
+  const pid = () => Number.parseInt(fs.readFileSync(path.join(at, "output.log"), "utf8"))
+  await until("the command to print", () => records.stage("c1") === "claimed" && fs.existsSync(path.join(at, "output.log")) && pid())
+  const command = pid(), leaving = spawn(process.execPath, [path.join(path.dirname(holderFile), "main.ts"), "leave", "--dir", dir], { stdio: "inherit" })
+  assert.deepEqual(await once(leaving, "exit"), [0, null])
+  assert.deepEqual([records.outcome("c1")?.outcome.kind, running(command)], ["stopped", false])
+})
+
+test("before a runner is removed, a command whose holder is gone is said, and one that wasn't begun never is", async (t) => {
+  const dir = folder(t), file = path.join(dir, "tally"), { records, at } = received(dir, "c1", tally(file)), leave = async () => {
+    const [code] = await once(spawn(process.execPath, [path.join(path.dirname(holderFile), "main.ts"), "leave", "--dir", dir], { stdio: "inherit" }), "exit")
+    return code
+  }
+  assert.equal(await leave(), 0)
+  await once(spawn(process.execPath, [holderFile, at], { stdio: "inherit" }), "exit")
+  assert.deepEqual([records.outcome("c1")?.outcome.kind, lines(file).length], ["stopped", 0])
+  await kill(await pausedHolder(received(dir, "c2", tally(file)).at, "after-claim"))
+  const began = Date.now()
+  assert.equal(await leave(), 1)
+  assert.ok(Date.now() - began < 12_000, "it doesn't wait for a holder that is gone")
 })
 
 test("a folder too deep for the holder to listen in is a refusal, not a silent loop", { skip: windows && "names there don't depend on the folder" }, async (t) => {

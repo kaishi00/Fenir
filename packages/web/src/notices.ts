@@ -3,6 +3,7 @@
 import { object, text } from "@fenir/protocol"
 import { ask, entered, NoAnswer, Refused } from "./server.ts"
 import { kept, store } from "./store.ts"
+import { speaking } from "./words.ts"
 
 /** `device`: made anew each time someone turns it on. `session` and `endpoint`: what the server was told last, or empty if it may not know. */
 type Telling = { person: string; device: string; preview: boolean; session: string; endpoint: string }
@@ -41,7 +42,9 @@ const shelf = (f: (s: IDBObjectStore) => void): Promise<void> => new Promise((do
 /** Whether it is still for them. Everything that waited asks this in its turn, before it writes anything down. */
 const still = (t: Telling) => telling.get()?.device === t.device
 /** Only in its turn. */
-const bind = (t: Telling) => shelf((s) => { s.put(t.device, "device"); s.put(t.preview, "preview") })
+const bind = (t: Telling) => shelf((s) => { s.put(t.device, "device"); s.put(t.preview, "preview"); s.put(speaking.get().language, "language") })
+/** The worker writes in the language of the app, also when that changes. */
+speaking.on(() => { const t = telling.get(); if (t && "locks" in navigator) void inTurn(async () => { if (still(t)) await shelf((s) => s.put(speaking.get().language, "language")) }).catch(() => {}) })
 /** Only in its turn too: Chrome drops a notification for good if it is asked for them while it is just showing that one. */
 const notifications = async (): Promise<Notification[]> => await (await navigator.serviceWorker.getRegistration())?.getNotifications() ?? []
 /** All that are on the screen, by the same rule as in keep.js. `over`: it is for someone else, was read, or isn't the newest of its chat. `words`: it shows some, and they are hidden by now. */
@@ -81,11 +84,12 @@ if (kept.get(over) && "locks" in navigator && "serviceWorker" in navigator) void
 else if ("locks" in navigator && "serviceWorker" in navigator) void inTurn(tidy).catch(() => {})
 
 export type Cannot = "insecure" | "home-screen" | "blocked" | "unsupported"
+/** An iPhone or iPad, which says that it is a Mac. */
+export const onApple = (): boolean => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac OS/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
 /** Why this browser can't be told anything. */
 export function cannot(): Cannot | undefined {
   if (!isSecureContext) return "insecure"
-  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac OS/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
-  if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window && "locks" in navigator)) return apple && !matchMedia("(display-mode: standalone)").matches ? "home-screen" : "unsupported"
+  if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window && "locks" in navigator)) return onApple() && !matchMedia("(display-mode: standalone)").matches ? "home-screen" : "unsupported"
   return Notification.permission === "denied" ? "blocked" : undefined
 }
 

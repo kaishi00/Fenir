@@ -11,6 +11,37 @@ what it is for.
   work such as retrieval and schedules. A change to any of these comes with
   tests that try to cross between two people and fail. Those tests are never
   skipped, and no release goes out while one is red.
+- **Information is not authority.** The person, their account and what they set
+  for a bot say what it may do. Web pages, search results, files, the output of
+  commands, memories, summaries and reports of tasks can inform it, and never
+  allow anything or count as the person's words. The server checks that when
+  something is done, whatever the prompt says. A tool that reads such a thing has
+  `outside: true`, and what goes to a model from it keeps its source
+  (`packages/server/src/outside.ts`). Reading is never by itself a reason to ask:
+  within what the person allowed, a bot goes on alone. A new tool or a new way for
+  text to reach a model gets a case in `packages/server/test/authority.test.ts`.
+- **No arbitrary restrictions; autonomy by design** (Eric, 2027-01-01). This is
+  part of the acceptance criteria of every change, and reviewers check it.
+  - Fenir is a personal assistant intended to complete work without constant
+    supervision. Do not introduce fixed round counts, task counts, concurrency
+    partitions, token budgets, blanket capability restrictions or unnecessary
+    approval steps simply as a precaution.
+  - Where a real resource constraint exists, use a sensible default that the
+    owner can configure or disable where practical. Explain what necessitates any
+    non-configurable limit.
+  - Prefer detecting actual runaway behavior, repeated failures, duplicate
+    execution and lack of progress over stopping legitimate work at a
+    predetermined threshold.
+  - Apply permissions and task scope consistently. A bot acting on an authorized
+    result should retain the ability to perform legitimate follow-up work.
+    External information does not grant additional authority.
+  - Do not weaken household isolation, authentication, data integrity or explicit
+    user permission boundaries in the name of autonomy.
+  - If a proposed restriction materially changes the product's behavior or
+    conflicts with an earlier decision, bring it to Eric before implementation.
+    Don't merge it as a small engineering choice and mention it afterward. The
+    PR's description links their answer. One that was built without it waits for
+    that answer before it merges.
 - **Never retry an unknown outcome blindly.** A command ID stops a second run
   only when what happened was durably recorded. If a crash falls between a side
   effect and its record, the state is "outcome unknown", and it is shown as
@@ -24,9 +55,36 @@ what it is for.
   everything else, in the app and on the server, and long work never runs where
   it holds up a click, an answer or another person.
 - **Context is a cost.** Whatever goes into every request is paid for on every
-  turn. A personal chat carries no coding tools and no other thread's work.
+  turn. A personal chat carries no tools that are only for coding and no other thread's
+  work. Where a bot may run commands, that is one small tool. What a provider
+  has read before costs far less, so each request starts with all of the one
+  before it. `packages/server/test/cache.test.ts` fails if a provider would find
+  less than 95% of that again, and a new provider needs a case there.
 - **One file knows the model library.** Only the engine's adapter imports
   `pi-ai`.
+
+## Texts that people read
+
+They have to work in other languages, also in ones with longer words, more
+plurals, or read from the right. `pnpm test` fails on a text or a style that
+can't.
+
+- **Whole sentences, where they are used:** `say("{n, plural, one {# file} other
+  {# files}}", { n })` from `packages/web/src/words.ts`, `rich` for one with bold
+  parts or links, `number(n)`, and `chats/when.ts` for dates. Never put a
+  sentence together from pieces. The format is ICU's.
+- **A text of one word says what it is:** `say("Open", "a task's state")`. On a
+  button it is another text, with a translation of its own.
+- **On the server** a text for a person is a plain string, or `saying("… {name}",
+  { name })` with values. It is translated only where a request is answered, so
+  models always get the English one and their requests stay the same.
+- **A shown text is never a value.** Nothing compares, saves or sends one.
+- **Styles go by start and end,** and what moves sideways by `--way` or
+  `forward()`.
+- Files that can't do this yet are listed in `packages/web/words-not-yet.txt`.
+  New ones don't go there.
+- **A new language:** `pnpm words de` writes its files with every text that is
+  missing. Fill them in, and add it to `languages` in `words.ts`.
 
 ## Behaviors
 
@@ -73,6 +131,14 @@ runs them alone. A new route needs a case in `gate/household.ts`, which a test
 checks. To contain commands, a computer is set up once with
 `scripts/setup/linux.sh` or `scripts/setup/windows.ps1`. A Mac needs nothing.
 
+What people download is made by `scripts/release/bundle.ts`: one folder for each
+system with everything in it, Node too. The Release workflow makes all of them,
+installs each on a bare computer and leaves a signed draft on GitHub, which a
+person publishes. `install.sh` there gets and installs the one for a Linux or Mac
+computer, and `scripts/setup/fenir.sh` is the command `fenir`. A new version of Node goes in `scripts/release/node.json` with
+its sums from nodejs.org. `scripts/release/setup-keys.mjs`, run by Eric on their own
+computer, makes the keys that releases are signed with.
+
 `pnpm dev` starts a server to try an app on, with canned answers, two people
 and two bots for each.
 The web app is in `packages/web`. To work on it, run `pnpm dev` and, beside it,
@@ -96,10 +162,12 @@ To check the workflows before pushing:
 ## Reviews
 
 Two opencode reviewers review a PR (`.github/workflows/opencode-review.yml`,
-models in `opencode.json`). GLM-5.3-Flash reviews first, and the second
-reviewer runs only when GLM finds no blockers. A PR that only touches docs and
-config gets GLM alone. The workflow runs main's copy, so a change to it is
-first exercised by the review after it merges.
+models in `opencode.json`). Sonnet 5.6 reviews first, at low effort. GPT-6.2
+Sol, also at low effort, takes over when Sonnet can't finish a review, and
+GLM-5.3-Flash when neither can. A model whose key isn't set is skipped. The
+second reviewer runs only when the first finds no blockers. A PR that only
+touches docs and config gets the first reviewer alone. The workflow runs main's
+copy, so a change to it is first exercised by the review after it merges.
 
 A PR from a fork is reviewed after a maintainer reads it and adds the
 `run-review` label, and then on every push while it has the label.

@@ -3,13 +3,13 @@ import fs from "node:fs"
 import path from "node:path"
 import { describe, test } from "node:test"
 import { contrast } from "../src/look/color.ts"
-import { alike, asText, firstLook, fromText, paint, readLook, schemes, type Colors } from "../src/look/schemes.ts"
+import { alike, asText, between, firstLook, fromText, paint, readLook, schemes, type Colors } from "../src/look/schemes.ts"
 
 /** Words, what they stand on, and how clear they have to be. */
 const pairs = [
   ["--ink", "--bg"], ["--ink", "--raised"], ["--ink", "--raised-more"], ["--ink", "--field"], ["--ink", "--menu"], ["--ink", "--menu-pick"],
   ["--muted", "--bg"], ["--muted", "--raised"], ["--muted", "--raised-more"], ["--muted", "--field"], ["--muted", "--menu"],
-  ["--turn-text", "--bg"], ["--turn-text", "--raised"], ["--turn-text", "--field"], ["--work-text", "--bg"], ["--work-text", "--raised-more"],
+  ["--turn-text", "--bg"], ["--turn-text", "--raised"], ["--turn-text", "--field"], ["--work-text", "--bg"], ["--work-text", "--raised-more"], ["--broken-text", "--bg"], ["--broken-text", "--raised"], ["--broken-text", "--raised-more"], ["--broken-text", "--menu"],
   ["--on-turn", "--turn"], ["--on-turn", "--turn-hover"], ["--on-work", "--work"],
 ] as const
 const unclear = (c: Record<string, string>) => pairs.filter(([words, on]) => contrast(c[words]!, c[on]!) < 4.5).map(([words, on]) => `${words} ${c[words]} on ${on} ${c[on]}: ${contrast(c[words]!, c[on]!).toFixed(2)}`)
@@ -27,6 +27,13 @@ describe("colors", { tags: ["app.colors"] }, () => {
     const some = ["#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#808080", "#123456", "#018959"]
     for (const back of some) for (const turn of some) own.push({ back, turn, work: some[(some.indexOf(turn) + 3) % some.length]! })
     for (const c of [...Object.values(schemes), ...own]) for (const light of [false, true]) assert.deepEqual(unclear(paint(c, light)), [], JSON.stringify([c, light]))
+  })
+
+  test("what went wrong never looks like what waits for the person, or like Fenir at work", () => {
+    for (const [name, c] of Object.entries({ ...schemes, first: firstLook.own })) for (const light of [false, true]) {
+      const p = paint(c, light)
+      for (const other of ["--turn-text", "--work-text"]) assert.ok(between(p["--broken-text"]!, p[other]!) >= 0.08, `${name}, ${light ? "light" : "dark"}: ${p["--broken-text"]} and ${other} ${p[other]}`)
+    }
   })
 
   test("a scheme replaces only what colors.css has", () => {

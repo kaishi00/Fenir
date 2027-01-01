@@ -1,6 +1,5 @@
 /* What Fenir is doing, in one small sign (status.tsx). Three strokes and a ring, on a grid of 16. Every state is a
-   pose of the same parts, so one turns into the next. Only the states in which work is really going on move.
-   Working, waiting and attention are drawn already and come with tools: until then nothing on the server stands behind them. */
+   pose of the same parts, so one turns into the next. Only the states in which work is really going on move. */
 .sign { --size:16px;--tu:calc(var(--size)/16);--te:cubic-bezier(.3,.9,.3,1);position:relative;display:inline-block;flex:none;width:var(--size);height:var(--size);contain:layout style;color:var(--muted);transition:color .24s }
 .sign .g { position:absolute;inset:0;transition:transform .3s var(--te) }
 .sign .l { --tx:8;--ty:8;--tw:2;--th:2;--ta:0deg;--to:0;--tq:1;position:absolute;left:0;top:0;width:calc(var(--tw)*var(--tu));height:calc(var(--th)*var(--tu));border-radius:calc(var(--tq)*var(--tu));translate:calc((var(--tx) - var(--tw)/2)*var(--tu)) calc((var(--ty) - var(--th)/2)*var(--tu));rotate:var(--ta);opacity:var(--to);overflow:hidden;transition:translate .3s var(--te),rotate .3s var(--te),width .3s var(--te),height .3s var(--te),opacity .2s,border-radius .3s }
@@ -33,13 +32,20 @@
 @keyframes sign-caret { 0%,65%,100% { transform:none }7%,19% { transform:translateX(calc(-6*var(--tu))) }27%,39% { transform:translateX(calc(-3.6*var(--tu))) }47%,57% { transform:translateX(calc(-2*var(--tu))) }71%,87% { opacity:1 }79% { opacity:.15} }
 
 /* it waits for you */
-.sign:is([data-s=attention],[data-s=failed]) { color:var(--turn-text) }
+.sign[data-s=attention] { color:var(--turn-text) }
 .sign[data-s=attention] .l:nth-child(1) { --tw:9;--th:9;--tq:1.75;--ta:45deg;--to:1 }
 .sign[data-s=attention] .l:nth-child(n+2) { --tw:3;--th:3 }
+
+/* it went wrong */
+.sign[data-s=failed] { color:var(--broken-text) }
 .sign[data-s=failed] .l:nth-child(1) { --tw:13;--th:2.25;--ta:45deg;--to:1 }
 .sign[data-s=failed] .l:nth-child(2) { --tw:13;--th:2.25;--ta:-45deg;--to:1 }
 
-/* it's finished */
+/* there is something new to read */
+.sign[data-s=unread] { color:var(--turn-text) }
+.sign[data-s=unread] .l:nth-child(1) { --tw:8;--th:8;--tq:4;--to:1 }
+
+/* it's finished, which says nothing about whether anybody has read it */
 .sign[data-s=done] { color:var(--ink) }
 .sign[data-s=done] .l { --th:2.25 }
 .sign[data-s=done] .l:nth-child(1) { --tw:5.6;--tx:4.4;--ty:10;--ta:45deg;--to:1 }

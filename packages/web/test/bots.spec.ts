@@ -75,6 +75,8 @@ test("a bot is changed beside its chat, and each change shows on the rest of the
   if (project.name === "computer") await expect(page.getByRole("heading", { level: 1, name: "Kiki" })).toBeVisible()
   await button(page, "Older versions").click()
   await expect(profile(page).getByText("Help with the garden.", { exact: true })).toBeVisible()
+  // Pressed while it still slides open, the button can be gone from under the pointer before the release.
+  await page.locator(".slide").evaluateAll((all) => Promise.allSettled(all.flatMap((s) => s.getAnimations().map((a) => a.finished))))
   await page.getByRole("button", { name: /^Put back/ }).click()
   await expect(field(page, "What it’s for")).toHaveValue("Help with the garden.")
   await button(page, "Undo").click()
@@ -195,4 +197,59 @@ test("a bot's suggestion changes nothing until the person adds it, as it is or c
   await expect(card.getByRole("alert").first()).toContainText("isn’t there any more")
   await card.getByRole("button", { name: "Add it anyway" }).click()
   await expect(answers(page).last()).toContainText("Added to what your bots know about you.")
+})
+
+test("nothing in the profile moves up or down while it slides in, so a press there reaches what it was meant for", { tag: "@bot.make" }, async ({ page, open }) => {
+  await open("own-bots", kiko)
+  await button(page, "Profile").waitFor()
+  await page.evaluate(() => {
+    const seen = new Set<number>(), look = () => { const s = document.querySelector(".side .switch"); if (s) seen.add(Math.round(s.getBoundingClientRect().top)); requestAnimationFrame(look) }
+    Object.assign(window, { seen })
+    look()
+  })
+  await button(page, "Profile").click()
+  await expect(profile(page).getByRole("switch", { name: "Use the web" })).toBeVisible()
+  await page.waitForTimeout(600) // it has come to a stand by then
+  expect(await page.evaluate(() => [...(window as unknown as { seen: Set<number> }).seen])).toHaveLength(1)
+})
+
+test("a bot's tasks get a model of their own, with how much it thinks, and go back to the chat's", { tag: "@models.tasks" }, async ({ page, open: start }) => {
+  const server = await start("own-bots", kiko), sent: unknown[] = []
+  let refused = false, lost = false
+  await page.route("**/v1/bots/bot-2", async (r) => {
+    if (r.request().method() !== "PATCH") return r.continue()
+    const { taskModel } = r.request().postDataJSON(), { bots } = await (await fetch(`${server.url}/v1/bots`, { headers: await r.request().allHeaders() })).json(), { taskModel: _, ...bot } = bots.find((b: { id: string }) => b.id === "bot-2")
+    sent.push(taskModel)
+    if (lost) return r.abort()
+    await r.fulfill(refused ? { status: 409, json: { error: "That model isn’t there." } } : { json: { bot: { ...bot, ...(taskModel ? { taskModel } : {}), n: 900 + sent.length } } })
+  })
+  await button(page, "Profile").click()
+  const part = profile(page).locator("section").filter({ has: page.getByRole("heading", { name: "Model for tasks" }) }), picker = page.getByRole("dialog", { name: "Model" }), again = button(page, "Use the chat’s model again")
+  await expect(again).toHaveCount(0)
+  await part.getByRole("button", { name: "Same as the chat, model" }).click()
+  await picker.getByRole("button", { name: /^Another stand-in/ }).first().click()
+  await picker.getByRole("radio", { name: "Low" }).click()
+  await page.keyboard.press("Escape")
+  await expect(part.getByRole("button", { name: "Another stand-in, low effort, model" })).toBeVisible()
+  await expect.poll(() => sent.at(-1)).toEqual({ account: "stand-in", model: "stand-in-2", effort: "low" })
+  refused = true
+  await again.click()
+  await expect(part.getByRole("alert")).toHaveText("That model isn’t there. It stays as it was.")
+  await expect(part.getByRole("button", { name: /^Another stand-in/ })).toBeVisible()
+  refused = false
+  await again.click()
+  await expect(part.getByRole("button", { name: "Same as the chat, model" })).toBeFocused()
+  await expect.poll(() => sent.at(-1)).toBeNull()
+
+  // Whether one arrived isn't known, so going back is sent too.
+  lost = true
+  await part.getByRole("button", { name: "Same as the chat, model" }).click()
+  await picker.getByRole("button", { name: /^Another stand-in/ }).first().click()
+  await page.keyboard.press("Escape")
+  await expect(part.getByText("Not saved yet.")).toBeVisible()
+  const before = sent.length
+  await again.click()
+  lost = false
+  await expect.poll(() => sent.slice(before).at(-1)).toBeNull()
+  await expect(part.getByText("Not saved yet.")).toHaveCount(0)
 })

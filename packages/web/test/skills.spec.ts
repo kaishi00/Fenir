@@ -10,7 +10,7 @@ test("the list is there from the saved copy, can be searched, and says how each 
   const server = await open("skills", { ...known, path: "/skills" })
   await expect(list(page)).toHaveCount(3)
   expect((await names(page))[0]).toBe("trip-plan") // it is pinned
-  await expect(list(page).first()).toContainText("Fenir, used once")
+  await expect(list(page).first()).toContainText("For Fenir. Used once")
   await page.getByLabel("Search your skills").fill("numbers")
   await expect(list(page)).toHaveCount(1)
   await expect(list(page)).toContainText("weekly-report")
@@ -57,7 +57,7 @@ test("what someone made is looked at first, and says what won’t work here", { 
   await expect(page.getByText("running programs doesn’t")).toBeVisible()
   await expect(page.getByText("scripts/sum.py")).toBeVisible()
   await button(page, "Import").click()
-  await expect(page.getByText(/^Imported, never used/)).toBeVisible()
+  await expect(page.getByText(/^Imported\. Never used/)).toBeVisible()
   await page.getByRole("switch", { name: "Kiki" }).click()
   await expect(page.getByRole("switch", { name: "Kiki" })).toBeChecked()
 })

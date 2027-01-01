@@ -1,0 +1,169 @@
+# Installs Fenir's server on Windows under an identity of its own, and beside it the runner that works for its
+# owner, under the owner's account. So what the owner's bots run can't read the household's data. The server starts
+# with the computer, and the runner when the owner signs in. Run it in an ordinary window of the owner's account, in a
+# release (scripts/release) or in the source after `pnpm install`, and again to update. remove.ps1 removes it. It asks for an administrator's approval:
+#   powershell -ExecutionPolicy Bypass -File scripts\setup\server.ps1
+# -Owner, -Node and -Said are for the part that has the administrator's rights: the owner's SID, Node, and where it says how it went.
+param([string]$Owner, [string]$Node, [string]$Said)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$from = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$data = Join-Path $env:ProgramData 'Fenir'
+$programs = Join-Path $env:ProgramFiles 'Fenir'
+$at = 'http://127.0.0.1:8420'
+
+function Install-Fenir {
+  $theirs = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$Owner" -ErrorAction SilentlyContinue).ProfileImagePath
+  if (-not $theirs) { throw 'This account has no folder of its own on this computer. Sign in with it once.' }
+  # Windows makes this identity from the task's name. Only the server's task has it, and no other program of the system.
+  $identity = [regex]::Match((& schtasks.exe /showsid /tn '\Fenir\Server' | Out-String), 'S-1-5-87-[\d-]+').Value
+  if (-not $identity) { throw "Windows gave the server's task no identity of its own." }
+
+  # Only administrators change the program, which both accounts run. An older one can still be in use by a command, so each has its own folder.
+  $app = Join-Path $programs (Get-Date -Format 'yyyyMMdd-HHmmss')
+  New-Item -ItemType Directory -Force $app | Out-Null
+  & $Node (Join-Path $PSScriptRoot 'copy.mjs') $from $app packages node_modules package.json scripts pnpm-lock.yaml pnpm-workspace.yaml @(if (Test-Path (Join-Path $from 'release.json')) { 'release.json', 'LICENSE', 'LICENSE.node' })
+  if ($LASTEXITCODE) { throw "The program couldn't be copied." }
+  Copy-Item $Node (Join-Path $app 'node.exe')
+  $run = Join-Path $app 'node.exe'
+
+  if (Test-Path $data) {
+    # Anyone can make a folder there.
+    $whose = (Get-Acl $data).GetOwner([Security.Principal.SecurityIdentifier]).Value
+    if ($whose -notin 'S-1-5-32-544', 'S-1-5-18') { throw "$data belongs to someone else. Move it away, then run this again." }
+  } else { New-Item -ItemType Directory $data | Out-Null }
+  $rights = New-Object Security.AccessControl.DirectorySecurity
+  $rights.SetSecurityDescriptorSddlForm("O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;$identity)")
+  Set-Acl $data $rights
+
+  $local = Join-Path $theirs '.fenir\local'
+  # What runs as the owner could make one of these lead elsewhere, where only an administrator may write. Looked at before anything is stopped, and again before it is written.
+  function Assert-NoLinks {
+    foreach ($part in (Split-Path $local), $local, (Join-Path $local 'identity.json')) {
+      if ((Get-Item -Force $part -ErrorAction SilentlyContinue).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$part is a link to another place. Remove it, then run this again." }
+    }
+  }
+  Assert-NoLinks
+
+  # What the runner has started goes on meanwhile, and the new one finds it. So only these two are ended, and not their tasks.
+  Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Disable-ScheduledTask | Out-Null
+  function Get-Ours { Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { "$($_.ExecutablePath)".StartsWith("$programs\", 'OrdinalIgnoreCase') } }
+  foreach ($p in Get-Ours) { if ($p.CommandLine -match '\\(server\\src\\main\.ts"? serve|runner\\src\\main\.ts"? run) ') { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue } }
+  for ($i = 0; ; $i++) {
+    $other = New-Object Net.Sockets.TcpClient
+    try { $other.Connect('127.0.0.1', 8420) } catch { break } finally { $other.Dispose() }
+    if ($i -ge 10) { throw "Another program already answers at $at. End it, then run this again." }
+    Start-Sleep 1
+  }
+
+  # The old secret counts until there is a new one, so it is tried first whether that can be written.
+  Assert-NoLinks
+  New-Item -ItemType Directory -Force $local | Out-Null
+  [IO.File]::Open((Join-Path $local 'identity.json'), 'OpenOrCreate', 'Write').Close()
+  # The runner's secret, new each time. Only the owner, the system and administrators can read the owner's folder.
+  $secret = & $run (Join-Path $app 'packages\server\src\main.ts') local-runner local --dir $data
+  if ($LASTEXITCODE -or -not $secret) { throw "The server couldn't make a secret for the runner." }
+  Assert-NoLinks
+  [IO.File]::WriteAllText((Join-Path $local 'identity.json'), (ConvertTo-Json -Compress @{ address = $at; secret = "$secret"; server = $data }))
+
+  # Everyone else's commands need Linux, so they are in a small machine of their own. The server makes it when the first of them needs it.
+  $wsl = Join-Path $env:SystemRoot 'System32\wsl.exe'
+  $linux = (Test-Path $wsl) -and $(try { & $wsl --version 2>&1 | Out-Null; $LASTEXITCODE -eq 0 } catch { $false }) -and (Get-CimInstance Win32_OptionalFeature -Filter "Name = 'VirtualMachinePlatform'").InstallState -eq 1 -and (Get-CimInstance Win32_ComputerSystem).HypervisorPresent
+  # One that was made before is planned again, since the plan names this version's folder.
+  if ($linux -or (Test-Path (Join-Path $data 'household.json'))) {
+    & $run (Join-Path $app 'packages\server\src\vm-make.ts') $data plan
+    if ($LASTEXITCODE) { throw "The household's machine couldn't be planned." }
+  }
+
+  # Which runner contains commands here (packages/runner/src/containment.ts). If it was Fenir's own for another owner, it is this one's turn.
+  $first = Join-Path $env:ProgramData 'fenir-runner.json'
+  if (Test-Path $first) {
+    $was = Get-Content -Raw $first | ConvertFrom-Json
+    if ($was.user -ne $Owner -and "$($was.runner)".EndsWith('\.fenir\local', 'OrdinalIgnoreCase')) { Remove-Item -Force $first }
+  }
+
+  $log = Join-Path $data 'server.log'
+  $before = Join-Path $data 'server.before.log' # what the one before it said last
+  $web = Join-Path $app 'packages\web\dist'
+  $shows = if (Test-Path (Join-Path $web 'index.html')) { " --web `"$web`"" } else { '' }
+  # A task isn't started again when its program ends, so both are asked for every minute, which does nothing while they run.
+  # Of the usual priority, since a task has a lower one by itself.
+  function Add-Task($name, $who, $when, $program, $arguments, $folder) {
+    $x = { param($text) [Security.SecurityElement]::Escape($text) }
+    Register-ScheduledTask -TaskPath '\Fenir\' -TaskName $name -Force -Xml @"
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers>
+    $when
+    <TimeTrigger><Repetition><Interval>PT1M</Interval></Repetition><StartBoundary>2026-01-01T00:00:00</StartBoundary></TimeTrigger>
+  </Triggers>
+  <Principals><Principal id="it">$who<RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd></IdleSettings>
+    <Priority>5</Priority>
+  </Settings>
+  <Actions Context="it"><Exec><Command>$(& $x $program)</Command><Arguments>$(& $x $arguments)</Arguments><WorkingDirectory>$(& $x $folder)</WorkingDirectory></Exec></Actions>
+</Task>
+"@ | Out-Null
+    # The runner's can't start while its owner isn't signed in. It does when they are.
+    Start-ScheduledTask -TaskPath '\Fenir\' -TaskName $name -ErrorAction $(if ($name -eq 'Runner') { 'SilentlyContinue' } else { 'Stop' })
+  }
+  $system = Join-Path $env:SystemRoot 'System32'
+  Add-Task 'Server' '<UserId>S-1-5-19</UserId><ProcessTokenSidType>Unrestricted</ProcessTokenSidType>' '<BootTrigger />' "$system\cmd.exe" `
+    "/d /s /c `"move /y `"$log`" `"$before`" >nul 2>&1 & `"$run`" `"$app\packages\server\src\main.ts`" serve --dir `"$data`"$shows > `"$log`" 2>&1`"" $app
+  # Without a window.
+  Add-Task 'Runner' "<UserId>$Owner</UserId><LogonType>InteractiveToken</LogonType>" "<LogonTrigger><UserId>$Owner</UserId></LogonTrigger>" "$system\conhost.exe" `
+    "--headless `"$run`" `"$app\packages\runner\src\main.ts`" run --dir `"$local`"" $theirs
+
+  for ($i = 0; ; $i++) {
+    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "$at/v1/house" | Out-Null; break } catch {
+      if ($i -ge 60) { throw "Fenir didn't start.`n$((Get-Content $log -Tail 20 -ErrorAction SilentlyContinue) -join "`n")" }
+      Start-Sleep 1
+    }
+  }
+  $used = Get-Ours | ForEach-Object { Split-Path $_.ExecutablePath }
+  Get-ChildItem $programs -Directory | Where-Object { $_.FullName -ne $app -and $_.FullName -notin $used } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+  "Fenir runs at $at"
+  if (-not $linux) { 'Only you can run commands here so far. For the others in your household, run "wsl --install --no-distribution" as an administrator, restart, then run this again.' }
+  Get-Content $log | Where-Object { $_ -match 'Set-up code: ' } | Select-Object -Last 1
+}
+
+# If something goes wrong before the new tasks are there, the old ones start again.
+function Install-OrGoBack {
+  try { Install-Fenir } catch {
+    Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Enable-ScheduledTask | Start-ScheduledTask -ErrorAction SilentlyContinue
+    throw
+  }
+}
+
+if ($Said) {
+  try { $lines = Install-OrGoBack; $code = 0 } catch { $lines = $_.Exception.Message; $code = 1 }
+  [IO.File]::WriteAllLines($Said, [string[]]@($lines))
+  exit $code
+}
+
+$who = [Security.Principal.WindowsIdentity]::GetCurrent()
+$admin = ([Security.Principal.WindowsPrincipal]$who).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$release = Test-Path (Join-Path $from 'release.json')
+if (-not $Node) { $Node = if ($release) { Join-Path $from 'node.exe' } else { & node -p process.execPath } }
+if (-not (Test-Path (Join-Path $from 'node_modules'))) { throw 'Run "pnpm install" in the Fenir folder first.' }
+& $Node -e "const [a, b, c] = process.versions.node.split('.').map(Number); process.exit(a > 26 || (a === 26 && (b > 15 || (b === 15 && c >= 1))) ? 0 : 1)"
+if ($LASTEXITCODE) { throw 'Fenir needs Node 26.15.1 or later.' }
+if ($release) { & $Node (Join-Path $PSScriptRoot 'links.ts') $from; if ($LASTEXITCODE) { throw "The release couldn't be prepared." } }
+& $Node (Join-Path $from 'packages\runner\src\main.ts') check | Out-Null
+if ($LASTEXITCODE) { & (Join-Path $PSScriptRoot 'windows.ps1') -Node $Node }
+
+if (-not $Owner) { $Owner = $who.User.Value }
+if ($admin) { Install-OrGoBack } else {
+  $Said = [IO.Path]::GetTempFileName()
+  try { $asked = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Owner $Owner -Node `"$Node`" -Said `"$Said`""
+    $lines = Get-Content $Said } finally { Remove-Item $Said }
+  if ($asked.ExitCode) { throw "$lines" }
+  $lines
+}
+# Then the runner refuses them by itself, too.
+$open = if ($admin) { (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA -eq 0 } else { try { [IO.Directory]::GetFiles($data) | Out-Null; $true } catch { $false } }
+if ($open) { Write-Warning "All your programs have an administrator's rights here, so what your bots run could read everyone's data. Fenir runs it contained only, until User Account Control is turned on." }

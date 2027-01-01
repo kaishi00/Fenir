@@ -68,7 +68,7 @@ if (args[0] === "auth") {
     if (fs.existsSync(`${log}.no-list`)) process.exit(1)
     say({ type: "control_response", response: { subtype: "success", request_id: given.request_id, response: { models: [{ value: "sonnet", resolvedModel: "claude-sonnet-5-6", displayName: "Sonnet", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"] }, { value: "opus", resolvedModel: "claude-opus-5-6", displayName: "Opus", supportsEffort: true, supportedEffortLevels: ["low", "high"], supportsFastMode: true }] } } })
   } else {
-    const file = args[args.indexOf("--system-prompt-file") + 1]!, blocks = given.message.content.map((b: { text: string }) => b.text) as string[]
+    const file = args[args.indexOf("--system-prompt-file") + 1]!, blocks = given.message.content.map((b: { type: string; text: string }) => (b.type === "text" ? b.text : JSON.stringify(b))) as string[]
     note({ asked: blocks, system: fs.readFileSync(file, "utf8"), env: process.env, cwd: process.cwd() })
     const ask = /^<person>\n([^]*)\n<\/person>/.exec(blocks.findLast((b) => b.startsWith("<person>"))!)![1]!
     /** "call note the milk" asks for one, "calls" for two in one turn. Then it says what they gave. */
@@ -93,6 +93,7 @@ if (args[0] === "auth") {
       if (ask === "wait") { write("So far"); await after(60_000) }
       if (ask === "too long") { write("Cut"); stop("max_tokens"); await after(2000); note({ again: true }) }
       if (calls) {
+        for (const thinking of ["", "They want ", "a note."]) event(thinking ? { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking } } : { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking } })
         write("Let me see.")
         for (let i = 1; i <= (calls[1] === "calls" ? 2 : 1); i++) {
           const json = JSON.stringify({ text: calls[3]! }), known = listed.some((t) => t.name === calls[2])

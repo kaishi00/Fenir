@@ -12,6 +12,8 @@ test("Ana sets up Fenir, invites Ben, and each is signed in as themselves", { ta
   await ana.getByLabel("Choose a password").fill("Ana's own password")
   await ana.getByRole("button", { name: "Continue" }).click()
   await ana.getByRole("button", { name: "Later" }).click()
+  await expect(ana.getByRole("heading", { name: "May bots search the web?" })).toBeVisible()
+  await ana.getByRole("button", { name: "Later" }).click()
   await home(ana, "Ana")
 
   await ana.getByRole("link", { name: /Settings$/ }).click()
@@ -28,7 +30,7 @@ test("Ana sets up Fenir, invites Ben, and each is signed in as themselves", { ta
   await home(ben, "Ben")
 
   // Ana sees at once that Ben is here now, and Ben sees no way to invite.
-  await expect(ana.getByRole("listitem").filter({ hasText: "Ben" })).toHaveText(/Member$/)
+  await expect(ana.getByRole("listitem").filter({ hasText: "Ben" }).first()).toHaveText(/Member$/)
   await ben.goto(`${url}/settings/people`)
   await expect(ben.getByRole("listitem").filter({ hasText: "Ana" })).toBeVisible()
   await expect(ben.getByRole("button", { name: "Invite someone" })).toHaveCount(0)

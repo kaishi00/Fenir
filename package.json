@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=26.15.0" },
+  "engines": { "node": ">=26.15.1" },
   "packageManager": "pnpm@12.31.0",
   "scripts": {
     "fenir-server": "node packages/server/src/main.ts",
@@ -14,6 +14,7 @@
     "test:joined": "pnpm --filter @fenir/web build && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./contract/reporter.ts --test-reporter-destination=behaviors-joined.jsonl \"e2e/!(speed).test.ts\" && node --test e2e/speed.test.ts",
     "record": "node contract/record.ts",
     "dev": "node scripts/dev.ts",
+    "words": "node packages/web/test/add-words.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

@@ -6,6 +6,7 @@ import { Refused } from "../commands.ts"
 import { fits } from "../long/pieces.ts"
 import type { Long } from "../long/store.ts"
 import { transaction } from "../storage.ts"
+import { linksIn } from "./addresses.ts"
 import { didOnWeb, mayUseWeb, writingIn } from "./pages.ts"
 import type { Hit } from "./search.ts"
 import type { WebSettings } from "./settings.ts"
@@ -27,8 +28,8 @@ export function fair(sizes: number[], room: number): number {
 
 export function searchTool(chats: Chats, long: Long, web: WebSettings, now: () => number = Date.now): Tool {
   return {
-    name: "search_web", outside: true, work: true,
-    description: "Searches the web. Gives pages with a passage of each. Use `read` with an address for all of a page. Leave out names and private details, since a search service gets this.",
+    name: "search_web", outside: true, work: true, looks: true,
+    description: "Searches the web and gives passages of pages. `read` with an address gives all of one. Leave out names and private details: a search service gets this.",
     input: {
       type: "object", required: ["goal", "words"],
       properties: {
@@ -56,7 +57,8 @@ export function searchTool(chats: Chats, long: Long, web: WebSettings, now: () =
           db.prepare("UPDATE web SET done = 1 WHERE nr = ?").run(nr!)
           return { text: "This search found nothing.", ...didOnWeb(db, message) }
         }
-        const { id } = await long.save(a, { kind: "search", bot, chat, name: words[0]!, texts: hits.map((h) => ({ text: `## ${h.title}\n\n${from(h)}\n\n${h.text}` })), links: hits.map((h) => h.address) }, signal)
+        const links = [...hits.map((h) => h.address), ...hits.flatMap((h) => [h.text, h.text.normalize("NFC")].flatMap(linksIn))] // it is saved in that form, and shown as it came
+        const { id } = await long.save(a, { kind: "search", bot, chat, name: words[0]!, texts: hits.map((h) => ({ text: `## ${h.title}\n\n${from(h)}\n\n${h.text}` })), links }, signal)
         db.prepare("UPDATE web SET long = ?, done = 1 WHERE nr = ?").run(id, nr!)
         const size = (x: string) => Buffer.byteLength(x), all = hits.slice(0, mostShown).map((h, i) => ({ text: h.text, top: `${i + 1}. ${h.title.slice(0, 200).toWellFormed()}\n${from(h)}\n` }))
         return {
@@ -70,6 +72,7 @@ export function searchTool(chats: Chats, long: Long, web: WebSettings, now: () =
         }
       } catch (e) {
         if (!(e instanceof Refused) || nr === undefined || !db.isOpen) throw e
+        db.prepare("UPDATE web SET done = 2 WHERE nr = ?").run(nr)
         return { text: e.message, failed: true, ...didOnWeb(db, message) } // it was sent, so the person sees that
       }
     },

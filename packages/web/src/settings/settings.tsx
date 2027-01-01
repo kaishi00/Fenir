@@ -2,21 +2,23 @@ import { useEffect, useRef, type ReactElement } from "react"
 import type { Me } from "../me.ts"
 import { move, useGlide } from "../motion.ts"
 import { go, places } from "../places.ts"
+import { forward } from "../words.ts"
 import { AboutYou } from "./about-you.tsx"
 import { Account } from "./account.tsx"
 import { LookPage } from "./look.tsx"
 import { ModelsPage } from "./models.tsx"
 import { People } from "./people.tsx"
 import { TokensPage } from "./tokens.tsx"
+import { WebPage } from "./web.tsx"
 
 const tabs = places.find((p) => p.id === "settings")!.tabs
-const pages: Record<(typeof tabs)[number]["id"], (p: { me: Me }) => ReactElement> = { account: Account, about: AboutYou, models: ModelsPage, tokens: TokensPage, people: People, look: LookPage }
+const pages: Record<(typeof tabs)[number]["id"], (p: { me: Me }) => ReactElement> = { account: Account, about: AboutYou, models: ModelsPage, web: WebPage, tokens: TokensPage, people: People, look: LookPage }
 
 export function SettingsTabs({ tab }: { tab: string }) {
   const all = useRef<HTMLDivElement>(null)
   useGlide(all)
   const key = (e: React.KeyboardEvent) => {
-    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0
+    const step = e.key === "ArrowRight" ? forward() : e.key === "ArrowLeft" ? -forward() : 0
     if (!step) return
     const next = tabs[(tabs.findIndex((t) => t.id === tab) + step + tabs.length) % tabs.length]!
     go({ id: "settings", tab: next.id })
@@ -41,7 +43,7 @@ export function Choice<T extends string>({ label, all, chosen, onChoose }: { lab
   </div>
 }
 export function arrows(e: React.KeyboardEvent<HTMLElement>): void {
-  const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0
+  const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : e.key === "ArrowRight" ? forward() : e.key === "ArrowLeft" ? -forward() : 0
   const all = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')], at = all.indexOf(document.activeElement as HTMLElement)
   if (!step || at < 0) return
   e.preventDefault()

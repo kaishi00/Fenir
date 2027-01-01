@@ -19,19 +19,14 @@ function holds(text: string, m: Marker): boolean {
   return forms.some((f) => text.includes(f))
 }
 function leaks(seen: Captured[], markers: Marker[]): string[] {
-  const allowed = (person: string, owner: string) => person === owner || (owner === "project" && person !== "gia")
-  return seen.flatMap((c) => markers.filter((m) => !allowed(c.person, m.owner) && holds(c.text, m)).map((m) => `${c.person} got ${m.owner}'s ${m.where} from ${c.from}`))
+  return seen.flatMap((c) => markers.filter((m) => c.person !== m.owner && holds(c.text, m)).map((m) => `${c.person} got ${m.owner}'s ${m.where} from ${c.from}`))
 }
 
 test("nothing a person can get holds another's marker, and the logs hold none", { tags: ["household.isolation"] }, async (t) => {
   const h = await household(t)
   for (const [name, crossing] of Object.entries(cases)) if (name !== "pair") await crossing(h) // that one uses up a code
   const seen = await h.everything()
-  // Ana named the computer she shares, and the project's people see that name.
-  const shared = h.markers.find((m) => m.owner === "ana" && m.where === "computer's name")!
-  assert.ok(seen.some((c) => c.person === "ben" && holds(c.text, shared)))
-  assert.deepEqual(leaks(seen.filter((c) => c.from !== `/v1/spaces/${h.project}/runners`), h.markers), [])
-  assert.deepEqual(leaks(seen.filter((c) => c.from === `/v1/spaces/${h.project}/runners`), h.markers.filter((m) => m !== shared)), [])
+  assert.deepEqual(leaks(seen, h.markers), [])
   for (const m of h.markers) assert.ok(!h.logs.some((l) => holds(l, m)), `${m.owner}'s ${m.where} is in a log`)
   // Each person does see their own, so the search would have found the others'.
   for (const p of ["ana", "ben", "gia"]) assert.ok(h.markers.some((m) => m.owner === p && m.where === "output" && seen.some((c) => c.person === p && holds(c.text, m))))
@@ -65,20 +60,13 @@ test("each person's things are in a database of their own", { tags: ["household.
   }
 })
 
-test("a computer taken out of a project loses it at once, even while its request waits", { tags: ["household.isolation"] }, async (t) => {
-  const h = await household(t)
-  const { ana, ben } = h.people
-  const { id } = await h.ok(ben.key, "POST", `/v1/spaces/${h.project}/commands`, h.command(ana.runner, "echo x"))
-  const mine = h.open.get("ana")!
-  assert.deepEqual((await h.sync(ana, mine)).run.map((c) => c.id), [id])
-  const report = { id, space: h.project, state: "running" } as const
-  const held = h.sync(ana, [...mine, report])
-  await until("the report", async () => (await h.ok(ben.key, "GET", `/v1/spaces/${h.project}/commands/${id}`)).state === "running")
-  await h.ok(ana.key, "DELETE", `/v1/runners/${ana.runner}/spaces/${h.project}`)
-  const answer = await held
-  assert.deepEqual([answer.run, answer.notFound], [[], [id]])
-  assert.deepEqual((await h.ok(ben.key, "GET", `/v1/spaces/${h.project}/commands/${id}`)).outcome, { kind: "unknown", why: "computer-removed" })
-  assert.equal((await h.call(ben.key, "POST", `/v1/spaces/${h.project}/commands`, h.command(ana.runner, "echo x"))).status, 404)
+test("a computer that is removed loses its commands at once, even while its request waits", { tags: ["household.isolation"] }, async (t) => {
+  const h = await household(t), { ben } = h.people, mine = h.open.get("ben")!
+  const held = h.sync(ben, mine).then(() => "answered", () => "refused")
+  await h.ok(ben.key, "DELETE", `/v1/runners/${ben.runner}`)
+  assert.equal(await held, "refused")
+  assert.deepEqual((await h.ok(ben.key, "GET", `/v1/spaces/${ben.space}/commands/${ben.running}`)).outcome, { kind: "unknown", why: "computer-removed" })
+  assert.equal((await h.call(ben.secret, "POST", "/v1/runner/sync", {})).status, 401)
 })
 
 test("bots and chats are only ever in a person's own account", { tags: ["household.isolation"] }, async (t) => {
@@ -117,7 +105,10 @@ test("a contained project command can't read a personal one's folder on the same
 // A gate that can't fail proves nothing: with a check taken out of a copy, it has to go red.
 const checks = {
   "whose computer it is": ["storage.ts", "command-queue", "() => runnerSpaces(runner).includes(space)", "() => true"],
-  "whom Fenir's own computer works for": ["commands.ts", "command-queue", 'if (role !== "owner" || server.personalSpace(a.person) !== a.space) throw', "if (false) throw"],
+  "whom Fenir's own computer works for": ["commands.ts", "command-queue", 'role === "owner" ? "local" : "household")', '"local")'],
+  "whom the household's runner works for": ["storage.ts", "command-queue", "THEN p.role <> 'owner' ELSE", "THEN 1 ELSE"],
+  "who may go without containment": ["limits.ts", "command-queue", 'if (c.level !== "contained" && !owner) return', "if (false) return"],
+  "whose commands may reach into the home": ["limits.ts", "command-queue", "!hasPublicName(h)", "false"],
   "who is in a space": ["storage.ts", "command-queue", "() => isMember.get(person, space) !== undefined", "() => true"],
   "whether others may use a ChatGPT plan": ["chatgpt.ts", "chatgpt-check", "ownSpace(a) || others()", "true"],
   "whose Claude sign-in it is": ["claude.ts", "claude", 'path.join(root, "claude", a.space)', 'path.join(root, "claude", "everyone")'],
@@ -136,12 +127,12 @@ if (!process.env.FENIR_GATE_COPY)
       fs.cpSync(path.join(root, "gate"), path.join(copy, "gate"), { recursive: true })
       fs.cpSync(path.join(root, "e2e"), path.join(copy, "e2e"), { recursive: true })
       fs.copyFileSync(path.join(root, "package.json"), path.join(copy, "package.json"))
-      for (const p of ["protocol", "engine", "server", "runner"]) {
+      for (const p of ["protocol", "home", "engine", "browser", "server", "runner"]) {
         fs.cpSync(path.join(root, "packages", p), path.join(copy, "packages", p), { recursive: true, filter: (f) => path.basename(f) !== "node_modules" })
       }
       const link = (from: string, to: string) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.symlinkSync(from, to, "junction") }
-      for (const p of ["protocol", "engine"]) link(path.join(copy, "packages", p), path.join(copy, "node_modules", "@fenir", p))
-      for (const [p, ...library] of [["runner", "@anthropic-ai", "sandbox-runtime"], ["engine", "@earendil-works", "pi-ai"]] as const)
+      for (const p of ["protocol", "home", "engine", "browser"]) link(path.join(copy, "packages", p), path.join(copy, "node_modules", "@fenir", p))
+      for (const [p, ...library] of [["runner", "@anthropic-ai", "sandbox-runtime"], ["engine", "@earendil-works", "pi-ai"], ["server", "pdfjs-dist"], ["protocol", "intl-messageformat"]] as const)
         link(fs.realpathSync(path.join(root, "packages", p, "node_modules", ...library)), path.join(copy, "node_modules", ...library))
       const { NODE_TEST_CONTEXT: _, ...env } = process.env // set in here, it would keep the inner run from testing
       const run = () => spawnSync(process.execPath, ["--test", "--test-reporter=tap", `--test-name-pattern=each route ${crossing}$`, "gate/routes-1.test.ts"], { cwd: copy, encoding: "utf8", env: { ...env, FENIR_GATE_COPY: "1" } })

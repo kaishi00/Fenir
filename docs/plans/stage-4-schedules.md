@@ -12,8 +12,8 @@ Eric approved the plan on 2026-12-30, with changes that are in it. Runs with rea
 | --- | --- | --- |
 | 1. Reminders on the server | After tasks on the server | Built, see below |
 | 2. Reminders on screen: the card with its buttons, "Coming up", the question about a new time zone | After 1 | Built, see below |
-| 3. Scheduled tasks: runs, where they go, a bot that acts on a result | After 1, and once a bot has tools for tasks | |
-| 4. Their screens, and Inbox | After 3 | |
+| 3. Scheduled tasks: runs, where they go, a bot that acts on a result | After 1, and once a bot has tools for tasks | Built, see below |
+| 4. Their screens, and Inbox | After 3 | Built, see below |
 | 5. Scheduled coding tasks | After coding in [stage-4-tasks.md](stage-4-tasks.md) | |
 | 6. Tried with real models and on a locked phone | After 2 and 4, with Eric's yes to its tokens | |
 | 7. Checks without a model | After commands in stage-4-tasks.md | |
@@ -38,7 +38,7 @@ Eric approved the plan on 2026-12-30, with changes that are in it. Runs with rea
 - **A change, a pause and a cancel drop what was pending,** with a notice that no device has yet. What a phone already shows can't be taken back from afar.
 - **Putting one off is a new wish.** A paused reminder that the person puts off on its card comes that once, at the time they chose, and stays paused. Pausing it again drops that too.
 - **What happens once keeps its moment** wherever the person goes. What repeats goes by their own time zone, or by a place they named. A device somewhere else changes nothing: `here` in `GET /v1/schedules` is there for a client to ask about it once.
-- **A bot's change counts at once only with the person's own words for it,** in what they wrote since the last answer, in an answer that they began. If something from outside is in the chat, those words also have to name what it is about. Otherwise it is `proposed`, or waits in `wants`, and nothing comes of it before they agree. A bot's change can be taken back once.
+- **A bot's change counts at once only with the person's own words for it,** in what they wrote since the last answer, in an answer that they began. If something from outside is in the chat, those words also have to name what it is about. What neither they nor the answer before name is refused there without a card, since most likely only a page wants it, and the bot can offer it in words. Otherwise it is `proposed`, or waits in `wants`, and nothing comes of it before they agree. A bot's change can be taken back once.
 - **Forgetting** doesn't stop a reminder. It still comes to the person with its words, and no model reads them.
 - **Two things at once:** an answer to a bot can name the `version` that the person saw, and is refused if there is a newer one. Putting off and marking done count as changes.
 
@@ -47,7 +47,7 @@ Eric approved the plan on 2026-12-30, with changes that are in it. Runs with rea
 | On at once, of one person | 500 |
 | Shortest repeat | 15 minutes |
 | Longest text | 500 characters |
-| The tool's description | at most 350 tokens |
+| The tool's description | at most 430 tokens |
 
 ### Routes
 
@@ -76,18 +76,59 @@ An update `changed` with `schedules` says that the list has to be read again. A 
 - **A device in another time zone** is asked about there. Both answers go to `PUT /v1/zone`, so no device asks again.
 - Nothing is shown as done before the server says so. Without a connection the list stays readable from the saved copy.
 
-## 3. Scheduled tasks
+## 3. Scheduled tasks on the server
 
-Agreed with the threads that build tasks and how they work together:
+A schedule with a `job` starts a task each time, and its `words` are what the task is to do. The clock, the time zones, consent, changes and undo are those of reminders. `packages/server/test/runs.test.ts` has the cases.
 
-- A run is a chat of the kind `task`, started through `tasks.start` with the caller's ID, which is made of the schedule and the moment. The same ID never starts two. Its parent is the Bot Chat, so it doesn't go with the chat it was asked for in.
-- Execution, delivery and follow-up are saved apart, each once per run.
-- **Where it goes:** Inbox (the default), the chat it was asked for in, the Bot Chat, or only its history. A failed run always reaches Inbox. Inbox is a view of the runs. There is no copy and no store of its own.
-- **On a result:** report only, which asks no model, or a bot acts on it. That is a card in the bot's Bot Chat that wakes it. It names in `for` the bot that did the run, saved by the server and never read from the report. The report is marked as from outside for good.
-- What that answer may do is the narrower of both bots' rights, checked at each call by the function that also checks tasks handed to another bot. It starts no group, sets no schedule and leads to no further follow-up. If the person writes meanwhile, the next answer is theirs, with its normal rights. Until bots can hand each other work, only the bot that did the run can act.
-- **A change or a pause** lets a run in progress finish under its old terms. A cancel stops it. Neither has a follow-up.
-- A Claude plan is used only if it was picked for that schedule. What OpenAI's rules say about scheduled use of a ChatGPT plan has to be read before this is built.
+### What is saved
+
+- **`schedules.job`**: `title`, `to` (where the result goes), `act` (what the bot does with it, or null), `tell` (each time, only what is new, or once and then it ends) and `model` (null for the bot's own).
+- **A run is a row in `comings`** with `task`, its chat. The row and the chat are one transaction, and the chat's ID is made of the person, the schedule and the moment, so none begins twice. `reaches`, `act` and `tell` are copied into the row, so a run ends as it was set when it began. `old` says that the schedule was changed meanwhile, `how` how it came out, and `tried` that the person had it done beside its times.
+- **Execution, delivery and what follows are apart:** the state is in `tasks`, `delivered` says when the result went out, and `acted` names the message that asked the bot to act. All three change in the transaction in which the task ends.
+- **Inbox is `comings.inbox`**, a view of the runs. The conversation is the run's own chat, with its own read state. There is no copy.
+
+### Rules
+
+- **A run is its bot's own work.** Unlike a task from a chat it has the bot's personality and instructions, what the person wrote about themselves, and `search_memory`. Its parent is the Bot Chat, so it stays when the chat it was asked for in goes.
+- **One at a time.** While a run of a schedule is open, also while it waits for the person, the next time is left out and counts as `skipped`. So is one whose words were forgotten.
+- **Where it goes:** Inbox by default, the chat it was asked for in, the Bot Chat, or only its history, where it isn't news. One that failed or waits is in Inbox whatever was set. What the person has a run do later, in its own chat, stays there.
+- **Report only asks no model.** With `act`, a card `result` in the Bot Chat wakes the bot, once. It holds what was agreed, and in `for` the bot that did the run, which the server writes. The report has the outside mark 2 for good.
+- **That answer** can't set or change a schedule. It can start tasks for what was agreed, as in any chat, and rounds of them that bring nothing new end as `loops.ts` says. Whoever builds handing work to another bot adds `mayRun` with `for`, and only then can another bot be picked. If the person writes meanwhile, the next answer is theirs, with its normal rights.
+- **It can stay quiet.** With `tell` other than always, a run may end with `nothing`. Then it stays in its history, read, without a notice, and its bot doesn't act on it. With once, the first run that ends as done ends the schedule. One that did only part of its work, or was only tried, doesn't.
+- **It knows its last report.** A run's first message holds what the one before had said, at most 4,000 letters, as a model may read it by then, without what was said there later. If that had an outside mark, so has the run.
+- **Three failures in a row pause it,** and the third says so in Inbox. A change, a pause or a good run begins the count anew. A tried one doesn't count.
+- **Runs take at most half of the places for tasks** that a person has (four of eight, unless they change it), and what a run asks leaves the last fifth of a limit on a shared model alone. Once the person writes to it, it is theirs and has all of it.
+- **A change or a pause** lets a run end under its old terms, and a cancel stops it. `act` is dropped in each case.
+- **A plan, Claude's or ChatGPT's, is only used if it was picked for that schedule, or for all of its bot's tasks.** A bot that sets one on a plan always proposes it, and the person picks the plan by agreeing. If the bot changes to a plan later, the run waits and says so. Anthropic's and OpenAI's pages, read on 2026-12-30, say nothing about scheduled runs in an app like this. OpenAI recommends a key for work by program.
+
+### Routes
+
+| | |
+| --- | --- |
+| `job` in `POST` and `PATCH /v1/schedules` | `title`, `to`: inbox, chat, bot-chat or history, `act`, `tell`, `model`. A reminder never becomes a scheduled task, or the other way round |
+| `POST /v1/schedules/:schedule/turn` | `what`: also `try`, which does it once now and moves none of its times |
+| `GET /v1/schedules/:schedule` | Also `used`, about how many tokens its runs of the last 30 days took, without those that were deleted and without what followed from them |
+| `GET /v1/inbox` | `before`. The runs, those that nobody has read first, each with its chat and the first of its bot's last words, `said`, which are read from the chat. Reading, answering and deleting one go through the routes of chats |
+
+The tool `reminder` has `task` for it, and is at most 430 tokens.
+
+## 4. Scheduled tasks and Inbox on screen
+
+- **Inbox** is `/inbox`, on the menu with how many nobody has read (Eric, 2026-12-31). Home has its last three once there is something in it. Whether one is new is the run's own read state, so opening it on one device reads it on all. New ones come first, and all keep their places while one looks.
+- **An item is the run's conversation.** Its first message leads to its schedule, by `task.schedule` of the chat.
+- **`/coming-up/<schedule>`** has one scheduled task and each time it was due: how it came out, about how many tokens it took, whether it was tried or ran as it was set before, or that it was left out. Try now is there and under Coming up. A result that only stays with its schedule is found there.
+- **The form** asks for a name, what it should do, when, where the result goes and which model. Letting the bot act on the result is off, and turned on it asks for what the bot should do.
+- **A bot's change** shows all of that before the person says yes, the plan it would use included.
+- **In the Bot Chat** a result that the bot acts on says that the person wanted that.
 
 ## 7. Checks without a model
 
 A script on the same clock, as a run without a model. A bot is only asked when the check finds something. It uses commands from stage-4-tasks.md, and nothing of its own to start or stop them.
+
+`packages/server/src/checks.ts` is the command side. `run` takes whose it is, the bot, the schedule, the command and an ID made of the time that is due, and says how it ended.
+
+- **One time runs it once.** Asked for again with the same ID, after a restart too, it waits for the same command.
+- **Nobody is there to say yes.** What the bot's setting would ask about doesn't run and comes back as `person`. What the person always allows runs.
+- **The walls are those of a chat's command.** A member's and a guest's is in a box.
+- **It has a folder of the schedule's own,** so that a check can remember what it saw. The folder goes when the bot is deleted.
+- **What it prints is from outside,** and whether nobody knows how it ended is a result of its own, `unknown`.

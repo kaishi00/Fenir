@@ -1,5 +1,5 @@
 // Skills in a chat: picking one with "/", what a bot did with them, and what it would like to save.
-import { object, type Bot, type Did, type Message, type Skill } from "@fenir/protocol"
+import { object, type Bot, type Did, type PickedSkill, type Skill } from "@fenir/protocol"
 import { useId, useLayoutEffect, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { move, rise } from "../motion.ts"
@@ -11,6 +11,7 @@ import { Markdown } from "./markdown.tsx"
 import { fits } from "./menu.tsx"
 import { Slide } from "./slide.tsx"
 import { askMine, Over } from "./state.ts"
+import { allOf, rich, say } from "../words.ts"
 
 export type Picked = { id: string; name: string }
 const spot = (where: string) => `${where} skills`
@@ -20,8 +21,11 @@ export function pickedFor(where: string): Picked[] {
 }
 export const keepPicked = (where: string, all: Picked[]): void => keep(spot(where), all.length ? JSON.stringify(all) : "")
 
+/** Those of a message that is taken back, before what was picked there since. */
+export const pickAgain = (where: string, all: Picked[]): void => keepPicked(where, [...all, ...pickedFor(where).filter((p) => !all.some((s) => s.id === p.id))])
+
 /** What isn't a skill but is picked in the same way: the bot looks back at this chat. It stands at the start of a message. */
-const learn = { id: "learn", name: "/learn", description: "Keep what was learned here, or save how this was done as a workflow" }
+const learn = { id: "learn", name: "/learn" }
 /** The word that begins with "/" where one types. */
 const slash = (t: HTMLTextAreaElement) => { const m = t.selectionStart === t.selectionEnd ? /(?:^|\s)\/([^\s/]*)$/.exec(t.value.slice(0, t.selectionStart)) : null; return m ? { words: m[1]!, from: t.selectionStart - m[1]!.length - 1 } : undefined }
 /** The list over the message box. `onText`: after it changed what is written. */
@@ -80,7 +84,7 @@ export function useSlash({ page, bot, text, onText }: { page: string; bot: Bot |
     },
     /** For who can't see the list. */
     aria: { "aria-autocomplete": "list", "aria-haspopup": "listbox", ...(open && rows.length ? { "aria-controls": id, "aria-activedescendant": `${id}${rows[now]!.id}` } : {}) } as const,
-    button: <button type="button" className="quiet" aria-label="Skills" title="Skills (/)" aria-expanded={open} onPointerDown={(e) => e.preventDefault()} onClick={() => {
+    button: <button type="button" className="quiet" aria-label={say("Skills", "the page, and the list of them")} title={say("Skills (/)", "a button, and the key that does the same")} aria-expanded={open} onPointerDown={(e) => e.preventDefault()} onClick={() => {
       const t = text.current!
       t.focus()
       if (open) { setFind(undefined); return }
@@ -88,23 +92,23 @@ export function useSlash({ page, bot, text, onText }: { page: string; bot: Bot |
       look()
     }}><Icon name="skill" size={18} /></button>,
     list: open && <div className="slash" ref={list} onPointerDown={(e) => e.preventDefault()}>
-      {rows.length ? <div role="listbox" id={id} aria-label="Skills">{rows.map((s, i) => <div key={s.id} id={`${id}${s.id}`} className="pick" role="option" aria-selected={i === now} {...(i === now ? { "data-chosen": "" } : {})} onClick={() => choose(s)}><b>{s.name}</b><span className="small">{s.description}</span></div>)}</div>
-        : <p className="small muted" role="status">{!all ? "Loading your skills" : mine!.length ? "All of its skills go with this message already." : <>{bot?.name ?? "This bot"} has no skills yet. <a className="text-button" {...linkTo({ id: "skills" })}>Open Skills</a></>}</p>}
+      {rows.length ? <div role="listbox" id={id} aria-label={say("Skills", "the page, and the list of them")}>{rows.map((s, i) => <div key={s.id} id={`${id}${s.id}`} className="pick" role="option" aria-selected={i === now} {...(i === now ? { "data-chosen": "" } : {})} onClick={() => choose(s)}><b>{s.name}</b><span className="small">{"description" in s ? s.description : say("Keep what was learned here, or save how this was done as a workflow")}</span></div>)}</div>
+        : <p className="small muted" role="status">{!all ? say("Loading your skills") : mine!.length ? say("All of its skills go with this message already.") : <>{bot ? say("{name} has no skills yet.", { name: bot.name }) : say("This bot has no skills yet.")} <a className="text-button" {...linkTo({ id: "skills" })}>{say("Open Skills")}</a></>}</p>}
     </div>,
-    chips: picked.length > 0 && <ul className="picked" aria-label="Skills for this message">{picked.map((p) => <li key={p.id} ref={rise0}><span>{p.name}</span><button type="button" aria-label={`Take ${p.name} off`} onClick={() => { put(picked.filter((x) => x !== p)); text.current!.focus() }}><Icon name="close" size={15} /></button></li>)}</ul>,
+    chips: picked.length > 0 && <ul className="picked" aria-label={say("Skills for this message")}>{picked.map((p) => <li key={p.id} ref={rise0}><span>{p.name}</span><button type="button" aria-label={say("Take {name} off", { name: p.name })} onClick={() => { put(picked.filter((x) => x !== p)); text.current!.focus() }}><Icon name="close" size={15} /></button></li>)}</ul>,
   }
 }
 /** Once, when it comes. */
 const rise0 = (e: HTMLElement | null) => { if (e && !e.dataset.came) { e.dataset.came = ""; rise(e) } }
 
-const Name = ({ id, name }: { id: string | null; name: string | null }) => name === null ? <>a skill that is gone now</> : id === null ? <b>{name}</b> : <a className="text-button" {...linkTo({ id: "skill", skill: id })}>{name}</a>
-const Names = ({ of }: { of: { id: string | null; name: string | null }[] }) => <>{of.map((s, i) => <span key={s.id ?? i}>{i > 0 && (i === of.length - 1 ? " and " : ", ")}<Name {...s} /></span>)}</>
+const Name = ({ id, name }: { id: string | null; name: string | null }) => name === null ? <>{say("a skill that is gone now")}</> : id === null ? <b>{name}</b> : <a className="text-button" {...linkTo({ id: "skill", skill: id })}>{name}</a>
+const Names = ({ of }: { of: PickedSkill[] }) => <>{allOf(of.map((s) => <Name {...s} />))}</>
 /** Under a message that the person picked some for. */
-export const With = ({ skills }: { skills: NonNullable<Extract<Message, { from: "person" }>["skills"]> }) => <p className="with-skills small muted">With <Names of={skills} /></p>
+export const With = ({ skills }: { skills: PickedSkill[] }) => <p className="with-skills small muted">{rich("With {skills}", { skills: <Names of={skills} /> })}</p>
 
 /** Those that an answer used, in one line. */
 export function SkillsIn({ did }: { did: Did[] }) {
-  return <p className="remembered small muted"><Icon name="skill" size={16} /><span>Used <Names of={did.flatMap((d) => (d.kind === "skill" ? [{ id: d.skill, name: d.name }] : []))} /></span></p>
+  return <p className="remembered small muted"><Icon name="skill" size={16} /><span>{rich("Used {skills}", { skills: <Names of={did.flatMap((d) => (d.kind === "skill" ? [{ id: d.skill, name: d.name }] : []))} /> })}</span></p>
 }
 type Card = Extract<Did, { kind: "skill-card" }>
 /** What came of a card, with Undo. */
@@ -119,14 +123,14 @@ function Saved({ of: d }: { of: Card }) {
     try { await askMine("POST", `/v1/skills/${d.skill}/undo`, { version: d.version }); setHere("undone"); refresh("skills") } catch (e) {
       if (e instanceof Over) return
       setHere(undefined)
-      setProblem(e instanceof NoAnswer ? `${e.message} Try again when it’s back.` : (e as Error).message)
+      setProblem(e instanceof NoAnswer ? `${e.message} ${say("Try again when it’s back.")}` : (e as Error).message)
     }
   }
   const made = d.what === "made"
   return <div role="status"><p className="remembered small muted" ref={line} tabIndex={-1}><Icon name="skill" size={16} />
-    {gone ? <span>{made ? <>You took back saving {name.current === null ? "a skill" : <del>{name.current}</del>}.</> : <>You took back a change to <Name id={d.skill} name={d.name} />.</>}</span>
-      : <><span>{made ? "Saved as a skill: " : "Changed the skill "}<Name id={d.skill} name={d.name} /></span>
-        {d.name !== null && d.version !== null && <button type="button" className="text-button" aria-label={`Undo: ${d.name}`} aria-disabled={!!here} onClick={() => void back()}>{here ? "Undoing" : "Undo"}</button>}</>}</p>
+    {gone ? <span>{!made ? rich("You took back a change to {skill}.", { skill: <Name id={d.skill} name={d.name} /> }) : name.current === null ? say("You took back saving a skill.") : rich("You took back saving {skill}.", { skill: <del>{name.current}</del> })}</span>
+      : <><span>{made ? rich("Saved as a skill: {skill}", { skill: <Name id={d.skill} name={d.name} /> }) : rich("Changed the skill {skill}", { skill: <Name id={d.skill} name={d.name} /> })}</span>
+        {d.name !== null && d.version !== null && <button type="button" className="text-button" aria-label={say("Undo: {name}", { name: d.name })} aria-disabled={!!here} onClick={() => void back()}>{here ? say("Undoing", "what is being done") : say("Undo", "a button that takes something back")}</button>}</>}</p>
     {problem && <p className="problem small" role="alert">{problem}</p>}</div>
 }
 
@@ -135,7 +139,7 @@ export function SkillCard({ of: given, bot }: { of: Card; bot: Bot | undefined }
   const [here, setHere] = useState<Card>(), [saying, setSaying] = useState<"done" | "declined">(), [open, setOpen] = useState(false), [problem, setProblem] = useState(""), end = useRef<HTMLDivElement>(null), pressed = useRef(false), id = useId()
   const d = given.answer === "open" ? here ?? given : given, name = bot?.name ?? "Fenir", made = d.what === "made"
   useLayoutEffect(() => { if (d.answer !== "open" && pressed.current) { rise(end.current); if (document.activeElement === document.body) end.current?.focus({ preventScroll: true }) } }, [d.answer])
-  async function say(answer: "done" | "declined") {
+  async function tell(answer: "done" | "declined") {
     if (saying) return
     pressed.current = true
     setSaying(answer)
@@ -144,15 +148,15 @@ export function SkillCard({ of: given, bot }: { of: Card; bot: Bot | undefined }
       const c = object(object(await askMine("POST", `/v1/skill-cards/${d.id}`, { answer }), "answer").card, "card")
       setHere({ ...d, answer: c.answer === "done" ? "done" : "declined", version: typeof c.version === "number" ? c.version : null })
       refresh("skills")
-    } catch (e) { if (!(e instanceof Over)) setProblem(e instanceof NoAnswer ? `${e.message} Try again when it’s back. It’s never saved twice.` : (e as Error).message) } finally { setSaying(undefined) }
+    } catch (e) { if (!(e instanceof Over)) setProblem(e instanceof NoAnswer ? `${e.message} ${say("Try again when it’s back. It’s never saved twice.")}` : (e as Error).message) } finally { setSaying(undefined) }
   }
-  if (d.answer !== "open") return <div ref={end} tabIndex={-1}>{d.answer === "done" ? <Saved of={d} /> : <p className="small muted">{made ? "Not saved as a skill" : "The skill wasn’t changed"}{d.name === null ? "" : `: ${d.name}`}.</p>}</div>
-  return <div className="suggested" role="group" aria-label={`${name}’s skill`}>
-    <p className="small muted">{made ? `${name} would save this as a skill:` : `${name} would change this skill:`}</p>
+  if (d.answer !== "open") return <div ref={end} tabIndex={-1}>{d.answer === "done" ? <Saved of={d} /> : <p className="small muted">{d.name === null ? (made ? say("Not saved as a skill.") : say("The skill wasn’t changed.")) : made ? say("Not saved as a skill: {name}.", { name: d.name }) : say("The skill {name} wasn’t changed.", { name: d.name })}</p>}</div>
+  return <div className="suggested" role="group" aria-label={say("{name}’s skill", { name })}>
+    <p className="small muted">{made ? say("{name} would save this as a skill:", { name }) : say("{name} would change this skill:", { name })}</p>
     <p><b>{d.name}</b>{d.description !== null && <span className="small">{d.description}</span>}</p>
-    <div><button type="button" className="text-button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{open ? "Hide what it says" : "Read what it says"}</button>
-      <Slide open={open} id={id}>{() => <div className="skill-card-text" tabIndex={0} role="region" aria-label="What it says"><Markdown text={d.text ?? ""} /></div>}</Slide></div>
-    <div className="buttons"><button type="button" className="button first" aria-disabled={!!saying} onClick={() => void say("done")}>{saying === "done" ? "Saving" : made ? "Save it" : "Change it"}</button><button type="button" className="button" aria-disabled={!!saying} onClick={() => void say("declined")}>{saying === "declined" ? "Saying no" : "No"}</button></div>
+    <div><button type="button" className="text-button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{open ? say("Hide what it says") : say("Read what it says")}</button>
+      <Slide open={open} id={id}>{() => <div className="skill-card-text" tabIndex={0} role="region" aria-label={say("What it says")}><Markdown text={d.text ?? ""} /></div>}</Slide></div>
+    <div className="buttons"><button type="button" className="button first" aria-disabled={!!saying} onClick={() => void tell("done")}>{saying === "done" ? say("Saving", "what is being done") : made ? say("Save it") : say("Change it")}</button><button type="button" className="button" aria-disabled={!!saying} onClick={() => void tell("declined")}>{saying === "declined" ? say("Saying no") : say("No", "a button that answers a question")}</button></div>
     <p className="problem small" role="alert">{problem}</p>
   </div>
 }

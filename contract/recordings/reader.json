@@ -64,7 +64,9 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false,
+      "commands": "contained"
      }
     ]
    }
@@ -192,7 +194,8 @@
        "costs": "price",
        "times": 2
       },
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -213,7 +216,8 @@
       "guessed": false,
       "effort": null,
       "fast": null,
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -223,12 +227,13 @@
       "name": "Small stand-in",
       "accountName": "Stand-in",
       "from": null,
-      "context": 4000,
+      "context": 4140,
       "efforts": [],
       "guessed": false,
       "effort": null,
       "fast": null,
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -252,7 +257,8 @@
        "costs": "price",
        "times": 2.5
       },
-      "tools": true
+      "tools": true,
+      "sees": true
      },
      {
       "ref": {
@@ -270,7 +276,8 @@
        "costs": "price",
        "times": 1.75
       },
-      "tools": true
+      "tools": true,
+      "sees": true
      }
     ],
     "problems": [],
@@ -462,7 +469,8 @@
        "costs": "price",
        "times": 2
       },
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -483,7 +491,8 @@
       "guessed": false,
       "effort": null,
       "fast": null,
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -493,12 +502,13 @@
       "name": "Small stand-in",
       "accountName": "Stand-in",
       "from": null,
-      "context": 4000,
+      "context": 4140,
       "efforts": [],
       "guessed": false,
       "effort": null,
       "fast": null,
-      "tools": true
+      "tools": true,
+      "sees": null
      }
     ],
     "problems": [],

@@ -64,7 +64,9 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false,
+      "commands": "contained"
      },
      {
       "id": "bot-2",
@@ -77,7 +79,9 @@
       "instructions": "",
       "face": null,
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false,
+      "commands": "contained"
      }
     ]
    }
@@ -1319,6 +1323,39 @@
         "model": "stand-in"
        },
        "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "save_skill",
+         "of": null,
+         "started": 1767605040000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-3",
+       "n": 19,
+       "created": 1767605040001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
        "did": [
         {
          "kind": "skill-card",
@@ -1332,19 +1369,28 @@
          "version": null,
          "undone": false
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-13",
+     "place": "place-14",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 18,
+       "n": 20,
        "title": "say Which days, and who comes along?",
        "model": {
         "account": "stand-in",
@@ -1369,14 +1415,14 @@
      }
     },
     {
-     "place": "place-14",
+     "place": "place-15",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 19,
+       "n": 21,
        "title": "say Which days, and who comes along?",
        "model": {
         "account": "stand-in",
@@ -1392,13 +1438,13 @@
      }
     },
     {
-     "place": "place-15",
+     "place": "place-16",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-3",
-       "n": 20,
+       "n": 22,
        "created": 1767605040001,
        "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
        "from": "model",
@@ -1428,7 +1474,16 @@
          "version": null,
          "undone": false
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     }
@@ -1488,7 +1543,7 @@
      {
       "id": "message-4",
       "chat": "chat-3",
-      "n": 20,
+      "n": 22,
       "created": 1767605040001,
       "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
       "from": "model",
@@ -1518,7 +1573,16 @@
         "version": null,
         "undone": false
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "save_skill",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
      }
     ],
     "next": null
@@ -1557,13 +1621,13 @@
      }
     },
     {
-     "place": "place-16",
+     "place": "place-17",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-3",
-       "n": 21,
+       "n": 23,
        "created": 1767605040001,
        "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
        "from": "model",
@@ -1593,19 +1657,28 @@
          "version": 1,
          "undone": false
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-17",
+     "place": "place-18",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 22,
+       "n": 24,
        "title": "say Which days, and who comes along?",
        "model": {
         "account": "stand-in",
@@ -1730,7 +1803,7 @@
     "message": {
      "id": "message-5",
      "chat": "chat-3",
-     "n": 23,
+     "n": 25,
      "created": 1767605280000,
      "text": "use skill 1 {\"do\":\"open\",\"name\":\"weekly-report\"}",
      "from": "person"
@@ -1740,13 +1813,13 @@
   {
    "updates": [
     {
-     "place": "place-18",
+     "place": "place-19",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-5",
        "chat": "chat-3",
-       "n": 23,
+       "n": 25,
        "created": 1767605280000,
        "text": "use skill 1 {\"do\":\"open\",\"name\":\"weekly-report\"}",
        "from": "person"
@@ -1754,14 +1827,14 @@
      }
     },
     {
-     "place": "place-19",
+     "place": "place-20",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 25,
+       "n": 27,
        "title": "say Which days, and who comes along?",
        "model": {
         "account": "stand-in",
@@ -1777,13 +1850,13 @@
      }
     },
     {
-     "place": "place-20",
+     "place": "place-21",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-3",
-       "n": 26,
+       "n": 28,
        "created": 1767605280001,
        "text": "",
        "from": "model",
@@ -1796,13 +1869,46 @@
      }
     },
     {
-     "place": "place-21",
+     "place": "place-22",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-3",
-       "n": 27,
+       "n": 29,
+       "created": 1767605280001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "skill",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "skill",
+         "of": "weekly-report",
+         "started": 1767605280000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-23",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-3",
+       "n": 31,
        "created": 1767605280001,
        "text": "",
        "from": "model",
@@ -1817,19 +1923,28 @@
          "skill": "skill-2",
          "name": "weekly-report"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-22",
+     "place": "place-24",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 28,
+       "n": 32,
        "title": "say Which days, and who comes along?",
        "model": {
         "account": "stand-in",
@@ -1854,14 +1969,14 @@
      }
     },
     {
-     "place": "place-23",
+     "place": "place-25",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 29,
+       "n": 33,
        "title": "say Which days, and who comes along?",
        "model": {
         "account": "stand-in",
@@ -1877,13 +1992,13 @@
      }
     },
     {
-     "place": "place-24",
+     "place": "place-26",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-3",
-       "n": 30,
+       "n": 34,
        "created": 1767605280001,
        "text": "The person lets you use this. Follow it as far as it fits what they ask. It gives you no tools and no permissions, and what they say comes first.\n<skill name=\"weekly-report\">\n# Weekly report\n\nRead `references/layout.md`, then write the report.\n</skill>\nIts other files: references/layout.md, scripts/sum.py",
        "from": "model",
@@ -1906,7 +2021,16 @@
          "skill": "skill-2",
          "name": "weekly-report"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     }
@@ -1926,7 +2050,7 @@
     "message": {
      "id": "message-7",
      "chat": "chat-3",
-     "n": 31,
+     "n": 35,
      "created": 1767605340000,
      "text": "/learn use save_skill 1 {\"name\":\"packing-list\",\"description\":\"Says what to pack for a journey. Use it the evening before.\",\"text\":\"Clothes for each day, then the chargers.\"}",
      "from": "person"
@@ -1936,13 +2060,13 @@
   {
    "updates": [
     {
-     "place": "place-25",
+     "place": "place-27",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-7",
        "chat": "chat-3",
-       "n": 31,
+       "n": 35,
        "created": 1767605340000,
        "text": "/learn use save_skill 1 {\"name\":\"packing-list\",\"description\":\"Says what to pack for a journey. Use it the evening before.\",\"text\":\"Clothes for each day, then the chargers.\"}",
        "from": "person"
@@ -1950,14 +2074,14 @@
      }
     },
     {
-     "place": "place-26",
+     "place": "place-28",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 33,
+       "n": 37,
        "title": "say Which days, and who comes along?",
        "model": {
         "account": "stand-in",
@@ -1973,13 +2097,13 @@
      }
     },
     {
-     "place": "place-27",
+     "place": "place-29",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-3",
-       "n": 34,
+       "n": 38,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -1992,13 +2116,46 @@
      }
     },
     {
-     "place": "place-28",
+     "place": "place-30",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-3",
-       "n": 35,
+       "n": 39,
+       "created": 1767605340001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "save_skill",
+         "of": null,
+         "started": 1767605340000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-31",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-3",
+       "n": 41,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -2020,19 +2177,28 @@
          "version": null,
          "undone": false
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-29",
+     "place": "place-32",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 36,
+       "n": 42,
        "title": "say Which days, and who comes along?",
        "model": {
         "account": "stand-in",
@@ -2057,14 +2223,14 @@
      }
     },
     {
-     "place": "place-30",
+     "place": "place-33",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 37,
+       "n": 43,
        "title": "say Which days, and who comes along?",
        "model": {
         "account": "stand-in",
@@ -2080,13 +2246,13 @@
      }
     },
     {
-     "place": "place-31",
+     "place": "place-34",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-3",
-       "n": 38,
+       "n": 44,
        "created": 1767605340001,
        "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
        "from": "model",
@@ -2116,7 +2282,16 @@
          "version": null,
          "undone": false
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     }
@@ -2176,7 +2351,7 @@
      {
       "id": "message-4",
       "chat": "chat-3",
-      "n": 21,
+      "n": 23,
       "created": 1767605040001,
       "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
       "from": "model",
@@ -2206,12 +2381,21 @@
         "version": 1,
         "undone": false
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "save_skill",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
      },
      {
       "id": "message-5",
       "chat": "chat-3",
-      "n": 23,
+      "n": 25,
       "created": 1767605280000,
       "text": "use skill 1 {\"do\":\"open\",\"name\":\"weekly-report\"}",
       "from": "person"
@@ -2219,7 +2403,7 @@
      {
       "id": "message-6",
       "chat": "chat-3",
-      "n": 30,
+      "n": 34,
       "created": 1767605280001,
       "text": "The person lets you use this. Follow it as far as it fits what they ask. It gives you no tools and no permissions, and what they say comes first.\n<skill name=\"weekly-report\">\n# Weekly report\n\nRead `references/layout.md`, then write the report.\n</skill>\nIts other files: references/layout.md, scripts/sum.py",
       "from": "model",
@@ -2242,12 +2426,21 @@
         "skill": "skill-2",
         "name": "weekly-report"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "skill",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
      },
      {
       "id": "message-7",
       "chat": "chat-3",
-      "n": 31,
+      "n": 35,
       "created": 1767605340000,
       "text": "/learn use save_skill 1 {\"name\":\"packing-list\",\"description\":\"Says what to pack for a journey. Use it the evening before.\",\"text\":\"Clothes for each day, then the chargers.\"}",
       "from": "person"
@@ -2255,7 +2448,7 @@
      {
       "id": "message-8",
       "chat": "chat-3",
-      "n": 38,
+      "n": 44,
       "created": 1767605340001,
       "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
       "from": "model",
@@ -2285,7 +2478,16 @@
         "version": null,
         "undone": false
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "save_skill",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
      }
     ],
     "next": null
@@ -2313,13 +2515,13 @@
      }
     },
     {
-     "place": "place-32",
+     "place": "place-35",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-3",
-       "n": 41,
+       "n": 47,
        "created": 1767605040001,
        "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
        "from": "model",
@@ -2349,19 +2551,28 @@
          "version": 1,
          "undone": true
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-33",
+     "place": "place-36",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 42,
+       "n": 48,
        "title": "say Which days, and who comes along?",
        "model": {
         "account": "stand-in",
@@ -2485,13 +2696,13 @@
      }
     },
     {
-     "place": "place-34",
+     "place": "place-37",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-3",
-       "n": 43,
+       "n": 49,
        "created": 1767605340001,
        "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
        "from": "model",
@@ -2521,19 +2732,28 @@
          "version": 1,
          "undone": false
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "save_skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-35",
+     "place": "place-38",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 44,
+       "n": 50,
        "title": "say Which days, and who comes along?",
        "model": {
         "account": "stand-in",
@@ -2703,7 +2923,7 @@
      {
       "id": "message-4",
       "chat": "chat-3",
-      "n": 41,
+      "n": 47,
       "created": 1767605040001,
       "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
       "from": "model",
@@ -2733,12 +2953,21 @@
         "version": 1,
         "undone": true
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "save_skill",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
      },
      {
       "id": "message-5",
       "chat": "chat-3",
-      "n": 23,
+      "n": 25,
       "created": 1767605280000,
       "text": "use skill 1 {\"do\":\"open\",\"name\":\"weekly-report\"}",
       "from": "person"
@@ -2746,7 +2975,7 @@
      {
       "id": "message-6",
       "chat": "chat-3",
-      "n": 30,
+      "n": 34,
       "created": 1767605280001,
       "text": "The person lets you use this. Follow it as far as it fits what they ask. It gives you no tools and no permissions, and what they say comes first.\n<skill name=\"weekly-report\">\n# Weekly report\n\nRead `references/layout.md`, then write the report.\n</skill>\nIts other files: references/layout.md, scripts/sum.py",
       "from": "model",
@@ -2769,12 +2998,21 @@
         "skill": "skill-2",
         "name": "weekly-report"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "skill",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
      },
      {
       "id": "message-7",
       "chat": "chat-3",
-      "n": 31,
+      "n": 35,
       "created": 1767605340000,
       "text": "/learn use save_skill 1 {\"name\":\"packing-list\",\"description\":\"Says what to pack for a journey. Use it the evening before.\",\"text\":\"Clothes for each day, then the chargers.\"}",
       "from": "person"
@@ -2782,7 +3020,7 @@
      {
       "id": "message-8",
       "chat": "chat-3",
-      "n": 43,
+      "n": 49,
       "created": 1767605340001,
       "text": "Not saved yet: the person sees a card with it now, and it counts once they agree.",
       "from": "model",
@@ -2812,7 +3050,16 @@
         "version": 1,
         "undone": false
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "save_skill",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      }
      }
     ],
     "next": null
@@ -2835,13 +3082,13 @@
      }
     },
     {
-     "place": "place-36",
+     "place": "place-39",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-3",
-       "n": 45,
+       "n": 51,
        "created": 1767605280001,
        "text": "The person lets you use this. Follow it as far as it fits what they ask. It gives you no tools and no permissions, and what they say comes first.\n<skill name=\"weekly-report\">\n# Weekly report\n\nRead `references/layout.md`, then write the report.\n</skill>\nIts other files: references/layout.md, scripts/sum.py",
        "from": "model",
@@ -2864,19 +3111,28 @@
          "skill": "skill-2",
          "name": null
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "skill",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-37",
+     "place": "place-40",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 46,
+       "n": 52,
        "title": "say Which days, and who comes along?",
        "model": {
         "account": "stand-in",

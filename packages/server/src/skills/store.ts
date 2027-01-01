@@ -2,10 +2,10 @@
 // function takes an Access, and what is done for a bot names it too, so no bot
 // finds what only another one has. Fenir never turns off, merges or deletes a
 // skill by itself.
-import type { Skill, SkillFile, SkillLook, SkillVersion, SkillWhole } from "@fenir/protocol"
+import { saying, type Skill, type SkillFile, type SkillLook, type SkillVersion, type SkillWhole } from "@fenir/protocol"
 import { findBot } from "../bots.ts"
 import type { Chats } from "../chats.ts"
-import { Refused } from "../commands.ts"
+import { HasSecret, Refused } from "../commands.ts"
 import { looksSecret } from "../memory/secrets.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
@@ -50,11 +50,11 @@ function tidy(all: File[]): File[] {
   const around = files.some((f) => f.path === main) ? undefined : files[0]?.path.split("/", 1)[0]
   if (around !== undefined && files.every((f) => f.path.startsWith(`${around}/`))) files = files.map((f) => ({ ...f, path: f.path.slice(around.length + 1) }))
   if (!files.some((f) => f.path === main)) throw new Refused("There is no SKILL.md at the top of this. Each skill is a folder with a file of that name.")
-  if (files.length > most.files) throw new Refused(`A skill has at most ${most.files} files. This has ${files.length}.`)
-  if (files.reduce((n, f) => n + f.data.length, 0) > most.bytes) throw new Refused(`A skill has at most ${most.bytes / 2 ** 20} MB.`)
+  if (files.length > most.files) throw new Refused(saying("A skill has at most {most} files. This has {n}.", { most: most.files, n: files.length }))
+  if (files.reduce((n, f) => n + f.data.length, 0) > most.bytes) throw new Refused(saying("A skill has at most {most} MB.", { most: most.bytes / 2 ** 20 }))
   const long = files.find((f) => f.path.length > longestPath), twice = clash(files.map((f) => f.path))
-  if (long) throw new Refused(`A path in a skill has at most ${longestPath} characters. This is longer: ${JSON.stringify(long.path.slice(0, 80))}.`)
-  if (twice !== undefined) throw new Refused(`This holds ${JSON.stringify(twice.slice(0, 80))} twice.`)
+  if (long) throw new Refused(saying("A path in a skill has at most {most} characters. This is longer: {path}.", { most: longestPath, path: JSON.stringify(long.path.slice(0, 80)) }))
+  if (twice !== undefined) throw new Refused(saying("This holds {path} twice.", { path: JSON.stringify(twice.slice(0, 80)) }))
   return files.sort((a, b) => (a.path === main ? -1 : b.path === main ? 1 : a.path < b.path ? -1 : 1))
 }
 
@@ -64,9 +64,9 @@ function read(files: File[]): Read {
   if (!h) throw new Refused("The SKILL.md has no header. It begins with a line of three dashes, then the name and the description, then three dashes again.")
   const name = h.name?.normalize("NFC") ?? "", description = h.description?.normalize("NFC") ?? ""
   if (!name) throw new Refused("The SKILL.md doesn't say a name.")
-  if (name.length > most.name || /[\p{Cc}\u2028\u2029]/u.test(name)) throw new Refused(`A skill's name is one line of at most ${most.name} characters.`)
+  if (name.length > most.name || /[\p{Cc}\u2028\u2029]/u.test(name)) throw new Refused(saying("A skill's name is one line of at most {most} characters.", { most: most.name }))
   if (!description) throw new Refused("The SKILL.md has no description. Without one, no bot would know when to use it.")
-  if (description.length > most.description) throw new Refused(`A skill's description has at most ${most.description.toLocaleString("en-US")} characters. This has ${description.length.toLocaleString("en-US")}.`)
+  if (description.length > most.description) throw new Refused(saying("A skill's description has at most {most, number} characters. This has {n, number}.", { most: most.description, n: description.length }))
   return { name, description, compatibility: h.compatibility ?? null, also: h.also, needs: needsOf(h, h.body, files.map((f) => f.path)), tokens: estimate(h.body), body: h.body }
 }
 
@@ -103,7 +103,7 @@ const taken = (db: Db, name: string, bots: string[], but: string | null): string
 }
 function free(db: Db, name: string, bots: string[], but: string | null): void {
   const [bot] = taken(db, name, bots, but)
-  if (bot !== undefined) throw new Refused(`${findBot(db, bot).name} already has a skill called ${name}. Change that one, or give this another name.`)
+  if (bot !== undefined) throw new Refused(saying("{bot} already has a skill called {name}. Change that one, or give this another name.", { bot: findBot(db, bot).name, name }))
 }
 
 /** `by`: who did it. `anyway`: also with something that looks like a password. `also`: what else is saved with it, if it changes anything. */
@@ -132,7 +132,7 @@ export const sameName = (a: string, b: string): boolean => samePath(a) === sameP
 const same = (a: File[], b: File[]) => { const by = new Map(b.map((f) => [f.path, f.data])); return a.length === b.length && a.every((f) => by.get(f.path)?.equals(f.data)) }
 
 /** One that is written in Fenir has a name as the standard wants it. An imported one keeps its own. */
-const named = (name: string): void => { if (name !== slug(name)) throw new Refused(`A skill's name has small letters, digits and single hyphens. This could be ${slug(name) || "my-skill"}.`) }
+const named = (name: string): void => { if (name !== slug(name)) throw new Refused(saying("A skill's name has small letters, digits and single hyphens. This could be {name}.", { name: slug(name) || "my-skill" })) }
 
 /** `has`: the tools that Fenir has now, by name. `changed`: called after a person's skills have changed. */
 export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed: (a: Access) => void = () => {}, now: () => number = Date.now) {
@@ -150,7 +150,7 @@ export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed
   const one = (db: Db, skill: string): Skill => shown(db, [find(db, skill)])[0]!
   function checked(given: File[], { anyway }: Pick<Change, "anyway">): { files: File[]; r: Read } {
     const files = tidy(given), r = read(files), [first] = anyway ? [] : secretsIn(files)
-    if (first) throw new Refused(`Line ${first.line} of ${first.path} looks like a password, a key or a card number. It would go to a model whenever the skill is used. Take it out, or save it anyway.`)
+    if (first) throw new HasSecret(saying("Line {line} of {file} looks like a password, a key or a card number. It would go to a model whenever the skill is used. Take it out, or save it anyway.", { line: first.line, file: first.path }))
     return { files, r }
   }
   /** What `f` does is one change, of which the apps hear once it is saved. */

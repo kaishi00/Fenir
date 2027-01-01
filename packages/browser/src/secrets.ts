@@ -32,6 +32,8 @@ export function openSecrets() {
     },
     /** What someone is typing in a chat right now. It counts in the bot's other chats too, which can have the same page open. */
     now(chat: string, typed: string): void { typing.set(chat, plain(typed).toLowerCase()); every = undefined },
+    /** All of them, for whoever has to hide them somewhere else. */
+    all: (): string[] => [...known, ...typing.values()].filter(Boolean),
     /** The same text without them. */
     hide(text: string): string {
       if (whole(text)) return hidden
@@ -81,4 +83,32 @@ export function valuesIn(focused: boolean): string[] {
     if (at) found.push(value(at))
   }
   return found
+}
+
+/** Finds elements by their place in the page, those in open shadow roots too. `all`, or places with commas between them. */
+export const placesIn = () => ({
+  queryAll(root: Document | Element | ShadowRoot, which: string): Element[] {
+    const all: Element[] = [], walk = (r: Document | Element | ShadowRoot) => { for (const e of r.querySelectorAll("*")) { all.push(e); if (e.shadowRoot) walk(e.shadowRoot) } }
+    walk(root)
+    return which === "all" ? all : which.split(",").flatMap((n) => all[Number(n)] ?? [])
+  },
+})
+
+/**
+ * Runs in the page. What people can read at each element of it, which of them it stands in, and what is its own
+ * beside those in it. Of a long text only that is given, since those in it are there too, and then also its parts in
+ * order: text, or an element's place. The fourth says that it has no shape of its own, so only what it stands in can be painted over.
+ */
+export function wordsIn(all: Element[]): [string, number, string, boolean?, (string | number)[]?][] {
+  const at = new Map(all.map((e, i) => [e, i]))
+  return all.map((e) => {
+    const root = e.getRootNode(), parent = at.get((e.parentElement ?? (root instanceof ShadowRoot ? root.host : null))!) ?? -1
+    if (/^(script|style|noscript|template|option|optgroup|head|title)$/i.test(e.tagName)) return ["", parent, ""]
+    if (e instanceof HTMLSelectElement) return [[...e.selectedOptions].map((o) => o.text).join(" "), parent, ""]
+    if (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) return [e.value || e.placeholder, parent, ""]
+    const text = e.textContent ?? "", own = [...e.childNodes].map((n) => (n instanceof Text ? n.data : " ")).join("")
+    const shapeless = getComputedStyle(e).display === "contents"
+    if (text.length <= 2000) return [text, parent, own, shapeless]
+    return [own, parent, own, shapeless, [...e.childNodes].flatMap((n) => (n instanceof Text ? [n.data] : n instanceof Element ? [at.get(n) ?? ""] : []))]
+  })
 }

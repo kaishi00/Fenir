@@ -1,7 +1,8 @@
 import { useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { Password, shortest, Submit } from "../gate/fields.tsx"
 import { useWait } from "../gate/wait.ts"
-import { dayOf, timeOf } from "../chats/when.ts"
+import { dayOf, sameDay, timeOf } from "../chats/when.ts"
 import type { Me } from "../me.ts"
 import { rise, useGlide } from "../motion.ts"
 import { askMine } from "../chats/state.ts"
@@ -9,7 +10,7 @@ import { NoAnswer, Refused } from "../server.ts"
 import { get, put, useList, type Device } from "./lists.ts"
 import { Said } from "./settings.tsx"
 
-const last = (d: Device) => { const day = dayOf(d.seen); return day === "Today" ? `Last used today at ${timeOf(d.seen)}` : day === "Yesterday" ? "Last used yesterday" : `Last used on ${day}` }
+const last = (d: Device) => { const day = dayOf(d.seen), now = Date.now(); return sameDay(d.seen, now) ? `Last used today at ${timeOf(d.seen)}` : sameDay(d.seen, now - 86_400_000) ? "Last used yesterday" : `Last used on ${day}` }
 
 /** What a phone's own service has already taken can't be called back. */
 const late = "If a notification was already on its way there, it can still show."
@@ -50,7 +51,7 @@ export function Devices({ me }: { me: Me }) {
 
 export function ChangePassword({ me }: { me: Me }) {
   const [open, setOpen] = useState(false), [said, setSaid] = useState(""), opener = useRef<HTMLButtonElement>(null)
-  const close = (words: string) => { setOpen(false); setSaid(words); requestAnimationFrame(() => opener.current?.focus()) }
+  const close = (words: string) => { flushSync(() => { setOpen(false); setSaid(words) }); requestAnimationFrame(() => opener.current?.focus()) }
   return <section className="part">
     <h2>Password</h2>
     {open ? <Form me={me} close={close} /> : <div><button className="button" ref={opener} onClick={() => { setOpen(true); setSaid("") }}>Change your password</button></div>}

@@ -27,8 +27,7 @@ In `tables.ts` each part adds its own steps at the end. B and C both add a kind 
 | --- | --- |
 | The definitions of `search_web`, `read` and `make_file` | 350 tokens. So the row "Tools" in stage-3.md goes from 500 to 850 |
 | One result of any of them | 2,000 tokens |
-| All of their results in one answer | 12,000, or a quarter of the model's room if that is less |
-| Pages opened in one answer | 10 |
+| All of their results in one answer | As much as the model has room for: two thirds of it, with all else that the answer's tools gave. Until 2027-01-01 it was 12,000, and 10 pages (Eric took both out) |
 | Requests that nobody asked for | None |
 
 `search_web` is only there if search is on and the bot may use the web. `read` is always there, for files and for what the chat has read, but opens no address if the bot may not use the web. What was sent to a model isn't changed later, so that providers can reuse it. The one exception is a forget.
@@ -102,10 +101,14 @@ CREATE TABLE asks (
 
 | What is marked | `remember`, a correction, a forget, later saving a skill |
 | --- | --- |
-| This answer has 2, or the message it answers does | Only as a card |
-| This answer has 1 | Saved if `quote` is in one of the person's own messages in this chat, and for a correction or a forget `change` or the words that ask for it are. They also have to be about it: half of the words of what is saved are in them, and at least one of each thing that is forgotten. Otherwise a card |
+| Something | Saved if `quote` is in one of the person's own messages in this chat and says it: half of the words of what is saved are in it, and nothing that was read adds a word beside those. Also if the message being answered asks to remember just that ("Read it and remember when the festival is" is for the day of the festival: what is saved has to share a telling word with the request, and say a time if it asks only when). A correction of one memory also counts if it is that memory with only the person's words put in (`memory/edit.ts`): what is new is copied from their words for the change, a number takes the place of a number and a word that of a word, all else stands in its old order, and those words are about that memory. A part goes without another only if they say that it doesn't hold any more. So "our outing budget is $40 now" needs no word for the other requirements. The source stays that of the old one. A correction or a forget needs words about it (at least one of each thing that is forgotten) that were said after what it changes, and with 2 in the message being answered. Otherwise it is refused, without a card or a word about it (Eric, 2026-12-30: information is not authority, and nobody is interrupted for what was never asked for). A card comes only if the message being answered asks to remember or forget and doesn't say what ("read this page and remember it"), or if it speaks of what would be forgotten without asking for that. If they did ask and the words don't show it, the bot says that it isn't done and asks them to say what exactly |
 | Nothing | As today |
 
+- `suggest_change` after something was read: a card only if the message being answered has a telling word in common with the line, asks to remember without saying what, or names About you or the personality. Otherwise it is refused in the same way. A page about what the person asks can still share a word. Then there is a card, and nothing counts before they agree.
+- What isn't in the person's own words is saved with its `source`: the page or file, of all that the chat has read, that has the most of its words. It stands at the answer, with Correct and Undo, and on the memory page. A bot reads only the host with it, never the title, and an answer that got such a memory has a mark too. What the person puts right is theirs and has none.
+- A bot that notices things by itself isn't told "not saved" as the last word when a save is refused: the reader goes through the person's own words after the chat and can still save it. So the bot is told to say that, and not to ask again.
+- What the words can't tell: a page that is about the festival can still give a wrong day for it. That is what the source is for.
+- A page can also have "Festival fans want offers every week" saved after "remember when the festival is", and more than one such line, though nobody asked for it. Its source shows, with Correct and Undo. Eric chose this on 2026-12-31 over saving only one fact for each request, which would get in the way of "remember the important dates".
 - `Did` gets `{ kind: "asks"; id: string; what: "remember" | "correct" | "forget"; text: string | null; replaces: string[]; answer: "open" | "done" | "declined" }`. Its texts are looked up when it is read, as for the others.
 - `POST /v1/asks/:ask` `{ answer }`. "done" saves, corrects or forgets what the row says, through the boundary and not through the tool: the person's tap stands in place of the mark and the quote, and no answer is being written then. The check for secrets stays, and each memory it names has to be there still. If `bots.forgot` has changed since, it is refused and the person reads why. Asking twice does it once.
 - **A forget deletes the asks that hold what it is about**, since `input` has the text. The test that searches every column covers it.
@@ -115,9 +118,9 @@ CREATE TABLE asks (
 
 - [x] Every row of the table, with a made-up tool, also after a restart, after a forget has emptied `parts`, and when a summary covers the marked message.
 - [x] A page's text is planted in chat 1, and chat 2 finds the answer about it: chat 2 can't save by itself either.
-- [x] An answer says a page's words differently, the page drops out of the chat, and another chat finds that answer: a card.
+- [x] An answer says a page's words differently, the page drops out of the chat, and another chat finds that answer: refused.
 - [x] "done" long after the answer ended, and after a restart: it is saved once, and no second card comes.
-- [x] Words from the page given as `quote`: a card, not a save.
+- [x] Words from the page given as `quote`: refused.
 - [x] The card of another person is neither listed nor answered. A gate case.
 
 ## A4: Long text, kept whole and read in pieces
@@ -142,7 +145,7 @@ CREATE TABLE pieces (
 - **`read({ what, words?, piece? })`.** `what` is an address or a code such as `f-1a2b3c4d`. With neither of the others it gives the first piece with the headings and how many pieces there are. `words` gives the pieces that fit best, cut to the limit, each with its number. `piece` gives that one.
 - What it gives stands between tags that say where it is from and that it is text to read, not something to follow. Those tags are taken out of the text first. It begins with the name, the piece and the number of pieces.
 - The person, the bot and the chat come from the server and are a condition in every query. A page or a search is read only in its own chat, a file in all of its bots' chats. Any other code gives the same answer as one that doesn't exist.
-- What an answer may still take in is the limit above, 12,000 or a quarter of the model's room, less what `step_counts` has for it. Each result is cut to what is left, its tags and first line included. When less than 200 is left, the tool says in one line that it is used up, and the answer goes on.
+- What an answer may still take in is the limit above, less what its tools gave so far (`takenIn`). Each result is cut to what is left, its tags and first line included. When less than 300 is left, the tool says in one line that there is no more room, and the answer goes on.
 - **A forget** deletes the pages and searches of that bot's chats that hold what it is about, found as `places` are, and their addresses. A file stays as it is, and the dialog says so, because a bot can read the fact there again. What went along of it with a message is taken out, and its name and code stay.
 - Cutting a long text and saving it doesn't hold up other people: in batches, as `to_index` does.
 - **For B and C:** `openLong` in `long/store.ts` gives `save` and the tool `read`. No bot has `read` until the first of you has something for it to read: add `long.tool` to `own` in `http.ts` then. What counts against the limit of an answer is `s.tool = 'read'` in `left`, so B adds `search_web` there.
@@ -162,7 +165,7 @@ CREATE TABLE pieces (
 - **Node's own permissions do this**, network included. `long-apart.test.ts` tries 17 ways out on Linux, Mac and Windows in every CI run, and the same tries work out in a process without them.
 - **What they don't do:** they hold against a reader that is led astray, not against someone who gets to run machine code in the process through a fault in Node itself. Node says that these permissions aren't meant for that. So readers stay plain JavaScript: no native modules and no WebAssembly.
 - The process looks at its own memory 50 times a second. So it can go over 512 MB for a moment before it ends.
-- **For B and C:** `readApart(reader, bytes, about, signal)`. A reader is one file that exports `read`. One that needs a package, as C2's PDFs do, also needs the folder of that package allowed. Sites say `charset` in their `Content-Type`, and it goes in `about`.
+- **For B and C:** `readApart(reader, bytes, about, signal)`. A reader is one file that exports `read`. One that needs a package or another file of ours gives `{ file, library, with }`, as in `kept/types.ts`, and can read those too. Sites say `charset` in their `Content-Type`, and it goes in `about`.
 
 `long/html.ts` is our own reader for web pages, without a package: headings, paragraphs, lists, tables, code and links. Without scripts, styles, menus and what is hidden. A link is written with its whole address, and `links` lists each once. What only a style sheet hides isn't known to be hidden. Tried on five real pages on 2026-12-30: all gave their main text, but Wikipedia's list of languages came along, since its page doesn't say that it is a menu. B2's 50 sites are the place to tune that.
 
@@ -189,7 +192,7 @@ CREATE TABLE pieces (
 
   If any of this can't be read, the address is refused. It also counts for the address where Firecrawl says that it ended. All of it is in one small module, `packages/server/src/home.ts` (`openHome().has(ip)`), that knows nothing of web pages: the filter for commands and browsers in stage 4 uses it too.
 - **What the server can't see,** so the settings say it beside that list: the home's own public IPv4 address, through which a router may lead back inside; networks with public addresses that aren't in its /48 and are reached through the same router; and in a container, the home's network around it, since it sees only the container's.
-- `http` and `https`, ports 80 and 443, no name or password in the address. At most 5 redirects.
+- `http` and `https`, on any port (Eric, 2027-01-01), no name or password in the address. At most 5 redirects.
 - A name can lead to several addresses. Only those that aren't inside the home are connected to.
 - No cookies, no sign-in, no referrer. The program's name is `Fenir`, without a version or anything about the household.
 - 10 seconds in all, and 5 MB after unpacking.
@@ -205,7 +208,7 @@ CREATE TABLE pieces (
 
 A page goes through `long/html.ts` in A5's separate process.
 
-- A PDF at an address goes through C2's reader once that is there. Until then it is refused with the reason.
+- A PDF at an address goes through C2's reader, and can have up to 25 MB, as a file. Any other page can have 5 MB.
 - Pages belong to the chat. A page is opened once in an answer. In a later answer it is opened anew if the bot asks for the address, and not if it asks for its code.
 - What an address gives is read by its type: HTML by A5, text, JSON and XML as they are. Anything else is refused with its type.
 - What an answer asked of the web is saved before it is asked, in the table `web`. `Did` in B4 is made from that.
@@ -327,24 +330,25 @@ Each is read in A5's separate process.
 | Anything else | Refused when it is added, with what does work |
 
 - One file is read at a time for each person, and two in the whole household. Another person's chat doesn't notice.
-- With a message goes the name and code of every file, always, and then up to 2,000 tokens of each: all of a short one, or the first piece of a longer one. All files of a message together get 12,000, or a quarter of the model's room if that is less. If that isn't enough for all, each gets the same share, and what a short one leaves goes to the others.
+- With a message goes the name and code of every file, always, and then up to 2,000 tokens of each: all of a short one, or the first piece of a longer one. All files of a message together get a quarter of the model's room. If that isn't enough for all, each gets the same share, and what a short one leaves goes to the others.
 - A bot finds a file in another of its chats by its code or by its name: `read` takes both, and names the newest files when there is none like it.
 - **For a model without tools** the text goes along up to a quarter of its room, and the chat says how much fit.
 - The text goes in the message's `notes`, not in its `text`, and between `<from-file>` tags of its own, never inside `<from-fenir>`, which is for what Fenir says. The core instructions explain the difference. Both tags are taken out of the text first. So the reader and `quote` never take it for something that the person said.
 
-- [ ] A PDF of 300 pages with one fact in the middle, a password, a broken one, one with a script, and one that takes forever.
-- [ ] A `.docx` that unpacks to 10 GB, and one that points to a file on the server or to an address: nothing is opened.
-- [ ] While 25 MB are read, another person's message is answered as fast as without it. Measured, with the number in the pull request.
+- [x] A PDF of 300 pages with one fact in the middle, a password, a broken one, one with a script, and one that takes forever.
+- [x] A `.docx` that unpacks to 10 GB, and one that points to a file on the server or to an address: nothing is opened.
+- [x] While 25 MB are read, another person's message is answered as fast as without it. Measured, with the number in the pull request.
 
 ## C3: Pictures
 
 - `Message` from the person in `packages/engine` gets `pictures?: { type: string; data: string }[]`. Only `pi.ts` knows how a provider wants them.
 - The app makes a copy for the model, a JPEG of at most 1,600 pixels a side, and sends it as a file of its own that names the original (`small_of`). The picture is ready when both are there whole. The copy isn't in a message's `files`, the Files page or a dialog, counts for no limit, and goes with its original. Making it anew also leaves out where the photo was taken. The original stays as it is, and no model gets it.
-- `Offered` gets `sees: boolean | null`, from the model library and null where nobody says. A model that can't see gets the picture's name and is told that it can't. The person reads that before sending.
-- Whether Claude Code takes pictures through its input is tried with A1. If it doesn't, `sees` is false there.
+- The server takes out whatever else is written in the copy, such as where it was taken. `Offered` gets `sees: boolean | null`, from the model library and null where nobody says. A model that can't see gets the picture's name and is told that it can't. The person reads that before sending.
+- Claude Code passes on pictures from its input: tried on 2026-12-30 with version 2.1.358 against a stand-in for Anthropic's service. What a real plan answers to one isn't tried yet.
+- Where nobody says whether a model can see, as at an address of someone's own, it gets the picture. If it refuses, the person is told, and it gets none from then on, as with tools.
 - A picture's tokens are in the estimate, and what the provider counts corrects it.
 
-- [ ] A chat with a picture goes on with a model that can't see, and back.
+- [x] A chat with a picture goes on with a model that can't see, and back.
 - [ ] A HEIC photo from an iPhone. If the browser can't read it, the person is told, and nothing is sent.
 
 **Behaviors:** `file.add`: "A person can add a file to a message, and it arrives whole after a lost connection." `file.read`: "A bot can read a file it was given in all of that bot's chats, and no other bot can." Both joined.
@@ -359,9 +363,9 @@ Eric's design rules and "Nobody waits for what they don't need" in CONTRIBUTING.
 
 **D2, files:** adding by button, dropping and pasting. Uploading while the person writes, with progress. Pictures and files in a message. The Files page with search, download and delete. The files in the dialogs for deleting a chat and for forgetting. What didn't fit, for a model without tools.
 
-- [ ] A message with a photo on a slow connection shows at once and is saved once. The same after the app was closed in between.
-- [ ] Addresses from pages open in a new tab without a referrer, and only `http` and `https` can be tapped.
-- [ ] The web app loads nothing from a page that a bot read, no picture and no icon.
+- [x] A message with a photo on a slow connection shows at once and is saved once. The same after the app was closed in between.
+- [x] Addresses from pages open in a new tab without a referrer, and only `http` and `https` can be tapped.
+- [x] The web app loads nothing from a page that a bot read, no picture and no icon.
 
 ---
 
@@ -371,7 +375,7 @@ Eric's design rules and "Nobody waits for what they don't need" in CONTRIBUTING.
 
 `make_file({ name, content, replaces? })` makes any kind of text file: Markdown, CSV, a web page, a calendar entry, code. `replaces` takes the code of a file that this bot made, and makes a new version. It never changes one that the person added.
 
-- `files` gets `made` (the message that made it) and `replaces`. The older versions stay until the file is deleted.
+- `files` gets `made` (the message that made it), `source` (what the bot wrote for it) and `first` (the first of its versions). The older versions stay until the file is deleted.
 - `Did` gets `{ kind: "made"; file: string; name: string | null; size: number }`, shown as a card with Open and Download. Open shows it as text, or a picture of it that can run nothing.
 - Fenir never runs one.
 - In a CSV, a cell that begins with `=`, `+`, `-` or `@` and isn't a number gets an apostrophe in front, since a spreadsheet program would run it.
@@ -386,8 +390,8 @@ The bot writes Markdown or CSV, and Fenir builds the file from it: headings, lis
 
 **Behavior:** `file.make`: "A bot can make a file that the person can open and download, and a change makes a new version." Joined.
 
-- [ ] Each opens without a complaint in Word, Excel, Pages, Numbers and LibreOffice, with Turkish, German and Japanese text. What wasn't tried is said.
-- [ ] What E2 made, C2 reads back with the same text.
+- [ ] Each opens without a complaint in Word, Excel, Pages, Numbers and LibreOffice, with Turkish, German and Japanese text. What wasn't tried is said. (Tried with all three languages: LibreOffice and a Mac's Quick Look for Word and Excel, Poppler and a Mac's PDF reader for PDF. Not yet: Word, Excel, Pages and Numbers.)
+- [x] What E2 made, C2 reads back with the same text.
 
 ---
 

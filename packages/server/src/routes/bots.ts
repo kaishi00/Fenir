@@ -1,7 +1,10 @@
 // A person's bots, what they wrote about themselves, and their answers to what a bot suggests.
-import { bad, faceColors, id, object, oneOf, parseChoice, shapes, text, type Fields } from "@fenir/protocol"
+import { bad, commandLevels, faceColors, id, object, oneOf, parseChoice, shapes, text, yeses, type Fields } from "@fenir/protocol"
 import type { About } from "../bots.ts"
+import { mayChoose, mayRun } from "../command-tool.ts"
+import { Refused } from "../commands.ts"
 import { route, type Context } from "../http.ts"
+import type { Access } from "../storage.ts"
 
 /** All of it is the asking person's own. */
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
@@ -15,26 +18,40 @@ function aboutIn(b: Fields): About {
     ...(face === undefined ? {} : { face: face && { shape: oneOf(face.shape, "shape", shapes), color: oneOf(face.color, "color", faceColors) } }),
     ...(b.notices === undefined ? {} : { notices: yes(b.notices, "notices") }),
     ...(b.web === undefined ? {} : { web: yes(b.web, "web") }),
+    ...(b.browser === undefined ? {} : { browser: yes(b.browser, "browser") }),
+    ...(b.commands === undefined ? {} : { commands: oneOf(b.commands, "commands", commandLevels) }),
     ...(b.model === undefined ? {} : { model: parseChoice(b.model) }),
+    ...(b.taskModel === undefined ? {} : { taskModel: b.taskModel === null ? null : parseChoice(b.taskModel) }),
   }
+}
+
+function checkModels(c: Context, a: Access, { model, taskModel }: About): void {
+  if (model) c.models.check(a, model)
+  if (!taskModel) return
+  if (!c.models.find(a, taskModel)) throw new Refused("This model isn't there any more. Choose another one.")
+  c.models.check(a, taskModel)
 }
 
 route("bots", "GET", "/v1/bots", (c) => ({ bots: c.chats.bots(account(c)) }))
 /** The app makes its ID. Asked again, there is still one, as it is by then. */
 route("bot-make", "POST", "/v1/bots", (c) => {
   const a = account(c), b = object(c.body, "body"), about = aboutIn(b)
-  if (about.model) c.models.check(a, about.model)
+  checkModels(c, a, about)
+  if (about.commands) mayChoose(c.server, c.pairing, a, about.commands)
   const bot = c.chats.makeBot(a, id(b.id), { ...about, name: text(b.name, "name") })
-  if (about.model) c.pins.used(a, about.model)
+  for (const m of [about.model, about.taskModel]) if (m) c.pins.used(a, m)
   return { bot }
 })
 /** `was`: the texts as they were when the person began. If one was changed since, somewhere else, it is refused. */
 route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
   const a = account(c), b = object(c.body, "body"), about = aboutIn(b)
   if (!Object.keys(about).length) bad("nothing to change")
-  if (about.model) c.models.check(a, about.model)
-  const bot = c.chats.changeBot(a, c.params.bot!, about, maybe(object(b.was ?? {}, "was"), "personality", "instructions"))
-  if (about.model) c.pins.used(a, about.model)
+  checkModels(c, a, about)
+  if (about.commands) mayChoose(c.server, c.pairing, a, about.commands)
+  const { commands } = c.chats.bot(a, c.params.bot!), bot = c.chats.changeBot(a, c.params.bot!, about, maybe(object(b.was ?? {}, "was"), "personality", "instructions"))
+  if (bot.commands !== commands) c.approvals.withdrawOf(a, bot.id, ["command", "site", "doubt"]) // a yes would be for what it may no longer do in that way
+  if (about.browser === false) c.approvals.withdrawOf(a, bot.id, ["file"])
+  for (const m of [about.model, about.taskModel]) if (m) c.pins.used(a, m)
   return { bot }
 })
 /** With all that is its own. `name`: what the person typed, which has to be the bot's. */
@@ -42,7 +59,9 @@ route("bot-remove", "DELETE", "/v1/bots/:bot", async (c) => {
   const a = account(c), name = text(object(c.body, "body").name, "name")
   c.chats.mayRemoveBot(a, c.params.bot!, name)
   await c.memory.empty(a, c.params.bot!)
+  const browsed = c.chats.browsed(a, c.params.bot!)
   for (const chat of c.chats.removeBot(a, c.params.bot!, name)) c.answers.drop(a, chat)
+  if (browsed) c.browser.gone(a, true) // its profile has sign-ins
 })
 route("bot-versions", "GET", "/v1/bots/:bot/versions", (c) => c.chats.versions(account(c), c.params.bot!))
 
@@ -53,4 +72,13 @@ route("profile-versions", "GET", "/v1/profile/versions", (c) => ({ versions: c.p
 route("suggestion", "POST", "/v1/suggestions/:id", (c) => {
   const b = object(c.body, "body")
   return c.profile.answer(account(c), c.params.id!, { add: yes(b.add, "add"), ...maybe(b, "line"), ...(b.anew === undefined ? {} : { anew: yes(b.anew, "anew") }) })
+})
+
+/** The person's answer to what a bot asked before it did it. It counts once. */
+route("approval", "POST", "/v1/approvals/:approval", (c) => ({ approval: c.approvals.answer(account(c), c.params.approval!, oneOf(object(c.body, "body").answer, "answer", [...yeses, "declined"])) }))
+/** What a bot may do without asking, until it is taken back. `browser`: whether this person's bots can have one here. `commands`: what they can be allowed with commands here. */
+route("bot-allowed", "GET", "/v1/bots/:bot/allowed", (c) => { const a = account(c); const { levels, why } = mayRun(c.server, c.commands, c.pairing, a); return { allowed: c.approvals.always(a, c.params.bot!), browser: c.commands.platform(a) === "linux", commands: levels, ...(why === undefined ? {} : { boxed: why }) } })
+route("bot-allowed-remove", "DELETE", "/v1/bots/:bot/allowed", (c) => {
+  const b = object(c.body, "body")
+  c.approvals.takeBack(account(c), c.params.bot!, text(b.of, "of"), text(b.value, "value"))
 })

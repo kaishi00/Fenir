@@ -1,0 +1,3892 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1",
+      "created": 1767603720000,
+      "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+      "instructions": "",
+      "face": {
+       "shape": "wolf",
+       "color": "blue"
+      },
+      "notices": true,
+      "web": true,
+      "browser": false,
+      "commands": "contained"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 3,
+     "title": "",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767603900000,
+     "doing": "nothing",
+     "ended": null,
+     "read": 0,
+     "answered": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 3,
+       "title": "",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603900000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-1",
+     "text": "say I can look into that"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-1",
+     "chat": "chat-2",
+     "n": 4,
+     "created": 1767603960000,
+     "text": "say I can look into that",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-2",
+       "n": 4,
+       "created": 1767603960000,
+       "text": "say I can look into that",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 6,
+       "title": "say I can look into that",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 7,
+       "created": 1767603960001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 8,
+       "title": "say I can look into that",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 0,
+      "text": "I can"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 5,
+      "text": " look"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 10,
+      "text": " into"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 15,
+      "text": " that"
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 9,
+       "title": "say I can look into that",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767603960001
+      }
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 10,
+       "created": 1767603960001,
+       "text": "I can look into that",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 5,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/tasks",
+    "body": {
+     "id": "chat-3",
+     "from": "chat-2",
+     "title": "Compare boilers",
+     "goal": "say The first one is cheaper to run."
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-3",
+     "bot": "bot-1",
+     "kind": "task",
+     "n": 15,
+     "title": "Compare boilers",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767604020000,
+     "active": 1767604020000,
+     "doing": "thinking",
+     "ended": null,
+     "read": 0,
+     "answered": null,
+     "task": {
+      "from": "chat-2",
+      "goal": "say The first one is cheaper to run.",
+      "state": "running",
+      "why": null,
+      "until": null,
+      "most": 2000000,
+      "ended": null,
+      "group": null,
+      "used": 560,
+      "last": "",
+      "waits": []
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 12,
+       "title": "Compare boilers",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604020000,
+       "active": 1767604020000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say The first one is cheaper to run.",
+        "state": "queued",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 0,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-3",
+       "n": 13,
+       "created": 1767604020000,
+       "text": "say The first one is cheaper to run.",
+       "from": "fenir",
+       "card": {
+        "kind": "goal"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 14,
+       "title": "Compare boilers",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604020000,
+       "active": 1767604020000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say The first one is cheaper to run.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 0,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 15,
+       "title": "Compare boilers",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604020000,
+       "active": 1767604020000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say The first one is cheaper to run.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 560,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-3",
+       "n": 16,
+       "created": 1767604020001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-14",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 17,
+       "title": "Compare boilers",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604020000,
+       "active": 1767604020000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say The first one is cheaper to run.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 560,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-4",
+      "at": 0,
+      "text": "The f"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-4",
+      "at": 5,
+      "text": "irst "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-4",
+      "at": 10,
+      "text": "one i"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-4",
+      "at": 15,
+      "text": "s che"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-4",
+      "at": 20,
+      "text": "aper "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-4",
+      "at": 25,
+      "text": "to ru"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-4",
+      "at": 30,
+      "text": "n."
+     }
+    },
+    {
+     "place": "place-15",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-3",
+       "n": 18,
+       "created": 1767604020001,
+       "text": "The first one is cheaper to run.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "said": [
+        0,
+        34
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-16",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 19,
+       "title": "Compare boilers",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604020000,
+       "active": 1767604020000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say The first one is cheaper to run.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 28,
+        "ended": null,
+        "last": "The first one is cheaper to run.",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-17",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-3",
+       "n": 20,
+       "created": 1767604020001,
+       "text": "The first one is cheaper to run.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "end_task",
+         "of": null,
+         "started": 1767604020000
+        }
+       },
+       "said": [
+        0,
+        34
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-18",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-3",
+       "n": 21,
+       "created": 1767604020001,
+       "text": "The first one is cheaper to run.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        34
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-19",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-3",
+       "n": 23,
+       "created": 1767604020001,
+       "text": "The first one is cheaper to run.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 8,
+         "cached": 0
+        }
+       },
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        34
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-20",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 24,
+       "title": "Compare boilers",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604020000,
+       "active": 1767604020000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604020001,
+       "task": {
+        "from": "chat-2",
+        "goal": "say The first one is cheaper to run.",
+        "state": "done",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 28,
+        "ended": 1767604020000,
+        "last": "The first one is cheaper to run.",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-21",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 25,
+       "title": "say I can look into that",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604020000
+      }
+     }
+    },
+    {
+     "place": "place-22",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-5",
+       "chat": "chat-2",
+       "n": 26,
+       "created": 1767604020000,
+       "text": "The first one is cheaper to run.",
+       "from": "fenir",
+       "card": {
+        "kind": "task",
+        "task": "chat-3",
+        "title": "Compare boilers",
+        "state": "done",
+        "why": null
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/tasks",
+    "body": {
+     "id": "chat-4",
+     "from": "chat-2",
+     "title": "Read the lease",
+     "goal": "fail"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-4",
+     "bot": "bot-1",
+     "kind": "task",
+     "n": 31,
+     "title": "Read the lease",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767604080000,
+     "active": 1767604080000,
+     "doing": "thinking",
+     "ended": null,
+     "read": 0,
+     "answered": null,
+     "task": {
+      "from": "chat-2",
+      "goal": "fail",
+      "state": "running",
+      "why": null,
+      "until": null,
+      "most": 2000000,
+      "ended": null,
+      "group": null,
+      "used": 552,
+      "last": "",
+      "waits": []
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-23",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-4",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 28,
+       "title": "Read the lease",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604080000,
+       "active": 1767604080000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "fail",
+        "state": "queued",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 0,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-24",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-4",
+       "n": 29,
+       "created": 1767604080000,
+       "text": "fail",
+       "from": "fenir",
+       "card": {
+        "kind": "goal"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-25",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-4",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 30,
+       "title": "Read the lease",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604080000,
+       "active": 1767604080000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "fail",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 0,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-26",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-4",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 31,
+       "title": "Read the lease",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604080000,
+       "active": 1767604080000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "fail",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 552,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-27",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-7",
+       "chat": "chat-4",
+       "n": 32,
+       "created": 1767604080001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-28",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-7",
+       "chat": "chat-4",
+       "n": 34,
+       "created": 1767604080001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "failed",
+       "problem": "The stand-in failed, as it was asked to.",
+       "count": {
+        "kind": "unknown",
+        "input": 552
+       }
+      }
+     }
+    },
+    {
+     "place": "place-29",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-4",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 35,
+       "title": "Read the lease",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604080000,
+       "active": 1767604080000,
+       "doing": "nothing",
+       "ended": "failed",
+       "read": 0,
+       "answered": 1767604080001,
+       "task": {
+        "from": "chat-2",
+        "goal": "fail",
+        "state": "failed",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 552,
+        "ended": 1767604080000,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-30",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 36,
+       "title": "say I can look into that",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604080000
+      }
+     }
+    },
+    {
+     "place": "place-31",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 37,
+       "created": 1767604080000,
+       "text": "The stand-in failed, as it was asked to.",
+       "from": "fenir",
+       "card": {
+        "kind": "task",
+        "task": "chat-4",
+        "title": "Read the lease",
+        "state": "failed",
+        "why": null
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/tasks",
+    "body": {
+     "id": "chat-5",
+     "from": "chat-2",
+     "title": "Find a plumber",
+     "goal": "ask Which day suits you?"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-5",
+     "bot": "bot-1",
+     "kind": "task",
+     "n": 42,
+     "title": "Find a plumber",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767604140000,
+     "active": 1767604140000,
+     "doing": "thinking",
+     "ended": null,
+     "read": 0,
+     "answered": null,
+     "task": {
+      "from": "chat-2",
+      "goal": "ask Which day suits you?",
+      "state": "running",
+      "why": null,
+      "until": null,
+      "most": 2000000,
+      "ended": null,
+      "group": null,
+      "used": 557,
+      "last": "",
+      "waits": []
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-32",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-5",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 39,
+       "title": "Find a plumber",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604140000,
+       "active": 1767604140000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "ask Which day suits you?",
+        "state": "queued",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 0,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-33",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-9",
+       "chat": "chat-5",
+       "n": 40,
+       "created": 1767604140000,
+       "text": "ask Which day suits you?",
+       "from": "fenir",
+       "card": {
+        "kind": "goal"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-34",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-5",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 41,
+       "title": "Find a plumber",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604140000,
+       "active": 1767604140000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "ask Which day suits you?",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 0,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-35",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-5",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 42,
+       "title": "Find a plumber",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604140000,
+       "active": 1767604140000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "ask Which day suits you?",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 557,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-36",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-10",
+       "chat": "chat-5",
+       "n": 43,
+       "created": 1767604140001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-37",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-5",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 44,
+       "title": "Find a plumber",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604140000,
+       "active": 1767604140000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "ask Which day suits you?",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 557,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-5",
+      "message": "message-10",
+      "at": 0,
+      "text": "Which"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-5",
+      "message": "message-10",
+      "at": 5,
+      "text": " day "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-5",
+      "message": "message-10",
+      "at": 10,
+      "text": "suits"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-5",
+      "message": "message-10",
+      "at": 15,
+      "text": " you?"
+     }
+    },
+    {
+     "place": "place-38",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-10",
+       "chat": "chat-5",
+       "n": 45,
+       "created": 1767604140001,
+       "text": "Which day suits you?",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "said": [
+        0,
+        22
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-39",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-5",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 46,
+       "title": "Find a plumber",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604140000,
+       "active": 1767604140000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "ask Which day suits you?",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 25,
+        "ended": null,
+        "last": "Which day suits you?",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-40",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-10",
+       "chat": "chat-5",
+       "n": 47,
+       "created": 1767604140001,
+       "text": "Which day suits you?",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "end_task",
+         "of": null,
+         "started": 1767604140000
+        }
+       },
+       "said": [
+        0,
+        22
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-41",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-10",
+       "chat": "chat-5",
+       "n": 48,
+       "created": 1767604140001,
+       "text": "Which day suits you?",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        22
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-42",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-10",
+       "chat": "chat-5",
+       "n": 50,
+       "created": 1767604140001,
+       "text": "Which day suits you?",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 5,
+         "cached": 0
+        }
+       },
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        22
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-43",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-5",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 51,
+       "title": "Find a plumber",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604140000,
+       "active": 1767604140000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604140001,
+       "task": {
+        "from": "chat-2",
+        "goal": "ask Which day suits you?",
+        "state": "waiting",
+        "why": "person",
+        "until": null,
+        "most": 2000000,
+        "used": 25,
+        "ended": null,
+        "last": "Which day suits you?",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-44",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 52,
+       "title": "say I can look into that",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604140000
+      }
+     }
+    },
+    {
+     "place": "place-45",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-11",
+       "chat": "chat-2",
+       "n": 53,
+       "created": 1767604140000,
+       "text": "Which day suits you?",
+       "from": "fenir",
+       "card": {
+        "kind": "task",
+        "task": "chat-5",
+        "title": "Find a plumber",
+        "state": "waiting",
+        "why": "person"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/tasks",
+    "body": {
+     "id": "chat-6",
+     "from": "chat-2",
+     "title": "Go through the photos",
+     "goal": "say There are 40 of them.",
+     "most": 1000
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-6",
+     "bot": "bot-1",
+     "kind": "task",
+     "n": 58,
+     "title": "Go through the photos",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767604200000,
+     "active": 1767604200000,
+     "doing": "thinking",
+     "ended": null,
+     "read": 0,
+     "answered": null,
+     "task": {
+      "from": "chat-2",
+      "goal": "say There are 40 of them.",
+      "state": "running",
+      "why": null,
+      "until": null,
+      "most": 1000,
+      "ended": null,
+      "group": null,
+      "used": 557,
+      "last": "",
+      "waits": []
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-46",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-6",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 55,
+       "title": "Go through the photos",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604200000,
+       "active": 1767604200000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say There are 40 of them.",
+        "state": "queued",
+        "why": null,
+        "until": null,
+        "most": 1000,
+        "used": 0,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-47",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-12",
+       "chat": "chat-6",
+       "n": 56,
+       "created": 1767604200000,
+       "text": "say There are 40 of them.",
+       "from": "fenir",
+       "card": {
+        "kind": "goal"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-48",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-6",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 57,
+       "title": "Go through the photos",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604200000,
+       "active": 1767604200000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say There are 40 of them.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 1000,
+        "used": 0,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-49",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-6",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 58,
+       "title": "Go through the photos",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604200000,
+       "active": 1767604200000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say There are 40 of them.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 1000,
+        "used": 557,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-50",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-13",
+       "chat": "chat-6",
+       "n": 59,
+       "created": 1767604200001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-51",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-6",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 60,
+       "title": "Go through the photos",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604200000,
+       "active": 1767604200000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say There are 40 of them.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 1000,
+        "used": 557,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-6",
+      "message": "message-13",
+      "at": 0,
+      "text": "There"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-6",
+      "message": "message-13",
+      "at": 5,
+      "text": " are "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-6",
+      "message": "message-13",
+      "at": 10,
+      "text": "40 of"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-6",
+      "message": "message-13",
+      "at": 15,
+      "text": " them"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-6",
+      "message": "message-13",
+      "at": 20,
+      "text": "."
+     }
+    },
+    {
+     "place": "place-52",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-13",
+       "chat": "chat-6",
+       "n": 61,
+       "created": 1767604200001,
+       "text": "There are 40 of them.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "said": [
+        0,
+        23
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-53",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-6",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 62,
+       "title": "Go through the photos",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604200000,
+       "active": 1767604200000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say There are 40 of them.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 1000,
+        "used": 26,
+        "ended": null,
+        "last": "There are 40 of them.",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-54",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-13",
+       "chat": "chat-6",
+       "n": 63,
+       "created": 1767604200001,
+       "text": "There are 40 of them.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "end_task",
+         "of": null,
+         "started": 1767604200000
+        }
+       },
+       "said": [
+        0,
+        23
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-55",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-13",
+       "chat": "chat-6",
+       "n": 64,
+       "created": 1767604200001,
+       "text": "There are 40 of them.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        23
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-56",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-13",
+       "chat": "chat-6",
+       "n": 66,
+       "created": 1767604200001,
+       "text": "There are 40 of them.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 6,
+         "cached": 0
+        }
+       },
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        23
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-57",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-6",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 67,
+       "title": "Go through the photos",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604200000,
+       "active": 1767604200000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604200001,
+       "task": {
+        "from": "chat-2",
+        "goal": "say There are 40 of them.",
+        "state": "done",
+        "why": null,
+        "until": null,
+        "most": 1000,
+        "used": 26,
+        "ended": 1767604200000,
+        "last": "There are 40 of them.",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-58",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 68,
+       "title": "say I can look into that",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604200000
+      }
+     }
+    },
+    {
+     "place": "place-59",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-14",
+       "chat": "chat-2",
+       "n": 69,
+       "created": 1767604200000,
+       "text": "There are 40 of them.",
+       "from": "fenir",
+       "card": {
+        "kind": "task",
+        "task": "chat-6",
+        "title": "Go through the photos",
+        "state": "done",
+        "why": null
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/tasks/chat-6",
+    "body": {
+     "most": 3000000
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-6",
+     "bot": "bot-1",
+     "kind": "task",
+     "n": 70,
+     "title": "Go through the photos",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767604200000,
+     "active": 1767604200000,
+     "doing": "nothing",
+     "ended": "done",
+     "read": 0,
+     "answered": 1767604200001,
+     "task": {
+      "from": "chat-2",
+      "goal": "say There are 40 of them.",
+      "state": "done",
+      "why": null,
+      "until": null,
+      "most": 3000000,
+      "ended": 1767604200000,
+      "group": null,
+      "used": 26,
+      "last": "There are 40 of them.",
+      "waits": []
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-60",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-6",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 70,
+       "title": "Go through the photos",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604200000,
+       "active": 1767604200000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604200001,
+       "task": {
+        "from": "chat-2",
+        "goal": "say There are 40 of them.",
+        "state": "done",
+        "why": null,
+        "until": null,
+        "most": 3000000,
+        "used": 26,
+        "ended": 1767604200000,
+        "last": "There are 40 of them.",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/tasks/at-once",
+    "body": {
+     "n": 1
+    }
+   },
+   "status": 200,
+   "answer": {
+    "n": 1
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/tasks",
+    "body": {
+     "id": "chat-7",
+     "from": "chat-2",
+     "title": "Plan a week in Portugal",
+     "goal": "hang"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-7",
+     "bot": "bot-1",
+     "kind": "task",
+     "n": 75,
+     "title": "Plan a week in Portugal",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767604380000,
+     "active": 1767604380000,
+     "doing": "thinking",
+     "ended": null,
+     "read": 0,
+     "answered": null,
+     "task": {
+      "from": "chat-2",
+      "goal": "hang",
+      "state": "running",
+      "why": null,
+      "until": null,
+      "most": 2000000,
+      "ended": null,
+      "group": null,
+      "used": 552,
+      "last": "",
+      "waits": []
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "tasks"
+     }
+    },
+    {
+     "place": "place-61",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-7",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 72,
+       "title": "Plan a week in Portugal",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604380000,
+       "active": 1767604380000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "hang",
+        "state": "queued",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 0,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-62",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-15",
+       "chat": "chat-7",
+       "n": 73,
+       "created": 1767604380000,
+       "text": "hang",
+       "from": "fenir",
+       "card": {
+        "kind": "goal"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-63",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-7",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 74,
+       "title": "Plan a week in Portugal",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604380000,
+       "active": 1767604380000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "hang",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 0,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-64",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-7",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 75,
+       "title": "Plan a week in Portugal",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604380000,
+       "active": 1767604380000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "hang",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 552,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-65",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-16",
+       "chat": "chat-7",
+       "n": 76,
+       "created": 1767604380001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/tasks",
+    "body": {
+     "id": "chat-8",
+     "from": "chat-2",
+     "title": "Sort the garage list",
+     "goal": "say Sorted"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-8",
+     "bot": "bot-1",
+     "kind": "task",
+     "n": 78,
+     "title": "Sort the garage list",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767604440000,
+     "active": 1767604440000,
+     "doing": "nothing",
+     "ended": null,
+     "read": 0,
+     "answered": null,
+     "task": {
+      "from": "chat-2",
+      "goal": "say Sorted",
+      "state": "queued",
+      "why": null,
+      "until": null,
+      "most": 2000000,
+      "ended": null,
+      "group": null,
+      "used": 0,
+      "last": "",
+      "waits": []
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-66",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-8",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 78,
+       "title": "Sort the garage list",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604440000,
+       "active": 1767604440000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say Sorted",
+        "state": "queued",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 0,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-67",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-17",
+       "chat": "chat-8",
+       "n": 79,
+       "created": 1767604440000,
+       "text": "say Sorted",
+       "from": "fenir",
+       "card": {
+        "kind": "goal"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/tasks"
+   },
+   "status": 200,
+   "answer": {
+    "tasks": [
+     {
+      "id": "chat-8",
+      "bot": "bot-1",
+      "kind": "task",
+      "n": 78,
+      "title": "Sort the garage list",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "created": 1767604440000,
+      "active": 1767604440000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null,
+      "task": {
+       "from": "chat-2",
+       "goal": "say Sorted",
+       "state": "queued",
+       "why": null,
+       "until": null,
+       "most": 2000000,
+       "ended": null,
+       "group": null,
+       "used": 0,
+       "last": "",
+       "waits": []
+      }
+     },
+     {
+      "id": "chat-7",
+      "bot": "bot-1",
+      "kind": "task",
+      "n": 75,
+      "title": "Plan a week in Portugal",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "created": 1767604380000,
+      "active": 1767604380000,
+      "doing": "thinking",
+      "ended": null,
+      "read": 0,
+      "answered": null,
+      "task": {
+       "from": "chat-2",
+       "goal": "hang",
+       "state": "running",
+       "why": null,
+       "until": null,
+       "most": 2000000,
+       "ended": null,
+       "group": null,
+       "used": 552,
+       "last": "",
+       "waits": []
+      }
+     },
+     {
+      "id": "chat-6",
+      "bot": "bot-1",
+      "kind": "task",
+      "n": 70,
+      "title": "Go through the photos",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "created": 1767604200000,
+      "active": 1767604200000,
+      "doing": "nothing",
+      "ended": "done",
+      "read": 0,
+      "answered": 1767604200001,
+      "task": {
+       "from": "chat-2",
+       "goal": "say There are 40 of them.",
+       "state": "done",
+       "why": null,
+       "until": null,
+       "most": 3000000,
+       "ended": 1767604200000,
+       "group": null,
+       "used": 26,
+       "last": "There are 40 of them.",
+       "waits": []
+      }
+     },
+     {
+      "id": "chat-5",
+      "bot": "bot-1",
+      "kind": "task",
+      "n": 51,
+      "title": "Find a plumber",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "created": 1767604140000,
+      "active": 1767604140000,
+      "doing": "nothing",
+      "ended": "done",
+      "read": 0,
+      "answered": 1767604140001,
+      "task": {
+       "from": "chat-2",
+       "goal": "ask Which day suits you?",
+       "state": "waiting",
+       "why": "person",
+       "until": null,
+       "most": 2000000,
+       "ended": null,
+       "group": null,
+       "used": 25,
+       "last": "Which day suits you?",
+       "waits": []
+      }
+     },
+     {
+      "id": "chat-4",
+      "bot": "bot-1",
+      "kind": "task",
+      "n": 35,
+      "title": "Read the lease",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "created": 1767604080000,
+      "active": 1767604080000,
+      "doing": "nothing",
+      "ended": "failed",
+      "read": 0,
+      "answered": 1767604080001,
+      "task": {
+       "from": "chat-2",
+       "goal": "fail",
+       "state": "failed",
+       "why": null,
+       "until": null,
+       "most": 2000000,
+       "ended": 1767604080000,
+       "group": null,
+       "used": 552,
+       "last": "",
+       "waits": []
+      }
+     },
+     {
+      "id": "chat-3",
+      "bot": "bot-1",
+      "kind": "task",
+      "n": 24,
+      "title": "Compare boilers",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "created": 1767604020000,
+      "active": 1767604020000,
+      "doing": "nothing",
+      "ended": "done",
+      "read": 0,
+      "answered": 1767604020001,
+      "task": {
+       "from": "chat-2",
+       "goal": "say The first one is cheaper to run.",
+       "state": "done",
+       "why": null,
+       "until": null,
+       "most": 2000000,
+       "ended": 1767604020000,
+       "group": null,
+       "used": 28,
+       "last": "The first one is cheaper to run.",
+       "waits": []
+      }
+     }
+    ],
+    "next": null,
+    "atOnce": 1,
+    "budget": {
+     "one": 2000000,
+     "together": 4000000
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/tasks/chat-7/stop"
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-7",
+     "bot": "bot-1",
+     "kind": "task",
+     "n": 82,
+     "title": "Plan a week in Portugal",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767604380000,
+     "active": 1767604560000,
+     "doing": "nothing",
+     "ended": "stopped",
+     "read": 1767604380001,
+     "answered": 1767604380001,
+     "task": {
+      "from": "chat-2",
+      "goal": "hang",
+      "state": "stopped",
+      "why": null,
+      "until": null,
+      "most": 2000000,
+      "ended": 1767604560000,
+      "group": null,
+      "used": 552,
+      "last": "",
+      "waits": []
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-68",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-16",
+       "chat": "chat-7",
+       "n": 81,
+       "created": 1767604380001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "stopped",
+       "count": {
+        "kind": "unknown",
+        "input": 552
+       }
+      }
+     }
+    },
+    {
+     "place": "place-69",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-7",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 82,
+       "title": "Plan a week in Portugal",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604380000,
+       "active": 1767604560000,
+       "doing": "nothing",
+       "ended": "stopped",
+       "read": 1767604380001,
+       "answered": 1767604380001,
+       "task": {
+        "from": "chat-2",
+        "goal": "hang",
+        "state": "stopped",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 552,
+        "ended": 1767604560000,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-70",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-8",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 83,
+       "title": "Sort the garage list",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604440000,
+       "active": 1767604440000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say Sorted",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 0,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-71",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-8",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 84,
+       "title": "Sort the garage list",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604440000,
+       "active": 1767604440000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say Sorted",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 579,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-72",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-18",
+       "chat": "chat-8",
+       "n": 85,
+       "created": 1767604560000,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-73",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-8",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 86,
+       "title": "Sort the garage list",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604440000,
+       "active": 1767604440000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say Sorted",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 579,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-8",
+      "message": "message-18",
+      "at": 0,
+      "text": "Sorte"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-8",
+      "message": "message-18",
+      "at": 5,
+      "text": "d"
+     }
+    },
+    {
+     "place": "place-74",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-18",
+       "chat": "chat-8",
+       "n": 87,
+       "created": 1767604560000,
+       "text": "Sorted",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "said": [
+        0,
+        8
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-75",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-8",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 88,
+       "title": "Sort the garage list",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604440000,
+       "active": 1767604440000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say Sorted",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 22,
+        "ended": null,
+        "last": "Sorted",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-76",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-18",
+       "chat": "chat-8",
+       "n": 89,
+       "created": 1767604560000,
+       "text": "Sorted",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "end_task",
+         "of": null,
+         "started": 1767604560000
+        }
+       },
+       "said": [
+        0,
+        8
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-77",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-18",
+       "chat": "chat-8",
+       "n": 90,
+       "created": 1767604560000,
+       "text": "Sorted",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        8
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-78",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-18",
+       "chat": "chat-8",
+       "n": 92,
+       "created": 1767604560000,
+       "text": "Sorted",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 2,
+         "cached": 0
+        }
+       },
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        8
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-79",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-8",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 93,
+       "title": "Sort the garage list",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604440000,
+       "active": 1767604560000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604560000,
+       "task": {
+        "from": "chat-2",
+        "goal": "say Sorted",
+        "state": "done",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 22,
+        "ended": 1767604560000,
+        "last": "Sorted",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-80",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 94,
+       "title": "say I can look into that",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604560000
+      }
+     }
+    },
+    {
+     "place": "place-81",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-19",
+       "chat": "chat-2",
+       "n": 95,
+       "created": 1767604560000,
+       "text": "Sorted",
+       "from": "fenir",
+       "card": {
+        "kind": "task",
+        "task": "chat-8",
+        "title": "Sort the garage list",
+        "state": "done",
+        "why": null
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-3/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-3",
+      "chat": "chat-3",
+      "n": 13,
+      "created": 1767604020000,
+      "text": "say The first one is cheaper to run.",
+      "from": "fenir",
+      "card": {
+       "kind": "goal"
+      }
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-3",
+      "n": 23,
+      "created": 1767604020001,
+      "text": "The first one is cheaper to run.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 8,
+        "cached": 0
+       }
+      },
+      "work": {
+       "tools": [
+        {
+         "tool": "end_task",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       34
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-4/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-6",
+      "chat": "chat-4",
+      "n": 29,
+      "created": 1767604080000,
+      "text": "fail",
+      "from": "fenir",
+      "card": {
+       "kind": "goal"
+      }
+     },
+     {
+      "id": "message-7",
+      "chat": "chat-4",
+      "n": 34,
+      "created": 1767604080001,
+      "text": "",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "failed",
+      "problem": "The stand-in failed, as it was asked to.",
+      "count": {
+       "kind": "unknown",
+       "input": 552
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-5/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-9",
+      "chat": "chat-5",
+      "n": 40,
+      "created": 1767604140000,
+      "text": "ask Which day suits you?",
+      "from": "fenir",
+      "card": {
+       "kind": "goal"
+      }
+     },
+     {
+      "id": "message-10",
+      "chat": "chat-5",
+      "n": 50,
+      "created": 1767604140001,
+      "text": "Which day suits you?",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 5,
+        "cached": 0
+       }
+      },
+      "work": {
+       "tools": [
+        {
+         "tool": "end_task",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       22
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-6/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-12",
+      "chat": "chat-6",
+      "n": 56,
+      "created": 1767604200000,
+      "text": "say There are 40 of them.",
+      "from": "fenir",
+      "card": {
+       "kind": "goal"
+      }
+     },
+     {
+      "id": "message-13",
+      "chat": "chat-6",
+      "n": 66,
+      "created": 1767604200001,
+      "text": "There are 40 of them.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 6,
+        "cached": 0
+       }
+      },
+      "work": {
+       "tools": [
+        {
+         "tool": "end_task",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       23
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-7/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-15",
+      "chat": "chat-7",
+      "n": 73,
+      "created": 1767604380000,
+      "text": "hang",
+      "from": "fenir",
+      "card": {
+       "kind": "goal"
+      }
+     },
+     {
+      "id": "message-16",
+      "chat": "chat-7",
+      "n": 81,
+      "created": 1767604380001,
+      "text": "",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "stopped",
+      "count": {
+       "kind": "unknown",
+       "input": 552
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-8/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-17",
+      "chat": "chat-8",
+      "n": 79,
+      "created": 1767604440000,
+      "text": "say Sorted",
+      "from": "fenir",
+      "card": {
+       "kind": "goal"
+      }
+     },
+     {
+      "id": "message-18",
+      "chat": "chat-8",
+      "n": 92,
+      "created": 1767604560000,
+      "text": "Sorted",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 2,
+        "cached": 0
+       }
+      },
+      "work": {
+       "tools": [
+        {
+         "tool": "end_task",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       8
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/tasks"
+   },
+   "status": 200,
+   "answer": {
+    "tasks": [
+     {
+      "id": "chat-8",
+      "bot": "bot-1",
+      "kind": "task",
+      "n": 93,
+      "title": "Sort the garage list",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "created": 1767604440000,
+      "active": 1767604560000,
+      "doing": "nothing",
+      "ended": "done",
+      "read": 0,
+      "answered": 1767604560000,
+      "task": {
+       "from": "chat-2",
+       "goal": "say Sorted",
+       "state": "done",
+       "why": null,
+       "until": null,
+       "most": 2000000,
+       "ended": 1767604560000,
+       "group": null,
+       "used": 22,
+       "last": "Sorted",
+       "waits": []
+      }
+     },
+     {
+      "id": "chat-7",
+      "bot": "bot-1",
+      "kind": "task",
+      "n": 82,
+      "title": "Plan a week in Portugal",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "created": 1767604380000,
+      "active": 1767604560000,
+      "doing": "nothing",
+      "ended": "stopped",
+      "read": 1767604380001,
+      "answered": 1767604380001,
+      "task": {
+       "from": "chat-2",
+       "goal": "hang",
+       "state": "stopped",
+       "why": null,
+       "until": null,
+       "most": 2000000,
+       "ended": 1767604560000,
+       "group": null,
+       "used": 552,
+       "last": "",
+       "waits": []
+      }
+     },
+     {
+      "id": "chat-6",
+      "bot": "bot-1",
+      "kind": "task",
+      "n": 70,
+      "title": "Go through the photos",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "created": 1767604200000,
+      "active": 1767604200000,
+      "doing": "nothing",
+      "ended": "done",
+      "read": 0,
+      "answered": 1767604200001,
+      "task": {
+       "from": "chat-2",
+       "goal": "say There are 40 of them.",
+       "state": "done",
+       "why": null,
+       "until": null,
+       "most": 3000000,
+       "ended": 1767604200000,
+       "group": null,
+       "used": 26,
+       "last": "There are 40 of them.",
+       "waits": []
+      }
+     },
+     {
+      "id": "chat-5",
+      "bot": "bot-1",
+      "kind": "task",
+      "n": 51,
+      "title": "Find a plumber",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "created": 1767604140000,
+      "active": 1767604140000,
+      "doing": "nothing",
+      "ended": "done",
+      "read": 0,
+      "answered": 1767604140001,
+      "task": {
+       "from": "chat-2",
+       "goal": "ask Which day suits you?",
+       "state": "waiting",
+       "why": "person",
+       "until": null,
+       "most": 2000000,
+       "ended": null,
+       "group": null,
+       "used": 25,
+       "last": "Which day suits you?",
+       "waits": []
+      }
+     },
+     {
+      "id": "chat-4",
+      "bot": "bot-1",
+      "kind": "task",
+      "n": 35,
+      "title": "Read the lease",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "created": 1767604080000,
+      "active": 1767604080000,
+      "doing": "nothing",
+      "ended": "failed",
+      "read": 0,
+      "answered": 1767604080001,
+      "task": {
+       "from": "chat-2",
+       "goal": "fail",
+       "state": "failed",
+       "why": null,
+       "until": null,
+       "most": 2000000,
+       "ended": 1767604080000,
+       "group": null,
+       "used": 552,
+       "last": "",
+       "waits": []
+      }
+     },
+     {
+      "id": "chat-3",
+      "bot": "bot-1",
+      "kind": "task",
+      "n": 24,
+      "title": "Compare boilers",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "created": 1767604020000,
+      "active": 1767604020000,
+      "doing": "nothing",
+      "ended": "done",
+      "read": 0,
+      "answered": 1767604020001,
+      "task": {
+       "from": "chat-2",
+       "goal": "say The first one is cheaper to run.",
+       "state": "done",
+       "why": null,
+       "until": null,
+       "most": 2000000,
+       "ended": 1767604020000,
+       "group": null,
+       "used": 28,
+       "last": "The first one is cheaper to run.",
+       "waits": []
+      }
+     }
+    ],
+    "next": null,
+    "atOnce": 1,
+    "budget": {
+     "one": 2000000,
+     "together": 4000000
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     },
+     {
+      "id": "chat-5",
+      "bot": "bot-1",
+      "kind": "task",
+      "n": 51,
+      "title": "Find a plumber",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "created": 1767604140000,
+      "active": 1767604140000,
+      "doing": "nothing",
+      "ended": "done",
+      "read": 0,
+      "answered": 1767604140001,
+      "task": {
+       "from": "chat-2",
+       "goal": "ask Which day suits you?",
+       "state": "waiting",
+       "why": "person",
+       "until": null,
+       "most": 2000000,
+       "ended": null,
+       "group": null,
+       "used": 25,
+       "last": "Which day suits you?",
+       "waits": []
+      }
+     },
+     {
+      "id": "chat-2",
+      "bot": "bot-1",
+      "kind": "session",
+      "n": 94,
+      "title": "say I can look into that",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "created": 1767603900000,
+      "active": 1767603960000,
+      "doing": "nothing",
+      "ended": "done",
+      "read": 0,
+      "answered": 1767604560000
+     }
+    ],
+    "next": null
+   }
+  }
+ ]
+}

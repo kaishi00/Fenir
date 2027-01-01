@@ -5,7 +5,7 @@ import type { AddressInfo, Socket } from "node:net"
 import { test, type TestContext } from "node:test"
 import zlib from "node:zlib"
 import { Refused } from "../src/commands.ts"
-import { openHome } from "../src/home.ts"
+import { openHome } from "@fenir/home"
 import { openOutside } from "../src/web/open.ts"
 
 type Answers = Record<string, http.RequestListener>
@@ -60,13 +60,14 @@ test("a name is looked up once for each connection, and only what was checked is
 
 test("nothing but a usual address of a website is opened", { tags: ["web.read"] }, async (t) => {
   const s = await site(t, {}, { "good.test": ["127.0.0.1"] })
-  assert.deepEqual(await Promise.all(["ftp://good.test/", "file:///etc/passwd", "http://ana@good.test:PORT/", "http://ana:x@good.test:PORT/", "http://good.test:8080/", "https://good.test:22/", "http://fenir.example.com/", "https://FENIR.example.com./", "http://nowhere.test:PORT/", "nonsense"].map(s.why)), [
+  assert.deepEqual(await Promise.all(["ftp://good.test/", "file:///etc/passwd", "http://ana@good.test:PORT/", "http://ana:x@good.test:PORT/", "http://fenir.example.com/", "https://FENIR.example.com./", "http://nowhere.test:PORT/", "nonsense"].map(s.why)), [
     "Only addresses that begin with http or https can be opened.", "Only addresses that begin with http or https can be opened.", "An address with a name or a password in it isn't opened.", "An address with a name or a password in it isn't opened.",
-    "Only the usual ports of websites, 80 and 443, can be opened.", "Only the usual ports of websites, 80 and 443, can be opened.", "That is Fenir's own address, which isn't opened.", "That is Fenir's own address, which isn't opened.", "There is no site at this address.", "That isn't an address.",
+    "That is Fenir's own address, which isn't opened.", "That is Fenir's own address, which isn't opened.", "There is no site at this address.", "That isn't an address.",
   ])
   assert.equal(s.connections, 0)
   await assert.rejects(s.outside.check("http://10.0.0.1/"), { message: home })
   await s.outside.check(`http://good.test:${s.port}/`)
+  await assert.rejects(s.outside.check("http://good.test:0/"), /no site/) // it would go to port 80
   assert.equal(s.connections, 0)
 })
 

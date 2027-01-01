@@ -2,6 +2,7 @@
 // to take over. A summary never changes a message: it only says from where on the
 // model gets them word for word.
 import { isHidden } from "../memory/readable.ts"
+import { untagged } from "../outside.ts"
 import type { Db } from "../storage.ts"
 
 /** Where the person said something, in one of their messages. So their words stay in one place only. */
@@ -21,9 +22,11 @@ export function said(db: Db, chat: string, { message, start, length }: Place): s
   return text === undefined || isHidden(db, { message, start, length }) ? "" : text.slice(start, start + length)
 }
 export const quoted = (text: string) => `- "${text.replace(/\s+/g, " ").trim()}"`
+/** A model wrote these, perhaps from what a page said. So they can't begin a heading, such as the one above what the person told it, or hold a tag. */
+const under = (words: string) => untagged(words).replace(/^[ \t]*(?:=+|-{2,})[ \t]*(?:\n|$)/gm, "").replace(/^(\s*)#+[ \t]+/gm, "$1")
 /** As people and models read it. */
 export function written(quotes: string[], words: Words): string {
-  const all = [...(quotes.length ? [["What the person told you to do, in their own words", quotes.map(quoted).join("\n")]] : []), ...parts.map((p) => [headings[p], words[p]])]
+  const all = [...(quotes.length ? [["What the person told you to do, in their own words", quotes.map(quoted).join("\n")]] : []), ...parts.map((p) => [headings[p], under(words[p])])]
   return all.filter(([, text]) => text).map(([heading, text]) => `## ${heading}\n\n${text}`).join("\n\n")
 }
 

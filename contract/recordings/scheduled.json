@@ -1,0 +1,2724 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1",
+      "created": 1767603720000,
+      "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+      "instructions": "",
+      "face": {
+       "shape": "wolf",
+       "color": "blue"
+      },
+      "notices": true,
+      "web": true,
+      "browser": false,
+      "commands": "contained"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 3,
+     "title": "",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767603900000,
+     "doing": "nothing",
+     "ended": null,
+     "read": 0,
+     "answered": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 3,
+       "title": "",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603900000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/bots/bot-1",
+    "body": {
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "bot": {
+     "id": "bot-1",
+     "n": 4,
+     "name": "Fenir",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "chat": "chat-1",
+     "created": 1767603720000,
+     "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+     "instructions": "",
+     "face": {
+      "shape": "wolf",
+      "color": "blue"
+     },
+     "notices": true,
+     "web": true,
+     "browser": false,
+     "commands": "contained"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "bot",
+      "bot": {
+       "id": "bot-1",
+       "n": 4,
+       "name": "Fenir",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "chat": "chat-1",
+       "created": 1767603720000,
+       "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+       "instructions": "",
+       "face": {
+        "shape": "wolf",
+        "color": "blue"
+       },
+       "notices": true,
+       "web": true,
+       "browser": false,
+       "commands": "contained"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/zone",
+    "body": {
+     "zone": "America/New_York"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "zone": {
+     "own": "America/New_York",
+     "here": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/schedules"
+   },
+   "status": 200,
+   "answer": {
+    "schedules": [],
+    "zone": {
+     "own": "America/New_York",
+     "here": null
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/schedules",
+    "body": {
+     "id": "schedule-1",
+     "bot": "bot-1",
+     "words": "say It stays dry until Thursday.",
+     "at": "2026-01-05T09:30",
+     "zone": "UTC",
+     "repeat": {
+      "unit": "day"
+     },
+     "missed": "once",
+     "job": {
+      "title": "Morning weather"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "schedule": {
+     "words": "say It stays dry until Thursday.",
+     "at": "2026-01-05T09:30",
+     "zone": "UTC",
+     "repeat": {
+      "unit": "day",
+      "every": 1
+     },
+     "missed": "once",
+     "job": {
+      "title": "Morning weather",
+      "to": "inbox",
+      "act": null,
+      "tell": "always",
+      "model": null
+     },
+     "id": "schedule-1",
+     "bot": "bot-1",
+     "chat": "chat-1",
+     "own": false,
+     "state": "on",
+     "version": 1,
+     "next": 1767605400000,
+     "undo": false,
+     "wants": null,
+     "last": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/schedules"
+   },
+   "status": 200,
+   "answer": {
+    "schedules": [
+     {
+      "words": "say It stays dry until Thursday.",
+      "at": "2026-01-05T09:30",
+      "zone": "UTC",
+      "repeat": {
+       "unit": "day",
+       "every": 1
+      },
+      "missed": "once",
+      "job": {
+       "title": "Morning weather",
+       "to": "inbox",
+       "act": null,
+       "tell": "always",
+       "model": null
+      },
+      "id": "schedule-1",
+      "bot": "bot-1",
+      "chat": "chat-1",
+      "own": false,
+      "state": "on",
+      "version": 1,
+      "next": 1767605400000,
+      "undo": false,
+      "wants": null,
+      "last": null
+     }
+    ],
+    "zone": {
+     "own": "America/New_York",
+     "here": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 6,
+       "title": "Morning weather",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767606000000,
+       "active": 1767606000000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-1",
+        "goal": "say It stays dry until Thursday.",
+        "state": "queued",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 0,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": [],
+        "schedule": "schedule-1"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-3",
+       "n": 7,
+       "created": 1767606000000,
+       "text": "say It stays dry until Thursday.",
+       "from": "fenir",
+       "card": {
+        "kind": "goal"
+       }
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 8,
+       "title": "Morning weather",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767606000000,
+       "active": 1767606000000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-1",
+        "goal": "say It stays dry until Thursday.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 0,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": [],
+        "schedule": "schedule-1"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 9,
+       "title": "Morning weather",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767606000000,
+       "active": 1767606000000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-1",
+        "goal": "say It stays dry until Thursday.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 777,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": [],
+        "schedule": "schedule-1"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-3",
+       "n": 10,
+       "created": 1767606000001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 11,
+       "title": "Morning weather",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767606000000,
+       "active": 1767606000000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-1",
+        "goal": "say It stays dry until Thursday.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 777,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": [],
+        "schedule": "schedule-1"
+       }
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-2",
+      "at": 0,
+      "text": "It st"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-2",
+      "at": 5,
+      "text": "ays d"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-2",
+      "at": 10,
+      "text": "ry un"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-2",
+      "at": 15,
+      "text": "til T"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-2",
+      "at": 20,
+      "text": "hursd"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-2",
+      "at": 25,
+      "text": "ay."
+     }
+    },
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-3",
+       "n": 12,
+       "created": 1767606000001,
+       "text": "It stays dry until Thursday.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "said": [
+        0,
+        30
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 13,
+       "title": "Morning weather",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767606000000,
+       "active": 1767606000000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-1",
+        "goal": "say It stays dry until Thursday.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 27,
+        "ended": null,
+        "last": "It stays dry until Thursday.",
+        "group": null,
+        "waits": [],
+        "schedule": "schedule-1"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-3",
+       "n": 14,
+       "created": 1767606000001,
+       "text": "It stays dry until Thursday.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "end_task",
+         "of": null,
+         "started": 1767606000000
+        }
+       },
+       "said": [
+        0,
+        30
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-3",
+       "n": 15,
+       "created": 1767606000001,
+       "text": "It stays dry until Thursday.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        30
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-14",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-3",
+       "n": 17,
+       "created": 1767606000001,
+       "text": "It stays dry until Thursday.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 7,
+         "cached": 0
+        }
+       },
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        30
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-15",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 18,
+       "title": "Morning weather",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767606000000,
+       "active": 1767606000000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767606000001,
+       "task": {
+        "from": "chat-1",
+        "goal": "say It stays dry until Thursday.",
+        "state": "done",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 27,
+        "ended": 1767606000000,
+        "last": "It stays dry until Thursday.",
+        "group": null,
+        "waits": [],
+        "schedule": "schedule-1"
+       }
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/schedules"
+   },
+   "status": 200,
+   "answer": {
+    "schedules": [
+     {
+      "words": "say It stays dry until Thursday.",
+      "at": "2026-01-05T09:30",
+      "zone": "UTC",
+      "repeat": {
+       "unit": "day",
+       "every": 1
+      },
+      "missed": "once",
+      "job": {
+       "title": "Morning weather",
+       "to": "inbox",
+       "act": null,
+       "tell": "always",
+       "model": null
+      },
+      "id": "schedule-1",
+      "bot": "bot-1",
+      "chat": "chat-1",
+      "own": false,
+      "state": "on",
+      "version": 1,
+      "next": 1767691800000,
+      "undo": false,
+      "wants": null,
+      "last": {
+       "due": 1767605400000,
+       "state": "came",
+       "more": 0,
+       "done": null,
+       "run": {
+        "task": "chat-3",
+        "to": "inbox",
+        "inbox": true,
+        "delivered": 1767606000002,
+        "acted": null,
+        "how": "done",
+        "used": 27,
+        "old": false,
+        "tried": false
+       }
+      }
+     }
+    ],
+    "zone": {
+     "own": "America/New_York",
+     "here": null
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/inbox"
+   },
+   "status": 200,
+   "answer": {
+    "runs": [
+     {
+      "schedule": "schedule-1",
+      "due": 1767605400000,
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 18,
+       "title": "Morning weather",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767606000000,
+       "active": 1767606000000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767606000001,
+       "task": {
+        "from": "chat-1",
+        "goal": "say It stays dry until Thursday.",
+        "state": "done",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "ended": 1767606000000,
+        "group": null,
+        "used": 27,
+        "last": "It stays dry until Thursday.",
+        "waits": [],
+        "schedule": "schedule-1"
+       }
+      },
+      "said": "It stays dry until Thursday."
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/schedules/schedule-1"
+   },
+   "status": 200,
+   "answer": {
+    "schedule": {
+     "words": "say It stays dry until Thursday.",
+     "at": "2026-01-05T09:30",
+     "zone": "UTC",
+     "repeat": {
+      "unit": "day",
+      "every": 1
+     },
+     "missed": "once",
+     "job": {
+      "title": "Morning weather",
+      "to": "inbox",
+      "act": null,
+      "tell": "always",
+      "model": null
+     },
+     "id": "schedule-1",
+     "bot": "bot-1",
+     "chat": "chat-1",
+     "own": false,
+     "state": "on",
+     "version": 1,
+     "next": 1767691800000,
+     "undo": false,
+     "wants": null,
+     "last": {
+      "due": 1767605400000,
+      "state": "came",
+      "more": 0,
+      "done": null,
+      "run": {
+       "task": "chat-3",
+       "to": "inbox",
+       "inbox": true,
+       "delivered": 1767606000002,
+       "acted": null,
+       "how": "done",
+       "used": 27,
+       "old": false,
+       "tried": false
+      }
+     }
+    },
+    "comings": [
+     {
+      "due": 1767605400000,
+      "state": "came",
+      "more": 0,
+      "done": null,
+      "run": {
+       "task": "chat-3",
+       "to": "inbox",
+       "inbox": true,
+       "delivered": 1767606000002,
+       "acted": null,
+       "how": "done",
+       "used": 27,
+       "old": false,
+       "tried": false
+      }
+     }
+    ],
+    "used": 27
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-3/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-3",
+      "n": 7,
+      "created": 1767606000000,
+      "text": "say It stays dry until Thursday.",
+      "from": "fenir",
+      "card": {
+       "kind": "goal"
+      }
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-3",
+      "n": 17,
+      "created": 1767606000001,
+      "text": "It stays dry until Thursday.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 7,
+        "cached": 0
+       }
+      },
+      "work": {
+       "tools": [
+        {
+         "tool": "end_task",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       30
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/chats/chat-3/read",
+    "body": {
+     "message": "message-2"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-3",
+     "bot": "bot-1",
+     "kind": "task",
+     "n": 19,
+     "title": "Morning weather",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767606000000,
+     "active": 1767606000000,
+     "doing": "nothing",
+     "ended": "done",
+     "read": 1767606000001,
+     "answered": 1767606000001,
+     "task": {
+      "from": "chat-1",
+      "goal": "say It stays dry until Thursday.",
+      "state": "done",
+      "why": null,
+      "until": null,
+      "most": 2000000,
+      "ended": 1767606000000,
+      "group": null,
+      "used": 27,
+      "last": "It stays dry until Thursday.",
+      "waits": [],
+      "schedule": "schedule-1"
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-16",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 19,
+       "title": "Morning weather",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767606000000,
+       "active": 1767606000000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767606000001,
+       "answered": 1767606000001,
+       "task": {
+        "from": "chat-1",
+        "goal": "say It stays dry until Thursday.",
+        "state": "done",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 27,
+        "ended": 1767606000000,
+        "last": "It stays dry until Thursday.",
+        "group": null,
+        "waits": [],
+        "schedule": "schedule-1"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-3",
+     "text": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it for less.\",\"at\":\"2026-01-05T06:00\",\"quote\":\"Look for a cheaper kettle at 6\",\"task\":{\"title\":\"Kettle prices\",\"act\":\"say I would take the second one.\"}} / Look for a cheaper kettle at 6 and tell me which to take. // say I’ll look then."
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-3",
+     "chat": "chat-2",
+     "n": 20,
+     "created": 1767606360000,
+     "text": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it for less.\",\"at\":\"2026-01-05T06:00\",\"quote\":\"Look for a cheaper kettle at 6\",\"task\":{\"title\":\"Kettle prices\",\"act\":\"say I would take the second one.\"}} / Look for a cheaper kettle at 6 and tell me which to take. // say I’ll look then.",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-17",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-2",
+       "n": 20,
+       "created": 1767606360000,
+       "text": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it for less.\",\"at\":\"2026-01-05T06:00\",\"quote\":\"Look for a cheaper kettle at 6\",\"task\":{\"title\":\"Kettle prices\",\"act\":\"say I would take the second one.\"}} / Look for a cheaper kettle at 6 and tell me which to take. // say I’ll look then.",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-18",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 22,
+       "title": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it fo…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767606360000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-19",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 23,
+       "created": 1767606360001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-20",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 24,
+       "title": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it fo…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767606360000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 0,
+      "text": "Look for a cheaper kettle at 6 and tell me which to take."
+     }
+    },
+    {
+     "place": "place-21",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 26,
+       "created": 1767606360001,
+       "text": "Look for a cheaper kettle at 6 and tell me which to take.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "reminder",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "reminder",
+         "of": null,
+         "started": 1767606360000
+        }
+       },
+       "said": [
+        0,
+        59
+       ]
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
+    },
+    {
+     "place": "place-22",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 28,
+       "created": 1767606360001,
+       "text": "Look for a cheaper kettle at 6 and tell me which to take.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "schedule",
+         "schedule": {
+          "words": "say Two shops have it for less.",
+          "at": "2026-01-05T06:00",
+          "zone": "America/New_York",
+          "repeat": null,
+          "missed": "once",
+          "job": {
+           "title": "Kettle prices",
+           "to": "inbox",
+           "act": "say I would take the second one.",
+           "tell": "always",
+           "model": null
+          },
+          "id": "schedule-2",
+          "bot": "bot-1",
+          "chat": "chat-2",
+          "own": false,
+          "state": "on",
+          "version": 1,
+          "next": 1767610800000,
+          "undo": false,
+          "last": null,
+          "wants": null
+         }
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "reminder",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        59
+       ]
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 57,
+      "text": "\n\nI’ll "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 64,
+      "text": "look "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 69,
+      "text": "then."
+     }
+    },
+    {
+     "place": "place-23",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 29,
+       "title": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it fo…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767606360000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767606360001
+      }
+     }
+    },
+    {
+     "place": "place-24",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 30,
+       "created": 1767606360001,
+       "text": "Look for a cheaper kettle at 6 and tell me which to take.\n\nI’ll look then.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 40,
+         "output": 9,
+         "cached": 0
+        }
+       },
+       "did": [
+        {
+         "kind": "schedule",
+         "schedule": {
+          "words": "say Two shops have it for less.",
+          "at": "2026-01-05T06:00",
+          "zone": "America/New_York",
+          "repeat": null,
+          "missed": "once",
+          "job": {
+           "title": "Kettle prices",
+           "to": "inbox",
+           "act": "say I would take the second one.",
+           "tell": "always",
+           "model": null
+          },
+          "id": "schedule-2",
+          "bot": "bot-1",
+          "chat": "chat-2",
+          "own": false,
+          "state": "on",
+          "version": 1,
+          "next": 1767610800000,
+          "undo": false,
+          "last": null,
+          "wants": null
+         }
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "reminder",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        59
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 20,
+      "created": 1767606360000,
+      "text": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it for less.\",\"at\":\"2026-01-05T06:00\",\"quote\":\"Look for a cheaper kettle at 6\",\"task\":{\"title\":\"Kettle prices\",\"act\":\"say I would take the second one.\"}} / Look for a cheaper kettle at 6 and tell me which to take. // say I’ll look then.",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-2",
+      "n": 30,
+      "created": 1767606360001,
+      "text": "Look for a cheaper kettle at 6 and tell me which to take.\n\nI’ll look then.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 40,
+        "output": 9,
+        "cached": 0
+       }
+      },
+      "did": [
+       {
+        "kind": "schedule",
+        "schedule": {
+         "words": "say Two shops have it for less.",
+         "at": "2026-01-05T06:00",
+         "zone": "America/New_York",
+         "repeat": null,
+         "missed": "once",
+         "job": {
+          "title": "Kettle prices",
+          "to": "inbox",
+          "act": "say I would take the second one.",
+          "tell": "always",
+          "model": null
+         },
+         "id": "schedule-2",
+         "bot": "bot-1",
+         "chat": "chat-2",
+         "own": false,
+         "state": "on",
+         "version": 1,
+         "next": 1767610800000,
+         "undo": false,
+         "wants": null,
+         "last": null
+        }
+       }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "reminder",
+         "times": 1
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       59
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/schedules"
+   },
+   "status": 200,
+   "answer": {
+    "schedules": [
+     {
+      "words": "say Two shops have it for less.",
+      "at": "2026-01-05T06:00",
+      "zone": "America/New_York",
+      "repeat": null,
+      "missed": "once",
+      "job": {
+       "title": "Kettle prices",
+       "to": "inbox",
+       "act": "say I would take the second one.",
+       "tell": "always",
+       "model": null
+      },
+      "id": "schedule-2",
+      "bot": "bot-1",
+      "chat": "chat-2",
+      "own": false,
+      "state": "on",
+      "version": 1,
+      "next": 1767610800000,
+      "undo": false,
+      "wants": null,
+      "last": null
+     },
+     {
+      "words": "say It stays dry until Thursday.",
+      "at": "2026-01-05T09:30",
+      "zone": "UTC",
+      "repeat": {
+       "unit": "day",
+       "every": 1
+      },
+      "missed": "once",
+      "job": {
+       "title": "Morning weather",
+       "to": "inbox",
+       "act": null,
+       "tell": "always",
+       "model": null
+      },
+      "id": "schedule-1",
+      "bot": "bot-1",
+      "chat": "chat-1",
+      "own": false,
+      "state": "on",
+      "version": 1,
+      "next": 1767691800000,
+      "undo": false,
+      "wants": null,
+      "last": {
+       "due": 1767605400000,
+       "state": "came",
+       "more": 0,
+       "done": null,
+       "run": {
+        "task": "chat-3",
+        "to": "inbox",
+        "inbox": true,
+        "delivered": 1767606000002,
+        "acted": null,
+        "how": "done",
+        "used": 27,
+        "old": false,
+        "tried": false
+       }
+      }
+     }
+    ],
+    "zone": {
+     "own": "America/New_York",
+     "here": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-25",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-4",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 32,
+       "title": "Kettle prices",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767613680000,
+       "active": 1767613680000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-1",
+        "goal": "say Two shops have it for less.",
+        "state": "queued",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 0,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": [],
+        "schedule": "schedule-2"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-26",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-5",
+       "chat": "chat-4",
+       "n": 33,
+       "created": 1767613680000,
+       "text": "say Two shops have it for less.",
+       "from": "fenir",
+       "card": {
+        "kind": "goal"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-27",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 34,
+       "created": 1767606360001,
+       "text": "Look for a cheaper kettle at 6 and tell me which to take.\n\nI’ll look then.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 40,
+         "output": 9,
+         "cached": 0
+        }
+       },
+       "did": [
+        {
+         "kind": "schedule",
+         "schedule": {
+          "words": "say Two shops have it for less.",
+          "at": "2026-01-05T06:00",
+          "zone": "America/New_York",
+          "repeat": null,
+          "missed": "once",
+          "job": {
+           "title": "Kettle prices",
+           "to": "inbox",
+           "act": "say I would take the second one.",
+           "tell": "always",
+           "model": null
+          },
+          "id": "schedule-2",
+          "bot": "bot-1",
+          "chat": "chat-2",
+          "own": false,
+          "state": "over",
+          "version": 1,
+          "next": null,
+          "undo": false,
+          "last": {
+           "due": 1767610800000,
+           "state": "came",
+           "more": 0,
+           "done": null,
+           "run": {
+            "task": "chat-4",
+            "to": "inbox",
+            "inbox": false,
+            "delivered": null,
+            "acted": null,
+            "how": null,
+            "used": 0,
+            "old": false,
+            "tried": false
+           }
+          },
+          "wants": null
+         }
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "reminder",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        59
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-28",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 35,
+       "title": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it fo…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767606360000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767606360001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
+    },
+    {
+     "place": "place-29",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-4",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 36,
+       "title": "Kettle prices",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767613680000,
+       "active": 1767613680000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-1",
+        "goal": "say Two shops have it for less.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 0,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": [],
+        "schedule": "schedule-2"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-30",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-4",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 37,
+       "title": "Kettle prices",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767613680000,
+       "active": 1767613680000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-1",
+        "goal": "say Two shops have it for less.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 776,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": [],
+        "schedule": "schedule-2"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-31",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-4",
+       "n": 38,
+       "created": 1767613680001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-32",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-4",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 39,
+       "title": "Kettle prices",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767613680000,
+       "active": 1767613680000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-1",
+        "goal": "say Two shops have it for less.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 776,
+        "ended": null,
+        "last": "",
+        "group": null,
+        "waits": [],
+        "schedule": "schedule-2"
+       }
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-4",
+      "message": "message-6",
+      "at": 0,
+      "text": "Two s"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-4",
+      "message": "message-6",
+      "at": 5,
+      "text": "hops "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-4",
+      "message": "message-6",
+      "at": 10,
+      "text": "have "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-4",
+      "message": "message-6",
+      "at": 15,
+      "text": "it fo"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-4",
+      "message": "message-6",
+      "at": 20,
+      "text": "r les"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-4",
+      "message": "message-6",
+      "at": 25,
+      "text": "s."
+     }
+    },
+    {
+     "place": "place-33",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-4",
+       "n": 40,
+       "created": 1767613680001,
+       "text": "Two shops have it for less.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "said": [
+        0,
+        29
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-34",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-4",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 41,
+       "title": "Kettle prices",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767613680000,
+       "active": 1767613680000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-1",
+        "goal": "say Two shops have it for less.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 27,
+        "ended": null,
+        "last": "Two shops have it for less.",
+        "group": null,
+        "waits": [],
+        "schedule": "schedule-2"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-35",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-4",
+       "n": 42,
+       "created": 1767613680001,
+       "text": "Two shops have it for less.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "end_task",
+         "of": null,
+         "started": 1767613680000
+        }
+       },
+       "said": [
+        0,
+        29
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-36",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-4",
+       "n": 43,
+       "created": 1767613680001,
+       "text": "Two shops have it for less.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        29
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-37",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-4",
+       "n": 45,
+       "created": 1767613680001,
+       "text": "Two shops have it for less.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 7,
+         "cached": 0
+        }
+       },
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        29
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-38",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-4",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 46,
+       "title": "Kettle prices",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767613680000,
+       "active": 1767613680000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767613680001,
+       "task": {
+        "from": "chat-1",
+        "goal": "say Two shops have it for less.",
+        "state": "done",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 27,
+        "ended": 1767613680000,
+        "last": "Two shops have it for less.",
+        "group": null,
+        "waits": [],
+        "schedule": "schedule-2"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-39",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 47,
+       "title": "",
+       "model": null,
+       "created": 1767603720000,
+       "active": 1767603720000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-40",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-7",
+       "chat": "chat-1",
+       "n": 48,
+       "created": 1767613680000,
+       "text": "Two shops have it for less.",
+       "from": "fenir",
+       "card": {
+        "kind": "result",
+        "task": "chat-4",
+        "title": "Kettle prices",
+        "state": "done",
+        "why": null,
+        "schedule": "schedule-2",
+        "for": "bot-1",
+        "act": "say I would take the second one."
+       }
+      }
+     }
+    },
+    {
+     "place": "place-41",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 49,
+       "created": 1767606360001,
+       "text": "Look for a cheaper kettle at 6 and tell me which to take.\n\nI’ll look then.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 40,
+         "output": 9,
+         "cached": 0
+        }
+       },
+       "did": [
+        {
+         "kind": "schedule",
+         "schedule": {
+          "words": "say Two shops have it for less.",
+          "at": "2026-01-05T06:00",
+          "zone": "America/New_York",
+          "repeat": null,
+          "missed": "once",
+          "job": {
+           "title": "Kettle prices",
+           "to": "inbox",
+           "act": "say I would take the second one.",
+           "tell": "always",
+           "model": null
+          },
+          "id": "schedule-2",
+          "bot": "bot-1",
+          "chat": "chat-2",
+          "own": false,
+          "state": "over",
+          "version": 1,
+          "next": null,
+          "undo": false,
+          "last": {
+           "due": 1767610800000,
+           "state": "came",
+           "more": 0,
+           "done": null,
+           "run": {
+            "task": "chat-4",
+            "to": "inbox",
+            "inbox": true,
+            "delivered": 1767613680002,
+            "acted": "message-7",
+            "how": "done",
+            "used": 27,
+            "old": false,
+            "tried": false
+           }
+          },
+          "wants": null
+         }
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "reminder",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        59
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-42",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 50,
+       "title": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it fo…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767606360000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767606360001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
+    },
+    {
+     "place": "place-43",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 51,
+       "title": "",
+       "model": null,
+       "created": 1767603720000,
+       "active": 1767603720000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-44",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-1",
+       "n": 52,
+       "created": 1767613680001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-45",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 53,
+       "title": "",
+       "model": null,
+       "created": 1767603720000,
+       "active": 1767603720000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-8",
+      "at": 0,
+      "text": "I wou"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-8",
+      "at": 5,
+      "text": "ld ta"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-8",
+      "at": 10,
+      "text": "ke th"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-8",
+      "at": 15,
+      "text": "e sec"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-8",
+      "at": 20,
+      "text": "ond o"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-8",
+      "at": 25,
+      "text": "ne."
+     }
+    },
+    {
+     "place": "place-46",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 54,
+       "title": "",
+       "model": null,
+       "created": 1767603720000,
+       "active": 1767603720000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767613680001
+      }
+     }
+    },
+    {
+     "place": "place-47",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-1",
+       "n": 55,
+       "created": 1767613680001,
+       "text": "I would take the second one.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 7,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/schedules"
+   },
+   "status": 200,
+   "answer": {
+    "schedules": [
+     {
+      "words": "say It stays dry until Thursday.",
+      "at": "2026-01-05T09:30",
+      "zone": "UTC",
+      "repeat": {
+       "unit": "day",
+       "every": 1
+      },
+      "missed": "once",
+      "job": {
+       "title": "Morning weather",
+       "to": "inbox",
+       "act": null,
+       "tell": "always",
+       "model": null
+      },
+      "id": "schedule-1",
+      "bot": "bot-1",
+      "chat": "chat-1",
+      "own": false,
+      "state": "on",
+      "version": 1,
+      "next": 1767691800000,
+      "undo": false,
+      "wants": null,
+      "last": {
+       "due": 1767605400000,
+       "state": "came",
+       "more": 0,
+       "done": null,
+       "run": {
+        "task": "chat-3",
+        "to": "inbox",
+        "inbox": true,
+        "delivered": 1767606000002,
+        "acted": null,
+        "how": "done",
+        "used": 27,
+        "old": false,
+        "tried": false
+       }
+      }
+     }
+    ],
+    "zone": {
+     "own": "America/New_York",
+     "here": null
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/inbox"
+   },
+   "status": 200,
+   "answer": {
+    "runs": [
+     {
+      "schedule": "schedule-2",
+      "due": 1767610800000,
+      "chat": {
+       "id": "chat-4",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 46,
+       "title": "Kettle prices",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767613680000,
+       "active": 1767613680000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767613680001,
+       "task": {
+        "from": "chat-1",
+        "goal": "say Two shops have it for less.",
+        "state": "done",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "ended": 1767613680000,
+        "group": null,
+        "used": 27,
+        "last": "Two shops have it for less.",
+        "waits": [],
+        "schedule": "schedule-2"
+       }
+      },
+      "said": "Two shops have it for less."
+     },
+     {
+      "schedule": "schedule-1",
+      "due": 1767605400000,
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 19,
+       "title": "Morning weather",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767606000000,
+       "active": 1767606000000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767606000001,
+       "answered": 1767606000001,
+       "task": {
+        "from": "chat-1",
+        "goal": "say It stays dry until Thursday.",
+        "state": "done",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "ended": 1767606000000,
+        "group": null,
+        "used": 27,
+        "last": "It stays dry until Thursday.",
+        "waits": [],
+        "schedule": "schedule-1"
+       }
+      },
+      "said": "It stays dry until Thursday."
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-1/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-7",
+      "chat": "chat-1",
+      "n": 48,
+      "created": 1767613680000,
+      "text": "Two shops have it for less.",
+      "from": "fenir",
+      "card": {
+       "kind": "result",
+       "schedule": "schedule-2",
+       "for": "bot-1",
+       "act": "say I would take the second one.",
+       "task": "chat-4",
+       "title": "Kettle prices",
+       "state": "done",
+       "why": null
+      }
+     },
+     {
+      "id": "message-8",
+      "chat": "chat-1",
+      "n": 55,
+      "created": 1767613680001,
+      "text": "I would take the second one.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 7,
+        "cached": 0
+       }
+      }
+     }
+    ],
+    "next": null
+   }
+  }
+ ]
+}

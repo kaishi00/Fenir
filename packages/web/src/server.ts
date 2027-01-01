@@ -1,13 +1,16 @@
 // Asking the server. Nothing here asks a second time by itself.
 
 import { kindOf, note } from "./chats/log.ts"
+import { say, speaking } from "./words.ts"
 
 /** The server answered, and it was no. `message` is a sentence to show. */
 export class Refused extends Error {
   readonly status: number
   /** Seconds until it is worth another try. */
   readonly wait: number
-  constructor(status: number, message: string, wait = 0) { super(message); this.status = status; this.wait = wait }
+  /** How many bytes of a file are there, if some before the ones that were sent are missing. */
+  readonly has: number | undefined
+  constructor(status: number, message: string, wait = 0, has?: number) { super(message); this.status = status; this.wait = wait; this.has = has }
 }
 /** No answer. Whether the server got it isn't known. */
 export class NoAnswer extends Error {}
@@ -22,13 +25,13 @@ export async function ask(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", p
   let res: Response, answer: any
   const at = Date.now(), took = (status: number | null) => { if (Date.now() - at > 2000 && times === entered.times) note({ what: "slow", at, asked: kindOf(method, path), took: Date.now() - at, status }) }
   try {
-    res = await fetch(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(60_000) })
+    res = await fetch(path, { method, headers: { "accept-language": speaking.get().language }, ...(body === undefined ? {} : { body: body instanceof ArrayBuffer ? body : JSON.stringify(body) }), signal: AbortSignal.timeout(60_000) })
     answer = await res.json()
-  } catch (e) { took(null); throw new NoAnswer("There’s no connection to Fenir.", { cause: e }) }
+  } catch (e) { took(null); throw new NoAnswer(say("There’s no connection to Fenir."), { cause: e }) }
   took(res.status)
   if (res.ok) return answer
   // Something between the browser and Fenir may answer too, and then nobody said that the session has ended.
-  if (typeof answer?.error !== "string") throw new NoAnswer("There’s no connection to Fenir.")
+  if (typeof answer?.error !== "string") throw new NoAnswer(say("There’s no connection to Fenir."))
   if (res.status === 401 && times === entered.times) signedOut.tell()
-  throw new Refused(res.status, answer.error, Number(res.headers.get("retry-after")) || 0)
+  throw new Refused(res.status, answer.error, Number(res.headers.get("retry-after")) || 0, Number.isSafeInteger(answer.has) ? answer.has : undefined)
 }

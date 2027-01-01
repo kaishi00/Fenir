@@ -50,6 +50,17 @@ export const cases: Cases = {
     }
     for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "GET", "/v1/chats")).status, 401)
   },
+  "message-steps": async (h) => {
+    const answerIn = async (p: ReturnType<typeof own>[number], chat: string) => (await h.ok(p.key, "GET", `/v1/chats/${chat}/messages`)).messages.findLast((m: any) => m.from === "model").id
+    await others(h, async (me, them) => {
+      const theirs = await answerIn(them, them.chat)
+      await h.ok(them.key, "GET", `/v1/chats/${them.chat}/messages/${theirs}/steps`)
+      // Another's answer reads like one that doesn't exist, in their chat and in one's own.
+      for (const chat of [them.chat, me.chat]) await h.same(me.key, "GET", `/v1/chats/${chat}/messages/${theirs}/steps`, `/v1/chats/${me.chat}/messages/${h.madeUp}/steps`)
+    })
+    const { ana } = h.people
+    for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "GET", `/v1/chats/${ana.chat}/messages/${await answerIn(ana, ana.chat)}/steps`)).status, 401)
+  },
   "chat-make": async (h) => {
     await others(h, async (me, them) => {
       // A session with another's bot reads like one with a bot that doesn't exist.
@@ -125,6 +136,41 @@ export const cases: Cases = {
     assert.equal((await last()).state, "writing")
     assert.equal((await h.ok(ana.key, "POST", `/v1/chats/${ana.chat}/stop`, { message: id })).message.state, "stopped")
   },
+  "chat-command-stop": async (h) => {
+    const { ana } = h.people
+    await others(h, async (me, them) => {
+      await h.same(me.key, "POST", `/v1/chats/${them.chat}/commands/${them.running}/stop`, `/v1/chats/${h.madeUp}/commands/${h.madeUp}/stop`, {})
+      // Theirs through a chat of one's own.
+      await h.same(me.key, "POST", `/v1/chats/${me.chat}/commands/${them.running}/stop`, `/v1/chats/${me.chat}/commands/${h.madeUp}/stop`, {})
+      assert.deepEqual((await h.sync(them, [...h.open.get(them.name)!, { id: h.madeUp, space: "nowhere", state: "running" }])).stop, [])
+    })
+    await closed(h, "POST", `/commands/${ana.running}/stop`, {})
+  },
+  "chat-command-files": async (h) => {
+    const { ana } = h.people, heard = await Promise.all(own(h).map((p) => h.listen(p)))
+    await others(h, async (me, them) => { await h.same(me.key, "DELETE", `/v1/chats/${them.chat}/commands/files`, `/v1/chats/${h.madeUp}/commands/files`) })
+    await closed(h, "DELETE", `/commands/files`)
+    // A computer that ran something of someone else's is never asked for it: one that isn't theirs is left out.
+    const db = h.server.space(h.server.access(ana.id, ana.space)), id = randomUUID()
+    db.prepare("INSERT INTO commands (id, runner, person, created, command, state) VALUES (?, ?, ?, 1, ?, 'settled')").run(id, h.people.ben.runner, ana.id, JSON.stringify({ job: ana.chat }))
+    await h.ok(ana.key, "DELETE", `/v1/chats/${ana.chat}/commands/files`)
+    db.prepare("DELETE FROM commands WHERE id = ?").run(id)
+    assert.deepEqual(heard.flatMap((x) => x.heard()), [])
+    for (const x of heard) x.cut()
+  },
+  "chat-command-output": async (h) => {
+    const { ana } = h.people
+    for (const p of own(h)) {
+      const db = h.server.space(h.server.access(p.id, p.space))
+      db.prepare("INSERT INTO long (id, kind, bot, chat, name, created, whole) SELECT ?1, 'output', bot, id, 'x', 1, 1 FROM chats WHERE id = ?2").run(p.done, p.chat)
+      db.prepare("INSERT INTO pieces (long, at, text) VALUES (?, 1, ?)").run(p.done, "all of it")
+    }
+    await others(h, async (me, them) => {
+      for (const chat of [them.chat, me.chat]) await h.same(me.key, "GET", `/v1/chats/${chat}/commands/${them.done}/output`, `/v1/chats/${chat === me.chat ? chat : h.madeUp}/commands/${h.madeUp}/output`)
+      assert.equal((await fetch(`${h.base}/v1/chats/${me.chat}/commands/${me.done}/output`, { headers: { authorization: `Bearer ${me.key}` } })).status, 200)
+    })
+    await closed(h, "GET", `/commands/${ana.done}/output`)
+  },
   "chat-again": async (h) => {
     const { ana } = h.people
     await h.ok(ana.key, "PATCH", `/v1/chats/${ana.chat}`, { model: { account: "stand-in", model: "stand-in" } })
@@ -148,4 +194,19 @@ export const cases: Cases = {
     await others(h, async (me, them) => { for (const file of [them.file, them.arriving, h.madeUp]) assert.deepEqual(await h.call(me.key, "POST", `/v1/chats/${me.chat}/messages`, { id: randomUUID(), text: "say What is in it", files: [file] }), { status: 404, body: { error: "not found" } }) })
     assert.deepEqual([await all(h), h.asked().length], [before, asked])
   },
+  "waiting-change": (h) => waits(h, "PATCH", { how: "steer" }),
+  "waiting-remove": (h) => waits(h, "DELETE"),
+}
+/** What waits in Ana's chat until her bot is done. Nobody else can send it, take it back or find out that it is there. */
+async function waits(h: Household, method: "PATCH" | "DELETE", body?: object): Promise<void> {
+  const { ana, ben } = h.people, id = randomUUID(), at = `/v1/chats/${ana.chat}`
+  await h.ok(ana.key, "PATCH", at, { model: { account: "stand-in", model: "stand-in" } })
+  await h.ok(ana.key, "POST", `${at}/messages`, { id: randomUUID(), text: "hang" })
+  await h.ok(ana.key, "POST", `${at}/messages`, { id, text: "say Only mine", how: "queue" })
+  await closed(h, method, `/waiting/${id}`, body)
+  await h.same(ben.key, method, `/v1/chats/${ben.chat}/waiting/${id}`, `/v1/chats/${ben.chat}/waiting/${h.madeUp}`, body)
+  const { chat } = await h.ok(ana.key, "GET", at)
+  assert.deepEqual(chat.waiting.map((w: any) => [w.id, w.text]), [[id, "say Only mine"]])
+  await h.ok(ana.key, "DELETE", `${at}/waiting/${id}`)
+  await h.ok(ana.key, "POST", `${at}/stop`, { message: (await h.ok(ana.key, "GET", `${at}/messages`)).messages.at(-1).id })
 }

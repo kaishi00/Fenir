@@ -7,6 +7,7 @@ import { getting, me } from "../me.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { lists, put, refresh, useList } from "../settings/lists.ts"
 import { store, useStore } from "../store.ts"
+import { all, say } from "../words.ts"
 
 /** Those that were opened, until this person leaves. */
 const wholes = store<Record<string, SkillWhole>>({})
@@ -38,7 +39,7 @@ export async function setSkill(id: string, how: Settings): Promise<void> {
   }
 }
 /** What to say of a change that didn't work. */
-export const whyNot = (e: unknown): string => (e instanceof NoAnswer ? `${e.message} Nothing was changed, as far as this device knows. Try again when it’s back.` : (e as Error).message)
+export const whyNot = (e: unknown): string => (e instanceof NoAnswer ? `${e.message} ${say("Nothing was changed, as far as this device knows. Try again when it’s back.")}` : (e as Error).message)
 
 /** One with all it holds. `whole` is undefined until it came for the first time, and `gone` says that there is none. */
 export function useSkill(id: string): { skill: Skill | undefined; whole: SkillWhole | undefined; gone: boolean; load: () => void } {
@@ -59,16 +60,16 @@ export function useSkill(id: string): { skill: Skill | undefined; whole: SkillWh
 /** The instructions alone, without the header. */
 export const bodyOf = (text: string): string => text.replace(/^\uFEFF?---[ \t]*\r?\n[^]*?\r?\n---[ \t]*(?:\r?\n|$)/, "").trim()
 
-const and = (all: string[]) => (all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`)
-const said: Record<string, string> = { programs: "running programs", search_web: "searching the web", make_file: "making files" }
-const missing = (f: SkillFits) => and(f.missing.map((m) => said[m] ?? `a tool called ${m}`))
+const missing = (f: SkillFits) => all(f.missing.map((m) => m === "programs" ? say("running programs") : m === "search_web" ? say("searching the web") : m === "make_file" ? say("making files") : say("a tool called {name}", { name: m })))
 /** What there is to know about whether it works here. Empty if nothing. */
-export const needsOf = (f: SkillFits): string => f.how === "not-yet" ? `Your bots can’t use it yet. It needs ${missing(f)}, which Fenir doesn’t have.`
-  : f.how === "partly" ? `Its instructions work. What it does by ${missing(f)} doesn’t, since Fenir can’t do that yet.`
-  : f.how === "unclear" ? "It doesn’t say what it needs, so something in it may not work here." : ""
-export const names = (bots: string[]): string => { const all = app.get().data.bots; return and(bots.flatMap((b) => (Object.hasOwn(all, b) ? [all[b]!.name] : []))) }
+export const needsOf = (f: SkillFits): string => f.how === "not-yet" ? say("Your bots can’t use it yet. It needs {missing}, which Fenir doesn’t have.", { missing: missing(f) })
+  : f.how === "partly" ? say("Its instructions work. What it does by {missing} doesn’t, since Fenir can’t do that yet.", { missing: missing(f) })
+  : f.how === "unclear" ? say("It doesn’t say what it needs, so something in it may not work here.") : ""
+export const names = (bots: string[]): string => { const known = app.get().data.bots; return all(bots.flatMap((b) => (Object.hasOwn(known, b) ? [known[b]!.name] : []))) }
 
-export const size = (n: number): string => (n < 1000 ? `${n} bytes` : n < 1_000_000 ? `${Math.round(n / 1000)} KB` : `${(n / 1_000_000).toFixed(1)} MB`)
+/** What it costs each time. */
+export const costs = (tokens: number): string => say("About {n, plural, one {# token} other {# tokens}} in each chat that opens it.", { n: tokens })
+export const size = (n: number): string => (n < 1000 ? say("{n, plural, one {# byte} other {# bytes}}", { n }) : n < 1_000_000 ? say("{n, number} KB", { n: Math.round(n / 1000) }) : say("{n, number} MB", { n: Math.round(n / 100_000) / 10 }))
 export async function base64(b: Blob): Promise<string> {
   const url = await new Promise<string>((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result as string); r.onerror = () => fail(r.error); r.readAsDataURL(b) })
   return url.slice(url.indexOf(",") + 1)
