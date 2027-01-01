@@ -78,7 +78,8 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
       if (typeof minutes !== "number" || !(minutes >= 1 && minutes <= 527_040)) throw new Refused('"in_minutes" is a number from 1 on.')
       try { when = clockIn(minuteFrom(now(), minutes), by) } catch { throw new Refused("There is no such time zone. Name one like Europe/Lisbon.") }
     } else if (at !== undefined) try { when = parseAt(at.replace(" ", "T").replace(/^(.{16}):\d\d(\.\d+)?$/, "$1")) } catch { throw new Refused('"at" is a day and time on the clock there, such as 2027-01-08T15:00, with nothing behind it.') }
-    return { ...(said === undefined ? {} : { words: said }), ...(when === undefined ? {} : { at: when }), ...(zone === undefined ? {} : { zone }), ...(repeat === undefined ? {} : { repeat }), ...(missed === undefined ? {} : { missed }), ...(job === undefined ? {} : { job }) }
+    const only = input.text === "" && (job ?? old?.job)?.check !== undefined // a check that from now on only tells them
+    return { ...(said === undefined ? only ? { words: "" } : {} : { words: said }), ...(when === undefined ? {} : { at: when }), ...(zone === undefined ? {} : { zone }), ...(repeat === undefined ? {} : { repeat }), ...(missed === undefined ? {} : { missed }), ...(job === undefined ? {} : { job }) }
   }
 
   const tool: Tool = {

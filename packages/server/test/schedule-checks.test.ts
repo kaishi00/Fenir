@@ -200,4 +200,103 @@ describe("a check without a model", { tags: ["schedule.check"] }, () => {
     const { status, body } = await h.a.call(h.ana, "POST", "/v1/schedules", { id: randomUUID(), bot: h.bot.id, words: "", at: "2027-01-05T07:00", job: { title: "Disk", check: { command: "echo" } } })
     assert.deepEqual([status, body.error], [409, "This bot can't run commands. Its settings say whether it may."])
   })
+
+  test("a bot that fails at what was found each time pauses it, and the same is tried again until then", async (t) => {
+    const h = await setup(t), id = await h.set("echo Disk 91% full", "fail")
+    h.runner()
+    for (const n of [0, 1, 2]) {
+      h.clock.now = first + n * day
+      assert.equal((await h.came(id, h.clock.now)).how, "failed")
+      assert.equal((await h.one(id)).schedule.state, n < 2 ? "on" : "paused")
+    }
+  })
+
+  test("a change in the middle of a long output is something new, and the same long one isn't", async (t) => {
+    const h = await setup(t), id = await h.set(shows(h.saw)), put = (x: string) => fs.writeFileSync(h.saw, `${"a line of it\n".repeat(20_000)}${x}\n${"a line of it\n".repeat(20_000)}`)
+    h.runner()
+    for (const [n, x, how] of [[0, "one", "done"], [1, "one", "same"], [2, "two", "done"]] as const) {
+      put(x)
+      h.clock.now = first + n * day
+      assert.equal((await h.came(id, h.clock.now)).how, how)
+    }
+  })
+
+  test("trying it changes nothing about what is new", async (t) => {
+    const h = await setup(t), id = await h.set(shows(h.saw)), at = async (n: number) => { h.clock.now = first + n * day; return (await h.came(id, h.clock.now)).how }
+    h.runner()
+    fs.writeFileSync(h.saw, "one")
+    assert.equal(await at(0), "done")
+    fs.writeFileSync(h.saw, "two")
+    h.clock.now += 3600_000
+    await h.a.ok(h.ana, "POST", `/v1/schedules/${id}/turn`, { what: "try" })
+    assert.equal((await h.came(id, h.clock.now)).how, "done")
+    assert.equal(await at(1), "done")
+  })
+
+  test("a command as long as one can be still tells what it found", async (t) => {
+    const h = await setup(t), id = await h.set(`echo found #${"x".repeat(7988)}`)
+    if (windows) return // a command line has less room there
+    h.runner()
+    h.clock.now = first
+    assert.equal((await h.came(id)).how, "done")
+  })
+
+  test("what waited for its computer doesn't start once the bot may do less", async (t) => {
+    const h = await setup(t), id = await h.set(tally(h.saw))
+    h.clock.now = first
+    await until("it to wait", () => h.a.db(h.ana).prepare("SELECT 1 FROM commands WHERE state = 'queued'").get() !== undefined)
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { commands: "off" })
+    assert.equal((await h.came(id)).how, "failed")
+    h.runner()
+    await new Promise((r) => setTimeout(r, 300))
+    assert.equal(fs.existsSync(h.saw), false)
+  })
+
+  test("one that was canceled just before the server stopped is stopped after it is back", async (t) => {
+    const h = await setup(t), id = await h.set(`${tally(h.saw)}; ${pause(60)}`)
+    h.runner()
+    h.clock.now = first
+    await until("it to run", () => lines(h.saw).length === 1)
+    h.a.db(h.ana).exec("UPDATE schedules SET state = 'canceled', next = NULL; UPDATE comings SET old = 1")
+    await h.a.stop()
+    await h.a.start()
+    h.runner()
+    assert.equal((await h.came(id)).how, "stopped")
+  })
+
+  test("one that could never run is refused when it is set, and the list says whose can", async (t) => {
+    const h = await setup(t, "contained"), ben = h.a.person("Ben"), chat = await h.a.chat(ben), bot = (await h.a.bots(ben))[0]!
+    h.a.db(ben).prepare("UPDATE bots SET commands = 'contained'").run()
+    openPairing(h.a.server).local(h.ana.person, "home", process.platform, "household") // theirs, apart from the owner's
+    const set = (minutes: number) => h.a.call(ben, "POST", "/v1/schedules", { id: randomUUID(), bot: bot.id, chat, words: "", at: "2027-01-05T07:00", zone: "UTC", job: { title: "Disk", check: { command: "echo", minutes } } }), can = async () => (await h.a.ok(ben, "GET", "/v1/schedules")).checks
+    assert.deepEqual(await can(), [bot.id])
+    const { status, body } = await set(241)
+    assert.deepEqual([status, body.error], [409, "A command can run for 4 hours at most."])
+    const fine = await set(240)
+    assert.equal(fine.status, 200, JSON.stringify(fine.body))
+    h.a.db(ben).prepare("UPDATE bots SET commands = 'off'").run()
+    assert.deepEqual(await can(), [])
+  })
+
+  test("a command that says what was forgotten goes from what models get of an old result", async (t) => {
+    const h = await setup(t), id = await h.set("echo full # for Lumo the hamster", "say I looked into it"), { a, ana } = h
+    h.runner()
+    h.clock.now = first
+    const run = await h.came(id), got = () => JSON.stringify(a.ai.asked.at(-1)!.messages)
+    assert.match(got(), /Lumo the hamster/)
+    const { memory } = await a.ok(ana, "POST", `/v1/bots/${h.bot.id}/memory`, { id: randomUUID(), text: "The hamster is called Lumo" })
+    await a.ok(ana, "DELETE", `/v1/bots/${h.bot.id}/memory/${memory.id}`)
+    await a.send(ana, run.task!, "And now?")
+    await a.answered(ana, run.task!)
+    assert.ok(!got().includes("Lumo"), got())
+  })
+
+  test("a bot can have one only tell the person from now on", async (t) => {
+    const h = await setup(t), id = await h.set("echo full", "Say what takes the room")
+    h.a.ai.next.push({ name: "reminder", input: { do: "change", code: `r-${id.slice(0, 8)}`, text: "", quote: "Only tell me about the disk space" } })
+    await h.a.send(h.ana, h.chat, "Only tell me about the disk space, and don't look into it")
+    await h.a.answered(h.ana, h.chat)
+    const { schedule: s } = await h.one(id)
+    assert.deepEqual([s.words, s.job!.check!.command, s.state], ["", "echo full", "on"], JSON.stringify(s))
+  })
 })

@@ -14,7 +14,7 @@ function given(b: ReturnType<typeof object>): Partial<Planned> {
 const version = (b: ReturnType<typeof object>) => (b.version === undefined ? {} : { version: integer(b.version, "version") })
 
 /** `all`: also those that are over. */
-route("schedules", "GET", "/v1/schedules", (c) => { const a = account(c); return { schedules: c.schedules.list(a, c.query.get("all") === "true"), zone: c.schedules.zones(a), fails: c.schedules.fails(a) } })
+route("schedules", "GET", "/v1/schedules", (c) => { const a = account(c); return { schedules: c.schedules.list(a, c.query.get("all") === "true"), zone: c.schedules.zones(a), fails: c.schedules.fails(a), checks: c.schedules.checking(a) } })
 /** The app makes its ID. Asked again, there is still one. Without a `chat` it comes in the Bot Chat. `zone`: null for the person's own. */
 route("schedule-set", "POST", "/v1/schedules", (c) => {
   const a = account(c), b = object(c.body, "body"), p = given(b)

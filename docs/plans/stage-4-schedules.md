@@ -131,11 +131,13 @@ A script on the same clock, as a run without a model. A bot is only asked when t
 ### Rules
 
 - **Its command comes first, and no model.** Nothing printed and code 0 means that all is well: it stays with its schedule and nobody hears of it. Everything else is something found, also a code other than 0 with nothing printed.
-- **The same as last time isn't told again,** unless the person chose each time.
+- **The same as last time isn't told again,** unless the person chose each time. All of a long output counts, also the middle that isn't shown. What can't be compared, and what the bot failed at the last time, counts as new, and a try by hand changes nothing.
 - **What it found goes where the result goes,** as its own kind of message, `found`, never as something that a bot or the person said. Without words for a bot no model is asked, and the person can go on with it as with any result.
 - **With words for a bot,** the bot gets them as the task and what was found as information.
-- **The yes is for this command, there.** One that the person sets or changes counts as allowed for its schedule, with its sites. A yes that was given while the bot's commands were in a box is none for one without a box, and then it doesn't run until the person sets it again. One that a bot sets or changes asks first wherever the bot's commands would ask, with the command in view. A bot that may not run commands has none.
-- **One that couldn't run, or nobody knows how it ended,** is in Inbox and counts as failed, toward the number in a row that the person set for a pause.
+- **The yes is for this command, there.** One that the person sets or changes counts as allowed for its schedule, with its sites. A yes that was given while the bot's commands were in a box is none for one without a box. If its bot is set to ask first later, it doesn't run until the person sets it again. If it is set to never ask, it runs as all of that bot's commands do. One that a bot sets or changes asks first wherever the bot's commands would ask, with the command in view. A bot that may not run commands has none.
+- **One that couldn't run, or nobody knows how it ended,** is in Inbox and counts as failed, toward the number in a row that the person set for a pause. So does a bot's run on what it found, if that fails.
+- **A bot that may do less now** starts nothing that was still waiting for its computer. What can never run there, such as one that may take longer than that person's commands can, is refused when it is set.
+- **Checks that a bot repeats by the minute keep their times,** also while they find the same, since they ask no model.
 - **Changed or paused while it runs,** its command ends as it was set and nothing follows. Canceled, it is stopped.
 - **A restart** waits for the same command, by the ID of its time.
 - It may take 10 minutes unless one says otherwise, as long as any command of theirs may.
@@ -144,7 +146,8 @@ A script on the same clock, as a run without a model. A bot is only asked when t
 | | |
 | --- | --- |
 | `job.check` in `POST` and `PATCH /v1/schedules` | `command`, `sites`, `minutes`. `words` may be empty then |
-| `run.how` in `GET /v1/schedules/:schedule` | Also `same`. `run.task` is null when there is no conversation, and `how` is null while the command runs |
+| `run.how` in `GET /v1/schedules/:schedule` | Also `same`. `run.task` is null when there is no conversation. `run.checking` is true while the command runs or waits for its computer |
+| `checks` in `GET /v1/schedules` | The bots that can run a command first |
 
 ### On screen
 

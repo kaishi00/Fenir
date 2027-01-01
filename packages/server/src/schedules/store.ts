@@ -29,6 +29,7 @@ function whyNot(end: Checked, { minutes }: Check): string | undefined {
     case "unknown": return "Nobody knows how it ended, since the computer that ran it stopped in the middle. It wasn't run again by itself."
   }
 }
+const cut = (text: string, most: number): string => (text.length > most ? `${text.slice(0, most - 1)}…` : text)
 /** One that comes later than that was missed. */
 export const lateMs = 120_000
 /** It looks at the time at least so often, since a computer can sleep and its clock be set. */
@@ -52,9 +53,9 @@ function runId(person: string, schedule: string, due: number): string {
   const h = createHash("sha256").update(`${person} ${schedule} ${due}`).digest("hex")
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
 }
-const comingCells = "due, state, more, done, task, reaches, inbox, delivered, acted, how, old, tried"
-type ComingRow = Omit<Coming, "run"> & { task: string | null; reaches: Run["to"] | null; inbox: number; delivered: number | null; acted: string | null; how: Run["how"]; old: number; tried: number }
-const comingOf = (db: Db, { due, state, more, done, task, reaches, inbox, delivered, acted, how, old, tried }: ComingRow): Coming => ({ due, state, more, done, run: reaches === null ? null : { task, to: reaches, inbox: inbox === 1, delivered, acted, how, used: task === null ? 0 : usedIn(db, task, delivered), old: old === 1, tried: tried === 1 } })
+const comingCells = "due, state, more, done, task, reaches, inbox, delivered, acted, how, old, tried, checking"
+type ComingRow = Omit<Coming, "run"> & { task: string | null; reaches: Run["to"] | null; inbox: number; delivered: number | null; acted: string | null; how: Run["how"]; old: number; tried: number; checking: number }
+const comingOf = (db: Db, { due, state, more, done, task, reaches, inbox, delivered, acted, how, old, tried, checking }: ComingRow): Coming => ({ due, state, more, done, run: reaches === null ? null : { task, to: reaches, inbox: inbox === 1, delivered, acted, how, used: task === null ? 0 : usedIn(db, task, delivered), old: old === 1, tried: tried === 1, checking: checking === 1 } })
 /** By which one's clock goes now. */
 const zoneOf = (db: Db, r: { zone: string | null }): string => r.zone ?? ownZone(db) ?? "UTC"
 /** Each time that the person had something forgotten which this says. */
@@ -99,7 +100,12 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
 
   const tidy = (job: Job | null): Job | null => job && { ...job, title: job.title.trim(), act: job.act?.trim() || null }
   /** Whether its bot can have it now. */
-  function mayCheck(a: Access, bot: string, job: Job | null): void { if (job?.check && !checks.can(a, bot)) throw new Refused("This bot can't run commands. Its settings say whether it may.") }
+  function mayCheck(a: Access, bot: string, job: Job | null): void {
+    if (!job?.check) return
+    if (!checks.can(a, bot)) throw new Refused("This bot can't run commands. Its settings say whether it may.")
+    const never = checks.refuses(a, bot, job.check)
+    if (never) throw new Refused(`${never}.`)
+  }
   /** What a person or a bot sets, checked, with the moment it comes. */
   function check(db: Db, p: Planned, last: string | null = null): { values: Planned; next: number } {
     const words = wordsOf(p.words, p.job), { zone, at, repeat, missed, job } = p
@@ -188,7 +194,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     if (db.prepare("SELECT 1 FROM gone WHERE chat = ?").get(id)) return false
     // It is given what the last one had said, with that one's mark, see context.ts.
     const last = db.prepare("SELECT task, delivered FROM comings WHERE schedule = ? AND due < ? AND task IS NOT NULL AND how IN ('done', 'partly') ORDER BY due DESC LIMIT 1").get(r.id, due) as { task: string; delivered: number } | undefined, marked = last !== undefined && isMarked(db, last.task, 0, last.delivered)
-    tasks.startIn(db, a, { id, from, goal: r.words || `Check this: ${job!.check!.command}`, title: job!.title, outside: r.outside > 0 || marked, model })
+    tasks.startIn(db, a, { id, from, goal: r.words || cut(`Check this: ${job!.check!.command}`, longestJob), title: job!.title, outside: r.outside > 0 || marked, model })
     db.prepare("UPDATE comings SET task = ?, reaches = ?, act = ?, tell = ?, tried = ? WHERE schedule = ? AND due = ?").run(id, job!.to, job!.act, job!.tell, Number(tried), r.id, due)
     const says = found && fenirSays(db, id, { kind: "found", command: job!.check!.command, code: found.code }, { now: at, text: found.text, outside: 2 }).id
     if (only) tasks.ends(db, id, found.bad ? "failed" : "done", found.text, says!)
@@ -211,6 +217,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
   }
   async function checkOne(a: Access, schedule: string, due: number, id: string): Promise<void> {
     const r = rowOf(chats.open(a), schedule), what = valuesOf(r).job?.check
+    if (r.state === "canceled") checks.stop(a, id) // the server can have stopped before it asked for that
     // What was changed, paused or canceled before its command began doesn't begin any more.
     const dropped = !checks.begun(a, id) && (!what || chats.open(a).prepare("SELECT old FROM comings WHERE schedule = ? AND due = ?").get(schedule, due)?.old === 1)
     const end: Checked = dropped ? { kind: "stopped", by: "person" } : await checks.run(a, { id, bot: r.bot, schedule, ...what!, agreed: r.yes }, closing.signal), db = chats.open(a), at = now()
@@ -221,13 +228,15 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
       if (c.old || !job?.check || isHidden(db, schedule)) { over("stopped", null); showAgain(db, schedule); return } // it was changed, paused or canceled meanwhile, so nothing follows from it
       const why = whyNot(end, job.check), printed = end.kind === "ended" ? end.printed.trim() : ""
       if (why === undefined && end.kind === "ended") {
-        if (!c.tried) db.prepare("UPDATE schedules SET fails = 0 WHERE id = ?").run(schedule)
-        const found = printed || end.exitCode ? fingerprint(`${end.exitCode} ${printed}`) : "", last = db.prepare("SELECT found FROM comings WHERE schedule = ? AND due < ? AND found IS NOT NULL ORDER BY due DESC LIMIT 1").get(schedule, due)?.found
-        if (!found) over("nothing", found)
-        else if (job.tell !== "always" && !c.tried && last === found) over("same", found)
-        else {
+        // What can't be compared is never the same. Nor is what its bot failed at, which gets another try, and what the person only tried is beside the others.
+        const found = printed || end.exitCode || !end.whole ? fingerprint(`${end.exitCode} ${end.same ?? id}`) : "", last = db.prepare("SELECT found, how FROM comings WHERE schedule = ? AND due < ? AND found IS NOT NULL AND tried = 0 ORDER BY due DESC LIMIT 1").get(schedule, due)
+        const same = found !== "" && job.tell !== "always" && !c.tried && last?.found === found && last.how !== "failed"
+        if (!found || same) {
+          over(same ? "same" : "nothing", found)
+          if (!c.tried) db.prepare("UPDATE schedules SET fails = 0 WHERE id = ?").run(schedule) // with a bot after it, how that ends counts
+        } else {
           db.prepare("UPDATE comings SET found = ? WHERE schedule = ? AND due = ?").run(found, schedule, due)
-          begin(a, db, r, due, at, c.tried === 1, { text: `${printed.length > longestFound ? `${printed.slice(0, longestFound)}…` : printed || `It printed nothing and ended with ${end.exitCode}.`}${end.whole && printed.length <= longestFound ? "" : `\n\nThis is only a part of it. The rest: ${end.code}`}`, code: end.exitCode, bad: false })
+          begin(a, db, r, due, at, c.tried === 1, { text: !printed ? (end.whole ? `It printed nothing and ended with ${end.exitCode}.` : `It ended with ${end.exitCode}. What it printed wasn't kept, since something was forgotten meanwhile.`) : `${cut(printed, longestFound)}${end.whole && printed.length <= longestFound ? "" : `\n\nThis is only a part of it. ${end.code === undefined ? "The rest wasn't kept." : `The rest: ${end.code}`}`}`, code: end.exitCode, bad: false })
         }
       } else begin(a, db, r, due, at, c.tried === 1, { text: why!, code: null, bad: true })
       showAgain(db, schedule)
@@ -441,6 +450,8 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     nextOf: (a: Access, p: Planned): { next: number; zone: string } => { const db = chats.open(a), { values, next } = check(db, p); return { next, zone: zoneOf(db, values) } },
     /** Whether a bot's schedules can run a command first, and what of that would need the person's yes. */
     canCheck: checks.can,
+    /** Which bots' can. */
+    checking: (a: Access): string[] => chats.open(a).prepare("SELECT id FROM bots").all().map((b) => b.id as string).filter((b) => checks.can(a, b)),
     needsYes: (a: Access, bot: string, c: Check): string | undefined => checks.needs(a, bot, c),
     /** What came of the runs that go to Inbox, and all that failed or wait for the person, those that nobody has read first, then the newest first. Each is the run itself. */
     inbox(a: Access, before?: string): { runs: InInbox[]; next: string | null } {

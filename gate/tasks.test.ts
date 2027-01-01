@@ -43,7 +43,9 @@ for (const by of ["a task that a guest's bot starts", "a task that a guest's sch
       await a.ok(d, "PATCH", `/v1/bots/${bot!.id}`, { model })
       await a.ok(d, "PUT", "/v1/zone", { zone: "UTC" })
       const { command, sites = [] } = input as { command: string; sites?: string[] }, looks = by === "a check that a guest's schedule runs"
-      await a.ok(d, "POST", "/v1/schedules", { id, bot: bot!.id, chat, words: looks ? "" : goal, at: "2090-01-05T07:00", repeat: { unit: "day", every: 1 }, job: { title: "Look", ...(looks ? { check: { command, sites, minutes: 5 } } : {}) } })
+      const set = await a.call(d, "POST", "/v1/schedules", { id, bot: bot!.id, chat, words: looks ? "" : goal, at: "2090-01-05T07:00", repeat: { unit: "day", every: 1 }, job: { title: "Look", ...(looks ? { check: { command, sites, minutes: 5 } } : {}) } })
+      if (looks && set.status === 409) return { said: set.body.error, folder: "" } // what could never run isn't even set
+      assert.equal(set.status, 200, JSON.stringify(set.body))
       await a.ok(d, "POST", `/v1/schedules/${id}/turn`, { what: "try" })
     }
     let task: string | undefined

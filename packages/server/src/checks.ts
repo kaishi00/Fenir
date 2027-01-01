@@ -1,11 +1,12 @@
 // A command on the clock, without a model and with nobody there. It has the walls of a command that its bot
 // runs in a chat, and what would need the person's yes there doesn't run here: only what they always allow does.
 // It belongs to the Bot Chat, so what is forgotten and deleted reaches it, and has a folder of its schedule's own.
+import { createHash } from "node:crypto"
 import type { Outcome } from "@fenir/protocol"
 import type { Approvals } from "./approvals.ts"
 import type { Chats } from "./chats.ts"
 import { levelFor, siteOf } from "./command-tool.ts"
-import { Refused, type Commands } from "./commands.ts"
+import { Refused, type Commands, type Whole } from "./commands.ts"
 import { codeOf } from "./long/store.ts"
 import type { Pairing } from "./pairing.ts"
 import type { Access, Server } from "./storage.ts"
@@ -15,9 +16,9 @@ export type Check = { id: string; bot: string; schedule: string; /** The person 
 /** How far a yes goes: what was agreed to in a box never runs without one by it. */
 export type Agreed = "contained" | "ask"
 export type What = { command: string; sites?: string[]; minutes?: number }
-/** `printed` is from outside, whoever wrote the command. `whole`: whether that is all of it. Otherwise it says where something is missing. By `code` the bot can read the rest, if it was kept. "person": it needs something of them, and didn't run. */
+/** `printed` is from outside, whoever wrote the command. `whole`: whether that is all of it. Otherwise it says where something is missing. By `code` the bot can read the rest, if it was kept. `same`: is another for another output, none if nobody can tell. "person": it needs something of them, and didn't run. */
 export type Checked =
-  | { kind: "ended"; exitCode: number; printed: string; whole: boolean; code: string }
+  | { kind: "ended"; exitCode: number; printed: string; whole: boolean; code?: string; same?: string }
   | { kind: "stopped"; by: Extract<Outcome, { kind: "stopped" }>["by"] }
   | { kind: "refused" | "person"; why: string }
   | { kind: "unknown"; why: Extract<Outcome, { kind: "unknown" }>["why"] }
@@ -38,23 +39,36 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
   }
   /** What a yes of the person's that is given now covers. */
   const agrees = (a: Access, bot: string): Agreed | null => { const level = levelOf(a, bot); return level === "off" ? null : level === "contained" ? "contained" : "ask" }
+  const levelIn = (level: string) => (level === "contained" ? "contained" as const : "trusted" as const), timeOf = (c: What) => (c.minutes ?? usual) * 60_000
+  /** Why nobody can let it run here, if so. */
+  function refuses(a: Access, bot: string, c: What): string | undefined { const level = levelOf(a, bot); return commands.refuses(a, { level: levelIn(level), hosts: hostsOf(level, c), timeoutMs: timeOf(c) }) }
+  /** What tells one output from another. All of it counts, also the middle that isn't shown. */
+  function sameBy(a: Access, id: string, whole: Whole | undefined, printed: string): string | undefined {
+    if (whole === "shown") return printed.trim()
+    const db = chats.open(a), kept = whole === "saved" && db.prepare("SELECT 1 FROM long WHERE id = ? AND gap IS NULL").get(id)
+    if (!kept) return undefined
+    const h = createHash("sha256")
+    for (const p of db.prepare("SELECT text FROM pieces WHERE long = ? ORDER BY at").iterate(id)) h.update(p.text as string)
+    return h.digest("hex")
+  }
   /** Why it doesn't start, if it doesn't. */
   function start(a: Access, c: Check): Extract<Checked, { why: string }> | undefined {
     const level = levelOf(a, c.bot), hosts = hostsOf(level, c)
     if (level === "off") return { kind: "person", why: "Its bot may not run commands." }
-    const timeoutMs = (c.minutes ?? usual) * 60_000, never = commands.refuses(a, { level: level === "contained" ? "contained" : "trusted", hosts, timeoutMs })
+    const never = refuses(a, c.bot, c)
     if (never) return { kind: "refused", why: never } // no yes could change that
     const why = c.agreed === "ask" || c.agreed === level ? undefined : needs(a, c.bot, c)
     if (why) return { kind: "person", why }
     commands.queue(a, undefined, {
       job: c.schedule, command: c.command, shell: commands.platform(a) === "win32" ? "powershell" : "bash",
-      level: level === "contained" ? "contained" : "trusted", hosts, timeoutMs,
+      level: levelIn(level), hosts, timeoutMs: timeOf(c),
     }, chatOf(a, c.bot), { id: c.id })
     return undefined
   }
   return {
     needs,
     agrees,
+    refuses,
     /** Whether it has begun, also if it is over. */
     begun: isThere,
     /** Whether a bot's schedules can have one now. */
@@ -68,12 +82,13 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
       } catch (e) { if (e instanceof Refused) return { kind: "refused", why: e.message }; throw e }
       for (;;) {
         signal.throwIfAborted()
-        const { outcome: end, output, whole } = await commands.wait(a, c.id, (v) => v.state === "settled", o.lookMs ?? everyMs, [signal])
-        if (!end) continue
+        const { outcome: end, output, whole } = await commands.wait(a, c.id, (v) => v.state === "settled" && (v.outcome?.kind !== "ended" || v.whole !== "coming"), o.lookMs ?? everyMs, [signal])
+        if (!end || (end.kind === "ended" && whole === "coming")) continue // its computer sends the whole right after
         if (end.kind !== "ended") return end.kind === "stopped" ? { kind: "stopped", by: end.by } : end.kind === "refused" ? { kind: "refused", why: end.why } : { kind: "unknown", why: end.why }
-        const { head, tail, bytes } = output ?? { head: "", tail: "", bytes: 0 }, left = bytes - Buffer.byteLength(head + tail)
+        const { head, tail, bytes } = output ?? { head: "", tail: "", bytes: -1 }, left = bytes - Buffer.byteLength(head + tail)
         const gap = tail !== "" && left !== 0 // what is kept whole has no tail, and bytes that are no text count as more than they were
-        return { kind: "ended", exitCode: end.exitCode, printed: gap ? `${head}\n[… ${left > 0 ? left.toLocaleString("en-US") : "some"} bytes aren't shown here …]\n${tail}` : head + tail, whole: whole !== "lost" && !gap, code: codeOf(c.id) }
+        const lost = whole === "lost" && bytes !== 0, same = sameBy(a, c.id, whole, head + tail)
+        return { kind: "ended", exitCode: end.exitCode, ...(lost ? {} : { code: codeOf(c.id) }), ...(same === undefined ? {} : { same }), printed: gap ? `${head}\n[… ${left > 0 ? left.toLocaleString("en-US") : "some"} bytes aren't shown here …]\n${tail}` : head + tail, whole: !lost && !gap }
       }
     },
     /** Stops it, if it still runs. */

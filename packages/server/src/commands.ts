@@ -158,6 +158,12 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       wake(row.runner)
     },
 
+    /** A bot may do less now than when it asked for these. What its computer doesn't have yet doesn't start any more. */
+    narrow(a: Access, bot: string, level: "off" | "contained"): void {
+      const s = server.space(a), ids = s.prepare("SELECT c.id FROM commands c JOIN chats h ON h.id = c.chat WHERE h.bot = ? AND c.state = 'queued' AND (? = 'off' OR c.command ->> 'level' <> 'contained')").all(bot, level).map((r) => r.id as string)
+      for (const id of ids) this.requestStop(a, id)
+    },
+
     view(a: Access, id: string): View {
       const s = server.space(a), row = find(s, id)
       if (!row) throw new NotFound()

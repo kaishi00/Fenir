@@ -196,7 +196,8 @@
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {
@@ -634,7 +635,8 @@
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {
@@ -1203,7 +1205,8 @@
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {
@@ -1385,7 +1388,8 @@
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {
@@ -1549,7 +1553,8 @@
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {
@@ -1650,7 +1655,8 @@
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {
@@ -1740,7 +1746,8 @@
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {
@@ -1895,7 +1902,8 @@
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   }
  ]

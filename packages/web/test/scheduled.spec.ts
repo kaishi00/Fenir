@@ -225,7 +225,7 @@ test("the form says that a schedule uses a plan, also where that is its bot's mo
 test("one can be tried at once, and its page says how each time came out and what it took", { tag: ["@schedule.run", "@schedule.quiet"] }, async ({ page, open }) => {
   await on(page)
   let tried = 0, schedule: unknown
-  const run = (more: object) => ({ task: null, to: "inbox", inbox: false, delivered: 1, acted: null, how: "done", used: 0, old: false, tried: false, ...more })
+  const run = (more: object) => ({ task: null, to: "inbox", inbox: false, delivered: 1, acted: null, how: "done", used: 0, old: false, tried: false, checking: false, ...more })
   await page.route("**/v1/schedules/schedule-1", async (r) => {
     const x = await (await r.fetch()).json(), one = x.comings[0]
     x.schedule.job.tell = "news"
@@ -270,7 +270,7 @@ test("a check is set with its command, asks no model unless the person wants tha
   await on(page)
   const sent: any[] = []
   await page.route("**/v1/schedules", async (r) => {
-    if (r.request().method() === "GET") return r.fallback()
+    if (r.request().method() === "GET") { const x = await (await r.fetch()).json(); return r.fulfill({ json: { ...x, checks: x.schedules.map((s: { bot: string }) => s.bot) } }) }
     const b = r.request().postDataJSON()
     sent.push(b)
     await r.fulfill({ json: { schedule: { ...b, chat: b.bot, own: b.zone === null, zone: b.zone ?? "America/New_York", state: "on", version: 1, next: Date.UTC(2026, 0, 9, 15), undo: false, wants: null, last: null } } })
@@ -312,6 +312,26 @@ test("a check is set with its command, asks no model unless the person wants tha
   ])
 })
 
+test("a check isn't offered where no bot can run commands, and another change keeps what a bot does with what it finds", { tag: "@schedule.check" }, async ({ page, open }) => {
+  await on(page)
+  const sent: any[] = []
+  await page.route("**/v1/schedules", async (r) => {
+    const x = await (await r.fetch()).json(), one = x.schedules.find((s: { id: string }) => s.id === "schedule-1")
+    Object.assign(one, { words: "", job: { ...one.job, act: "Free some room", tell: "news", check: { command, sites: [], minutes: 10 } } })
+    await r.fulfill({ json: { ...x, checks: [] } })
+  })
+  await page.route("**/v1/schedules/schedule-1", async (r) => { sent.push(r.request().postDataJSON()); await r.fulfill({ status: 409, json: { error: "Not now" } }) })
+  await open("scheduled", { ...ran, path: "/coming-up" })
+  await expect(button(page, "Add a scheduled task")).toBeVisible()
+  await expect(button(page, "Add a check")).toHaveCount(0)
+  await page.getByRole("button", { name: "Change: Morning weather" }).click()
+  await expect(page.getByLabel("Let Fenir act")).toBeChecked()
+  await page.getByLabel("Name").fill("Disk")
+  await button(page, "Save").click()
+  await expect(page.getByText("Not now")).toBeVisible()
+  expect(sent.map(({ words, job }) => [words, job.title, job.act])).toEqual([["", "Disk", "Free some room"]])
+})
+
 test("a check's page shows its command and how each time went, and what it found is text, not something the bot said", { tag: "@schedule.check" }, async ({ page, open }) => {
   await on(page)
   await checks(page)
@@ -322,6 +342,7 @@ test("a check's page shows its command and how each time went, and what it found
   await expect(all.nth(1)).toContainText("It found the same as the last time.")
   await expect(all.nth(2)).toContainText("There was nothing to tell.")
   await expect(all.nth(2)).not.toContainText("deleted")
+  await expect(all.nth(4)).toContainText("It didn’t get to the end. It was deleted.")
   await page.goto(`${server.url}/chat/chat-3`)
   await expect(chat(page)).toContainText("What the check found")
   await expect(chat(page)).toContainText("The disk is 93% full")

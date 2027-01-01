@@ -263,7 +263,8 @@
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {
@@ -366,7 +367,8 @@
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {
@@ -876,7 +878,8 @@
         "how": "done",
         "used": 27,
         "old": false,
-        "tried": false
+        "tried": false,
+        "checking": false
        }
       }
      }
@@ -885,7 +888,8 @@
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {
@@ -982,7 +986,8 @@
        "how": "done",
        "used": 27,
        "old": false,
-       "tried": false
+       "tried": false,
+       "checking": false
       }
      }
     },
@@ -1001,7 +1006,8 @@
        "how": "done",
        "used": 27,
        "old": false,
-       "tried": false
+       "tried": false,
+       "checking": false
       }
      }
     ],
@@ -1651,7 +1657,8 @@
         "how": "done",
         "used": 27,
         "old": false,
-        "tried": false
+        "tried": false,
+        "checking": false
        }
       }
      }
@@ -1660,7 +1667,8 @@
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {
@@ -1784,7 +1792,8 @@
             "how": null,
             "used": 0,
             "old": false,
-            "tried": false
+            "tried": false,
+            "checking": false
            }
           },
           "wants": null
@@ -2335,7 +2344,8 @@
             "how": "done",
             "used": 27,
             "old": false,
-            "tried": false
+            "tried": false,
+            "checking": false
            }
           },
           "wants": null
@@ -2596,7 +2606,8 @@
         "how": "done",
         "used": 27,
         "old": false,
-        "tried": false
+        "tried": false,
+        "checking": false
        }
       }
      }
@@ -2605,7 +2616,8 @@
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {
