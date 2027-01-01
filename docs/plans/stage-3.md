@@ -28,9 +28,9 @@ B and C meet in one place: C reads old messages and hands what it noticed to B's
 | --- | --- | --- |
 | Tools | 850 tokens | Never in a chat. A model without tools gets none |
 | Core instructions | 400, without style, which is in the personality | Never |
-| The bot's name and personality | 300 is the target, 2,500 characters the limit | When edited |
-| Its instructions, what it is for | 500 is the target, 8,000 characters the limit | When edited |
-| The person's profile | 2,000 characters | When edited |
+| The bot's name and personality | 300 is the target. As long as the person wants: the app says what it adds and warns when the model has too little room left (Eric, 2027-01-01) | When edited |
+| Its instructions, what it is for | 500 is the target. As long as the person wants, as above | When edited |
+| The person's profile | As long as the person wants, as above | When edited |
 | The summary | 2,000 tokens | When a new one takes over |
 | Messages after it, word for word | What fits | Only added to |
 | With each message of the person: the time its answer began, when it was sent if that was a minute earlier or more, and the memories found for it | 300 tokens | Never, once saved |

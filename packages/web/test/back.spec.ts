@@ -245,8 +245,11 @@ test.describe("keys", () => {
     await name.fill("Ben")
     await page.getByLabel("Password", { exact: true }).fill("Ben's own password")
     await page.keyboard.press("Enter")
-    await expect(page.getByRole("heading", { name: "What’s on your mind, Ben?" })).toBeVisible()
-    await page.goForward()
+    // Not by what Home asks Ben, which is another sentence once his chats are here.
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("fenir.me"))).toContain("person-2")
+    await expect(box(page)).toBeVisible()
+    // Forward does lead to where the search was.
+    await page.evaluate(() => new Promise<void>((done) => { addEventListener("popstate", () => done(), { once: true }); history.forward() }))
     await page.waitForTimeout(300) // it would be there by now
     await expect(finder).toHaveCount(0)
     await page.keyboard.press("Control+k")
