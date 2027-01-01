@@ -223,15 +223,12 @@ describe("adding", { tags: ["file.add"] }, () => {
     const { id } = await h.begin("notes.txt", 30)
     await h.put(id, 0, "The key hangs behind the door.")
     for (let n = 1; n <= 5; n++) {
-      await until("another try", () => times >= n)
+      await until("another try", () => { if (times < n) h.forward(3600_000); return times >= n }) // as often as it takes, since the last one may still end
       await until("what it waits for", async () => /too little memory to read it now/.test((await h.get(id)).problem ?? ""))
       assert.equal((await h.get(id)).state, "reading")
-      if (n < 5) { await new Promise((r) => setTimeout(r, 200)); h.forward(3600_000) }
     }
     back()
-    await new Promise((r) => setTimeout(r, 300))
-    h.forward(3600_000)
-    await h.over(id)
+    await until("its text", async () => { h.forward(3600_000); return (await h.get(id)).state === "ready" })
     const { state, problem } = await h.get(id)
     assert.deepEqual([state, problem], ["ready", undefined])
   })
