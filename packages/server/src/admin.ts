@@ -44,6 +44,8 @@ export const onlyOwners = "Only the bots of Fenir's owner can administer Fenir."
 
 const off = "This bot may not administer Fenir. Fenir's owner can change that in the bot's settings."
 const onlyBots = '"bot" is only for model, task_model and what begins with bot_.'
+/** The same as a command, by its full path, since not every computer has `fenir`. */
+const asCommand = (input: Input) => [process.platform === "win32" ? "&" : "", JSON.stringify(process.execPath), JSON.stringify(path.join(import.meta.dirname, "admin-cli.ts")), String(input.do), ...Object.entries(input).filter(([k, x]) => k !== "do" && x !== null && x !== "").map(([k, x]) => JSON.stringify(`${k}=${String(x)}`))].filter(Boolean).join(" ")
 const aboutKey = "command-key", day = 86_400_000
 
 const number = (x: unknown, what: string, usual: number, most = Number.MAX_SAFE_INTEGER, least = 1): number => {
@@ -255,7 +257,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
     const unknown = Object.keys(input).filter((k) => k !== "do" && !Object.hasOwn(what.takes, k) && input[k] !== null && input[k] !== "")
     if (unknown.length) throw new Refused(`\`${input.do as string}\` doesn't take ${unknown.map((k) => `"${k}"`).join(", ")}.`)
     const said = await what.run(w, input, { signal, check, room })
-    if (input.do !== "set" && Buffer.byteLength(JSON.stringify(said)) > room + 300) throw new Refused(`That is more than there is room for in this answer. Ask ${input.do === "problems" ? "for less, with days or most" : input.do === "models" ? "for less, with words" : "again in the next answer"}, or run \`fenir admin ${[input.do, ...["name", "bot"].filter((k) => input[k]).map((k) => `"${k}=${String(input[k])}"`)].join(" ")}\`, if you can run commands outside a box.${input.do === "settings" ? " The person can read it in the bot's profile, too." : ""}`)
+    if (input.do !== "set" && Buffer.byteLength(JSON.stringify(said)) > room + 300) throw new Refused(`That is more than there is room for in this answer. Ask ${input.do === "problems" ? "for less, with days or most" : input.do === "models" ? "for less, with words" : "again in the next answer"}, or run this, if you can run commands outside a box on Fenir's own computer: ${asCommand(input)}${input.do === "settings" ? "\nThe person can read it in the bot's profile, too." : ""}`)
     return said
   }
   const botOf = (a: Access, chat: string) => chats.get(a, chat).bot

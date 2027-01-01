@@ -136,6 +136,9 @@ describe("a bot that may administer Fenir", () => {
     log.add("y".repeat(200_000))
     const big = await read({ lines: 3 }) as { lines: string[]; older: string; cut?: string }
     assert.ok(big.lines.length === 1 && big.lines[0]!.endsWith("y…") && /gives all of it/.test(big.cut!))
+    // What doesn't fit is refused, with the same as a command.
+    for (let i = 0; i < 3000; i++) h.db.prepare("INSERT INTO commands (id, runner, person, created, state, command, outcome, chat) VALUES (?, ?, ?, ?, 'settled', '{}', ?, ?)").run(`c${i}`, h.runner, h.ana.person, Date.now(), JSON.stringify({ kind: "ended", exitCode: 1 }), h.chat)
+    assert.match(await h.fenir({ do: "problems", days: 30, most: 3000 }), /with days or most, or run this.*admin-cli\.ts" problems "days=30" "most=3000"/)
     const { key } = await h.sent()
     assert.equal((await h.admin(key!, { do: "logs", lines: 100_000 })).body.answer.lines.length, 9001)
   })
