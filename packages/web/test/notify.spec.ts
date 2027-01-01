@@ -1,10 +1,10 @@
 // The settings for notifications, in browsers that can't show any and in one that can. That they really come up is
 // tested with the real server in e2e/notices.test.ts: here the browser's part is a stand-in.
 import type { Page } from "@playwright/test"
-import { button, expect, test } from "./app.ts"
+import { button, expect, test, signOut } from "./app.ts"
 import { browser, type Browser } from "./notify-browser.ts"
 
-const account = { signedIn: true, after: "PUT /v1/me/password", path: "/settings/account" }
+const account = { signedIn: true, after: "PUT /v1/me/password", path: "/settings/notify" }
 const tell = (page: Page) => page.getByRole("switch", { name: "Tell me on this device" })
 const preview = (page: Page) => page.getByRole("switch", { name: "Show the beginning of the answer" })
 
@@ -56,7 +56,7 @@ test("while a browser is being set up, no push of someone before comes in betwee
   expect(await page.evaluate(() => (window as unknown as { held: string[] }).held)).toContain("fenir.notices")
 })
 
-const leave = async (page: Page) => { await button(page, "Sign out").click(); await expect(page.getByRole("heading", { name: "Who’s here?" })).toBeVisible() }
+const leave = async (page: Page) => { await signOut(page); await expect(page.getByRole("heading", { name: "Who’s here?" })).toBeVisible() }
 const subscribed = (page: Page) => page.evaluate(async () => await (await navigator.serviceWorker.getRegistration())!.pushManager.getSubscription() !== null)
 /** The server's key comes only when the test says so. */
 async function slowKey(page: Page) {

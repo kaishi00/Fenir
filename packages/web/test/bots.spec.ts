@@ -292,3 +292,21 @@ test("a bot's tasks get a model of their own, with how much it thinks, and go ba
   await expect.poll(() => sent.slice(before).at(-1)).toBeNull()
   await expect(part.getByText("Not saved yet.")).toHaveCount(0)
 })
+
+test("a chat has the color that its bot's face brings, until one picks another", { tag: "@bot.make" }, async ({ page, open }) => {
+  await open("own-bots", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" })
+  const top = page.locator("header.top"), profile = page.getByRole("complementary", { name: "About this chat" })
+  await expect(top).toHaveCSS("background-color", "rgb(195, 230, 127)") // the frog's
+  let sent: unknown
+  await page.route("**/v1/bots/*", async (r) => {
+    sent = r.request().postDataJSON()
+    const bot = (await page.evaluate(async () => (await (await fetch("/v1/bots")).json()).bots)).find((b: { name: string }) => b.name === "Kiko")
+    await r.fulfill({ json: { bot: { ...bot, n: 1e6, face: (sent as { face: object }).face } } })
+  })
+  if (!await profile.isVisible()) await button(page, "Profile").click()
+  await profile.getByRole("button", { name: "Change Kiko’s face" }).click()
+  await profile.getByRole("radio", { name: "Rose" }).click()
+  await expect(top).toHaveCSS("background-color", "rgb(247, 154, 184)")
+  expect(sent).toMatchObject({ face: { shape: "frog", color: "rose" } })
+  await expect(top.locator(".face img")).toBeVisible() // still the frog
+})

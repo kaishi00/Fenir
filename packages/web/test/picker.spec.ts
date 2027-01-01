@@ -1,7 +1,7 @@
 // Which model answers, how much it thinks, and the ones that are pinned.
 import type { Page } from "@playwright/test"
 import type { Choice, Effort, Fast, Offered } from "@fenir/protocol"
-import { answers, button, expect, models, problem, settings, test, write } from "./app.ts"
+import { answers, button, expect, models, problem, settings, test, write, signOut } from "./app.ts"
 
 const inChat = { signedIn: true, after: "GET /v1/models", path: "/chat/chat-1" }
 /** What it says on the button, and to a screen reader. */
@@ -121,7 +121,7 @@ test("without a model, the picker says how to get one", async ({ page, open }) =
   server.tell({ kind: "changed", what: "models" })
   await expect(picker).toHaveText("None of the models can be used right now.It doesn't answer.Go to Settings")
   await picker.getByRole("link").click()
-  await expect(page.getByRole("heading", { name: "Models" }).first()).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Model accounts" }).first()).toBeVisible()
   expect(new URL(page.url()).pathname).toBe("/settings/models")
 })
 
@@ -181,7 +181,7 @@ test("a pin that still waits when one signs out is never sent", { tag: "@account
   await expect.poll(() => asked.length).toBe(1)
   await page.keyboard.press("Escape")
   await settings(page).click()
-  await button(page, "Sign out").click()
+  await signOut(page)
   await expect(page.getByRole("heading", { name: "Who’s here?" })).toBeVisible()
   waiting[0]!()
   await page.waitForTimeout(300)

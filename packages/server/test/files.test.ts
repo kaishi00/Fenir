@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
-import { largestFile, parseFile, parseFiles, parseSpaces, type AddedFile, type KeptFile, type Message } from "@fenir/protocol"
+import { largestFile, parseFile, parseFiles, parseSpaces, parseSteps, type AddedFile, type KeptFile, type Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { picturesWith } from "../src/kept/rows.ts"
 import { names } from "../src/kept/store.ts"
@@ -47,6 +47,31 @@ async function home(t: TestContext, o: Parameters<typeof app>[1] = {}) {
   }
 }
 const pieces = (text: string, n: number) => { const b = Buffer.from(text), size = Math.ceil(b.length / n); return Array.from({ length: n }, (_, i) => ({ at: i * size, bytes: b.subarray(i * size, (i + 1) * size) })) }
+
+test("several tasks for one thing get a file with the person's words, and it goes with them", { tags: ["file.read", "task.send-together"] }, async (t) => {
+  const h = await home(t), chat = await h.open(), db = h.a.db(h.ana), group = randomUUID(), tasks: string[] = []
+  db.prepare("INSERT INTO together (id, chat, next) VALUES (?, ?, 'Tell them')").run(group, chat)
+  for (const title of ["One", "Two"]) {
+    const id = randomUUID()
+    await h.a.ok(h.ana, "POST", "/v1/tasks", { id, from: chat, title, goal: "say Ready" })
+    await until("its end", async () => (await h.a.ok(h.ana, "GET", `/v1/chats/${id}`)).chat.task.ended !== null)
+    tasks.push(id)
+  }
+  db.prepare("UPDATE tasks SET together = ?").run(group)
+  db.prepare("UPDATE chats SET parent = ? WHERE id = ?").run(tasks[0]!, tasks[1]!) // as a helper of the first
+  const file = await h.add("colours.txt", "Blue, not green"), to = tasks.map((task) => ({ task, id: randomUUID() })), send = (files: string[]) => h.a.call(h.ana, "POST", `/v1/groups/${group}/messages`, { text: "say Seen", to, files })
+  const first = await send([file]), again = await send([file])
+  assert.equal(first.status, 200, JSON.stringify(first.body))
+  assert.equal(again.status, 200)
+  assert.equal((await send([])).status, 409)
+  for (const task of tasks) {
+    await until("its answer", async () => (await h.a.messages(h.ana, task)).at(-1)!.from === "model" && h.a.ai.notes.some((n) => n.join().includes("Blue, not green")))
+    assert.deepEqual((await h.said(task)).map((m) => [m.text, m.files!.map((f) => f.name)]), [["say Seen", ["colours.txt"]]])
+  }
+  assert.ok(h.onDisk().length)
+  await h.a.ok(h.ana, "DELETE", `/v1/chats/${chat}`)
+  await until("no file", () => !h.onDisk().length)
+})
 
 describe("adding", { tags: ["file.add"] }, () => {
   test("it is whole, and there once, whatever breaks at any piece", async (t) => {
@@ -203,6 +228,27 @@ describe("a message with files", { tags: ["file.add"] }, () => {
       assert.equal(h.a.ai.asked.length, 1)
       assert.match(h.got(), /<from-file>\n"list\.txt", f-[0-9a-f]{8}\. This is all of it\.\n\nMilk, eggs !\n<\/from-file>/)
     })
+  test("what a model thought about a file goes with it, and what it thought before stays", { tags: ["chat.steps"] }, async (t) => {
+    const h = await home(t, { thinks: (_, n) => `Thought ${n}` }), chat = (await h.open()), ask = async (text: string, files: string[]) => { await h.send(chat, text, files); return h.a.answered(h.ana, chat) }
+    const before = await ask("say Hello", []), id = await h.add("list.txt", "Milk, eggs"), about = await ask("say Milk", [id]), after = await ask("say More", [])
+    const steps = (m: string) => h.a.ok(h.ana, "GET", `/v1/chats/${chat}/messages/${m}/steps`).then((s) => parseSteps(s).length)
+    assert.deepEqual([await steps(before.id), await steps(about.id), await steps(after.id)], [1, 1, 1])
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${id}`)
+    assert.deepEqual([await steps(before.id), await steps(about.id), await steps(after.id)], [1, 0, 0])
+    const now = await h.a.messages(h.ana, chat)
+    assert.ok([about, after].every((m) => now.find((x) => x.id === m.id)!.n > m.n) && now.find((x) => x.id === before.id)!.n === before.n)
+  })
+  test("nor is anything saved of what it thinks about one that is deleted while it still works", { tags: ["chat.steps"] }, async (t) => {
+    const at = Promise.withResolvers<void>(), go = Promise.withResolvers<void>()
+    const h = await home(t, { thinks: (_, n) => `Thought ${n}`, tools: [{ name: "note", description: "Writes something down.", input: { type: "object", properties: {} }, run: async () => { at.resolve(); await go.promise; return { text: "noted" } } }] }), chat = await h.open(), id = await h.add("list.txt", "Milk, eggs")
+    h.a.ai.next.push({ name: "note", input: {} })
+    await h.send(chat, "Go on", [id])
+    await at.promise
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${id}`)
+    go.resolve()
+    const m = await h.a.answered(h.ana, chat)
+    assert.deepEqual(parseSteps(await h.a.ok(h.ana, "GET", `/v1/chats/${chat}/messages/${m.id}/steps`)).filter((s) => s.kind === "thought"), [])
+  })
   test("if its file is deleted, nothing is sent until the person says so", async (t) => {
     const h = await waits(t)
     await h.a.ok(h.ana, "DELETE", `/v1/files/${h.id}`)
@@ -259,7 +305,7 @@ describe("reading", { tags: ["file.read"] }, () => {
     const elsewhere = await h.open(), others = await h.open(h.ana, h.a.bot(h.ana, "Moss").id)
     for (const what of [code, "book.md", "BOOK"]) assert.match(await read(elsewhere, { what, words: "key tile" }), /under the blue tile/)
     assert.match(await read(elsewhere, { what: "cook" }), /nothing here.*\n?.*book\.md/)
-    for (const what of [code, "book.md"]) assert.equal(await read(others, { what }), "There is nothing here with this code. An address is only opened if the person wrote it here, or a search or a page here gave it.")
+    for (const what of [code, "book.md"]) assert.equal(await read(others, { what }), "There is nothing here with this code or name. A web page needs its whole address, with https:// at its beginning.")
     // Given to the other bot too, each has its own.
     await h.send(others, "You too", [id])
     await h.a.answered(h.ana, others)

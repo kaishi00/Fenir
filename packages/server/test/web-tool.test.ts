@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto"
 import { test, type TestContext } from "node:test"
 import { parseWeb, type Did, type Message, type Web } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
+import { known } from "../src/web/addresses.ts"
 import { app, type Device } from "./app.ts"
 import { hits, json, parallelSays, result, services } from "./search-services.ts"
 
@@ -25,10 +26,9 @@ test("a bot searches, opens what it found, and the person sees both", { tags: ["
   assert.match(m.text, /<outside>\nThis is from a web search[^]*f-[a-z0-9-]{8}, "sow beans outdoors month", 3 results\n\n1\. When to sow beans\nhttps:\/\/beans\.example\/sow, 2026-04-02\nSow them from the middle of May\.\n\nNot before the last frost\.\n\n2\. garden\.example\n/)
   assert.deepEqual(h.web(m), { kind: "web", searches: [{ words: [q.goal, ...q.words].join("\n") }], pages: [] })
   assert.equal(h.a.db(h.ana).prepare("SELECT outside FROM messages WHERE id = ?").get(m.id)!.outside, 2)
-  // An address that it gave may be opened, in this chat alone.
-  const read = async (where: string) => { h.a.ai.next.push({ name: "read", input: { what: `${h.s.base}/nowhere` } }); return (await h.say(h.ana, where)).text }
-  assert.match(await read(chat), /error 404/)
-  assert.match(await read(await h.a.chat(h.ana)), /only opened if the person wrote it/)
+  // An address that it gave may be opened.
+  h.a.ai.next.push({ name: "read", input: { what: `${h.s.base}/nowhere` } })
+  assert.match((await h.say(h.ana, chat)).text, /error 404/)
   // All of it is there to be read, by the code.
   h.a.ai.next.push({ name: "read", input: { what: /f-[a-z0-9-]{8}/.exec(m.text)![0], words: "frost" } })
   assert.match((await h.say(h.ana, chat)).text, /Not before the last frost/)
@@ -44,7 +44,9 @@ test("a link in the text of a result opens as the result itself does, and never 
   assert.match(await read(h.ana, chat, `${h.s.base}/table`), /error 404/) // it was asked for
   for (const form of ["NFC", "NFD"]) assert.match(await read(h.ana, chat, `${h.s.base}/caf\u00e9`.normalize(form)), /error 404/)
   assert.match(await read(h.ana, chat, "http://192.168.1.1/admin"), /home|network/i)
-  for (const [d, where, what] of [[h.ana, chat, `${h.s.base}/table?q=secret`], [h.ana, chat, `${h.s.base}/tables`], [h.ana, other, `${h.s.base}/table`], [h.ben, bens, `${h.s.base}/table`]] as const) assert.match(await read(d, where, what), /only opened if the person wrote it/, what)
+  const gave = (d: Device, where: string, what: string) => known(h.a.db(d), where, what) !== undefined
+  assert.ok(gave(h.ana, chat, `${h.s.base}/table`))
+  for (const [d, where, what] of [[h.ana, chat, `${h.s.base}/table?q=secret`], [h.ana, chat, `${h.s.base}/tables`], [h.ana, other, `${h.s.base}/table`], [h.ben, bens, `${h.s.base}/table`]] as const) assert.ok(!gave(d, where, what), what)
 })
 
 test("a skill that searches the web is ready while the owner lets bots search", async (t) => {
@@ -260,7 +262,10 @@ test("the owner's Firecrawl shows a page that has almost no text, if it ends whe
   h.s.firecrawl = (_, r) => r.writeHead(500).end()
   h.s.page = "<p>Only this."
   assert.match((await read()).text, /Only this\./)
-  h.s.firecrawl = says; h.s.page = `<p>${"All of it is here. ".repeat(20)}`
+  // What a page says of its pictures is no text.
+  h.s.firecrawl = says; h.s.page = "<main></main>" + Array.from({ length: 6 }, (_, i) => `<img src=/${i}.jpg alt="A long name of a picture, number ${i}">`).join("")
+  assert.match((await read()).text, /Drawn\. It has more text/)
+  h.s.page = `<p>${"All of it is here. ".repeat(20)}`
   const before = h.s.asked.length
   assert.match((await read()).text, /All of it is here/)
   assert.equal(h.s.asked.length, before + 1)
@@ -336,7 +341,7 @@ test("a bot can start tasks only while they would have something to work with, a
   h.a.ai.next.push({ name: "start_task", input: { title: "Beans", goal: `use search_web 1 ${JSON.stringify(q)} // say In the middle of May` } })
   await h.a.send(h.ana, chat, "When do I sow beans?") // what came of it can be there before one looks for the answer
   await until("what came of it", async () => (await h.a.messages(h.ana, chat)).some((m) => m.from === "fenir" && m.card?.kind === "task" && m.card.state === "done" && m.text === "In the middle of May"))
-  assert.deepEqual(h.a.ai.asked.at(-1)!.tools.map((x) => x.name).toSorted(), ["end_task", "make_file", "read", "search_web"])
+  assert.deepEqual(h.a.ai.asked.at(-1)!.tools.map((x) => x.name).toSorted(), ["end_task", "make_file", "others", "read", "search_web", "start_helper"])
   const db = h.a.db(h.ana)
   assert.equal(db.prepare("SELECT outside FROM messages WHERE chat = ? AND sender = 'fenir'").get(chat)!.outside, 1)
   await h.a.ok(h.ana, "PATCH", `/v1/bots/${bot.id}`, { web: false })

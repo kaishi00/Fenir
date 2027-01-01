@@ -106,7 +106,7 @@ test("a browser that writes no WebP, as Safari, makes one that every other can p
   await button(page, "Use it").click()
   await expect.poll(() => s.given.length).toBe(1)
   const other = await page.context().newPage()
-  await other.addInitScript(() => {})
+  await other.route("**/*", (r) => r.fulfill({ contentType: "text/html", body: "" })) // a bare page: the app in it would ask for the picture too
   await other.goto(page.url())
   expect(s.given[0]!.still.subarray(0, 3).toString("hex")).toBe("ffd8ff")
   expect(s.given[0]!.moving.subarray(1, 4).toString()).toBe("PNG")

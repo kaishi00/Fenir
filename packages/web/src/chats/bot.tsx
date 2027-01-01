@@ -1,6 +1,6 @@
 // A bot's face, and choosing one. Bots are cut like the logo's ribbon, and people are round.
 import { faceColors, shapes, type Bot, type Look, type Picture } from "@fenir/protocol"
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, type CSSProperties } from "react"
 import { drawings, stillOf } from "../faces/drawn.ts"
 import { usePicture, usePictureColor } from "../faces/pictures.ts"
 import { useGlide } from "../motion.ts"
@@ -17,6 +17,8 @@ export function colorOf(bot: Shown | undefined): string {
   const n = [...(bot?.id ?? "")].reduce((x, c) => (x * 31 + c.charCodeAt(0)) >>> 0, 7)
   return color ? named[color] : bot?.picture?.color ?? (shape === "letter" ? colors[n % colors.length]! : drawings[shape].color)
 }
+/** Makes a place this bot's: what is in it can take its color, and has one for words on that. See `.its` in frame.css. */
+export const inColorOf = (bot: Shown | undefined) => ({ "--c": colorOf(bot), "--on-c": "#080b14" }) as CSSProperties
 const moving: readonly (Doing | undefined)[] = ["thinking", "writing", "working", "attention"]
 /** `does`: what it is doing, which a drawn one goes along with. It sleeps when that is "idle", and is awake without it. In small places it moves only then.
  * `moves`: where it is what one looks at. Everywhere else a picture of the person's own that moves stands still. */

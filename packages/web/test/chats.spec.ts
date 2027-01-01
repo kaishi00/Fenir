@@ -1,9 +1,9 @@
 // Bots, sessions and answers, against what a real server was recorded saying.
-import { answers, box, button, chat, expect, lists, pick, pickModel, says, sent, test, write } from "./app.ts"
+import { answers, atHome, box, button, chat, expect, lists, pick, pickModel, says, sent, test, write } from "./app.ts"
 
 test("each bot has its one Bot Chat and any number of sessions, and says which is which", { tag: "@bot.conversations" }, async ({ page, open }) => {
   await open("bots", { signedIn: true })
-  await expect(page.getByRole("heading", { name: "Bot Chats" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: atHome })).toBeVisible()
   await write(page, "say Not yet")
   await expect(page.getByRole("alert").filter({ visible: true })).toHaveText("Choose a model for Fenir first.")
   await expect(box(page)).toHaveValue("say Not yet") // nothing that was written goes away
@@ -233,7 +233,7 @@ test("a session gets another name, and one that is deleted is gone everywhere", 
   await expect(page.getByText("can’t be brought back")).toBeVisible()
   expect(later.asked).not.toContain("DELETE /v1/chats/chat-3")
   await button(page, "Delete").click()
-  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: atHome })).toBeVisible()
   await page.goto(`${later.url}/chat/chat-3`)
   await expect(page.getByText("This chat isn’t here")).toBeVisible()
 })

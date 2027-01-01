@@ -150,6 +150,6 @@ export const asked = (page: Page, method: string, where: string, body?: unknown)
     return { status: res.status, answer: await res.json() }
   }, [method, where, body === undefined ? undefined : JSON.stringify(body)] as const)
 
-export const home = (page: Page, name: string) => expect(page.getByRole("heading", { name: `What’s on your mind, ${name}?` })).toBeVisible()
+export const home = (page: Page, name: string) => expect(page.getByRole("heading", { name: new RegExp(`^(What’s on your mind, ${name}\\?|Nothing needs you right now\\.|.+ needs? you\\.)$`) })).toBeVisible()
 export const write = async (page: Page, text: string): Promise<void> => { await page.getByLabel("Message", { exact: true }).fill(text); await page.getByRole("button", { name: /^Send(:|$)/ }).click() }
 export const answers = (page: Page) => page.getByRole("region", { name: "Chat" }).getByRole("article")
