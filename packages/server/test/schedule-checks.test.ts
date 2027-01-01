@@ -302,4 +302,17 @@ describe("a check without a model", { tags: ["schedule.check"] }, () => {
     const { schedule: s } = await h.one(id)
     assert.deepEqual([s.words, s.job!.check!.command, s.state], ["", "echo full", "on"], JSON.stringify(s))
   })
+
+  test("a long output that is given up on holds nothing up", async (t) => {
+    const h = await setup(t), id = await h.set(shows(h.saw)), db = h.a.db(h.ana)
+    fs.writeFileSync(h.saw, "a line of it\n".repeat(20_000))
+    db.exec("CREATE TEMP TRIGGER no BEFORE INSERT ON long BEGIN SELECT RAISE(ABORT, 'not now'); END") // so that it stays on its way
+    h.runner()
+    h.clock.now = first
+    await until("its end", () => db.prepare("SELECT 1 FROM commands WHERE whole = 'coming'").get() !== undefined)
+    await new Promise((r) => setTimeout(r, 300))
+    db.exec("UPDATE commands SET whole = 'lost'")
+    const run = await h.came(id)
+    assert.match((await h.a.messages(h.ana, run.task!)).at(-1)!.text, /The rest wasn't kept\.$/)
+  })
 })
