@@ -12,7 +12,7 @@ async function untouched(h: Household): Promise<void> {
   const { ana, ben, gia } = h.people, { accounts } = await h.ok(ana.key, "GET", "/v1/accounts")
   assert.deepEqual(accounts.map((a: any) => [a.id, a.name, a.address, a.share]), [
     [h.address, h.markers.find((m) => m.where === "address's name")!.text, h.home.address, null],
-    [h.family, "Family", h.home.address, { limits: [{ person: gia.id, tokens: 1_000_000, days: 30 }], fast: false }],
+    [h.family, "Family", h.home.address, { limits: [{ person: gia.id, tokens: 1_000_000, days: 30 }], fast: false, kept: 20 }],
   ])
   const [his, ...more] = (await h.ok(ben.key, "GET", "/v1/accounts")).accounts, marker = (where: string) => h.markers.find((m) => m.where === where)!.text
   assert.deepEqual([his.id, his.name, his.key, his.pending, more], [h.key, marker("key's name"), marker("key").slice(-4), null, []])

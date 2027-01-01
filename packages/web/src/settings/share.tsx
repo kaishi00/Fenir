@@ -69,7 +69,8 @@ export function Share({ of: a, onDone }: { of: Account; onDone: (a: Account) => 
   return <div className="share">
     <Turn name="Let everyone here use it" on={a.share !== null} onAsk={setOn} onTurn={(on) => change(() => ({ on }))}>You see how much each person uses. Fenir doesn’t show you what they write{a.kind === "address" ? ", but whoever runs the address gets it" : ""}. Turning this off ends answers that others are getting from it.</Turn>
     {a.share && <div className="share" hidden={!on}>{(most !== undefined || a.share.fast) && <Turn name="Let others use fast mode" on={a.share.fast} onTurn={(fast) => change(() => ({ fast }))}>
-      Their answers come quicker, and {least && most ? `cost you about ${least === most ? most : `${least} to ${most}`} times as much` : "cost you more"}. Turning this off sets their chats back to the normal speed.</Turn>}<Others of={a} limits={a.share.limits} onChange={change} /></div>}
+      Their answers come quicker, and {least && most ? `cost you about ${least === most ? most : `${least} to ${most}`} times as much` : "cost you more"}. Turning this off sets their chats back to the normal speed.</Turn>}<Others of={a} limits={a.share.limits} onChange={change} />
+      {a.share.limits.length > 0 && <Kept percent={a.share.kept} onSet={(kept) => change(() => ({ kept }))} />}</div>}
   </div>
 }
 /** `onAsk`: what it is turned to while the server hasn't answered, and then what came of it. */
@@ -86,7 +87,20 @@ function Turn({ name, on: is, onAsk, onTurn, children }: { name: string; on: boo
     <button type="button" className="switch" role="switch" aria-checked={on} aria-disabled={asked !== undefined} aria-labelledby={id} onClick={() => void turn()} /></div>
     <p className="problem" role="alert">{problem}</p></>
 }
-type Shared = { on?: boolean; limits?: Limit[]; fast?: boolean }
+/** How much of a limit Fenir leaves alone when nobody asked it for something. */
+function Kept({ percent, onSet }: { percent: number; onSet: (kept: number) => Promise<void> }) {
+  const [asked, setAsked] = useState<number>(), [problem, setProblem] = useState(""), now = asked ?? percent
+  const all = [...new Set([0, 10, 20, 30, 50, percent])].sort((x, y) => x - y).map((n) => [String(n), n ? `${n}%` : "Nothing"] as const)
+  async function set(kept: number) {
+    if (asked !== undefined || kept === percent) return
+    setAsked(kept)
+    setProblem("")
+    try { await onSet(kept) } catch (e) { setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? "Whether it changed isn’t known yet." : "It stays as it was."}`) } finally { setAsked(undefined) }
+  }
+  return <div><b>Kept for chats and tasks</b><p className="small muted">Fenir also uses this model by itself, to shorten long chats and remember what was said. It leaves this much of everyone’s limit alone then.</p>
+    <Choice label="Kept of each limit" all={all} chosen={String(now)} onChoose={(n) => void set(Number(n))} /><p className="problem" role="alert">{problem}</p></div>
+}
+type Shared = { on?: boolean; limits?: Limit[]; fast?: boolean; kept?: number }
 const share = async (a: Account, body: Shared) => parseAccount(object(await ask("PUT", `/v1/accounts/${a.id}/share`, body), "answer").account)
 
 function Others({ of: a, limits, onChange }: { of: Account; limits: Limit[]; onChange: (f: (now: Account) => { limits: Limit[] }) => Promise<void> }) {

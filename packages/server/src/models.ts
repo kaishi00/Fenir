@@ -7,7 +7,7 @@ import type { Claude } from "./claude.ts"
 import { Refused } from "./commands.ts"
 import type { Plan } from "./plans.ts"
 import type { Known } from "./reader/when.ts"
-import { forBackground, type Shared, type Shares } from "./shares.ts"
+import { type Shared, type Shares } from "./shares.ts"
 import { fingerprint, type Access, type Server } from "./storage.ts"
 
 export interface Models {
@@ -23,7 +23,7 @@ export interface Models {
   sees(a: Access, ref: ModelRef): boolean | null
   /** Throws if the model can't answer the way that was chosen. */
   check(a: Access, choice: Choice): void
-  /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. What the model can't do any more of what was chosen is left out. `about`: the chat, or the bot if it is about several, so that the provider finds what it has read of that. `beside`: nobody asked for it, so it leaves the last fifth of a limit alone. */
+  /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. What the model can't do any more of what was chosen is left out. `about`: the chat, or the bot if it is about several, so that the provider finds what it has read of that. `beside`: nobody asked for it, so it leaves alone what the owner keeps of a limit. */
   ask(a: Access, choice: Choice, r: Omit<AskRequest, "model" | "effort" | "fast" | "session"> & { id: string; about: string; beside?: boolean }): Promise<Answer | Wait>
   /** Asks an account what one of the person's requests took. Undefined if it has no way to say. */
   looksUp(a: Access, account: string): Asker["lookUp"]
@@ -100,7 +100,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, o
     // The owner shares what is on their list, though the address may have more.
     if (!savedList(server.space(s.owner), s.account)?.some((m) => m.id === r.model)) throw new EngineError("unknown-model", "This model isn't there any more. Choose another one.")
     const estimate = server.space(a).prepare("SELECT estimate FROM requests WHERE id = ?").get(id)!.estimate as number
-    const { signal, done } = shares.begin(s, a.person, id, beside ? estimate + mostWritten : estimate, beside ? forBackground : undefined)
+    const { signal, done } = shares.begin(s, a.person, id, beside ? estimate + mostWritten : estimate, beside)
     const off = Promise.withResolvers<never>()
     signal.addEventListener("abort", () => off.reject(signal.reason), { once: true })
     try {

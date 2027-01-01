@@ -308,7 +308,7 @@ describe("what can go wrong with a summary", { tags: ["chat.long"] }, () => {
     for (const [i, { cached }] of all.entries()) if (i && i !== at + 1) assert.ok(cached >= all[i - 1]!.input * 0.95, `request ${i} of ${JSON.stringify(all)}`)
   })
 
-  test("the last fifth of a shared model's limit is left for the person", async (t) => {
+  test("what is kept of a shared model's limit is left for the person", async (t) => {
     const p = await provider()
     t.after(() => p.close())
     p.models = [{ id: "small", display_name: "Small", max_input_tokens: 1300 }]

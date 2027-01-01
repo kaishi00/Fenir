@@ -319,7 +319,7 @@ describe("fast mode on a shared model", { tags: ["models.effort", "models.shared
     const a = await app(t, { providers: p.providers, lookAgainMs: 0 }), ana = a.person("Ana", "owner"), ben = a.person("Ben"), id = randomUUID(), at = `/v1/accounts/${id}`
     await a.ok(ana, "POST", "/v1/accounts", { id, kind: "key", provider: "openai", key })
     const share = async (body: object) => (await a.ok(ana, "PUT", `${at}/share`, body)).account.share
-    assert.deepEqual(await share({ on: true }), { limits: [], fast: false })
+    assert.deepEqual(await share({ on: true }), { limits: [], fast: false, kept: 20 })
     const chats = { ana: await a.chat(ana), ben: await a.chat(ben) }, fast = { account: id, model: "gpt-5.5", fast: true }
     const offers = async (d: Device) => parseModels(await a.ok(d, "GET", "/v1/models")).models.find((m) => m.ref.account === id)!.fast
     const asked = async (d: Device, chat: string) => { await a.send(d, chat, "say Hello"); assert.equal((await a.answered(d, chat)).state, "done"); return p.asked.at(-1)!.body.service_tier }
@@ -330,10 +330,10 @@ describe("fast mode on a shared model", { tags: ["models.effort", "models.shared
 
     const apps = follow(a.base, ben)
     await apps.has("start")
-    assert.deepEqual(await share({ on: true, fast: true }), { limits: [], fast: true })
+    assert.deepEqual(await share({ on: true, fast: true }), { limits: [], fast: true, kept: 20 })
     await apps.has("changed")
     // What isn't named stays as it is.
-    assert.deepEqual(await share({ limits: [] }), { limits: [], fast: true })
+    assert.deepEqual(await share({ limits: [] }), { limits: [], fast: true, kept: 20 })
     assert.deepEqual(await offers(ben), { costs: "price", times: 2.5 })
     await a.ok(ben, "PATCH", `/v1/chats/${chats.ben}`, { model: fast })
     assert.equal(await asked(ben, chats.ben), "priority")

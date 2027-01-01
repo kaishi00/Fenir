@@ -155,6 +155,20 @@ test("the owner lets others use fast mode, if the shared account has it", { tag:
   expect(asked).toEqual([{ fast: true }, { fast: false }])
 })
 
+test("the owner changes what is kept of each limit, down to nothing", { tag: "@models.shared" }, async ({ page, open }) => {
+  const asked: unknown[] = [], share = { limits: [{ person: "person-2", tokens: 75_000, days: 7 }], fast: false, kept: 20 }
+  const account = { id: "account-1", kind: "address", provider: "openai", name: "Home server", address: "http://homeserver:11434/v1", key: "rver", models: ["small"], pending: null, share }
+  await page.route("**/v1/accounts", (r) => r.fulfill({ json: { accounts: [account] } }))
+  await page.route("**/share", (r) => { const b = r.request().postDataJSON(); asked.push(b); Object.assign(share, b); return r.fulfill({ json: { account } }) })
+  await open("sharing", { signedIn: true, after: "PUT /v1/accounts/account-1/share #2", path: "/settings/models" })
+  await button(page, "Change Home server").click()
+  const kept = page.getByRole("radiogroup", { name: "Kept of each limit" })
+  await expect(kept.getByRole("radio", { name: "20%" })).toBeChecked()
+  await kept.getByRole("radio", { name: "Nothing" }).click()
+  await expect(kept.getByRole("radio", { name: "Nothing" })).toBeChecked()
+  expect(asked).toEqual([{ kept: 0 }])
+})
+
 test("someone else sees whose model it is, and when their limit opens again", { tag: "@models.shared" }, async ({ page, open }) => {
   await page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12))
   await open("shared-limit", { signedIn: true, after: "POST /v1/join", path: "/settings/models" })

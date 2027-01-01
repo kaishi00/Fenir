@@ -82,6 +82,8 @@ CREATE UNIQUE INDEX runners_household ON runners (kind) WHERE kind = 'household'
 ` },
   // The languages that a person speaks in recordings, as a list of codes.
   { name: "speaks", sql: "CREATE TABLE speaks (person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE, languages TEXT NOT NULL) STRICT;" },
+  // How many percent of a limit are left for chats and tasks, scheduled ones too, when Fenir works by itself. 0: none.
+  { name: "kept-share", sql: "ALTER TABLE shares ADD COLUMN kept INTEGER NOT NULL DEFAULT 20" },
 ]
 
 /** Each space.db */
