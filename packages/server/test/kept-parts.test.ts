@@ -74,7 +74,7 @@ describe("a file that is too much for one go", { tags: ["file.read"] }, () => {
     assert.doesNotMatch((await read(t, bytes, "application/pdf", { limits })).left!, /allow more/)
   })
   test("a reader that the system ended for lack of memory is no damaged file", { skip: process.platform === "win32" }, async (t) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-killed-")), file = path.join(dir, "reader.ts")
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fenir-killed-"))) /* a Mac's is behind a link, and a reader may only read its own file */, file = path.join(dir, "reader.ts")
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
     fs.writeFileSync(file, `export const read = () => process.kill(process.pid, "SIGKILL")`)
     const end = (by: string) => { fs.writeFileSync(file, `export const read = () => process.kill(process.pid, "${by}")`); return readApart(pathToFileURL(file), Buffer.from("x"), {}, new AbortController().signal) }
@@ -91,7 +91,7 @@ describe("a file that is too much for one go", { tags: ["file.read"] }, () => {
     assert.match([...linesOf(to)].map((x) => x.text).join(""), /behind the door/)
   })
   for (const [type, bytes, all] of [["application/pdf", pdf([page("One"), page("Two"), page("Three")]), ["One", "Two", "Three"]], ["text/plain", Buffer.from("The well is checked in spring.\n".repeat(90)), ["The well is checked in spring.\n".repeat(90).trim()]]] as const) test(`after a wait ${type} goes on where it was, and what was read stays`, { skip: process.platform === "win32" }, async (t) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-goes-on-")), file = path.join(dir, "x"), to = path.join(dir, "x.text"), killer = path.join(dir, "reader.ts"), usual = readers[type]!, again = beginning()
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fenir-goes-on-"))), file = path.join(dir, "x"), to = path.join(dir, "x.text"), killer = path.join(dir, "reader.ts"), usual = readers[type]!, again = beginning()
     let ended = false, begun = 0
     const is = (o: PropertyDescriptor) => Object.defineProperty(readers, type, { configurable: true, enumerable: true, ...o })
     t.after(() => { is({ writable: true, value: usual }); fs.rmSync(dir, { recursive: true, force: true }) })
