@@ -142,7 +142,7 @@ function Browses({ bot }: { bot: Bot }) {
   const failed = lost !== undefined && <section><p className="small" role="alert">What {bot.name} may do with a browser and with commands didn’t load{has && ", so what is here can be old"}. <span className="muted">{lost}</span></p><div><button type="button" className="button" aria-disabled={asking} onClick={() => { if (!asking) void look() }}>{asking ? "Loading" : "Try again"}</button></div></section>
   if (!has) return failed || null
   const wanted = (runs.value ?? bot.commands) as Bot["commands"], level = has.levels.includes(wanted) ? wanted : "contained"
-  return <>{failed}{(has.here || on) && <section><div className="turn"><div><b id={id}>Its own browser</b><p className="small muted" id={`${id}more`}>{has.here ? `${bot.name} can open pages, click and type. It keeps its sign-ins, and does things where it is signed in without asking.` : `${bot.name} can’t use it now, because Fenir can’t keep a browser apart on this computer.`}</p></div>
+  return <>{failed}{(has.here || on) && <section><div className="turn"><div><b id={id}>Its own browser</b><p className="small muted" id={`${id}more`}>{has.here ? `${bot.name} can open pages, click and type. It keeps its sign-ins, and does things where it is signed in without asking.` : `There is none that ${bot.name} can use now. Fenir’s app brings one on Windows and on a Mac, as long as it’s open.`}</p></div>
     <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby={id} aria-describedby={`${id}more`} onClick={() => choose(`${bot.id} browser`, String(!on))} /></div>
     {edit?.why && <p className="problem small" role="alert">{edit.why}</p>}
   </section>}

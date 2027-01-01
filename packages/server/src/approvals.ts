@@ -57,7 +57,7 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     ...(r.later === null ? {} : whatOf(r, JSON.parse(r.later) as Later)), answer: r.answer ?? (isOpen(a, r) ? "open" : "withdrawn"),
   })
   /** The bot that the work is for, if that is another one: a yes for good is then for these two alone. */
-  const giverOf = (db: Db, r: Row): { giver?: string } => { const giver = r.of === "resume" || r.of === "doubt" ? null : worksFor(db, r.chat)?.giver; return giver ? { giver } : {} }
+  const giverOf = (db: Db, r: Row): { giver?: string } => { const giver = r.of === "resume" || r.of === "doubt" || r.of === "at-browser" ? null : worksFor(db, r.chat)?.giver; return giver ? { giver } : {} }
   const each = (of: Shown["of"], value: string) => (of === "site" ? value.split(" ") : [value])
   chats.showsDid("approval", (a, id) => { const r = find(chats.open(a), id); return r && shown(a, r) })
 
@@ -176,6 +176,14 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     /** An exception was made between two bots, so nobody waits for a yes to the same. */
     allowedNow(a: Access): void {
       for (const r of open(chats.open(a))) if (r.of === "browser" && allowed(a, r.chat, r.of, r.value)) settle(a, r.id, "once")
+    },
+    /** Whether a question of this kind is open in a chat. */
+    waits: (a: Access, chat: string, kind: Shown["of"]): boolean => open(chats.open(a)).some((r) => r.chat === chat && r.of === kind && isOpen(a, r)),
+    /** They did what a bot asked for in its browser. False if it asked for nothing. */
+    did(a: Access, chat: string): boolean {
+      const all = open(chats.open(a)).filter((r) => r.chat === chat && r.of === "at-browser" && isOpen(a, r)) // one from before the server stopped waits for nothing
+      for (const r of all) settle(a, r.id, "once")
+      return all.length > 0
     },
     /** What they said last of something, if they did. */
     said: (a: Access, of: Shown["of"], value: string): Said | undefined => chats.open(a).prepare("SELECT answer FROM approvals WHERE of = ? AND value = ? AND answer IS NOT NULL AND answer <> 'withdrawn' ORDER BY at DESC, rowid DESC LIMIT 1").get(of, value)?.answer as Said | undefined,

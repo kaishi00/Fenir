@@ -411,12 +411,12 @@ describe("what one asks another", { tags: ["task.ask"] }, () => {
     assert.match(sent("Asks"), /The blue one/)
   })
 
-  test("one that waits for the person's yes in the middle of a step is at work, so it answers with its next request", async (t) => {
+  for (const [what, why] of [["the person's yes", "approval"], ["its browser, which the person has,", "browser"]] as const) test(`one that waits for ${what} in the middle of a step is at work, so it answers with its next request`, async (t) => {
     const { a, ana, plans, go, come, is, sent, cards, asked, calls } = await setup(t)
     const all = await plans({ Deploys: [note("d"), others({ answer: true, say: "The new one" }), "say Deployed", end()], Asks: [note("a"), others({ to: ["Deploys"], ask: true, say: "Which version?" }), "say The new one then", end()] })
     await until("its step", () => calls.includes("d"))
-    const became = (state: string, why: string | null) => a.db(ana).prepare("UPDATE tasks SET state = ?, why = ? WHERE chat = ?").run(state, why, all.Deploys!) // as `holds` does, and `placeFor`
-    became("waiting", "approval")
+    const became = (state: string, now: string | null) => a.db(ana).prepare("UPDATE tasks SET state = ?, why = ? WHERE chat = ?").run(state, now, all.Deploys!) // as `holds` does, and `placeFor`
+    became("waiting", why)
     await go("a")
     await is(all.Asks!, "others")
     assert.deepEqual((await cards(all.Deploys!, "question")).map((m) => m.from === "fenir" && m.card?.kind === "question" && m.card.reads), [undefined])

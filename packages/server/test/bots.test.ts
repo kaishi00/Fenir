@@ -27,7 +27,7 @@ describe("a person's own bots", { tags: ["bot.make"] }, () => {
     await change(a, ana, fenir.id, { model: { ...model, effort: "low" } })
     const want = { id, name: "  Kiko ", personality: "You are a fox.\r\n\r\n- Be sly.\n", instructions: "Help with the garden.", face: { shape: "frog", color: null } }
     const { bot } = await a.ok(ana, "POST", "/v1/bots", want)
-    assert.deepEqual({ ...bot, n: 0, chat: "", created: 0 }, { id, n: 0, name: "Kiko", model: { ...model, effort: "low" }, chat: "", created: 0, personality: "You are a fox.\n\n- Be sly.", instructions: "Help with the garden.", face: want.face, notices: true, web: true, browser: false, commands: "contained", administers: false })
+    assert.deepEqual({ ...bot, n: 0, chat: "", created: 0 }, { id, n: 0, name: "Kiko", model: { ...model, effort: "low" }, chat: "", created: 0, personality: "You are a fox.\n\n- Be sly.", instructions: "Help with the garden.", face: want.face, notices: true, web: true, browser: true, commands: "contained", administers: false })
     await change(a, ana, id, { name: "Kiki" })
     assert.equal((await a.ok(ana, "POST", "/v1/bots", want)).bot.name, "Kiki", "asked again after a lost connection, it stays as it is")
     assert.deepEqual((await a.bots(ana)).map((b) => b.name), ["Fenir", "Kiki"])

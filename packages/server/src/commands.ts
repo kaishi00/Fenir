@@ -109,6 +109,8 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
   return {
     connection,
 
+    /** The runner that does this person's work. Starts nothing. */
+    runnerOf(a: Access): string | undefined { try { return place(a) } catch (e) { if (e instanceof Refused) return undefined; throw e } },
     /** What Fenir's own computer runs on, if it works for this person. Starts nothing. */
     platform(a: Access): string | undefined {
       try { const runner = place(a); return isOff(runner) ? undefined : db.prepare("SELECT platform FROM runners WHERE id = ?").get(runner)?.platform as string | undefined } catch (e) { if (e instanceof Refused) return undefined; throw e }
