@@ -2,6 +2,7 @@
 import { randomInt, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
+import { Told } from "@fenir/protocol"
 import { fingerprint, newSecret, NotFound, transaction, type Server } from "./storage.ts"
 
 const letters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789" // none that look alike
@@ -11,8 +12,8 @@ const tries = 5
 /** A code that a person types. */
 export const typedCode = (length: number) => Array.from({ length }, () => letters[randomInt(letters.length)]).join("")
 
-export class WrongCode extends Error {
-  constructor(message = "This code is wrong, used or expired. Make a new one.") { super(message) }
+export class WrongCode extends Told {
+  constructor(said = "This code is wrong, used or expired. Make a new one.") { super(said) }
 }
 
 /** On the server's own computer: the owner's, and the one for everyone else. */

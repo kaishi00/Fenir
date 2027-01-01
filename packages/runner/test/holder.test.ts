@@ -161,6 +161,20 @@ test("before a runner is removed, a command that doesn't end when it is asked to
   assert.deepEqual([records.outcome("c1")?.outcome.kind, running(command)], ["stopped", false])
 })
 
+test("before a runner is removed, a command whose holder is gone is said, and one that wasn't begun never is", async (t) => {
+  const dir = folder(t), file = path.join(dir, "tally"), { records, at } = received(dir, "c1", tally(file)), leave = async () => {
+    const [code] = await once(spawn(process.execPath, [path.join(path.dirname(holderFile), "main.ts"), "leave", "--dir", dir], { stdio: "inherit" }), "exit")
+    return code
+  }
+  assert.equal(await leave(), 0)
+  await once(spawn(process.execPath, [holderFile, at], { stdio: "inherit" }), "exit")
+  assert.deepEqual([records.outcome("c1")?.outcome.kind, lines(file).length], ["stopped", 0])
+  await kill(await pausedHolder(received(dir, "c2", tally(file)).at, "after-claim"))
+  const began = Date.now()
+  assert.equal(await leave(), 1)
+  assert.ok(Date.now() - began < 12_000, "it doesn't wait for a holder that is gone")
+})
+
 test("a folder too deep for the holder to listen in is a refusal, not a silent loop", { skip: windows && "names there don't depend on the folder" }, async (t) => {
   const { records, at } = received(path.join(folder(t), "deep".repeat(30)), "c1", "echo x")
   startHolder(at)

@@ -12,7 +12,7 @@ import { _electron, expect, type ElectronApplication, type Page } from "@playwri
 import { openPeople } from "../../../server/src/people.ts"
 import { serve } from "../../../server/src/routes.ts"
 import { openServer } from "../../../server/src/storage.ts"
-import { folder } from "../../../runner/test/helpers.ts"
+import { folder, until } from "../../../runner/test/helpers.ts"
 
 const main = path.join(import.meta.dirname, "..", ".."), password = "a password of Ana's"
 const program = createRequire(import.meta.url)("electron") as unknown as string

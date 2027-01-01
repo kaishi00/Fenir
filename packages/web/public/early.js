@@ -10,3 +10,10 @@ try {
 } catch {
   // Without it, Fenir starts in its own colors.
 }
+// The same for the language and which way it is read. words.ts saves it.
+try {
+  const { lang, dir } = JSON.parse(localStorage.getItem("fenir.page"))
+  Object.assign(document.documentElement, { lang, dir })
+} catch {
+  // English until the app knows better.
+}
