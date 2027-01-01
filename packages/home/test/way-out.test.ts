@@ -74,6 +74,7 @@ test("what isn't a request to pass on is refused, and a site that doesn't answer
   const { plain, tunnel } = await setup(t)
   assert.equal((await plain("/")).status, 400)
   assert.equal((await plain("https://site.example/")).status, 400)
+  assert.equal((await plain("http://site.example:0/")).status, 400) // it would be asked at 80
   for (const to of ["site.example", "site.example:0", "site.example:99999", ":80"]) assert.match(await tunnel(to), /^HTTP\/1\.1 400 /, to)
   assert.equal((await plain("http://site.example:1/")).status, 502)
   assert.match(await tunnel("site.example:1"), /^HTTP\/1\.1 502 /)

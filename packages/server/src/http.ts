@@ -10,6 +10,7 @@ import { openAway, type AwayOpen, type Options as AwayOptions } from "./away/ope
 import { Wire } from "./away/wire.ts"
 import { askPerson, openApprovals, type Approvals } from "./approvals.ts"
 import { openViews, type Views } from "./views.ts"
+import { openReaches } from "./browser-reach.ts"
 import { openBrowser, type BrowserOf } from "./browser.ts"
 import { browserTool } from "./browser-tool.ts"
 import { openChats, type Chats } from "./chats.ts"
@@ -154,7 +155,10 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const long = openLong(server, chats, (a, chat) => answers.left(a, chat), o.now, (...of) => pages.open(...of))
   const names = openNames(server), pages: Pages = openPages(chats, long.save, openOutside(openHome({ networks: onWeb.home }), { names: names.all, also: o.openAt }), o.now, onWeb.draws)
   const jobs = openJobs(server, chats, commands, runnerAsks, o)
-  const browser = openBrowser(chats, commands, runnerAsks, onWeb.home), approvals = openApprovals(chats, o.now), views = openViews({
+  const browser = openBrowser(chats, commands, runnerAsks, onWeb.home, openReaches(server, {
+    saved: () => ({ home: "closed", administer: false }), // nobody can set it yet
+    port: () => (web.address() as AddressInfo | null)?.port, doors: names.doors,
+  })), approvals = openApprovals(chats, o.now), views = openViews({
     // A picture can say that the browser was given back when the answer to that was lost.
     watch: (a, chat, send, signal) => browser.watch(a, chat, (p) => { if (p.turn === "bot") tasks.gaveBack(a, chat); return send(p) }, signal),
   }, o)
