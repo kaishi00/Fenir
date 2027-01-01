@@ -147,6 +147,15 @@ describe("a skill in a chat", { tags: ["skill.use"] }, () => {
     assert.equal(h.a.ai.notes.at(-1)!.join().match(/<skill name/g)!.length, 5)
   })
 
+  test("a model with little room opens as many as it has room for, and hears why there are no more", async (t) => {
+    const h = await home(t, { small: 8000 }), chat = await h.open()
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "stand-in-small" } })
+    for (const n of [1, 2, 3]) { await h.add(`way-${n}`, "Mind this step well. ".repeat(350)); h.a.ai.next.push({ name: "skill", input: { do: "open", name: `way-${n}` } }) }
+    const m = await h.say(chat, "All of them")
+    assert.equal(m.state, "done")
+    assert.match(given(last(h.a)).at(-1)!, /no room for more skills/)
+  })
+
   test("a search says when it found more, and gives those too", async (t) => {
     const h = await home(t), chat = await h.open(), names = Array.from({ length: 7 }, (_, i) => `${i % 2 ? "baking" : "grilling"}-${i}`), look = async (part?: number) => { h.a.ai.next.push({ name: "skill", input: { do: "find", words: "baking grilling", ...(part ? { part } : {}) } }); await h.say(chat, "Look"); return given(last(h.a)).at(-1)! }
     for (const n of names) await h.add(n)

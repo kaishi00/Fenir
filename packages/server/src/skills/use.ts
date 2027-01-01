@@ -46,7 +46,7 @@ export function writing(db: Db, chat: string): { id: string; start: number } {
 /** What a test tries. `standsOut`: how much one has to, to go along with a message by itself, see find.ts. `heading`: what a bot is told about when to use them. */
 export type Tried = { listed?: number; standsOut?: number; heading?: typeof heading }
 /** `has`: the tools that Fenir has now, by name. */
-export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meaning?: Meaning, o: { now?: () => number; skills?: Tried } = {}) {
+export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meaning?: Meaning, o: { now?: () => number; skills?: Tried; /** The tokens that the model of a chat has room for. */ roomOf?: (a: Access, chat: string) => number } = {}) {
   const { now = Date.now } = o, { listed: mostListed = listed, standsOut, heading: says = heading } = o.skills ?? {}
   const from = "FROM skills s JOIN skill_bots b ON b.skill = s.id WHERE b.bot = ?1 AND s.off = 0"
   /** Those that a bot can use now, one at a time, since most of what asks needs only a few. Whoever stops early has to close it, as `take`, `some` and `find` do: an open one locks the database. `rest`: which of them, and in what order. */
@@ -113,6 +113,9 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
     const there = db.prepare("SELECT p.message, p.skill FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created >= ? AND p.skill IS NOT NULL").all(chat, now_.start).map((r) => ({ message: r.message as string, ref: JSON.parse(r.skill as string) as SkillRef }))
     const picked = path === main && part === 1 && db.prepare("SELECT 1 FROM skill_picks s JOIN messages m ON m.id = s.message WHERE m.chat = ? AND m.created >= ? AND s.skill = ?").get(chat, now_.start, s.id)
     if (picked || there.some((x) => "open" in x.ref && x.ref.open === s.id && x.ref.path === path && x.ref.part === part)) throw new Refused("This is open in this chat already. Follow it from there.")
+    // A model takes only so much at once, and an answer that got more would fail. So it is by the model's room, and by no number of skills.
+    const mine = there.flatMap((x) => (x.message === now_.id && "open" in x.ref ? [x.ref.size] : []))
+    if (mine.length && [...mine, estimate(text)].reduce((n, x) => n + x, 0) > (o.roomOf?.(a, chat) ?? Infinity) / 2) throw new Refused("This model has no room for more skills beside those that you opened for this. Go on with them, and tell the person if the work needs this one: a model with more room can take it too.")
     if (path === main && part === 1) used(db, s, bot, "bot")
     return { text: `Opened ${s.name}.`, skill: ref }
   }
@@ -148,7 +151,7 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
       const refs = db.prepare("SELECT p.skill FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created >= ? AND p.skill IS NOT NULL").all(chat, start).map((r) => JSON.parse(r.skill as string) as SkillRef)
       if (refs.some((r) => "saved" in r && r.saved === skill)) return true
       const has = new Set(refs.flatMap((r) => ("open" in r && r.open === skill && r.path === main ? [r.part] : [])))
-      if (openIn(db, chat, start).includes(skill)) has.add(1)
+      if (db.prepare("SELECT 1 FROM skill_picks s JOIN messages m ON m.id = s.message WHERE m.chat = ? AND m.created >= ? AND s.skill = ?").get(chat, start, skill)) has.add(1)
       for (let part = 1; opened(db, skill, main, part) !== undefined; part++) if (!has.has(part)) return false
       return true
     },

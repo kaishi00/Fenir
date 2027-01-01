@@ -29,7 +29,7 @@ What waits for web search and files is E2, and nothing else. Skills in tasks, an
 | What `/learn` adds, with that one message only: the note and the tool `save_skill` | 650 |
 | Requests that nobody asked for | None. A change that takes a summary away has one made again when its chat is next used |
 | Wait before an answer, with 1,000 skills | 5 ms for 95 of 100 messages |
-| Opened in one answer, or picked for a message | As many as the work needs. A message that is too long for the model with them is refused, and says so |
+| Opened in one answer, or picked for a message | As many as the work needs. Only a model with little room gets no more in one answer than half of that holds, since the answer would fail. A message that is too long for the model with them is refused, and says so |
 | One reading of a skill | 5,000 tokens, or a quarter of the model's room if that is less |
 
 ---

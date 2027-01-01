@@ -95,12 +95,14 @@ describe("a bot looks back and suggests a skill", { tags: ["skill.save"] }, () =
   })
 
   test("a long one can be saved, and is changed only once all its parts were read", async (t) => {
-    const h = await home(t), long = Array.from({ length: 1500 }, (_, i) => `${i}. Do step ${i} of the work.`).join("\n"), change = { name: "long-work", text: `${long}\nThen rest.` }
+    const h = await home(t), long = Array.from({ length: 1800 }, (_, i) => `${i}. Do step ${i} of the work.`).join("\n"), change = { name: "long-work", text: `${long}\nThen rest.` }
     await h.add("long-work", { instructions: long })
+    await h.uses({ do: "open", name: "long-work", part: 2 }, "Look")
+    assert.match((await h.uses(change)).heard, /all its parts/)
     await h.uses({ do: "open", name: "long-work" }, "Look")
     assert.match((await h.uses(change)).heard, /all its parts/)
-    for (let part = 2; part <= partsOf(long).length; part++) await h.uses({ do: "open", name: "long-work", part }, "Go on")
-    assert.ok(partsOf(long).length > 1)
+    for (let part = 3; part <= partsOf(long).length; part++) await h.uses({ do: "open", name: "long-work", part }, "Go on")
+    assert.ok(partsOf(long).length > 2)
     await h.keeps(change)
     assert.match(await h.whole((await h.list())[0]!.id), /Then rest\./)
   })

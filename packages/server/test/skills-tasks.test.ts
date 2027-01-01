@@ -37,12 +37,13 @@ describe("skills in a task", { tags: ["skill.use"] }, () => {
   })
 
   test("one that the bot starts works with what the person picked for the message that led to it", async (t) => {
-    const h = await home(t), s = await h.add("trip-plan"), id = randomUUID()
+    const h = await home(t), names = ["trip-plan", "packing", "letters", "budget", "photos"], all: Skill[] = [], id = randomUUID()
+    for (const n of names) all.push(await h.add(n))
     h.a.ai.next.push({ name: "start_task", input: { title: "The trip", goal: "say Planned" } })
-    await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id, text: "Plan it", skills: [s.id] })
+    await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id, text: "Plan it", skills: all.map((s) => s.id) })
     await until("the task to be done", async () => (await h.a.ok(h.ana, "GET", "/v1/tasks")).tasks[0]?.task.state === "done")
     const asked = h.a.ai.asked.findIndex((r) => r.system.includes("# The task"))
-    assert.match(h.a.ai.notes[asked]!.join(), /Do trip-plan with care/)
+    assert.deepEqual([...h.a.ai.notes[asked]!.join().matchAll(/Do (\S+) with care/g)].map((m) => m[1]), names)
   })
 
   test("a skill that isn't there starts no task", async (t) => {

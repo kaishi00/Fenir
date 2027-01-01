@@ -53,7 +53,7 @@ export function taskTools(chats: Chats, tasks: Tasks, there: (a: Access, chat: s
         const what = text(input, "then")
         // Or it could go on like that for ever, with nobody there.
         if (what && !asked(db, chat, now.created)) throw new Refused('The person hasn\'t written since you began this. Start it without "then", and tell them what you would do after it.')
-        const led = askedBefore(db, chat, now.created), skills = db.prepare("SELECT DISTINCT p.skill FROM skill_picks p JOIN skills s ON s.id = p.skill AND s.off = 0 JOIN skill_bots b ON b.skill = s.id AND b.bot = ? WHERE p.message IN (SELECT value FROM json_each(?)) LIMIT 3").all(chats.get(a, chat).bot, JSON.stringify(led)).map((r) => r.skill as string) // what the person picked for this is for the task too
+        const led = askedBefore(db, chat, now.created), skills = db.prepare("SELECT p.skill FROM skill_picks p JOIN skills s ON s.id = p.skill AND s.off = 0 JOIN skill_bots b ON b.skill = s.id AND b.bot = ? WHERE p.message IN (SELECT value FROM json_each(?)) GROUP BY p.skill ORDER BY min(p.rowid)").all(chats.get(a, chat).bot, JSON.stringify(led)).map((r) => r.skill as string) // what the person picked for this is for the task too
         tasks.start(a, { id, ...(what ? { next: { together: now.id, what } } : {}), from: chat, title: text(input, "title"), goal: text(input, "goal"), asked: led, skills, outside: markOf(db, now.id) > 0 })
         return { text: `Started: ${codeOf(id)}. The person can open it. What comes of it arrives here by itself, so don't wait for it.${what ? " You are asked to go on once all of them have ended." : ""}`, did: { kind: "task", id } }
       },
