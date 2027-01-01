@@ -81,6 +81,10 @@ $path = $env:PATH
 $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File release\fenir-0.0.1-windows-x64\scripts\setup\server.ps1 -Owner $sid
 if ($LASTEXITCODE) { throw 'It could not be installed again.' }
+# Another person's update leaves the commands with the account it was installed for.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File release\fenir-0.0.1-windows-x64\scripts\setup\server.ps1
+if ($LASTEXITCODE) { throw 'Another account could not update it.' }
+if ((Get-ScheduledTask -TaskPath '\Fenir\' -TaskName Runner).Actions[0].Arguments -notlike "*$local*") { throw "The update gave the owner's commands to another account." }
 $env:PATH = $path
 if (-not (Test-Path "$env:ProgramFiles\Fenir\*\release.json")) { throw "That wasn't the release." }
 if ((Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8420/).Content -notmatch '<title>') { throw "The web app isn't there." }

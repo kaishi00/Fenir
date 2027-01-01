@@ -1,17 +1,19 @@
 # Installs Fenir's server on Windows under an identity of its own, and beside it the runner that works for its
-# owner, under the owner's account. So what the owner's bots run can't read the household's data. The server starts
-# with the computer, and the runner when the owner signs in. Run it in an ordinary window of the owner's account, in a
-# release (scripts/release) or in the source after `pnpm install`, and again to update. remove.ps1 removes it. It asks for an administrator's approval:
+# owner, under the account that it is first run from. So what the owner's bots run can't read the household's data. The server starts
+# with the computer, and the runner when the owner signs in. Run it in an ordinary window of that account, in a
+# release (scripts/release) or in the source after `pnpm install`, and from any account to update. remove.ps1 removes it, and then another can install it for itself. It asks for an administrator's approval:
 #   powershell -ExecutionPolicy Bypass -File scripts\setup\server.ps1
-# -Owner, -Node and -Said are for the part that has the administrator's rights: the owner's SID, Node, and where it says how it went.
+# -Who, -Node and -Said are for the part that has the administrator's rights: the SID of who runs it, Node, and where it says how it went.
+# -Owner is the SID of the account to install it for, also if that was another one before.
 # With -Idle it ends with 3, and nothing changed, if something is at work. It ends with 4 if it went back to the version before.
-param([string]$Owner, [string]$Node, [string]$Said, [switch]$Idle)
+param([string]$Owner, [string]$Who, [string]$Node, [string]$Said, [switch]$Idle)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $from = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $data = Join-Path $env:ProgramData 'Fenir'
 $programs = Join-Path $env:ProgramFiles 'Fenir'
 $at = 'http://127.0.0.1:8420'
+. (Join-Path $PSScriptRoot 'owner.ps1')
 
 function Get-Ours { Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { "$($_.ExecutablePath)".StartsWith("$programs\", 'OrdinalIgnoreCase') } }
 # What the runner has started goes on meanwhile, and the new one finds it. So only these two are ended, and not their tasks.
@@ -31,7 +33,8 @@ $busy = $false
 $wentBack = $false
 
 function Install-Fenir {
-  $theirs = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$Owner" -ErrorAction SilentlyContinue).ProfileImagePath
+  if (-not $Owner) { $script:Owner = Get-Owner; if (-not $Owner) { $script:Owner = $Who } }
+  $theirs = Get-Home $Owner
   if (-not $theirs) { throw 'This account has no folder of its own on this computer. Sign in with it once.' }
   # Windows makes this identity from the task's name. Only the server's task has it, and no other program of the system.
   $identity = [regex]::Match((& schtasks.exe /showsid /tn '\Fenir\Server' | Out-String), 'S-1-5-87-[\d-]+').Value
@@ -177,8 +180,8 @@ if ($Said) {
   exit $code
 }
 
-$who = [Security.Principal.WindowsIdentity]::GetCurrent()
-$admin = ([Security.Principal.WindowsPrincipal]$who).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$me = [Security.Principal.WindowsIdentity]::GetCurrent()
+$admin = ([Security.Principal.WindowsPrincipal]$me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $release = Test-Path (Join-Path $from 'release.json')
 if (-not $Node) { $Node = if ($release) { Join-Path $from 'node.exe' } else { & node -p process.execPath } }
 if (-not (Test-Path (Join-Path $from 'node_modules'))) { throw 'Run "pnpm install" in the Fenir folder first.' }
@@ -188,10 +191,10 @@ if ($release) { & $Node (Join-Path $PSScriptRoot 'links.ts') $from; if ($LASTEXI
 & $Node (Join-Path $from 'packages\runner\src\main.ts') check | Out-Null
 if ($LASTEXITCODE) { & (Join-Path $PSScriptRoot 'windows.ps1') -Node $Node }
 
-if (-not $Owner) { $Owner = $who.User.Value }
+if (-not $Who) { $Who = $me.User.Value }
 if ($admin) { Install-OrGoBack } else {
   $Said = [IO.Path]::GetTempFileName()
-  try { $asked = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Owner $Owner -Node `"$Node`" -Said `"$Said`""
+  try { $asked = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" $(if ($Owner) { "-Owner $Owner" } else { "-Who $Who" }) -Node `"$Node`" -Said `"$Said`""
     $lines = Get-Content $Said } finally { Remove-Item $Said }
   if ($asked.ExitCode) { throw "$lines" }
   $lines

@@ -46,9 +46,9 @@ if [ "$(readlink /usr/local/bin/fenir || true)" = "$app/scripts/setup/fenir.sh" 
 # Last, since these files say whose account it worked for, which another try after a cut needs.
 forget() {
   if [ "$system" = Linux ]; then
-    for unit in fenir-household.path fenir-household.service fenir.service fenir-runner.service; do rm -f "/etc/systemd/system/$unit"; done
+    for unit in fenir-update.path fenir-update.service fenir-household.path fenir-household.service fenir.service fenir-runner.service; do rm -f "/etc/systemd/system/$unit"; done
     systemctl daemon-reload
-  else rm -f /Library/LaunchDaemons/dev.fenir.server.plist /Library/LaunchDaemons/dev.fenir.runner.plist
+  else rm -f /Library/LaunchDaemons/dev.fenir.update.plist /Library/LaunchDaemons/dev.fenir.server.plist /Library/LaunchDaemons/dev.fenir.runner.plist
   fi
 }
 
