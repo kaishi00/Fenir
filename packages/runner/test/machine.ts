@@ -46,13 +46,15 @@ export async function machine(t: Pick<TestContext, "after">, o: { shell?: string
   const halt = async () => { if (server && server.exitCode === null && server.signalCode === null) { const over = once(server, "exit"); server.kill("SIGKILL"); await over } }
 
   const open = new Set<net.Socket>()
-  let reachable = true, met = 0
+  let reachable = true, met = 0, held: (() => void)[] | undefined
   const line = net.createServer((from) => {
     met++
     if (!reachable) return void from.destroy()
     const to = net.connect(inside, "127.0.0.1")
     for (const s of [from, to]) { open.add(s); s.on("error", () => {}); s.on("close", () => { open.delete(s); from.destroy(); to.destroy() }) }
-    from.pipe(to).pipe(from)
+    const join = () => { from.pipe(to).pipe(from) }
+    if (held) held.push(join)
+    else join()
   }).listen(0, "127.0.0.1")
   await once(line, "listening")
   await start()
@@ -69,6 +71,8 @@ export async function machine(t: Pick<TestContext, "after">, o: { shell?: string
     /** Every connection to it is lost, and with `for good` it can't be reached until it is `back`. */
     cut(forGood = false): void { reachable = !forGood; cut() },
     back(): void { reachable = true },
+    /** It answers who comes now only once what this gives is called. */
+    hold(): () => void { const all = held = [] as (() => void)[]; return () => { held = undefined; for (const join of all) join() } },
     /** The connections that there are stay open, and nothing comes through them any more. */
     stall(): void { for (const s of open) { s.unpipe(); s.pause() } },
     /** How often someone tried to reach it. */

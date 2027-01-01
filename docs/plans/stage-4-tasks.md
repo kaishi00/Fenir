@@ -216,7 +216,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - **A stop stays** until the machine says that it is over there, also after Fenir started anew. The card says that it isn't confirmed. The person can stop waiting for it: then how it ended is unknown, and Fenir still goes on trying.
 - **A folder there goes only once its result is saved here.** If the connection is lost just then, the next command there removes it.
 - **A runner that comes back** gives such a command a new holder, which follows it. One that wasn't seen there yet could still start, so the server is asked first.
-- **A machine without an ordinary shell,** such as a router, gets the command as it is. If the connection is lost there, how it ended is unknown.
+- **A machine without an ordinary shell,** such as a router, gets the command as it is, and only once it let Fenir in and the server said then that it still may run. If the connection is lost there, how it ended is unknown.
 - **A question names the machine and shows the command.** "Always on this machine" counts for one bot until it is taken back or the machine is removed.
 
 ### Values

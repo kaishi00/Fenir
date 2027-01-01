@@ -12,7 +12,7 @@ import path from "node:path"
 import { isId, type Away, type Command, type MachineAt, type Outcome } from "@fenir/protocol"
 import { keptOfBeginning, keptOfEnd } from "./output.ts"
 import { writeDurable } from "./records.ts"
-import { noSsh, sshTo, startSsh, whyNot, writeKnown } from "./ssh.ts"
+import { gated, noSsh, sshTo, startSsh, whyNot, writeKnown } from "./ssh.ts"
 
 type By = "person" | "timeout" | "shutdown" | "disk"
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -322,10 +322,7 @@ async function holdPlain(o: Far, m: MachineAt, known: string): Promise<void> {
   const stopping = (x: By) => { if (x !== "shutdown") { by ??= x; end() } }, asked = o.asked.then((x) => { stopping(x); return x === "shutdown" ? new Promise<never>(() => {}) : undefined })
   const begun = Date.now()
   for (let tries = 0; ; tries++) {
-    await untilAllowed(o.recordDir, tries ? 0 : begun, () => by !== undefined)
-    if (by) return o.save({ kind: "stopped", by: "person" })
-    setAway(o.recordDir, tries ? "before" : undefined)
-    const outcome = await plainOnce(o, m, known, stopping, () => by, (kill) => { end = kill })
+    const outcome = await plainOnce(o, m, known, tries ? 0 : begun, stopping, () => by, (kill) => { end = kill })
     if (outcome) { setAway(o.recordDir); return o.save(outcome) }
     setAway(o.recordDir, "before")
     await Promise.race([wait(pause(tries)), asked])
@@ -333,17 +330,35 @@ async function holdPlain(o: Far, m: MachineAt, known: string): Promise<void> {
   }
 }
 /** Nothing: it couldn't be reached, so nothing was sent. */
-async function plainOnce(o: Far, m: MachineAt, known: string, stopping: (by: By) => void, by: () => By | undefined, ends: (kill: () => void) => void): Promise<Outcome | undefined> {
+async function plainOnce(o: Far, m: MachineAt, known: string, begun: number, stopping: (by: By) => void, by: () => By | undefined, ends: (kill: () => void) => void): Promise<Outcome | undefined> {
   const log = path.join(o.recordDir, "ssh.log"), output = fs.openSync(path.join(o.recordDir, "output.log"), "w", 0o600), says = () => { try { return fs.readFileSync(log, "utf8") } catch { return "" } }
-  const child = startSsh(["-E", log, ...sshTo(m, { runner: o.runner, known, set: ["LogLevel=DEBUG1"] }), o.command.command])
+  // It may send the command only once `send` is there, after the machine let it in and the server said that it still may.
+  const gate = path.join(o.recordDir, "gate"), g = gated(gate)
+  fs.rmSync(gate, { recursive: true, force: true })
+  fs.mkdirSync(gate, { mode: 0o700 })
+  const child = startSsh(["-E", log, ...sshTo(m, { runner: o.runner, known, set: ["LogLevel=DEBUG1", ...g.set] }), o.command.command], g.env)
+  if (child.pid) fs.writeFileSync(path.join(gate, "ssh"), String(child.pid))
+  let gone = false, waits = false
+  child.on("exit", () => { gone = true; fs.rmSync(gate, { recursive: true, force: true }) }) // not before, or it would send it
   let missing = false, sent = false, from = Date.now()
   ends(() => child.kill())
   child.stdin!.on("error", () => {})
   child.stdin!.end()
   for (const s of [child.stdout!, child.stderr!]) s.on("data", (d: Buffer) => { try { fs.writeSync(output, d) } catch { /* no room for it, but how it ended still counts */ } })
   const look = () => { if (!sent && /^debug1: Sending command/m.test(says())) { sent = true; from = Date.now(); setAway(o.recordDir) } }
+  const meet = async () => {
+    waits = true
+    await untilAllowed(o.recordDir, begun, () => gone || by() !== undefined)
+    if (gone || by()) return // who stopped it also ended SSH
+    fs.writeFileSync(path.join(gate, "send"), "")
+    from = Date.now()
+    waits = false
+  }
+  let met = false
   const clock = setInterval(() => { // its own time begins when it is sent
     look()
+    if (!met && fs.existsSync(path.join(gate, "met"))) { met = true; void meet() }
+    if (waits) return
     if (sent ? Date.now() - from > o.command.timeoutMs : Date.now() - from > answerMs) { if (sent) stopping("timeout"); else child.kill() }
   }, 300)
   const code = await new Promise<number | null>((r) => { child.on("close", r); child.on("error", (e) => { missing = (e as NodeJS.ErrnoException).code === "ENOENT"; r(null) }) })

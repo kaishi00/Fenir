@@ -27,7 +27,12 @@ export function sshTo(m: MachineAddress, o: { runner: string; known: string; set
 }
 /** The file for `known`. */
 export function writeKnown(file: string, key: string): void { fs.writeFileSync(file, `fenir ${key}\n`, { mode: 0o600 }) }
-export const startSsh = (args: string[]): ChildProcess => spawn("ssh", args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, cwd: os.homedir(), env: { ...process.env, SSH_ASKPASS_REQUIRE: "never", LC_ALL: "C" } })
+export const startSsh = (args: string[], env: Record<string, string> = {}): ChildProcess => spawn("ssh", args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, cwd: os.homedir(), env: { ...process.env, SSH_ASKPASS_REQUIRE: "never", LC_ALL: "C", ...env } })
+/** For `set`: SSH runs gate.ts between being let in and sending the command. Its paths come from `env`, so that no shell has to read them. */
+export const gated = (dir: string) => ({
+  set: ["PermitLocalCommand=yes", `LocalCommand=${process.platform === "win32" ? `""%%FENIR_NODE%%" "%%FENIR_GATE%%" "%%FENIR_AT%%" ${process.pid}"` : `exec "$FENIR_NODE" "$FENIR_GATE" "$FENIR_AT" ${process.pid}`}`],
+  env: { FENIR_NODE: process.execPath, FENIR_GATE: path.join(import.meta.dirname, "gate.ts"), FENIR_AT: dir },
+})
 
 export const noSsh = "The program ssh isn't installed on Fenir's computer"
 /** Why SSH itself failed, for people. */

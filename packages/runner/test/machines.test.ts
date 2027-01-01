@@ -10,7 +10,7 @@ import { CantDo } from "../src/asks.ts"
 import { away, holdFar, letBegin } from "../src/far.ts"
 import { askToStop, startHolder } from "../src/holder.ts"
 import { wholeOutput } from "../src/output.ts"
-import { look, suggestions } from "../src/ssh.ts"
+import { gated, look, suggestions } from "../src/ssh.ts"
 import { folder, holderFile, kill, lines, received, tally, until } from "./helpers.ts"
 import { machine, noMachine } from "./machine.ts"
 
@@ -240,6 +240,44 @@ test("a machine without an ordinary shell gets the command as it is, and a lost 
   await until("it to wait", () => away(three.at) === "before")
   m.back()
   assert.deepEqual((await three.end()).outcome, { kind: "ended", exitCode: 3 })
+})
+
+test("what SSH runs before it sends a command waits, whatever its folder is called, also as Windows starts it", { tags: ["machine.ask"] }, async (t) => {
+  const at = path.join(folder(t), "it's a 100% & own"), { set, env } = gated(at), line = set[1]!.slice("LocalCommand=".length).replaceAll("%%", "%"), more = { stdio: "inherit", env: { ...process.env, ...env } } as const
+  fs.mkdirSync(at)
+  const gate = process.platform === "win32" ? spawn("cmd.exe", ["/c", line], { ...more, windowsVerbatimArguments: true }) : spawn("/bin/sh", ["-c", line], more), over = new Promise<number | null>((r) => gate.on("exit", r))
+  await until("it to wait", () => fs.existsSync(path.join(at, "met")))
+  await new Promise((r) => setTimeout(r, 300))
+  assert.equal(gate.exitCode, null)
+  fs.writeFileSync(path.join(at, "send"), "")
+  assert.equal(await over, 0)
+})
+
+test("one without an ordinary shell gets the command only once it let Fenir in and the server then said again that it may", { skip, tags: ["machine.lost", "machine.ask"] }, async (t) => {
+  const dir = folder(t), shell = path.join(dir, "router"), file = path.join(dir, "ran")
+  fs.writeFileSync(shell, `#!/bin/sh\necho "$SSH_ORIGINAL_COMMAND" >> "${file}"\n`, { mode: 0o755 })
+  const { m, run, give, lets } = await pair(t, { shell }), at: MachineAt = { ...m.at("router"), plain: true }
+  lets.now = false
+  const on = m.hold(), c = run("c1", "one", {}, at), stopped = run("c2", "two", {}, at)
+  await new Promise((r) => setTimeout(r, 5500)) // what was said at its start counts no longer
+  on()
+  for (const x of [c, stopped]) await until("it to ask", () => away(x.at) === "ready")
+  await new Promise((r) => setTimeout(r, 1000))
+  assert.equal(fs.existsSync(file), false)
+  await askToStop(stopped.at, "person")
+  assert.deepEqual((await stopped.end()).outcome, { kind: "stopped", by: "person" })
+  letBegin(c.at)
+  assert.deepEqual((await c.end()).outcome, { kind: "ended", exitCode: 0 })
+  assert.equal(fs.readFileSync(file, "utf8"), "one\n")
+  // Who asks is gone: SSH ends too, and sends nothing.
+  const wait = m.hold(), held = give("c3", "three", {}, at), asks = holder(held.at)
+  await new Promise((r) => setTimeout(r, 5500))
+  wait()
+  await until("it to ask", () => away(held.at) === "ready")
+  const ssh = Number(fs.readFileSync(path.join(held.at, "gate", "ssh"), "utf8"))
+  asks.kill("SIGKILL")
+  await until("SSH to end", () => { try { process.kill(ssh, 0); return false } catch { return true } })
+  assert.equal(fs.readFileSync(file, "utf8"), "one\n")
 })
 
 test("the runner for everyone else uses no machine, whatever it is sent", { skip, tags: ["machine.owner"] }, async (t) => {
