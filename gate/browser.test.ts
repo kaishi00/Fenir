@@ -34,7 +34,7 @@ try() { if "$@" 2>/dev/null; then :; else echo "no $1"; fi; }
   try cat ${them.data}/cookies; try cat ${them.own}/tabs.json; try ls ${them.own}; try socat -u UNIX-CONNECT:${them.wayOut} -; try touch ${them.data}/planted; } > ${me.data}/found
 `
     fs.writeFileSync(program, script.replace("$OUT", "/run/way-out"), { mode: 0o755 })
-    await assert.rejects(startChromium({ folder: path.dirname(path.dirname(me.own)), wayOut: me.wayOut, check: async () => undefined }, me.own, program), NoBrowser)
+    await assert.rejects(startChromium({ folder: path.dirname(path.dirname(me.own)), wayOut: me.wayOut, check: async () => undefined }, me.own, { program }), NoBrowser)
     const found = path.join(me.data, "found")
     assert.equal(fs.readFileSync(found, "utf8"), `${me.name}'s cookies\n${me.name}'s way out\n--- theirs\nno cat\nno cat\nno ls\nno socat\nno touch\n`)
     assert.equal(fs.existsSync(path.join(them.data, "planted")), false)

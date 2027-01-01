@@ -65,8 +65,9 @@ export function openPages({ folder, wayOut }: Pick<Place, "folder" | "wayOut">, 
     return own
   }
 
-  async function start(bot: string, folder: string): Promise<BrowserContext> {
+  async function start(bot: string, folder: string, anew: boolean): Promise<BrowserContext> {
     const own = await profile(folder), downloads = path.join(folder, "downloads"), webPreferences = { session: own, sandbox: true, contextIsolation: true, backgroundThrottling: false }
+    if (anew) { await own.clearStorageData(); await own.clearCache() }
     fs.rmSync(downloads, { recursive: true, force: true }) // what nobody took before it was stopped
     fs.mkdirSync(downloads, { recursive: true, mode: 0o700 })
     const wire = openWire(own, async () => {

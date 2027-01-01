@@ -6,6 +6,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { placesOf, startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page } from "./box.ts"
+import { cookiesOf, likeOf, openLedger, pack, put, putSession, sessionOf, siteOf as keptBy, unpack, type Ledger, type State } from "./state.ts"
 import { openKept, type Kept as KeptTabs } from "./kept.ts"
 import { NoBrowser, type Place } from "./place.ts"
 import { openSecrets, valuesIn, wordsIn, type Secrets } from "./secrets.ts"
@@ -96,7 +97,8 @@ type Chat = {
   given: (Given & { parts: Buffer[]; has: number }) | undefined; choosing: boolean
   gone: boolean
 }
-type Browser = { bot: string; own: string; context: Promise<BrowserContext> | undefined; kept: KeptTabs; chats: Map<string, Chat>; used: number; ending: Promise<unknown>; gone: boolean; /** Chromium is there, not only asked for. */ live: boolean }
+/** `read`: what was last read of each site, and `fresh` the sites whose pages were open since. `hidden`: pages that only read or write what sites keep. `moving`: how many read all of it just now. `changed`: something happened that a copy doesn't have yet. */
+type Browser = { ledger: Ledger; read: State["sites"]; fresh: Set<string>; hidden: Set<Page>; moving: number; changed: boolean; followers: Set<(s: State) => Promise<void>>; bot: string; own: string; context: Promise<BrowserContext> | undefined; kept: KeptTabs; chats: Map<string, Chat>; used: number; ending: Promise<unknown>; gone: boolean; /** Chromium is there, not only asked for. */ live: boolean }
 
 export type Kept = { bot: string; chats: string[] }
 
@@ -131,6 +133,8 @@ const longestSplit = 200
 const awayMs = 2 * 60_000
 /** For how long one waits until fewer run. */
 const patienceMs = 10 * 60_000
+/** How often it is looked at whether a copy of a browser has become old. */
+const copyMs = 3000
 /** How long after the person last did something in a page that they only touched a waiting bot goes on. They see it coming, and can stop it. */
 const quietMs = 30_000
 /** How long nobody may have used one before it is stopped for another: longer than a bot thinks between two steps. */
@@ -173,7 +177,7 @@ function wentWrong(e: unknown, acted: boolean): { done: "no" | "unknown"; why: s
 }
 
 /** `mostFile`: how many bytes a download can have. `most`: how many run at once. `idleMs`: how long one runs that nobody uses. `waitMs`: how long a bot waits for the person to hand the browser back. `start`: what starts a bot's browser, if not Chromium in a box. */
-export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; waitMs?: number; mostFile?: number; patienceMs?: number; restMs?: number; holdMs?: number; quietMs?: number; program?: string; start?: (bot: string, own: string) => Promise<BrowserContext> } = {}) {
+export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; waitMs?: number; mostFile?: number; patienceMs?: number; restMs?: number; holdMs?: number; quietMs?: number; program?: string; start?: (bot: string, own: string, anew: boolean) => Promise<BrowserContext> } = {}) {
   const { mostFile = 25 << 20, most = 2, idleMs = 10 * 60_000, waitMs = 30 * 60_000, patienceMs: patience = patienceMs, restMs: rest = restMs, holdMs = 10 * 60_000, quietMs: calm = quietMs } = o
   const browsers = new Map<string, Browser>(), secrets = new Map<string, Secrets>()
   const over = new AbortController()
@@ -193,7 +197,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     if (!botId.test(bot)) throw new NoBrowser("There is no such bot.")
     return browsers.getOrInsertComputed(bot, () => {
       const own = path.join(place.folder, "browser", bot)
-      return { bot, own, context: undefined, kept: openKept(own), chats: new Map(), used: Date.now(), ending: Promise.resolve(), gone: false, live: false }
+      return { ledger: openLedger(own), read: {}, fresh: new Set(), hidden: new Set(), moving: 0, changed: false, followers: new Set(), bot, own, context: undefined, kept: openKept(own), chats: new Map(), used: Date.now(), ending: Promise.resolve(), gone: false, live: false }
     })
   }
   function chatOf(b: Browser, id: string): Chat {
@@ -203,7 +207,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     })
   }
   /** What a page offered counts for a while too, since it is lost when the browser stops. */
-  const inUse = (b: Browser) => [...b.chats.values()].some((c) => c.using || c.watchers.size || c.standers.size || ((c.turn === "person" || c.files.size > 0 || c.coming.size > 0) && Date.now() - b.used < awayMs))
+  const inUse = (b: Browser) => b.moving > 0 || [...b.chats.values()].some((c) => c.using || c.watchers.size || c.standers.size || ((c.turn === "person" || c.files.size > 0 || c.coming.size > 0) && Date.now() - b.used < awayMs))
   /** Counts as used until it ends. */
   async function using<T>(b: Browser, c: Chat, run: () => Promise<T>): Promise<T> {
     c.using++
@@ -218,7 +222,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const now = c.open && !c.opening && b.context, old = b.kept.get(c.id), s = secretsOf(b.bot)
     // One that carries a secret isn't written down, only its site.
     const address = (t: Tab) => { const at = t.wants ?? t.page.url(); return s.hideIn(at) === at ? at : URL.parse(at)?.origin ?? "about:blank" }
-    b.kept.set(c.id, { page: c.page, turn: c.turn, ...(now ? { at: c.at, open: c.tabs.map(address) } : { at: old?.at ?? 0, open: old?.open ?? [] }) })
+    b.kept.set(c.id, { page: c.page, turn: c.turn, ...(now ? { at: c.at, open: c.tabs.map(address) } : { at: old?.at ?? 0, open: old?.open ?? [], ...(old?.sessions ? { sessions: old.sessions } : {}) }) })
+    b.changed = true
   }
   /** Nothing that the bot read before counts now. Saved before anyone hears the new number. */
   function next(b: Browser, c: Chat): void { c.page++; keep(b, c) }
@@ -244,6 +249,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       show(c)
     })
     page.on("domcontentloaded", () => show(c))
+    page.on("framenavigated", (f) => { if (f === page.mainFrame() && /^https?:/.test(f.url())) { const { origin } = new URL(f.url()); b.ledger.at(origin); b.fresh.add(origin); b.changed = true } })
     page.on("filechooser", () => { if (c.turn === "bot" && !c.choosing) c.notes.push("The page asks for a file. `attach` gives it one, with the reference of what you pressed.") })
     page.on("download", (d) => load(b, c, d))
     page.on("dialog", (d) => {
@@ -259,6 +265,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     tab.cdp = cdp
     if (c.standers.size || o.start) tab.target = await cdp.send("Target.getTargetInfo").then(({ targetInfo }) => targetInfo.targetId, () => undefined)
     show(c)
+    const like = o.start ? undefined : b.ledger.like() // in the app it is that computer
+    if (like) await cdp.send("Emulation.setUserAgentOverride", { userAgent: like.agent, acceptLanguage: like.language, platform: like.platform, ...(like.about ? { userAgentMetadata: like.about as never } : {}) }).catch(() => {})
     cdp.on("Page.frameNavigated", ({ frame }) => { if (!frame.parentId && front(c) === tab && b.context) next(b, c) })
     await cdp.send("Page.enable").catch(() => {})
     if (inFront) await cast(c)
@@ -350,6 +358,9 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const { context } = b
     if (!context) return b.ending as Promise<void>
     for (const c of b.chats.values()) keep(b, c)
+    // Whoever keeps a copy gets the last of it, as long as it can be read.
+    if (b.followers.size && b.live) await share(b).catch(() => {})
+    if (b.context !== context) return b.ending as Promise<void>
     ended(b)
     await (b.ending = context.then((x) => x.close()).catch(() => {}))
   }
@@ -423,13 +434,19 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const left = await room(b, end)
       const context = await (async () => {
         if (over.signal.aborted || b.gone) throw new NoBrowser("Fenir is closing.")
-        return o.start ? o.start(b.bot, b.own) : startChromium(place, b.own, o.program)
+        const arrived = b.ledger.arrived()
+        const context = await (o.start ? o.start(b.bot, b.own, !!arrived) : startChromium(place, b.own, { ...(o.program ? { program: o.program } : {}), anew: !!arrived, like: b.ledger.like() }))
+        if (arrived) {
+          try { await hiddenly(b, context, (page) => put(context, page, arrived)) } catch (e) { await context.close().catch(() => {}); throw e }
+          b.ledger.isIn()
+        }
+        return context
       })().catch((e) => { left(); throw e }), [first] = context.pages()
       // It was stopped before it was there. Whoever did that waits for it, and closes it.
       if (b.context === start) b.live = true
       context.on("close", () => { left(); if (b.context === start) ended(b) })
       // The first one stays, so that Chromium does too. One that no tab is known to have opened belongs to nobody.
-      context.on("page", (p) => { setTimeout(() => { if (p !== first && ![...b.chats.values()].some((c) => c.tabs.some((t) => t.page === p))) void p.close().catch(() => {}) }, 2000).unref() })
+      context.on("page", (p) => { setTimeout(() => { if (p !== first && !b.hidden.has(p) && ![...b.chats.values()].some((c) => c.tabs.some((t) => t.page === p))) void p.close().catch(() => {}) }, 2000).unref() })
       return context
     })
     starting = start.catch(() => {})
@@ -448,9 +465,10 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       c.opening = true
       try {
         const loads: Promise<unknown>[] = []
-        for (const address of open) {
-          const page = await context.newPage(), web = webAddress(address)
+        for (const [i, address] of open.entries()) {
+          const page = await context.newPage(), web = webAddress(address), own = k!.sessions?.[i]
           await adopt(b, c, page, false, web)
+          if (own && web) await putSession(page, own)
           loads.push(web ? page.goto(web, { timeout: loadMs, waitUntil: "domcontentloaded" }).catch(() => {}) : Promise.resolve())
         }
         c.at = Math.min(k!.at, c.tabs.length - 1)
@@ -468,6 +486,97 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     })
     await c.open
     return context
+  }
+
+  // Moving, so that it goes on somewhere else
+
+  async function hiddenly<T>(b: Browser, context: BrowserContext, run: (page: Page) => Promise<T>): Promise<T> {
+    const page = await context.newPage()
+    b.hidden.add(page)
+    try { return await run(page) } finally { void page.close().catch(() => {}).then(() => b.hidden.delete(page)) }
+  }
+  /** All that it holds now. Sites that weren't open since the last time are as they were then. */
+  async function stateOf(b: Browser): Promise<State> {
+    b.moving++
+    try {
+      const waiting = b.context ? undefined : b.ledger.arrived(), secrets = secretsOf(b.bot).all()
+      if (waiting) return { ...waiting, chats: b.kept.all(), secrets }
+      if (!b.context && !fs.existsSync(path.join(b.own, "data"))) return { cookies: [], sites: {}, chats: b.kept.all(), secrets }
+      const context = await contextOf(b)
+      b.changed = false
+      const open = new Set([...b.chats.values()].flatMap((c) => c.tabs.map((t) => URL.parse(t.page.url())?.origin)))
+      return await hiddenly(b, context, async (page) => {
+        for (const origin of b.ledger.sites) {
+          if (b.read[origin] && !b.fresh.has(origin) && !open.has(origin)) continue
+          const site = await keptBy(page, origin)
+          if (!site) { if (b.read[origin]) b.read[origin] = { ...b.read[origin], lost: true }; else b.read[origin] = { local: {}, dbs: [], lost: true }; continue } // as it was the last time
+          b.read[origin] = site
+          b.fresh.delete(origin)
+        }
+        const like = o.start ? await likeOf(page) : b.ledger.like(), chats = b.kept.all()
+        for (const c of b.chats.values()) if (chats[c.id] && c.open && !c.opening) chats[c.id] = { ...chats[c.id]!, sessions: await Promise.all(c.tabs.map(async (t) => (t.dialog ? null : await sessionOf(t.page) ?? null))) }
+        // Whoever only touched a page has it no more where it goes on.
+        for (const c of b.chats.values()) if (c.light && chats[c.id]) chats[c.id] = { ...chats[c.id]!, turn: "bot" }
+        return { cookies: await cookiesOf(page), sites: Object.fromEntries(Object.entries(b.read).filter(([, s]) => s.lost || s.dbs.length || Object.keys(s.local).length)), chats, secrets, ...(like ? { like } : {}) }
+      })
+    } finally { b.moving-- }
+  }
+  async function share(b: Browser): Promise<void> {
+    const s = await stateOf(b)
+    await Promise.all([...b.followers].map((send) => send(s).catch(() => {})))
+  }
+  /** Sends a copy of all that a bot's browser holds whenever that has changed, until `signal`. So it can go on elsewhere if this computer is suddenly gone. */
+  async function follow(bot: string, send: (data: Buffer) => Promise<void>, signal: AbortSignal): Promise<void> {
+    const b = browserOf(bot), end = AbortSignal.any([signal, over.signal])
+    let last = "", cookies = "", size = 0
+    const give = async (s: State) => {
+      const text = JSON.stringify(s)
+      if (text === last) return
+      const data = pack(s)
+      await send(data)
+      last = text
+      size = data.length
+    }
+    b.followers.add(give)
+    try {
+      while (!end.aborted) {
+        if (b.live && b.context) {
+          const first = (await b.context.catch(() => undefined))?.pages()[0], now = first ? JSON.stringify(await cookiesOf(first).catch(() => [])) : cookies
+          if (b.changed || now !== cookies) { cookies = now; await share(b).catch(() => {}) }
+        }
+        // A large one goes less often, so that it doesn't keep the connection busy.
+        await pause(copyMs + size / 200, undefined, { signal: end }).catch(() => {})
+      }
+    } finally { b.followers.delete(give) }
+  }
+  /** Gives all that it holds, and ends here. */
+  async function leave(bot: string): Promise<Buffer> {
+    const b = browserOf(bot), s = await stateOf(b)
+    b.followers.clear()
+    await stop(b)
+    return pack(s)
+  }
+  /** What another one held goes on here, in place of whatever was here before. `epoch`: which move this is. */
+  async function arrive(bot: string, data: Buffer, epoch: number): Promise<void> {
+    const b = browserOf(bot), s = unpack(data)
+    b.followers.clear()
+    await stop(b)
+    b.ledger.arrive(data, s, epoch)
+    b.read = { ...s.sites }
+    b.fresh.clear()
+    secretsOf(bot).add(...s.secrets)
+    // Nothing that was read here or there before counts anymore.
+    const chats = Object.fromEntries(Object.entries(s.chats).map(([id, k]) => [id, { ...k, page: Math.max(k.page, b.chats.get(id)?.page ?? 0) + 1 }]))
+    b.kept.replace(chats)
+    const lost = Object.entries(s.sites).filter(([, x]) => x.lost).map(([origin]) => origin)
+    for (const id of Object.keys(chats)) chatOf(b, id).notes.push(`The browser went on on another computer, with its sign-ins and tabs.${lost.length ? ` Not all that these sites kept in it could come along, so they may ask to sign in again: ${lost.join(", ")}` : ""}`)
+    for (const c of b.chats.values()) {
+      const k = chats[c.id]
+      c.page = k?.page ?? c.page + 1
+      c.read = undefined
+      if (k && k.turn !== c.turn) { c.turn = k.turn; c.light = false; if (k.turn === "bot") c.back.resolve(); else { c.taken++; c.back = Promise.withResolvers() } }
+      show(c)
+    }
   }
 
   // What the bot reads
@@ -1011,7 +1120,9 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   idle.unref()
 
   return {
-    act, takeOver, handBack, input, touch, stand, watch, hold, take, give,
+    act, takeOver, handBack, input, touch, stand, watch, hold, take, give, follow, leave, arrive,
+    /** Which move brought this bot's browser here. */
+    epoch: (bot: string) => browserOf(bot).ledger.epoch(),
     /** Who has the browser in a chat, also when it isn't running. */
     turn: (bot: string, chat: string) => chatOf(browserOf(bot), chat).turn,
     /** The bots that have a profile here, each with the chats that had pages open. */
