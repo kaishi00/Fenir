@@ -224,6 +224,15 @@ test("from Home, what a bot needs in its browser opens that browser beside its c
   await expect(page.getByRole("complementary", { name: "Kiki’s browser" })).toBeVisible()
 })
 
+test("Home shows a bot that waits for its browser, with the way to give it back", { tag: "@browser.waits" }, async ({ page, open }) => {
+  const s = await switched(page, open)
+  s.did([{ kind: "browsed", yours: true }], true)
+  const chat = (await page.evaluate(async () => (await (await fetch("/v1/chats")).json()).chats as { id: string }[])).find((c) => c.id === "chat-2")!
+  s.tell({ kind: "chat", chat: { ...chat, n: 99_000, doing: "asks" } } as never)
+  await page.evaluate(() => { history.pushState(null, "", "/"); dispatchEvent(new PopStateEvent("popstate")) })
+  await expect(page.getByRole("article", { name: /^Kiki needs you/ }).getByRole("button", { name: "Go on without it" })).toBeVisible()
+})
+
 test("a chat says when its bot goes on because it got its browser back", { tag: "@browser.takeover" }, async ({ page, open }) => {
   const s = await switched(page, open), last = await page.evaluate(async () => (await (await fetch("/v1/chats/chat-2/messages")).json()).messages.at(-1))
   s.tell({ kind: "message", message: { id: "back-1", chat: "chat-2", n: last.n + 2000, created: last.created + 1, text: "", from: "fenir", card: { kind: "back" } } })

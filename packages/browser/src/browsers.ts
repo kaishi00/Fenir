@@ -282,19 +282,20 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const never = () => void download.cancel().catch(() => {}).then(() => download.delete()).catch(() => {})
     if (c.gone || c.turn === "person") return never()
     if (c.files.size + c.coming.size >= mostWaiting) { if (!c.notes.includes(tooMany)) c.notes.push(tooMany); return never() }
-    const { bavail, bsize } = fs.statfsSync(b.own)
-    if (bavail * bsize < leastFree) { if (!c.notes.includes(noRoom)) c.notes.push(noRoom); return never() }
-    let large = false, several = false
+    const isFull = () => { const { bavail, bsize } = fs.statfsSync(b.own); return bavail * bsize < leastFree }, full = () => { if (!c.notes.includes(noRoom)) c.notes.push(noRoom) }
+    if (isFull()) { full(); return never() }
+    let large = false, several = false, filled = false
     // Chromium doesn't say how much there is of which. More than one at a time is rare, and then all of them end.
     const watching = setInterval(() => {
-      try { large ||= fs.readdirSync(downloads(b)).some((f) => (fs.lstatSync(path.join(downloads(b), f), { throwIfNoEntry: false })?.size ?? 0) > mostFile) } catch { return }
+      try { if (filled ||= isFull()) return no(); large ||= fs.readdirSync(downloads(b)).some((f) => (fs.lstatSync(path.join(downloads(b), f), { throwIfNoEntry: false })?.size ?? 0) > mostFile) } catch { return }
       if (large) { several ||= [...b.chats.values()].reduce((n, x) => n + x.coming.size, 0) > 1; no() }
     }, 100)
     const done = (async () => {
       const failed = await download.failure().catch(() => "gone").finally(() => clearInterval(watching)), at = failed ? undefined : await download.path().catch(() => undefined), is = at === undefined ? undefined : fs.lstatSync(at, { throwIfNoEntry: false })
-      if (is?.isFile() && is.size <= mostFile && !c.gone) c.files.set(randomUUID(), { name, size: is.size, download })
+      if (!filled && is?.isFile() && is.size <= mostFile && !c.gone) c.files.set(randomUUID(), { name, size: is.size, download })
       else {
         await download.delete().catch(() => {})
+        if (filled) return full()
         const size = `larger than ${Math.floor(mostFile / 2 ** 20)} MB`
         say((large && !several) || (is && is.size > mostFile) ? `is ${size}, so it wasn't saved.` : large ? `wasn't saved, because it or another file that came at the same time is ${size}. Get them one after the other.` : "couldn't be downloaded.")
       }
@@ -645,7 +646,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       return yes
     }
     const options = { timeout: actMs, signal }
-    let acted = false, elsewhere = false
+    let acted = false, elsewhere = false, fits: number | undefined
     try {
       // The model made it up. Waiting for it to turn up helps nobody.
       if ("ref" in a && !await page.locator(`aria-ref=${a.ref}`).count()) return no("There is nothing called that on this page.")
@@ -666,6 +667,12 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
             const first = a.text.match(inPieces)?.[0] ?? "", rest = a.text.slice(first.length)
             await field.fill(first, options)
             if (rest) { acted = true; await typeRest(page, field, rest, signal) }
+            fits = await field.evaluate((e, text) => {
+              if (!(e instanceof HTMLTextAreaElement || e instanceof HTMLInputElement) || e.maxLength < 0) return undefined
+              const n = e.value.length
+              return n >= e.maxLength - 1 && n < text.replace(/\r\n?/g, "\n").length ? n : undefined
+            }, a.text, options)
+            if (fits !== undefined) return
             if (a.enter) { acted = true; await field.press("Enter", options) }
             return
           }
@@ -692,6 +699,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
           case "back": acted = true; return page.goBack({ waitUntil: "domcontentloaded", ...options })
         }
       }, signal)
+      if (fits !== undefined && a.do === "type") return no(`This field takes no more, so only the first ${fits} of ${a.text.length} characters are in it.${a.enter ? " Enter wasn't pressed." : ""}`)
       return elsewhere ? no("The page got no file, because what asked for it belongs to another site. It was pressed, though.") : yes
     } catch (e) { return wentWrong(e, acted) }
   }
@@ -700,9 +708,9 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   async function typeRest(page: Page, field: Locator, rest: string, signal: AbortSignal): Promise<void> {
     const taken = await field.evaluate((e, more) => {
       if (!(e instanceof HTMLTextAreaElement || e instanceof HTMLInputElement) || e.selectionEnd === null) return false
-      const room = e.maxLength < 0 ? more.length : Math.max(0, e.maxLength - e.value.length)
-      e.setRangeText(more.slice(0, room), e.value.length, e.value.length, "end")
-      e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: more.slice(0, room) }))
+      const room = e.maxLength < 0 ? more.length : Math.max(0, e.maxLength - e.value.length), some = more.slice(0, room).replace(room < more.length ? /[\ud800-\udbff]$/ : "", "") // never half a character
+      e.setRangeText(some, e.value.length, e.value.length, "end")
+      e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: some }))
       return true
     }, rest, { timeout: actMs, signal })
     if (taken) return

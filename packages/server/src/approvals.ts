@@ -178,10 +178,10 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
       for (const r of open(chats.open(a))) if (r.of === "browser" && allowed(a, r.chat, r.of, r.value)) settle(a, r.id, "once")
     },
     /** Whether a question of this kind is open in a chat. */
-    waits: (a: Access, chat: string, kind: Shown["of"]): boolean => open(chats.open(a)).some((r) => r.chat === chat && r.of === kind),
+    waits: (a: Access, chat: string, kind: Shown["of"]): boolean => open(chats.open(a)).some((r) => r.chat === chat && r.of === kind && isOpen(a, r)),
     /** They did what a bot asked for in its browser. False if it asked for nothing. */
     did(a: Access, chat: string): boolean {
-      const all = open(chats.open(a)).filter((r) => r.chat === chat && r.of === "at-browser")
+      const all = open(chats.open(a)).filter((r) => r.chat === chat && r.of === "at-browser" && isOpen(a, r)) // one from before the server stopped waits for nothing
       for (const r of all) settle(a, r.id, "once")
       return all.length > 0
     },

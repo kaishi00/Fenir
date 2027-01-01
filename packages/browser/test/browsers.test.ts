@@ -160,6 +160,17 @@ describe("a bot uses a page", real, () => {
   })
 })
 
+test("a text that doesn't fit into its field isn't sent cut off, and the bot hears how much is in it", { ...real, tags: ["browser.use"] }, async (t) => {
+  const p = await person(t, { "/": `<form onsubmit="event.preventDefault(); document.title = 'Sent'"><textarea aria-label=Long maxlength=3002></textarea><input aria-label=Short maxlength=5></form>` }), b = p.browsers
+  for (const [name, text, fits] of [["Long", "☕🍰".repeat(1500), 3001], ["Short", "Hello you", 5]] as const) {
+    let d = await b.act("nova", name, { do: "open", address: "http://site.test/" })
+    d = await b.act("nova", name, { do: "type", ref: ref(d.page!.text, new RegExp(name)), text, enter: true, page: d.page!.number })
+    assert.equal(d.done, "no")
+    assert.match(d.why!, new RegExp(`first ${fits} of ${text.length} characters`))
+    assert.doesNotMatch(d.page!.text, /Sent|\ufffd/)
+  }
+})
+
 describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
   test("a click that waits never lands, and the bot sees the new page first", async (t) => {
     const p = await person(t, { "/": `<h1>One</h1><button onclick="fetch('/clicked')">Go</button>`, "/two": `<h1>Two</h1><button onclick="fetch('/clicked')">Pay</button>` }), b = p.browsers
@@ -601,6 +612,16 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
     const p = await person(t, files, { mostFile: 3 << 20 }), d = await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/endless" })
     assert.equal(d.files, undefined)
     assert.match(d.page?.text ?? d.why ?? "", /"endless.bin" is larger than 3 MB/)
+    await until("nothing of it", () => fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")).length === 0)
+  })
+
+  test("ends when the disk fills up meanwhile, and the bot hears of it", async (t) => {
+    const p = await person(t, files), real = fs.statfsSync
+    let asked = 0
+    t.mock.method(fs, "statfsSync", ((at: string) => { const s = real(at); if (!at.startsWith(p.dir)) return s /* the other tests run beside this one */; return asked++ ? { ...s, bsize: 4096, bavail: 1000 } : { ...s, bsize: 4096, bavail: 1 << 30 } }) as never)
+    const d = await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/endless" })
+    assert.equal(d.files, undefined)
+    assert.match(d.page?.text ?? d.why ?? "", /almost no room left/)
     await until("nothing of it", () => fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")).length === 0)
   })
 

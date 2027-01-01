@@ -9,6 +9,7 @@ import type { Act, Done, Given, Input, Picture, Shot, Waits } from "@fenir/brows
 import type { Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
 import { OutcomeUnknown, type RunnerAsks } from "./runner-asks.ts"
+import { whoseRights } from "./handing.ts"
 import type { openReaches } from "./browser-reach.ts"
 import { NotFound, type Access } from "./storage.ts"
 
@@ -213,6 +214,10 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     },
     /** Whether something waits until the person gives this chat's browser back. */
     waited: (a: Access, chat: string): boolean => waiting.has(`${a.space} ${chat}`),
+    /** A bot may not use one any more, so nothing of it, or of its work that another one does, waits for one. */
+    off(a: Access, bot: string): void {
+      for (const [key, go] of waiting) { const [space, chat] = key.split(" "); if (space === a.space && whoseRights(chats.open(a), chat!, "browser").includes(bot)) go.abort(without) }
+    },
     /** Lets what waits for that go on without it. False if nothing does. */
     without(a: Access, chat: string): boolean {
       const go = waiting.get(`${a.space} ${chat}`)
