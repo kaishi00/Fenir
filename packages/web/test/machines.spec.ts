@@ -83,8 +83,9 @@ test("a bot asks before a command there, and the answer says where it ran", { ta
   await expect(page.getByRole("button", { name: /^Running on nas/ })).toBeVisible()
   await expect(page.getByText("nas is out of reach.")).toBeVisible()
   // Once it is to be stopped, and the machine can't say that it is, the person can stop waiting for that.
-  const stops = page.waitForRequest((r) => r.url().endsWith("/commands/c1/stop"))
+  let sent: unknown
+  await page.route("**/commands/c1/stop", (r) => { sent = r.request().postDataJSON(); return r.fulfill({ json: {} }) })
   await s.did([{ kind: "command", id: "c1", text: "docker compose pull", machine: "nas", boxed: false, sites: [], state: "running", code: null, why: "nas is out of reach. It is stopped there as soon as it is back.", output: null, stopping: true }], true)
   await button(page, "Stop waiting for docker compose pull").click()
-  expect((await stops).postDataJSON()).toEqual({ wait: false })
+  await expect.poll(() => sent).toEqual({ wait: false })
 })
