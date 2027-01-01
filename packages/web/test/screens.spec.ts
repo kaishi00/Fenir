@@ -2,12 +2,14 @@
 import path from "node:path"
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
+import { between } from "./between.ts"
 import { coding, kitchen } from "./coding.ts"
 import * as drawn from "./drawn.ts"
 import { browser } from "./notify-browser.ts"
 import { painted } from "../../../e2e/paint.ts"
 import * as recordings from "./recordings.ts"
 import { blind, box, button, chooseReport, expect, invite, password, secret, settings, signIn, taken, test, tab, signOut, toTask, limits } from "./app.ts"
+import { line as groupLine, party } from "./party.ts"
 import { newer } from "./updates.ts"
 import { switched, watched, type Open } from "./browsing.ts"
 
@@ -100,6 +102,8 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "what a task beside its chat changed": async (page, open) => { const s = await coding(page, open, { path: "/chat/chat-2" }); await toTask(page).click(); await button(page, "Changes").click(); await s.panel.getByRole("button", { name: /^tea\.ts/ }).waitFor() },
   "a task that asks before it pushes": async (page, open) => { const s = await coding(page, open); await s.did([{ kind: "edited", files: ["src/tea.ts"] }, { kind: "approval", id: "approval-1", of: "push", value: kitchen.remote!, title: "Fenir wants to push its changes to kitchen.", command: "Offer more tea", may: ["once", "always"], answer: "open" }], true); await button(page, "Push it").waitFor() },
   "a new task in a repository": async (page, open) => { await coding(page, open, { path: "/chat/chat-2" }); await page.getByRole("button", { name: /^Tasks/ }).click(); await button(page, "New task").click(); await button(page, "No repository, change").click() },
+  "what bots may do in each other's work": async (page, open) => { await between(page, open); await button(page, "Allow more").click(); await page.getByRole("radio", { name: "Commands" }).click() },
+  "tasks for one thing, open": async (page, open) => { await party(page, open); await groupLine(page).click(); await button(page, "What they told each other").click(); await button(page, "Write to several").click() },
   "Repositories": async (page, open) => { await coding(page, open, { path: "/settings/repositories" }); await button(page, "Change kitchen").click(); await button(page, "Remove it from Fenir").click(); await button(page, "Add a repository").click() },
   "two chats beside each other": async (page, open) => {
     await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" })

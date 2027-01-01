@@ -186,7 +186,7 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     },
     /** What bots may do without asking in work that another one hands them, whichever bot that is. */
     forOthers: (a: Access): { of: Shown["of"]; value: string; title: string; doer: string; giver: string }[] =>
-      chats.open(a).prepare("SELECT of, value, title, bot AS doer, giver FROM allowed WHERE giver IS NOT NULL ORDER BY at, rowid").all().map((r) => ({ ...r })) as never,
+      chats.open(a).prepare("SELECT of, value, title, bot AS doer, giver FROM allowed WHERE giver IS NOT NULL GROUP BY of, value, bot, giver ORDER BY min(at), min(rowid)").all().map((r) => ({ ...r })) as never,
     /** Also where it was said for one chat only. */
     takeBack(a: Access, bot: string, of: string, value: string, giver: string | null = null): void {
       chats.bot(a, bot)

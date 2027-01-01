@@ -11,6 +11,7 @@ import { useStore } from "../store.ts"
 import { forward, say } from "../words.ts"
 import { AboutYou } from "./about-you.tsx"
 import { Account, SignOut, Writing } from "./account.tsx"
+import { BetweenPage } from "./between.tsx"
 import { KeysPage } from "./keys.tsx"
 import { useList } from "./lists.ts"
 import { LookPage } from "./look.tsx"
@@ -25,7 +26,7 @@ import { WebPage } from "./web.tsx"
 
 const tabs = places.find((p) => p.id === "settings")!.tabs
 type Id = (typeof tabs)[number]["id"]
-const pages: Record<Id, (p: { me: Me }) => ReactNode> = { about: AboutYou, account: Account, notify: Notify, look: LookPage, keys: KeysPage, writing: Writing, models: ModelsPage, web: WebPage, repositories: Repositories, tokens: TokensPage, people: People, updates: UpdatesPage }
+const pages: Record<Id, (p: { me: Me }) => ReactNode> = { about: AboutYou, account: Account, notify: Notify, look: LookPage, keys: KeysPage, writing: Writing, models: ModelsPage, web: WebPage, repositories: Repositories, between: BetweenPage, tokens: TokensPage, people: People, updates: UpdatesPage }
 
 /** Whether only one of the two fits, which the styles decide at the same width. */
 function useNarrow(of: React.RefObject<HTMLElement | null>): boolean {

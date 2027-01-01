@@ -64,6 +64,17 @@ test("whoever may not push gets the changes as a file, and nothing that would be
   await expect(file).toHaveAttribute("href", `/v1/tasks/chat-3/patch?now=${s.has.now}`)
 })
 
+test("whose changes come along is said beside \"Looks good\", with the way to each, and also that nobody can say it", { tag: "@code.good" }, async ({ page, open }) => {
+  const s = await coding(page, open, { changes: { also: [{ chat: "chat-5", title: "Offer oat milk" }] } })
+  await button(page, "Changes").click()
+  await expect(s.panel.getByText("The changes of another task come along, since this one builds on them: Offer oat milk")).toBeVisible()
+  await expect(s.panel.getByRole("link", { name: "Offer oat milk" })).toHaveAttribute("href", "/chat/chat-5")
+  s.has.also = null
+  await button(s.panel, "Look again").click()
+  await expect(s.panel.getByText("Fenir can’t tell now whether changes of other tasks come along.")).toBeVisible()
+  await expect(button(s.panel, "Looks good, bring it into main")).toBeEnabled()
+})
+
 test("an answer says which files it changed, and a push waits for a yes that says where to", { tag: "@code.push" }, async ({ page, open }) => {
   const s = await coding(page, open)
   await s.did([{ kind: "edited", files: ["src/pages/tea.ts", "a/b.md", "c.md", "d.md"] }, { kind: "approval", id: "approval-1", of: "push", value: kitchen.remote!, title: "Fenir wants to push its changes to kitchen.", command: "Offer more tea", may: ["once", "always"], answer: "open" }], true)

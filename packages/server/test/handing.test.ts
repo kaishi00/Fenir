@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
-import { parseException, type Bot, type Exception } from "@fenir/protocol"
+import { parseException, parseExceptions, type Bot, type Exception, type Update } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
 import { askPerson, openApprovals } from "../src/approvals.ts"
@@ -39,6 +39,29 @@ async function setup(t: TestContext, o: Parameters<typeof group>[1] = {}) {
     },
   }
 }
+
+test("what is allowed for work between two bots is one list, and the person's other devices hear of each change, but nobody else's", { tags: ["bot.exceptions"] }, async (t) => {
+  const { a, ana, own, nova, db, allow } = await setup(t), ben = a.person("Ben"), told: Update[] = [], his: Update[] = []
+  const all = async () => parseExceptions(await a.ok(ana, "GET", "/v1/handing"))
+  await a.follow(ana, { seen: (u) => told.push(u) }).has("start")
+  await a.follow(ben, { seen: (u) => his.push(u) }).has("start")
+  told.length = his.length = 0
+  const hears = async () => { await until("the news", async () => told.length > 0); assert.deepEqual(told.splice(0), [{ kind: "changed", what: "handing" }]) }
+  const web = await allow(own.id, nova.id, "web")
+  await hears()
+  await allow(nova.id, own.id, "commands")
+  await hears()
+  // The same yes, said in one chat and for good, is one.
+  for (const chat of [nova.chat, null]) db.prepare("INSERT INTO allowed (bot, chat, of, value, title, at, giver) VALUES (?, ?, 'command', 'git status', 'Run git status', 1, ?)").run(nova.id, chat, own.id)
+  const now = await all()
+  assert.deepEqual(now.handing.map((x) => [x.giver, x.doer, x.of]), [[own.id, nova.id, "web"], [nova.id, own.id, "commands"]])
+  assert.deepEqual(now.always, [{ of: "command", value: "git status", title: "Run git status", giver: own.id, doer: nova.id }])
+  await a.ok(ana, "DELETE", `/v1/handing/${web.id}`)
+  await hears()
+  await a.ok(ana, "DELETE", `/v1/bots/${nova.id}/allowed`, { of: "command", value: "git status", giver: own.id })
+  const then = await all()
+  assert.deepEqual([then.handing.map((x) => x.of), then.always, his], [["commands"], [], []])
+})
 
 describe("a bot hands work to another one", handing, () => {
   test("the other does it in a task of its own, with its own model, and what comes of it goes to the first", async (t) => {

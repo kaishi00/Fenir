@@ -6,7 +6,7 @@ import { once } from "node:events"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
-import { parseMessages, type Message } from "@fenir/protocol"
+import { parseMessages, type Chat, type Message } from "@fenir/protocol"
 import { folder, kill, until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
 import { openChats } from "../src/chats.ts"
@@ -548,6 +548,25 @@ describe("more of them than run at once", { tags: ["task.together", "task.order"
     await rest(2)
     assert.deepEqual([await told(), ran(db)], [[{ early: false, came: { Asks: "done", "Needs it": "done", Free: "done" } }], 1])
   })
+})
+
+test("a page of a bot's tasks also has the others for the same thing, however long ago they were used", { tags: ["task.together"] }, async (t) => {
+  const { a, ana, starts, rest } = await setup(t), db = a.db(ana), then = "Tell them", ids = await starts({ title: "Old", goal: "say One", then }, { title: "New", goal: "say Two", then })
+  await rest(2)
+  const bot = db.prepare("SELECT bot FROM chats WHERE id = ?").get(ids.get("Old")!)!.bot as string
+  // Fifty more that stand by themselves were used after "Old".
+  db.prepare("UPDATE chats SET active = 1 WHERE id = ?").run(ids.get("Old")!)
+  for (let i = 0; i < 50; i++) {
+    db.prepare("INSERT INTO chats (id, bot, kind, parent, n, title, created, active) SELECT ?1, bot, 'task', parent, n, ?1, 1, 2 FROM chats WHERE id = ?2").run({ 1: `single-${i}`, 2: ids.get("Old")! })
+    db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, card) VALUES (?, ?, 1, 1, 'x', 'fenir', '{\"kind\":\"goal\"}')").run(`goal ${i}`, `single-${i}`)
+    db.prepare("INSERT INTO tasks (chat, asked, state, most, began, ended) VALUES (?, '[]', 'done', 1000, 1, 2)").run(`single-${i}`)
+  }
+  const read = async (q: string) => { const r = await a.ok(ana, "GET", `/v1/tasks?${q}`); return { n: r.tasks.length, has: r.tasks.some((c: Chat) => c.title === "Old"), with: r.with.map((c: Chat) => c.title), next: r.next } }
+  const first = await read(`bot=${bot}`)
+  assert.deepEqual([first.n, first.has, first.with], [50, false, ["Old"]])
+  assert.deepEqual((await read(`bot=${bot}&before=${first.next}`)).with, ["New"])
+  // In a search each stands by itself, and so in the list of all bots' tasks.
+  assert.deepEqual([(await read(`bot=${bot}&words=New`)).with, (await read("")).with], [[], []])
 })
 
 test("a group with one that waits, killed again and again: each begins once, and the bot is told once", { tags: ["task.order", "task.recover"] }, async (t) => {

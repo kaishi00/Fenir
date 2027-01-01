@@ -283,7 +283,7 @@ const suggestedTo = ["profile", "personality"] as const, suggestionAnswers = ["o
 export type State = (typeof states)[number]
 /** "steered": the person said something meanwhile, so it went on in another answer. */
 const states = ["writing", "done", "steered", "too-long", "stopped", "interrupted", "failed"] as const
-const asked = ["me", "devices", "people", "models", "memory", "profile", "schedules", "tasks", "files", "skills", "web", "repositories"] as const
+const asked = ["me", "devices", "people", "models", "memory", "profile", "schedules", "tasks", "files", "skills", "web", "repositories", "handing"] as const
 
 export type Update =
   /** Connected from now on. Load the lists. */
@@ -416,6 +416,9 @@ function parseTask(x: unknown): Task {
 
 export const parseBetween = (x: unknown): Between => { const m = object(x, "told"); return { id: id(m.id), kind: oneOf(m.kind, "kind", between), from: m.from === null ? null : id(m.from, "from"), to: id(m.to, "to"), text: text(m.text, "text"), created: integer(m.created, "created") } }
 export const parseException = (x: unknown): Exception => { const h = object(x, "handing"); return { id: id(h.id, "id"), giver: id(h.giver, "giver"), doer: id(h.doer, "doer"), of: oneOf(h.of, "of", handedRights), at: integer(h.at, "at") } }
+/** What one bot may do for another without asking, since the person said so for these two. `title`: in words. */
+export type ForOther = { of: string; value: string; title: string; giver: string; doer: string }
+export const parseExceptions = (x: unknown): { handing: Exception[]; always: ForOther[] } => { const h = object(x, "answer"); return { handing: list(h.handing, "handing", parseException), always: list(h.always, "always", (y) => { const w = object(y, "always"); return { of: text(w.of, "of"), value: text(w.value, "value"), title: text(w.title, "title"), giver: id(w.giver, "giver"), doer: id(w.doer, "doer") } }) } }
 /** What a newer server knows can always be shown as text. */
 const sourceOf = (x: unknown): Writing => writings.find((s) => s === x) ?? "text"
 /** Undefined for one that only a newer server knows. */

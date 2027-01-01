@@ -12,6 +12,7 @@ route("handing-allow", "POST", "/v1/handing", (c) => {
   const a = account(c), b = object(c.body, "body"), of = handedRights.find((r) => r === b.of) ?? bad("of")
   const handing = c.handing.allow(a, id(b.giver, "giver"), id(b.doer, "doer"), of)
   c.approvals.allowedNow(a)
+  c.updates.tell("handing", c.person())
   return { handing }
 })
-route("handing-remove", "DELETE", "/v1/handing/:handing", (c) => { c.handing.takeBack(account(c), c.params.handing!) })
+route("handing-remove", "DELETE", "/v1/handing/:handing", (c) => { c.handing.takeBack(account(c), c.params.handing!); c.updates.tell("handing", c.person()) })

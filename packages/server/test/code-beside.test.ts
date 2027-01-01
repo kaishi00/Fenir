@@ -127,8 +127,11 @@ describe("tasks side by side in one repository", { tags: ["code.beside"] }, () =
     await until("B", () => h.id("B") !== undefined)
     const q = await h.open(h.id("B"))
     assert.match(q.title, /wants to bring its changes into main of kitchen, with those of "A"\.$/)
+    // Whoever looks at the changes sees that too, until they are there.
+    assert.deepEqual([(await h.changes(h.id("B"))).also, (await h.changes(h.id("A"))).also], [[{ chat: h.id("A"), title: "A" }], []])
     await h.say(q, "once")
     await going
+    assert.deepEqual((await h.changes(h.id("B"))).also, [])
     assert.ok(fs.existsSync(path.join(h.dir, "a.txt")))
   })
 })

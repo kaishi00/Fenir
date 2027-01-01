@@ -7,7 +7,7 @@ export type Open = Parameters<Parameters<typeof test>[2]>[0]["open"]
 export const kitchen: Repository = { id: "00000000-0000-4000-8000-000000000001", name: "kitchen", folder: "/home/ana/code/kitchen", address: null, base: "main", remote: "https://github.com/ana/kitchen", setup: "pnpm install", sites: ["registry.npmjs.org"], files: [], keeps: 14, created: 0 }
 export const now = "a".repeat(40)
 export const changes: Changes = {
-  now, more: 0, loose: true, url: null, end: null, can: ["bring", "push", "pull", "merge"], commits: [{ id: "b".repeat(40), words: "Offer more tea" }],
+  now, more: 0, loose: true, url: null, end: null, can: ["bring", "push", "pull", "merge"], also: [], commits: [{ id: "b".repeat(40), words: "Offer more tea" }],
   files: [{ path: "src/pages/tea.ts", how: "changed", added: 2, removed: 1 }, { path: "docs/a-rather-long-name-for-a-page-about-all-of-the-kitchen-equipment.md", how: "added", added: 1, removed: 0 }, { path: "public/kettle.png", was: "public/pot.png", how: "renamed", added: null, removed: null }],
 }
 const patches: Record<string, string> = {

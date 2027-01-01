@@ -1,12 +1,13 @@
 // What a task changed in a repository, file by file, and "Looks good", which brings it to where it belongs.
 import { object, parseHanded, type ChangedFile, type Chat, type Did, type Handed, type Handing, type Task } from "@fenir/protocol"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { openChanges } from "../frame/panels.ts"
+import { linkToTask, openChanges } from "../frame/panels.ts"
 import { Icon } from "../icon.tsx"
 import { rise } from "../motion.ts"
 import { NoAnswer } from "../server.ts"
 import { useList } from "../settings/lists.ts"
 import { useStore } from "../store.ts"
+import { allOf, rich, say } from "../words.ts"
 import { look, looked, patch, type Looked } from "./looked.ts"
 import { Lines } from "./rich/changes.tsx"
 import { readChanges } from "./rich/diff.ts"
@@ -90,6 +91,8 @@ function Good({ chat, of: c, base, folder }: { chat: Has; of: NonNullable<Looked
   const press = (how: Handing, name: string, now: string, first = false) => <button type="button" className={first ? "button first" : "button"} aria-disabled={!!busy} onClick={() => hand(how)}>{busy === how ? now : name}</button>
   return <section aria-label="What to do with it">
     {c.end ? <p role="status"><b>{c.end === "merged" ? "All of it is merged." : `All of it is in ${base ?? "your folder"}.`}</b></p> : c.can.length > 0 && <>
+      {c.also === null ? <p>{say("Fenir can’t tell now whether changes of other tasks come along. You can look again above.")}</p>
+        : c.also.length > 0 && <p>{rich("{n, plural, one {The changes of another task come along, since this one builds on them: <tasks></tasks>} other {The changes of # other tasks come along, since this one builds on them: <tasks></tasks>}}", { n: c.also.length, tasks: () => allOf(c.also!.map((o) => <a key={o.chat} className="text-button" {...linkToTask(o.chat)}>{o.title}</a>)) })}</p>}
       {c.loose && <p className="small muted">Some of it isn’t committed yet. It goes along.</p>}
       <div className="buttons">
         {can("bring") && press("bring", `Looks good, bring it into ${base ?? "my folder"}`, "Bringing it in", true)}

@@ -29,7 +29,7 @@ export const unfolds = (e: HTMLElement | null): void => {
   if (!e || e.dataset.open) return
   e.dataset.open = ""
   rise(e)
-  ;(e.querySelector<HTMLElement>("input:not([aria-hidden])") ?? e.querySelector<HTMLElement>("form button"))?.focus()
+  ;(e.querySelector<HTMLElement>("input:not([aria-hidden]), select") ?? e.querySelector<HTMLElement>("form button"))?.focus()
 }
 
 export function Adder({ owner, plans, onOpen, onAdded }: { owner: boolean; plans: Record<Plans, Offer>; /** One of them is open. */ onOpen?: () => void; onAdded: (one: Account | Plans) => void }) {

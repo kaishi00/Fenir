@@ -660,6 +660,12 @@
       "kind": "changed",
       "what": "repositories"
      }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "handing"
+     }
     }
    ]
   },

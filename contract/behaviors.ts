@@ -233,6 +233,9 @@ export const behaviors: Record<string, Behavior> = {
   "bot.hand-over": {
     promise: "A bot can hand work to another of the same person's bots, which may then do only what both may, unless the person allowed more. It gets what the first one named and nothing else of it.",
   },
+  "bot.exceptions": {
+    promise: "Everything that a person lets one of their bots do only in work from another one is in one place, where they add to it and take it back. Their other devices show a change at once.",
+  },
   "bot.picture": {
     promise: "A person gives a bot a picture of their own: a photo, a GIF or a part of a video. It shows wherever the bot's face does, on all their devices, and never holds up a chat.",
     joined: true,
@@ -465,7 +468,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Something planted in a copy, such as a hook, a setting or a program, never runs outside the box.",
   },
   "code.good": {
-    promise: "A person sees what a task changed file by file, and \"Looks good\" brings exactly that into their repository, once, without losing what they had there. Whoever may not do that can download it.",
+    promise: "A person sees what a task changed file by file, and \"Looks good\" brings exactly that into their repository, once, without losing what they had there. It names other tasks whose changes come along. Whoever may not do that can download it.",
     joined: true,
   },
   "code.push": {
