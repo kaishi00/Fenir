@@ -7,6 +7,7 @@ import { Told } from "@fenir/protocol"
 import { openAccounts, type Accounts } from "./accounts.ts"
 import { asksOf, openAnswers, type Answers, type Tool } from "./answers.ts"
 import { askPerson, openApprovals, type Approvals } from "./approvals.ts"
+import { mayHand, openHanding, type HandingOf } from "./handing.ts"
 import { openViews, type Views } from "./views.ts"
 import { openReaches } from "./browser-reach.ts"
 import { openBrowser, type BrowserOf } from "./browser.ts"
@@ -17,7 +18,7 @@ import { openClaude, type Claude } from "./claude.ts"
 import { openPlaces } from "./code/adding.ts"
 import { codeTools } from "./code/tools.ts"
 import { openWork, type Work } from "./code/work.ts"
-import { commandTool, levelIn } from "./command-tool.ts"
+import { commandTool, levelFor, levelsIn, narrowest } from "./command-tool.ts"
 import { openCommands, Refused, type Commands } from "./commands.ts"
 import { smaller } from "./compress.ts"
 import { files } from "./files.ts"
@@ -79,7 +80,7 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; appAsks: RunnerAsks; jobs: Jobs; browser: BrowserOf; work: Work; views: Views; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; schedules: Schedules; follows: FollowUps; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; hearing: Hearing; long: Long; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; phones: Phones; web: WebSettings; pages: Pages; newer: Keeper | undefined
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; handing: HandingOf; schedules: Schedules; follows: FollowUps; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; hearing: Hearing; long: Long; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; phones: Phones; web: WebSettings; pages: Pages; newer: Keeper | undefined
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -138,7 +139,7 @@ async function read(req: http.IncomingMessage, { largest, as }: Route): Promise<
 }
 
 /** `words`: a folder with a file for each language, if not the server's own. `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `relayAt`: relays for iPhones that may be used although they have no HTTPS. `tools`: what a bot can do in a chat, made of what comes with the server, and of the long texts there. `otherMemory`: what a person's bots remember with in place of Fenir's own memory. `own`: the home's own public addresses, as networks. `openAt`: an address and port that a bot may open although it is at home, which only a test's code gives. `newer`: what looks after updates, if this Fenir is a release. `parallelAt`: where Parallel is, if not at its own address. */
-export function serve(server: Server, o: { words?: string; goneAfterMs?: number; web?: string; people?: People; vm?: Pick<Vm, "onSay">; runnerAsks?: RunnerAsks; appAsks?: RunnerAsks; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long, approvals: Approvals) => Tool[]; meaning?: MeaningOptions; hearing?: HearingOptions; otherMemory?: (a: Access) => OtherMemory | undefined; own?: () => string[]; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; newer?: Keeper } = {}): http.Server {
+export function serve(server: Server, o: { words?: string; goneAfterMs?: number; web?: string; people?: People; vm?: Pick<Vm, "onSay">; runnerAsks?: RunnerAsks; appAsks?: RunnerAsks; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long, approvals: Approvals, tasks: Tasks) => Tool[]; meaning?: MeaningOptions; hearing?: HearingOptions; otherMemory?: (a: Access) => OtherMemory | undefined; own?: () => string[]; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; newer?: Keeper } = {}): http.Server {
   const words = openWords(o.words)
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, { ...o, save: (a, x) => long.save(a, x), home: () => home(), changed: (space) => chats.saved(space) }), runnerAsks = o.runnerAsks ?? openRunnerAsks(server), chatgpt = openChatGPT(server), claude = openClaude(server, o.claude)
@@ -162,17 +163,17 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const browser = openBrowser(chats, commands, runnerAsks, home, openReaches(server, {
     saved: () => ({ home: "closed", administer: false }), // nobody can set it yet
     port: () => (web.address() as AddressInfo | null)?.port, doors: names.doors,
-  }), appAsks, o.now), approvals = openApprovals(chats, o.now), views = openViews({
+  }), appAsks, o.now), approvals = openApprovals(chats, o.now, (a, saved) => levelFor(server, pairing, a, saved)), handing = openHanding(chats, o.now), views = openViews({
     // A picture can say that the browser was given back when the answer to that was lost.
     watch: (a, chat, send, signal) => browser.watch(a, chat, (p) => { if (p.turn === "bot") tasks.gaveBack(a, chat); return send(p) }, signal),
   }, o)
-  const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now, (person) => updates.tell("tasks", person), (a, model) => models.find(a, model) !== undefined, contextOf), levelOf = levelIn(server, chats, pairing)
+  const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now, (person) => updates.tell("tasks", person), (a, model) => models.find(a, model) !== undefined, contextOf), levelsOf = levelsIn(server, chats, pairing), levelOf = (a: Access, chat: string, doer?: string) => narrowest(levelsOf(a, chat, doer))
   const work = openWork(server, chats, commands, runnerAsks, tasks, { ...o, levelOf, home: onWeb.home, changed: (person) => updates.tell("repositories", person) })
   const push = openWebPush(server, o), phones = openPhones(server, push, o), notices = openNotices(server, people, chats, { ...o, transports: [push, phones, ...o.transports ?? []] })
   const schedules = openSchedules(server, chats, tasks, { ...o, tell: (person) => updates.tell("schedules", person), came: notices.now })
   const follows = openFollows(chats, o)
-  const forTasks = taskTools(chats, tasks, approvals, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true)), openPlaces(chats, work, levelOf, askPerson(approvals, tasks))) // a task without tools could do nothing that an answer can't
-  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, () => kept, askPerson(approvals, tasks)), commandTool(server, chats, commands, levelOf, approvals, tasks, () => long, () => work, o), ...codeTools(chats, work, approvals, tasks, levelOf), makeTool(() => kept)], tools: Tool[] = [...(o.tools?.(own, long, approvals) ?? own), ...workTools(chats, tasks)]
+  const forTasks = taskTools(chats, tasks, approvals, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true)) || mayHand(chats.open(a), chat), openPlaces(chats, work, levelOf, askPerson(approvals, tasks))) // a task without tools could do nothing that an answer can't
+  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, () => kept, askPerson(approvals, tasks)), commandTool(server, chats, commands, levelsOf, approvals, tasks, () => long, () => work, o), ...codeTools(chats, work, approvals, tasks, levelOf), makeTool(() => kept)], tools: Tool[] = [...(o.tools?.(own, long, approvals, tasks) ?? own), ...workTools(chats, tasks)]
   const skills = openSkills(chats, () => new Set(tools.map((t) => t.name).filter((n) => n !== "search_web" || onWeb.on())), (person) => updates.tell("skills", person), o.now)
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
@@ -211,7 +212,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, runnerAsks, appAsks, jobs, browser, work, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, schedules, follows, reader, memory, asks, approvals, kept, hearing, long, skills, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, runnerAsks, appAsks, jobs, browser, work, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, handing, schedules, follows, reader, memory, asks, approvals, kept, hearing, long, skills, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined, range: req.headers.range,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),

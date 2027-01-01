@@ -9,8 +9,10 @@ import { withText } from "./types.ts"
 /** After this long without a byte, a file is still on the device that it comes from. */
 export const stallsAfter = 10 * 60_000
 
+/** Whose texts of its files a chat `c` gets: its bot's, and those of the bot that handed it over. */
+export const botsOf = "(c.bot, (SELECT giver FROM tasks WHERE chat = c.id))"
 /** `f`: a file, and `c`: a chat that has it. Its text is there for each bot by itself, and until this one has it, the message waits. A picture has none, and a recording once it is heard. */
-const pending = `(f.state IN ('arriving', 'reading') OR f.heard IS 'waits' OR (f.state = 'ready' AND ${withText} AND NOT EXISTS (SELECT 1 FROM long l WHERE l.file = f.id AND l.bot = c.bot AND l.whole = 1)))`
+const pending = `(f.state IN ('arriving', 'reading') OR f.heard IS 'waits' OR (f.state = 'ready' AND ${withText} AND NOT EXISTS (SELECT 1 FROM long l WHERE l.file = f.id AND l.bot IN ${botsOf} AND l.whole = 1)))`
 
 type Hearing = { voice: number; heard: "waits" | "done" | "said" | "none" | "failed" | null; through: number | null; language: string | null; unheard: string | null }
 /** What is shown of how far hearing it is. */

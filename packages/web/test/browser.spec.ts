@@ -271,6 +271,20 @@ test("a question about sites shows the command that wants them, and one about an
   await expect(card.getByRole("button", { name: /^(It|Run|Leave)/ })).toHaveText(["It worked", "Run it again", "Leave it"])
 })
 
+test("a question in work from another bot says that a yes for good is for these two", { tag: "@bot.hand-over" }, async ({ page, open }) => {
+  const s = await switched(page, open), card = page.getByRole("group", { name: "Kiki asks first" }), giver = "a-bot-that-is-not-here"
+  s.did([{ ...question, of: "browser", value: giver, giver, title: "Kiki wants to use its own browser for work that Fenir gave it. Kiki may be signed in to sites there that Fenir isn’t.", may: ["always"] }], true)
+  await expect(card).toContainText("You are asked only once for these two.")
+  await expect(card.getByRole("button")).toHaveText(["Allow from now on", "Don’t allow"])
+  s.did([{ ...question, id: "approval-2", giver }], true)
+  await expect(card.getByRole("button", { name: /^(For|Always|Don)/ })).toHaveText(["For this chat", "Always run exactly this for the other bot", "Don’t run"])
+  await expect(card).toContainText("whenever Kiki works for the other bot")
+  await expect(card).toContainText("all that your own account")
+  s.did([{ ...question, id: "approval-3", giver, command: "npm install", boxed: true }], true)
+  await expect(card).toContainText("It changes only its own folder")
+  await expect(card).not.toContainText("your own account")
+})
+
 test("a stopped task goes on with a button that says what is passed on to it", { tag: "@task.steer" }, async ({ page, open }) => {
   const s = await switched(page, open), card = page.getByRole("group", { name: "Kiki asks first" }), it = { ...question, of: "resume" as const, value: "task-1", title: "“Ticket checks” was stopped. Let it go on?", may: ["once" as const], command: "Check NEW72 too" }
   s.did([it], true)

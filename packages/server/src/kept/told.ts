@@ -1,10 +1,12 @@
 // What a model gets of the files that come with a message: the name and the code
 // of each, always, and as much of the text as there is room for. It is saved with
 // the message and stays the same, so that a provider can reuse what it has read.
+import { handText } from "../handing.ts"
 import { codeOf, mostInResult, plain, short } from "../long/store.ts"
 import { roomUnknown } from "../tokens.ts"
 import { fits } from "../long/pieces.ts"
 import { isMedia, isVideo } from "@fenir/protocol"
+import { botsOf } from "./rows.ts"
 import type { Db } from "../storage.ts"
 import { withText } from "./types.ts"
 
@@ -34,12 +36,12 @@ const kindOf = (type: string) => (isVideo(type) ? "video" : "sound recording")
 export const codesOf = (db: Db, message: string): string[] => db.prepare(`SELECT x.name, f.type, l.id, EXISTS (SELECT 1 FROM stills WHERE file = f.id) AS seen FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat JOIN files f ON f.id = x.file LEFT JOIN long l ON l.file = x.file AND l.bot = c.bot AND l.whole = 1 WHERE x.message = ? AND (l.id IS NOT NULL OR (f.state = 'ready' AND f.voice = 0 AND NOT (${withText}))) ORDER BY x.nr`).all(message)
   .map((f) => (f.id === null ? `[With it came ${isMedia(f.type as string) ? `the ${kindOf(f.type as string)} ${nameOf(f.name as string)}, ${f.seen ? "of which you get some pictures" : "which you can't hear or watch"}` : `the picture ${nameOf(f.name as string)}`}]` : `[With it came the file ${nameOf(f.name as string)}, ${codeOf(f.id as string)}]`))
 
-/** Puts what a task can't read with a tool at its first message: the pictures of the messages in this chat that it came from, and what didn't come or isn't there yet. What a forget took from models stays away until that is taken back. A video that the task can also read is told anew, as far as its own model has room. In the caller's transaction. */
-export function handOn(db: Db, chat: string, from: string[], to: string): void {
-  const all = db.prepare(`SELECT x.message, x.nr FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
-    WHERE m.chat = ? AND m.id IN (SELECT value FROM json_each(?)) AND (EXISTS (SELECT 1 FROM stills WHERE file = x.file) OR NOT EXISTS (SELECT 1 FROM long WHERE file = x.file AND bot = c.bot AND whole = 1)) ORDER BY m.created, x.nr`).all(chat, JSON.stringify(from))
+/** Puts what a task can't read with a tool at its first message: the pictures of the messages in this chat that it came from, and what didn't come or isn't there yet. What a forget took from models stays away until that is taken back. A video that the task can also read is told anew, as far as its own model has room. `all`: also what it could read, for one that is passed on later. In the caller's transaction. */
+export function handOn(db: Db, chat: string, from: string[], to: string, all = false): void {
+  const some = db.prepare(`SELECT x.message, x.nr FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
+    WHERE m.chat = ? AND m.id IN (SELECT value FROM json_each(?)) AND (? OR EXISTS (SELECT 1 FROM stills WHERE file = x.file) OR NOT EXISTS (SELECT 1 FROM long WHERE file = x.file AND bot = c.bot AND whole = 1)) ORDER BY m.created, x.nr`).all(chat, JSON.stringify(from), Number(all))
   // Of one that hadn't come when this chat was answered, the task hears what holds when it begins.
-  for (const [nr, x] of all.entries()) {
+  for (const [nr, x] of some.entries()) {
     db.prepare(`INSERT INTO message_files (message, nr, file, name, told, seen) SELECT ?, ?, x.file, x.name, CASE WHEN f.id IS NULL OR f.state = 'failed' OR (x.seen = 1 AND f.heard IS NOT 'done') OR ${isEmptied} THEN x.told END, x.seen FROM message_files x LEFT JOIN files f ON f.id = x.file WHERE x.message = ? AND x.nr = ?`).run(to, nr, x.message!, x.nr!)
     db.prepare("INSERT INTO unseen (message, nr, forget) SELECT ?, ?, forget FROM unseen WHERE message = ? AND nr = ?").run(to, nr, x.message!, x.nr!)
   }
@@ -51,7 +53,7 @@ type Row = { message: string; nr: number; name: string; file: string | null; typ
 /** Saves it for each file in the chat that no model has got yet, as far as it came before the answer `before`. A recording whose new text is still being saved waits for the next time. `reads`: the model can read on by itself. `room`: how many tokens it has room for, if that is known. In the caller's transaction. */
 export function tell(db: Db, chat: string, { before, reads, room }: { before: string; reads: boolean; room: number | null }): void {
   const rows = db.prepare(`SELECT x.message, x.nr, x.name, x.file, f.type, f.state, f.problem, f.heard, EXISTS (SELECT 1 FROM files c WHERE c.small_of = f.id AND c.state = 'ready') AS copied, l.id AS long, coalesce(l.tokens, 0) AS tokens FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
-    LEFT JOIN files f ON f.id = x.file LEFT JOIN long l ON l.file = f.id AND l.bot = c.bot AND l.whole = 1 WHERE m.chat = ? AND x.told IS NULL AND m.created < (SELECT created FROM messages WHERE id = ?) ORDER BY x.message, x.nr`).all(chat, before) as Row[]
+    LEFT JOIN files f ON f.id = x.file LEFT JOIN long l ON l.id = (SELECT id FROM long WHERE file = f.id AND bot IN ${botsOf} AND whole = 1 ORDER BY bot <> c.bot LIMIT 1) WHERE m.chat = ? AND x.told IS NULL AND m.created < (SELECT created FROM messages WHERE id = ?) ORDER BY x.message, x.nr`).all(chat, before) as Row[]
   const save = db.prepare("UPDATE message_files SET told = ?, went = ?, whole = ? WHERE message = ? AND nr = ?"), pieces = db.prepare("SELECT page, text FROM pieces WHERE long = ? ORDER BY at")
   const most = Math.floor(partOfRoom * (room ?? roomUnknown)), around = (r: Row) => 80 + Math.ceil(Buffer.byteLength(nameOf(r.name)) / 4) // tokens of what is said beside the text
   for (const all of Map.groupBy(rows, (r) => r.message).values()) {
@@ -66,6 +68,7 @@ export function tell(db: Db, chat: string, { before, reads, room }: { before: st
         continue
       }
       if (r.state === "ready" && r.heard === "done" && r.long === null) continue
+      if (r.long !== null) handText(db, chat, [r.long]) // that of another bot can have come only now
       if (r.heard === "said") { put(`${name}: the person said this message aloud, and a program wrote it down. A word can be wrong.`); continue }
       const what = isVideo(r.type) ? "a video" : "a sound recording", stills = r.state === "ready" ? stillsOf(db, r.file) : []
       const seen = stills.length ? ` ${stills.length === 1 ? "A picture out of it comes" : `${stills.length} pictures out of it come`} with this message, from ${stills.map(clock).join(", ")}. You see only ${stills.length === 1 ? "this moment" : "these moments"} of it.` : ""

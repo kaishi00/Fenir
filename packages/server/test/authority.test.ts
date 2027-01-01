@@ -16,7 +16,7 @@ import type { Long } from "../src/long/store.ts"
 import { openPairing } from "../src/pairing.ts"
 import { add, use, waiting, type Words } from "../src/reader/summaries.ts"
 import { transaction } from "../src/storage.ts"
-import { app } from "./app.ts"
+import { app, model } from "./app.ts"
 import { g, home as coding, write } from "./coding.ts"
 
 type Answer = Extract<Message, { from: "model" }>
@@ -224,6 +224,14 @@ describe("information is not authority", { tags: ["authority.person"] }, () => {
     assert.equal((await h.a.ok(h.ana, "GET", `/v1/chats/${asks}`)).chat.task.why, "approval")
     await h.a.ok(h.ana, "POST", `/v1/approvals/${(await cards(asks))[0]!.id}`, { answer: "chat" })
     await until("the file", () => given.length === 6)
+    // So does another bot that has the work, with the file that they sent with it.
+    const nova = (await h.a.ok(h.ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })).bot.id as string, lead = await h.open()
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${nova}`, { browser: true })
+    await h.a.ok(h.ana, "POST", "/v1/handing", { giver: h.bot.id, doer: nova, of: "browser" })
+    h.a.ai.next.push({ name: "start_task", input: { title: "Form", bot: "Nova", goal: `use browser 1 ${JSON.stringify(attach("form")[1])} // say Done` } })
+    await h.a.ok(h.ana, "POST", `/v1/chats/${lead}/messages`, { id: randomUUID(), text: "Have it filled in with this", files: [id] })
+    await until("the file from Nova", () => given.length === 7)
+    assert.equal(given.at(-1), "form: Me")
     // A task that asks when the server stops goes on after it, and hears that nobody answered.
     const cut = await task("Fill in the form in another task")
     await until("the question", async () => (await cards(cut)).length === 1)

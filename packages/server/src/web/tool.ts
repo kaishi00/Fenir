@@ -1,5 +1,6 @@
 // The tool with which a bot searches the web. All that a search gives is kept
 // for the chat, and the bot gets the beginnings of it.
+import { useOf } from "../handing.ts"
 import type { Tool } from "../answers.ts"
 import { addDid, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
@@ -48,6 +49,7 @@ export function searchTool(chats: Chats, long: Long, web: WebSettings, now: () =
       try {
         const { hits } = await web.search({ person: a.person, chat: `${a.space}/${chat}` }, { goal, words }, signal, (sent) => {
           transaction(db, () => {
+            useOf(db, chat, "web")
             nr = Number(db.prepare("INSERT INTO web (message, kind, text, at) VALUES (?, 'search', ?, ?) RETURNING nr").get(message, sent, now())!.nr)
             addDid(db, message, { kind: "web", id: message }) // shown from now on, also if the answer is stopped
           })

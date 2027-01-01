@@ -11,6 +11,7 @@ import { plain } from "../long/store.ts"
 import type { Access, Db } from "../storage.ts"
 import type { Tasks } from "../tasks.ts"
 import { writingIn } from "../web/pages.ts"
+import { useOf, worksFor } from "../handing.ts"
 import type { Work } from "./work.ts"
 
 const words = (description: string) => ({ type: "string", description })
@@ -21,6 +22,7 @@ export function codeTools(chats: Chats, work: Work, approvals: Approvals, tasks:
   const there = (a: Access, chat: string) => (work.of(a, chat)?.repository ?? null) !== null && levelOf(a, chat) !== "off"
   /** What came before is said first, once. */
   const file = (what: string, tell: (x: Record<string, unknown>, path: string) => string, changes = false) => async (a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal) => {
+    useOf(chats.open(a), chat, "commands")
     const before = await work.ready(a, chat, signal), { path = "" } = input as { path?: string }
     try {
       const x = await work.file(a, chat, { ...input, do: what }, signal)
@@ -61,6 +63,7 @@ export function codeTools(chats: Chats, work: Work, approvals: Approvals, tasks:
       input: { type: "object", properties: { do: { type: "string", enum: ["update", "push", "pull_request", "merge"], description: "update: gets the newest state of the branch you began from, as origin/ and its name, for you to merge. push: pushes your branch. pull_request: pushes it and opens one. merge: brings your changes into the branch you began from" }, title: words("With pull_request and merge: a short title"), body: words("With pull_request: what it changes and how you checked that") }, required: ["do"] },
       async run(a, chat, input, signal) {
         const level = levelOf(a, chat), same = () => { if (levelOf(a, chat) !== level || !there(a, chat)) throw new Refused("What this bot may do was changed meanwhile, so nothing was done.") }
+        useOf(chats.open(a), chat, "commands")
         const before = await work.ready(a, chat, signal), say = (text: string, failed = false) => ({ text: [before, text].filter(Boolean).join("\n\n"), ...(failed ? { failed: true as const } : {}) })
         const r = work.repository(a, work.of(a, chat)!.repository!), base = `origin/${r.base}`
         if (input.do === "update") { const behind = await work.update(a, chat, signal); return say(behind ? `${base} is there, with ${n(behind)} commits that you don't have. Merge it when you need them.` : `You have all that is in ${base}.`) }
@@ -68,7 +71,7 @@ export function codeTools(chats: Chats, work: Work, approvals: Approvals, tasks:
         if (!how) throw new Refused('"do" has to be update, push, pull_request or merge.')
         if (!work.isOwner(a)) throw new Refused("Here you can't push or merge. The person can look at the changes in this task and download them.")
         const db = chats.open(a), message = writingIn(db, chat), chatNow = chats.get(a, chat), bot = chats.bot(a, chatNow.bot), title = typeof input.title === "string" && input.title.trim() ? input.title.trim().slice(0, 200) : chatNow.title, body = typeof input.body === "string" ? input.body.slice(0, 20_000) : ""
-        const now = await work.save(a, chat, signal)
+        const giver = worksFor(db, chat)?.giver, whose = giver ? `For ${chats.bot(a, giver).name}, ${bot.name}` : bot.name, now = await work.save(a, chat, signal)
         if (!now) throw new Refused("There are no changes yet.")
         const onto = how === "merge" && r.folder && !work.of(a, chat)!.url ? "bring" : how, of = how === "merge" ? "merge" : "push", to = onto === "bring" ? undefined : await work.where(a, chat, signal), what = of === "merge" ? "merge" : `${how} ${to}`
         if (onto !== "bring" && !to) throw new Refused("This repository has no address to push to. The person can bring the changes in, or you can with merge.")
@@ -76,8 +79,8 @@ export function codeTools(chats: Chats, work: Work, approvals: Approvals, tasks:
         if (level !== "trusted" && !has(db, chat, what, now)) {
           const part = Number(db.prepare("SELECT min(nr) AS nr FROM parts WHERE message = ? AND call IS NOT NULL AND result IS NULL").get(message)!.nr)
           const said = await approvals.ask(a, chat, message, of === "push"
-            ? { of: "push", value: to!, title: `${bot.name} wants to push its changes to ${r.name}${how === "pull" ? " and open a pull request" : ""}.`, may: ["once", "always"], later: { part, what: { now, what }, command: title } }
-            : { of: "merge", value: `${r.name} ${now.slice(0, 12)}`, title: `${bot.name} wants to bring its changes into ${r.base} of ${r.name}.`, may: ["once"], later: { part, what: { now, what }, command: title } },
+            ? { of: "push", value: to!, title: `${whose} wants to push its changes to ${r.name}${how === "pull" ? " and open a pull request" : ""}.`, may: ["once", "always"], later: { part, what: { now, what }, command: title } }
+            : { of: "merge", value: `${r.name} ${now.slice(0, 12)}`, title: `${whose} wants to bring its changes into ${r.base} of ${r.name}.`, may: ["once"], later: { part, what: { now, what }, command: title } },
             signal, { waits: (on) => { if (on) tasks.holds(a, chat) } })
           signal.throwIfAborted()
           if (yes(said)) allow(db, chat, what, now)
