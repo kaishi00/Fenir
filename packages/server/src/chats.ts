@@ -10,8 +10,8 @@ import { zoneNow } from "./days.ts"
 import { readable } from "./memory/readable.ts"
 import { filesWith } from "./kept/rows.ts"
 import { inUse } from "./reader/summaries.ts"
-import { requestsOf, usedIn } from "./tokens.ts"
-import { settle } from "./together.ts"
+import { requestsOf, usedByTask } from "./tokens.ts"
+import { begun, settle } from "./together.ts"
 import { waitingIn } from "./waiting.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 import { lastWords } from "./turns.ts"
@@ -143,7 +143,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
     const run = db.prepare("SELECT schedule FROM comings WHERE task = ?").get(chat) as { schedule: string } | undefined
     const m = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat)
     const last = m ? lastWords(db, m.id as string, m.text as string).trim() : ""
-    return { from, goal: goalOf(db, chat), ...t, most: t.most || null, used: usedIn(db, chat), last: [...last.slice(0, 400)].slice(0, 200).join(""), waits: db.prepare("SELECT of FROM waits WHERE chat = ? AND over IS NULL ORDER BY nr").all(chat).map((w) => w.of as string), ...run }
+    return { from, goal: goalOf(db, chat), ...t, most: t.most || null, used: usedByTask(db, chat), last: [...last.slice(0, 400)].slice(0, 200).join(""), waits: db.prepare("SELECT of FROM waits WHERE chat = ? AND over IS NULL ORDER BY nr").all(chat).map((w) => w.of as string), ...(t.why === "others" && begun(db, chat) ? { begun: true } : {}), ...run }
   }
   const clock = now // `now` in there is what it does now
   const chatOf = (a: Access, r: ChatRow, answered = answers(open(a)), summary = summaries(open(a))): Chat => { const now = doing(a, r.id), last = answered(r.id), waiting = waitingIn(open(a), r.id, clock); return {

@@ -42,7 +42,9 @@ export function waitFor(db: Db, w: Wait, now: number): void {
 export function settle(db: Db, chat: string, came: Task["state"] | "deleted", now: number): Waited[] {
   db.prepare("UPDATE waits SET over = ? WHERE chat = ? AND over IS NULL").run(now, chat)
   if (came === "deleted") {
-    db.prepare("UPDATE together SET gone = gone + ? WHERE id = (SELECT together FROM tasks WHERE chat = ?)").run(usedIn(db, chat), chat)
+    const used = usedIn(db, chat)
+    db.prepare("UPDATE together SET gone = gone + ? WHERE id = (SELECT together FROM tasks WHERE chat = ?)").run(used, chat)
+    db.prepare("UPDATE tasks SET gone = gone + ? WHERE chat = (SELECT parent FROM chats WHERE id = ?)").run(used, chat)
     // What came of it goes too, so whoever hasn't begun can't have that any more.
     db.prepare("UPDATE waits SET came = 'deleted' WHERE of = ? AND kind = 'start' AND came IS NOT NULL AND NOT EXISTS (SELECT 1 FROM task_states WHERE chat = waits.chat AND state = 'running')").run(chat)
   }
@@ -55,16 +57,19 @@ export const waitAgain = (db: Db, chat: string): string[] => db.prepare(`UPDATE 
 export const waitNoMore = (db: Db, chat: string, now: number): void => { db.prepare("UPDATE waits SET over = ? WHERE chat = ? AND over IS NULL").run(now, chat) }
 
 /** A question that has no answer yet. `open`: the one that asked still waits for it. */
-export type Question = { chat: string; of: string | null; message: string | null; open: number; came: Task["state"] | "deleted" | null }
-const question = "SELECT chat, of, message, over IS NULL AS open, came FROM waits w WHERE kind = 'question' AND heard = 0"
+export type Question = { nr: number; chat: string; of: string | null; message: string | null; open: number; came: Task["state"] | "deleted" | null }
+const question = "SELECT nr, chat, of, message, over IS NULL AS open, came FROM waits w WHERE kind = 'question' AND heard = 0"
 /** Those to a task, the oldest first. One whose asker went on without the answer is there too, until that ends. */
 export const questionsTo = (db: Db, of: string) => db.prepare(`${question} AND of = ? AND came IS NULL AND (over IS NULL OR EXISTS (SELECT 1 FROM tasks WHERE chat = w.chat AND state IN ('queued', 'running', 'waiting'))) ORDER BY nr`).all(of) as Question[]
+/** Those of them that it had read when it began this answer. Of each that asks only the last, since an answer to that is one to those before it. */
+export const readBy = (db: Db, of: string, message: string | undefined): Question[] => [...new Map(questionsTo(db, of)
+  .filter((q) => message === undefined || db.prepare("SELECT 1 FROM messages q JOIN messages m ON m.id = ?2 WHERE q.id = ?1 AND q.created < m.created").get(q.message, message)).map((q) => [q.chat, q])).values()]
 /** Those to one that ended or was deleted without an answer. */
 export const leftOpen = (db: Db) => db.prepare(`${question} AND came IS NOT NULL ORDER BY nr`).all() as Question[]
 /** Whether a task asked something and has to wait for the answer. */
 export const hasAsked = (db: Db, chat: string): boolean => db.prepare("SELECT 1 FROM waits WHERE chat = ? AND kind = 'question' AND heard = 0 AND (over IS NULL OR came IS NOT NULL) LIMIT 1").get(chat) !== undefined
 /** The one that asked has the answer. What it had asked the same one before and went on without counts as answered too. */
-export const heard = (db: Db, q: Question, now: number): void => { db.prepare("UPDATE waits SET heard = 1, came = CASE WHEN over IS NULL THEN 'answered' ELSE came END, over = coalesce(over, ?) WHERE kind = 'question' AND heard = 0 AND chat = ? AND of IS ?").run(now, q.chat, q.of) }
+export const heard = (db: Db, q: Question, now: number): void => { db.prepare("UPDATE waits SET heard = 1, came = CASE WHEN over IS NULL THEN 'answered' ELSE came END, over = coalesce(over, ?) WHERE kind = 'question' AND heard = 0 AND chat = ? AND of IS ? AND nr <= ?").run(now, q.chat, q.of, q.nr) }
 /** Tasks that were asked something while they don't work, so that they have to be woken for it. */
 export const askedAtRest = (db: Db): string[] => db.prepare("SELECT w.of FROM waits w JOIN tasks t ON t.chat = w.of WHERE w.kind = 'question' AND w.over IS NULL AND t.state NOT IN ('queued', 'running') AND t.why IS NOT 'approval' GROUP BY w.of ORDER BY min(w.nr)").all().map((r) => r.of as string)
 /** Tasks that had begun and wait for nobody any more. */

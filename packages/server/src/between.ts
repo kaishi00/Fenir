@@ -8,14 +8,14 @@ import { Refused } from "./commands.ts"
 import { codeOf } from "./context.ts"
 import { readable } from "./memory/readable.ts"
 import type { Db } from "./storage.ts"
-import { groupRow, heard, questionsTo, waitFor, type Question } from "./together.ts"
+import { groupRow, heard, questionsTo, readBy, waitFor, type Question } from "./together.ts"
 
 export const othersTool = "others"
-type Peer = { id: string; title: string; state: Task["state"]; why: Task["why"]; together: string | null; begun: number }
+type Peer = { id: string; title: string; state: Task["state"]; why: Task["why"]; together: string | null; held: number; begun: number }
 const isOpen = (t: Pick<Peer, "state">) => t.state === "queued" || t.state === "running" || t.state === "waiting"
 
 /** Those that belong together with a task: started for the same thing, its helpers, the one that it helps, and the other helpers of that. */
-export const peersOf = (db: Db, chat: string) => (db.prepare(`SELECT c.id, c.title, t.state, t.why, t.together, EXISTS (SELECT 1 FROM task_states WHERE chat = t.chat AND state = 'running') AS begun
+export const peersOf = (db: Db, chat: string) => (db.prepare(`SELECT c.id, c.title, t.state, t.why, t.together, t.held, EXISTS (SELECT 1 FROM task_states WHERE chat = t.chat AND state = 'running') AS begun
   FROM (SELECT t.together, c.parent, EXISTS (SELECT 1 FROM tasks WHERE chat = c.parent) AS helps FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.chat = ?1) me, tasks t JOIN chats c ON c.id = t.chat
   WHERE t.chat <> ?1 AND (t.together = me.together OR c.parent = ?1 OR c.id = me.parent OR (me.helps AND c.parent = me.parent)) ORDER BY t.nr`).all({ 1: chat }) as Peer[]).map((p) => ({ ...p, title: titleFor(db, p.id, p.title) }))
 
@@ -36,8 +36,8 @@ const listOf = (all: { title: string }[]) => all.map((t) => `"${t.title}"`).join
 
 /** What a task says to others. `outside`: what it says can come from strangers. */
 export type Saying = { to: Peer[]; say: string; outside: boolean; now: number }
-/** The last that one asked another, and when. */
-const lastAsked = (db: Db, me: string, to: string) => db.prepare("SELECT text, created FROM messages WHERE chat = ? AND card ->> 'kind' = 'question' AND card ->> 'task' = ? ORDER BY created DESC LIMIT 1").get(to, me) as { text: string; created: number } | undefined
+/** The last that one asked another. `row`: its place among the messages of all chats, whose times can't be compared once a clock was set back. `since`: when that was, by the clock that a task's states have too. */
+const lastAsked = (db: Db, me: string, to: string) => db.prepare("SELECT m.text, m.rowid AS row, w.since FROM messages m JOIN waits w ON w.message = m.id WHERE m.chat = ? AND m.card ->> 'kind' = 'question' AND m.card ->> 'task' = ? ORDER BY m.created DESC LIMIT 1").get(to, me) as { text: string; row: number; since: number } | undefined
 /** The group of a task, if its bot is still to be told how it came out. */
 const awaited = (db: Db, group: string | null): boolean => group !== null && groupRow(db, group)?.told === null
 /** One tells others what it found. One that has ended doesn't read it, so its bot does. Gives what the one that found it is told. */
@@ -52,11 +52,11 @@ export function tell(db: Db, me: { id: string; title: string }, { to, say, outsi
 /** One asks another, and waits for it from its next step on. Undefined if so, or why there won't be an answer. */
 export function ask(db: Db, me: { id: string; title: string }, { to: [t], say, outside, now }: Saying): string | undefined {
   if (!t!.begun) return `"${t!.title}" hasn't done anything, so it can't answer. Go on with what you know.`
-  if (t!.state === "stopped") return `"${t!.title}" was stopped and doesn't answer. Go on with what you know.`
+  if (t!.state === "stopped" || t!.held) return `"${t!.title}" was stopped and doesn't answer. Go on with what you know.`
   const works = t!.state === "running" || t!.state === "queued" || t!.why === "approval", before = lastAsked(db, me.id, t!.id)
   // It did nothing since, so it would say the same again. An answer that never came can be asked for once more.
-  if (!works && before?.text === say && db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND created > ?2 AND card ->> 'kind' = 'answer' AND card ->> 'task' = ?3").get({ 1: me.id, 2: before.created, 3: t!.id })
-    && !db.prepare("SELECT 1 FROM task_states WHERE chat = ? AND at > ?").get(t!.id, before.created)) throw new Refused(`You asked "${t!.title}" exactly that, it answered, and it has done nothing since. Go on with that answer, or ask something else.`)
+  if (!works && before?.text === say && db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND rowid > ?2 AND card ->> 'kind' = 'answer' AND card ->> 'task' = ?3").get({ 1: me.id, 2: before.row, 3: t!.id })
+    && !db.prepare("SELECT 1 FROM task_states WHERE chat = ? AND at > ?").get(t!.id, before.since)) throw new Refused(`You asked "${t!.title}" exactly that, it answered, and it has done nothing since. Go on with that answer, or ask something else.`)
   const { id } = fenirSays(db, t!.id, { kind: "question", task: me.id, title: me.title, ...(works ? {} : { reads: true }) } satisfies Card, { now, text: say, outside, wakes: works ? 2 : true })
   try { waitFor(db, { chat: me.id, of: t!.id, kind: "question", message: id }, now) } catch (e) { throw e instanceof Refused ? new Refused(`${e.message} So you can't ask this now. If it asked you something, answer that first. Otherwise go on with what you know, or end as partly done with your question as what is missing.`) : e }
   return undefined
@@ -69,7 +69,7 @@ export function answer(db: Db, q: Question, o: { title: string; text: string; ou
 }
 /** An answer of a task is all that it says to the questions that it had read and didn't answer. */
 export function answerRead(db: Db, me: { id: string; title: string }, message: string, text: string, o: { outside: boolean; now: number }): void {
-  for (const q of questionsTo(db, me.id)) if (db.prepare("SELECT 1 FROM messages q JOIN messages m ON m.id = ?2 WHERE q.id = ?1 AND q.created < m.created").get(q.message, message)) answer(db, q, { ...o, title: me.title, text: text || "It gave no answer." })
+  for (const q of readBy(db, me.id, message)) answer(db, q, { ...o, title: me.title, text: text || "It gave no answer." })
 }
 /** Those who ask say so again, since the one that is asked has said something after it that didn't answer them. */
 export function askAgain(db: Db, chat: string, now: number): void {
@@ -79,10 +79,11 @@ export function askAgain(db: Db, chat: string, now: number): void {
   }
 }
 
+const unread = "chat = ?1 AND wakes = 2 AND card ->> 'kind' = 'finding' AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model'), 0)"
+/** Whether a task that wants to end was told something that nobody would read then, since its bot isn't told of a group any more. */
+export const hasToRead = (db: Db, chat: string): boolean => db.prepare(`SELECT 1 FROM messages WHERE ${unread} LIMIT 1`).get({ 1: chat }) !== undefined && !awaited(db, db.prepare("SELECT together FROM tasks WHERE chat = ?").get(chat)!.together as string | null)
 /** What a task was told and never read, now that it has ended. Its bot hears of that. */
-export function leaveUnread(db: Db, chat: string): void {
-  db.prepare("UPDATE messages SET wakes = 3 WHERE chat = ?1 AND wakes = 2 AND card ->> 'kind' = 'finding' AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model'), 0)").run({ 1: chat })
-}
+export const leaveUnread = (db: Db, chat: string): void => { db.prepare(`UPDATE messages SET wakes = 3 WHERE ${unread}`).run({ 1: chat }) }
 /** It goes on, so it reads that itself. */
 export const readUnread = (db: Db, chat: string): void => { db.prepare("UPDATE messages SET wakes = 2 WHERE chat = ? AND wakes = 3 AND card ->> 'told' IS NULL").run(chat) }
 /** What was said about the finished work of a group, each once. */

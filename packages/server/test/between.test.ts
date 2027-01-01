@@ -6,6 +6,8 @@ import type { Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
 import { openChats } from "../src/chats.ts"
+import { readableOf } from "../src/context.ts"
+import { unreadable } from "../src/long/store.ts"
 import { openTasks } from "../src/tasks.ts"
 import { settle } from "../src/together.ts"
 import { estimate } from "../src/tokens.ts"
@@ -109,6 +111,15 @@ describe("what one found", { tags: ["task.tell"] }, () => {
     assert.ok(sent("Roomy").includes(`${longer}\\n\\nWhat shows it: ${shows}`) && !sent("Roomy").includes("left out here"))
     assert.ok(!sent("Small").includes(longer) && !sent("Small").includes(chinese) && /Begins( on)+/.test(sent("Small")) && sent("Small").includes("characters are left out here"))
   })
+  test("a code of a file that only waits with a message isn't one that it can pass on yet", async (t) => {
+    const { a, ana, chat } = await setup(t), db = a.db(ana), { bot } = (await a.ok(ana, "GET", `/v1/chats/${chat}`)).chat, file = "1a2b3c4d-0000-4000-8000-000000000000"
+    db.prepare("INSERT INTO files (id, disk, name, size, last, created, state) VALUES (?, 'x', 'x', 1, 0, 0, 'ready')").run(file)
+    db.prepare("INSERT INTO file_bots (file, bot, given) VALUES (?, ?, 0)").run(file, bot)
+    db.prepare("INSERT INTO long (id, kind, bot, name, created, whole, file) VALUES (?, 'file', ?, 'x', 0, 1, ?)").run(file, bot, file)
+    assert.equal(unreadable(db, chat, "It is in f-1a2b3c4d"), "f-1a2b3c4d")
+    db.prepare("UPDATE file_bots SET given = 1").run()
+    assert.equal(unreadable(db, chat, "It is in f-1a2b3c4d"), undefined)
+  })
   test("it is refused without what shows it, for nobody, and for one that doesn't belong here", async (t) => {
     const { a, ana, chat, plans, come, results } = await setup(t)
     await a.ok(ana, "POST", "/v1/tasks", { id: "11111111-1111-4111-8111-111111111111", from: chat, goal: "say Alone", title: "Alone" })
@@ -146,6 +157,56 @@ describe("what one found", { tags: ["task.tell"] }, () => {
     await go("h2")
     await come(all.Hears!)
     assert.ok(a.ai.asked.findLast((r) => r.system.includes("follow Hears"))!.messages.some((x) => x.from === "person" && x.text === fake))
+  })
+
+  test("one without a group, or whose bot was told already, reads what comes while it writes its last words", async (t) => {
+    let on!: () => void
+    const held = new Promise<void>((r) => { on = r }), { a, ana, chat, go, come, asked, sent, cards } = await setup(t, { between: () => held }), id = randomUUID()
+    a.ai.plans.set("Leads", [helper("H"), note("l"), others({ to: ["H"], say: "It is the other key", shows: "door.txt" }), "quiet I wait", "say All of it"]).set("H", ["slow These are my last words", "say The other key then"])
+    await a.ok(ana, "POST", "/v1/tasks", { id, from: chat, goal: "follow Leads", title: "Leads" })
+    let h: any
+    await until("its last words", async () => { h = (await a.ok(ana, "GET", `/v1/tasks?from=${id}`)).tasks[0]; return h !== undefined && ((await a.messages(ana, h.id)).at(-1)?.text ?? "") !== "" })
+    await go("l")
+    await until("the finding", async () => (await cards(h.id, "finding")).length === 1)
+    on()
+    assert.equal((await come(id)).state, "done")
+    assert.equal(asked(h.id), 2)
+    assert.match(sent("H"), /It is the other key/)
+    assert.match(sent("Leads"), /The other key then/)
+  })
+  test("where letters that take more room stand at its ends, what is read of it still fits", () => {
+    for (const text of [`${"好".repeat(3000)}${"a".repeat(60_000)}${"好".repeat(3000)}`, "好".repeat(9000), `${"a".repeat(40_000)}${"好".repeat(4000)}`]) {
+      const n = readableOf(text, 12_000)
+      assert.ok(n > 1000 && estimate(text.slice(0, Math.floor(n * 0.75)) + text.slice(text.length - Math.floor(n * 0.25))) <= 3000, String(n))
+    }
+    assert.equal(readableOf("short", 12_000), 5)
+  })
+  test("what the bot hears of finished work leaves it room, however long that is", async (t) => {
+    const { a, ana, chat, plans, go, come, rest, answers } = await setup(t, { small: 12_000, uncounted: true }), long = (x: string) => `${x}${" on".repeat(20_000)} closes`
+    const all = await plans({ Finds: [note("f"), others({ to: ["Ended"], say: long("First"), shows: "here" }), others({ to: ["Ended"], say: long("Second"), shows: "here" }), "say Done"], Ended: ["say Ended done"] })
+    await come(all.Ended!)
+    await until("its first answer", async () => await answers() === 1)
+    await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "stand-in-small" } })
+    await go("f")
+    await come(all.Finds!)
+    const m = await rest(2), heard = JSON.stringify(a.ai.asked.at(-1)!.messages)
+    const last = m.at(-1)!
+    assert.equal(last.from === "model" && last.state, "done")
+    for (const x of ["First on", "Second on"]) assert.ok(heard.includes(x))
+    assert.ok(heard.includes("characters are left out here") && estimate(heard) < 9000, String(estimate(heard)))
+  })
+  test("one that begins with very many others hears of as many as it has room for", async (t) => {
+    const { a, ana, plans, go, come, sent } = await setup(t, { small: 6000, uncounted: true }), all = await plans({ Small: [note("s"), "say Done"], Other: ["say Done"] }), db = a.db(ana), ids = Array.from({ length: 300 }, () => randomUUID())
+    await until("its step", () => sent("Small") !== "")
+    for (const [i, id] of ids.entries()) db.prepare("INSERT INTO chats (id, bot, kind, parent, n, title, created, active) SELECT ?, bot, 'task', parent, 0, ?, 0, 0 FROM chats WHERE id = ?").run(id, `${i} ${"long title ".repeat(8)}`, all.Small!)
+    db.exec("INSERT INTO messages (id, chat, n, created, text, sender, card) SELECT 'g' || id, id, 0, 0, 'x', 'fenir', '{\"kind\":\"goal\"}' FROM chats WHERE created = 0 AND kind = 'task'")
+    db.prepare("UPDATE messages SET card = json_set(card, '$.with', json(?)) WHERE chat = ? AND card ->> 'kind' = 'goal'").run(JSON.stringify(ids), all.Small!)
+    await a.ok(ana, "PATCH", `/v1/chats/${all.Small}`, { model: { account: "stand-in", model: "stand-in-small" } })
+    await a.send(ana, all.Small!, "follow Small")
+    await go("s")
+    await until("its next answer", () => sent("Small").includes('"follow Small"'))
+    assert.equal((await come(all.Small!)).state, "done")
+    assert.match(sent("Small"), /belong together with it: \\"0 long title.* and \d+ more\./)
   })
 })
 
@@ -362,6 +423,98 @@ describe("what one asks another", { tags: ["task.ask"] }, () => {
     for (const [name, most] of [["others", 180], ["start_helper", 110]] as const) { const { description, input } = all.find((x) => x.name === name)!; assert.ok(estimate(JSON.stringify({ name, description, input })) <= most) }
     void ana
   })
+
+  test("a question that it has read doesn't cut off what it waits for next", async (t) => {
+    const why: unknown[] = [], wait: Tool = { name: "wait", description: "Waits.", work: true, input: { type: "object", properties: {} }, async run(_, __, ___, signal, news) {
+      await new Promise<void>((go) => { if (why.length) setTimeout(go, 100).unref(); for (const s of [signal, news!]) if (s.aborted) go(); else s.addEventListener("abort", () => go(), { once: true }) })
+      why.push(news!.reason)
+      return { text: "It still runs." }
+    } }
+    const { plans, come } = await setup(t, { tools: [wait] }), step = { name: "wait", input: {} }
+    const all = await plans({ Runs: [step, step, step, reply("Halfway"), "say Ran"], Asks: [ask("Runs", "How far?"), "say Halfway then"] })
+    for (const x of Object.values(all)) assert.equal((await come(x)).state, "done")
+    assert.deepEqual(why, ["asked", undefined, undefined])
+  })
+  test("an answer is to what it had read, and a later question of the same one still gets its own", async (t) => {
+    const { a, ana, plans, go, come, is, cards, sent, results, calls } = await setup(t)
+    const all = await plans({ Asks: [ask("Knows"), note("own"), ask("Knows", "And the door?"), "say Done", "say Done"], Knows: [note("k"), [note("k2"), reply("The blue one")], reply("The back door"), "say Known"] })
+    await is(all.Asks!, "others")
+    await go("k")
+    await until("the step", () => calls.includes("k2"))
+    await a.send(ana, all.Asks!, "follow Asks")
+    await go("own")
+    await until("the second question", async () => (await cards(all.Knows!, "question")).length === 2)
+    await go("k2")
+    assert.equal((await come(all.Asks!)).state, "done")
+    await come(all.Knows!)
+    assert.deepEqual(results(all.Knows!).filter((r) => r.name === "others").map((r) => r.failed), [0, 0])
+    assert.deepEqual((await cards(all.Asks!, "answer")).map((c) => c.text), ["The blue one", "The back door"])
+    assert.match(sent("Asks"), /The blue one.*The back door/)
+  })
+  test("how far it is isn't the answer if it then goes on, and what it says last is", async (t) => {
+    const { plans, go, come, is, cards } = await setup(t)
+    const all = await plans({ Asks: [ask("Knows"), "say Done"], Also: [ask("Ends"), "say Done"], Knows: [note("k"), "quiet I am halfway", note("k2"), "say The key is blue"], Ends: [note("e"), "quiet The key is red", end()] })
+    for (const x of ["Asks", "Also"]) await is(all[x]!, "others")
+    for (const x of ["k", "k2", "e"]) await go(x)
+    for (const x of ["Asks", "Also"]) assert.equal((await come(all[x]!)).state, "done")
+    assert.deepEqual([(await cards(all.Asks!, "answer")).map((c) => c.text), (await cards(all.Also!, "answer")).map((c) => c.text)], [["The key is blue"], ["The key is red"]])
+  })
+  test("the same question is known again also if a clock was set back between", async (t) => {
+    const { a, ana, plans, go, come, results, calls } = await setup(t)
+    const all = await plans({ Asks: [note("a"), ask("Knows"), note("x"), ask("Knows"), "say Done"], Knows: ["say The door is locked", reply("The blue one"), reply("Again")] })
+    await come(all.Knows!)
+    await go("a")
+    await until("the step after the answer", () => calls.includes("x"))
+    a.db(ana).prepare("UPDATE messages SET created = created + 3600000 WHERE chat = ?").run(all.Knows!)
+    await go("x")
+    await come(all.Asks!)
+    assert.deepEqual(results(all.Asks!).filter((r) => r.name === "others").map((r) => r.failed), [0, 1])
+  })
+  test("one that the person stopped before it did anything new isn't woken by a question either", async (t) => {
+    const { a, ana, plans, go, come, is, results, asked, get } = await setup(t)
+    const all = await plans({ Asks: [note("a"), ask("Knows"), "say Done"], Knows: ["say Finished", "hang", "say Woken"] })
+    await come(all.Knows!)
+    await a.send(ana, all.Knows!, "follow Knows")
+    await is(all.Knows!, "running")
+    await a.ok(ana, "POST", `/v1/tasks/${all.Knows}/stop`)
+    const before = asked(all.Knows!)
+    await go("a")
+    assert.equal((await come(all.Asks!)).state, "done")
+    assert.match(results(all.Asks!).find((r) => r.name === "others")!.result!, /"Knows" was stopped and doesn't answer/)
+    assert.deepEqual([(await get(all.Knows!)).task.state, asked(all.Knows!)], ["done", before])
+  })
+  const slow = () => { const waiting = new Map<string, () => void>(); return {
+    look: { name: "look", description: "x", work: true, reads: true, input: { type: "object", properties: {} }, async run(_, __, { text }) { await new Promise<void>((r) => waiting.set(String(text), r)); return { text: "seen" } } } satisfies Tool as Tool,
+    see: (text: string): Call => ({ name: "look", input: { text } }), go: async (x: string) => { await until(x, () => waiting.has(x)); waiting.get(x)!(); waiting.delete(x) }, at: (x: string) => until(x, () => waiting.has(x)),
+  } }
+  test("one that is deleted while it answers leaves its place to the others", async (t) => {
+    const { look, see, go, at } = slow(), { a, ana, plans, come, sent } = await setup(t, { tools: [look] })
+    const all = await plans({ Asks: [see("a"), ask("Knows"), "say Done"], Knows: ["say Finished", see("k"), reply("Late")] })
+    await come(all.Knows!)
+    await a.ok(ana, "PUT", "/v1/tasks/at-once", { n: 1 })
+    await go("a")
+    await at("k")
+    await a.ok(ana, "DELETE", `/v1/chats/${all.Knows}`)
+    assert.equal((await come(all.Asks!)).state, "done")
+    assert.match(sent("Asks"), /It was deleted and doesn't answer/)
+  })
+  test("one that only answers stops at its limit too, and the other hears why", async (t) => {
+    const { look, see, go } = slow(), { a, ana, plans, come, sent, asked, get } = await setup(t, { tools: [look] })
+    const all = await plans({ Asks: [see("a"), ask("Knows"), "say Done"], Knows: ["say Finished", see("1"), see("2"), see("3"), reply("Late")] })
+    await come(all.Knows!)
+    a.db(ana).prepare("UPDATE tasks SET most = ? WHERE chat = ?").run((await get(all.Knows!)).task.used + 30, all.Knows!)
+    for (const x of ["a", "1", "2"]) await go(x)
+    assert.equal((await come(all.Asks!)).state, "done")
+    assert.match(sent("Asks"), /It has used all the tokens that it may use, so it doesn't answer/)
+    assert.deepEqual([asked(all.Knows!), (await get(all.Knows!)).task.state], [3, "done"])
+  })
+  test("one that waits in the middle of its work says so, and one that hasn't begun doesn't", async (t) => {
+    const { plans, go, come, is, get } = await setup(t), all = await plans({ Asks: [ask("Knows"), "say Done"], Knows: [note("k"), "say Known"], Later: ["say Done"] }, { Later: { after: ["Knows"] } })
+    await is(all.Asks!, "others")
+    assert.deepEqual([(await get(all.Asks!)).task.begun, (await get(all.Later!)).task.begun, (await get(all.Knows!)).task.begun], [true, undefined, undefined])
+    await go("k")
+    assert.equal((await come(all.Asks!)).begun, undefined)
+  })
 })
 
 describe("helpers of a task", { tags: ["task.helpers"] }, () => {
@@ -466,6 +619,38 @@ describe("helpers of a task", { tags: ["task.helpers"] }, () => {
     await a.ok(ana, "PATCH", `/v1/tasks/${lead}`, { most: 1_000_000 })
     assert.equal((await come(h.id)).state, "done")
     assert.equal((await come(lead)).state, "done")
+  })
+
+  for (const how of ["stopped", "deleted"] as const) test(`one that is ${how} on its own: their task hears that, and goes on`, async (t) => {
+    const { a, ana, plans, come, is, sent, cards } = await setup(t), all = await plans({ Leads: [helper("H"), "quiet I wait", "say All of it"], H: [note("h"), "say Done"] }, { H: null }), lead = all.Leads!
+    await is(lead, "others")
+    const [h] = (await a.ok(ana, "GET", `/v1/tasks?from=${lead}`)).tasks
+    await (how === "stopped" ? a.ok(ana, "POST", `/v1/tasks/${h.id}/stop`) : a.ok(ana, "DELETE", `/v1/chats/${h.id}`))
+    assert.equal((await come(lead)).state, "done")
+    assert.match(sent("Leads"), how === "stopped" ? /Your helper \\"H\\" \(t-[0-9a-f]{8}\) was stopped\./ : /One of your helpers was deleted before it was done\./)
+    assert.equal((await cards(lead, "task")).length, 1)
+  })
+  test("what one used still counts once it is deleted, and their task shows what all of them used", async (t) => {
+    const { a, ana, plans, go, come, is, get } = await setup(t), all = await plans({ Leads: [[helper("H"), helper("Other")], "quiet I wait", "say All of it"], H: [note("h"), "say Done"], Other: [note("o"), "say Done"] }, { H: null, Other: null }), lead = all.Leads!
+    await is(lead, "others")
+    const own = () => a.db(ana).prepare("SELECT total(input + output - 0.9 * coalesce(cached, 0)) AS n FROM requests WHERE chat = ?").get(lead)!.n as number
+    const h = (await a.ok(ana, "GET", `/v1/tasks?from=${lead}`)).tasks.find((x: any) => x.title === "H").id
+    await go("h")
+    await come(h)
+    const used = (await get(lead)).task.used
+    assert.ok(used > own(), `${used} of ${own()}`)
+    await a.ok(ana, "DELETE", `/v1/chats/${h}`)
+    assert.equal((await get(lead)).task.used, used)
+  })
+  test("what else they started ends when they are stopped with their task", async (t) => {
+    const { a, ana, plans, go, come, is } = await setup(t), all = await plans({ Leads: [helper("H"), note("l"), "fail"], H: [note("h"), "say Done"] }, { H: null }), lead = all.Leads!, db = a.db(ana)
+    let h: any
+    await until("its step", async () => { h = (await a.ok(ana, "GET", `/v1/tasks?from=${lead}`)).tasks[0]; return h?.task.state === "running" })
+    db.prepare("INSERT INTO commands (id, runner, person, created, command, chat) VALUES ('c1', 'pc', ?, 1, '{}', ?)").run(ana.person, h.id)
+    await go("l")
+    assert.equal((await come(lead)).state, "failed")
+    await is(h.id, "stopped")
+    await until("its command to end", () => db.prepare("SELECT state FROM commands WHERE id = 'c1'").get()!.state === "settled")
   })
 })
 
@@ -591,6 +776,21 @@ describe("the person's words to several", { tags: ["task.send-together"] }, () =
     await rest(3)
     assert.deepEqual([(await get(all.A!)).task.state, (await cards(all.A!, "told")).length], ["stopped", 0])
     assert.ok((await a.messages(ana, chat)).some((m) => m.from === "model" && m.text.includes("It was stopped, so it hasn't got this. If the person wants it to go on")))
+  })
+
+  test("what the person had forgotten of words that were passed on is left out of them once", async (t) => {
+    const { a, ana, chat, plans, is, come, cards, sent } = await setup(t), words = "The code is 1234 and the door is green"
+    const all = await plans({ A: ["ask Which?", "say Done", "say Done"] })
+    await is(all.A!, "person")
+    a.ai.next.push({ name: "tasks", input: { code: `t-${all.A!.slice(0, 8)}`, do: "tell" } })
+    await a.send(ana, chat, words)
+    await come(all.A!)
+    a.db(ana).exec("INSERT INTO forgets (id, bot, at) SELECT 'f', id, 0 FROM bots LIMIT 1")
+    a.db(ana).prepare("INSERT INTO hidden (message, start, length, forget) VALUES (?, 12, 4, 'f')").run((await cards(all.A!, "told"))[0]!.id)
+    await a.send(ana, all.A!, "follow A")
+    await until("its next answer", () => sent("A").includes('"follow A"'))
+    await come(all.A!)
+    assert.ok(sent("A").includes("The code is [removed by the person] and the door is green"), sent("A"))
   })
 })
 

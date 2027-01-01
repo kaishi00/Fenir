@@ -41,7 +41,7 @@ export const codeOf = (id: string): string => `f-${id.slice(0, 8)}`
 const nothing = "There is nothing here with this code. An address is only opened if the person wrote it here, or a search or a page here gave it."
 /** The first code in what a task says to another that it can't read itself. */
 export const unreadable = (db: Db, chat: string, text: string): string | undefined => [...text.matchAll(/(?<![\w-])f-([0-9a-f]{8})(?![\w-])/g)].find(([, start]) => !db.prepare(`SELECT 1 FROM long l WHERE l.id >= ?1 AND l.id < ?1 || '~' AND l.bot = (SELECT bot FROM chats WHERE id = ?2)
-  AND (l.kind = 'file' OR l.chat IN (SELECT value FROM json_each(?3))) AND l.whole = 1`).get({ 1: start!, 2: chat, 3: JSON.stringify(near(db, chat)) }))?.[0]
+  AND (l.kind = 'file' OR l.chat IN (SELECT value FROM json_each(?3))) AND l.whole = 1 AND ${given}`).get({ 1: start!, 2: chat, 3: JSON.stringify(near(db, chat)) }))?.[0]
 export const idOf = (code: string): string | undefined => /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(code.trim())?.[1]
 
 /** Without the tags that say where it begins and ends, or that Fenir's own words are in. Never longer than before. */

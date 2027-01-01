@@ -12,13 +12,13 @@ import { cameTo, readableOf, roomIn } from "./context.ts"
 import { readable } from "./memory/readable.ts"
 import { note } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
-import { aboutFinished, answer, answerRead, ask, askAgain, endedAnswer, leaveUnread, named, peersOf, readUnread, reportOf, tell, titled } from "./between.ts"
+import { aboutFinished, answer, answerRead, ask, askAgain, endedAnswer, hasToRead, leaveUnread, named, peersOf, readUnread, reportOf, tell, titled } from "./between.ts"
 import { madeIn, waitsForFiles } from "./kept/rows.ts"
 import { handOn } from "./kept/told.ts"
 import { unreadable } from "./long/store.ts"
 import { stuck } from "./loops.ts"
-import { anew, askedAtRest, atLimit, beforeIt, begun, circle, goOnNow, groupOf, groupRow, hasAsked, historyOf, isUsedUp, leftOpen, questionsTo, ready, repair, settle, toTell, usedInGroup, waitAgain, waitFor, waitNoMore } from "./together.ts"
-import { takenIn, usedIn } from "./tokens.ts"
+import { anew, askedAtRest, atLimit, beforeIt, begun, circle, goOnNow, groupOf, groupRow, hasAsked, historyOf, isUsedUp, leftOpen, questionsTo, readBy, ready, repair, settle, toTell, usedInGroup, waitAgain, waitFor, waitNoMore } from "./together.ts"
+import { takenIn, usedByTask } from "./tokens.ts"
 import { lastWords, turnsOf } from "./turns.ts"
 import { hold as holdWaiting } from "./waiting.ts"
 
@@ -40,8 +40,8 @@ type Row = { chat: string; state: Task["state"]; why: Task["why"]; was: string |
 /** Whether something came to a chat that this answer of it hasn't read. `reads`: that only answers a question, so nothing else is for it. */
 export const cameSince = (db: Db, chat: string, message: string, reads = false): boolean =>
   db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND created > (SELECT created FROM messages WHERE id = ?2) AND (sender = 'person' OR (wakes = 1 AND (NOT ?3 OR card ->> 'kind' IN ('question', 'told')))) LIMIT 1").get({ 1: chat, 2: message, 3: Number(reads) }) !== undefined
-/** What came that a step which only waits stops waiting for. "asked": another task asks this one something, which it reads without ending its answer. */
-export const newsSince = (db: Db, chat: string, message: string): "said" | "asked" | undefined => (cameSince(db, chat, message) ? "said" : questionsTo(db, chat).some((q) => q.open) ? "asked" : undefined)
+/** What came during an answer that a step which only waits stops waiting for. "asked": another task asks this one something, which it reads without ending its answer. */
+export const newsSince = (db: Db, chat: string, message: string): "said" | "asked" | undefined => (cameSince(db, chat, message) ? "said" : questionsTo(db, chat).some((q) => q.open && db.prepare("SELECT 1 FROM messages q JOIN messages m ON m.id = ?2 WHERE q.id = ?1 AND q.created > m.created").get(q.message, message)) ? "asked" : undefined)
 /** Why an answer ends between two of its steps, which only "steer" does outside of tasks: there is something new to answer. "end": it said how the task came out, or answered all that it was woken for. "asked": it asked another one, and waits. */
 export type Pause = "steer" | "end" | "asked" | "part" | "limit"
 /** How a task came out, as it says itself. `left`: what is missing. */
@@ -60,6 +60,7 @@ const isOpen = (t: Row) => t.state === "queued" || t.state === "running" || t.st
 /** Also one that had ended, was taken up again and then stopped, which is what it was before. */
 const isHeld = (t: Row) => t.state === "stopped" || t.held > 0 || t.why === "stopped-twice"
 const rowOf = (db: Db, chat: string) => db.prepare("SELECT chat, state, why, was, until, most, began, ended, held FROM tasks WHERE chat = ?").get(chat) as Row | undefined
+const noTokens = "It has used all the tokens that it may use, so it doesn't answer."
 /** What the person is told of one that waits. */
 const waitsFor: Record<"model" | "stopped-twice", string> = {
   model: "Its model can't be used now.",
@@ -154,9 +155,20 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     if (!first) return
     note(db, fenirSays(db, g.chat, { kind: "limit", group: g.id } satisfies Card, { now: now(), text: `The tasks for this wait. Together they have used ${many(usedInGroup(db, g))} tokens, and may use ${many(g.most)}. What they did is kept, and they go on from there once they may use more.` }).id, "failed", now())
   }
+  /** One whose helper ended without a word of its own, since somebody stopped or deleted it, hears that. */
+  function hearsOfHelper(db: Db, chat: string, gone = false): void {
+    const t = helps(db, chat)
+    if (t && isOpen(t)) fenirSays(db, t.chat, { kind: "task", task: gone ? null : chat, title: titled(db, chat).title, state: "stopped", why: null, helper: true } satisfies Card, { now: now(), wakes: 2 })
+  }
+  chats.onRemove((db, a, { chat, bot }) => {
+    const all = bot === undefined ? [chat!, ...chats.tasksOf(a, chat!)] : db.prepare("SELECT id FROM chats WHERE bot = ?").all(bot).map((r) => r.id as string)
+    const t = chat === undefined ? undefined : rowOf(db, chat)
+    if (t && isOpen(t)) hearsOfHelper(db, chat!, true)
+    return () => { for (const x of all) readersIn(db).delete(x) } // it answers nobody any more
+  })
   /** What helpers use counts for the task that they help too. */
   function ownFull(db: Db, t: Row): { of: string; used: number; most: number } | undefined {
-    const used = usedIn(db, t.chat) + db.prepare("SELECT id FROM chats WHERE parent = ?").all(t.chat).reduce((n, h) => n + usedIn(db, h.id as string), 0), to = helps(db, t.chat)
+    const used = usedByTask(db, t.chat), to = helps(db, t.chat)
     return isUsedUp(used, t.most) ? { of: t.chat, used, most: t.most } : to && ownFull(db, to)
   }
   const isFull = (db: Db, t: Row) => ownFull(db, t) !== undefined || atLimit(db, t.chat) !== undefined
@@ -179,7 +191,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   /** What one that had ended was before it was taken up again, for as long as it only answers and does nothing. */
   const asBefore = (db: Db, t: Row) => (t.was === null || db.prepare("SELECT 1 FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created > ? AND p.call IS NOT NULL AND p.name <> ? LIMIT 1").get(t.chat, t.began, endTool) ? undefined : JSON.parse(t.was) as Pick<Row, "state" | "why">)
   /** Stopped. If it had ended and has done nothing since, it is again what it was, and what waits for it has that. */
-  const stopped = (db: Db, t: Row): void => { const was = asBefore(db, t); put(db, t.chat, was?.state ?? "stopped", was?.why ?? null); db.prepare("UPDATE tasks SET held = ? WHERE chat = ?").run(now(), t.chat); holdWaiting(db, t.chat) }
+  const stopped = (db: Db, t: Row): void => { const was = asBefore(db, t); put(db, t.chat, was?.state ?? "stopped", was?.why ?? null); db.prepare("UPDATE tasks SET held = ? WHERE chat = ?").run(now(), t.chat); holdWaiting(db, t.chat); if (!was) hearsOfHelper(db, t.chat) }
   /** Something new to do: it gets its turn, unless it has used up its tokens. */
   function takeUp(db: Db, t: Row, created: number): void {
     if (begun(db, t.chat)) waitNoMore(db, t.chat, now()) // it goes on without what it had asked
@@ -249,8 +261,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       if (all.has(chat)) continue
       const t = rowOf(db, chat)!, first = db.prepare("SELECT created FROM messages WHERE id = ?").get(questionsTo(db, chat)[0]!.message)?.created as number | undefined ?? 0
       const tried = Number(db.prepare("SELECT count(*) AS n FROM messages WHERE chat = ? AND created > ? AND problem = ?").get(chat, first, cutOff)!.n)
-      const no = isFull(db, t) ? "It has used all the tokens that it may use, so it doesn't answer." : t.why === "model" || t.why === "stopped-twice" ? "It can't go on now, so it doesn't answer." : tried > 1 ? "It couldn't answer." : undefined
-      if (no) { for (const q of questionsTo(db, chat)) answer(db, q, { title: titled(db, chat).title, text: no, outside: false, now: now() }); continue }
+      const no = isFull(db, t) ? noTokens : t.why === "model" || t.why === "stopped-twice" ? "It can't go on now, so it doesn't answer." : tried > 1 ? "It couldn't answer." : undefined
+      if (no) { for (const q of readBy(db, chat, undefined)) answer(db, q, { title: titled(db, chat).title, text: no, outside: false, now: now() }); continue }
       if (some.length >= places) continue
       if (!owed(db, chat)) askAgain(db, chat, now())
       all.add(chat)
@@ -294,7 +306,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     })
     const stopped = [...cut.get(db) ?? []]
     cut.delete(db)
-    for (const chat of stopped) answers.halt(a, chat)
+    for (const chat of stopped) { for (const f of stops) f(a, chat); answers.halt(a, chat) }
     // Other chats where Fenir told the bot something that nobody has begun to answer.
     const told = db.prepare("SELECT DISTINCT m.chat FROM messages m JOIN chats c ON c.id = m.chat WHERE m.wakes = 1 AND c.kind <> 'task' AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = m.chat AND created > m.created AND sender = 'model')").all().map((r) => r.chat as string)
     begin.push(...told)
@@ -342,9 +354,9 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     all.delete(chat)
     const good = end.state === "done" || end.state === "too-long"
     if (end.state === "stopped") {
-      for (const q of questionsTo(db, chat)) answer(db, q, { title: me.title, text: "It was stopped and doesn't answer.", outside: false, now: now() })
+      for (const q of readBy(db, chat, undefined)) answer(db, q, { title: me.title, text: "It was stopped and doesn't answer.", outside: false, now: now() })
       if (isOpen(t)) as(doer === "fenir" ? "person" : doer, () => put(db, chat, "stopped"))
-    } else answerRead(db, me, message, good ? readable(db)(message, lastWords(db, message, end.text)) : "It couldn't answer.", { outside: good && isOutside(db, chat), now: now() })
+    } else answerRead(db, me, message, good ? readable(db)(message, lastWords(db, message, end.text)) || (end.pause === "limit" ? noTokens : "") : "It couldn't answer.", { outside: good && isOutside(db, chat), now: now() })
   }
   const wasAsked = (db: Db, chat: string, since: number) => db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND created > ? AND sender = 'fenir' AND card ->> 'kind' = 'how'").get(chat, since)!.at !== null
   /** Whether it was asked to go through everything, did nothing more and has said its last words before. Then those count. */
@@ -458,7 +470,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       const reads = readersIn(db).has(chat)
       if (!waitsForFiles(db, chat, true) && cameSince(db, chat, message, reads)) return "steer"
       // It answered with the tool, or said it and thought that this ends its task.
-      if (reads) return !questionsTo(db, chat).length || (turnsOf(db, message).at(-1) && db.prepare("SELECT name FROM parts WHERE message = ? AND call IS NOT NULL ORDER BY nr DESC LIMIT 1").get(message)?.name === endTool) ? "end" : undefined
+      if (reads) return !questionsTo(db, chat).length || (turnsOf(db, message).at(-1) && db.prepare("SELECT name FROM parts WHERE message = ? AND call IS NOT NULL ORDER BY nr DESC LIMIT 1").get(message)?.name === endTool) ? "end" : isFull(db, t) ? "limit" : undefined
       // It writes its last words beside that, or after it.
       if (saidIn(db, chat, message) && (turnsOf(db, message).at(-1) || wasAsked(db, chat, t.began) || onlyEnds(db, chat, message, t.began))) return "end"
       if (isFull(db, t)) return "limit"
@@ -488,12 +500,17 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         waits(db, chat, "model", { until: Math.max(end.until ?? now() + longestWait, now() + minute), problem: end.problem }) // an hour if nobody says how long
         return true
       }
-      if (owed(db, chat, true)) return true
+      if (owed(db, chat, true) || ((end.state === "done" || end.state === "too-long") && hasToRead(db, chat))) return true
       const lost = end.stray && stuck(db, chat), good = lost || end.state === "done" || end.state === "too-long"
       if (good && goThrough(db, t)) return true
       const helpers = helpersOf(db, chat)
-      if (good) answerRead(db, titled(db, chat), message, readable(db)(message, lastWords(db, message, end.text)), { outside: isOutside(db, chat), now: now() })
+      // What was forgotten meanwhile is hidden in its answers by now, and its report is as models may read those.
+      const read = readable(db)
+      let hidden = false
+      const words = (id: string, text: string) => { const clean = read(id, text); hidden ||= clean !== text; return clean === text ? lastWords(db, id, text) : clean }
+      const give = (text: string) => { if (good) answerRead(db, titled(db, chat), message, text, { outside: isOutside(db, chat), now: now() }) }
       if (good && !end.said && helpers.length) {
+        give(words(message, end.text)) // it waits for those, and one of them can be who asks
         if (owed(db, chat)) return true // one of them asked it something, or is done
         for (const of of helpers) if (!circle(db, chat, of)) waitFor(db, { chat, of, kind: "helper" }, now())
         put(db, chat, "waiting", "others")
@@ -503,22 +520,20 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       const { canSay } = end, said = end.said ?? (good && stuck(db, chat) ? { how: "person", left: null } satisfies Said : undefined), was = asBefore(db, t)
       // A question to one that had ended is answered there, like in any other chat, and changes nothing.
       if (was && (!good || !said || said.how === was.state)) {
+        give(words(message, end.text))
         put(db, chat, was.state, was.why)
         if (!good) holdWaiting(db, chat)
         return false
       }
-      if (good && !said && canSay && !wasAsked(db, chat, t.began)) { fenirSays(db, chat, { kind: "how" }, { now: now(), wakes: true }); return true }
+      if (good && !said && canSay && !wasAsked(db, chat, t.began)) { fenirSays(db, chat, { kind: "how" }, { now: now(), wakes: true }); return true } // what it has said may be only how far it is
+      let last = words(message, end.text)
+      if (!last) { const m = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND created > ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat, t.began); if (m) last = words(m.id as string, m.text as string) }
+      give(last) // before it has ended, which closes what it was asked
       if (!good) put(db, chat, "failed")
       else if (!said) put(db, chat, "partly", "unsaid")
       else if (said.how === "person") put(db, chat, "waiting", "person")
       else if (said.how === "nothing") put(db, chat, "done", "nothing")
       else put(db, chat, said.how)
-      // What was forgotten meanwhile is hidden in its answers by now, and its report is as models may read those.
-      const read = readable(db)
-      let hidden = false
-      const words = (id: string, text: string) => { const clean = read(id, text); hidden ||= clean !== text; return clean === text ? lastWords(db, id, text) : clean }
-      let last = words(message, end.text)
-      if (!last) { const m = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND created > ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat, t.began); if (m) last = words(m.id as string, m.text as string) }
       if (good && said?.left && !hidden) last = `${last}\n\nStill missing: ${said.left}`
       report(db, chat, good && !lost ? last : [end.problem, last].filter(Boolean).join("\n\n"), false, message)
       return true
@@ -581,7 +596,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       if (not) throw new Refused(`There is nothing here with the code ${not}.`)
       const told = transaction(db, () => {
         if (o.answer) {
-          const all = questionsTo(db, chat), who = o.to === undefined ? undefined : named(peers, o.to, "to", none).map((p) => p.id), some = who ? all.filter((q) => who.includes(q.chat)) : all
+          const all = readBy(db, chat, db.prepare("SELECT id FROM messages WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(chat)?.id as string | undefined), who = o.to === undefined ? undefined : named(peers, o.to, "to", none).map((p) => p.id), some = who ? all.filter((q) => who.includes(q.chat)) : all
           if (!some.length) throw new Refused("Nobody waits for an answer from this task.")
           if (new Set(some.map((q) => q.chat)).size > 1) throw new Refused(`Say in "to" whom you answer: ${some.map((q) => `"${titled(db, q.chat).title}"`).join(" or ")}.`)
           const finished = !isOpen(find(a, chat)), together = db.prepare("SELECT together FROM tasks WHERE chat = ?").get(chat)!.together as string | null

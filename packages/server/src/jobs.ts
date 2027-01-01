@@ -36,7 +36,7 @@ export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, command
 
   chats.onRemove((db, a, of) => {
     // A job has its chat's ID, also if a command was asked for without naming the chat.
-    const its = db.prepare(`WITH its AS (SELECT id FROM chats WHERE ${of.bot !== undefined ? "bot = ?1" : "id = ?1 OR parent = ?1"})
+    const its = db.prepare(`WITH RECURSIVE its (id) AS (SELECT id FROM chats WHERE ${of.bot !== undefined ? "bot = ?1" : "id = ?1 UNION SELECT c.id FROM chats c JOIN its p ON c.parent = p.id"})
       INSERT OR IGNORE INTO gone_jobs (job, runner) SELECT DISTINCT command ->> 'job', runner FROM commands
       WHERE state <> 'queued' AND command ->> 'job' IN its RETURNING runner`).all((of.bot ?? of.chat)!)
     return () => {
