@@ -206,7 +206,7 @@ describe("a skill", { tags: ["skill.library"] }, () => {
     assert.deepEqual((await get(id)).versions.map((v) => v.version), [26, 25, 1])
     await a.ok(ana, "POST", `/v1/skills/${id}/back`, { version: 1, was: 26 })
     assert.equal((await files(id, { files: 300, bytes: 2 ** 24 })).length, 252)
-    await refused("PUT", `/v1/skills/${id}`, { was: 27, ...whole }, /more than 10 files/)
+    await refused("PUT", `/v1/skills/${id}`, { was: 27, zip: packed([large[0]!, ...large.slice(2, 12)]) }, /more than 10 files/)
     await refused("POST", "/v1/skills", { id: randomUUID(), bots: [], files: [{ path: "SKILL.md", data: Buffer.from(md("b")).toString("base64") }, { path: "b.bin", data: Buffer.alloc(2 ** 20).toString("base64") }] }, /at most 1 MB/)
     // Nobody who isn't signed in has the server read that much, and they hear why.
     assert.equal((await a.call(undefined, "POST", "/v1/skills/look", whole)).status, 401)
