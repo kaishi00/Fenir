@@ -22,11 +22,11 @@ const main = fileURLToPath(import.meta.resolve("@fenir/browser/main"))
 const most = 2
 type WayOut = net.Server & { closeAllConnections(): void } & Partial<Pick<Filter, "again">>
 /** How far a bot's browser may go, as the server said last. */
-type Far = Reach & { fenir: Fenir; /** Of two, the later one counts, whichever arrives first. */ at: number }
-const nowhere: Far = { at: 0, home: "closed", administer: false, fenir: { port: 0, doors: [], addresses: [] } }
+type Far = Reach & { fenir: Fenir; /** Of two from one run of the server, the later one counts, whichever arrives first. */ run: string; at: number }
+const nowhere: Far = { run: "", at: 0, home: "closed", administer: false, fenir: { port: 0, doors: [], addresses: [] } }
 function parseFar(x: unknown): Far {
   const r = object(x, "reach"), f = object(r.fenir, "fenir"), words = (y: unknown, what: string) => list(y, what, (w) => text(w, what))
-  return { at: integer(r.at, "at"), home: oneOf(r.home, "home", [...homeLevels]), administer: r.administer === true, fenir: { port: integer(f.port, "port", 0, 65535), doors: words(f.doors, "doors"), addresses: words(f.addresses, "addresses") } }
+  return { run: text(r.run, "run"), at: integer(r.at, "at"), home: oneOf(r.home, "home", [...homeLevels]), administer: r.administer === true, fenir: { port: integer(f.port, "port", 0, 65535), doors: words(f.doors, "doors"), addresses: words(f.addresses, "addresses") } }
 }
 type One = { ways: Map<string, { far: Far; filter: WayOut }>; outside: string;  browsers: JoinedBrowsers; child: ChildProcess; open: number; used: number; end(): void; gone: Promise<unknown> }
 
@@ -91,15 +91,17 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
     if (!/^[\w-]{1,64}$/.test(bot)) throw new CantDo("There is no such bot")
     const has = one.ways.get(bot)
     if (has) {
-      const same = isDeepStrictEqual({ ...has.far, at: 0 }, { ...far, at: 0 })
-      if (far.at < has.far.at) return
+      const same = isDeepStrictEqual({ ...has.far, run: "", at: 0 }, { ...far, run: "", at: 0 })
+      if (far.run === has.far.run && far.at < has.far.at) return
       has.far = far
       return same ? undefined : has.filter.again?.()
     }
     const way: { far: Far; filter: WayOut } = { far, filter: wayOut(() => home, () => way.far) }
     one.ways.set(bot, way)
-    way.filter.listen(path.join(one.outside, bot))
-    await once(way.filter, "listening")
+    try {
+      way.filter.listen(path.join(one.outside, bot))
+      await once(way.filter, "listening")
+    } catch (e) { one.ways.delete(bot); throw e } // the next ask tries again
   }
   function of(space: string): Promise<One> {
     if (closed) return Promise.reject(new CantDo("This computer is shutting down"))
@@ -120,7 +122,7 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
     const w = object(what, "what")
     home = list(w.home, "home", (n) => text(n, "network"))
     // Whoever shares this computer stays out of the home, whatever the server says.
-    const far = w.reach === undefined || o.shared ? nowhere : parseFar(w.reach)
+    const said = w.reach === undefined ? nowhere : parseFar(w.reach), far: Far = o.shared ? { ...said, home: "closed", administer: false } : said
     if (w.do === "reach") { const one = await all.get(space)?.catch(() => undefined), its = text(w.bot, "bot"); if (one?.ways.has(its)) await goes(one, its, far); return null }
     const one = await of(space), b = one.browsers
     const bot = () => text(w.bot, "bot"), chat = () => (isId(w.chat) ? w.chat : text(undefined, "chat"))

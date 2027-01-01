@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test"
 import type { Did, Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { known } from "../src/web/addresses.ts"
+import { openNames } from "../src/web/names.ts"
 import { app, type Device } from "./app.ts"
 import { page, pdf } from "./made.ts"
 
@@ -119,6 +120,13 @@ test("an answer opens as many addresses as it needs, also if some fail", { tags:
   h.a.ai.next.push(...all.map((input) => ({ name: "read", input })))
   const said = await h.say(chat, "Go on")
   assert.deepEqual([h.asked.length, h.web(said)!.pages.length, said.state], [12, 10, "done"])
+})
+
+test("many addresses that Fenir was opened with never push out its name", { tags: ["web.read"] }, async (t) => {
+  const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), names = openNames(a.server)
+  names.saw(ana.person, "fenir.example.com")
+  for (let n = 0; n < 30; n++) names.saw(ana.person, `192.168.1.5:${9000 + n}`)
+  assert.deepEqual([names.all(), names.doors().length, openNames(a.server).all()], [["fenir.example.com"], 21, ["fenir.example.com"]])
 })
 
 test("nothing at home is opened, and Fenir's own names aren't either", { tags: ["web.read"] }, async (t) => {

@@ -121,8 +121,10 @@ export function openRecords(dir: string): Records {
     stage: (id) => has(id, "end.json") || has(id, "gone.json") ? "ended" : has(id, "claim.json") ? "claimed" : has(id, "order.json") ? "received" : "none",
     receive(c) {
       if (has(c.id, "order.json")) {
-        // Which networks are home can have changed since. The command is the same.
-        if (!isDeepStrictEqual({ ...read(path.join(folder(c.id), "order.json")) as Command, home: c.home }, { ...c, home: c.home })) throw new Error("This id already belongs to another command")
+        // Which networks are home can have changed since. The command is the same, and if it hasn't begun it goes by the new ones.
+        const had = read(path.join(folder(c.id), "order.json")) as Command
+        if (!isDeepStrictEqual({ ...had, home: c.home }, { ...c, home: c.home })) throw new Error("This id already belongs to another command")
+        if (!isDeepStrictEqual(had.home, c.home) && !["claim.json", "end.json", "gone.json"].some((name) => has(c.id, name))) writeDurable(path.join(folder(c.id), "order.json"), JSON.stringify(c))
         // The server asks again after it lost what it had saved: tell it again.
         fs.rmSync(path.join(folder(c.id), "confirmed.json"), { force: true })
         return "known"

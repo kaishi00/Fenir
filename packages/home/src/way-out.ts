@@ -51,7 +51,7 @@ export function openWayOut(way: Way, o: { resolve?: (name: string) => Promise<Ip
   const server = http.createServer(async (req, res) => {
     const no = (status: number, why: string) => { if (res.headersSent) res.destroy(); else res.writeHead(status, { "content-type": "text/plain" }).end(why) }
     const url = URL.parse(req.url ?? "")
-    if (url?.protocol !== "http:") return no(400, "This only passes requests on.\n")
+    if (url?.protocol !== "http:" || url.port === "0") return no(400, "This only passes requests on.\n")
     url.username = url.password = "" // whoever sends one has it in a header of its own
     let ips: Ip[], out: http.ClientRequest | undefined
     const reached = within(() => { out?.destroy(); no(502, silent) })

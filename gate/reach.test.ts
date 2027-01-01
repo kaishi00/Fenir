@@ -33,7 +33,7 @@ async function home(t: TestContext, shared: boolean) {
   }
   return { port, ask, opens, filters }
 }
-const reachOf = (reach: Reach, at: number, port = 1) => ({ ...reach, at, fenir: { port, doors: [], addresses: [] } })
+const reachOf = (reach: Reach, at: number, port = 1) => ({ ...reach, run: "one", at, fenir: { port, doors: [], addresses: [] } })
 
 test("a member's and a guest's bot is kept out of the home, even if it was saved for them that it isn't", { tags: linux.tags }, (t) => {
   const server = openServer(path.join(folder(t), "server"))
@@ -64,4 +64,9 @@ test("two bots that use browsers at once keep what each was given, and what is t
   await ask("ana", "nova", reachOf(all, 3))
   assert.deepEqual([(await opens(0)).yes, (await opens(1)).yes], [false, false])
   assert.equal(filters.length, 2)
+  // A server that started again counts from the start, and what it says is newer.
+  await ask("ana", "nova", reachOf(all, 5))
+  assert.equal((await opens(0)).yes, true)
+  await ask("ana", "nova", { ...reachOf({ home: "closed", administer: false }, 1), run: "two" }, "reach")
+  assert.equal((await opens(0)).yes, false)
 })

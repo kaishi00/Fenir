@@ -20,6 +20,7 @@ const its = ["127.0.0.1", "127.9.9.9", "0.0.0.0", "::", "::1", "::ffff:127.0.0.1
 test("with the home closed only the internet opens, and with others nothing on Fenir's computer does", { tags }, async () => {
   for (const ip of [...its, "192.168.1.5"]) for (const port of [80, 8420]) assert.equal(await way(closed).has(ip, ip, port), true, ip)
   assert.equal(await way(closed).has("93.1.1.1", "site.test", 443), false)
+  for (const level of [closed, others, all]) assert.equal(await way(level).has("93.1.1.1", "fenir.home", 443), true) // also by a name on the internet
   for (const ip of its) for (const port of [80, 5000, 8420]) assert.equal(await way(others).has(ip, "nas.home", port), true, ip)
   for (const ip of ["192.168.1.5", "93.1.1.1", "fd00::5", "100.90.1.3"]) assert.equal(await way(others).has(ip, "nas.home", 8420), false, ip)
 })

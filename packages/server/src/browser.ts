@@ -1,6 +1,7 @@
 // A person's browser, for their bots and for themselves. It runs on Fenir's own
 // computer, never in the server, and this asks for what is done in it. Whose
 // it is comes from the access and the chat, never from who asks.
+import { randomUUID } from "node:crypto"
 import { setTimeout as pause } from "node:timers/promises"
 import { integer, largestFile, list, object, oneOf, text } from "@fenir/protocol"
 import type { Act, Done, Given, Input, Picture, Shot } from "@fenir/browser"
@@ -47,8 +48,9 @@ type What = { do: string; bot?: string; [more: string]: unknown }
 
 export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "preparing">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[], far: ReturnType<typeof openReaches>) {
   /** `home`: what else is home, as the owner says. */
-  const send = (a: Access, runner: string, what: What, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home(), ...(what.bot === undefined ? {} : { reach: { ...far(a, what.bot), at: sent = Math.max(sent + 1, Date.now()) } }) }, how)
+  const send = (a: Access, runner: string, what: What, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home(), ...(what.bot === undefined ? {} : { reach: { ...far(a, what.bot), run, at: ++sent } }) }, how)
   let sent = 0
+  const run = randomUUID()
   /** By space: what was kept of bots and chats that are gone is removed. */
   const tidied = new Map<string, Promise<void>>()
   /** The spaces whose browser was used since the server started. */
@@ -127,9 +129,9 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
     /** Until `signal`. The next picture comes when `send` is done with one. */
     watch: async (a: Access, chat: string, send: (p: Picture) => Promise<void> | void, signal: AbortSignal): Promise<void> => { await ask(a, { do: "watch", bot: botOf(a, chat), chat }, { signal, part: (p) => send(parsePicture(p)) }) },
     gone,
-    /** How far this bot may go was changed. What is open and may not be any more ends, if its browser runs. Otherwise it counts from the next start. */
+    /** How far this bot may go was changed. What is open and may not be any more ends, if its browser runs, also one from before the server started. Otherwise it counts from the next start. */
     async goes(a: Access, bot: string): Promise<void> {
-      if (used.has(a.space)) await send(a, commands.ready(a), { do: "reach", bot }, {})
+      try { await send(a, await reach(a), { do: "reach", bot }, {}) } catch (e) { if (!(e instanceof Refused)) throw e } // no such computer, so nothing is open there
     },
   }
 }
