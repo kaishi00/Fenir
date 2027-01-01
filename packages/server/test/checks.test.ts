@@ -53,6 +53,12 @@ describe("a check without a model", () => {
     assert.deepEqual([lines(h.tally).length, h.ran()], [1, 1])
   })
 
+  test("a long output says where something is missing", async (t) => {
+    const h = await home(t, "trusted"), end = await h.run(`"${process.execPath}" -e "console.log('a'.repeat(9000) + 'b'.repeat(9000))"`.replace(/^/, windows ? "& " : ""))
+    assert.ok(end.kind === "ended" && !end.whole)
+    assert.match(end.printed, /^a+\n\[… [\d,]+ bytes aren't shown here …\]\nb+\s*$/)
+  })
+
   test("what would need a yes doesn't run and asks nobody, and what is always allowed does", { tags: ["commands.ask"] }, async (t) => {
     const h = await home(t, "ask"), command = "echo hello"
     assert.equal((await h.run(command)).kind, "person")

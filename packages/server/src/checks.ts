@@ -12,7 +12,7 @@ import type { Access, Server } from "./storage.ts"
 
 /** `id`: made of the time that it is due, so that a time runs it once, also when it is asked for again after a restart. */
 export type Check = { id: string; bot: string; schedule: string; command: string; sites?: string[]; minutes?: number }
-/** `printed` is from outside, whoever wrote the command. `whole`: whether that is all of it. By `code` the bot can read the rest, if it was kept. "person": it needs something of them, and didn't run. */
+/** `printed` is from outside, whoever wrote the command. `whole`: whether that is all of it. Otherwise it says where something is missing. By `code` the bot can read the rest, if it was kept. "person": it needs something of them, and didn't run. */
 export type Checked =
   | { kind: "ended"; exitCode: number; printed: string; whole: boolean; code: string }
   | { kind: "stopped"; by: Extract<Outcome, { kind: "stopped" }>["by"] }
@@ -51,7 +51,8 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
         const { outcome: end, output, whole } = await commands.wait(a, c.id, (v) => v.state === "settled", o.lookMs ?? everyMs, [signal])
         if (!end) continue
         if (end.kind !== "ended") return end.kind === "stopped" ? { kind: "stopped", by: end.by } : end.kind === "refused" ? { kind: "refused", why: end.why } : { kind: "unknown", why: end.why }
-        return { kind: "ended", exitCode: end.exitCode, printed: output ? output.head + output.tail : "", whole: whole !== "lost" && (!output || Buffer.byteLength(output.head + output.tail) === output.bytes), code: codeOf(c.id) }
+        const { head, tail, bytes } = output ?? { head: "", tail: "", bytes: 0 }, left = bytes - Buffer.byteLength(head + tail)
+        return { kind: "ended", exitCode: end.exitCode, printed: left ? `${head}\n[… ${left.toLocaleString("en-US")} bytes aren't shown here …]\n${tail}` : head + tail, whole: whole !== "lost" && !left, code: codeOf(c.id) }
       }
     },
     /** Stops it, if it still runs. */
