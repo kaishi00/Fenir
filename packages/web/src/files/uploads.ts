@@ -5,6 +5,7 @@ import { line, onUpdate } from "../chats/connection.ts"
 import { addWords } from "../chats/drafts.ts"
 import * as saves from "../chats/saves.ts"
 import type { Attached, Upload } from "../chats/saves.ts"
+import { during } from "../busy.ts"
 import { app, askMine, change, Over, unkept } from "../chats/state.ts"
 import { newId } from "../ids.ts"
 import { entered, Refused } from "../server.ts"
@@ -105,7 +106,7 @@ export function add(where: string, files: File[], spoken?: { write: boolean }): 
   for (const { u, f } of fit) {
     bytes.set(u.id, f)
     // From then on the kept copy counts, because the file itself may change or go.
-    void saves.writeFile(person, u, f).then(() => saves.bytesOf(u.id)).then((b) => { if (b && bytes.has(u.id)) bytes.set(u.id, b); if (!upload(u.id)) void saves.dropFile(u.id).catch(() => {}) }, () => { if (upload(u.id)) unkept.set(true) })
+    void during(saves.writeFile(person, u, f)).then(() => saves.bytesOf(u.id)).then((b) => { if (b && bytes.has(u.id)) bytes.set(u.id, b); if (!upload(u.id)) void saves.dropFile(u.id).catch(() => {}) }, () => { if (upload(u.id)) unkept.set(true) })
   }
   for (const { u } of fit) void look(u) // at once, whatever else is on its way
   void run()
