@@ -62,7 +62,7 @@ export const binds: Bind = async (o) => {
     b.secretKey(o.secret)
     b.alpns([alpn])
     if (!o.router) {
-      // Only in the build of Fenir's own, see packages/iroh/router.patch.
+      // Only in the build of Fenir's own, see scripts/iroh/router.patch.
       const switched = b as typeof b & { portmapper?: (on: boolean) => void }
       if (!switched.portmapper) throw new Error("this build of iroh can't leave the router alone")
       switched.portmapper(false)

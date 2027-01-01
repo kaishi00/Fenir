@@ -1,13 +1,13 @@
 name: Iroh
 
 # iroh's Node package can't be told to leave the router alone, so Fenir builds
-# it with packages/iroh/router.patch, which adds that and nothing else. The
+# it with scripts/iroh/router.patch, which adds that and nothing else. The
 # result goes in a release that packages/server/package.json names. Runs when
 # the patch or this file changes, and publishes only when it is started by hand.
 
 on:
   push:
-    paths: [packages/iroh/router.patch, .github/workflows/iroh.yml]
+    paths: [scripts/iroh/router.patch, .github/workflows/iroh.yml]
   workflow_dispatch:
     inputs:
       release:
@@ -51,7 +51,7 @@ jobs:
         run: |
           git -c core.autocrlf=false clone --quiet https://github.com/n0-computer/iroh-ffi made
           git -C made checkout --quiet "$COMMIT"
-          git -C made apply --ignore-whitespace ../packages/iroh/router.patch
+          git -C made apply --ignore-whitespace ../scripts/iroh/router.patch
       - name: Build
         working-directory: made
         env:
@@ -98,4 +98,4 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ inputs.release }}
-        run: gh release create "$RELEASE" iroh-*.tgz --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "$RELEASE" --notes "iroh's Node package, built with packages/iroh/router.patch. Fenir's server installs it by itself."
+        run: gh release create "$RELEASE" iroh-*.tgz --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "$RELEASE" --notes "iroh's Node package, built with scripts/iroh/router.patch. Fenir's server installs it by itself."
