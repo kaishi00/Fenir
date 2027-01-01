@@ -378,7 +378,9 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const address = webAddress(tab.wants ?? page.url()), coming = context.then((x) => x.newPage()).catch(() => undefined)
       // On a Mac one that hangs can hold up those that are new, until it is closed.
       if (!await Promise.race([coming, pause(1000, "late" as const)])) continue
-      const held = [...pages()].includes(page), closing = held ? page.close().catch(() => {}) : undefined, again = await coming
+      const held = [...pages()].includes(page)
+      if (held) tab.shut = true // what it still does is nobody's
+      const closing = held ? page.close().catch(() => {}) : undefined, again = await coming
       if (!again) { if (held) lose(b, c, tab); continue }
       // It can have answered meanwhile.
       if (!held) { await again.close().catch(() => {}); continue }
