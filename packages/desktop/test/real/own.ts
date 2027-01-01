@@ -62,6 +62,21 @@ describe("the app's pages", { timeout: 60_000 }, () => {
     assert.match((await d).page!.text, /One/)
   })
 
+  test("a site that answered isn't asked again when the filter goes away after that", async (t) => {
+    let asked = 0
+    const way = http.createServer((_, r) => { asked++; way.close(); r.writeHead(302, { location: "http://two.test/", connection: "close" }).end() }).on("connect", (_, c) => c.destroy())
+    way.listen(0, "127.0.0.1")
+    await once(way, "listening")
+    const { port } = way.address() as AddressInfo, p = openPages({ folder: folder(t), wayOut: `127.0.0.1:${port}` })
+    t.after(async () => { await p.close(); way.closeAllConnections(); way.close() })
+    const d = p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/once" })
+    await until("the filter to be away", () => !way.listening)
+    await pause(100)
+    way.listen(port, "127.0.0.1")
+    const { done } = await d
+    assert.deepEqual([asked, done], [1, "unknown"])
+  })
+
   test("what the bot presses and types is never taken for the person's hand", async (t) => {
     const touched: unknown[] = [], dir = folder(t), web = await site(t, (q, r) => r.end(`<form action="/sent"><label>Note <input name=n></label></form><button>Press</button>`)), f = await filter(t, dir, { "site.test": web.port }), p = openPages({ folder: dir, wayOut: f.at }, { touched: (_, how) => { touched.push(how) } }), w = new BaseWindow({ width: 1000, height: 700 })
     t.after(async () => { await p.close(); w.destroy() })
