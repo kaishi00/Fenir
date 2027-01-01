@@ -5,6 +5,7 @@ import { WithIt } from "../files/files.tsx"
 import { MadeFiles } from "../files/made.tsx"
 import { move, rise, spring } from "../motion.ts"
 import { linkTo } from "../places.ts"
+import { linkToTask } from "../frame/panels.ts"
 import { useStore } from "../store.ts"
 import { Sign, useSteady, type Doing, type State } from "../status.tsx"
 import { Icon } from "../icon.tsx"
@@ -121,7 +122,7 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
     {m.text && <Markdown text={m.text} live={false} />}
     {card.files && <MadeFiles of={card.files} />}
     {card.kind === "result" && <Acts of={card} />}
-    {(card.task !== null || (card.kind === "result" && card.schedule !== null)) && <div className="buttons links">{card.task !== null && <a className="text-button" {...linkTo({ id: "chat", chat: card.task })}>Open the task</a>}
+    {(card.task !== null || (card.kind === "result" && card.schedule !== null)) && <div className="buttons links">{card.task !== null && <a className="text-button" {...linkToTask(card.task)}>Open the task</a>}
       {card.kind === "result" && card.schedule !== null && <a className="text-button" {...linkTo({ id: "soon", schedule: card.schedule })}>Its schedule</a>}</div>}
   </article>
 }
@@ -151,11 +152,11 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, newest, tas
     {m.did && <MadeFiles of={m.did.filter((d) => d.kind === "made")} />}
     {web && !writing && <Looked of={web} />}
     {m.did?.some((d) => d.kind === "command") && <Ran chat={m.chat} all={m.did.filter((d) => d.kind === "command")} />}
-    {m.did?.map((d) => d.kind === "asks" ? !writing /* what it still does goes by what holds now */ && <Asks key={d.id} of={d} bot={bot} /> : d.kind === "approval" ? <Approval key={d.id} of={d} bot={bot} here={task ? "task" : "chat"} /> : d.kind === "browsed" ? <p key="browsed" className="remembered small muted"><Icon name="globe" size={16} /><span>{writing ? "Uses its browser" : "Used its browser"}</span>{bot?.browser && last && <button type="button" className="text-button" onClick={openBrowser}>{writing ? "Watch" : "See the page"}</button>}</p> : d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
+    {m.did?.map((d) => d.kind === "asks" ? !writing /* what it still does goes by what holds now */ && <Asks key={d.id} of={d} bot={bot} /> : d.kind === "approval" ? <Approval key={d.id} of={d} bot={bot} here={task ? "task" : "chat"} /> : d.kind === "browsed" ? <p key="browsed" className="remembered small muted"><Icon name="globe" size={16} /><span>{writing ? "Uses its browser" : "Used its browser"}</span>{bot?.browser && last && <button type="button" className="text-button" onClick={() => openBrowser(m.chat)}>{writing ? "Watch" : "See the page"}</button>}</p> : d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
     {m.did?.map((d) => d.kind === "left-out" && bot && <p key="left-out" className="small muted">{d.count === 1 ? "One important restriction" : `${d.count} important restrictions`} of yours didn’t fit beside this message, so {bot.name} may not have kept to {d.count === 1 ? "it" : "them"}. <a className="text-button" {...linkTo({ id: "memory", bot: bot.id })}>See what it remembers</a></p>)}
     {/* One answer can do two things with the same one. They only ever come at the end. */}
     {m.did?.map((d, i) => d.kind === "schedule" && <SetBy key={i} of={d.schedule} bot={bot} />)}
-    {m.did?.map((d, i) => d.kind === "task" && <p key={i} className="small muted">{became[d.state]} <a className="text-button" {...linkTo({ id: "chat", chat: d.task })}>{d.title}</a></p>)}
+    {m.did?.map((d, i) => d.kind === "task" && <p key={i} className="small muted">{became[d.state]} <a className="text-button" {...linkToTask(d.task)}>{d.title}</a></p>)}
     {end && <div className="ended" ref={card} role={came.current && end.sign === "failed" ? "alert" : undefined}>
       <Sign of={end.sign} />
       <div><p><b>{end.title(!m.text)}</b>{((task === false && end.more(!m.text)) || m.problem) && <span className="muted">{[m.state === "stopped" ? "" : m.problem, m.until && m.until > Date.now() ? `It can work again ${sameDay(m.until, Date.now()) ? "" : `on ${dateOf(m.until)} `}at ${timeOf(m.until)}.` : "", task === false ? end.more(!m.text) : ""].filter(Boolean).join(" ")}</span>}</p>

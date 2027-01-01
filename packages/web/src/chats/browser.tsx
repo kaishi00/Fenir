@@ -2,12 +2,18 @@
 import type { Bot, BrowserInput, BrowserPicture } from "@fenir/protocol"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { panels, resize } from "../frame/panels.ts"
+import { go, place } from "../places.ts"
 import { Icon } from "../icon.tsx"
 import { move, onPhone, rise } from "../motion.ts"
 import { useStore } from "../store.ts"
 import { taken, turn, useWatching } from "./watching.ts"
 
-export const openBrowser = (): void => resize({ open: "browser" }, false)
+/** Beside this chat. Where that is a task in the panel, the browser takes its place there, and the task becomes the page. */
+export function openBrowser(chat: string): void {
+  const now = place.get()
+  if (now.id !== "chat" || now.chat !== chat) go({ id: "chat", chat })
+  resize({ open: "browser" }, false)
+}
 
 export function BotBrowser({ chat, bot }: { chat: string; bot: Bot }) {
   const { now, act, take, seen, again } = useWatching(chat), { picture: p, asked, problem, trouble, lost } = now, mine = p?.turn === "person", yours = asked ? asked === "person" : mine
@@ -188,6 +194,6 @@ export function Taken({ chat, bot }: { chat: string; bot: Bot }) {
     try { await turn(chat, "bot") } catch (e) { setProblem((e as Error).message) } finally { setSaying(false) }
   }
   return <div className="taken"><p className="small" role="status"><b>You still have {bot.name}’s browser.</b> <span className="muted">{bot.name} waits until you give it back.</span></p>
-    <div className="buttons"><button type="button" className="button" onClick={openBrowser}>Open it</button><button type="button" className="button first" aria-disabled={saying} onClick={() => void back()}>{saying ? "Giving it back" : "Give it back"}</button></div>
+    <div className="buttons"><button type="button" className="button" onClick={() => openBrowser(chat)}>Open it</button><button type="button" className="button first" aria-disabled={saying} onClick={() => void back()}>{saying ? "Giving it back" : "Give it back"}</button></div>
     <p className="problem small" role="alert">{problem}</p></div>
 }
