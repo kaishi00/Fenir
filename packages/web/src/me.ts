@@ -32,6 +32,9 @@ const saved = read("fenir.me", parseMe)
 export const getting = store<Getting>(saved ? { at: "in", me: saved } : names().length ? { at: "out", setUp: true, ended: false } : { at: "looking", lost: false })
 export const me = (): Me | undefined => { const g = getting.get(); return g.at === "in" ? g.me : undefined }
 wear(saved?.person)
+/** What someone began to type in this tab to set Fenir up, before another one came in. */
+const dropTyped = () => { try { sessionStorage.removeItem("fenir.set-up") } catch { /* not allowed */ } }
+if (saved) dropTyped()
 
 /** Which step someone who just set Fenir up is at, so that loading the page again goes on there. */
 export const firstStep = {
@@ -48,7 +51,7 @@ export function enter(m: Me): void {
   if (me()?.session !== m.session) entered.times++
   if (me() && me()!.person !== m.person) { forget(); void quiet() }
   kept.drop("fenir.first")
-  try { sessionStorage.removeItem("fenir.set-up") } catch { /* not allowed */ } // what someone began to type in this tab, before another one came in
+  dropTyped()
   kept.set("fenir.me", JSON.stringify(m))
   kept.set("fenir.names", JSON.stringify([m.name, ...names().filter((n) => n !== m.name)].slice(0, 6)))
   wear(m.person)
