@@ -98,6 +98,13 @@ reader's rules, on a narrow screen and with large text. The first time,
     pnpm test:web       # the app in a browser, against recorded answers
     pnpm test:joined    # e2e/: the real server and the real app together
 
+The app for computers is in `packages/desktop`. It shows the same pages, in Electron, whose program a plain
+install leaves out because it is 100 MB. To get it, run the app and test it against a real server:
+
+    node packages/desktop/node_modules/electron/install.js
+    pnpm --filter @fenir/desktop start
+    pnpm test:desktop
+
 What clients are tested against is recorded from the server, in
 `contract/recordings/`. A change that alters it on purpose runs `pnpm record`
 and brings the new files.
