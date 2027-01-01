@@ -51,7 +51,7 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
   /** Iroh says the same several times over, and every app asks again each time it is told. */
   let said = ""
   const moved = () => { const now = JSON.stringify([...ends].map(([relay, end]) => [relay, end.at(), end.up()])); if (now !== said) { said = now; changed() } }
-  let trouble: string | null = null, wrong = "", tries = 0, soon: NodeJS.Timeout | undefined, running = false, last: Promise<void> = Promise.resolve()
+  let trouble: string | null = null, wrong = "", tries = 0, failedAt = 0, soon: NodeJS.Timeout | undefined, running = false, last: Promise<void> = Promise.resolve()
 
   const relayOf = (s: Settings) => (s.way === "fenir" ? o.relay ?? null : s.way === "relay" ? s.relay : null)
   /** Where it has to be open now, the one that counts first. The home always reaches it, so that an app there needs no address. */
@@ -68,6 +68,8 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
   }
   /** It may have been for a moment only, such as before there was a network. */
   function failed(why: string): void {
+    if (Date.now() - failedAt > 600_000) { tries = 0; wrong = "" } // it worked in between
+    failedAt = Date.now()
     if (why !== wrong) console.error(wrong = why)
     if (running) soon ??= setTimeout(() => { soon = undefined; void again() }, Math.min(300_000, (o.againMs ?? 5000) * 2 ** tries++)).unref()
   }
@@ -103,12 +105,10 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
   async function look(): Promise<void> {
     const want = running ? wanted(set()) : [] // by then the database may be closed
     for (const [relay, end] of ends) if (!want.includes(relay)) { ends.delete(relay); leaving.add(end) }
-    // The answer to whoever changed it may be on its way there.
-    if (running) setTimeout(() => void leave(), goodbyeMs).unref()
-    else await leave()
+    if (!running) await leave()
     for (const [i, relay] of want.entries()) {
       if (!running) return
-      if (ends.has(relay)) continue
+      if (ends.has(relay)) { if (!i) trouble = null; continue }
       try {
         const end = await bind({ secret: secret(), relay: relay === inside ? null : relay || null, port: i ? null : set().port, router: relay !== inside, near: relay === inside ? o.near ?? isNear : null, on: connected, changed: moved })
         ends.set(relay, end)
@@ -119,6 +119,8 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
         failed(`Phones can't reach Fenir without an address: ${(e as Error).message}`)
       }
     }
+    // The answer to whoever changed it goes that way only now.
+    if (leaving.size) setTimeout(() => void leave(), goodbyeMs).unref()
     // The same one after a restart, so that a phone without a relay still finds it.
     const port = want.length ? portOf(ends.get(want[0]!)?.at() ?? []) : null
     if (port && port !== set().port) save({ port })

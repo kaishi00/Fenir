@@ -11,13 +11,15 @@ export const alpn = Buffer.from("fenir/1")
 export class Wire extends Duplex {
   readonly phone: string
   readonly remoteAddress = "iroh"
+  /** How much came so far. */
+  got = 0
   readonly #s: BiStream
   constructor(s: BiStream, phone: string) {
     super({ allowHalfOpen: true })
     this.#s = s
     this.phone = phone
   }
-  override _read(): void { this.#s.recv.read(65536).then((b) => this.push(b.length ? Buffer.from(b) : null), (e) => this.destroy(e)) }
+  override _read(): void { this.#s.recv.read(65536).then((b) => { this.got += b.length; this.push(b.length ? Buffer.from(b) : null) }, (e) => this.destroy(e)) }
   override _write(b: Buffer, _: BufferEncoding, done: (e?: Error) => void): void { this.#s.send.writeAll(b).then(() => done(), done) }
   override _final(done: () => void): void { this.#s.send.finish().then(() => this.#s.send.stopped()).then(() => done(), done) } // once the other side has all of it
   override _destroy(_: Error | null, done: () => void): void {

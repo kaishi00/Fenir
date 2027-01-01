@@ -235,10 +235,18 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
     } finally { working.delete(gone) }
   }
 
+  const headersMs = o.away?.headersMs ?? 60_000
   const heard: http.RequestListener = async (req, res) => {
     if (app && !(req.socket instanceof Wire) && await app(req, res)) return
     const gone = new AbortController()
     res.on("close", () => { gone.abort(); working.delete(gone.signal) }) // updates look at their session again and again, which puts them back
+    if (req.socket instanceof Wire && !people.knows(req.socket.phone)) {
+      // A stranger says all of it, or goes on saying it.
+      const w = req.socket
+      let seen = w.got
+      const look = setInterval(() => { if (req.complete) return clearInterval(look); if (w.got === seen) w.destroy(); seen = w.got }, headersMs).unref()
+      res.on("close", () => clearInterval(look))
+    }
     const [status, body, headers] = await answer(req, gone, (f) => { (req.socket instanceof Wire ? req.socket : res).once("finish", f) })
     if (res.destroyed) return body instanceof Stream ? body.drop() : undefined
     if (body instanceof Stream) return body.start(res)
@@ -249,7 +257,6 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   }
   const web = http.createServer(heard)
   /** What comes by iroh. An app there ends its side once it has asked, and still waits for the answer. */
-  const headersMs = o.away?.headersMs ?? 60_000
   const far = http.createServer({ headersTimeout: headersMs, requestTimeout: 0, connectionsCheckingInterval: headersMs / 2 }, heard) // a large file may take long over a phone's connection
   Object.assign(far, { httpAllowHalfOpen: true }) // which its types leave out
   far.emit("listening") // it never does, and only then looks at what takes too long

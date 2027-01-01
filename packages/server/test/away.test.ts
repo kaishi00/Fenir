@@ -216,9 +216,12 @@ describe("what goes wrong for a while", () => {
   })
 
   test("a request that doesn't get to its end ends, and others go on", async (t) => {
-    const { to } = await home(t, { away: { headersMs: 400 } }), p = await phone(t, await to()), s = await (await p.connect()).openBi()
-    await s.send.writeAll(Buffer.from("GET /v1/house HTTP/1.1\r\nhost: fen"))
-    await assert.rejects(s.recv.readToEnd(1000), /Reset/)
+    const { to } = await home(t, { away: { headersMs: 400 } }), p = await phone(t, await to()), c = await p.connect()
+    for (const start of ["GET /v1/house HTTP/1.1\r\nhost: fen", "POST /v1/sign-in HTTP/1.1\r\nhost: fenir\r\ncontent-length: 100\r\n\r\n{"]) {
+      const s = await c.openBi()
+      await s.send.writeAll(Buffer.from(start))
+      await assert.rejects(s.recv.readToEnd(1000), /Reset/)
+    }
     assert.equal((await p.call("GET", "/v1/house")).status, 200)
   })
 
