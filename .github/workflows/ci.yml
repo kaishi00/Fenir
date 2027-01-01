@@ -121,7 +121,7 @@ jobs:
           mkdir "$RUNNER_TEMP/files"
           name=$(cd "$RUNNER_TEMP" && ls -d fenir-0.0.1-*)
           node scripts/stage4/try-update.ts key "$RUNNER_TEMP/$name"
-          XZ_OPT=-1 tar -C "$RUNNER_TEMP" -cJf "$RUNNER_TEMP/files/$name.tar.xz" "$name"
+          XZ_OPT=-1 tar ${{ runner.os == 'macOS' && '--options xz:compression-level=1' || '' }} -C "$RUNNER_TEMP" -cJf "$RUNNER_TEMP/files/$name.tar.xz" "$name"
           node scripts/release/list.ts 0.0.1 "$GITHUB_SHA" "$RUNNER_TEMP/files"
           # GitHub's Linux has a Node where sudo looks, which a person's computer hasn't.
           if [ -e /usr/local/bin/node ] && [ "$RUNNER_OS" = Linux ]; then sudo mv /usr/local/bin/node /usr/local/bin/node.away; fi

@@ -39,17 +39,32 @@ if (what === "key") {
     const at = execFileSync("powershell.exe", ["-NoProfile", "-Command", "(Get-ScheduledTask -TaskPath '\\Fenir\\' -TaskName Server).Actions[0].WorkingDirectory"], { encoding: "utf8" }).trim()
     return (JSON.parse(fs.readFileSync(path.join(at, "release.json"), "utf8")) as { version: string }).version
   }
-  async function update(version: string, breaks: boolean, by = key, now = true): Promise<string> {
-    const files = path.join(scratch!, `files-${version}`), name = `fenir-${version}-${system}`, folder = path.join(scratch!, name)
-    fs.mkdirSync(files, { recursive: true })
-    fs.cpSync(release!, folder, { recursive: true, verbatimSymlinks: true })
-    fs.rmSync(path.join(folder, "node_modules", "@fenir"), { recursive: true, force: true }) // made by installing it on Windows
+  let folder = "" // one copy of the release, which becomes each version in turn
+  /** The same release as another version, packed once. Packs little, since that took longer than all the rest. */
+  async function pack(version: string, breaks: boolean, files: string, file: string): Promise<void> {
+    const to = path.join(scratch!, `fenir-${version}-${system}`), main = "packages/server/src/main.ts", from = performance.now()
+    if (folder) for (let tries = 0; ; tries++) {
+      try { fs.renameSync(folder, to); break } catch (e) {
+        if (!windows || tries === 30) throw e // what looks for viruses there still has a file open
+        await new Promise((r) => setTimeout(r, 1000))
+      }
+    } else {
+      fs.cpSync(release!, to, { recursive: true, verbatimSymlinks: true })
+      fs.rmSync(path.join(to, "node_modules", "@fenir"), { recursive: true, force: true }) // made by installing it on Windows
+    }
+    folder = to
     fs.writeFileSync(path.join(folder, "release.json"), fs.readFileSync(path.join(release!, "release.json"), "utf8").replace(/"version":\s*"[^"]*"/, `"version":"${version}"`))
-    if (breaks) fs.appendFileSync(path.join(folder, "packages/server/src/main.ts"), '\nif (process.argv.includes("serve")) throw new Error("broken on purpose")\n')
-    const file = `${name}.${windows ? "zip" : "tar.xz"}`
-    execFileSync(windows ? path.join(process.env.SystemRoot!, "System32", "tar.exe") : "tar", [windows ? "-acf" : "-cJf", path.join(files, file), "-C", scratch!, name], { env: { ...process.env, XZ_OPT: "-0" } })
-    fs.rmSync(folder, { recursive: true, force: true })
+    fs.writeFileSync(path.join(folder, main), fs.readFileSync(path.join(release!, main), "utf8") + (breaks ? '\nif (process.argv.includes("serve")) throw new Error("broken on purpose")\n' : ""))
+    fs.mkdirSync(files, { recursive: true })
+    // Only Linux' tar hears XZ_OPT.
+    const how = windows ? ["--options", "zip:compression-level=1", "-acf"] : process.platform === "darwin" ? ["--options", "xz:compression-level=0", "-cJf"] : ["-cJf"]
+    execFileSync(windows ? path.join(process.env.SystemRoot!, "System32", "tar.exe") : "tar", [...how, path.join(files, file), "-C", scratch!, path.basename(folder)], { env: { ...process.env, XZ_OPT: "-0 -T0" } })
     await list(version, "abc", files)
+    console.log(`${version}: packed in ${((performance.now() - from) / 1000).toFixed()} s`)
+  }
+  async function update(version: string, breaks: boolean, by = key, now = true): Promise<string> {
+    const files = path.join(scratch!, `files-${version}`), file = `fenir-${version}-${system}.${windows ? "zip" : "tar.xz"}`
+    if (!fs.existsSync(path.join(files, "fenir.json"))) await pack(version, breaks, files, file)
     const of = fs.readFileSync(path.join(files, "fenir.json"), "utf8"), before = said()?.at, wanted = path.join(files, "wanted.json")
     fs.writeFileSync(wanted, JSON.stringify({ version, file, now, of, signature: signed(of, by) })) // what `ask` in apply.ts writes
     put(path.join(files, file), file)
