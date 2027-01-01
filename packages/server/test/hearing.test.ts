@@ -3,6 +3,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
+import os from "node:os"
 import { createServer } from "node:http"
 import { once } from "node:events"
 import type { AddressInfo } from "node:net"
@@ -12,6 +13,7 @@ import { parseFile, parseHearing, type KeptFile, type Message } from "@fenir/pro
 import { clip as media } from "../../../e2e/clips.ts"
 import { until } from "../../runner/test/helpers.ts"
 import type { Hears, Options, Said } from "../src/heard/hearing.ts"
+import { freeMemory, freeOnMac } from "../src/heard/memory.ts"
 import { emptied, handOn } from "../src/kept/told.ts"
 import { readable } from "../src/memory/readable.ts"
 import { unreadChats } from "../src/reader/notice.ts"
@@ -381,6 +383,14 @@ describe("hearing itself", { tags: ["file.heard"] }, () => {
     assert.equal(h.e.all.length, 3)
     for (let n = 1; n <= 5; n++) (await h.nth(n)).end.resolve(lines([0, "Hello."]))
     for (const id of ids) await until("the end", async () => (await h.get(id)).heard?.state === "done")
+  })
+  test("how much memory is free counts what the computer would give up", () => {
+    const said = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                               10000.\nPages active:                            400000.\nPages inactive:                          380000.\nPages speculative:                         5000.\nPages wired down:                        150000.\nPages purgeable:                           7000.\n"
+    assert.equal(freeOnMac(said), 395_000 * 16384)
+    assert.ok(Number.isNaN(freeOnMac("something else")))
+    const now = freeMemory()
+    assert.ok(now > 0 && now <= os.totalmem(), String(now))
+    if (process.platform === "darwin") assert.ok(now > os.freemem() / 2, `${now} of ${os.freemem()}`) // it is read from the system's own program
   })
   test("what it needs is fetched when somebody needs it, again if that failed, and a wrong file is never used", async (t) => {
     const right = Buffer.from("a model"), sent = { it: Buffer.from("not it") }, web = createServer((_, res) => res.end(sent.it)).listen(0, "127.0.0.1")

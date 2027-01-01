@@ -12,6 +12,7 @@ import { fetchInto, type File } from "../fetched.ts"
 import type { Server } from "../storage.ts"
 import { hearing, opening, packsOfSpeech, type Pack } from "./files.ts"
 import type { Heard, Listens } from "./listen.ts"
+import { freeMemory } from "./memory.ts"
 import type { Opens, Still } from "./open.ts"
 
 /** `text`: what was said from then on, in seconds. */
@@ -179,7 +180,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
     const now = Date.now(), own = (job: Job) => job.first || ![...busy.keys()].some((j) => !j.first && j.person === job.person)
     for (const job of jobs.filter((j) => j.after <= now)) {
       if (!own(job)) {
-        if (now - more < showsMs || (o.free ?? (() => process.availableMemory()))() < roomy) continue
+        if (now - more < showsMs || (o.free ?? freeMemory)() < roomy) continue
         more = now
       }
       jobs = jobs.filter((j) => j !== job)
