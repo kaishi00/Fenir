@@ -5,7 +5,7 @@ import { place } from "../places.ts"
 import { kept, store } from "../store.ts"
 
 /** `list`, `about` and `browser`: 0 for the normal width. `open`: what stands beside a chat: what is known about it, its bot's tasks, or its bot's browser. */
-export type Panels = { list: number; /** The person opened it where it had folded for a panel. That holds as long as the panel is there. */ held?: boolean; collapsed: boolean; about: number; browser: number; open: "" | "profile" | "tasks" | "browser" }
+export type Panels = { list: number; /** The person opened it where it had folded for a panel. That holds until the panel is closed or another opens. */ held?: boolean; collapsed: boolean; about: number; browser: number; open: "" | "profile" | "tasks" | "browser" }
 export const narrowest = 208, strip = 88
 export const widest = () => Math.max(narrowest, innerWidth - 560)
 const normal = () => (innerWidth <= 1080 ? 220 : 252)
@@ -39,9 +39,9 @@ export function resize(p: Partial<Panels>, keep = true): void {
   panels.set({ ...panels.get(), ...(p.open === undefined ? {} : { held: false }), ...p })
   if (keep) kept.set("fenir.panels", JSON.stringify(panels.get()))
 }
-/** What opens the list, also where it folded by itself. */
-const opens = (): Partial<Panels> => { const p = panels.get(); return { collapsed: false, held: p.held || (widthOf({ ...p, collapsed: false }) === strip) } }
-export const openList = () => resize(opens())
+/** What opens the list, as wide as it was or this wide, also where it folded or would fold by itself. */
+const opens = (list = panels.get().list): Partial<Panels> => { const p = { ...panels.get(), collapsed: false, list }; return { collapsed: false, list, held: p.held || widthOf(p) === strip } }
+export const openList = (list?: number) => resize(opens(list))
 export const turnList = () => (widthOf(panels.get()) === strip ? openList() : resize({ collapsed: true, held: false }))
 /** The panel, to this width. Much narrower than it can be closes it, and then it opens again as wide as it was. */
 export function dragPanel(width: number, before: Panels): void {
@@ -51,6 +51,6 @@ export function dragPanel(width: number, before: Panels): void {
 }
 /** To this width. Much narrower than it can be collapses the list. */
 export function dragTo(width: number): void {
-  if (width >= narrowest - 70) resize({ ...opens(), list: Math.round(Math.max(narrowest, Math.min(width, widest()))) }, false)
+  if (width >= narrowest - 70) resize(opens(Math.round(Math.max(narrowest, Math.min(width, widest())))), false)
   else if (widthOf(panels.get()) !== strip) resize({ collapsed: true, held: false }, false)
 }

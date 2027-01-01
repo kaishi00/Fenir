@@ -3,51 +3,54 @@ import { asText } from "../chats/log.ts"
 import { app } from "../chats/state.ts"
 import { allWays, setUsual, useUsual, ways } from "../chats/ways.ts"
 import { copy } from "../copy.ts"
+import { Icon } from "../icon.tsx"
 import { signOut, type Me } from "../me.ts"
 import { NoAnswer } from "../server.ts"
 import { useStore } from "../store.ts"
+import { say } from "../words.ts"
 import { ChangePassword, Devices } from "./devices.tsx"
-import { Notify } from "./notify.tsx"
 import { Choice, Said } from "./settings.tsx"
 import { Version } from "./version.tsx"
 
-const roles: Record<string, string> = { owner: "You look after this Fenir", member: "Member", guest: "Guest" }
-
 export function Account({ me }: { me: Me }) {
-  const [busy, setBusy] = useState(false), [problem, setProblem] = useState("")
-  const unsent = useStore(app, (a) => a.unsent.length), [sure, setSure] = useState(false), [copied, setCopied] = useState("")
+  const [copied, setCopied] = useState("")
+  return <>
+    <Devices me={me} />
+    <ChangePassword me={me} />
+    <section className="part">
+      <h2>{say("If Fenir feels slow")}</h2>
+      <p className="muted">{say("This device remembers its last connections and what took long. It holds no words from your chats.")}</p>
+      <div><button className="button" onClick={() => void copy(asText()).then((ok) => setCopied(ok ? say("Copied", "the connection log") : say("This browser doesn’t allow copying")))}>{say("Copy the connection log")}</button></div>
+      <Said>{copied}</Said>
+    </section>
+    <Version />
+  </>
+}
+
+/** What Send does first while a bot works. */
+export function Writing() {
   const usual = useUsual()
+  return <section className="part">
+    <p className="muted">{say("What Send does first on this device while a bot works. The arrow beside it has the other two.")}</p>
+    <Choice label={say("Writing while a bot works")} all={allWays.map((w) => [w, ways[w].name] as const)} chosen={usual} onChoose={setUsual} />
+    <p className="small muted" role="status">{ways[usual].does}.</p>
+  </section>
+}
+
+/** The last line of the list. */
+export function SignOut() {
+  const [busy, setBusy] = useState(false), [problem, setProblem] = useState("")
+  const unsent = useStore(app, (a) => a.unsent.length), [sure, setSure] = useState(false)
   async function leave() {
     if (busy) return
     if (unsent && !sure) { setSure(true); return }
     setBusy(true)
     setProblem("")
-    try { await signOut() } catch (e) { setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? "Whether you’re signed out isn’t known yet. Try again when it’s back." : "You’re still signed in."}`) } finally { setBusy(false) }
+    try { await signOut() } catch (e) { setProblem(e instanceof NoAnswer ? say("{problem} Whether you’re signed out isn’t known yet. Try again when it’s back.", { problem: e.message }) : say("{problem} You’re still signed in.", { problem: (e as Error).message })) } finally { setBusy(false) }
   }
-  return <>
-    <section className="part myself"><span className="person huge" data-letter={[...me.name][0]} /><div><h2>{me.name}</h2><p className="muted">{roles[me.role] ?? me.role}</p></div></section>
-    <Notify me={me} />
-    <section className="part">
-      <h2>Writing while a bot works</h2>
-      <p className="muted">What Send does first on this device. The arrow beside it has the other two.</p>
-      <Choice label="Writing while a bot works" all={allWays.map((w) => [w, ways[w].name] as const)} chosen={usual} onChoose={setUsual} />
-      <p className="small muted" role="status">{ways[usual].does}.</p>
-    </section>
-    <Devices me={me} />
-    <ChangePassword me={me} />
-    <section className="part">
-      <h2>Sign out here</h2>
-      <p className="muted">What this device keeps of yours is removed. Your chats stay in Fenir.</p>
-      {sure && unsent > 0 && <p role="alert"><b>{unsent === 1 ? "One message hasn’t been sent yet." : `${unsent} messages haven’t been sent yet.`}</b> <span className="muted">Signing out now deletes {unsent === 1 ? "it" : "them"}.</span></p>}
-      <div><button className="button" aria-disabled={busy} onClick={leave}>{busy ? "Signing out" : sure && unsent ? "Sign out anyway" : "Sign out"}</button></div>
-      <p className="problem" role="alert">{problem}</p>
-    </section>
-    <section className="part">
-      <h2>If Fenir feels slow</h2>
-      <p className="muted">This device remembers its last connections and what took long. It holds no words from your chats.</p>
-      <div><button className="button" onClick={() => void copy(asText()).then((ok) => setCopied(ok ? "Copied" : "This browser doesn’t allow copying"))}>Copy the connection log</button></div>
-      <Said>{copied}</Said>
-    </section>
-    <Version />
-  </>
+  return <section className="leave">
+    {sure && unsent > 0 && <p role="alert"><b>{say("{n, plural, =1 {One message hasn’t been sent yet.} one {# message hasn’t been sent yet.} other {# messages haven’t been sent yet.}}", { n: unsent })}</b> <span className="muted">{say("{n, plural, one {Signing out now deletes it.} other {Signing out now deletes them.}}", { n: unsent })}</span></p>}
+    <button className="line" aria-disabled={busy} title={say("What this device keeps of yours is removed. Your chats stay in Fenir.")} onClick={leave}><Icon name="leave" /><span>{busy ? say("Signing out") : sure && unsent ? say("Sign out anyway") : say("Sign out")}</span></button>
+    <p className="problem" role="alert">{problem}</p>
+  </section>
 }

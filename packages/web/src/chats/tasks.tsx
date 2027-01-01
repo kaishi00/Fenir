@@ -45,21 +45,14 @@ function useAsk() {
   return { busy, problem, ask }
 }
 
-/** One task. `named`: says whose it is, where nothing above it does. */
-export function TaskRow({ chat, bot, named = false, here = false }: { chat: Has; bot: Bot | undefined; named?: boolean; here?: boolean }) {
+/** One task. */
+export function TaskRow({ chat, here = false }: { chat: Has; here?: boolean }) {
   const now = useDoing(chat.id), s = now.doing === "idle" ? taskSays(chat.task) : now, words = plain(chat.task.last ?? "") || (isOpen(chat) ? plain(chat.task.goal.slice(0, 200)) : "")
   return <li><a {...linkTo({ id: "chat", chat: chat.id })} {...(here ? { "aria-current": "page" as const, "data-here": "" } : {})}>
     <Sign of={s.doing} /><b>{chat.title}</b>
-    <span className="small muted whose">{named && bot?.name}</span>
     <span className="status" data-s={s.doing}>{s.words}{!isOpen(chat) && <span className="when">{dayOf(chat.active, true)}</span>}</span>
     <span className="last muted">{words}</span>
   </a></li>
-}
-
-/** On Home: those that aren't finished, of all bots. */
-export function OpenTasks() {
-  const all = useTasks().filter(isOpen), bots = useStore(app, (a) => a.data.bots)
-  return all.length ? <section><h2 className="label">Tasks</h2><ul className="rows tasks">{all.map((c) => <TaskRow key={c.id} chat={c} bot={bots[c.bot]} named />)}</ul></section> : null
 }
 
 /** Beside a chat: all of its bot's, whichever chat they came from. */
@@ -68,7 +61,7 @@ export function Tasks({ chat, bot }: { chat: Chat; bot: Bot }) {
   useEffect(() => { if (!page) void load(bot.id) }, [bot.id, !page])
   const find = words.trim(), found = useFound(bot.id, find), here = all.filter((c) => fits(find, `${c.title} ${c.task.goal} ${c.task.last ?? ""}`)).map((c) => c.id)
   const shown = find ? all.filter((c) => found?.all.includes(c.id) || here.includes(c.id)) : all, open = shown.filter(isOpen), ended = shown.filter((c) => !isOpen(c))
-  const rows = (some: Has[]) => <ul className="rows tasks">{some.map((c) => <TaskRow key={c.id} chat={c} bot={bot} here={c.id === chat.id} />)}</ul>
+  const rows = (some: Has[]) => <ul className="rows tasks">{some.map((c) => <TaskRow key={c.id} chat={c} here={c.id === chat.id} />)}</ul>
   const shut = () => { flushSync(() => setAdds(false)); requestAnimationFrame(() => adder.current?.focus()) }
   return <div className="about">
     <div className="known-top">
