@@ -31,7 +31,7 @@ import { estimate, partOfAnswer, roomUnknown, settle, sumOf, takenIn, type How }
 import type { Updates } from "./updates.ts"
 import { dropSteps, keepThought, type Thought } from "./steps.ts"
 import { addedTo, joined, turnsOf } from "./turns.ts"
-import { withSaid } from "./kept/spoken.ts"
+import { withSaid, type Lost } from "./kept/spoken.ts"
 import { add, filesIn, goodFilesIn, hold, holdAll, known as knownWaiting, letGo, readyToSteer, take, takeBack, takeNext, takeSteers, waitingIn, type Kept as Waits } from "./waiting.ts"
 
 const saveEveryMs = 1000
@@ -214,11 +214,11 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     fitting(a, ref, contextOf(db, chat, by(a, chat, ref)))
   }
   /** What a person says is in the chat from here on. `written`: when, if it waited. In a transaction. Gives what to do once that is saved. */
-  function say(db: Db, a: Access, chat: string, { id, text: typed, zone, written, files = [], said = kept?.saidIn(db, files) ?? [] }: { id: string; text: string; zone: string; written?: number; files?: string[]; said?: string[] }): () => void {
+  function say(db: Db, a: Access, chat: string, { id, text: typed, zone, written, files = [], said = kept?.saidIn(db, files) ?? [], lost = [] }: { id: string; text: string; zone: string; written?: number; files?: string[]; said?: string[]; lost?: Lost[] }): () => void {
     const ended = ends.late(a, chat), { kind, bot } = chats.get(a, chat), created = nextTime(db, chat), text = withSaid(typed, said)
     // What is in a file wasn't written by the person, or nobody knows. What they spoke into Fenir themselves is theirs.
     db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, day, zone, outside, written) VALUES (?, ?, ?, ?, ?, 'person', ?, ?, ?, ?)").run(id, chat, nextN(db), created, text, dayIn(zone, written ?? now()), zone, files.length && !kept?.ownVoice(db, files) ? 2 : 0, written ?? null)
-    const attached = kept?.attach(db, a, id, bot, files)
+    const attached = kept?.attach(db, a, id, bot, files, false, lost)
     db.prepare("UPDATE chats SET n = ?, active = ?, title = CASE title WHEN '' THEN ? ELSE title END WHERE id = ?").run(nextN(db), now(), kind === "session" ? titleOf(text.trim() ? text : db.prepare("SELECT name FROM message_files WHERE message = ? AND nr = 0").get(id)!.name as string) : "", chat)
     if (kind === "task") tasks.said(db, chat, created)
     return () => { attached?.(); ended() }

@@ -25,7 +25,7 @@ function ears() {
     languages: ["yue", "en", "de"], needs: () => [],
     hear(_, sound, languages, signal, done) { assert.ok(fs.existsSync(sound)); const end = Promise.withResolvers<Said>(); signal.addEventListener("abort", () => end.reject(signal.reason)); all.push({ languages, done, end, signal }); return end.promise },
   }
-  const o: Options = { first: true, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent }, async look(_, from, to) { fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
+  const o: Options = { first: true, atOnce: 1, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent }, async look(_, from, to) { fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
   return { o, all, opened, state }
 }
 async function home(t: TestContext, more: Options = {}) {
@@ -290,6 +290,35 @@ describe("a voice message", { tags: ["chat.voice"] }, () => {
     // The same message once more, when one of them is gone.
     await h.a.ok(h.ana, "DELETE", `/v1/files/${two[1]}`)
     assert.deepEqual([await send(), await text()], [200, "Note:\n\nSecond."])
+  })
+  test("a message whose recording was deleted while it waited can be sent once more", async (t) => {
+    const h = await home(t), chat = await h.open(), gate = Promise.withResolvers<void>(), id = randomUUID()
+    h.a.ai.held.until = gate.promise
+    h.a.ai.plans.set("one", ["say Hello"])
+    await h.send(chat, "follow one", [])
+    const two = [await h.add("voice.webm", true), await h.add("voice.m4a", true)]
+    for (const [i, words] of ["First.", "Second."].entries()) { (await h.nth(i + 1)).end.resolve(lines([0, words])); await until("the words", async () => (await h.get(two[i]!)).words === words) }
+    const send = async () => (await h.a.call(h.ana, "POST", `/v1/chats/${chat}/messages`, { id, text: "Note:", files: two, how: "queue" })).status
+    assert.equal(await send(), 200)
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${two[0]}`)
+    gate.resolve()
+    await until("it to go in", async () => (await h.said(chat)).find((m) => m.id === id)?.text === "Note:\n\nFirst.\n\nSecond.")
+    assert.equal(await send(), 200)
+  })
+  test("what was forgotten stays so when an earlier recording gets its words later", async (t) => {
+    const h = await home(t), chat = await h.open(), two = [await h.add("voice.webm", true), await h.add("voice.m4a", true)], db = h.db()
+    ;(await h.nth(2)).end.resolve(lines([0, "Buy a red canoe."]))
+    await h.a.ok(h.ana, "PUT", `/v1/files/${two[0]}/heard`, { language: null })
+    await until("the words", async () => (await h.get(two[1]!)).words !== undefined)
+    await h.send(chat, "A note:", two)
+    const m = (await h.said(chat))[0]!
+    db.prepare("INSERT INTO forgets (id, bot, at) VALUES ('f', ?, 1)").run(h.bot.id)
+    db.prepare("INSERT INTO hidden (message, start, length, forget) VALUES (?, 15, 9, 'f')").run(m.id)
+    await h.a.ok(h.ana, "PUT", `/v1/files/${two[0]}/heard`, {})
+    ;(await h.nth(3)).end.resolve(lines([0, "Listen."]))
+    const now = "A note:\n\nListen.\n\nBuy a red canoe."
+    await until("the new words", async () => (await h.said(chat))[0]!.text === now)
+    assert.doesNotMatch(readable(db)(m.id, now), /canoe/)
   })
   test("what was forgotten of it stays so when it is heard anew", async (t) => {
     const h = await home(t), chat = await h.open(), id = await h.add("voice.webm", true)

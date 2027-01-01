@@ -3,11 +3,11 @@
 import type { Waiting } from "@fenir/protocol"
 import { touch } from "./chats.ts"
 import { arrives, filesOfWaiting } from "./kept/rows.ts"
-import { withSaid } from "./kept/spoken.ts"
+import { withSaid, type Lost } from "./kept/spoken.ts"
 import type { Db } from "./storage.ts"
 
 /** `text`: what was typed, and `said`: what was spoken. `files`: the IDs of those that a model can get, or will. */
-export type Kept = { id: string; text: string; said: string[]; zone: string; written: number; files: string[] }
+export type Kept = { id: string; text: string; said: string[]; zone: string; written: number; files: string[]; lost: Lost[] }
 
 export function waitingIn(db: Db, chat: string, now: () => number = Date.now): Waiting[] {
   const all = db.prepare("SELECT id, text, how, held, created FROM waiting WHERE chat = ? AND text IS NOT NULL ORDER BY nr").all(chat)
@@ -29,9 +29,10 @@ export function add(db: Db, chat: string, w: { id: string; text: string; zone: s
 /** Takes one out, to go into the chat. */
 export function take(db: Db, chat: string, id: string): Kept | undefined {
   const files = goodFilesIn(db, id), said = saidIn(db, id)
-  const w = db.prepare("DELETE FROM waiting WHERE id = ? AND chat = ? AND text IS NOT NULL RETURNING id, text, zone, created AS written").get(id, chat) as Omit<Kept, "files" | "said"> | undefined
+  const lost = db.prepare("SELECT x.file, x.name, x.words FROM waiting_files x JOIN waiting w ON w.nr = x.waiting WHERE w.id = ? ORDER BY x.nr").all(id).filter((x) => x.file === null ? x.words !== null : files.includes(x.file as string)).flatMap((x, at) => (x.file === null ? [{ at, name: x.name as string, words: x.words as string }] : []))
+  const w = db.prepare("DELETE FROM waiting WHERE id = ? AND chat = ? AND text IS NOT NULL RETURNING id, text, zone, created AS written").get(id, chat) as Omit<Kept, "files" | "said" | "lost"> | undefined
   if (w) touch(db, chat)
-  return w && { ...w, said, files }
+  return w && { ...w, said, files, lost }
 }
 const goes = "w.chat = ? AND w.text IS NOT NULL AND w.held = 0"
 /** One with a file that will never come goes only when the person says so, without that file. Of a recording that was deleted, its words are still there. */

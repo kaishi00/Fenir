@@ -1,6 +1,6 @@
 // What is said in recordings, as text. It happens on this computer, in processes that reach neither the network nor
-// anything of Fenir's: one opens the recording, and another one hears the plain sound. One recording at a time, since each
-// takes the processors that there are, behind everything else that the computer does. What somebody just spoke waits for none. Everything works without it, and then a bot only gets a recording's name.
+// anything of Fenir's: one opens the recording, and another one hears the plain sound. As many recordings at once as there are
+// processors for, behind everything else that the computer does. What somebody just spoke waits for none. Everything works without it, and then a bot only gets a recording's name.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
@@ -22,13 +22,15 @@ export type Said = { language?: string; lines: Line[] }
 export type Hears = { languages: string[]; needs(languages: string[]): File[]; hear(dir: string, sound: string, languages: string[], signal: AbortSignal, done: (part: number) => void): Promise<Said> }
 /** Gets the sound of a file, an hour of it from `start` on, in seconds. False: it has none. A number: how long all of it is, in seconds, if that is known. `look`: gets stills of a video, one JPEG after the other in `to`. */
 export type Opening = { needs: File[]; open(dir: string, from: string, to: string, signal: AbortSignal, start: number): Promise<boolean | number>; look(dir: string, from: string, to: string, signal: AbortSignal): Promise<Still[]> }
-/** `first`: whether it is on until the owner says otherwise. The rest: others than the real ones, for tests. `againMs`: until a download that failed is tried again, then twice as long each time. */
-export type Options = { first?: boolean; opens?: Opening; hears?: Hears; againMs?: number }
+/** `first`: whether it is on until the owner says otherwise. The rest: others than the real ones, for tests. `againMs`: until a download that failed is tried again, then twice as long each time. `atOnce`: how many recordings. */
+export type Options = { first?: boolean; opens?: Opening; hears?: Hears; againMs?: number; atOnce?: number }
 
 /** A recording is heard an hour at a time, however long it is: loose, an hour of sound takes 115 MB. In seconds, and in bytes for each second. */
 const hour = 3600, second = 32_000
 /** What a model gets of a video together: about 8,000 tokens, at 750 points for each. */
 const stills = { side: 768, points: 8000 * 750 }
+/** One that hears gains little from more than four processors. Another one runs beside it where there are as many again. */
+const free = Math.max(1, os.availableParallelism() - 1), threads = Math.min(4, free), atOnce = Math.max(1, Math.floor(free / 4))
 /** A program that says nothing for so long hangs. */
 const stillMs = 5 * 60_000
 
@@ -82,7 +84,7 @@ const hears: Hears = {
   async hear(dir, sound, languages, signal, done) {
     const at = (name: string) => path.join(dir, name), said: Said = { lines: [] }, some = languages.map((code) => ({ code, pack: at(packOf(code)!.file.name) }))
     const programs = { one: at("tinyasr.wasm"), oneFast: at("tinyasr-relaxed.wasm"), many: at("tinyasr-mt.wasm"), manyFast: at("tinyasr-mt-relaxed.wasm") }
-    await run("./listen.ts", { programs, voice: at("voice"), which: at("which"), languages: some, sound, threads: Math.min(4, Math.max(1, os.availableParallelism() - 1)) }, [...Object.values(programs), at("voice"), at("which"), ...some.map((s) => s.pack), sound], [], signal, (l) => {
+    await run("./listen.ts", { programs, voice: at("voice"), which: at("which"), languages: some, sound, threads }, [...Object.values(programs), at("voice"), at("which"), ...some.map((s) => s.pack), sound], [], signal, (l) => {
       const h = l as Heard
       if ("language" in h) said.language = h.language
       else if ("done" in h) done(h.done)
@@ -106,16 +108,20 @@ class NotHere extends Error {}
 /** `changed`: called when its state is another, apart from how far a download is. */
 export function openHearing(server: Server, o: Options = {}, changed: () => void = () => {}) {
   const by = o.hears ?? hears, opener = o.opens ?? opens, dir = path.join(server.dir, "hearing"), stop = new AbortController()
-  const busy = new Map<boolean, Promise<void>>()
+  const busy = new Map<Job, Promise<void>>()
   const on = () => server.setting("hearing", () => (o.first ? "on" : "off")) === "on"
   let off = new AbortController(), jobs: Job[] = [], timer: NodeJS.Timeout | undefined, gets: Promise<unknown> = Promise.resolve(), fetching: { size: number; got: number } | undefined, problem: string | undefined
 
   const mine = (person: string): string[] => { const r = server.db.prepare("SELECT languages FROM speaks WHERE person = ?").get(person); return r ? (JSON.parse(r.languages as string) as string[]).filter((l) => by.languages.includes(l)) : [] }
   /** What of these isn't here yet. */
-  const get = (all: File[], signal: AbortSignal): Promise<void> => { const mine = gets.then(() => bring(all, signal)); gets = mine.catch(() => {}); return mine }
+  const get = async (all: File[], signal: AbortSignal): Promise<void> => {
+    fs.mkdirSync(dir, { recursive: true })
+    if (all.every((f) => fs.existsSync(path.join(dir, f.name)))) return // it waits for no other download
+    const mine = gets.then(() => bring(all, signal)); gets = mine.catch(() => {})
+    return mine
+  }
   async function bring(all: File[], signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    fs.mkdirSync(dir, { recursive: true })
     const missing = all.filter((f) => !fs.existsSync(path.join(dir, f.name)))
     if (!missing.length) return
     const now = fetching = { size: missing.reduce((n, f) => n + f.size, 0), got: 0 }
@@ -165,23 +171,23 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       jobs.push(job)
     }
   }
-  /** One recording at a time, and beside it one that somebody just spoke and waits for. */
+  /** As many recordings at once as there are processors for, and beside them what somebody just spoke and waits for. */
   function next(): void {
     clearTimeout(timer)
-    for (const first of [true, false]) {
-      const job = busy.has(first) ? undefined : jobs.find((j) => j.first === first && j.after <= Date.now())
-      if (!job) continue
+    const now = Date.now(), room = () => [...busy.keys()].filter((j) => !j.first).length < (o.atOnce ?? atOnce)
+    for (const job of jobs.filter((j) => j.after <= now)) {
+      if (!job.first && !room()) continue
       jobs = jobs.filter((j) => j !== job)
-      busy.set(first, turn(job).finally(() => { busy.delete(first); next() }))
+      busy.set(job, turn(job).finally(() => { busy.delete(job); next() }))
     }
-    const later = Math.min(...jobs.filter((j) => !busy.has(j.first)).map((j) => j.after))
+    const later = Math.min(...jobs.filter((j) => j.first || room()).map((j) => j.after))
     if (later < Infinity) timer = setTimeout(next, Math.max(1, later - Date.now())).unref()
   }
 
   return {
     on,
     /** `languages`: all that there are. `mine`: those that this person speaks, none until they said so. */
-    state: (person: string): HearingState => ({ on: on(), languages: by.languages, mine: mine(person), ...(fetching ? { fetching: { size: fetching.size, got: Math.min(fetching.got, fetching.size) } } : {}), ...(problem === undefined ? {} : { problem }) }),
+    state: (person: string): HearingState => ({ on: on(), languages: by.languages, mine: mine(person), ...(fetching ? { fetching: { size: fetching.size, got: Math.min(fetching.got, fetching.size) } } : {}), ...(problem === undefined || (!busy.size && !jobs.length) ? {} : { problem }) }),
     /** What is said in a file. `first`: somebody waits for it. */
     hear(person: string, from: string, h: { language?: string | undefined; first: boolean; signal: AbortSignal; done: (part: number) => void; look?: Job["look"] }): Promise<Said> {
       if (!on()) return Promise.reject(new Refused("Hearing was turned off."))

@@ -26,7 +26,7 @@ import { hereZone, ownZone } from "../schedules/store.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { forgetMade } from "./forget.ts"
 import { chatsToLookAt, heardOf, madeNow, newest, stallsAfter, stateOf } from "./rows.ts"
-import { typedOf, withSaid } from "./spoken.ts"
+import { typedOf, withSaid, type Lost } from "./spoken.ts"
 import { deleted, isEmptied } from "./told.ts"
 import { bare, enoughToTell, harmless, isPicture, played, readers, typeOf, withText, works } from "./types.ts"
 
@@ -327,15 +327,15 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   /** What the person said aloud is in their message like what they type. Null: nobody speaks after all. In a transaction. */
   function speak(db: Db, id: string, words: string | null): void {
     const saidIn = db.prepare("SELECT words FROM message_files WHERE message = ? AND words IS NOT NULL ORDER BY nr"), all = (m: string) => saidIn.all(m).map((r) => r.words as string)
-    for (const m of db.prepare("SELECT m.id, m.text, m.chat, m.created, x.name, x.words FROM message_files x JOIN messages m ON m.id = x.message WHERE x.file = ? AND m.sender = 'person'").all(id) as { id: string; text: string; chat: string; created: number; name: string; words: string | null }[]) {
+    for (const m of db.prepare("SELECT m.id, m.text, m.chat, m.created, x.name, x.nr, x.words FROM message_files x JOIN messages m ON m.id = x.message WHERE x.file = ? AND m.sender = 'person'").all(id) as { id: string; text: string; chat: string; created: number; name: string; nr: number; words: string | null }[]) {
       const typed = typedOf(m.text, all(m.id))
       db.prepare("UPDATE message_files SET words = ? WHERE message = ? AND file = ?").run(words, m.id, id)
       const text = withSaid(typed, all(m.id))
       db.prepare("UPDATE messages SET text = ? WHERE id = ?").run(text, m.id)
-      // What was forgotten of what they said could be anywhere in the new words.
-      if (m.words !== null) db.prepare("UPDATE OR REPLACE hidden SET start = min(start, ?), length = ? WHERE message = ? AND start + length > ?").run(typed.length, allOfIt, m.id, typed.length)
+      // What was forgotten of what they said could be anywhere in the new words, and what comes after them moved.
+      if (m.words !== null || db.prepare("SELECT 1 FROM message_files WHERE message = ? AND nr > ? AND words IS NOT NULL").get(m.id, m.nr)) db.prepare("UPDATE OR REPLACE hidden SET start = min(start, ?), length = ? WHERE message = ? AND start + length > ?").run(typed.length, allOfIt, m.id, typed.length)
       // Bots may have looked for what is worth remembering while there were no words yet.
-      else if (words !== null) db.prepare("UPDATE chats SET noticed = min(noticed, ?) WHERE id = ?").run(m.created - 1, m.chat)
+      if (m.words === null && words !== null) db.prepare("UPDATE chats SET noticed = min(noticed, ?) WHERE id = ?").run(m.created - 1, m.chat)
       // The chat is called by its first message, unless the person gave it a name.
       const was = m.text.trim() ? m.text : m.name
       db.prepare("UPDATE chats SET title = ? WHERE id = ? AND kind = 'session' AND title = ? AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = chats.id AND sender = 'person' AND created < ?)").run(titleOf(text.trim() ? text : m.name), m.chat, titleOf(was), m.created)
@@ -622,9 +622,12 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       transaction(db, () => remove(db, a, [get(db, id).id]))()
     },
     /** Adds them to a message that was just saved, and gives them to its bot. In the caller's transaction. Gives what to do once that is saved. `waits`: the message isn't in its chat yet, and its files are read meanwhile. */
-    attach(db: Db, a: Access, message: string, bot: string, ids: string[], waits = false): () => void {
+    attach(db: Db, a: Access, message: string, bot: string, ids: string[], waits = false, lost: Lost[] = []): () => void {
       if (ids.length > mostFiles) throw new Refused(`A message can have up to ${mostFiles} files.`)
-      for (const [nr, id] of ids.entries()) {
+      const all: (string | Lost)[] = [...ids]
+      for (const l of lost) all.splice(l.at, 0, l)
+      for (const [nr, id] of all.entries()) {
+        if (typeof id !== "string") { db.prepare("INSERT INTO message_files (message, nr, name, words) VALUES (?, ?, ?, ?)").run(message, nr, id.name, id.words); continue }
         const f = get(db, id)
         if (f.state === "failed") throw new Refused(`"${f.name}" can't be sent. ${f.problem}`)
         if (waits) db.prepare("INSERT INTO waiting_files (waiting, nr, file, name, words) SELECT nr, ?, ?, ?, ? FROM waiting WHERE id = ?").run(nr, id, f.name, f.words, message)
