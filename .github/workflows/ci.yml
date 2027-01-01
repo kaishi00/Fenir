@@ -175,11 +175,55 @@ jobs:
     env: { PART: '${{ matrix.part }}', AT: 3 }
     steps: *test
 
-  # GitHub gives the whole account five Macs, so they only get what passed on Linux.
+  # GitHub gives the whole account five Macs. When one is free, the Mac jobs start at once. When all are busy they wait for
+  # the Linux tests, so that none goes to a change that those already turned down. If this can't be told, they wait too.
+  free-mac:
+    name: A free Mac, or Linux passed
+    needs: before
+    if: *new
+    runs-on: ubuntu-latest
+    # No limit of its own: it ends with the Linux tests, which have one.
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for either
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Every repository of the account that has Mac jobs.
+          macs() {
+            local repo state run n all=0
+            for repo in Fenir Fenir-mobile hermes-conduit hermes-conduit-desktop hermes-conduit-notifier; do
+              for state in in_progress queued; do
+                for run in $(gh api "repos/$OWNER/$repo/actions/runs?status=$state&per_page=50" --jq '.workflow_runs[].id' || echo unknown); do
+                  n=$(gh api "repos/$OWNER/$repo/actions/runs/$run/jobs?per_page=100" --jq '[.jobs[] | select(.status != "completed" and (.labels | any(startswith("macos"))))] | length') || return 1
+                  all=$((all + n))
+                done
+              done
+            done
+            echo "$all"
+          }
+          # Once: it takes some thirty requests, and all runs of a repository share 1,000 an hour. Then only Linux is looked at.
+          if all=$(macs); then
+            echo "Mac jobs that run or wait: $all"
+            if ((all < 5)); then echo "A Mac is free."; exit 0; fi
+          else echo "Can't tell how many Macs are busy."; fi
+          while sleep 60; do
+            # Without an answer, such as when those requests are used up, it goes on waiting.
+            ends=$(gh api "repos/$REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '[.jobs[] | select(.name == "Test (Linux)" or .name == "Workflows and config") | .conclusion // "none"] | join(" ")') || continue
+            case "$ends" in
+              "success success") echo "Linux passed."; exit 0 ;;
+              # As a failure, so that running the failed jobs again brings this and the Macs back too.
+              *failure*|*cancelled*|*timed_out*|*skipped*) echo "Linux didn't pass, so no Mac is taken."; exit 1 ;;
+            esac
+          done
+
   mac:
     name: Test (Mac)
-    needs: [before, config, linux]
-    if: &passed ${{ !cancelled() && needs.config.result == 'success' && needs.linux.result == 'success' }}
+    needs: [before, free-mac]
+    if: &free ${{ !cancelled() && needs.free-mac.result == 'success' }}
     runs-on: macos-latest
     timeout-minutes: 45
     env: { PART: 1/1, AT: 4 }
@@ -311,8 +355,8 @@ jobs:
 
   desktop-mac:
     name: Desktop app (Mac)
-    needs: [before, config, linux]
-    if: *passed
+    needs: [before, free-mac]
+    if: *free
     runs-on: macos-latest
     timeout-minutes: 15
     steps: *desktop
@@ -375,7 +419,7 @@ jobs:
   gate:
     name: CI Gate
     if: always()
-    needs: [before, config, linux, windows, mac, windows-server, web, joined, desktop, desktop-mac, crossing, behaviors]
+    needs: [before, config, linux, windows, free-mac, mac, windows-server, web, joined, desktop, desktop-mac, crossing, behaviors]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

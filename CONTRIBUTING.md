@@ -136,11 +136,13 @@ summary links the PR's run that has it. To run one behavior's tests:
 
 ## Pull requests
 
-- Branch from main and open a PR. Main takes squash merges only.
+- Branch from main and open a PR. It is squashed when it merges, except PRs stacked on
+  each other: those go in one after another, each with a merge commit.
 - `CI Gate` must pass. A new CI job goes in `.github/workflows/ci.yml` and in
   the gate's `needs`, which makes it required.
-- The Mac jobs start once the Linux tests passed, because GitHub gives the whole
-  account five Macs. Main skips its own run if a PR passed with exactly its files.
+- GitHub gives the whole account five Macs. The Mac jobs start at once when one is
+  free, and otherwise once the Linux tests passed. Main skips its own run if a PR
+  passed with exactly its files.
 - A browser test that measures how long something takes has the tag `@speed`, so
   that CI runs it alone. A test whose commands run in a box, or that closes a
   folder, works in `homeFolder`, since CI keeps other temporary files on another
