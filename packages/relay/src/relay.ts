@@ -61,13 +61,13 @@ export function relay(o: Options): http.Server {
     if (!body) return { status: 413 }
     const silent = urgency === "very-low", payload = JSON.stringify({ aps: silent ? { "content-available": 1 } : outside, p: body.toString("base64") })
     if (payload.length > applesMost) return { status: 413 }
-    const { status, why } = await apple.send({ token: pass.token, payload, silent, ...(topic === undefined ? {} : { collapse: topic }), until: now() + Math.min(Number(ttl), longestTtl) * 1000 })
+    const { status, why, never } = await apple.send({ token: pass.token, payload, silent, ...(topic === undefined ? {} : { collapse: topic }), until: now() + Math.min(Number(ttl), longestTtl) * 1000 })
     if (status === 200) return { status: 201 }
     if (status === 410 || (status === 400 && why === "BadDeviceToken")) return { status: 410 }
     if (status === 429) return { status: 429, headers: { "retry-after": "60" } }
     // Something between this relay and Apple is wrong, never what the server sent. So it tries again later. That holds for a wrong topic too, or every phone would lose its address over one wrong setting.
     say(`Apple: ${status || "no answer"} ${why}`.trimEnd())
-    if (!status) return { status: 504 } // Apple may have it
+    if (!status && !never) return { status: 504 } // Apple may have it
     return { status: 503, headers: { "retry-after": "60" } }
   }
   async function reply(req: http.IncomingMessage): Promise<Reply> {

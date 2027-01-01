@@ -71,7 +71,7 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
     if (!t || !signedIn(a.person, t)) return over(db, d)
     const words = n.why !== "needs-you" ? n.text : n.asks?.title ?? n.problem ?? n.text // what came of a task has no problem
     const takesBack = transportOf(t)?.takeBack !== undefined, gone = takesBack ? outdated(db).filter((x) => x.device === t.id).slice(0, mostGone).map((x) => x.notice) : []
-    const told: Told = { id: n.id, chat: n.chat, slot: n.slot, at: n.at, bot: n.bot, why: n.why === "needs-you" && n.asks ? "question" : n.why, preview: t.preview ? policy.preview(nameDrawings(words)) : null }
+    const told: Told = { id: n.id, chat: n.chat, slot: n.slot, at: n.at, bot: n.bot, why: n.asks ? "question" : n.why, preview: t.preview ? policy.preview(nameDrawings(words)) : null }
     const result = await send(t, (x, signal) => x.send(t, told, n.created + policy.lastsMs, signal, takesBack ? { asks: t.preview ? n.asks : null, gone } : undefined))
     if (stop.signal.aborted) return // the next start does it
     if (result === "gone") targets.gone(a.person, t)
@@ -81,8 +81,8 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
     else over(db, d)
   }
 
-  /** For each device, when it was told without its person noticing, within the last hour, and when that may be tried next. */
-  const quiet = new Map<string, { times: number[]; next: number }>()
+  /** For each device, when it was told without its person noticing, within the last hour, and when that may be tried next, after so many that failed. */
+  const quiet = new Map<string, { times: number[]; next: number; fails: number }>()
   /** Has devices take away what is no news any more. Gives when to look again, if there is more. */
   function tidy(a: Access, db: Db, going: Set<string>): number | undefined {
     let next: number | undefined
@@ -91,7 +91,7 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
       const t = targets.find(a.person, device), key = `back ${device}`, id = `${a.person} ${device}`
       if (going.has(key)) continue
       if (!t || !signedIn(a.person, t) || !transportOf(t)?.takeBack) { takenBack(db, device); continue }
-      const q = quiet.get(id) ?? { times: [], next: 0 }
+      const q = quiet.get(id) ?? { times: [], next: 0, fails: 0 }
       quiet.set(id, q)
       q.times = q.times.filter((x) => x > now() - hour)
       const at = Math.max(q.next, q.times.length < quietly ? 0 : q.times[0]! + hour)
@@ -103,8 +103,8 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
         if (stop.signal.aborted) return
         if (result === "gone") targets.gone(a.person, t)
         if (typeof result === "object") q.times.splice(q.times.indexOf(time), 1) // Apple never had it
-        if (result === "unknown" || typeof result === "object") q.next = now() + Math.max(policy.againMs(0, o.againMs), typeof result === "object" ? result.again : 0)
-        else takenBack(db, device, gone)
+        if (result === "unknown" || typeof result === "object") q.next = now() + Math.max(policy.againMs(q.fails++, o.againMs), typeof result === "object" ? result.again : 0)
+        else { q.fails = 0; takenBack(db, device, gone) }
       }).catch(failed).finally(() => { going.delete(key); look(a.person) })
     }
     return next

@@ -54,7 +54,7 @@ export const deliveries = (db: Db): Delivery[] => db.prepare("SELECT d.notice, n
 export const waiting = (db: Db): number | undefined => (db.prepare("SELECT min(created) AS first FROM notices WHERE shared = 0").get()!.first ?? undefined) as number | undefined
 export function notice(db: Db, id: string): Notice | undefined {
   const n = one(db, id)
-  return n && { ...n, asks: asking(db, n.message) }
+  return n && { ...n, asks: n.why === "needs-you" ? asking(db, n.message) : null } // a finished answer can offer something too, and is told as an answer
 }
 /** Of an approval: it still waits. One that nothing can be done after any more, once its answer is over, doesn't. */
 const open = "answer IS NULL AND (later IS NOT NULL OR (SELECT state FROM messages WHERE id = approvals.message) = 'writing')"

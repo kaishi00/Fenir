@@ -5,8 +5,8 @@ import http2, { type ClientHttp2Session } from "node:http2"
 /** `key`: what Apple gave the app's publisher, as PEM. `topic`: the app. */
 export type Publisher = { key: string; keyId: string; team: string; topic: string }
 export type Note = { token: string; payload: string; silent: boolean; collapse?: string; until: number }
-/** `why`: Apple's own word for what is wrong. "" if it didn't answer. */
-export type Answer = { status: number; why: string }
+/** `status`: 0 if it didn't answer, and `never` if it can't have got anything. `why`: Apple's own word for what is wrong. */
+export type Answer = { status: number; why: string; never?: true }
 
 const production = "https://api.push.apple.com"
 /** Apple refuses a token that is older than an hour, and one that is renewed more than every 20 minutes. */
@@ -32,7 +32,7 @@ export function openApple(who: Publisher, o: { at?: string; longestMs?: number; 
   return {
     send(n: Note): Promise<Answer> {
       return new Promise((done) => {
-        const l = open(), end = (a: Answer) => { clearTimeout(timer); done(a) }
+        const l = open(), end = (a: Answer) => { clearTimeout(timer); done(a.status === 0 && l.connecting ? { ...a, never: true } : a) }
         // A connection can be dead without anyone saying so. The next one starts anew, and what else is on its way here still has its own time.
         const timer = setTimeout(() => { if (link === l) link = undefined; setTimeout(() => l.destroy(), longestMs).unref(); end({ status: 0, why: "" }) }, longestMs)
         let status = 0, body = ""
@@ -50,7 +50,7 @@ export function openApple(who: Publisher, o: { at?: string; longestMs?: number; 
             end({ status, why: /^\w{1,60}$/.test(why) ? why : "" })
           })
           s.end(n.payload)
-        } catch { end({ status: 0, why: "" }) }
+        } catch { end({ status: 0, why: "", never: true }) }
       })
     },
     close(): void { link?.destroy() },

@@ -91,6 +91,13 @@ test("one that Apple doesn't answer cuts off no other", async (t) => {
   assert.equal(apple.got.length, 3)
 })
 
+test("when Apple can't be reached at all, the server knows that nobody got it", async () => {
+  const apple = await appleService(), link = openApple(apple.publisher, { at: apple.at })
+  await apple.close()
+  assert.equal((await link.send({ token, payload: "{}", silent: true, until: Date.now() + 1e6 })).never, true)
+  link.close()
+})
+
 test("nothing gets through without the signature of the server that the phone named", async (t) => {
   const { apple, origin, push, endpoint, start, stop } = await rig(t), other = await app(t), theirs = openWebPush(other.server, { pushAt: [origin] })
   const at = await endpoint(), body = new Uint8Array(200)
