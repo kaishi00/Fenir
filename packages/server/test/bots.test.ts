@@ -72,6 +72,9 @@ describe("a person's own bots", { tags: ["bot.make"] }, () => {
     assert.deepEqual((await room()).map((b) => [b.rate, b.judged]), [[1.3, 1.3]])
     a.db(ana).prepare("UPDATE requests SET input = 800").run()
     assert.deepEqual((await room()).map((b) => [b.rate, b.judged]), [[0.8, 1]], "Fenir never counts on texts taking less than it estimates")
+    // An answer's request that was counted says nothing once it asked again and that wasn't counted, as when a message is sent.
+    a.db(ana).exec("UPDATE requests SET input = 1500; INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started, raw, state, ended) SELECT 'later', chat, message, account, model, purpose, estimate, started + 1, raw, 'failed', ended FROM requests LIMIT 1")
+    assert.deepEqual((await room()).map((b) => b.judged), [1])
     await a.ok(ana, "PATCH", `/v1/bots/${fenir.id}`, { instructions: "Plan our meals. ".repeat(50), model: { account: "stand-in", model: "stand-in-small" } })
     const [small] = await room()
     assert.deepEqual([small!.room, small!.rate, small!.rest], [1320, null, one!.rest], "its own texts aren't in the rest, and another model wasn't counted yet")
