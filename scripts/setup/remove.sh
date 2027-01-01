@@ -9,6 +9,7 @@ owner=${SUDO_USER:-} system=$(uname -s) app=/opt/fenir data_too=
 case ${1:-} in "") ;; --data) data_too=1 ;; *) fail "Usage: sudo sh scripts/setup/remove.sh [--data]" ;; esac
 [ "$(id -u)" -eq 0 ] || fail "Run this with sudo."
 [ -n "$owner" ] && [ "$(id -u "$owner")" -ne 0 ] || fail "Run this with sudo from the account that Fenir's owner uses here, not from root."
+cd / # the other accounts may not open the folder that this was started in
 
 if [ "$system" = Linux ]; then
   account=fenir data=/var/lib/fenir others=/var/lib/fenir-home

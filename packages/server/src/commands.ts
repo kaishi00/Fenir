@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import type { Command, Gap, Outcome, Output, Report, SyncRequest, SyncResponse } from "@fenir/protocol"
+import { Told, type Command, type Gap, type Outcome, type Output, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
 import { refusal } from "./limits.ts"
 import { codeOf, type Long } from "./long/store.ts"
 import { forgotIn } from "./memory/readable.ts"
@@ -26,7 +26,7 @@ export type View = { id: string; state: State; outcome?: Outcome; output?: Outpu
 /** What a chat's command says of its place in there. `id`: made by whoever asks, so that the same one never starts a second. `part`: the call in the answer `message` that it came from, if one asked for it. */
 export type Asked = { id: string; message?: string; part?: number }
 
-export class Refused extends Error {}
+export class Refused extends Told {}
 
 const longestHoldMs = 25_000
 const withoutLocal = "Fenir was started without running commands on its own computer"

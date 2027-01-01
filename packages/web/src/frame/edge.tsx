@@ -1,5 +1,6 @@
 // The edge of a panel beside the page. It shows itself only under the pointer or the keyboard.
 import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react"
+import { forward } from "../words.ts"
 import { aboutLeast, aboutMost, dragTo, narrowest, panels, resize, strip, useAboutWidth, useListWidth, widest } from "./panels.ts"
 
 const useMost = (f: () => number) => useSyncExternalStore((on) => { addEventListener("resize", on); return () => removeEventListener("resize", on) }, f)
@@ -37,7 +38,7 @@ function Edge({ name, className, width, least, most, says, grows, to, dropped, s
     const d = drag.current
     if (d?.pointer !== e.pointerId) return
     if (Math.abs(e.clientX - d.x) > 2) d.moved = true
-    if (d.moved) to(d.width + (e.clientX - d.x) * grows)
+    if (d.moved) to(d.width + (e.clientX - d.x) * grows * forward())
   }
   const up = (e: PointerEvent) => {
     const d = drag.current
@@ -55,8 +56,8 @@ function Edge({ name, className, width, least, most, says, grows, to, dropped, s
   }, [])
   const key = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return
-    if (e.key === "ArrowRight") step(24 * grows)
-    else if (e.key === "ArrowLeft") step(-24 * grows)
+    if (e.key === "ArrowRight") step(24 * grows * forward())
+    else if (e.key === "ArrowLeft") step(-24 * grows * forward())
     else if (e.key === "Enter" || e.key === " ") press()
     else return
     e.preventDefault()
