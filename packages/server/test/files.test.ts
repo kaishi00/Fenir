@@ -315,7 +315,8 @@ describe("reading", { tags: ["file.read"] }, () => {
     h.a.ai.notes.length = 0
     await h.send(many, "Read", ids)
     await h.a.answered(h.ana, many)
-    assert.ok(h.got().length / 4 <= 12_500 && ids.every((_, i) => h.got().includes(`"${i}.md"`)))
+    assert.ok(h.got().length / 4 > 15_000 && h.got().length / 4 <= 25_000, `${h.got().length / 4}`)
+    assert.ok(ids.every((_, i) => h.got().includes(`"${i}.md"`)))
   })
   test("a provider gets a message without words as one that begins with what came along", async (t) => {
     const ai = openai(t), h = await home(t), chat = await h.a.planChat(h.ana), id = await h.add("a.txt", "Alpha")

@@ -62,6 +62,15 @@ test("the person sees which site is being read while it is, and no longer once i
   assert.deepEqual(now(), read)
 })
 
+test("the same of one page again and again ends, since it comes from what was read", { tags: ["web.read"] }, async (t) => {
+  const h = await home(t, { "/": "<p>Beans." }), chat = await h.open(), what = `${h.base}/`
+  const m = await h.read(chat, `Read ${what}`, ...Array.from({ length: 6 }, () => ({ what })))
+  assert.equal(m.state, "done")
+  const ran = h.a.db(h.ana).prepare("SELECT count(*) AS n FROM step_counts WHERE message = ? AND failed = 0").get(m.id)!.n as number
+  assert.equal(ran, 3)
+  assert.equal(h.asked.length, 1)
+})
+
 test("a page is opened once in an answer, anew in a later one, and not at all by its code", { tags: ["web.read"] }, async (t) => {
   let n = 0
   const h = await home(t, { "/news": (_, r) => { r.setHeader("content-type", "text/html").end(`<h1>News ${++n}</h1><p>${"Something happened. ".repeat(800)}<p>A zebra came.`) } }), chat = await h.open(), what = `${h.base}/news`
@@ -103,17 +112,13 @@ test("a PDF is read with its pages, also a large one and one that nobody says is
   }
 })
 
-test("one answer opens at most ten addresses, also if they fail", { tags: ["web.read"] }, async (t) => {
+test("an answer opens as many addresses as it needs, also if some fail", { tags: ["web.read"] }, async (t) => {
   const h = await home(t), chat = await h.open(), all = Array.from({ length: 12 }, (_, i) => ({ what: `${h.base}/${i}` }))
   await h.say(chat, all.map((x) => x.what).join(" "))
-  h.a.ai.next.push(...all.slice(0, 7).map((input) => ({ name: "read", input })))
-  await h.say(chat, "Go on")
-  assert.equal(h.asked.length, 7)
-  // A model can ask for several at once, so more than the rounds that an answer has.
-  const db = h.a.db(h.ana), begin = db.prepare("INSERT INTO web (message, kind, address, at) SELECT messages.id, 'page', 'https://example.org/' || value, 0 FROM messages, json_each('[1,2,3,4,5,6,7,8,9]') WHERE state = 'writing'")
-  h.pages["/0"] = (_, r) => { begin.run(); r.writeHead(404).end() }
-  assert.match((await h.read(chat, "Go on", { what: `${h.base}/0` }, { what: `${h.base}/1` })).text, /has opened 10 addresses/)
-  assert.equal(h.asked.length, 8)
+  for (let i = 0; i < 12; i++) if (i !== 1 && i !== 4) h.pages[`/${i}`] = `<p>Page ${i} is here.`
+  h.a.ai.next.push(...all.map((input) => ({ name: "read", input })))
+  const said = await h.say(chat, "Go on")
+  assert.deepEqual([h.asked.length, h.web(said)!.pages.length, said.state], [12, 10, "done"])
 })
 
 test("nothing at home is opened, and Fenir's own names aren't either", { tags: ["web.read"] }, async (t) => {
@@ -124,7 +129,7 @@ test("nothing at home is opened, and Fenir's own names aren't either", { tags: [
   await get("wikipedia.org", h.a.person("Ben"))
   assert.equal(h.a.server.setting("own-names", () => "none"), '["fenir.example.com"]')
   const say = async (what: string) => (await h.read(chat, `Read ${what}`, { what })).text
-  assert.match(await say(`${h.base}/`), /Only the usual ports/)
+  assert.match(await say(`${h.base}/`), /inside the home/)
   assert.match(await say("http://127.0.0.1/"), /inside the home/)
   assert.match(await say("http://localhost/"), /inside the home/)
   assert.match(await say("https://fenir.example.com/v1/bots"), /Fenir's own address/)
@@ -173,7 +178,7 @@ test("a task reads what the person linked to in the chat it came from, as much a
   await h.say(chat, Array.from({ length: 12 }, (_, i) => `${h.base}/${i + 1}`).join(" "))
   const all = await start(chat, `use read 12 ${what("/%n")} // say Read them`)
   assert.deepEqual(h.asked, Array.from({ length: 12 }, (_, i) => `/${i + 1}`))
-  assert.deepEqual(all.answers.flatMap((m) => h.web(m)?.pages.length ?? []), [10, 2]) // the most of one answer, and it goes on in another
+  assert.deepEqual(all.answers.flatMap((m) => h.web(m)?.pages.length ?? []), [12])
   assert.match((await start(elsewhere, `use read 1 ${what("/1")}`)).answers.at(-1)!.text, /only opened if the person wrote it/)
   assert.equal(h.asked.length, 12)
   // What the person gives it to do is as much their word as what they write in a chat.

@@ -16,10 +16,9 @@ import { madeIn, waitsForFiles } from "./kept/rows.ts"
 import { handOn } from "./kept/told.ts"
 import { stuck } from "./loops.ts"
 import { anew, atLimit, beforeIt, begun, groupOf, groupRow, historyOf, isUsedUp, ready, repair, settle, toTell, usedInGroup, waitAgain, waitFor, waitNoMore } from "./together.ts"
-import { usedIn } from "./tokens.ts"
+import { takenIn, usedIn } from "./tokens.ts"
 import { lastWords, turnsOf } from "./turns.ts"
 import { hold as holdWaiting } from "./waiting.ts"
-import { mostPages } from "./web/pages.ts"
 
 /**
  * What holds until a person says otherwise. `n`: so many of theirs run at once, and the others wait for their turn. How many there can be has no end:
@@ -33,8 +32,6 @@ const longestGoal = 8000, page = 50
 /** Tokens that the steps of one answer come to before it ends and another goes on. Only what is before the last answer can be put in a summary. */
 const longestAnswer = 8000
 /** How long it waits at least until it asks a model again that was at its limit, and at most until it looks at the time again. */
-/** What an answer took in with its tools, about, in tokens. */
-export const takenIn = (db: Db, message: string): number => Number(db.prepare("SELECT total(octet_length(text) + coalesce(octet_length(input), 0) + coalesce(octet_length(result), 0)) AS bytes FROM parts WHERE message = ?").get(message)!.bytes) / 4
 const minute = 60_000, longestWait = 3600_000
 
 type Row = { chat: string; state: Task["state"]; why: Task["why"]; was: string | null; until: number | null; most: number; began: number; ended: number | null; held: number }
@@ -65,7 +62,7 @@ const waitsFor: Record<"model" | "stopped-twice", string> = {
   "stopped-twice": "Fenir stopped twice while this was in the same step, so it doesn't try that again by itself. It goes on when you write to it.",
 }
 
-export function openTasks(server: Server, chats: Chats, now: () => number = Date.now, changed: (person: string) => void = () => {}) {
+export function openTasks(server: Server, chats: Chats, now: () => number = Date.now, changed: (person: string) => void = () => {}, there: (a: Access, model: Choice) => boolean = () => true) {
   /** Set once there is something that answers. */
   let answers: { heard(a: Access, chat: string): void; wake(a: Access, chat: string): void; halt(a: Access, chat: string): void } | undefined, closed = false
   /** By space, for the next one that goes on by itself. */
@@ -274,6 +271,11 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   const onlyEnds = (db: Db, chat: string, message: string, since: number) => db.prepare(`SELECT 1 FROM messages c WHERE chat = ?1 AND created > ?3 AND card ->> 'kind' = 'check' AND EXISTS (SELECT 1 FROM messages WHERE chat = ?1 AND sender = 'model' AND text <> '' AND created BETWEEN ?3 AND c.created)
     AND NOT EXISTS (SELECT 1 FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ?1 AND m.created > c.created AND p.call IS NOT NULL AND p.name <> ?4) AND created < (SELECT created FROM messages WHERE id = ?2) ORDER BY created DESC LIMIT 1`).get({ 1: chat, 2: message, 3: since, 4: endTool }) !== undefined
 
+  /** What the person chose for a bot's tasks, as long as they can use it. */
+  function modelFor(a: Access, bot: string): Choice | null {
+    const { taskModel } = chats.bot(a, bot)
+    return taskModel && there(a, taskModel) ? taskModel : null
+  }
   /** In the caller's transaction. The same ID again changes nothing. */
   function startIn(db: Db, a: Access, o: Start): void {
     const goal = o.goal.trim(), title = titleOf(o.title?.trim() || goal)
@@ -285,8 +287,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     const from = db.prepare("SELECT * FROM chats WHERE id = ?").get(o.from) as (Chosen & { bot: string; kind: string }) | undefined
     if (!from) throw new NotFound()
     if (from.kind === "task") throw new Refused("A task can't start another one.")
-    if (o.model === undefined && !chats.modelOf(a, o.from)) throw new Refused("Choose a model first.") // one of a schedule is there in any case, and says what it lacks
-    const own: Choice | null = o.model ?? choiceOf(from)
+    const own = o.model ?? modelFor(a, from.bot) ?? choiceOf(from)
+    if (o.model === undefined && !own && !chats.modelOf(a, o.from)) throw new Refused("Choose a model first.") // one of a schedule is there in any case, and says what it lacks
     db.prepare("INSERT INTO chats (id, bot, kind, parent, n, title, account, model, effort, fast, created, active) VALUES (?, ?, 'task', ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, from.bot, o.from, nextN(db), title, ...cells(own), now(), now())
     const { id: said, created } = fenirSays(db, o.id, { kind: "goal" }, { now: now(), text: goal, wakes: true, outside: o.outside ?? false })
     if (o.next?.repair) repair(db, o.next.together)
@@ -300,7 +302,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   }
 
   return {
-    next, saidIn, startIn,
+    next, saidIn, startIn, modelFor,
     /** In the caller's transaction: it can't begin with its model, and says why. */
     hold(db: Db, chat: string, problem: string): void { waits(db, chat, "model", { problem }) },
     /** `then`: called for a person once that is saved. */
@@ -363,7 +365,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       if (saidIn(db, chat, message) && (turnsOf(db, message).at(-1) || wasAsked(db, chat, t.began) || onlyEnds(db, chat, message, t.began))) return "end"
       if (isFull(db, t)) return "limit"
       if (stuck(db, chat)) return undefined // its last words come next
-      return takenIn(db, message) > Math.min(longestAnswer, (context ?? Infinity) / 5) || Number(db.prepare("SELECT count(*) AS n FROM web WHERE message = ? AND kind = 'page'").get(message)!.n) >= mostPages ? "part" : undefined
+      return takenIn(db, message) > Math.min(longestAnswer, (context ?? Infinity) / 5) ? "part" : undefined
     },
     /** An answer of a task ended. In that transaction. False if it isn't one, or if the person should hear of this answer as of any other. */
     ended(db: Db, chat: string, message: string, end: End): boolean {

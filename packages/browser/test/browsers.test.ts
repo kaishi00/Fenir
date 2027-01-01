@@ -414,7 +414,7 @@ describe("starting and stopping", real, () => {
     stop.abort()
     await until("the page", () => p.web.seen.includes("/slow"))
     assert.match((await behind).why!, /stopped/)
-    const begun = Date.now() // the first browser has started by now, however long that took
+    const begun = Date.now() // not before: how long a browser takes to start says nothing about the wait
     await Promise.all(["remy", "sol"].map((bot) => assert.rejects(b.act(bot, "c1", { do: "open", address }), /none became free/)))
     assert.ok(Date.now() - begun < 3700)
     await slow

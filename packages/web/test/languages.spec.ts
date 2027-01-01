@@ -136,6 +136,24 @@ test("a language that Fenir no longer has can be left", { tag: "@app.language" }
   expect(await page.evaluate(() => localStorage.getItem("fenir.language"))).toBeNull()
 })
 
+test("the language chosen last stays, also if the one before comes later", { tag: "@app.language" }, async ({ page, open }) => {
+  await speaks(page, "ar-XB")
+  await open("sign-in", { ...inside, path: "/settings/look" })
+  const language = page.locator("[data-glide=language] select"), saved = () => page.evaluate(() => localStorage.getItem("fenir.language"))
+  await language.evaluate((s: HTMLSelectElement) => { const o = new Option("en-XA", "en-XA"); s.add(o) })
+  let go = () => {}
+  const held = new Promise<void>((done) => { go = done })
+  await page.route("**/words/en-XA.json", async (r) => { await held; await r.fulfill({ json: wordsIn("en-XA") }) })
+  const came = page.waitForResponse("**/words/en-XA.json")
+  await language.selectOption("en-XA")
+  await language.selectOption("en")
+  await expect.poll(saved).toBe("en")
+  go()
+  await (await came).finished()
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)))
+  expect(await saved()).toBe("en")
+})
+
 test("without its words Fenir is in English, and the server is asked in the app's language", { tag: "@app.language" }, async ({ page, open }) => {
   await speaks(page, "en-XA")
   await page.route("**/words/en-XA.json", (r) => r.abort())
@@ -171,6 +189,17 @@ test.describe("with the app kept on the device", () => {
     // The newer app of these tests is an empty one, so what an older app would show is asked of the kept file.
     server.down = server.gone = true
     expect(await page.evaluate(async (f) => (await (await fetch(f)).json())["Sign in"], file)).toBe("Newer")
+  })
+  test("the language of a first visit is kept too", { tag: ["@app.language", "@app.saved-copy"] }, async ({ page, open }) => {
+    await speaks(page, "ar-XB")
+    const server = await open("sign-in")
+    server.words = { "/words/ar-XB.json": wordsIn("ar-XB") }
+    await page.unroute("**/words/ar-XB.json")
+    await expect(page.locator("html")).toHaveAttribute("lang", "ar-XB")
+    await expect.poll(() => page.evaluate(async () => !!await caches.match("/words/ar-XB.json"))).toBe(true)
+    server.down = server.gone = true
+    await page.reload({ waitUntil: "commit" })
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl")
   })
   test("a language opens without a connection", { tag: ["@app.language", "@app.saved-copy"] }, async ({ page, open }) => {
     const server = await open("sign-in")
