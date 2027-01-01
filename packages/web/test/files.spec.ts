@@ -328,6 +328,20 @@ test("Stop while a file is on its way doesn’t stop the answer that is asked fo
 })
 
 const made = { signedIn: true, after: "GET /v1/files/file-2/text", path: "/chat/chat-2" }
+test("a file or a task that a bot links by its code is a link, if this chat has it", { tag: ["@file.make", "@task.run"] }, async ({ page, open }) => {
+  const server = await open("made-files", made), file = "0afa18c1-1111-4111-8111-111111111111", gone = "1afa18c1-1111-4111-8111-111111111111", task = "2afa18c1-1111-4111-8111-111111111111"
+  const say = (id: string, n: number, text: string, did: object[] = []) => server.tell({ kind: "message", message: { id, chat: "chat-2", n, created: 1767704620000 + n, from: "model", model: { account: "stand-in", model: "stand-in" }, state: "done", text, did } } as never)
+  say("one", 900, "Here it is.", [{ kind: "made", file, name: "Beds.docx", size: 2000, source: "text" }, { kind: "made", file: gone, name: null, size: 0, source: null }, { kind: "task", task, title: "Count the beds", state: "done" }])
+  say("two", 901, "[Get **it**](f-0afa18c1), [the old one](f-1afa18c1), [not mine](f-3afa18c1), [the count](t-2afa18c1), [no task](t-0afa18c1) and `[code](f-0afa18c1)`.")
+  const last = answers(page).last()
+  await expect(last.getByRole("link")).toHaveText(["Get it", "the count"])
+  await expect(last).toContainText("the old one, not mine, the count, no task and [code](f-0afa18c1).")
+  const got = last.getByRole("link", { name: "Get it" })
+  await expect(got).toHaveAttribute("href", `/v1/files/${file}/content`)
+  await expect(got).toHaveAttribute("download", "Beds.docx")
+  await last.getByRole("link", { name: "the count" }).click()
+  await expect(page).toHaveURL(new RegExp(`/chat/${task}$`))
+})
 test("what a bot made opens without being saved, with its versions, and can be saved", { tag: "@file.make" }, async ({ page, open }) => {
   await open("made-files", made)
   const card = (name: string) => chat(page).getByRole("listitem").filter({ hasText: name })
