@@ -109,20 +109,37 @@ describe("reading", () => {
     assert.deepEqual(list.map((l) => l.replace(/^\d+: /, "")), ["Results", "Method", "Results"])
   })
 
-  test("one answer reads so much and no more, less with a small model, and goes on", async (t) => {
+  test("one answer reads for as long as its model has room, and then answers with what it has", async (t) => {
     const h = await home(t, { small: 8000 }), chat = await h.open(), { code } = await h.save({ kind: "page", chat, name: "A book", text: "The river was near the harbour. ".repeat(3000) })
     const sizes = () => h.a.db(h.ana).prepare("SELECT tokens, failed FROM step_counts WHERE message = (SELECT id FROM messages ORDER BY rowid DESC LIMIT 1) ORDER BY nr").all() as { tokens: number; failed: number }[]
-    const all = async () => { for (let i = 1; i <= 8; i++) h.a.ai.next.push({ name: "read", input: { what: code, piece: i } }); return h.say(chat, "Go on") }
-    const m = await all(), read = sizes().filter((s) => !s.failed).reduce((n, s) => n + s.tokens, 0)
-    assert.deepEqual([m.state, sizes().length], ["done", 8])
-    assert.ok(read > 11_700 && read <= 12_000, `${read} tokens`)
-    assert.match(m.text, /has read as much as it can/)
-    h.a.ai.next.length = 0
+    for (let i = 1; i <= 12; i++) h.a.ai.next.push({ name: "read", input: { what: code, piece: i } })
+    const m = await h.say(chat, "Go on"), read = () => sizes().filter((s) => !s.failed).reduce((n, s) => n + s.tokens, 0)
+    assert.deepEqual([m.state, sizes().length, sizes().some((s) => s.failed)], ["done", 12, false])
+    assert.ok(read() > 20_000, `${read()} tokens`)
     const small = await h.open(), mine = await h.save({ kind: "page", chat: small, name: "A book", text: book(4, () => "") })
     await h.a.ok(h.ana, "PATCH", `/v1/chats/${small}`, { model: { account: "stand-in", model: "stand-in-small" } })
-    for (let i = 1; i <= 3; i++) h.a.ai.next.push({ name: "read", input: { what: mine.code, piece: 1 } })
-    await h.say(small, "Go on")
-    assert.ok(sizes().filter((s) => !s.failed).reduce((n, s) => n + s.tokens, 0) <= 2000)
+    for (let i = 1; i <= 4; i++) h.a.ai.next.push({ name: "read", input: { what: mine.code, piece: i } })
+    const end = await h.say(small, "Go on")
+    assert.equal(end.state, "done")
+    assert.ok(read() > 4000 && read() <= 5400, `${read()} tokens`) // two thirds of its 8,000
+  })
+
+  test("what stands before it takes room too, and a model chosen meanwhile is for the next answer", async (t) => {
+    const h = await home(t, { small: 8000 }), read = () => Number(h.a.db(h.ana).prepare("SELECT total(tokens) AS n FROM step_counts WHERE failed = 0 AND message = (SELECT id FROM messages ORDER BY rowid DESC LIMIT 1)").get()!.n)
+    const choose = (chat: string) => h.a.ok(h.ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "stand-in-small" } })
+    const reads = async (chat: string, n: number) => { const { code } = await h.save({ kind: "page", chat, name: "A book", text: "The river was near the harbour. ".repeat(3000) }); for (let i = 1; i <= n; i++) h.a.ai.next.push({ name: "read", input: { what: code, piece: i } }) }
+    const chat = await h.open(), other = await h.open()
+    await choose(chat)
+    await reads(chat, 5)
+    const m = await h.say(chat, `Go on. ${"Look at the river. ".repeat(600)}`)
+    assert.deepEqual([m.state, m.problem], ["done", undefined])
+    assert.ok(read() > 500, `${read()} tokens`)
+    await reads(other, 8)
+    const { ask } = h.a.ai
+    let changed: Promise<unknown> | undefined
+    t.mock.method(h.a.ai, "ask", async (r: Parameters<typeof ask>[0]) => { await (changed ??= choose(other)); return ask(r) })
+    assert.equal((await h.say(other, "Go on")).state, "done")
+    assert.ok(read() > 12_000, `${read()} tokens`)
   })
 
   test("twenty readings leave what was already there as it was", async (t) => {

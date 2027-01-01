@@ -4,6 +4,8 @@ saveExact: true
 allowBuilds:
   # Comes with a provider we do not use. Its script only prints a version notice.
   protobufjs: false
+  # Its program is 100 MB, which only the desktop app's own tests need. They get it with packages/desktop/node_modules/electron/install.js.
+  electron: false
 overrides:
   # For GHSA-mrhx-c7xc-m3w5. The sandbox library asks for zod 3, which has no fix, but uses only
   # `zod/v3`, which zod 4 has too. Goes away when that library asks for zod 4.

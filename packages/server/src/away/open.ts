@@ -30,9 +30,9 @@ type Settings = { way: Way | null; relay: string | null; address: string | null;
 const about = "away/key", goodbyeMs = 500, streamsOfUnknown = 4, streams = 1000, inside = "home"
 const portOf = (end: End) => Number(end.at().find((x) => !x.startsWith("["))?.split(":").at(-1)) || null
 
-function addressOf(typed: string | null | undefined, what: string, schemes: RegExp): string {
+function addressOf(typed: string | null | undefined, refusal: string, schemes: RegExp): string {
   const url = URL.parse(typed?.trim() ?? "")
-  if (!url || !schemes.test(url.protocol) || url.username || url.password || url.search || url.hash) throw new Refused(`That isn't an address for ${what}.`)
+  if (!url || !schemes.test(url.protocol) || url.username || url.password || url.search || url.hash) throw new Refused(refusal)
   return url.href
 }
 
@@ -129,8 +129,8 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
       if (db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change how Fenir is reached.")
       const was = set(), next: Settings = { ...was, way }
       if (way === "fenir" && !o.relay) throw new Refused("Fenir has no relay of its own yet.")
-      if (way === "relay") next.relay = addressOf(given.relay, "a relay. It looks like https://relay.example.com", /^https?:$/)
-      if (way === "address") next.address = addressOf(given.address, "Fenir. It looks like https://fenir.example.com", /^https?:$/)
+      if (way === "relay") next.relay = addressOf(given.relay, "That isn't an address for a relay. It looks like https://relay.example.com.", /^https?:$/)
+      if (way === "address") next.address = addressOf(given.address, "That isn't an address for Fenir. It looks like https://fenir.example.com.", /^https?:$/)
       const [old, now] = [relayOf(was), relayOf(next)]
       next.before = now === null ? [] : [...new Set([...was.before, ...(old === null ? [] : [old])])].filter((r) => r !== now)
       save(next)

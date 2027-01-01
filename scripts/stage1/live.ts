@@ -49,7 +49,7 @@ function commands(l: Live) {
     async start(seconds: number): Promise<string> {
       const id = await queue(windows ? `Add-Content tally x\n1..${seconds} | ForEach-Object { Start-Sleep 1 }\n'finished'`
         : `echo x >> tally\ni=0; while [ $i -lt ${seconds} ]; do sleep 1; i=$((i+1)); done; echo finished`)
-      await until(l, 2, "the command to start", async () => (await view(id)).state === "running")
+      await until(l, 2, "the command to start", async () => ["running", "settled"].includes((await view(id)).state)) // a short one can be over before anyone looks
       await pause(2000) // time to leave its line
       return id
     },

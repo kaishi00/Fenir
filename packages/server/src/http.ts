@@ -3,6 +3,7 @@
 import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { EngineError, type Asker, type Provider } from "@fenir/engine"
+import { Told } from "@fenir/protocol"
 import { openAccounts, type Accounts } from "./accounts.ts"
 import { asksOf, openAnswers, type Answers, type Tool } from "./answers.ts"
 import { openAway, type AwayOpen, type Options as AwayOptions } from "./away/open.ts"
@@ -29,6 +30,7 @@ import { memoryTools } from "./memory/tools.ts"
 import { openModels, type Models } from "./models.ts"
 import { openNotices, type Notices, type Transport } from "./notices/send.ts"
 import { openHome } from "@fenir/home"
+import { openPhones, type Phones } from "./notices/iphone.ts"
 import { openWebPush, type WebPush } from "./notices/webpush.ts"
 import { openPeople, TooSoon, Unsuitable, WrongPassword, type People, type Session } from "./people.ts"
 import { openPairing, WrongCode, type Pairing } from "./pairing.ts"
@@ -48,6 +50,7 @@ import { endTask, taskTools } from "./tasktools.ts"
 import { openLookUps } from "./tokens.ts"
 import { openUpdates, type Updates } from "./updates.ts"
 import type { Vm } from "./vm.ts"
+import { openWords } from "./words.ts"
 import { openNames } from "./web/names.ts"
 import { openOutside } from "./web/open.ts"
 import { openPages, type Pages } from "./web/pages.ts"
@@ -72,7 +75,7 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; jobs: Jobs; browser: BrowserOf; views: Views; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; schedules: Schedules; follows: FollowUps; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; long: Long; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; web: WebSettings; away: AwayOpen
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; schedules: Schedules; follows: FollowUps; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; long: Long; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; phones: Phones; web: WebSettings; pages: Pages; away: AwayOpen
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -132,8 +135,9 @@ async function read(req: http.IncomingMessage, { largest, as }: Route): Promise<
   try { return JSON.parse(all.toString("utf8")) } catch { throw new BadRequest("not JSON") }
 }
 
-/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `tools`: what a bot can do in a chat, made of what comes with the server, and of the long texts there. `otherMemory`: what a person's bots remember with in place of Fenir's own memory. `openAt`: an address and port that a bot may open although it is at home, which only a test's code gives. `parallelAt`: where Parallel is, if not at its own address. `away`: how it is reached from outside. */
-export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; vm?: Pick<Vm, "onSay">; runnerAsks?: RunnerAsks; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long, approvals: Approvals) => Tool[]; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; away?: AwayOptions } = {}): http.Server {
+/** `words`: a folder with a file for each language, if not the server's own. `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `relayAt`: relays for iPhones that may be used although they have no HTTPS. `tools`: what a bot can do in a chat, made of what comes with the server, and of the long texts there. `otherMemory`: what a person's bots remember with in place of Fenir's own memory. `openAt`: an address and port that a bot may open although it is at home, which only a test's code gives. `parallelAt`: where Parallel is, if not at its own address. `away`: how it is reached from outside. */
+export function serve(server: Server, o: { words?: string; goneAfterMs?: number; web?: string; people?: People; vm?: Pick<Vm, "onSay">; runnerAsks?: RunnerAsks; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long, approvals: Approvals) => Tool[]; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; away?: AwayOptions } = {}): http.Server {
+  const words = openWords(o.words)
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, { ...o, save: (a, x) => long.save(a, x), home: () => onWeb.home(), changed: (space) => chats.saved(space) }), runnerAsks = o.runnerAsks ?? openRunnerAsks(server), chatgpt = openChatGPT(server), claude = openClaude(server, o.claude)
   o.vm?.onSay(commands.sayWhy)
@@ -147,19 +151,19 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o)
   const remembers = (person: string) => { updates.tell("memory", person); reader.remembered(server.access(person, server.personalSpace(person))) }, meaning = openMeaning(server, o.meaning, () => updates.tell("models")), memory = openBoundary(openMemory(server, chats, o.now, remembers, meaning), chats, remembers, o.now, o.otherMemory)
   const onWeb = openWeb(server, { ...o, changed: () => updates.tell("web") })
-  const long = openLong(server, chats, (a, chat) => models.known(a, chats.modelOf(a, chat)!).context ?? Infinity, o.now, (a, chat, address, signal) => pages.open(a, chat, address, signal))
+  const long = openLong(server, chats, (a, chat) => answers.left(a, chat), o.now, (a, chat, address, signal) => pages.open(a, chat, address, signal))
   const names = openNames(server), pages: Pages = openPages(chats, long.save, openOutside(openHome({ networks: onWeb.home }), { names: names.all, also: o.openAt }), o.now, onWeb.draws)
   const jobs = openJobs(server, chats, commands, runnerAsks, o)
   const browser = openBrowser(chats, commands, runnerAsks, onWeb.home), approvals = openApprovals(chats, o.now), views = openViews({
     // A picture can say that the browser was given back when the answer to that was lost.
     watch: (a, chat, send, signal) => browser.watch(a, chat, (p) => { if (p.turn === "bot") tasks.gaveBack(a, chat); return send(p) }, signal),
   }, o)
-  const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now, (person) => updates.tell("tasks", person))
-  const push = openWebPush(server, o), notices = openNotices(server, people, chats, { ...o, transports: [push, ...o.transports ?? []] })
+  const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now, (person) => updates.tell("tasks", person), (a, model) => models.find(a, model) !== undefined)
+  const push = openWebPush(server, o), phones = openPhones(server, push, o), notices = openNotices(server, people, chats, { ...o, transports: [push, phones, ...o.transports ?? []] })
   const schedules = openSchedules(server, chats, tasks, { ...o, tell: (person) => updates.tell("schedules", person), came: notices.now })
   const follows = openFollows(chats, o)
   const forTasks = taskTools(chats, tasks, approvals, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true))) // a task without tools could do nothing that an answer can't
-  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, o.now), ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, commands, () => kept, askPerson(approvals, tasks)), commandTool(server, chats, commands, pairing, approvals, tasks, () => long, o), makeTool(() => kept)], tools: Tool[] = [...(o.tools?.(own, long, approvals) ?? own), endTask(chats)]
+  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, o.now), ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, commands, () => kept, askPerson(approvals, tasks)), commandTool(server, chats, commands, pairing, approvals, tasks, () => long, o), makeTool(() => kept)], tools: Tool[] = [...(o.tools?.(own, long, approvals) ?? own), endTask(chats, tasks)]
   const skills = openSkills(chats, () => new Set(tools.map((t) => t.name).filter((n) => n !== "search_web" || onWeb.on())), (person) => updates.tell("skills", person), o.now)
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
@@ -200,7 +204,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
         }
         if (phone && !beforeSignIn.has(r.name)) session()
         const c: Omit<Context, "body"> = {
-          server, people, commands, runnerAsks, jobs, browser, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, schedules, follows, reader, memory, asks, approvals, kept, long, skills, meaning, notices, push, web: onWeb, away, phone, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, runnerAsks, jobs, browser, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, schedules, follows, reader, memory, asks, approvals, kept, long, skills, meaning, notices, push, phones, web: onWeb, pages, away, phone, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),
@@ -209,7 +213,9 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
             headers["set-cookie"] = `fenir=${secret ?? ""}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${secret ? sessionSeconds : 0}${https ? "; Secure" : ""}`
           },
         }
-        return [200, (await r.handler({ ...c, body: await read(req, r) })) ?? {}, headers]
+        const said = await r.handler({ ...c, body: await read(req, r) })
+        if (ended && said instanceof Stream) { said.drop(); throw new NotSignedIn() } // they were signed out while it was fetched
+        return [200, said ?? {}, headers]
       }
       return phone ? none() : [404, { error: "not found" }]
     } catch (e) {
@@ -218,7 +224,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
         : e instanceof Refused || e instanceof EngineError ? 409 : e instanceof BadRequest || e instanceof Unsuitable || (e as Error).message.startsWith("Not a valid message") ? 400 : 500
       // The log names what went wrong, never what was sent.
       if (status === 500 && !req.errored) console.error(`${req.method} failed: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
-      return [status, { error: status === 500 ? "Something went wrong on the server" : (e as Error).message, ...(e instanceof Gap ? { has: e.has } : {}) }, e instanceof TooSoon ? { "retry-after": String(e.seconds) } : {}]
+      return [status, { error: words.inTheirs(req.headers["accept-language"], status === 500 ? "Something went wrong on the server" : e instanceof Told ? e.said : (e as Error).message), ...(e instanceof Gap ? { has: e.has } : {}) }, e instanceof TooSoon ? { "retry-after": String(e.seconds) } : {}]
     } finally { working.delete(gone) }
   }
 

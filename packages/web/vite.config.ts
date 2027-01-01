@@ -37,8 +37,10 @@ const keep: Plugin = {
   // Without anything to keep, for notifications while someone works on the app.
   configureServer: (s) => { s.middlewares.use("/keep.js", (_, res) => { res.setHeader("content-type", "text/javascript"); res.end(fs.readFileSync(path.join(here, "src", "keep.js"), "utf8").replace('"__FILES__"', "[]")) }) },
   generateBundle: { order: "post", handler(_, bundle) {
-    const still = fs.readdirSync(path.join(here, "public")), sum = createHash("sha256")
-    for (const f of still) sum.update(fs.readFileSync(path.join(here, "public", f)))
+    // The words of a language are kept only where it is spoken (src/keep.js).
+    const all = fs.readdirSync(path.join(here, "public"), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.relative(path.join(here, "public"), path.join(f.parentPath, f.name)).replaceAll("\\", "/")).sort()
+    const still = all.filter((f) => !f.startsWith("words/")), sum = createHash("sha256")
+    for (const f of all) sum.update(fs.readFileSync(path.join(here, "public", f)))
     for (const f of Object.values(bundle)) sum.update(f.fileName).update(f.type === "chunk" ? f.code : f.source)
     const not = later(bundle), files = [...still, ...Object.keys(bundle).filter((f) => !not.has(f))].map((f) => `/${f}`).sort()
     const code = fs.readFileSync(path.join(here, "src", "keep.js"), "utf8")

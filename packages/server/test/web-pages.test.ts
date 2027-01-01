@@ -62,6 +62,15 @@ test("the person sees which site is being read while it is, and no longer once i
   assert.deepEqual(now(), read)
 })
 
+test("the same of one page again and again ends, since it comes from what was read", { tags: ["web.read"] }, async (t) => {
+  const h = await home(t, { "/": "<p>Beans." }), chat = await h.open(), what = `${h.base}/`
+  const m = await h.read(chat, `Read ${what}`, ...Array.from({ length: 6 }, () => ({ what })))
+  assert.equal(m.state, "done")
+  const ran = h.a.db(h.ana).prepare("SELECT count(*) AS n FROM step_counts WHERE message = ? AND failed = 0").get(m.id)!.n as number
+  assert.equal(ran, 3)
+  assert.equal(h.asked.length, 1)
+})
+
 test("a page is opened once in an answer, anew in a later one, and not at all by its code", { tags: ["web.read"] }, async (t) => {
   let n = 0
   const h = await home(t, { "/news": (_, r) => { r.setHeader("content-type", "text/html").end(`<h1>News ${++n}</h1><p>${"Something happened. ".repeat(800)}<p>A zebra came.`) } }), chat = await h.open(), what = `${h.base}/news`
@@ -103,17 +112,13 @@ test("a PDF is read with its pages, also a large one and one that nobody says is
   }
 })
 
-test("one answer opens at most ten addresses, also if they fail", { tags: ["web.read"] }, async (t) => {
+test("an answer opens as many addresses as it needs, also if some fail", { tags: ["web.read"] }, async (t) => {
   const h = await home(t), chat = await h.open(), all = Array.from({ length: 12 }, (_, i) => ({ what: `${h.base}/${i}` }))
   await h.say(chat, all.map((x) => x.what).join(" "))
-  h.a.ai.next.push(...all.slice(0, 7).map((input) => ({ name: "read", input })))
-  await h.say(chat, "Go on")
-  assert.equal(h.asked.length, 7)
-  // A model can ask for several at once, so more than the rounds that an answer has.
-  const db = h.a.db(h.ana), begin = db.prepare("INSERT INTO web (message, kind, address, at) SELECT messages.id, 'page', 'https://example.org/' || value, 0 FROM messages, json_each('[1,2,3,4,5,6,7,8,9]') WHERE state = 'writing'")
-  h.pages["/0"] = (_, r) => { begin.run(); r.writeHead(404).end() }
-  assert.match((await h.read(chat, "Go on", { what: `${h.base}/0` }, { what: `${h.base}/1` })).text, /has opened 10 addresses/)
-  assert.equal(h.asked.length, 8)
+  for (let i = 0; i < 12; i++) if (i !== 1 && i !== 4) h.pages[`/${i}`] = `<p>Page ${i} is here.`
+  h.a.ai.next.push(...all.map((input) => ({ name: "read", input })))
+  const said = await h.say(chat, "Go on")
+  assert.deepEqual([h.asked.length, h.web(said)!.pages.length, said.state], [12, 10, "done"])
 })
 
 test("nothing at home is opened, and Fenir's own names aren't either", { tags: ["web.read"] }, async (t) => {
@@ -124,7 +129,7 @@ test("nothing at home is opened, and Fenir's own names aren't either", { tags: [
   await get("wikipedia.org", h.a.person("Ben"))
   assert.equal(h.a.server.setting("own-names", () => "none"), '["fenir.example.com"]')
   const say = async (what: string) => (await h.read(chat, `Read ${what}`, { what })).text
-  assert.match(await say(`${h.base}/`), /Only the usual ports/)
+  assert.match(await say(`${h.base}/`), /inside the home/)
   assert.match(await say("http://127.0.0.1/"), /inside the home/)
   assert.match(await say("http://localhost/"), /inside the home/)
   assert.match(await say("https://fenir.example.com/v1/bots"), /Fenir's own address/)
@@ -173,7 +178,7 @@ test("a task reads what the person linked to in the chat it came from, as much a
   await h.say(chat, Array.from({ length: 12 }, (_, i) => `${h.base}/${i + 1}`).join(" "))
   const all = await start(chat, `use read 12 ${what("/%n")} // say Read them`)
   assert.deepEqual(h.asked, Array.from({ length: 12 }, (_, i) => `/${i + 1}`))
-  assert.deepEqual(all.answers.flatMap((m) => h.web(m)?.pages.length ?? []), [10, 2]) // the most of one answer, and it goes on in another
+  assert.deepEqual(all.answers.flatMap((m) => h.web(m)?.pages.length ?? []), [12])
   assert.match((await start(elsewhere, `use read 1 ${what("/1")}`)).answers.at(-1)!.text, /only opened if the person wrote it/)
   assert.equal(h.asked.length, 12)
   // What the person gives it to do is as much their word as what they write in a chat.
@@ -199,4 +204,52 @@ test("a task that begins after another opens what that one found, and one that h
   await until("the one alone", async () => (await ended("Alone")) !== undefined)
   assert.match((await ended("Alone"))!, /only opened if the person wrote it/)
   assert.deepEqual(h.asked, ["/first", "/deep"])
+})
+
+test("a page can have any number of pictures, and a large one comes whatever its site calls it", { tags: ["web.picture"] }, async (t) => {
+  const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(6 * 2 ** 20)]), n = 20_000
+  const h = await home(t, { "/": `<h1>Beans</h1><p>Sow them in May.<p>${Array.from({ length: n }, (_, i) => `<img src=/${i + 1}.png alt="Bean">`).join("")}`, [`/${n}.png`]: (_, r) => { r.writeHead(200, { "content-type": "application/octet-stream" }).end(png) } }), chat = await h.open()
+  const code = /f-[a-f0-9]{8}/.exec((await h.read(chat, `What is on ${h.base}/ ?`, { what: `${h.base}/` })).text)![0]
+  assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM page_pictures").get()!.n, n)
+  const r = await fetch(`${h.a.base}/v1/chats/${chat}/pictures/${code}/${n}`, { headers: { authorization: `Bearer ${h.ana.secret}` } })
+  assert.deepEqual([r.status, (await r.arrayBuffer()).byteLength], [200, png.length])
+})
+
+test("a picture of a page is loaded when someone looks at it, once, and stays when the site is gone", { tags: ["web.picture"] }, async (t) => {
+  const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from("a bean")]), as = (type: string, bytes: Buffer | string): Page => (_, r) => { r.writeHead(200, { "content-type": type }).end(bytes) }
+  const h = await home(t, { "/": `<title>Garden</title><h1>Beans</h1><p>Sow them in May.<p><img src=/bean.png alt="A bean"><img src=/page.png alt="No picture"><img src=/gone.png alt="It is gone"><img src=http://127.0.0.1:1/x.png alt="Something at home">`, "/bean.png": as("image/png", png), "/page.png": as("image/png", "<script>alert(1)</script>") }), chat = await h.open()
+  const text = (await h.read(chat, `What is on ${h.base}/ ?`, { what: `${h.base}/` })).text, code = /f-[a-f0-9]{8}/.exec(text)![0]
+  assert.match(text, new RegExp(`\\(${code}/1\\) for picture 1[^]*\\[picture 1: A bean\\]`))
+  const get = async (nr: number | string, from = chat, of = code) => { const r = await fetch(`${h.a.base}/v1/chats/${from}/pictures/${of}/${nr}`, { headers: { authorization: `Bearer ${h.ana.secret}` } }); return { status: r.status, type: r.headers.get("content-type"), bytes: Buffer.from(await r.arrayBuffer()) } }
+  assert.deepEqual(h.asked, ["/"]) // reading the page loads none of them
+  const two = await Promise.all([get(1), get(1)])
+  for (const r of two) assert.deepEqual([r.status, r.type, r.bytes], [200, "image/png", png])
+  h.pages["/bean.png"] = undefined as never
+  assert.deepEqual((await get(1)).bytes, png)
+  assert.deepEqual(h.asked, ["/", "/bean.png"])
+  for (const nr of [2, 3, 4]) assert.equal((await get(nr)).status, 409, String(nr))
+  // Only what was on a page that this chat read.
+  for (const r of [await get(5), await get(0), await get(1, await h.open()), await get(1, chat, "f-00000000")]) assert.equal(r.status, 404)
+  // A bot that may not use the web any more loads nothing new.
+  h.pages["/gone.png"] = as("image/png", png)
+  h.a.db(h.ana).prepare("UPDATE bots SET web = 0").run()
+  assert.deepEqual([(await get(3)).status, (await get(1)).status, h.asked.filter((x) => x === "/gone.png").length], [409, 200, 1])
+  // Whoever is signed out while one comes gets nothing of it.
+  h.a.db(h.ana).prepare("UPDATE bots SET web = 1").run()
+  let go = Promise.withResolvers<void>(), came = Promise.withResolvers<void>()
+  h.pages["/gone.png"] = (_, r) => { came.resolve(); void go.promise.then(() => r.writeHead(200, { "content-type": "image/png" }).end(png)) }
+  const other = h.a.device(h.ana.person), late = fetch(`${h.a.base}/v1/chats/${chat}/pictures/${code}/3`, { headers: { authorization: `Bearer ${other.secret}` } })
+  await came.promise
+  await h.a.ok(other, "DELETE", "/v1/sign-in")
+  go.resolve()
+  assert.deepEqual([(await late).status, (await (await late).text()).includes("a bean")], [401, false])
+  // They go with the chat, also one that is still coming.
+  h.a.db(h.ana).prepare("UPDATE page_pictures SET type = NULL, bytes = NULL").run()
+  go = Promise.withResolvers<void>(); came = Promise.withResolvers<void>()
+  const last = get(3)
+  await came.promise
+  await h.a.ok(h.ana, "DELETE", `/v1/chats/${chat}`)
+  go.resolve()
+  assert.equal((await last).status, 404)
+  assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM page_pictures").get()!.n, 0)
 })

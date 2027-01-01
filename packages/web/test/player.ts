@@ -24,7 +24,7 @@ export type Player = {
   /** How long an answer takes. */
   slowMs: number
   /** The same for the app's own files. */
-  slowFilesMs: number; /** Whether there is a newer version of the app. */ newer?: boolean
+  slowFilesMs: number; /** Whether there is a newer version of the app. */ newer?: boolean; /** A language that Fenir doesn't offer, by its file. */ words?: Record<string, Record<string, string>>
   /** Nobody answers, and what was open breaks. */
   down: boolean
   /** Not even the app's own files come. */
@@ -234,6 +234,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
   const server = http.createServer(async (req, res) => {
     if (p.gone) return res.destroy()
     if (p.slowFilesMs && !req.url!.startsWith("/v1/")) await new Promise((go) => setTimeout(go, p.slowFilesMs))
+    if (p.words?.[req.url ?? ""]) return void res.writeHead(200, { "content-type": "application/json", "cache-control": "no-cache" }).end(JSON.stringify(p.words[req.url!]))
     if (p.newer && req.url === "/assets/index-newer.js") return void res.writeHead(200, { "content-type": "text/javascript" }).end()
     if (p.newer && req.url === "/keep.js") return void res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-cache" }).end(fs.readFileSync(path.join(import.meta.dirname, "..", "dist", "keep.js"), "utf8").replace(/"fenir-/, '"fenir-newer-').replace(/\/assets\/index-[\w-]{8}\.js/, "/assets/index-newer.js"))
     if (await app(req, res)) return

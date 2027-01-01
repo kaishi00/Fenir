@@ -35,6 +35,18 @@ test("a bot searches, opens what it found, and the person sees both", { tags: ["
   assert.deepEqual([(await h.get(h.ana)).today, (await h.get(h.ben)).today], [1, 0])
 })
 
+test("a link in the text of a result opens as the result itself does, and never leads into the home", { tags: ["web.read"] }, async (t) => {
+  const h = await home(t), chat = await h.a.chat(h.ana), other = await h.a.chat(h.ana), bens = await h.a.chat(h.ben)
+  await h.set({ on: true })
+  h.s.parallel = (r, res) => json(res, 200, result(r.body.id, [{ url: "https://beans.example/", title: "Beans", publish_date: null, excerpts: [`Sow in May, see [the table](${h.s.base}/table) or http://192.168.1.1/admin. ${h.s.base}/cafe\u0301`] }]))
+  await h.search(h.ana, chat)
+  const read = async (d: Device, where: string, what: string) => { h.a.ai.next.push({ name: "read", input: { what } }); return (await h.say(d, where)).text }
+  assert.match(await read(h.ana, chat, `${h.s.base}/table`), /error 404/) // it was asked for
+  for (const form of ["NFC", "NFD"]) assert.match(await read(h.ana, chat, `${h.s.base}/caf\u00e9`.normalize(form)), /error 404/)
+  assert.match(await read(h.ana, chat, "http://192.168.1.1/admin"), /home|network/i)
+  for (const [d, where, what] of [[h.ana, chat, `${h.s.base}/table?q=secret`], [h.ana, chat, `${h.s.base}/tables`], [h.ana, other, `${h.s.base}/table`], [h.ben, bens, `${h.s.base}/table`]] as const) assert.match(await read(d, where, what), /only opened if the person wrote it/, what)
+})
+
 test("a skill that searches the web is ready while the owner lets bots search", async (t) => {
   const h = await home(t), fits = async () => (await h.a.ok(h.ben, "GET", "/v1/skills")).skills[0].fits
   await h.a.ok(h.ben, "POST", "/v1/skills", { id: randomUUID(), bots: [], text: "---\nname: news\ndescription: Look for news\nallowed-tools: WebSearch\n---\nLook" })
@@ -52,11 +64,12 @@ test("many long results fit, each with its beginning", async (t) => {
   assert.match(text, /10 results/)
   for (let i = 1; i < 8; i++) assert.match(text, new RegExp(`${i + 1}\\. Title ${i}\nhttps://a\\.example/${i}\nBegin ${i} `))
   assert.ok(!text.includes("Title 8"))
-  // The answer's room is for searches and reading together.
+  // An answer can search for as long as its model has room.
   let n = 0
   h.s.parallel = (r, res) => { n++; json(res, 200, result(r.body.id, Array.from({ length: 10 }, (_, i) => ({ url: `https://a.example/${n}/${i}`, title: `Title ${i}`, publish_date: null, excerpts: [`Begin ${i} ${"ü word ".repeat(600)}`] })))) }
   for (let i = 0; i < 8; i++) h.a.ai.next.push({ name: "search_web", input: { ...q, words: [`more ${i}`] } })
-  assert.match((await h.say(h.ana, chat)).text, /has read as much as it can/)
+  assert.match((await h.say(h.ana, chat)).text, /10 results/)
+  assert.equal(n, 8)
   // An address is whole or not there.
   h.a.ai.next.length = 0
   const long = "x".repeat(1500)
@@ -247,7 +260,10 @@ test("the owner's Firecrawl shows a page that has almost no text, if it ends whe
   h.s.firecrawl = (_, r) => r.writeHead(500).end()
   h.s.page = "<p>Only this."
   assert.match((await read()).text, /Only this\./)
-  h.s.firecrawl = says; h.s.page = `<p>${"All of it is here. ".repeat(20)}`
+  // What a page says of its pictures is no text.
+  h.s.firecrawl = says; h.s.page = "<main></main>" + Array.from({ length: 6 }, (_, i) => `<img src=/${i}.jpg alt="A long name of a picture, number ${i}">`).join("")
+  assert.match((await read()).text, /Drawn\. It has more text/)
+  h.s.page = `<p>${"All of it is here. ".repeat(20)}`
   const before = h.s.asked.length
   assert.match((await read()).text, /All of it is here/)
   assert.equal(h.s.asked.length, before + 1)

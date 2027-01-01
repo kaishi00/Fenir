@@ -12,6 +12,7 @@ import { NoAnswer, Refused } from "../server.ts"
 import { dateOf } from "../chats/when.ts"
 import { unfolds, useSend } from "./adder.tsx"
 import { put, refresh, useList, type Invite } from "./lists.ts"
+import { say } from "../words.ts"
 import { Scan } from "./scan.tsx"
 import { Choice, Said } from "./settings.tsx"
 
@@ -63,7 +64,7 @@ export function People({ me }: { me: Me }) {
           </div>
           {codes.has(i.id) && i.expires > now && <div className="link"><code tabIndex={0} aria-label={`The link for ${i.name}`}>{linkOf(i.id, away)}</code>
             <p className="small muted">{local && !away?.address ? "This address only works on the server’s own computer. Open Fenir at its address in your network, and invite from there." : "Send it to them. It’s shown only now, so copy it before you close Fenir."}</p>
-            {away && <><Scan text={scanned(i.id, away)} name={`The code for ${i.name} to scan`} /><p className="small muted">With the Fenir app on their phone, they can scan this instead.{!away.address && (away.way === null || away.way === "home") && " It works only in your own network, until you choose another way under Remote access."}</p></>}</div>}
+            {away && <><Scan text={scanned(i.id, away)} name={say("The code for {name} to scan", { name: i.name })} /><p className="small muted">{!away.address && (away.way === null || away.way === "home") ? say("With the Fenir app on their phone, they can scan this instead. It works only in your own network, until you choose another way under Remote access.") : say("With the Fenir app on their phone, they can scan this instead.")}</p></>}</div>}
         </li>)}
       </ul> : <p className="muted" role="status">Loading who is here</p>}
       <p className="problem" role="alert">{problem}</p>

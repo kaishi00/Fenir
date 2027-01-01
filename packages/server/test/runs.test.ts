@@ -7,7 +7,9 @@ import { parseInbox, parseSchedule, parseSchedules, type Coming, type Message, t
 import { until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
 import { app, model } from "./app.ts"
+import { saveList } from "../src/accounts.ts"
 import { carrier } from "./carrier.ts"
+import { openai, streams } from "./openai.ts"
 
 const minute = 60_000, day = 24 * 60 * minute, first = Date.parse("2027-01-05T07:00:00Z")
 type Fenir = Extract<Message, { from: "fenir" }>
@@ -335,4 +337,43 @@ describe("setting a scheduled task", { tags: ["schedule.run", "remind.consent"] 
     await until("its time", async () => (await one(id)).comings.length === 1)
     assert.deepEqual([(await one(id)).comings[0]!.state, a.ai.asked.length], ["skipped", 0])
   })
+})
+
+test("a scheduled task without a model of its own uses that of its bot's tasks, as one that the person picked comes first", { tags: ["models.tasks", "schedule.run"] }, async (t) => {
+  const { a, ana, bot, clock, set, run } = await setup(t), other = { account: "stand-in", model: "stand-in-2" }, small = { account: "stand-in", model: "stand-in-small" }
+  await a.ok(ana, "PATCH", `/v1/bots/${bot.id}`, { taskModel: other })
+  const plain = await set("say One"), picked = await set("say Two", { model: small })
+  clock.now = first
+  const used = async (id: string, due = first) => (await a.ok(ana, "GET", `/v1/chats/${await run(id, due)}`)).chat.model
+  assert.deepEqual([await used(plain), await used(picked)], [other, small])
+  // One that can't be used any more keeps none from running.
+  a.server.space(a.server.access(ana.person, ana.space)).prepare("UPDATE bots SET task_model = ?").run(JSON.stringify({ account: "chatgpt", model: "gone" }))
+  clock.now = first + day
+  assert.deepEqual(await used(plain, first + day), model)
+})
+
+test("a plan that the person picked for a bot's tasks is picked for its scheduled tasks too, and one of its chats isn't", { tags: ["models.tasks", "schedule.run"] }, async (t) => {
+  const { a, ana, bot, chat, clock, set } = await setup(t), plan = { account: "chatgpt", model: "gpt-5.4" }, of = `/v1/bots/${bot.id}`
+  openai(t, { model: () => streams(["It will rain"]) })
+  await a.planChat(ana)
+  saveList(a.db(ana), "chatgpt", [{ id: "gpt-5.4", name: "GPT-5.4" }])
+  const given = { id: randomUUID(), bot: bot.id, chat, words: "say Hi", at: "2027-01-05T07:00", repeat: null, job: { title: "Report", to: "inbox", act: null, tell: "always", model: null } }
+  await a.ok(ana, "PATCH", of, { model: plan })
+  const no = await a.call(ana, "POST", "/v1/schedules", given)
+  assert.deepEqual([no.status, /only if it is picked/.test(no.body.error)], [409, true])
+  await a.ok(ana, "PATCH", of, { model, taskModel: plan })
+  const id = await set("say Hi")
+  clock.now = first
+  let task = ""
+  await until("the run", async () => (task = (await a.ok(ana, "GET", `/v1/schedules/${id}`)).comings[0]?.run?.task ?? "") !== "")
+  const made = (await a.ok(ana, "GET", `/v1/chats/${task}`)).chat
+  assert.deepEqual(made.model, plan)
+  assert.notEqual(made.task.why, "model", "it doesn't wait for the person to pick the plan")
+  // A bot that is asked for one sets it at once too, and it goes on following the model for tasks.
+  const quote = "Every morning at 7 look up the weather in Tavira"
+  a.ai.next.push({ name: "reminder", input: { do: "set", text: "Look up the weather in Tavira", at: "2027-01-06T07:00", repeat: { unit: "day", every: 1 }, task: { title: "Weather report" }, quote } })
+  await a.send(ana, chat, quote)
+  await a.answered(ana, chat)
+  const asked = parseSchedules(await a.ok(ana, "GET", "/v1/schedules")).schedules.find((s) => s.job?.title === "Weather report")!
+  assert.deepEqual([asked.state, asked.job!.model], ["on", null])
 })

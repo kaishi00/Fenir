@@ -60,13 +60,14 @@ test("a name is looked up once for each connection, and only what was checked is
 
 test("nothing but a usual address of a website is opened", { tags: ["web.read"] }, async (t) => {
   const s = await site(t, {}, { "good.test": ["127.0.0.1"] })
-  assert.deepEqual(await Promise.all(["ftp://good.test/", "file:///etc/passwd", "http://ana@good.test:PORT/", "http://ana:x@good.test:PORT/", "http://good.test:8080/", "https://good.test:22/", "http://fenir.example.com/", "https://FENIR.example.com./", "http://nowhere.test:PORT/", "nonsense"].map(s.why)), [
+  assert.deepEqual(await Promise.all(["ftp://good.test/", "file:///etc/passwd", "http://ana@good.test:PORT/", "http://ana:x@good.test:PORT/", "http://fenir.example.com/", "https://FENIR.example.com./", "http://nowhere.test:PORT/", "nonsense"].map(s.why)), [
     "Only addresses that begin with http or https can be opened.", "Only addresses that begin with http or https can be opened.", "An address with a name or a password in it isn't opened.", "An address with a name or a password in it isn't opened.",
-    "Only the usual ports of websites, 80 and 443, can be opened.", "Only the usual ports of websites, 80 and 443, can be opened.", "That is Fenir's own address, which isn't opened.", "That is Fenir's own address, which isn't opened.", "There is no site at this address.", "That isn't an address.",
+    "That is Fenir's own address, which isn't opened.", "That is Fenir's own address, which isn't opened.", "There is no site at this address.", "That isn't an address.",
   ])
   assert.equal(s.connections, 0)
   await assert.rejects(s.outside.check("http://10.0.0.1/"), { message: home })
   await s.outside.check(`http://good.test:${s.port}/`)
+  await assert.rejects(s.outside.check("http://good.test:0/"), /no site/) // it would go to port 80
   assert.equal(s.connections, 0)
 })
 
@@ -105,7 +106,9 @@ test("what is packed small and large, never ends, or comes a byte at a time is g
     ...Object.fromEntries((["gzip", "br", "zstd", "deflate"] as const).map((how): [string, http.RequestListener] => [`/small-${how}`, (_, r) => { r.writeHead(200, { "content-encoding": how }).end({ gzip: zlib.gzipSync, br: zlib.brotliCompressSync, zstd: zlib.zstdCompressSync, deflate: zlib.deflateSync }[how]("Hello")) }])),
     "/endless": (_, r) => { const more = setInterval(() => { for (let i = 0; i < 16; i++) r.write(Buffer.alloc(65536, "x")) }, 5); r.on("close", () => clearInterval(more)) },
     "/slow": (_, r) => { const more = setInterval(() => r.write("x"), 100); r.on("close", () => clearInterval(more)) }, "/silent": () => {},
+    "/photo": (_, r) => { r.writeHead(200, { "content-type": "image/jpeg" }).end(Buffer.alloc(6 * 2 ** 20)) },
   }, {}, 1500)
+  assert.equal((await s.open("http://127.0.0.1:PORT/photo")).bytes.length, 6 * 2 ** 20) // a photo is often larger than any page
   for (const how of ["gzip", "br", "zstd", "deflate"]) assert.equal((await s.open(`http://127.0.0.1:PORT/small-${how}`)).bytes.toString(), "Hello")
   assert.deepEqual(await Promise.all(["gzip", "br", "zstd", "endless", "slow", "silent"].map((x) => s.why(`http://127.0.0.1:PORT/${x}`))), [...Array(4).fill("This is too large: more than 5 MB."), "The site took too long.", "The site took too long."])
 })

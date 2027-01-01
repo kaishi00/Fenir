@@ -47,6 +47,10 @@ export type AskRequest = {
   session?: string
   /** Each piece of the answer's text, as it comes. */
   write(text: string): void
+  /** Each piece of what the model shows of its thinking, as it comes. The first can be empty: it began to think. Many models show none. */
+  think?(text: string): void
+  /** It began to ask for a tool, so it doesn't think any more. */
+  calls?(): void
   /** The provider's own id for this request and its counts so far, as soon as it says them. It leaves out what the provider hasn't said. */
   heard(h: { id?: string; tokens?: Partial<Tokens> }): void
 }

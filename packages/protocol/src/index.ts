@@ -11,6 +11,7 @@ export * from "./reach.ts"
 export * from "./schedules.ts"
 export * from "./follows.ts"
 export * from "./skills.ts"
+export * from "./words.ts"
 export { personalities } from "./personalities.ts"
 export { bad, id, integer, isId, list, object, oneOf, text, type Fields } from "./parse.ts"
 
