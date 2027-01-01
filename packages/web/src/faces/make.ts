@@ -4,9 +4,13 @@ import { largestMoving } from "@fenir/protocol"
 import { gif } from "./gif.ts"
 import { png, webp, type Part } from "./files.ts"
 
-/** How wide and high it is made, how long it moves at most, in seconds, and how often a second. */
-export const edge = 256, longest = 10
-const often = 15
+/** How wide and high it is made. The largest face is 96 pixels of the page, so this is sharp on a phone too. */
+export const edge = 256
+/** How many pictures a second are enough for a face, and how many there can be. All of them are in memory at once while it is made, 256 KB each, and a
+ *  phone ends a page that takes much more. A longer one has them further apart, so it can be as long as one likes. */
+const often = 15, mostAtOnce = 300
+/** From how many seconds on it moves less smoothly. */
+export const smooth = mostAtOnce / often
 
 export type Source = {
   kind: "still" | "moving" | "video"; file: Blob; url: string; wide: number; high: number
@@ -149,24 +153,32 @@ export async function make(s: Source, crop: Crop, part: { from: number; long: nu
   try {
     if (s.kind === "still") { const i = new Image(); i.src = s.url; await i.decode(); draw(i); await keep(0) }
     else if (s.kind === "moving") {
-      let all = 0
+      let all = 0, least = 1000 / often - 1
       for await (const { image, ms } of pictures(s.file, (await movable(s.file))!)) {
-        const last = frames.at(-1), left = longest * 1000 - all
-        if (left <= 0) break
+        const last = frames.at(-1)
         // Those that come faster than it will show them aren't even drawn.
-        if (last && last.ms < 1000 / often - 1) last.ms += Math.min(ms, left); else { draw(image); await keep(Math.min(ms, left)) }
+        if (last && last.ms < least) { signal.throwIfAborted(); last.ms += ms } else { draw(image); await keep(ms) }
+        // Nobody knows how many will come. Once there are too many, every second one goes, and its time to the one before.
+        if (frames.length > mostAtOnce) {
+          least = least * 2 + 1
+          const all = frames.splice(0)
+          for (const [i, f] of all.entries()) if (i % 2) { frames.at(-1)!.ms += f.ms; f.image.close() } else frames.push(f)
+        }
         all += ms
-        far(Math.min(.6, all / (longest * 1000)))
+        far(.6 * all / (all + 5000))
       }
     } else {
-      const v = await film(s.url), n = Math.max(2, Math.floor(part.long * often))
+      const v = await film(s.url), n = Math.max(2, Math.min(mostAtOnce, Math.floor(part.long * often)))
       // The middle of each picture's time: right where one ends, a browser may show the one before again.
       try { for (let i = 0; i < n; i++) { await seek(v, Math.min(part.from + ((i + .5) * part.long) / n, Math.max(0, v.duration - .02))); draw(v); await keep((part.long * 1000) / n); far(((i + 1) / n) * .6) } } finally { v.removeAttribute("src"); v.load() }
     }
     const still = await stillOf(frames[0]!.image)
     if (frames.length < 2) return { still, moving: null }
     const type = (await written(canvas(1), "image/webp")).type === "image/webp" ? "webp" : "png"
-    for (const [i, [size, perSecond, quality]] of tries[type].entries()) {
+    // If not even the smallest will do, half as many of those, until they do. So nothing is too long.
+    const seconds = frames.reduce((n, f) => n + f.ms, 0) / 1000, all: (readonly [number, number, (number | undefined)?])[] = [...tries[type]], [size, perSecond, quality] = all.at(-1)!
+    for (let n = Math.min(perSecond, frames.length / seconds) / 2; n * seconds > 1; n /= 2) all.push([size, n, quality])
+    for (const [i, [size, perSecond, quality]] of all.entries()) {
       const c = canvas(size), parts: Part[] = [], some = fewer(frames, perSecond)
       let bytes = 0
       for (const [j, f] of some.entries()) {
@@ -181,7 +193,7 @@ export async function make(s: Source, crop: Crop, part: { from: number; long: nu
       const all = parts.length === some.length ? (type === "webp" ? webp : png)(parts, size) : undefined
       if (all && all.size <= largest) return { still, moving: all }
     }
-    throw new Unusable(s.kind === "video" ? "This part is too large, even when made small. Choose a shorter one." : "This moves too much to be made small. Try a shorter or a simpler one.")
+    throw new Error("It can't be made small enough.")
   } finally { for (const f of frames) f.image.close() }
 }
 async function stillOf(image: ImageBitmap): Promise<Blob> {

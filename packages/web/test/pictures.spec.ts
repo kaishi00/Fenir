@@ -143,6 +143,54 @@ test("of a video one chooses the part", { tag: "@bot.picture" }, async ({ page, 
   expect(kinds).toBeGreaterThan(n * .8)
 })
 
+test("a part can be as long as one likes, and a long GIF is kept whole", { tag: "@bot.picture" }, async ({ page, open }) => {
+  test.slow()
+  await open("own-bots", kiko)
+  const s = await start(page)
+  await pick(page, at("long.webm"))
+  const length = page.getByRole("slider", { name: "Length" }), less = page.getByText("the less smoothly it moves")
+  await expect(length).toHaveValue("10")
+  await expect(less).toBeHidden()
+  await length.press("End")
+  await expect(length).toHaveAttribute("aria-valuetext", "40 s")
+  await expect(less).toBeVisible()
+  await button(page, "Use it").click()
+  await expect.poll(() => s.given.length, { timeout: 40_000 }).toBe(1)
+  const film = await inside(page, s.given[0]!.moving)
+  expect(Math.abs(film.ms - 40_000)).toBeLessThan(400)
+  expect(film.n).toBeGreaterThan(200)
+  await pick(page, at("long.gif")) // 400 pictures, more than are kept at once
+  await button(page, "Use it").click()
+  await expect.poll(() => s.given.length, { timeout: 40_000 }).toBe(2)
+  const gif = await inside(page, s.given[1]!.moving)
+  expect(Math.abs(gif.ms - 40_000)).toBeLessThan(400)
+  expect(gif.n).toBeGreaterThan(150)
+})
+
+test("one that stays large even when small gets fewer pictures, and isn’t refused", { tag: "@bot.picture" }, async ({ page, open }) => {
+  test.slow()
+  await open("own-bots", kiko)
+  const s = await start(page)
+  await pick(page, at("long.webm"))
+  await page.getByRole("slider", { name: "Length" }).press("End")
+  // Like Safari, which writes only PNG, with the worst there is for one: noise.
+  await page.evaluate(() => {
+    const write = HTMLCanvasElement.prototype.toBlob
+    HTMLCanvasElement.prototype.toBlob = function (done) {
+      const d = this.getContext("2d")!, all = d.getImageData(0, 0, this.width, this.height)
+      for (let i = 0; i < all.data.length; i++) all.data[i] = i % 4 === 3 ? 255 : Math.random() * 256
+      d.putImageData(all, 0, 0)
+      write.call(this, done, "image/png")
+    }
+  })
+  await button(page, "Use it").click()
+  await expect.poll(() => s.given.length, { timeout: 40_000 }).toBe(1)
+  const made = await inside(page, s.given[0]!.moving)
+  expect(s.given[0]!.moving.length).toBeLessThanOrEqual(2 ** 21)
+  expect(made.n).toBeGreaterThan(20)
+  expect(Math.abs(made.ms - 40_000)).toBeLessThan(400)
+})
+
 test("what can’t be opened says so, and one can leave without choosing", { tag: "@bot.picture" }, async ({ page, open }) => {
   await open("own-bots", kiko)
   const s = await start(page)
