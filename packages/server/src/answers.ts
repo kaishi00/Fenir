@@ -560,7 +560,12 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       const db = chats.open(a)
       heard(db, a, chat)
       if (closed || running.has(key(a.space, chat)) || !waiting(db, chat)) return // whoever answers it looks again at the end
-      if (!chats.modelOf(a, chat)) return // its model is gone, so it waits for the person to choose one
+      if (!chats.modelOf(a, chat)) { // it waits for the person to choose one
+        if (!tasks.is(db, chat)) return
+        transaction(db, () => tasks.hold(db, chat, "It has no model anymore. Choose one for its bot, and write to it to go on."))
+        chats.saved(a.space)
+        return tasks.next(a) // its place is free
+      }
       let first: Begun
       try { first = transaction(db, () => begin(db, a, chat)) } catch (e) { if (!(e instanceof Refused)) throw e; refuse(db, a, chat, e.message); return }
       void answerAll(db, a, chat, first)
