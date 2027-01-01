@@ -120,7 +120,7 @@ describe("from anywhere", { tags: ["away.reach"] }, () => {
   test("only the owner chooses, and what can't be used is refused", async (t) => {
     const { s, ana } = await home(t), ben = s.person("Ben"), before = await s.ok(ana, "GET", "/v1/away")
     assert.equal((await s.call(ben, "PUT", "/v1/away", { way: "home" })).status, 409)
-    for (const body of [{ way: "relay" }, { way: "relay", relay: "not one" }, { way: "relay", relay: "http://a.example.org" }, { way: "relay", relay: "https://a:b@example.org" }, { way: "address" }, { way: "address", address: "ftp://x" }, { way: "fenir" }])
+    for (const body of [{ way: "relay" }, { way: "relay", relay: "not one" }, { way: "relay", relay: "ftp://a.example.org" }, { way: "relay", relay: "https://a:b@example.org" }, { way: "address" }, { way: "address", address: "ftp://x" }, { way: "fenir" }])
       assert.equal((await s.call(ana, "PUT", "/v1/away", body)).status, 409, JSON.stringify(body))
     assert.equal((await s.call(ana, "PUT", "/v1/away", { way: "other" })).status, 400)
     assert.deepEqual(await s.ok(ben, "GET", "/v1/away"), before)

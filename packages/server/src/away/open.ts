@@ -16,7 +16,7 @@ export type Options = {
   bind?: Bind
   /** The relay that comes with Fenir, once there is one. */
   relay?: string
-  /** How many phones that nobody signed in on may be connected at once. */
+  /** How many phones that nobody signed in on may be connected at once. One more, and the oldest goes. */
   mostUnknown?: number
   /** Whether an address is in the home. */
   near?: (ip: string) => boolean
@@ -25,7 +25,9 @@ export type Options = {
 }
 /** As it is saved. `before`: relays that some phones still look for it at. */
 type Settings = { way: Way | null; relay: string | null; address: string | null; before: string[]; port: number | null }
-const about = "away/key", goodbyeMs = 500, streamsOfUnknown = 4, streams = 200, inside = "home"
+// Only strangers are held back, whom anyone on the internet can be: what they open costs memory before anyone signed in.
+// QUIC wants a number for everyone. A request over it waits for another to end, and none is refused.
+const about = "away/key", goodbyeMs = 500, streamsOfUnknown = 4, streams = 1000, inside = "home"
 const portOf = (end: End) => Number(end.at().find((x) => !x.startsWith("["))?.split(":").at(-1)) || null
 
 function addressOf(typed: string | null | undefined, what: string, schemes: RegExp): string {
@@ -127,7 +129,7 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
       if (db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change how Fenir is reached.")
       const was = set(), next: Settings = { ...was, way }
       if (way === "fenir" && !o.relay) throw new Refused("Fenir has no relay of its own yet.")
-      if (way === "relay") next.relay = addressOf(given.relay, "a relay. It looks like https://relay.example.com", /^https:$/)
+      if (way === "relay") next.relay = addressOf(given.relay, "a relay. It looks like https://relay.example.com", /^https?:$/)
       if (way === "address") next.address = addressOf(given.address, "Fenir. It looks like https://fenir.example.com", /^https?:$/)
       const [old, now] = [relayOf(was), relayOf(next)]
       next.before = now === null ? [] : [...new Set([...was.before, ...(old === null ? [] : [old])])].filter((r) => r !== now)

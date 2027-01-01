@@ -22,6 +22,6 @@ export function appLink(x: AppLink): string {
 export function parseAppLink(link: string): AppLink | undefined {
   if (!link.startsWith(start)) return undefined
   const all = new URLSearchParams(link.slice(start.length)), [key, relay, address, code] = ["k", "r", "u", "c"].map((k) => all.get(k)) as (string | null)[], at = all.getAll("a")
-  if (!(key || address) || (key && !isKey(key)) || (relay && !isUrl(relay, /^https:$/)) || (address && !isUrl(address, /^https?:$/)) || !at.every(isPlace)) return undefined
+  if (!(key || address) || (key && !isKey(key)) || (relay && !isUrl(relay, /^https?:$/)) || (address && !isUrl(address, /^https?:$/)) || !at.every(isPlace)) return undefined
   return { key: key ?? null, relay: relay ?? null, at, address: address ?? null, code: code ?? null }
 }

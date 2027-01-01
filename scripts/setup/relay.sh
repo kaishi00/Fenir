@@ -2,9 +2,11 @@
 # Sets up a relay on a small Linux server on the internet, so that phones reach
 # Fenir from anywhere. It is iroh's own relay, unchanged. It sees which keys
 # talk, from where, when and how much, and nothing of what they say.
-#   sudo sh relay.sh relay.example.com you@example.com
+#   sudo sh relay.sh relay.example.com you@example.com [MB a second]
 # The name has to lead to this server already. The email goes to Let's Encrypt,
-# for its certificate. Run it again to update it. To remove it:
+# for its certificate. Anyone who knows the name can use a relay, so each phone or
+# server gets at most 5 MB a second through it, or what you say. 0 is no limit.
+# Run it again the same way to update it. To remove it:
 #   sudo sh relay.sh --remove
 set -eu
 
@@ -23,7 +25,10 @@ if [ "${1:-}" = --remove ]; then
   exit 0
 fi
 
-name=${1:-} contact=${2:-}
+name=${1:-} contact=${2:-} most=${3:-5}
+case $most in *[!0-9]* | ?????*) stop "$most isn't a whole number of MB a second, up to 2000." ;; esac
+most=$(expr "$most" + 0) || true # without zeros in front
+[ "$most" -le 2000 ] || stop "Say 0 for no limit, or up to 2000 MB a second."
 case $name in *.*) ;; *) stop "Usage: sudo sh relay.sh relay.example.com you@example.com" ;; esac
 case $name in *[!A-Za-z0-9.-]*) stop "$name isn't a name such as relay.example.com." ;; esac
 case $contact in *[!A-Za-z0-9.@_+-]*) stop "$contact isn't an email address." ;; *?@?*.?*) ;; *) stop "Usage: sudo sh relay.sh relay.example.com you@example.com" ;; esac
@@ -58,12 +63,16 @@ cert_mode = "LetsEncrypt"
 hostname = ["$name"]
 contact = "$contact"
 cert_dir = "$home"
-
-# For each phone or server that is connected, 5 MB a second.
-[limits.client.rx]
-bytes_per_second = 5000000
-max_burst_bytes = 10000000
 CONFIG
+if [ "$most" -gt 0 ]; then
+  cat >> "$config" <<CONFIG
+
+# For each phone or server that is connected.
+[limits.client.rx]
+bytes_per_second = ${most}000000
+max_burst_bytes = $((most * 2))000000
+CONFIG
+fi
 
 # Its own account that exists only while it runs, with the rights to the low ports and nothing else.
 cat > "$unit" <<UNIT

@@ -19,7 +19,7 @@ describe("what a phone scans", { tags: ["away.scan"] }, () => {
     }
   })
   test("is refused when it isn't one, or leads nowhere", () => {
-    for (const x of ["", "https://example.org/#k=1", "fenir://open", "fenir://open#c=abc", `fenir://open#k=short&c=abc`, `fenir://open#k=${key}&r=http://relay.example.org`, "fenir://open#u=javascript:alert(1)", `fenir://open#k=${key}&a=nonsense`])
+    for (const x of ["", "https://example.org/#k=1", "fenir://open", "fenir://open#c=abc", `fenir://open#k=short&c=abc`, `fenir://open#k=${key}&r=ftp://relay.example.org`, "fenir://open#u=javascript:alert(1)", `fenir://open#k=${key}&a=nonsense`])
       assert.equal(parseAppLink(x), undefined, x)
   })
   test("leaves out what it doesn't know, so a newer Fenir can say more", () => {
