@@ -16,11 +16,11 @@ export function openAsks(o: { address: string; secret?: string; can: Record<stri
   const base = o.secret ? checkAddress(o.address) : new URL(o.address), { at = "/v1/runner", fetch = globalThis.fetch } = o, headers: Record<string, string> = o.secret ? { authorization: `Bearer ${o.secret}` } : {}, closing = new AbortController()
   const open = new Set<AbortController>()
 
-  /** Until whoever gets it has room, which can be long. `fetch` gives up on an answer after five minutes. */
+  /** Until whoever gets it has room, which can be long. `fetch` gives up on an answer after five minutes. Who brings their own says how the server is reached. */
   function pass(a: AskAnswer, signal: AbortSignal): Promise<void> {
-    const at = new URL("/v1/runner/answers", base), body = JSON.stringify(a)
+    const to = new URL(`${at}/answers`, base), body = JSON.stringify(a)
     return new Promise((done, fail) => {
-      (at.protocol === "https:" ? https : http).request(at, { method: "POST", signal, headers: { ...headers, "content-type": "application/json", "content-length": Buffer.byteLength(body) } }, (r) => {
+      (to.protocol === "https:" ? https : http).request(to, { method: "POST", signal, headers: { ...headers, "content-type": "application/json", "content-length": Buffer.byteLength(body) } }, (r) => {
         r.on("error", fail).resume()
         if (r.statusCode! >= 200 && r.statusCode! < 300) done()
         else fail(new Error(`The server answered ${r.statusCode}`))
@@ -28,14 +28,14 @@ export function openAsks(o: { address: string; secret?: string; can: Record<stri
     })
   }
   async function say(a: AskAnswer, signal: AbortSignal): Promise<void> {
-    if ("part" in a) return pass(a, signal)
+    if ("part" in a && !o.fetch) return pass(a, signal)
     for (let tries = 0; ; tries++) {
       const r = await fetch(new URL(`${at}/answers`, base), {
         method: "POST", redirect: "error", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(a), signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
-      }).catch((e) => { if (tries >= 3 || signal.aborted) throw e })
+      }).catch((e) => { if (tries >= 3 || signal.aborted || "part" in a) throw e })
       if (r) {
         await r.body?.cancel()
-        if (r.status === 404) return // it was given up on, or a first try got there
+        if (r.status === 404 && !("part" in a)) return // it was given up on, or a first try got there
         if (!r.ok) throw new Error(`The server answered ${r.status}`)
         return
       }
