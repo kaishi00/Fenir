@@ -1,7 +1,7 @@
 // For a computer that is thrown away, where a release is installed whose list of keys holds one made here. Tries updates as
 // they happen: the server's folder gets what the server puts there, and what may replace programs does the rest by itself.
 //   node scripts/stage4/try-update.ts key <folder>               gives an unpacked release a key of its own, before it is packed
-//   node scripts/stage4/try-update.ts go <folder> <scratch>      with that release installed: one that doesn't start, one that does, and two that were cut off
+//   node scripts/stage4/try-update.ts go <folder> <scratch>      with that release installed: one that doesn't start, one that does, and three that were cut off
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createPrivateKey, generateKeyPairSync } from "node:crypto"
@@ -69,20 +69,20 @@ if (what === "key") {
   const kept = () => ps(`$app = (Get-ScheduledTask -TaskPath '\\Fenir\\' -TaskName Server).Actions[0].WorkingDirectory
     $tasks = @(Get-ScheduledTask -TaskPath '\\Fenir\\' | ForEach-Object { @{ name = $_.TaskName; xml = (Export-ScheduledTask -TaskPath '\\Fenir\\' -TaskName $_.TaskName) } })
     ConvertTo-Json -Compress -Depth 4 @{ app = $app; change = (Join-Path $app 'packages\\server\\src\\newer\\change.ts'); copy = ''; tasks = $tasks }`)
-  /** As if the power had gone during the last update: its version doesn't start, and nobody has seen that yet. `ran`: it had started before. */
-  function cutOff(ran: boolean, before: string): void {
+  /** As if the power had gone during the last update: its version doesn't start, and nobody has seen that yet. `ran`: it had started before. `gone`: the copy is there no longer. */
+  function cutOff(what: "new" | "ran" | "gone", before: string): void {
     const all = inside("copies"), broken = '\nif (process.argv.includes("serve")) throw new Error("broken on purpose")\n'
     assert.equal(all.length, 1)
     const copy = all[0]!
     if (windows) {
       assert.ok(fs.existsSync(path.join(data, "copies", copy, "ran")), "the server says that it runs")
-      if (!ran) fs.rmSync(path.join(data, "copies", copy, "ran"))
+      if (what !== "ran") fs.rmSync(path.join(data, "copies", copy, ...(what === "new" ? ["ran"] : [])), { recursive: true })
       fs.appendFileSync(path.join(program(), "packages/server/src/main.ts"), broken)
       fs.writeFileSync(path.join(process.env.ProgramFiles!, "Fenir", "trying.json"), JSON.stringify({ ...JSON.parse(before) as object, copy }))
       ps("Get-CimInstance Win32_Process -Filter \"Name = 'node.exe'\" | Where-Object { $_.CommandLine -match 'server\\\\src\\\\main\\.ts\"? serve' } | ForEach-Object { Stop-Process -Force -Id $_.ProcessId }")
     } else {
       sh('test -f "$1/copies/$2/ran"', copy)
-      if (!ran) sh('rm "$1/copies/$2/ran"', copy)
+      if (what !== "ran") sh(`rm -r "$1/copies/$2${what === "new" ? "/ran" : ""}"`, copy)
       sh('printf %s "$2" >> /opt/fenir/packages/server/src/main.ts; echo "$3" > /opt/fenir.before/trying', broken, copy)
       sh(process.platform === "darwin" ? "launchctl bootout system/dev.fenir.server" : "systemctl stop fenir")
     }
@@ -117,12 +117,15 @@ if (what === "key") {
     assert.deepEqual([installed(), (await house()).setUp], ["0.0.4", people])
     // What was set aside says whether the version before came back in between.
     const aside = inside("aside").length
-    cutOff(false, before)
+    cutOff("new", before)
     assert.equal(await update("0.0.5", false), "installed")
     assert.deepEqual([installed(), (await house()).setUp, inside("aside").length], ["0.0.5", people, aside + 1])
-    cutOff(true, before)
+    cutOff("ran", before)
     assert.equal(await update("0.0.6", false), "installed")
     assert.deepEqual([installed(), (await house()).setUp, inside("aside").length], ["0.0.6", people, aside + 1])
+    cutOff("gone", before)
+    assert.equal(await update("0.0.7", false), "installed")
+    assert.deepEqual([installed(), (await house()).setUp, inside("aside").length], ["0.0.7", people, aside + 1])
   } catch (e) {
     try { console.log(windows ? fs.readFileSync(path.join(place, "log.txt"), "utf8") : execFileSync("sudo", ["cat", path.join(place, "log.txt")], { encoding: "utf8" })) } catch { /* there is none */ }
     throw e

@@ -23,6 +23,9 @@ test.describe("updates", { tag: "@update.choose" }, () => {
     await newer(page, { asked: true, problem: "answered 500" })
     await page.reload()
     await expect(page.getByText("It couldn’t be downloaded. Fenir tries again.")).toBeVisible()
+    await expect(page.getByRole("button", { name: "Install it now" })).toBeVisible() // it can be a while until it does
+    await page.getByRole("button", { name: "Don’t install it yet" }).click()
+    await expect(page.getByText("Fenir 1.4.0 is ready")).toBeVisible()
   })
   test("hours that were chosen elsewhere stay as they are until other ones are chosen here", async ({ page, open }) => {
     const hours = { alone: true, from: "03:00", to: "05:00", zone: "Asia/Tokyo", soon: 15, copies: 7, aside: 30 }, asked = await newer(page, { hours })

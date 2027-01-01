@@ -12,7 +12,7 @@ export async function newer(page: Page, owner: Partial<NonNullable<NewerState["o
       const b = r.request().postDataJSON() as { hours?: typeof hours; update?: string }, o = now.owner!
       asked.push(b)
       if (b.hours) o.hours = b.hours
-      if (b.update) Object.assign(o, b.update === "not" ? { asked: false, waits: null } : { asked: true, failed: null, ...(b.update === "now" ? { busy: true, waits: null } : { waits: o.work.tasks ? "work" : null }) })
+      if (b.update) Object.assign(o, b.update === "not" ? { asked: false, waits: null, problem: null } : { asked: true, failed: null, ...(b.update === "now" ? { busy: true, waits: null } : { waits: o.work.tasks ? "work" : null }) })
     }
     await r.fulfill({ json: now })
   })

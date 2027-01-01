@@ -54,7 +54,7 @@ function Newer({ now, newest, owner: o }: { now: string; newest: string; owner: 
       {browsers > 0 && <li>{say("{n, plural, one {# bot is waiting at its browser} other {# bots are waiting at their browsers}}", { n: browsers })}</li>}
     </ul>}
     {works && (asks || waits === "work") && <p className="muted">{say("If you don’t wait, an answer that is being written is cut off where it is. Tasks and commands go on afterwards.")}</p>}
-    {does ? waits && <div className="buttons"><Press body={{ update: "not" }}>{say("Don’t install it yet")}</Press><Press quiet body={{ update: "now", version: newest }}>{waits === "work" ? say("Don’t wait, install it now") : say("Install it now")}</Press></div>
+    {does ? !o.busy && <div className="buttons"><Press body={{ update: "not" }}>{say("Don’t install it yet")}</Press><Press quiet body={{ update: "now", version: newest }}>{waits === "work" ? say("Don’t wait, install it now") : say("Install it now")}</Press></div>
       : asks && works ? <div className="buttons"><Press body={{ update: "idle", version: newest }} onDone={() => setAsks(false)}>{say("Install it when that is done")}</Press><Press quiet body={{ update: "now", version: newest }} onDone={() => setAsks(false)}>{say("Don’t wait, install it now")}</Press></div>
       : works ? <div><button type="button" className="button" onClick={() => setAsks(true)}>{say("Update", "a button that installs a newer Fenir")}</button></div>
       : <Press body={{ update: "idle", version: newest }}>{say("Update", "a button that installs a newer Fenir")}</Press>}
