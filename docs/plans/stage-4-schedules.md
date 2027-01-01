@@ -144,7 +144,7 @@ A script on the same clock, as a run without a model. A bot is only asked when t
 - **One that isn't over is watched, not ended.** Its schedule says for how long it has been going, whether it waits for its computer, and whether that is out of reach. The person is told once, in the Bot Chat and as a notice, when it has run three times as long as the longest of the last ten and at least 10 minutes, or an hour if there was none before, or when it couldn't start for an hour. It goes on.
 - **No two of a schedule at a time.** What comes due meanwhile is left out, and its page says so, one line for all that follow each other.
 - **The person can stop a run at any time.** That is no failure, and the schedule goes on.
-- **What surely went wrong is no matter of time.** A runner that lost it, or was removed, ends it as unknown. Its computer has 10 minutes to send the whole of a long output after the end, and then what there is counts.
+- **What surely went wrong is no matter of time.** A runner that lost it, or was removed, ends it as unknown. The whole of a long output is waited for as long as more of it comes. Once nothing new came for 10 minutes, what there is counts.
 - **A follow-up that a bot sets for a result** has the same command, and the yes for it, unless the bot says otherwise. Another command asks first only where the bot's commands would ask.
 
 | | |
