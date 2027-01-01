@@ -67,7 +67,7 @@ route("suggestion", "POST", "/v1/suggestions/:id", (c) => {
 /** The person's answer to what a bot asked before it did it. It counts once. */
 route("approval", "POST", "/v1/approvals/:approval", (c) => ({ approval: c.approvals.answer(account(c), c.params.approval!, oneOf(object(c.body, "body").answer, "answer", [...yeses, "declined"])) }))
 /** What a bot may do without asking, until it is taken back. `browser`: whether this person's bots can have one here. `commands`: what they can be allowed with commands here. */
-route("bot-allowed", "GET", "/v1/bots/:bot/allowed", (c) => { const a = account(c); const { levels, why } = mayRun(c.server, c.commands, c.pairing, a); return { allowed: c.approvals.always(a, c.params.bot!), browser: c.commands.platform(a) === "linux", commands: levels, ...(why === undefined ? {} : { boxed: why }) } })
+route("bot-allowed", "GET", "/v1/bots/:bot/allowed", (c) => { const a = account(c); const { levels, why } = mayRun(c.server, c.commands, c.pairing, a); return { allowed: c.approvals.always(a, c.params.bot!), browser: c.browser.there(a), commands: levels, ...(why === undefined ? {} : { boxed: why }) } })
 route("bot-allowed-remove", "DELETE", "/v1/bots/:bot/allowed", (c) => {
   const b = object(c.body, "body")
   c.approvals.takeBack(account(c), c.params.bot!, text(b.of, "of"), text(b.value, "value"))

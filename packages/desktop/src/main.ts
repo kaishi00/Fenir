@@ -63,6 +63,7 @@ function open(): void {
   w.on("closed", () => { window = undefined })
   for (const e of ["show", "hide", "minimize", "restore"] as const) w.on(e as "show", () => browser?.lay())
   w.webContents.on("did-start-navigation", (e) => { if (e.isMainFrame && !e.isSameDocument) browser?.hide() })
+  w.webContents.on("did-finish-load", () => { if (!isFirst(w.webContents)) browser?.connect() })
   w.webContents.on("did-fail-load", (_, code, _why, _url, isMain) => { if (isMain && code !== -3) ask(true) }) // -3: another page came instead
   enter()
 }

@@ -45,15 +45,26 @@ function parsePicture(x: unknown): Picture {
   }
 }
 
-export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "preparing">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[] = () => [], appAsks?: Pick<RunnerAsks, "ask" | "connected">, now: () => number = Date.now) {
+export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "preparing" | "platform">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[] = () => [], appAsks?: Pick<RunnerAsks, "ask" | "connected" | "of">, now: () => number = Date.now) {
   /** `home`: what else is home, as the owner says. */
   const send = (a: Access, runner: string, what: object, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home() }, how)
   /** The bots whose browser is in an app, by space and bot: which one. And what is known of how busy each is. */
   const inApp = new Map<string, string>(), doing = new Map<string, { now: number; last: number }>(), keyOf = (a: Access, bot: string) => `${a.space} ${bot}`
   const appOf = (a: Access, bot: string): string | undefined => {
     const key = keyOf(a, bot), app = inApp.get(key)
-    if (app !== undefined && !appAsks?.connected(app)) { inApp.delete(key); return }
-    return app
+    if (app !== undefined && appAsks?.connected(app)) return app
+    inApp.delete(key)
+    // Without one of its own, Fenir takes the one in the person's app.
+    const other = isHere(a) ? undefined : appAsks?.of(a.space).at(-1)
+    if (other !== undefined) bring(a, bot, other)
+    return other
+  }
+  /** Whether Fenir's own computer has browsers for this person. */
+  const isHere = (a: Access) => commands.platform(a) === "linux"
+  function bring(a: Access, bot: string, app: string): void {
+    inApp.set(keyOf(a, bot), app)
+    apps.getOrInsertComputed(a.space, () => new Set()).add(app)
+    void cleanApp(a, app).catch(() => {})
   }
   const toApp = (a: Access, app: string, what: object, how: Parameters<RunnerAsks["ask"]>[4] = {}) => appAsks!.ask(a, app, "browser", { ...what, home: home() }, how)
   /** By space: what was kept of bots and chats that are gone is removed. */
@@ -128,9 +139,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
       const key = keyOf(a, bot), was = appOf(a, bot), d = doing.get(key)
       if (was === app) return true
       if (d && (d.now > 0 || now() - d.last < thinksMs)) return false
-      inApp.set(key, app)
-      apps.getOrInsertComputed(a.space, () => new Set()).add(app)
-      void cleanApp(a, app).catch(() => {})
+      bring(a, bot, app)
       // Where it was it ends, so that there is never more than one.
       if (was !== undefined) await toApp(a, was, { do: "rest", bot }).catch(() => {})
       else if (used.has(a.space)) await reach(a).then((runner) => send(a, runner, { do: "rest", bot }, {})).catch(() => {})
@@ -160,6 +169,8 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
     input: async (a: Access, chat: string, input: Input): Promise<boolean> => await ask(a, { do: "input", bot: botOf(a, chat), chat, input }) === true,
     /** Until `signal`. The next picture comes when `send` is done with one. */
     watch: async (a: Access, chat: string, send: (p: Picture) => Promise<void> | void, signal: AbortSignal): Promise<void> => { await ask(a, { do: "watch", bot: botOf(a, chat), chat }, { signal, part: (p) => send(parsePicture(p)) }) },
+    /** Whether this person's bots can have a browser now, here or in the app that they have open. */
+    there: (a: Access): boolean => isHere(a) || !!appAsks?.of(a.space).length,
     gone,
   }
 }

@@ -36,9 +36,9 @@ async function home(t: TestContext) {
     return (await people.join(code, `${name}'s long password`, "The start")).secret
   }
   // Fenir's own computer, which notes what it is asked.
-  const chats = openChats(server), clock = { now: Date.now() }, own: any[] = []
+  const chats = openChats(server), clock = { now: Date.now(), system: "linux" }, own: any[] = []
   const runnerAsks = { connected: () => true, ask: async (_a: unknown, _r: string, _to: string, what: any) => { own.push(what); return what.do === "kept" ? [] : what.do === "act" ? { done: "yes", page } : null } }
-  const browser = openBrowser(chats, { ready: () => "own", preparing: () => undefined }, runnerAsks, () => [], appAsks, () => clock.now)
+  const browser = openBrowser(chats, { ready: () => "own", preparing: () => undefined, platform: () => clock.system }, runnerAsks, () => [], appAsks, () => clock.now)
   async function of(secret: string) {
     const me = (await call(secret, "GET", "/v1/me")).body, a = server.access(me.person, me.space), bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id
     return { secret, me, a, bot, chat: chats.make(a, randomUUID(), bot).id, here: async (as = secret) => (await call(as, "PUT", `/v1/bots/${bot}/browser/here`)) }
@@ -138,3 +138,14 @@ test("what a deleted bot had in the app goes too", { tags: ["browser.app"] }, as
   assert.deepEqual(app.asked.filter((x) => /drop/.test(x.do)).map(({ do: what, bot, chat }) => ({ what, bot, chat })), [{ what: "dropChat", bot: ana.bot, chat: gone }, { what: "dropBot", bot: gone, chat: undefined }])
 })
 
+
+test("a Fenir that has no browser of its own uses the one in the person's app, without being told to", { tags: ["browser.app"] }, async (t) => {
+  const h = await home(t), { ana } = h, ben = await h.of(await h.join("Ben"))
+  h.clock.system = "win32"
+  assert.equal(h.browser.there(ana.a), false)
+  const app = await h.app(ana.secret)
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  assert.deepEqual([h.browser.there(ana.a), h.browser.there(ben.a)], [true, false])
+  await h.browser.act(ana.a, ana.chat, read)
+  assert.deepEqual([acts(h.own), app.acts()], [0, 1])
+})

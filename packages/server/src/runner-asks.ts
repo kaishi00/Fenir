@@ -51,6 +51,8 @@ export function openRunnerAsks(server: Server, o: { aliveMs?: number; who?: { sp
       say(c, { asks: c.id })
     },
     connected: (runner: string) => connections.has(runner),
+    /** Whoever can be asked about this space, the newest last. */
+    of: (space: string): string[] => [...connections.keys()].filter((id) => spacesOf(id).includes(space)),
 
     /** What a runner says about something that it was asked. Answered when a part was passed on, so the next one waits for that. */
     async answered(runner: string, m: AskAnswer, size: number): Promise<void> {

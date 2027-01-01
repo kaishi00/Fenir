@@ -53,9 +53,9 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
     return doInBrowser((await of(space)).pages.browsers, w, how)
   }
   /** Fenir can ask from now on, for as long as the person is signed in. */
-  function connect(): void {
+  function connect(anew = false): void {
     const at = o.fenir()
-    if (!at || asks?.at === at) return
+    if (!at || (asks?.at === at && !anew)) return
     void asks?.close()
     const fetch = ((to: URL, how: RequestInit) => o.own.fetch(String(to), { ...how, headers: { ...how.headers as Record<string, string>, origin: at } })) as typeof globalThis.fetch
     const a = openAsks({ address: at, at: "/v1/app", fetch, can: { browser: doing } })
@@ -98,6 +98,8 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
         // The connection takes a moment, and the bot may be busy for a while.
         if (r.ok) tell({ chat, away: true })
         else if (r.status !== 409 || tries > 20) throw new Error(said.error ?? "Fenir didn’t answer.")
+        // Whoever just signed in doesn't wait for its next try.
+        else if (tries === 1) connect(true)
         await pause(r.ok ? 3000 : 300)
       }
       if (!still()) return
@@ -145,6 +147,8 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
         }
       }
     },
+    /** Fenir's page is open, so a bot can use the browser here from now on if it has no other. */
+    connect: () => connect(),
     /** The window came, went or changed its page. */
     lay, hide,
     async close(): Promise<void> {
