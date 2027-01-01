@@ -390,6 +390,9 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
     open: "Tested in a phone's size. It hasn't been tried on a real phone yet.",
   },
+  "browser.app": {
+    promise: "In Fenir's app a bot's browser is made of real pages beside the chat, which both use, also with the window closed. Each bot's is in one place at a time, and never moves while the bot is in the middle of something.",
+  },
   "browser.secrets": {
     promise: "A bot never reads what is in a field for a password, a code or a card, or what a person typed while they had the browser.",
     joined: true,

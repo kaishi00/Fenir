@@ -17,8 +17,9 @@ export class OutcomeUnknown extends Error {
 type Asked = { space: string; most: number; part: ((part: unknown) => Promise<void> | void) | undefined; done: PromiseWithResolvers<unknown> }
 type Connection = { id: string; res: ServerResponse; allowed: () => boolean; asked: Map<number, Asked> }
 
-export function openRunnerAsks(server: Server, o: { aliveMs?: number } = {}) {
-  const connections = new Map<string, Connection>()
+/** `who`: who holds these connections and what they may be asked about, if not the paired computers. */
+export function openRunnerAsks(server: Server, o: { aliveMs?: number; who?: { spaces(id: string): string[] } } = {}) {
+  const connections = new Map<string, Connection>(), spacesOf = o.who ? o.who.spaces : server.runnerSpaces
   let n = 0
   const say = (c: Connection, line: AskLine) => { c.res.write(`${JSON.stringify(line)}\n`) }
 
@@ -32,7 +33,7 @@ export function openRunnerAsks(server: Server, o: { aliveMs?: number } = {}) {
   const looking = setInterval(() => {
     for (const [runner, c] of connections) {
       if (!c.allowed() || c.res.writableLength > mostWaiting) { end(runner, c); continue }
-      const spaces = server.runnerSpaces(runner)
+      const spaces = spacesOf(runner)
       for (const [i, a] of c.asked) if (!spaces.includes(a.space)) { c.asked.delete(i); say(c, { n: i, stop: true }); a.done.reject(new OutcomeUnknown()) }
       c.res.write("\n")
     }
@@ -54,7 +55,7 @@ export function openRunnerAsks(server: Server, o: { aliveMs?: number } = {}) {
     /** What a runner says about something that it was asked. Answered when a part was passed on, so the next one waits for that. */
     async answered(runner: string, m: AskAnswer, size: number): Promise<void> {
       const c = connections.get(runner), a = c?.id === m.asks ? c.asked.get(m.n) : undefined
-      if (!a || !server.runnerSpaces(runner).includes(a.space)) throw new NotFound()
+      if (!a || !spacesOf(runner).includes(a.space)) throw new NotFound()
       if ("part" in m) {
         try { await a.part?.(m.part) } catch { throw new NotFound() } // nobody takes them anymore
         return
@@ -71,8 +72,8 @@ export function openRunnerAsks(server: Server, o: { aliveMs?: number } = {}) {
      */
     async ask(a: Access, runner: string, to: string, what: unknown, how: { signal?: AbortSignal | undefined; part?: Asked["part"]; most?: number } = {}): Promise<unknown> {
       server.space(a) // throws unless they are still in it
-      server.runnerAccess(runner, a.space)
       const c = connections.get(runner)
+      if (!spacesOf(runner).includes(a.space)) throw new NotFound()
       if (!c) throw new Refused("This computer isn't connected")
       if (how.signal?.aborted) throw new Refused("This was stopped")
       const mine = ++n, asked: Asked = { space: a.space, most: how.most ?? 1 << 16, part: how.part, done: Promise.withResolvers() }, stop = () => { if (c.asked.has(mine)) say(c, { n: mine, stop: true }) }
@@ -87,4 +88,7 @@ export function openRunnerAsks(server: Server, o: { aliveMs?: number } = {}) {
     },
   }
 }
+/** The same for Fenir's app on a person's computer, which holds it as their signed-in device. So it is asked only about their own things, as long as it is signed in. */
+export const openAppAsks = (server: Server, people: { personOf(session: string): string | undefined }, o: { aliveMs?: number } = {}) =>
+  openRunnerAsks(server, { ...o, who: { spaces: (session) => { const person = people.personOf(session); return person === undefined ? [] : [server.personalSpace(person)] } } })
 export type RunnerAsks = ReturnType<typeof openRunnerAsks>

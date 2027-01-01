@@ -1,13 +1,14 @@
 // A person's browser, for their bots and for themselves. It runs on Fenir's own
-// computer, never in the server, and this asks for what is done in it. Whose
-// it is comes from the access and the chat, never from who asks.
+// computer or in Fenir's app on theirs, never in the server, and this asks for
+// what is done in it. Each bot's is in one place at a time. Whose it is comes
+// from the access and the chat, never from who asks.
 import { setTimeout as pause } from "node:timers/promises"
 import { integer, largestFile, list, object, oneOf, text } from "@fenir/protocol"
 import type { Act, Done, Given, Input, Picture, Shot } from "@fenir/browser"
 import type { Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
 import type { RunnerAsks } from "./runner-asks.ts"
-import type { Access } from "./storage.ts"
+import { NotFound, type Access } from "./storage.ts"
 
 export type { Act, Done, Input, Picture }
 /** More than a page's text ever has, also with four bytes for each character. */
@@ -15,6 +16,8 @@ const mostText = 1 << 16
 /** With a picture in it. One is mostly a tenth of this. */
 const mostPicture = 1 << 22
 const startMs = 30_000
+/** A bot that did something a moment ago may only be thinking about its next step. */
+const thinksMs = 60_000
 /** How much of a file goes to the runner at once. */
 const pieceBytes = 1 << 19
 
@@ -42,9 +45,17 @@ function parsePicture(x: unknown): Picture {
   }
 }
 
-export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "preparing">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[] = () => []) {
+export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "preparing">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[] = () => [], appAsks?: Pick<RunnerAsks, "ask" | "connected">, now: () => number = Date.now) {
   /** `home`: what else is home, as the owner says. */
   const send = (a: Access, runner: string, what: object, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home() }, how)
+  /** The bots whose browser is in an app, by space and bot: which one. And what is known of how busy each is. */
+  const inApp = new Map<string, string>(), doing = new Map<string, { now: number; last: number }>(), keyOf = (a: Access, bot: string) => `${a.space} ${bot}`
+  const appOf = (a: Access, bot: string): string | undefined => {
+    const key = keyOf(a, bot), app = inApp.get(key)
+    if (app !== undefined && !appAsks?.connected(app)) { inApp.delete(key); return }
+    return app
+  }
+  const toApp = (a: Access, app: string, what: object, how: Parameters<RunnerAsks["ask"]>[4] = {}) => appAsks!.ask(a, app, "browser", { ...what, home: home() }, how)
   /** By space: what was kept of bots and chats that are gone is removed. */
   const tidied = new Map<string, Promise<void>>()
   /** The spaces whose browser was used since the server started. */
@@ -67,8 +78,11 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
     chats.open(a).prepare("UPDATE bots SET browsed = 1 WHERE browsed = 0 AND id = ?").run(bot)
     return bot
   }
-  async function ask(a: Access, what: object, how: Parameters<RunnerAsks["ask"]>[4] = {}): Promise<unknown> {
-    const runner = await reach(a, how.signal)
+  async function ask(a: Access, what: { bot: string; do: string; [more: string]: unknown }, how: Parameters<RunnerAsks["ask"]>[4] = {}): Promise<unknown> {
+    const app = appOf(a, what.bot)
+    if (app !== undefined) return toApp(a, app, what, how)
+    const runner = await reach(a, how.signal), later = appOf(a, what.bot)
+    if (later !== undefined) return toApp(a, later, what, how) // it moved while that computer started
     used.add(a.space)
     await tidy(a, runner)
     return send(a, runner, what, how)
@@ -76,20 +90,25 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
 
   /** Removes what was kept of bots and chats that were deleted while that computer couldn't be told. */
   function tidy(a: Access, runner: string): Promise<void> {
-    const doing = tidied.getOrInsertComputed(a.space, async () => {
-      const to = (what: object) => send(a, runner, what, { most: 1 << 22 }), db = chats.open(a)
-      const kept = list(await to({ do: "kept" }), "kept", (x) => { const k = object(x, "bot"); return { bot: text(k.bot, "bot"), chats: list(k.chats, "chats", (c) => text(c, "chat")) } })
-      for (const { bot, chats: its } of kept) {
-        if (!db.prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) { await to({ do: "dropBot", bot }); continue }
-        for (const chat of its) if (!db.prepare("SELECT 1 FROM chats WHERE id = ?").get(chat)) await to({ do: "dropChat", bot, chat })
-      }
-    })
+    const doing = tidied.getOrInsertComputed(a.space, () => clean(a, (what) => send(a, runner, what, { most: 1 << 22 })))
     doing.catch(() => tidied.delete(a.space))
     return doing
   }
+  async function clean(a: Access, to: (what: object) => Promise<unknown>): Promise<void> {
+    const db = chats.open(a)
+    const kept = list(await to({ do: "kept" }), "kept", (x) => { const k = object(x, "bot"); return { bot: text(k.bot, "bot"), chats: list(k.chats, "chats", (c) => text(c, "chat")) } })
+    for (const { bot, chats: its } of kept) {
+      if (!db.prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) { await to({ do: "dropBot", bot }); continue }
+      for (const chat of its) if (!db.prepare("SELECT 1 FROM chats WHERE id = ?").get(chat)) await to({ do: "dropChat", bot, chat })
+    }
+  }
+  /** The apps that had a browser of this space's, which keep its profile. */
+  const apps = new Map<string, Set<string>>()
+  const cleanApp = (a: Access, app: string) => clean(a, (what) => toApp(a, app, what, { most: 1 << 22 }))
   /** A bot or a chat of theirs was deleted. `start`: also if the computer that browsers run on has to be started for it. Otherwise, or if it can't be, it is done before the browser is next used. */
   function gone(a: Access, start = false): void {
     tidied.delete(a.space)
+    for (const app of apps.get(a.space) ?? []) if (appAsks?.connected(app)) cleanApp(a, app).catch(() => {}) // one that isn't is cleaned when it is next used
     void (async () => {
       if (start || used.has(a.space)) await tidy(a, await reach(a))
     })().catch(() => {})
@@ -97,7 +116,26 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
 
   return {
     /** Throws Refused if there is no browser for this person, and OutcomeUnknown if nobody knows what happened. `queued`: told when it waits because as many browsers run already as may, and when it doesn't anymore. */
-    act: async (a: Access, chat: string, act: Act, signal?: AbortSignal, queued?: (is: boolean) => void): Promise<Done> => parseDone(await ask(a, { do: "act", bot: uses(a, chat), chat, act }, { signal, part: (p) => queued?.(object(p, "part").queued === true), most: act.do === "look" ? mostPicture : mostText })),
+    act: async (a: Access, chat: string, act: Act, signal?: AbortSignal, queued?: (is: boolean) => void): Promise<Done> => {
+      const bot = uses(a, chat), d = doing.getOrInsertComputed(keyOf(a, bot), () => ({ now: 0, last: 0 }))
+      d.now++
+      try { return parseDone(await ask(a, { do: "act", bot, chat, act }, { signal, part: (p) => queued?.(object(p, "part").queued === true), most: act.do === "look" ? mostPicture : mostText })) } finally { d.now--; d.last = now() }
+    },
+    /** Brings a bot's browser into the app that this person has open at `app`. False if the bot is in the middle of something, which a move would break: then it stays where it is, and the app can ask again. */
+    async into(a: Access, bot: string, app: string): Promise<boolean> {
+      if (!chats.open(a).prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) throw new NotFound()
+      if (!appAsks?.connected(app)) throw new Refused("This app isn't connected")
+      const key = keyOf(a, bot), was = appOf(a, bot), d = doing.get(key)
+      if (was === app) return true
+      if (d && (d.now > 0 || now() - d.last < thinksMs)) return false
+      inApp.set(key, app)
+      apps.getOrInsertComputed(a.space, () => new Set()).add(app)
+      void cleanApp(a, app).catch(() => {})
+      // Where it was it ends, so that there is never more than one.
+      if (was !== undefined) await toApp(a, was, { do: "rest", bot }).catch(() => {})
+      else if (used.has(a.space)) await reach(a).then((runner) => send(a, runner, { do: "rest", bot }, {})).catch(() => {})
+      return true
+    },
     /** One that a page offered, whole. It is gone from there afterwards. `secrets`: what the bot must not read, which can be in it too. */
     async take(a: Access, chat: string, file: string, signal?: AbortSignal): Promise<{ data: Buffer; secrets: string[] }> {
       const pieces: Buffer[] = []

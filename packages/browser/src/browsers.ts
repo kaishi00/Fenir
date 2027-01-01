@@ -958,6 +958,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       }
       b.kept.drop(chat)
     },
+    /** Stops a bot's browser. Its pages are there again when it is next used. */
+    rest: async (bot: string): Promise<void> => { const b = browsers.get(bot); if (b) await stop(b) },
     /** Deletes a bot's profile with all its sign-ins. */
     async dropBot(bot: string): Promise<void> {
       const b = browserOf(bot)

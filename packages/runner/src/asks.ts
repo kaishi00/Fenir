@@ -9,13 +9,14 @@ export class CantDo extends Error {}
 /** `part` resolves when the server took it. It fails if nobody wants it anymore. */
 export type Doing = (space: string, what: unknown, how: { signal: AbortSignal; part(x: unknown): Promise<void> }) => Promise<unknown>
 
-export function openAsks(o: { address: string; secret: string; can: Record<string, Doing>; aliveMs?: number }) {
-  const base = checkAddress(o.address), headers = { authorization: `Bearer ${o.secret}` }, closing = new AbortController()
+/** `at` and `fetch`: where it asks and how, for Fenir's app, which is signed in as its person's and has no secret of its own. */
+export function openAsks(o: { address: string; secret?: string; can: Record<string, Doing>; aliveMs?: number; at?: string; fetch?: typeof fetch }) {
+  const base = checkAddress(o.address), { at = "/v1/runner", fetch = globalThis.fetch } = o, headers: Record<string, string> = o.secret ? { authorization: `Bearer ${o.secret}` } : {}, closing = new AbortController()
   const open = new Set<AbortController>()
 
   async function say(a: AskAnswer, signal: AbortSignal): Promise<void> {
     for (let tries = 0; ; tries++) {
-      const r = await fetch(new URL("/v1/runner/answers", base), {
+      const r = await fetch(new URL(`${at}/answers`, base), {
         method: "POST", redirect: "error", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(a), signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
       }).catch((e) => { if (tries >= 3 || signal.aborted || "part" in a) throw e })
       if (r) {
@@ -53,7 +54,7 @@ export function openAsks(o: { address: string; secret: string; can: Record<strin
     }
 
     try {
-      const r = await fetch(new URL("/v1/runner/asks", base), { headers, redirect: "error", signal })
+      const r = await fetch(new URL(`${at}/asks`, base), { headers, redirect: "error", signal })
       if (!r.ok || !r.body) throw new Error(`The server answered ${r.status}`)
       let rest = ""
       for await (const text of r.body.pipeThrough(new TextDecoderStream())) {
