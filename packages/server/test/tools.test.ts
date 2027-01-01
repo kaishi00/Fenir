@@ -288,7 +288,7 @@ describe("tools and other models", { tags: ["chat.switch-model"] }, () => {
     await a.ok(ana, "POST", "/v1/accounts", { id: account, kind: "address", provider: "openai", name: "Tools", address: p.address })
     await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account, model: "small" } })
     // A refusal for another reason says nothing about the model, whatever words are in it.
-    for (const text of ["odd tools", "many tools", "busy"]) { await a.send(ana, chat, text); assert.ok(!(await a.answered(ana, chat)).problem!.includes("without them"), text) }
+    for (const text of ["odd tools", "many tools", "busy"]) { await a.send(ana, chat, text); assert.ok(!(await a.troubled(ana, chat)).problem!.includes("without them"), text) }
     p.asked.length = 0
     const told: Update[] = [], f = a.follow(ana, { seen: (u) => told.push(u) })
     await f.has("start")

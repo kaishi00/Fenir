@@ -277,7 +277,7 @@ describe("accounts", { tags: ["models.custom"] }, () => {
     const a = await app(t), logs: string[] = []
     for (const kind of ["log", "error", "warn"] as const) t.mock.method(console, kind, (...x: unknown[]) => { logs.push(x.join(" ")) })
     const ana = a.person("Ana", "owner"), p = await models(t), { id } = await add(a, ana, { address: p.address, key }), c = await chat(a, ana, id)
-    for (const text of ["fail", "refuse", "say Fine"]) { await a.send(ana, c, text); await a.answered(ana, c) }
+    for (const text of ["fail", "refuse", "say Fine"]) { await a.send(ana, c, text); await a.troubled(ana, c) }
     const seen = JSON.stringify([await a.messages(ana, c), await accounts(a, ana), await list(a, ana), logs])
     assert.ok(!seen.includes(key), seen)
     assert.equal(p.asked.length, 3)

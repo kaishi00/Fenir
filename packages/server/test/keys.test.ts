@@ -277,7 +277,7 @@ describe("a key at a provider", { tags: ["models.keys"] }, () => {
     const { p, a, ana } = await house(t), logs: string[] = [], seen: unknown[] = []
     for (const kind of ["log", "error", "warn"] as const) t.mock.method(console, kind, (...x: unknown[]) => { logs.push(x.join(" ")) })
     const { id } = (await give(a, ana, first)).body.account, c = await chat(a, ana, id)
-    for (const text of ["fail", "refuse", "say Fine"]) { await a.send(ana, c, text); await a.answered(ana, c) }
+    for (const text of ["fail", "refuse", "say Fine"]) { await a.send(ana, c, text); await a.troubled(ana, c) }
     seen.push(await a.call(ana, "PUT", `/v1/accounts/${id}`, { key: wrong }))
     p.down = true
     p.key = undefined

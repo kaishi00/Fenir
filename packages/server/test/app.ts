@@ -96,6 +96,13 @@ export async function app(t: TestContext, o: { small?: number; uncounted?: boole
       await until("the answer", async () => { last = (await self.messages(d, chat)).at(-1); return last?.from === "model" && last.state !== "writing" })
       return last as Extract<Message, { from: "model" }>
     },
+    /** The same for one whose model can't be asked: once it says why, it is stopped if it waits to ask again. */
+    async troubled(d: Device, chat: string): Promise<Extract<Message, { from: "model" }>> {
+      let last: Message | undefined
+      await until("the problem", async () => { last = (await self.messages(d, chat)).at(-1); return last?.from === "model" && (last.state !== "writing" || last.problem !== undefined) })
+      const m = last as Extract<Message, { from: "model" }>
+      return m.state !== "writing" ? m : { ...(await ok(d, "POST", `/v1/chats/${chat}/stop`, { message: m.id })).message, problem: m.problem }
+    },
     /** All that a newly opened app shows. */
     async fresh(d: Device): Promise<AppState> {
       let s = emptyState

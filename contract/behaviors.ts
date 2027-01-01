@@ -113,6 +113,9 @@ export const behaviors: Record<string, Behavior> = {
     promise: "When an answer breaks off, what arrived stays, and the model is asked again only when the person says so.",
     joined: true,
   },
+  "chat.retry": {
+    promise: "When a model can't be asked for a moment, the answer waits, says why and when it tries again, and goes on from what was done. Nothing that was written or done is written or done again.",
+  },
   "chat.switch-model": {
     promise: "A person gives a chat another model at any time. It takes over at the next message, or once a chat that is too long for it is summarized, or Fenir says why it can't.",
     joined: true,

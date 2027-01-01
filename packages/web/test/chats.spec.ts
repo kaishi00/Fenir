@@ -143,6 +143,21 @@ test("an answer that broke off stays, and is asked for again only when one says 
   expect(server.asked.filter((a) => a.endsWith("/again"))).toHaveLength(1)
 })
 
+test("an answer whose model can't be asked says why and when it tries again, and goes on by itself", { tag: "@chat.retry" }, async ({ page, open }) => {
+  const at = 1767604400000, server = await open("interrupted", { signedIn: true, after: "POST /v1/chats", path: "/chat/chat-2" })
+  await page.clock.setFixedTime(at)
+  const tell = (n: number, more: object) => server.tell({ kind: "message", message: { id: "a", chat: "chat-2", n, created: at, text: "", from: "model", model: { account: "stand-in", model: "stand-in" }, state: "writing", ...more } } as never)
+  tell(900, { problem: "Home server answered with an error (503).", until: at + 8000 })
+  await expect(answers(page)).toContainText("Home server answered with an error (503). It tries again in a moment.")
+  tell(901, { problem: "Home server answered with an error (503).", until: at + 512_000 })
+  await expect(answers(page)).toContainText(/\(503\)\. It tries again at \d+:\d\d [AP]M\./)
+  await expect(button(page, "Ask again")).toHaveCount(0)
+  tell(902, {})
+  await expect(answers(page)).not.toContainText("tries again")
+  tell(903, { state: "done", text: "Here it is" })
+  await expect(answers(page)).toContainText("Here it is")
+})
+
 test("a Bot Chat that is too long for its model says from where it is read, and a message that is too long for it isn't sent", async ({ page, open }) => {
   const server = await open("chat-full", { signedIn: true, after: "POST /v1/chats/chat-1/messages #4", path: "/chat/chat-1" })
   await expect(answers(page)).toHaveCount(4)

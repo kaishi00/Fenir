@@ -24,7 +24,7 @@ async function chat(a: App, d: Device, account: string): Promise<string> {
   await a.ok(d, "PATCH", `/v1/chats/${id}`, { model: { account, model: "small" } })
   return id
 }
-const said = async (a: App, d: Device, c: string, text: string) => { await a.send(d, c, text); return a.answered(d, c) }
+const said = async (a: App, d: Device, c: string, text: string) => { await a.send(d, c, text); return a.troubled(d, c) }
 const shown = async (a: App, d: Device) => { const m = parseModels(await a.ok(d, "GET", "/v1/models")); return { ...m, models: m.models.filter((x) => x.ref.account !== "stand-in") } }
 
 describe("a shared model", { tags: ["models.shared"] }, () => {

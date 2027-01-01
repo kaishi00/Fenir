@@ -37,9 +37,10 @@ export const takenIn = (db: Db, message: string): number => Number(db.prepare("S
 /** How long it waits at least until it asks a model again that was at its limit, and at most until it looks at the time again. */
 const minute = 60_000, longestWait = 3600_000
 /** After a failure that can pass it asks again, later each time. The person hears of it once that takes longer than a moment. */
-const againIn = (failed: number) => Math.min(longestWait, 15_000 * 4 ** (failed - 1)), quietly = 3
-/** So many in a row that a model may have read, and been paid for, with nothing done in between, and it ends. One that reached no model goes on trying. */
-const failsMost = 6
+const againIn = (failed: number) => Math.min(longestWait, 15_000 * 4 ** (failed - 1))
+export const quietly = 3
+/** So many in a row that a model may have read, and been paid for, with nothing done in between, and it ends. One that reached no model goes on trying. The same for an answer in a chat. */
+export const failsMost = 6
 
 type Row = { chat: string; state: Task["state"]; why: Task["why"]; was: string | null; until: number | null; most: number; began: number; ended: number | null; held: number }
 /** Whether something came to a chat that this answer of it hasn't read. */
@@ -557,10 +558,10 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     },
 
     /** Goes on with what was open when the server stopped. */
-    async resume(): Promise<void> {
+    async resume(also: (a: Access) => void): Promise<void> {
       for (const p of server.db.prepare("SELECT id, space FROM people").all()) {
         if (closed) return
-        try { next(server.access(p.id as string, p.space as string)) } catch (e) { if (!closed) console.error(`Tasks couldn't go on: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`) }
+        try { const a = server.access(p.id as string, p.space as string); also(a); next(a) } catch (e) { if (!closed) console.error(`Tasks couldn't go on: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`) }
         await new Promise((r) => setImmediate(r)) // so that a person who is already there goes first
       }
     },
