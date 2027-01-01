@@ -76,7 +76,7 @@ describe("a file that is too much for one go", { tags: ["file.read"] }, () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-killed-")), file = path.join(dir, "reader.ts")
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
     fs.writeFileSync(file, `export const read = () => process.kill(process.pid, "SIGKILL")`)
-    await assert.rejects(readApart(pathToFileURL(file), Buffer.from("x"), {}, new AbortController().signal), isTooMuch)
+    await assert.rejects(readApart(pathToFileURL(file), Buffer.from("x"), {}, new AbortController().signal), (e) => isTooMuch(e) && e.of === "ended")
   })
   test("a reader gets the memory that the owner allows, whatever the size of the file", () => {
     assert.equal(limitsFor(1000, 2 ** 33, 0).megabytes, 8192)

@@ -47,12 +47,12 @@ async function partFrom(from: fs.promises.FileHandle, at: number, size: number, 
 const smallest = 32
 
 /** Puts it into `to`, for `linesOf`. `left`: what wasn't read, and what can be done about it. `memory`: how many bytes reading may take, null for all there are. `room`: how many are free for its text. */
-export async function readFile(to: string, file: string, type: string, signal: AbortSignal, { memory, room, limits, parts = usual }: { memory: number | null; room: () => number; limits?: Limits | undefined; parts?: Parts | undefined }): Promise<{ type: string; left?: string }> {
+export async function readFile(to: string, file: string, type: string, signal: AbortSignal, { memory, room, again = false, limits, parts = usual }: { memory: number | null; room: () => number; /** It is tried again later if the computer had too little memory. */ again?: boolean; limits?: Limits | undefined; parts?: Parts | undefined }): Promise<{ type: string; left?: string }> {
   const { size } = await fs.promises.stat(file), next = `${to}.next`, go = (bytes = size) => limits ?? limitsFor(bytes, memory, room())
   const more = (texts: Iterable<{ text: string; page?: number }>) => { for (const t of texts) fs.appendFileSync(to, `\n${JSON.stringify(t)}`) }
   /** `what`: as a sentence that goes on with why. */
   function leave(what: string, { of }: TooMuch): string {
-    const left = `${what}, because ${of === "room" ? "there is no space for its text on Fenir's computer" : reasons[of]}. The file itself is here and can be downloaded. ${of === "room" ? "To have all of it read, add it again once there is more space." : `To have all of it read, split it into smaller files${of === "memory" && memory !== null ? ", or have the owner of this Fenir allow more memory for reading and add it again" : ""}.`}`
+    const left = `${what}, because ${of === "room" ? "there is no space for its text on Fenir's computer" : reasons[of]}. The file itself is here and can be downloaded. ${of === "room" ? "To have all of it read, add it again once there is more space." : of === "ended" ? "To have all of it read, add it again when the computer has less to do, or split it into smaller files." : `To have all of it read, split it into smaller files${of === "memory" && memory !== null ? ", or have the owner of this Fenir allow more memory for reading and add it again" : ""}.`}`
     more([{ text: `[${left}]` }])
     return left
   }
@@ -100,7 +100,7 @@ export async function readFile(to: string, file: string, type: string, signal: A
     if (!some && (first.type ?? type) !== "application/zip") throw new Refused(type === "application/pdf" ? "There is no text in this PDF, only pictures of pages. Fenir can't read those yet." : "There is no text in this file.")
     return { type: first.type ?? type }
   } catch (e) {
-    if (!isTooMuch(e)) throw e
+    if (!isTooMuch(e) || (e.of === "ended" && again)) throw e
     if (type === "text/html") return await inParts() // with its tags, which is better than nothing
     if (page === 1) await fs.promises.writeFile(to, "{}", { mode: 0o600 })
     return { type, left: leave(page > 1 ? `Fenir couldn't read it from page ${page} on` : "Fenir couldn't read what is in it", e) }

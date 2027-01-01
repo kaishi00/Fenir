@@ -202,6 +202,7 @@ describe("adding", { tags: ["file.add"] }, () => {
     t.mock.method(fs.promises, "open", async function (this: unknown, ...x: unknown[]) { free = 1; return (opened as any)(...x) })
     await h.put(id, 0, "The key hangs behind the door.")
     await until("what it waits for", async () => /no space left on Fenir's computer. It is read once/.test((await h.get(id)).problem ?? ""))
+    for (let hours = 0; hours < 30; hours += 6) { h.forward(6 * 3600_000); await new Promise((r) => setTimeout(r, 150)) } // nobody sent it, and it stays
     assert.equal((await h.get(id)).state, "reading")
     t.mock.restoreAll()
     free = real
@@ -209,6 +210,27 @@ describe("adding", { tags: ["file.add"] }, () => {
     await h.over(id)
     const { state, problem } = await h.get(id)
     assert.deepEqual([state, problem], ["ready", undefined])
+  })
+  test("nothing that only waits for space is given up, however long that takes", async (t) => {
+    let free = 1e12
+    const large = jpeg(4000, 3000), small = jpeg(1600, 1200)
+    const h = await home(t, { free: () => free }), { id } = await h.begin("half.txt", 10), picture = await h.begin("bean.jpg", large.length), copy = randomUUID()
+    await h.put(id, 0, "Hello")
+    await h.put(picture.id, 0, large)
+    await h.a.ok(h.ana, "POST", "/v1/files", { id: copy, name: "bean.jpg", size: small.length, smallOf: picture.id })
+    free = 1
+    for (let hours = 0; hours < 30; hours += 6) { // their device tries all the time
+      h.forward(6 * 3600_000)
+      assert.equal((await h.put(id, 5, "there")).status, 507)
+      assert.equal((await h.put(copy, 0, small)).status, 507)
+      await new Promise((r) => setTimeout(r, 150)) // some rounds of looking through
+    }
+    free = 1e12
+    assert.equal((await h.put(id, 5, "there")).status, 200)
+    assert.equal((await h.put(copy, 0, small)).status, 200)
+    await h.over(id)
+    await h.over(picture.id)
+    assert.deepEqual([(await h.get(id)).state, (await h.get(picture.id)).state], ["ready", "ready"])
   })
   test("a large one is read whole, and a byte that no text has is found also far behind its beginning", async (t) => {
     const h = await home(t), line = "The well is checked in spring and in autumn.\n", text = line.repeat(Math.ceil(27 * 2 ** 20 / line.length)), all = Buffer.from(`${text}The key hangs behind the door.`), broken = Buffer.from(all.subarray(0, 3 * 2 ** 20))

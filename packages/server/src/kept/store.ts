@@ -14,7 +14,7 @@ import { roleAtHome } from "../accounts.ts"
 import { addDid, nextN, showAgain as didAgain, touch, type Chats } from "../chats.ts"
 import { NoSpace, Refused } from "../commands.ts"
 import { openSecrets } from "@fenir/browser/secrets"
-import { firstMemory, linesOf, type Limits } from "../long/apart.ts"
+import { firstMemory, isTooMuch, linesOf, type Limits } from "../long/apart.ts"
 import { codeOf, idOf, pictureTop, short, type Long } from "../long/store.ts"
 import { kindOf } from "../made/build.ts"
 import { showsTable } from "../made/excel.ts"
@@ -266,7 +266,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   /** Has its text read if that isn't done, and saves it for each bot that it was given to. */
   async function work(a: Access, id: string): Promise<void> {
     const db = chats.open(a), key = `${a.space}/${id}`, wait = later.get(key)?.wait ?? 60_000
-    let f: Row | undefined
+    let f: Row | undefined, full = false
     later.delete(key)
     try {
       f = any(db, id)
@@ -287,7 +287,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
           return failWith(a, id)
         }
         roomFor(0)
-        const { type, left } = await readFile(textAt(a, f.disk), from, looks, signal, { memory: memory(), room, limits: reading })
+        const { type, left } = await readFile(textAt(a, f.disk), from, looks, signal, { memory: memory(), room, again: wait < 240_000, limits: reading })
         if (type === "application/zip" && left === undefined) throw new Refused(works)
         const { disk } = f, copies = transaction(db, () => (db.prepare("UPDATE files SET state = 'ready', type = ?, problem = ? WHERE id = ? AND disk = ?").run(type, left ?? null, id, disk).changes ? dropCopies(db, id) : undefined))
         if (copies) { wipe(a, copies); changed(a, id) }
@@ -297,18 +297,23 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         try { await long.save(a, { ...((f.maker ?? gotBy(chats.open(a), f)) === to.bot ? { id } : {}), kind: "file", bot: to.bot as string, name: f.name, file: id, texts: linesOf(textAt(a, f.disk)) }, signal) } catch (e) { if (e instanceof NotFound) continue; throw e }
         changed(a, id)
       }
-      if (f && db.prepare("UPDATE files SET problem = NULL WHERE id = ? AND problem = ?").run(id, waitsForSpace).changes) changed(a, id)
     } catch (e) {
       if (signal.aborted) return // the next start does it
       if (f && still(db, f)) {
         if (!(e instanceof Refused)) console.error(`A file couldn't be read: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
         // It was read, and only isn't saved for a bot yet, or its text has no place on a full disk.
-        const full = isFull(e)
-        if (any(db, id)!.state === "ready" || full) later.set(key, { at: now() + (full ? Math.min(wait, 600_000) : wait), wait: Math.min(2 * wait, day), full })
+        full = isFull(e)
+        if (any(db, id)!.state === "ready" || full || (isTooMuch(e) && e.of === "ended")) later.set(key, { at: now() + (full ? Math.min(wait, 600_000) : wait), wait: Math.min(2 * wait, day), full })
         else fail(a, id, e instanceof Refused ? e.message : "Something went wrong on the server. Add the file again.")
-        if (full) try { if (db.prepare("UPDATE files SET problem = ? WHERE id = ? AND problem IS NULL").run(waitsForSpace, id).changes) changed(a, id) } catch { /* not even this has space now */ }
+        if (full) try { if (db.prepare("UPDATE files SET problem = ? WHERE id = ? AND problem IS NULL").run(waitsForSpace, f.small_of ?? id).changes) changed(a, f.small_of ?? id) } catch { /* not even this has space now */ }
       }
-    } finally { if (f && !signal.aborted && !still(chats.open(a), f)) wipe(a, [f.disk]) } // it was deleted meanwhile
+    } finally {
+      if (f && !signal.aborted) {
+        const db = chats.open(a), of = f.small_of ?? id
+        if (!still(db, f)) wipe(a, [f.disk]) // it was deleted meanwhile
+        if (!full && db.prepare("UPDATE files SET problem = NULL WHERE id = ? AND problem = ?").run(of, waitsForSpace).changes) changed(a, of)
+      }
+    }
   }
 
   /** Lets a bot read these, with all their versions. In a transaction. Gives those whose text has to be saved for it. */
@@ -388,10 +393,14 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     return all.find((f) => f.first === mine.first) as Row & { first: string }
   }
 
+  /** It isn't left, and nor is the picture that it is the copy of. At most once an hour. */
+  const fresh = (db: Db, id: string): void => { db.prepare("UPDATE files SET last = ?1 WHERE last < ?1 - 3600000 AND id IN (?2, (SELECT small_of FROM files WHERE id = ?2))").run({ 1: now(), 2: id }) }
   /** Those that were already said to have stopped coming, so that apps hear it once. */
   const stalled = new Set<string>()
   function sweep(a: Access): void {
     const db = chats.open(a)
+    // What only waits for space doesn't get older.
+    for (const [key, { full }] of later) if (full && key.startsWith(`${a.space}/`)) fresh(db, key.slice(a.space.length + 1))
     for (const f of db.prepare("SELECT id, last FROM files WHERE state = 'arriving' AND last < ?").all(now() - stallsAfter) as { id: string; last: number }[]) {
       if (f.last < now() - day) fail(a, f.id, "Not all of it arrived. Add the file again.")
       else if (!stalled.has(`${a.space}/${f.id}`)) { stalled.add(`${a.space}/${f.id}`); changed(a, f.id) }
@@ -432,7 +441,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
           if (known.size !== size || known.name !== as || known.small_of !== smallOf) throw new Refused("Another file already has this ID.")
           return false
         }
-        roomFor(size)
+        if (!of) roomFor(size)
         if (of) {
           if (of.state === "failed") throw new Refused(of.problem!)
           if (of.type !== null && !isPicture(of.type)) throw new Refused("Only a picture has a copy.")
@@ -461,7 +470,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (!f.has && large && more.length < enoughToTell) throw new Refused("The first piece of a large file has to say what kind it is.")
       if (!f.has && (more.length >= enoughToTell || more.length === f.size)) try { if (!isMedia(typeOf(more, more.length === f.size)) && large) throw tooLarge() } catch (e) { fail(a, id, (e as Refused).message); throw e }
       const file = at(a, f.disk)
-      roomFor(more.length)
+      try { roomFor(more.length) } catch (e) { fresh(db, id); throw e } // whoever sends it still tries
       try {
         fs.mkdirSync(folder(a), { recursive: true, mode: 0o700 })
         const to = await fs.promises.open(file, f.has ? "r+" : "w", 0o600)

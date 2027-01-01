@@ -41,7 +41,7 @@ function asked(h: Head): Head { if (h.problem !== undefined) throw new Refused(h
 
 /** It is a good file, as far as anybody knows, and only needs more than reading it may take. */
 export type TooMuch = Refused & { of: keyof typeof reasons }
-export const reasons = { time: "it takes too long", memory: "it takes too much memory", text: "there is too much text in it", room: "there is too much text in it" }
+export const reasons = { time: "it takes too long", memory: "it takes too much memory", ended: "Fenir's computer had too little memory", text: "there is too much text in it", room: "there is too much text in it" }
 const needsMore = (of: TooMuch["of"]): TooMuch => Object.assign(new Refused(`It couldn't be read: ${reasons[of]}.`), { of })
 export const isTooMuch = (e: unknown): e is TooMuch => e instanceof Refused && "of" in e
 /** A file on the disk, or a part of it: its first and its last byte. */
@@ -115,8 +115,8 @@ function run(from: Source, bytes: Uint8Array | OnDisk, about: About, signal: Abo
     source?.destroy() // it may have ended before it had everything
     signal.removeEventListener("abort", stop)
     if (why) return reject(why)
-    if (status === tooMuch || status === null || status >= 128) return reject(needsMore("memory"))
-    // ^ also where the system ended it, or Node gave up at once: a reader has no other way to end like that.
+    if (status === tooMuch) return reject(needsMore("memory"))
+    if (status === null || status >= 128) return reject(needsMore("ended")) // by the system, or by Node where it got no more
     if (status === tooLong) return reject(needsMore("text"))
     if (status !== 0) return reject(new Refused(damaged))
     resolve()

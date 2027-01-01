@@ -46,8 +46,8 @@ function Small({ of: u }: { of: Upload }) {
 }
 
 const states = { arriving: "On its way", stalled: "Still on the device that it was added on", reading: "Fenir is reading it" }
-/** One that is read says it if it has to wait for that. */
-const during = (state: keyof typeof states, f: object): string => (state === "reading" && "problem" in f && f.problem ? String(f.problem) : states[state])
+/** Also what it has to wait for. */
+const during = (state: keyof typeof states, f: object): string => ("problem" in f && f.problem ? String(f.problem) : states[state])
 /** Those of a message that waits, in few words. */
 export function Beside({ files }: { files: (AddedFile | Attached)[] }) {
   const uploads = useStore(app, (a) => a.uploads), told = useStore(line, (l) => l.told)
