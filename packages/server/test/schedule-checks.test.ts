@@ -242,14 +242,17 @@ describe("a check without a model", { tags: ["schedule.check"] }, () => {
   })
 
   test("what waited for its computer doesn't start once the bot may do less", async (t) => {
+  for (const level of ["off", "ask"]) {
     const h = await setup(t), id = await h.set(tally(h.saw))
     h.clock.now = first
     await until("it to wait", () => h.a.db(h.ana).prepare("SELECT 1 FROM commands WHERE state = 'queued'").get() !== undefined)
-    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { commands: "off" })
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { commands: level })
     assert.equal((await h.came(id)).how, "failed")
+    assert.equal((await h.inbox())[0]!.said, "It couldn't run. What its bot may do with commands was changed before this started.")
     h.runner()
     await new Promise((r) => setTimeout(r, 300))
     assert.equal(fs.existsSync(h.saw), false)
+  }
   })
 
   test("one that was canceled just before the server stopped is stopped after it is back", async (t) => {

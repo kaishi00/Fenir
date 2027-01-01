@@ -23,7 +23,7 @@ export type Checked =
   | { kind: "refused" | "person"; why: string }
   | { kind: "unknown"; why: Extract<Outcome, { kind: "unknown" }>["why"] }
 
-const usual = 10, everyMs = 3600_000
+const usual = 10, everyMs = 3600_000, sendMs = 5_000
 
 export function openChecks(server: Server, chats: Chats, commands: Commands, own: Pick<Pairing, "handed">, approvals: Pick<Approvals, "allowed">, o: { lookMs?: number } = {}) {
   const isThere = (a: Access, id: string) => server.space(a).prepare("SELECT 1 FROM commands WHERE id = ?").get(id) !== undefined
@@ -80,10 +80,11 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
         const why = start(a, c)
         if (why) return why
       } catch (e) { if (e instanceof Refused) return { kind: "refused", why: e.message }; throw e }
-      for (;;) {
+      for (let ms = o.lookMs ?? everyMs; ; ) {
         signal.throwIfAborted()
-        const { outcome: end, output, whole } = await commands.wait(a, c.id, (v) => v.state === "settled" && (v.outcome?.kind !== "ended" || v.whole !== "coming"), o.lookMs ?? everyMs, [signal])
-        if (!end || (end.kind === "ended" && whole === "coming")) continue // its computer sends the whole right after
+        const { outcome: end, output, whole } = await commands.wait(a, c.id, (v) => v.state === "settled" && (v.outcome?.kind !== "ended" || v.whole !== "coming"), ms, [signal])
+        if (!end) continue
+        if (end.kind === "ended" && whole === "coming") { ms = sendMs; continue } // its computer sends the whole right after. Nobody is told when it is given up on
         if (end.kind !== "ended") return end.kind === "stopped" ? { kind: "stopped", by: end.by } : end.kind === "refused" ? { kind: "refused", why: end.why } : { kind: "unknown", why: end.why }
         const { head, tail, bytes } = output ?? { head: "", tail: "", bytes: -1 }, left = bytes - Buffer.byteLength(head + tail)
         const gap = tail !== "" && left !== 0 // what is kept whole has no tail, and bytes that are no text count as more than they were

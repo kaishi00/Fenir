@@ -24,7 +24,7 @@ const longestFound = 8000
 function whyNot(end: Checked, { minutes }: Check): string | undefined {
   switch (end.kind) {
     case "ended": return undefined
-    case "person": case "refused": return `It couldn't run. ${end.why}`
+    case "person": case "refused": return `It couldn't run. ${end.why.replace(/\.?$/, ".")}`
     case "stopped": return end.by === "timeout" ? `It wasn't done after ${minutes === 1 ? "a minute" : `${minutes} minutes`}, so it was stopped.` : end.by === "disk" ? "It wrote too much, so it was stopped." : "It was stopped before it was done."
     case "unknown": return "Nobody knows how it ended, since the computer that ran it stopped in the middle. It wasn't run again by itself."
   }

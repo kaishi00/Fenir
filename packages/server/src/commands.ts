@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { Told, type Command, type Gap, type Outcome, type Output, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
+import { Told, type Bot, type Command, type Gap, type Outcome, type Output, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
 import { refusal } from "./limits.ts"
 import { codeOf, type Long } from "./long/store.ts"
 import { forgotIn } from "./memory/readable.ts"
@@ -159,9 +159,10 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     },
 
     /** A bot may do less now than when it asked for these. What its computer doesn't have yet doesn't start any more. */
-    narrow(a: Access, bot: string, level: "off" | "contained"): void {
+    narrow(a: Access, bot: string, level: Exclude<Bot["commands"], "trusted">): void {
       const s = server.space(a), ids = s.prepare("SELECT c.id FROM commands c JOIN chats h ON h.id = c.chat WHERE h.bot = ? AND c.state = 'queued' AND (? = 'off' OR c.command ->> 'level' <> 'contained')").all(bot, level).map((r) => r.id as string)
-      for (const id of ids) this.requestStop(a, id)
+      transaction(s, () => { for (const id of ids) settle(s, id, { kind: "refused", why: "What its bot may do with commands was changed before this started" }) })
+      changed(a.space, ids)
     },
 
     view(a: Access, id: string): View {
