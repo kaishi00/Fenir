@@ -49,6 +49,8 @@ async function start(t: TestContext, kept: string): Promise<{ app: ElectronAppli
   await app.evaluate(({ shell }) => { const all: string[] = (globalThis as any).opened = []; shell.openExternal = async (u) => { all.push(u) } })
   return { app, page, opened: () => app.evaluate(() => (globalThis as any).opened) }
 }
+/** The web app keeps itself for when there is no connection, a while after it opened. Without that, the app's own page comes. */
+const forget = (app: ElectronApplication) => app.evaluate(({ session }) => session.fromPartition("persist:fenir").clearStorageData({ storages: ["serviceworkers", "cachestorage"] }))
 /** It has ended, so another one can start with what it kept. */
 async function quit(app: ElectronApplication): Promise<void> { const p = app.process(), gone = p.exitCode === null ? once(p, "exit") : undefined; await app.evaluate(({ app }) => app.quit()).catch(() => {}); await gone }
 const windows = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible()))
@@ -98,10 +100,12 @@ test("it still opens by itself after someone tried again in vain", { tags: ["des
   const f = await fenir(t), kept = folder(t), one = await start(t, kept)
   await connect(one.page, f.at)
   await expect(one.page.getByLabel("Name")).toBeVisible()
+  await forget(one.app)
   await quit(one.app)
   await f.stop()
   const broken = http.createServer((_, res) => void res.writeHead(502).end()).listen(f.port, "127.0.0.1")
   await once(broken, "listening")
+  t.after(() => { broken.close(); broken.closeAllConnections() })
   const { page } = await start(t, kept)
   await page.getByRole("button", { name: "Try again" }).click()
   await expect(page.getByText("There’s no Fenir at", { exact: false })).toBeVisible()
@@ -115,6 +119,7 @@ test("whoever looks for another Fenir meanwhile isn't taken back when the old on
   const f = await fenir(t), kept = folder(t), one = await start(t, kept)
   await connect(one.page, f.at)
   await expect(one.page.getByLabel("Name")).toBeVisible()
+  await forget(one.app)
   await quit(one.app)
   await f.stop()
   // In its place, something that takes its time and is a Fenir in the end.
