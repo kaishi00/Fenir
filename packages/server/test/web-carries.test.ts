@@ -141,6 +141,14 @@ describe("what an address takes along", { tags: ["web.read"] }, () => {
     assert.ok(h.held(site))
   })
 
+  test("what another memory gave in this chat stays here too", async (t) => {
+    const h = await home(t)
+    assert.ok(!h.held(at("antique-clocks")))
+    h.db.prepare("INSERT INTO given (message, nr, memory, text, outside) SELECT id, 90, 'theirs', '- [m-1a2b3c4d] Collects antique clocks (2026-12-30)', 0 FROM messages WHERE chat = ? AND sender = 'person' LIMIT 1").run(h.chat)
+    assert.ok(h.held(at("antique-clocks")))
+    assert.ok(!h.held(at("2026/12/30/news")))
+  })
+
   test("what is forgotten, another bot's and another person's is never looked at", async (t) => {
     const h = await home(t), { a, ana } = h, other = a.bot(ana, "Moss"), ben = a.person("Ben", "member"), bens = a.bot(ben, "Oak")
     await h.keeps(ana, other.id, "Is allergic to walnuts")
