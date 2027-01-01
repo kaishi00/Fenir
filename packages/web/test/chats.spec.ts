@@ -1,5 +1,5 @@
 // Bots, sessions and answers, against what a real server was recorded saying.
-import { answers, box, button, chat, expect, lists, pick, pickModel, test, write } from "./app.ts"
+import { answers, box, button, chat, expect, lists, pick, pickModel, says, sent, test, write } from "./app.ts"
 
 test("each bot has its one Bot Chat and any number of sessions, and says which is which", { tag: "@bot.conversations" }, async ({ page, open }) => {
   await open("bots", { signedIn: true })
@@ -41,7 +41,7 @@ test("an answer is there as it is written, with what Fenir is doing beside it an
   const server = await open("answer-in-pieces", { signedIn: true, after: "POST /v1/chats", byHand: true, path: "/chat/chat-2" })
   await write(page, "slow Once there was a wolf who counted to ten, slowly: é, 😀, three.")
   await expect(chat(page).getByText("slow Once there was a wolf")).toBeVisible()
-  server.next()
+  await says(server)
   await expect(button(page, "Stop")).toBeVisible()
   await expect(answers(page)).toContainText("Once")
   await expect(answers(page)).toContainText("Stand-in is writing")
@@ -53,6 +53,7 @@ test("an answer is there as it is written, with what Fenir is doing beside it an
   // One can go on writing meanwhile, and send it.
   await write(page, "say And then?")
   await expect(chat(page).getByText("say And then?")).toBeVisible()
+  await sent(server, 2)
   while (server.next());
   await expect(answers(page).first()).toContainText("counted to ten, slowly: é, 😀, three.")
   await expect(answers(page).last()).toContainText("And then?")
@@ -88,10 +89,11 @@ test("an answer stops when one says so, keeps what is there, and the next questi
   while (server.next());
   await expect(answers(page)).toContainText("Once there")
   await write(page, "say The next one")
-  await expect(chat(page).getByText("Sending")).toHaveCount(0)
+  await sent(server, 2)
   await button(page, "Stop").click()
   await expect(answers(page).first()).toContainText("Stopped. What was written stays.")
   await expect(answers(page).first()).toContainText("Once there")
+  await says(server)
   while (server.next());
   await expect(answers(page)).toHaveCount(2)
   await expect(answers(page).last()).toContainText("The next one")
@@ -209,7 +211,10 @@ test("a list says that an answer failed until one has looked", { tag: "@chat.act
   await (await lists(page)).getByRole("link", { name: /^Fenir/ }).click()
   await expect(page.getByRole("heading", { level: 1, name: "Fenir" })).toBeVisible()
   while (server.next());
-  await (await lists(page)).getByRole("link", { name: /No answer$/ }).click()
+  // Amber says that it went wrong. Violet would say that the bot waits for the person.
+  const failed = (await lists(page)).getByRole("link", { name: /No answer$/ })
+  await expect(failed.locator(".status")).toHaveCSS("color", await page.evaluate(() => matchMedia("(prefers-color-scheme: light)").matches) ? "rgb(143, 82, 0)" : "rgb(255, 180, 84)")
+  await failed.click()
   await expect(answers(page)).toContainText("There’s no answer.")
   await expect((await lists(page)).getByRole("link", { name: /^With Fenir/ })).toBeVisible()
   await expect(page.getByRole("link", { name: /No answer$/ })).toHaveCount(0)

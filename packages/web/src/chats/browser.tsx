@@ -23,7 +23,7 @@ export function BotBrowser({ chat, bot }: { chat: string; bot: Bot }) {
     <Address key={p?.address} of={p} mine={mine} act={act} />
     <div className="screen" data-turn={yours ? "person" : "bot"} data-lost={lost || undefined}>
       {p?.jpeg ? <Page of={p} mine={mine} act={act} seen={seen} input={page} name={bot.name} />
-        : <p className="muted">{!p ? "Opening" : p.tabs ? "The page is on its way" : mine ? "Type an address above to open a page." : `No page is open. ${bot.name} opens one when it needs it, or you take over and open one yourself.`}</p>}
+        : <p className="muted">{!p ? "Opening" : p.queued ? `As many browsers are in use here as can run at once. ${mine ? "Yours" : `${bot.name}’s`} opens when one is free.` : p.tabs ? "The page is on its way" : mine ? "Type an address above to open a page." : `No page is open. ${bot.name} opens one when it needs it, or you take over and open one yourself.`}</p>}
       {p?.asks !== undefined && mine && <Asks key={p.asks} what={p.asks} words={p.words} act={act} />}
     </div>
     <div className="whose-turn" ref={bar}>

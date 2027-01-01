@@ -1,11 +1,20 @@
 // Reminders: when something comes, and how often. The server works out each moment.
+import { parseChat, parseChoice, type Chat, type Choice } from "./app.ts"
 import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
 
 const units = ["minute", "day", "week", "month", "year"] as const, missings = ["once", "skip"] as const
 const scheduleStates = ["proposed", "on", "paused", "over", "canceled", "declined"] as const, wanted = ["change", "cancel", "pause", "resume"] as const, cameStates = ["came", "skipped"] as const
 /** At the least so many minutes are between two times. */
 export const leastMinutes = 15
-export const longestReminder = 500
+export const longestReminder = 500, longestJob = 4000
+const tells = ["always", "news", "once"] as const, ends = ["done", "partly", "failed", "stopped", "nothing"] as const
+const places = ["inbox", "chat", "bot-chat", "history"] as const
+/**
+ * With it a schedule starts a task each time, called a run, and `words` say what it is to do. `to`: where what came of it goes: Inbox, the chat it was
+ * asked for in, the Bot Chat, or only its own history. One that failed or waits for the person is in Inbox whatever this says. `act`: what the bot does
+ * with the result. Null: nothing, so no model is asked. `tell`: "news" is only when there is something to tell, and "once" only until there was, which ends it. `model`: null for the one the bot has by then. A plan is only used if it was picked here.
+ */
+export type Job = { title: string; to: (typeof places)[number]; act: string | null; tell: (typeof tells)[number]; model: Choice | null }
 
 /**
  * How often. `every`: 2 with "week" is every other week. `days`: on which days of the week, 1 for Monday, with "week". `nth`: with "month", the
@@ -13,7 +22,9 @@ export const longestReminder = 500
  */
 export type Repeat = { unit: (typeof units)[number]; every: number; days?: number[]; nth?: number; until?: string }
 /** What a person or a bot sets. `at`: as a clock there shows it, such as 2027-01-08T15:00. `zone`: such as Europe/Lisbon. Null: the person's own, wherever that is by then. `missed`: what happens if Fenir was off. */
-export type Planned = { words: string; at: string; zone: string | null; repeat: Repeat | null; missed: (typeof missings)[number] }
+export type Planned = { words: string; at: string; zone: string | null; repeat: Repeat | null; missed: (typeof missings)[number]; /** Null for a reminder. */ job: Job | null }
+/** One run. `task`: its chat, null once that is deleted. `inbox`: it is there. `delivered`: when what came of it went where it goes. `acted`: Fenir's message that asked the bot to act on it. `how`: how it came out, null until then. `used`: about how many tokens it took. `old`: the schedule was changed while it ran, which it still did as before. `tried`: the person had it done then, beside its times. */
+export type Run = { task: string | null; to: Job["to"]; inbox: boolean; delivered: number | null; acted: string | null; how: (typeof ends)[number] | null; used: number; old: boolean; tried: boolean }
 /**
  * `chat`: where it comes. `zone`: by which `at` goes now, and `own`: whether that is the person's own. `next`: when it comes next, also after it was put off. `version`: goes up with each change.
  * `state`: "proposed": it counts once the person agrees. `wants`: what a bot would like to do with it, which counts only then too, as in `set` for a change.
@@ -24,7 +35,7 @@ export type Schedule = Omit<Planned, "zone"> & {
   wants: { what: (typeof wanted)[number]; set?: Planned } | null; last: Coming | null
 }
 /** One time that it came. `due`: when it was meant for. `more`: how many times before it were left out, since Fenir was off. `done`: when the person marked it so. */
-export type Coming = { due: number; state: (typeof cameStates)[number]; more: number; done: number | null }
+export type Coming = { due: number; state: (typeof cameStates)[number]; more: number; done: number | null; run: Run | null }
 /** `own`: the person's time zone. `here`: that of the device they wrote from last, if it is another one and they haven't said yet that theirs stays. Null: not known. */
 export type Zones = { own: string | null; here: string | null }
 
@@ -40,14 +51,20 @@ export function parseRepeat(x: unknown): Repeat | null {
   if (until !== undefined && !/^\d{4}-\d\d-\d\d$/.test(until)) return bad("until")
   return { unit, every, ...(days.length ? { days } : {}), ...(nth === undefined ? {} : { nth }), ...(until === undefined ? {} : { until }) }
 }
+export function parseJob(x: unknown): Job | null {
+  if (x === null || x === undefined) return null
+  const j = object(x, "job")
+  return { title: text(j.title, "title"), to: oneOf(j.to ?? "inbox", "to", places), act: j.act === null || j.act === undefined ? null : text(j.act, "act"), tell: oneOf(j.tell ?? "always", "tell", tells), model: j.model === null || j.model === undefined ? null : parseChoice(j.model) }
+}
 export function parsePlanned(x: unknown): Planned {
   const s = object(x, "set")
-  return { words: text(s.words, "words"), at: parseAt(s.at), zone: s.zone === null ? null : text(s.zone, "zone"), repeat: parseRepeat(s.repeat), missed: oneOf(s.missed, "missed", missings) }
+  return { words: text(s.words, "words"), at: parseAt(s.at), zone: s.zone === null ? null : text(s.zone, "zone"), repeat: parseRepeat(s.repeat), missed: oneOf(s.missed, "missed", missings), job: parseJob(s.job) }
 }
 const or = <T>(x: unknown, f: (x: unknown) => T): T | null => (x === null || x === undefined ? null : f(x))
 export function parseComing(x: unknown): Coming {
   const c = object(x, "coming")
-  return { due: integer(c.due, "due"), state: oneOf(c.state, "state", cameStates), more: integer(c.more, "more"), done: or(c.done, (d) => integer(d, "done")) }
+  return { due: integer(c.due, "due"), state: oneOf(c.state, "state", cameStates), more: integer(c.more, "more"), done: or(c.done, (d) => integer(d, "done")),
+    run: or(c.run, (y) => { const r = object(y, "run"); return { task: or(r.task, (t) => id(t, "task")), to: oneOf(r.to, "to", places), inbox: r.inbox === true, delivered: or(r.delivered, (d) => integer(d, "delivered")), acted: or(r.acted, (m) => id(m, "acted")), how: or(r.how, (h) => oneOf(h, "how", ends)), used: integer(r.used, "used"), old: r.old === true, tried: r.tried === true } }) }
 }
 export function parseSchedule(x: unknown): Schedule {
   const s = object(x, "schedule")
@@ -60,4 +77,10 @@ export function parseSchedule(x: unknown): Schedule {
 export const parseSchedules = (x: unknown): { schedules: Schedule[]; zone: Zones } => {
   const o = object(x, "answer"), z = object(o.zone, "zone")
   return { schedules: list(o.schedules, "schedules", parseSchedule), zone: { own: or(z.own, (t) => text(t, "own")), here: or(z.here, (t) => text(t, "here")) } }
+}
+/** What came of a run, as Inbox shows it. `chat`: the run itself, which one can go on with, and which says whether it was read. `said`: the first of its bot's last words. */
+export type InInbox = { schedule: string; due: number; chat: Chat; said: string }
+export const parseInbox = (x: unknown): { runs: InInbox[]; next: string | null } => {
+  const o = object(x, "answer")
+  return { runs: list(o.runs, "runs", (y) => { const r = object(y, "run"); return { schedule: id(r.schedule, "schedule"), due: integer(r.due, "due"), chat: parseChat(r.chat), said: text(r.said, "said") } }), next: or(o.next, (n) => text(n, "next")) }
 }

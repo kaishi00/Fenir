@@ -132,11 +132,13 @@ test("a bot that stopped waiting goes on by itself once Ana gives its browser ba
   assert.ok(!JSON.stringify(p.asked).includes("walnut"))
 })
 
-test("what a shop offers is a file below the answer, which Ana saves", { ...linux, tags: ["browser.files"] }, async (t) => {
+test("what a shop offers is a file below the answer, which Ana saves and her bot gives back when she names it", { ...linux, tags: ["browser.files", "browser.attach"] }, async (t) => {
   const bill = `Bill for Ana ☕\n${"One coffee. ".repeat(120_000)}`
-  const { client, bot, enter } = await start(t, (q, r) => {
+  let sent = ""
+  const { client, bot, enter } = await start(t, (q, r, body) => {
     if (q.url === "/bill") return void r.setHeader("content-type", "text/plain; charset=utf-8").setHeader("content-disposition", "attachment; filename*=UTF-8''Rechnung%20M%C3%A4rz.txt").end(bill)
-    r.end("<title>Shop</title><a href=/bill>Bill</a>")
+    if (q.method === "POST") sent = body
+    r.end(q.method === "POST" ? "<h1>Thank you</h1>" : "<title>Shop</title><a href=/bill>Bill</a><form method=post enctype=multipart/form-data><input type=file name=f aria-label=Paper><button>Send it</button></form>")
   }), ana = await enter("computer")
   await client.ok("PATCH", `/v1/bots/${bot.id}`, { browser: true })
   let n = 0
@@ -155,6 +157,11 @@ test("what a shop offers is a file below the answer, which Ana saves", { ...linu
   const saved = ana.waitForEvent("download")
   await file.getByRole("link", { name: "Download Rechnung März.txt" }).click()
   assert.equal(fs.readFileSync(await (await saved).path(), "utf8"), bill)
+
+  const now = await use({ do: "read" })
+  await use({ do: "attach", ...at(now, /Paper/), text: "Rechnung März.txt" })
+  assert.match(await use({ do: "click", ...at(now, /Send it/) }), /Thank you/)
+  assert.ok(sent.includes(bill))
 })
 
 test("a bot whose model can see looks at a map, and the picture is gone after the answer", { ...linux, tags: ["browser.look"] }, async (t) => {

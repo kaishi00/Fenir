@@ -1,22 +1,28 @@
 // What the browsers' process and whoever started it say to each other: one JSON
 // value in each line.
 import type { Readable } from "node:stream"
-import type { Act, Done, Input, Kept, Picture } from "./browsers.ts"
+import type { Act, Done, Given, Input, Kept, Picture } from "./browsers.ts"
 
 /** `n` is the number of a call, and everything about it carries that. */
 export type ToBrowsers = { n: number } & (
   | { do: "act"; bot: string; chat: string; act: Act }
   | { do: "input"; bot: string; chat: string; input: Input }
-  | { do: "takeOver" | "handBack" | "turn" | "watch" | "dropChat"; bot: string; chat: string }
+  | { do: "takeOver" | "handBack" | "turn" | "watch" | "hold" | "dropChat"; bot: string; chat: string }
   | { do: "dropBot"; bot: string }
   | { do: "take"; bot: string; chat: string; id: string }
+  | { do: "give"; bot: string; chat: string; file: Given; from: number; data: string }
   | { do: "running" | "kept" }
+  /** Makes room for someone else's: stops the one that nobody has used for longest, if that is at least `ms`. */
+  | { do: "spare"; ms: number }
   /** Gives up on an earlier call with this number. */
   | { do: "stop" }
   /** The last picture or piece of a file was passed on, so the next one can come. */
   | { do: "seen" }
   /** The answer to `check`. */
   | { do: "checked"; why?: string | undefined }
+  /** About `turn`: others are first, or it may start now. */
+  | { do: "queued" }
+  | { do: "go" }
 )
 export type FromBrowsers =
   | { n: number; result: Done | boolean | string | string[] | Kept[] | null }
@@ -27,6 +33,12 @@ export type FromBrowsers =
   | { n: number; piece: string }
   /** Whether people can still be kept apart here. Asked before every start. */
   | { n: number; check: true }
+  /** One more would like to run. */
+  | { n: number; turn: true }
+  /** The one that got this turn has ended, or doesn't want it anymore. */
+  | { n: number; over: true }
+  /** What was asked for waits until a browser may run, or doesn't anymore. */
+  | { n: number; queued: boolean }
 
 /** The longest line. A picture is well below it. */
 const most = 16 * 1024 * 1024
