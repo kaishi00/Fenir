@@ -33,6 +33,7 @@ const drawings = {
   out: "M13 5h6v6M19 5l-8 8M10 6H5v13h13v-5",
   split: "M4 5h16v14H4zM12 5v14",
   beside: "M4 5h16v14H4zM14.5 5v14",
+  skill: "M6 4h12v16H6zM9.500 9l1.500 1.500L14.500 7M9.500 15h5",
   drop: "M12 4c3.5 4 5.5 6.8 5.5 9.7a5.5 5.5 0 0 1-11 0C6.5 10.8 8.500 8 12 4z",
 }
 export type IconName = keyof typeof drawings

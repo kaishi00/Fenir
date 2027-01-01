@@ -7,10 +7,11 @@ import * as drawn from "./drawn.ts"
 import { browser } from "./notify-browser.ts"
 import { painted } from "../../../e2e/paint.ts"
 import * as recordings from "./recordings.ts"
-import { blind, button, expect, invite, password, secret, settings, signIn, taken, test, tab, signOut } from "./app.ts"
+import { blind, box, button, chooseReport, expect, invite, password, secret, settings, signIn, taken, test, tab, signOut } from "./app.ts"
 import { newer } from "./updates.ts"
 import { switched, watched, type Open } from "./browsing.ts"
 
+const skills = { signedIn: true, after: "POST /v1/chats/chat-3/messages #4" }
 const inside = { after: "PUT /v1/me/password", signedIn: true }
 const ran = { signedIn: true, after: "POST /v1/chats/chat-2/messages" }
 const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
@@ -68,6 +69,13 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a made table, open": async (page, open) => { await open("made-files", { signedIn: true, after: "GET /v1/files/file-2/text", path: "/chat/chat-2" }); await button(page, "Open Costs.xlsx").click(); await page.getByRole("cell", { name: "€30.30" }).waitFor() },
   "deleting a session with files": async (page, open) => { await open("files", { signedIn: true, after: "DELETE /v1/files/file-3", path: "/chat/chat-2" }); await button(page, "Profile").click(); await button(page, "Delete this session").click(); await page.getByText(/goes with it\.$/).waitFor() },
   "room for files": async (page, open) => { await open("files", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/settings/people" }); await button(page, "Set a limit for Ana").click() },
+  "all skills": (_, open) => open("skills", { ...skills, path: "/skills" }),
+  "one skill": async (page, open) => { await open("skills", { ...skills, path: "/skills/skill-1" }); await button(page, "Older versions").click(); await page.getByRole("button", { name: /by you$/ }).click(); await page.getByRole("region", { name: /^Version of/ }).waitFor(); await button(page, "Delete").click() },
+  "a skill with files": async (page, open) => { await open("skills", { ...skills, path: "/skills/skill-2" }); await page.getByRole("button", { name: /^references/ }).click(); await page.getByRole("region", { name: /^references/ }).waitFor() },
+  "a skill to change": async (page, open) => { await open("skills", { ...skills, path: "/skills/skill-1" }); await button(page, "Edit").click() },
+  "a new skill": (_, open) => open("skills", { ...skills, path: "/skills/new" }),
+  "a skill to import": async (page, open) => { await open("skills", { signedIn: true, after: "POST /v1/skills", path: "/skills/import" }); await expect(button(page, "Choose a file")).toBeVisible(); await chooseReport(page); await page.getByRole("heading", { name: "weekly-report" }).waitFor(); await button(page, "Read what it says").click() },
+  "skills in a chat, with one that a bot would save": async (page, open) => { await open("skills", { ...skills, path: "/chat/chat-3" }); await button(page, "Read what it says").click(); await box(page).fill("Go on /"); await page.getByRole("option").first().waitFor() },
   "a new session": async (page, open) => { await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/new" }); await page.getByRole("button", { name: /model$/ }).click() },
   "a model whose efforts nobody knows": async (page, open) => {
     await page.route("**/v1/models", async (r) => { const answer = await r.fetch(), all = await answer.json(); await r.fulfill({ response: answer, json: { ...all, models: all.models.map((m: object) => ({ ...m, efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], guessed: true })) } }) })

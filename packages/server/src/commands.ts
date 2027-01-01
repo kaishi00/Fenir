@@ -34,6 +34,8 @@ export class Later extends Refused {
   readonly until: number
   constructor(said: Told["said"], until: number) { super(said); this.until = until }
 }
+/** What is to be saved looks like a password or a key. Whoever asks can say that it is to be saved all the same. */
+export class HasSecret extends Refused {}
 
 const longestHoldMs = 25_000
 const withoutLocal = "Fenir was started without running commands on its own computer"

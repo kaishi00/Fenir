@@ -76,7 +76,7 @@ The person changes both numbers of tokens, or takes them away, for one of them o
 | `GET /v1/tasks` | `before`, `bot`, `from`, `words`, `open`. Says `atOnce` too |
 | `PUT /v1/tasks/at-once` | `n` |
 | `PATCH /v1/tasks/budget` | `one` and `together`, in tokens, or null for no limit. Counts for the next ones, and for those that there are, unless the person gave them a number of their own |
-| `POST /v1/tasks` | `id`, `from`, `goal`, `title`, `most`. The same ID never starts two |
+| `POST /v1/tasks` | `id`, `from`, `goal`, `title`, `most`, `skills`. The same ID never starts two |
 | `PATCH /v1/tasks/:task` | `most` |
 | `POST /v1/tasks/:task/stop` | |
 
@@ -91,7 +91,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - **A command's output of up to 8,000 bytes goes to the model unchanged.** A longer one is shortened once, and its first lines say how much is shown, the code to read on with, and whether reading on is needed or what was left out only repeats what is shown. What was too long to keep is named with its line numbers, there and in every search. Both are Eric's points. Part 7 counts how often a model reads on and how long it takes, against the full output, before the wording is settled.
 - **The command tool waits a moment for the whole output.** `commands.queue` takes the chat, and `commands.view` gives the reading code at once and, after the end, `whole`: `shown`, `coming`, `saved` or `lost`. The result itself has only the beginning and the end of a longer output, so the shortened text is made from the saved one. `lost` is for good, and the bot is told so.
 - **What was forgotten:** a report repeats a task's words, and a title can say what the task is about. So a report is made from what models may still read, and a title that names it hides all of the goal. Something new that repeats a task's words has to go through `readable` or `titleFor` too.
-- **Skills:** the list of a bot's skills goes into `taskSystem` as it does into `systemOf`.
+- **Skills:** the list of a bot's skills is in `taskSystem` as it is in `systemOf`. `work: "learning"` on a tool gives it to a task only while it answers `/learn`, see [stage-3-skills.md](stage-3-skills.md), part C.
 
 ### Tests
 

@@ -10,10 +10,12 @@ import { NotFound, transaction, type Access, type Db, type Server } from "./stor
 /** Ours: one token for 4 bytes. */
 export const estimate = (...texts: string[]) => Math.ceil(texts.reduce((n, t) => n + Buffer.byteLength(t), 0) / 4)
 
+/** For a little of what the model says and calls itself. */
+export const aside = 600
 /** What one answer can take in with its tools: this part of its model's room, which the rest of the chat needs too. And the room of a model that nobody knows it of. */
 export const partOfAnswer = 2 / 3, roomUnknown = 100_000
-/** What an answer took in with its tools, about, in tokens. */
-export const takenIn = (db: Db, message: string): number => Number(db.prepare("SELECT total(octet_length(text) + coalesce(octet_length(input), 0) + coalesce(octet_length(result), 0)) AS bytes FROM parts WHERE message = ?").get(message)!.bytes) / 4
+/** What an answer took in with its tools, about, in tokens. The text of a skill isn't saved with the step that opened it, only how long it is. */
+export const takenIn = (db: Db, message: string): number => Number(db.prepare("SELECT total(octet_length(text) + coalesce(octet_length(input), 0) + coalesce(octet_length(result), 0) + 4 * coalesce(skill ->> 'size', 0)) AS bytes FROM parts WHERE message = ?").get(message)!.bytes) / 4
 
 /** When a provider is asked for a count, from the end of the request on. */
 const minute = 60_000, lookAfter = [minute, 10 * minute, 60 * minute, 24 * 60 * minute]
