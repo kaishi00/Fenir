@@ -10,6 +10,8 @@ import { NoBrowser, type Picture } from "../src/index.ts"
 import { inApp, linux, person, ref, until } from "./rig.ts"
 
 const real = { skip: !linux && !inApp, concurrency: 3, timeout: 120_000 }
+/** What `start` starts otherwise, for a test that changes something about it. */
+const chromiumOf = ({ place }: Awaited<ReturnType<typeof person>>, bot: string, own: string) => startChromium({ ...place, wayOut: typeof place.wayOut === "string" ? place.wayOut : place.wayOut(bot) }, own)
 const signIn = `<title>Shop</title><h1>Sign in</h1><form action="/in"><label>Name <input id=n name=n></label><label>Password <input type=password name=p id=p></label><label>Code <input name=c autocomplete=one-time-code></label><button>Sign in</button></form>`
 
 describe("a bot uses a page", real, () => {
@@ -61,6 +63,32 @@ describe("a bot uses a page", real, () => {
     const never = await b.act("nova", "c1", { do: "click", ref: ref(d.page!.text, /Never/), page })
     assert.match(never.page!.text, /another tab[^]*hasn't answered yet/)
     assert.match((await b.act("nova", "c1", { do: "click", ref: ref(d.page!.text, /Soon/), page })).page!.text, /It came/)
+  })
+
+  test("a tab that opens empty and goes to its site after that is waited for too", { tags: ["browser.use"] }, async (t) => {
+    const p = await person(t, (q, r) => { if (q.url === "/slow") setTimeout(() => r.end("<title>Slow</title>It came"), 1200); else r.end(`<button onclick="const w=window.open('');w.location='/slow'">Soon</button><button onclick="const w=window.open('about:blank');setTimeout(()=>w.location='/slow',100)">Later</button>`) }), b = p.browsers
+    for (const [which, chat] of [[/Soon/, "c1"], [/Later/, "c2"]] as const) {
+      const { page } = await b.act("nova", chat, { do: "open", address: "http://site.test/" })
+      const d = await b.act("nova", chat, { do: "click", ref: ref(page!.text, which), page: page!.number })
+      assert.match(d.page!.text, /It came/, String(which))
+    }
+  })
+
+  for (const slow of ["a new page", "the page that loads"]) test(`a bot that is stopped stops at once, also while ${slow} doesn't react`, { tags: ["work.stop"], skip: inApp }, async (t) => {
+    const p = await person(t, () => {}, { start: async (bot, own) => {
+      const context = await chromiumOf(p, bot, own), { newPage, newCDPSession } = context
+      if (slow === "a new page") context.newPage = async () => { await pause(4000); return newPage.call(context) }
+      else context.newCDPSession = async (of) => {
+        const cdp = await newCDPSession.call(context, of), send = cdp.send.bind(cdp) as (...a: unknown[]) => Promise<never>
+        return Object.assign(cdp, { send: (...a: unknown[]) => a[0] === "Page.stopLoading" ? pause(4000) : send(...a) })
+      }
+      return context
+    } }), stop = new AbortController(), d = p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" }, stop.signal)
+    await pause(2500)
+    const from = Date.now()
+    stop.abort()
+    assert.notEqual((await d).done, "yes")
+    assert.ok(Date.now() - from < 1200, `it took ${Date.now() - from} ms`)
   })
 
   test("what was asked of a closed tab opens nothing, and what can't be done starts nothing", { tags: ["browser.use"] }, async (t) => {
@@ -517,7 +545,7 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
 
   test("one that is announced late, as on a busy computer, still comes with the click", { skip: inApp }, async (t) => {
     const p = await person(t, files, { start: async (bot, own) => {
-      const context = await startChromium({ ...p.place, wayOut: typeof p.place.wayOut === "string" ? p.place.wayOut : p.place.wayOut(bot) }, own)
+      const context = await chromiumOf(p, bot, own)
       context.on("page", (page) => {
         const own = page as unknown as { emit(...a: unknown[]): boolean }, emit = own.emit.bind(own)
         own.emit = (...a) => (a[0] === "download" ? !!setTimeout(() => emit(...a), 800) : emit(...a))
