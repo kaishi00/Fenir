@@ -83,6 +83,8 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
       server.tell({ kind: "message", message: { id: `message-9${i}`, chat: c.id, n: 9100 + i, created: 1767604500000, text: "", from: "model", model: { account: "account-1", model: "stand-in" }, state: "writing", did: [{ kind: "approval", id: `approval-${i}`, of: "command", value: "git push origin a-branch-with-a-long-name", title: "Sends the fix to GitHub.", may: ["once", "chat", "always"], answer: "open" }] } } as never, { kind: "chat", chat: { ...c, n: 9200 + i, doing: "asks" } } as never)
     await expect(page.getByRole("article")).toHaveCount(2)
   },
+  "a task beside its chat": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-2" }); await page.getByRole("link", { name: "Open the task" }).first().click(); await expect(page.getByText("Done", { exact: true }).last()).toBeVisible() },
+  "a task beside Home": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }); await page.getByRole("link", { name: /Find a plumber/ }).click(); await expect(page.getByText("Needs you", { exact: true }).last()).toBeVisible() },
   "Home with tasks": (_, open) => open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }),
   "messages that wait": async (page, open) => {
     const server = await open("while-working", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/chat/chat-2" })
