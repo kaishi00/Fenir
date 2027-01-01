@@ -159,9 +159,9 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
       if (said === "declined" || (JSON.parse(r.may) as Said[]).includes(said)) settle(a, id, said)
       return shown(a, find(db, id)!)
     },
-    /** The person wrote something in this chat, or it is gone. */
-    withdraw(a: Access, chat: string): void {
-      for (const r of open(chats.open(a))) if (r.chat === chat) settle(a, r.id, "withdrawn")
+    /** The person wrote something in this chat, or it is gone. With `of`: nobody has to answer that any more. */
+    withdraw(a: Access, chat: string, of?: Shown["of"]): void {
+      for (const r of open(chats.open(a))) if (r.chat === chat && (of === undefined || r.of === of)) settle(a, r.id, "withdrawn")
     },
     /** The same, only for what an answer had asked that is gone. In the caller's transaction, so that whoever reads the message knows. */
     withdrawLate(a: Access, chat: string): () => void {

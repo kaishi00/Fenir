@@ -444,6 +444,197 @@ test("Git goes on for as long as it says something, and ends when it stands stil
   await assert.rejects(says("printf 'Counting objects: 50%% (1/2)\\rremote: Compressing objects: 100%% (2/2), done.\\nfatal: no access\\n' >&2; exit 3"), (e: Error) => e.message === "fatal: no access")
 })
 
+describe("what a copy begins from", { tags: ["code.newest"], skip: windows && "the stand-in for GitHub is a script for a Unix shell" }, () => {
+  /** Someone else pushed to where Ana's folder is from. */
+  const pushed = (t: TestContext, far: string, files: Record<string, string>) => {
+    const other = path.join(folder(t), "other")
+    g(path.dirname(far), "clone", "-q", far, other)
+    for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(other, name), text)
+    g(other, "add", ".")
+    g(other, "commit", "-q", "-m", "Someone else")
+    g(other, "push", "-q", "origin", "main")
+  }
+  /** What answers in place of GitHub, as often as `times` says. */
+  const broken = (hub: { far: string }, says: string, times = 1000) => {
+    const at = path.dirname(path.dirname(path.dirname(hub.far))), ssh = path.join(at, "ssh"), whole = fs.readFileSync(ssh, "utf8"), count = path.join(at, "count")
+    fs.writeFileSync(count, "")
+    fs.writeFileSync(ssh, whole.replace("\n", `\nprintf x >> '${count}'\nif [ $(wc -c < '${count}') -le ${times} ]; then echo '${says}' >&2; exit 255; fi\n`))
+    return { tried: () => fs.statSync(count).size, whole: () => fs.writeFileSync(ssh, whole) }
+  }
+  const has = (h: ReturnType<typeof kitchen>, chat: string, name: string) => fs.existsSync(path.join(h.work(chat), name))
+
+  for (const [what, says, tries] of [["the network is away", "ssh: Could not resolve host github.com", 3], ["signing in fails", "git@github.com: Permission denied (publickey).", 1], ["the repository is gone", "ERROR: Repository not found.", 1]] as const)
+    test(`none is made from older code when ${what}, until someone says so`, async (t) => {
+      const h = kitchen(t), hub = github(t, h)
+      pushed(t, hub.far, { "news.txt": "news\n" })
+      const b = broken(hub, says), x = await h.make("t1")
+      assert.equal(x.head, undefined)
+      assert.match(x.older, new RegExp(says.split(": ").at(-1)!.replace(/[().]/g, "\\$&")))
+      assert.equal(x.last, "Begin")
+      assert.ok(!fs.existsSync(h.work("t1")))
+      assert.equal(b.tried(), tries)
+      // They said so.
+      const made = await h.run({ do: "make", chat: "t1", nr: 1, branch: "fenir/t1", begin: "new", older: true })
+      assert.ok(made.head && made.older)
+      assert.ok(!has(h, "t1", "news.txt"))
+      // It is there again meanwhile, so it isn't needed.
+      b.whole()
+      const fine = await h.run({ do: "make", chat: "t2", nr: 1, branch: "fenir/t2", begin: "new", older: true })
+      assert.equal(fine.older, undefined)
+      assert.ok(has(h, "t2", "news.txt"))
+    })
+
+  test("a connection that breaks is tried again", async (t) => {
+    const h = kitchen(t), hub = github(t, h)
+    pushed(t, hub.far, { "news.txt": "news\n" })
+    broken(hub, "kex_exchange_identification: Connection reset by peer", 2)
+    assert.equal((await h.make("t1")).older, undefined)
+    assert.ok(has(h, "t1", "news.txt"))
+  })
+
+  test("what both the folder and its address have is in it, and the same each time", async (t) => {
+    const h = kitchen(t), hub = github(t, h)
+    pushed(t, hub.far, { "news.txt": "news\n" })
+    fs.writeFileSync(path.join(h.at, "mine.txt"), "mine\n")
+    g(h.at, "add", "mine.txt")
+    g(h.at, "commit", "-q", "-m", "Mine")
+    const { head } = await h.make("t1")
+    assert.ok(has(h, "t1", "news.txt") && has(h, "t1", "mine.txt"))
+    assert.equal((await h.make("t2")).head, head)
+    assert.equal((await h.run({ do: "update", chat: "t1" })).behind, 0)
+    // It comes in on top of both.
+    await h.file("t1", { do: "write", path: "one.txt", text: "1\n" })
+    assert.deepEqual(await h.run({ do: "bring", now: (await h.run({ do: "save", chat: "t1" })).now, branch: "fenir/t1", title: "One" }), { into: "main" })
+    assert.deepEqual(["one.txt", "news.txt", "mine.txt"].filter((f) => !fs.existsSync(path.join(h.at, f))), [])
+  })
+
+  test("where the two changed the same lines, it says so and has the other one there to merge", async (t) => {
+    const h = kitchen(t), hub = github(t, h)
+    pushed(t, hub.far, { "src/tea.txt": "theirs\n" })
+    fs.writeFileSync(path.join(h.at, "src", "tea.txt"), "mine\n")
+    g(h.at, "commit", "-aqm", "Mine")
+    const made = await h.make("t1")
+    assert.deepEqual(made.from, [{ chat: null, files: ["src/tea.txt"], branch: "elsewhere/main" }])
+    assert.equal(textOf(path.join(h.work("t1"), "src", "tea.txt")), "mine\n")
+    assert.equal(g(h.work("t1"), "show", "elsewhere/main:src/tea.txt"), "theirs")
+    const x = await h.run({ do: "update", chat: "t1" })
+    assert.deepEqual([x.behind, x.apart], [0, { branch: "elsewhere/main", behind: 1, files: ["src/tea.txt"] }])
+  })
+
+  test("a folder that is from another folder begins with what that one has", async (t) => {
+    const h = kitchen(t), { far } = github(t, h)
+    pushed(t, far, { "news.txt": "news\n" })
+    for (const [n, from] of [far, path.relative(h.at, far), `file://${far}`].entries()) {
+      g(h.at, "remote", "set-url", "origin", from)
+      const made = await h.make(`t${n}`)
+      assert.ok(made.head && made.older === undefined, from)
+      assert.ok(has(h, `t${n}`, "news.txt"), from)
+    }
+  })
+
+  test("a folder's branch can be from another remote, and from a branch with another name", async (t) => {
+    const h = kitchen(t), { far } = github(t, h)
+    g(h.at, "remote", "add", "up", far)
+    g(h.at, "push", "-q", far, "main:trunk")
+    pushed(t, far, { "news.txt": "news\n" })
+    g(far, "update-ref", "refs/heads/trunk", "refs/heads/main")
+    g(far, "update-ref", "refs/heads/main", "refs/heads/main~1")
+    g(h.at, "config", "branch.main.remote", "up")
+    g(h.at, "config", "branch.main.merge", "refs/heads/trunk")
+    g(h.at, "remote", "remove", "origin")
+    const made = await h.make("t1")
+    assert.ok(made.head && made.older === undefined)
+    assert.ok(has(h, "t1", "news.txt"))
+  })
+
+  test("a branch that follows another one of the same folder begins with what that one has", async (t) => {
+    const h = kitchen(t), repository = { ...h.repository, base: "topic" }
+    github(t, h)
+    g(h.at, "branch", "--track", "topic", "main")
+    fs.writeFileSync(path.join(h.at, "news.txt"), "news\n")
+    g(h.at, "add", "news.txt")
+    g(h.at, "commit", "-q", "-m", "News")
+    const made = await h.run({ do: "make", repository, chat: "t1", nr: 1, branch: "fenir/t1", begin: "new" })
+    assert.ok(made.head && made.older === undefined)
+    assert.ok(has(h, "t1", "news.txt"))
+  })
+
+  test("an address can be a path beside the folder's own files", async (t) => {
+    const h = kitchen(t), { far } = github(t, h)
+    pushed(t, far, { "news.txt": "news\n" })
+    fs.cpSync(far, path.join(h.at, "repos", "upstream.git"), { recursive: true })
+    g(h.at, "remote", "set-url", "origin", "repos/upstream.git")
+    const made = await h.make("t1")
+    assert.ok(made.head && made.older === undefined)
+    assert.ok(has(h, "t1", "news.txt"))
+  })
+
+  test("only what the person's folder has is there after a task's changes came in", async (t) => {
+    const h = kitchen(t), { far } = github(t, h)
+    await h.make("t1")
+    pushed(t, far, { "news.txt": "news\n", "src/tea.txt": "theirs\n" })
+    await h.file("t1", { do: "write", path: "src/tea.txt", text: "mine\n" })
+    assert.deepEqual(await h.run({ do: "bring", now: (await h.run({ do: "save", chat: "t1" })).now, branch: "fenir/t1", title: "Tea" }), { into: "main" })
+    assert.equal(textOf(path.join(h.at, "src", "tea.txt")), "mine\n")
+    assert.ok(!fs.existsSync(path.join(h.at, "news.txt")))
+  })
+
+  test("two with no history in common don't go together, and it says so", async (t) => {
+    const h = kitchen(t), { far } = github(t, h)
+    g(h.at, "checkout", "-q", "--orphan", "other")
+    g(h.at, "commit", "-q", "-m", "Another beginning")
+    g(h.at, "push", "-q", "-f", far, "other:main")
+    g(h.at, "checkout", "-q", "main")
+    const made = await h.make("t1")
+    assert.ok(made.head)
+    assert.match(JSON.stringify(made.from), /no history in common/)
+  })
+
+  test("one whose answer was lost says again that it is from older code", async (t) => {
+    const h = kitchen(t)
+    broken(github(t, h), "ssh: Could not resolve host github.com")
+    const make = () => h.run({ do: "make", chat: "t1", nr: 1, branch: "fenir/t1", begin: "new", older: true }), one = await make()
+    assert.ok(one.older)
+    assert.deepEqual(await make(), one)
+  })
+
+  test("a branch that only the folder has is its newest state", async (t) => {
+    const h = kitchen(t)
+    github(t, h)
+    g(h.at, "branch", "mine")
+    const made = await h.run({ do: "make", repository: { ...h.repository, base: "mine" }, chat: "t1", nr: 1, branch: "fenir/t1", begin: "new" })
+    assert.ok(made.head && made.older === undefined)
+  })
+
+  test("a task gets its own work back without the network, and hears what may be older", async (t) => {
+    const h = kitchen(t), hub = github(t, h)
+    await h.make("t1")
+    await h.file("t1", { do: "write", path: "one.txt", text: "1\n" })
+    await h.run({ do: "save", chat: "t1" })
+    await h.run({ do: "clear", chat: "t1" })
+    broken(hub, "ssh: Could not resolve host github.com")
+    const made = await h.make("t1", 2, "saved")
+    assert.ok(made.head && made.older)
+    assert.ok(has(h, "t1", "one.txt"))
+    assert.match((await h.run({ do: "update", chat: "t1" })).older, /resolve host/)
+    // One that goes on from what another one did has that, too.
+    const next = await h.run({ do: "make", chat: "t2", nr: 1, branch: "fenir/t2", begin: "new", from: [{ chat: "t1", branch: "fenir/t1" }] })
+    assert.ok(next.head && next.older)
+    assert.ok(has(h, "t2", "one.txt"))
+  })
+
+  test("what an address had before counts only once someone says so", async (t) => {
+    const h = kitchen(t), hub = github(t, h), repository = { id: "r2", address: "git@github.com:ana/kitchen.git", base: "main", files: [] }, make = (chat: string, more: object = {}) => h.run({ do: "make", repository, chat, nr: 1, branch: `fenir/${chat}`, begin: "new", ...more })
+    const b = broken(hub, "ssh: Could not resolve host github.com")
+    await refuses(make("t0", { older: true }), /can't be read/)
+    b.whole()
+    await make("t1")
+    broken(hub, "ssh: Could not resolve host github.com")
+    assert.equal((await make("t2")).head, undefined)
+    assert.ok((await make("t2", { older: true })).head)
+  })
+})
+
 describe("what is pushed", { skip: windows && "the stand-ins for GitHub are scripts for a Unix shell" }, () => {
   test("goes to the repository's address, becomes a pull request once, and is merged as it was seen", { tags: ["code.push"] }, async (t) => {
     const h = kitchen(t), hub = github(t, h), branch = "fenir/t1"
