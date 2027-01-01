@@ -8,12 +8,14 @@ import type { AddressInfo } from "node:net"
 import { createRequire } from "node:module"
 import path from "node:path"
 import { test, type TestContext } from "node:test"
-import { _electron, expect, type ElectronApplication, type Page } from "@playwright/test"
+import { _electron, expect as expects, type ElectronApplication, type Page } from "@playwright/test"
 import { openPeople } from "../../../server/src/people.ts"
 import { serve } from "../../../server/src/routes.ts"
 import { openServer } from "../../../server/src/storage.ts"
 import { folder, until } from "../../../runner/test/helpers.ts"
 
+/** A busy computer can take a while to start the app and show a page. */
+const expect = expects.configure({ timeout: 15_000 })
 const main = path.join(import.meta.dirname, "..", ".."), password = "a password of Ana's"
 const program = createRequire(import.meta.url)("electron") as unknown as string
 
