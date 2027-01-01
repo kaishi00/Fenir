@@ -180,7 +180,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       for (const c of showAgain(db, id)) seen.add(c)
       for (const x of db.prepare("SELECT message, nr, name FROM message_files WHERE file = ? AND told IS NOT NULL").all(id)) db.prepare("UPDATE message_files SET told = ?, went = NULL, whole = NULL WHERE message = ? AND nr = ?").run(deleted(x.name as string), x.message!, x.nr!)
       const had = db.prepare("SELECT message FROM message_files WHERE file = ?1 UNION SELECT made FROM files WHERE id = ?1 AND made IS NOT NULL").all({ 1: id }).map((m) => m.message as string)
-      for (const l of db.prepare("SELECT id, bot FROM long WHERE file = ?").all(id))
+      for (const l of db.prepare("SELECT id, bot FROM long WHERE file = ?1 UNION SELECT id, bot FROM read_before WHERE file = ?1").all({ 1: id }))
         had.push(...db.prepare("UPDATE parts SET result = 'The person deleted this file.' WHERE name = 'read' AND instr(substr(result, 1, 300), ?) AND message IN (SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?) RETURNING message").all(`\n${codeOf(l.id as string)}, "`, l.bot!).map((m) => m.message as string))
       had.push(...db.prepare("UPDATE parts SET result = 'The person deleted this file.' WHERE name = 'read' AND instr(substr(result, 1, 300), ?) RETURNING message").all(`${pictureTop}${codeOf(id)}, "`).map((m) => m.message as string))
       for (const m of new Set(had)) dropThinking(db, m)

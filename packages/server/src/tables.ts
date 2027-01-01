@@ -876,11 +876,17 @@ CREATE TABLE stills (file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, at R
 ` },
   // The older steps of an answer in short, see shorter.ts. `request`: the last one before that. It goes when a step is taken out or changed, since it can have what was in that.
   // `began` in `messages`: how often its bot had forgotten something when an answer began, while that waits to ask its model again.
+  // `read_before`: under which codes a bot read a file that it was taken back from, or that was heard once more since, so what it read goes when the file is deleted.
   { name: "shorter", sql: `
 ALTER TABLE messages ADD COLUMN began INTEGER;
 CREATE TABLE shorter (message TEXT PRIMARY KEY REFERENCES messages ON DELETE CASCADE, upto INTEGER NOT NULL, text TEXT NOT NULL, request TEXT) STRICT;
 CREATE TRIGGER shorter_gone AFTER DELETE ON parts BEGIN DELETE FROM shorter WHERE message = OLD.message; END;
 CREATE TRIGGER shorter_changed AFTER UPDATE OF result ON parts WHEN OLD.result IS NOT NULL BEGIN DELETE FROM shorter WHERE message = OLD.message; END;
+CREATE TABLE read_before (id TEXT PRIMARY KEY, file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE) STRICT;
+CREATE INDEX read_before_file ON read_before (file);
+CREATE INDEX read_before_bot ON read_before (bot);
+CREATE TRIGGER read_before_kept AFTER DELETE ON long WHEN OLD.file IS NOT NULL AND EXISTS (SELECT 1 FROM files WHERE id = OLD.file) AND EXISTS (SELECT 1 FROM bots WHERE id = OLD.bot)
+  BEGIN INSERT OR IGNORE INTO read_before (id, file, bot) VALUES (OLD.id, OLD.file, OLD.bot); END;
 ` },
   // Repositories, and for each task that works in one its copy. `keeps`: for how many days a copy stays that nobody uses, null for as long as its task.
   // `handing`: what the person allowed for exactly one state of the changes.
