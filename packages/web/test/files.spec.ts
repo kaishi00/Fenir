@@ -198,6 +198,13 @@ test("the owner sets how much room each person has for files", async ({ page, op
   await page.getByLabel("GB for one sound or video").fill("0.01")
   await page.keyboard.press("Enter")
   await expect(problem(page).filter({ hasText: "this can’t be less" })).toBeVisible()
+  // No less than any file can have. What was saved is what it says.
+  await page.route("**/v1/largest", (r) => (r.request().postDataJSON()?.bytes ? r.fulfill({ json: r.request().postDataJSON() }) : r.fallback()))
+  await page.getByLabel("GB for one sound or video").fill("0.025")
+  await page.keyboard.press("Enter")
+  await expect(page.getByText("At most 26 MB")).toBeVisible()
+  await expect(page.getByText("A sound or video can have up to 26 MB now.")).toBeVisible()
+  await button(page, "Change the limit for one sound or video").click()
   await button(page, "No limit").click()
   await expect(page.getByText("No limit. Other files can have up to 25 MB.")).toBeVisible()
   await expect(button(page, "Set a limit for one sound or video")).toBeFocused()
@@ -411,12 +418,12 @@ test("sound and video play in the chat, one at a time, and what can’t be playe
 
 test("whoever adds a recording reads that the bot can’t hear it, and a photo goes ahead of a video", { tag: ["@file.play", "@app.slow-connection"] }, async ({ page, open }) => {
   await open("files", inChat)
-  const order: string[] = [], names = new Map<string, string>()
+  const order: string[] = [], names = new Map<string, string>(), both = Promise.withResolvers<void>()
   await page.route("**/v1/files", async (r) => { const b = r.request().postDataJSON(); names.set(b.id, b.name); await r.fulfill({ json: { file: { ...b, type: null, has: 0, created: 1, state: "arriving", chats: [] } } }) })
   await page.route("**/bytes?at=*", async (r) => {
     const id = /files\/([^/]+)/.exec(r.request().url())![1]!, at = Number(new URL(r.request().url()).searchParams.get("at")), n = r.request().postDataBuffer()!.length, name = names.get(id)!, size = name === "garden.txt" ? garden.buffer.length : film.length
     order.push(name)
-    await new Promise((go) => setTimeout(go, 300))
+    await both.promise
     await r.fulfill({ json: { file: { id, name, type: null, size, has: at + n, created: 1, state: at + n === size ? "reading" : "arriving", chats: [] } } })
   })
   const film = Buffer.concat([clip("clip.webm"), Buffer.alloc(3 * 2 ** 20)])
@@ -424,5 +431,7 @@ test("whoever adds a recording reads that the bot can’t hear it, and a photo g
   await expect(page.getByText("Fenir can’t hear or watch recordings yet, so it only gets the name of this one.")).toBeVisible()
   await expect.poll(() => order).toEqual(["film.webm"])
   await add(page, garden)
+  await expect(added(page).getByRole("listitem")).toHaveCount(2)
+  both.resolve()
   await expect.poll(() => order.slice(0, 3)).toEqual(["film.webm", "garden.txt", "film.webm"])
 })

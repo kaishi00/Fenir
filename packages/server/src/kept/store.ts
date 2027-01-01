@@ -482,6 +482,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       await inTurn(`${a.space}/making`, () => add(a, chat, f, stopped, async () => {
         await fs.promises.writeFile(at(a, disk), data, { mode: 0o600, flush: true })
         try {
+          const media = mediaOf(data)
+          if (media) return void (type = await played(at(a, disk), media))
           type = typeOf(data)
           if (isPicture(type)) return
           const head = await readInto(textAt(a, disk), readers[type]!, data, {}, end, reading)
@@ -496,7 +498,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       return `Downloaded: ${codeOf(id)}, "${short(as, 200)}", ${data.length} bytes. The person sees it below your answer. ${picture ? "It is a picture, which you can't see." : reads ? "`read` gives you what is in it." : "You can't read what is in it."}`
     },
     /** A file that this chat's bot was given, or made, or got from a page: by its code or its name, the newest. `named`: the person sent it or wrote its name here, or where they asked for this task. Only what they wrote themselves counts. */
-    forPage(a: Access, chat: string, what: string): { id: string; name: string; type: string; named: boolean; data(): Promise<Buffer> } {
+    forPage(a: Access, chat: string, what: string): { id: string; name: string; type: string; size: number; named: boolean; data(): Promise<Buffer> } {
       const db = chats.open(a), { bot } = chats.get(a, chat), all = filesOf(db, bot, what), f = all.find((x) => x.name === what) ?? all[0], read = unforgotten(db)
       if (!f) throw new Refused("You have no file with this code or name.")
       // Where others have that name too, it doesn't say which one they mean. Versions of one file aren't others.
@@ -505,7 +507,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const theirs = db.prepare("SELECT id, text FROM messages WHERE sender = 'person' AND (chat = ?1 OR id IN (SELECT value FROM tasks, json_each(tasks.asked) WHERE tasks.chat = ?1))").all(chat) as { id: string; text: string }[]
       const sent = db.prepare("SELECT 1 FROM message_files WHERE message = ? AND file = ?"), long = db.prepare("SELECT id FROM long WHERE bot = ? AND file = ?").get(bot, f.id)?.id as string | undefined
       return {
-        id: f.id, name: f.name, type: f.type ?? "application/octet-stream", named: theirs.some((m) => sent.get(m.id, f.id) || names(read(m.id, m.text), only ? f.name : "", [codeOf(f.id), ...(long ? [codeOf(long)] : [])])),
+        id: f.id, name: f.name, type: f.type ?? "application/octet-stream", size: f.size, named: theirs.some((m) => sent.get(m.id, f.id) || names(read(m.id, m.text), only ? f.name : "", [codeOf(f.id), ...(long ? [codeOf(long)] : [])])),
         data: () => fs.promises.readFile(at(a, f.disk)),
       }
     },

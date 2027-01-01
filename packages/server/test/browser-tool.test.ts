@@ -13,6 +13,7 @@ import { openPairing } from "../src/pairing.ts"
 import { OutcomeUnknown } from "../src/runner-asks.ts"
 import { openAsks } from "../../runner/src/asks.ts"
 import { parseBrowserView, parseFile, type BrowserView, type Did } from "@fenir/protocol"
+import { clip as media } from "../../../e2e/clips.ts"
 import { until } from "../../runner/test/helpers.ts"
 import { app } from "./app.ts"
 import type { Model } from "@fenir/engine"
@@ -385,6 +386,16 @@ describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
     assert.equal(parseFile((await a.ok(ana, "GET", `/v1/files/${file}`)).file).chats.length, 1)
     // It is no file that the bot wrote, so it doesn't write over it.
     assert.match((await use("make_file", { name: "x.md", content: "x", replaces: code })).text, /stays as it is/)
+  })
+
+  test("sound and video from a page come too, and one too large for a page is never asked about", { tags: ["browser.attach", "file.play"] }, async (t) => {
+    const { a, ana, use, get } = await shop(t, { "song.mp3": media("voice.mp3"), "broken.mp4": media("clip.mp4").subarray(0, 60) }), m = await use("browser", { do: "click", ref: "e1", page: 3 })
+    assert.deepEqual(m.made.map((f) => f.name), ["song.mp3", "broken.mp4"])
+    assert.equal(parseFile((await a.ok(ana, "GET", `/v1/files/${m.made[0]!.file}`)).file).type, "audio/mpeg")
+    for (const [i, bytes] of [media("voice.mp3"), media("clip.mp4").subarray(0, 60)].entries()) assert.ok(bytes.equals(Buffer.from(await (await get(ana, m.made[i]!.file)).arrayBuffer())))
+    a.db(ana).prepare("UPDATE files SET size = 60000000 WHERE id = ?").run(m.made[0]!.file)
+    const said = await use("browser", { do: "attach", ref: "e1", page: 3, text: "song.mp3" })
+    assert.match(said.text, /60 MB, and a page can get one of up to 25 MB/)
   })
 
   test("the bot never reads in a file what it must not read on a page, and its person gets the file as it is", { tags: ["browser.secrets"] }, async (t) => {

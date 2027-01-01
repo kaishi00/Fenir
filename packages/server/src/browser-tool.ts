@@ -1,5 +1,6 @@
 // The tool with which a bot uses its browser. It reads a page as text, acts on
 // what it read by references, and each time gets what changed.
+import { largestFile } from "@fenir/protocol"
 import type { Act, BrowserOf, Done } from "./browser.ts"
 import type { Tool } from "./answers.ts"
 import type { AskPerson } from "./approvals.ts"
@@ -82,7 +83,10 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
   }
   /** Has the file where the browser is, or says why not. A file that the person didn't send or name themselves goes only with their yes, whatever a page or the bot says. */
   async function bring(a: Access, chat: string, message: string, act: Extract<Act, { do: "attach" }>, signal: AbortSignal, waits: (is: boolean) => void): Promise<Done | undefined> {
-    const { file: what, ...where } = act, f = kept().forPage(a, chat, what!), first = await browser.act(a, chat, where, signal, waits), { site } = first
+    const { file: what, ...where } = act, f = kept().forPage(a, chat, what!)
+    // The browser holds it in memory, and its program takes at most 50 MB that way. So nobody is asked for what can't be done.
+    if (f.size > largestFile) return { done: "no", why: `This file has ${Math.round(f.size / 1e6)} MB, and a page can get one of up to ${largestFile / 2 ** 20} MB from you. The person can give it to the page themselves.` }
+    const first = await browser.act(a, chat, where, signal, waits), { site } = first
     if (!site) return first
     /** Whether they let it have the file, or why not. */
     const may = async (): Promise<Done | "once" | "chat"> => {

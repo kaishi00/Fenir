@@ -82,16 +82,26 @@ export async function played(file: string, looks: string): Promise<string> {
   const from = await fs.promises.open(file), most = 4 * 2 ** 20
   try {
     const read = async (at: number, size: number) => { const b = Buffer.alloc(size); return b.subarray(0, (await from.read(b, 0, size, at)).bytesRead) }
-    if (looks === "video/webm") return /V_(?:VP|AV1|MPEG|THEORA|MS)/.test((await read(0, most)).toString("latin1")) ? looks : "audio/webm"
+    async function* boxes(at: number, end: number) {
+      for (let n = 0; n < 10_000 && at < end; n++) {
+        const box = await read(at, 16)
+        if (box.length < 8) return
+        const small = box.readUInt32BE(0), long = small === 1 && box.length === 16, size = long ? Number(box.readBigUInt64BE(8)) : small || end - at // 0: up to the end
+        if (size < 8) return
+        yield { name: box.toString("latin1", 4, 8), at, head: long ? 16 : 8, end: Math.min(at + size, end) }
+        at += size
+      }
+    }
+    if (looks === "audio/ogg") return /\x80theora|\x01video\0/.test((await read(0, 65_536)).toString("latin1")) ? "video/ogg" : looks
+    if (looks === "video/webm") {
+      const begins = (await read(0, most)).toString("latin1"), kind = begins.slice(0, 100).includes("matroska") ? "x-matroska" : "webm" // the two begin alike
+      return `${/V_(?:VP|AV1|MPEG|THEORA|MS)/.test(begins) ? "video" : "audio"}/${kind}`
+    }
     if (looks !== "video/mp4" && looks !== "video/quicktime") return looks
-    // Such a file is made of boxes, and the one called "moov" says what is in it. It can be the last.
-    for (let at = 0, n = 0; n < 10_000; n++) {
-      const box = await read(at, 16)
-      if (box.length < 8) break
-      const small = box.readUInt32BE(0), size = small === 1 && box.length === 16 ? Number(box.readBigUInt64BE(8)) : small
-      if (box.toString("latin1", 4, 8) === "moov") return /hdlr[^]{8}vide/.test((await read(at, Math.min(size || most, most))).toString("latin1")) ? looks : "audio/mp4"
-      if (size < 8) break
-      at += size
+    // Such a file is made of boxes, and the one called "moov" says what is in it. It can be the last. In it, each track is a box that says early what it is, before tables that can be long.
+    for await (const moov of boxes(0, Infinity)) if (moov.name === "moov") {
+      for await (const track of boxes(moov.at + moov.head, moov.end)) if (track.name === "trak" && /hdlr[^]{8}vide/.test((await read(track.at, Math.min(track.end - track.at, 65_536))).toString("latin1"))) return looks
+      return "audio/mp4"
     }
     throw new Refused("This recording isn't whole, so nothing can play it.")
   } finally { await from.close() }

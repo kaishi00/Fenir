@@ -160,7 +160,7 @@ const first = 128 * 1024, least = 32 * 1024
 let piece = first
 
 /** What someone waits for goes ahead: those of a message that was sent. Then the one with the least left, so that a photo doesn't wait for a video. */
-const left = (u: Upload) => u.size - u.has
+const left = (u: Upload) => u.size - u.has + (u.copy ? u.copy.size - u.copy.has : 0)
 const next = () => app.get().uploads.filter((u) => u.state === "going").reduce<Upload | undefined>((a, b) => (!a || (b.where === null) > (a.where === null) || ((b.where === null) === (a.where === null) && left(b) < left(a)) ? b : a), undefined)
 let running = ""
 /** News of files came while one was still going. It may have been of that one, before the answer to its last bytes. */

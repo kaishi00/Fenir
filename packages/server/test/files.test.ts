@@ -846,6 +846,21 @@ describe("sound and video", { tags: ["file.play"] }, () => {
     // One that broke off has nothing that says how to play it.
     assert.match((await h.get(await h.add("half.mp4", media("clip.mp4").subarray(0, 60)))).problem!, /isn't whole/)
   })
+  test("the kinds that begin alike are told apart, and text that begins like one stays text", async (t) => {
+    const h = await home(t), kind = async (bytes: Buffer | string) => { const f = await h.get(await h.add("x", Buffer.from(bytes as string))); return [f.type, f.state] }
+    assert.deepEqual(await kind("ID3 is how the names in old music files are kept."), ["text/plain", "ready"])
+    assert.deepEqual(await kind(Buffer.concat([Buffer.from("ID3\x04\0\0\0\0\0\0", "latin1"), media("voice.mp3")])), ["audio/mpeg", "ready"])
+    for (const second of [0xf0, 0xf1, 0xf8, 0xf9]) assert.deepEqual(await kind(Buffer.from([0xff, second, 0x50, 0x80, 0, 0, 0, 0, 0, 0, 0, 0])), ["audio/aac", "ready"])
+    const ogg = (first: string) => Buffer.concat([media("voice.ogg").subarray(0, 28), Buffer.from(first, "latin1")])
+    assert.deepEqual(await kind(ogg("\x80theora\x03\x02\x01")), ["video/ogg", "ready"])
+    const other = (name: "clip.webm" | "voice.webm") => { const b = media(name), at = b.indexOf("webm"); return Buffer.concat([b.subarray(0, 4), Buffer.from([b[4]! + 4]), b.subarray(5, at - 1), Buffer.from("\x88matroska", "latin1"), b.subarray(at + 4)]) }
+    assert.deepEqual([await kind(other("clip.webm")), await kind(other("voice.webm"))], [["video/x-matroska", "ready"], ["audio/x-matroska", "ready"]])
+    // A long recording has long tables, and its picture can come after them.
+    const box = (name: string, ...of: Buffer[]) => { const b = Buffer.concat([Buffer.alloc(8), ...of]); b.writeUInt32BE(b.length); b.write(name, 4, "latin1"); return b }
+    const track = (of: string) => box("trak", box("mdia", box("hdlr", Buffer.alloc(8), Buffer.from(of), Buffer.alloc(12)), box("stbl", Buffer.alloc(5 * 2 ** 20))))
+    const film = (...of: string[]) => Buffer.concat([box("ftyp", Buffer.from("isom\0\0\0\0")), box("moov", ...of.map(track))])
+    assert.deepEqual([await kind(film("soun", "vide")), await kind(film("soun"))], [["video/mp4", "ready"], ["audio/mp4", "ready"]])
+  })
   test("a player gets the parts that it asks for", async (t) => {
     const h = await home(t), bytes = media("clip.webm"), id = await h.add("clip.webm", bytes), { length: n } = bytes
     const part = async (range: string) => { const r = await fetch(`${h.a.base}/v1/files/${id}/content`, { headers: { authorization: `Bearer ${h.ana.secret}`, range } }); return { status: r.status, says: r.headers.get("content-range"), type: r.headers.get("content-type"), bytes: Buffer.from(await r.arrayBuffer()) } }
