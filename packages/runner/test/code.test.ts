@@ -4,7 +4,6 @@ import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
-import { setTimeout as pause } from "node:timers/promises"
 import { CantDo } from "../src/asks.ts"
 import { addressOf, onGithub, openCode, take } from "../src/code.ts"
 import { git } from "../src/git.ts"
@@ -308,13 +307,14 @@ function github(t: TestContext, h: ReturnType<typeof kitchen>) {
 test("Git goes on for as long as it says something, and ends when it stands still", { tags: ["code.push"], skip: windows }, async (c) => {
   const signal = AbortSignal.timeout(30_000), says = (text: string) => git(["-c", `alias.x=!${text}`, "x"], { signal, idle: 1000 })
   assert.equal(await says("for i in 1 2 3 4 5 6; do echo $i >&2; sleep 0.3; done; echo ok"), "ok\n")
-  const began = Date.now(), t = folder(c), pid = () => Number(fs.readFileSync(path.join(t, "pid"), "utf8")), runs = () => { try { process.kill(pid(), 0); return !/^State:\s+Z/m.test(process.platform === "linux" ? fs.readFileSync(`/proc/${pid()}/status`, "utf8") : "") } catch { return false } }
+  const began = Date.now(), t = folder(c), pid = () => (fs.existsSync(path.join(t, "pid")) ? Number(fs.readFileSync(path.join(t, "pid"), "utf8")) : 0), runs = () => { try { process.kill(pid(), 0); return !/^State:\s+Z/m.test(process.platform === "linux" ? fs.readFileSync(`/proc/${pid()}/status`, "utf8") : "") } catch { return false } }
   // What it started, as ssh is, goes with it.
   await assert.rejects(says(`sleep 20 & echo $! > '${t}/pid'; wait`), /stood still/)
   await until("what it started to end", () => !runs())
+  fs.rmSync(path.join(t, "pid"))
   const stop = new AbortController(), one = git(["-c", `alias.x=!sleep 20 & echo $! > '${t}/pid'; wait`, "x"], { signal: stop.signal })
   one.catch(() => {})
-  await pause(500)
+  await until("the second one", () => pid() > 0 && runs())
   stop.abort()
   await assert.rejects(one, { name: "AbortError" })
   await until("that to end as well", () => !runs())
