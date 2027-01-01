@@ -30,8 +30,9 @@ export function openAsks(o: { address: string; secret?: string; can: Record<stri
   async function say(a: AskAnswer, signal: AbortSignal): Promise<void> {
     if ("part" in a && !o.fetch) return pass(a, signal)
     for (let tries = 0; ; tries++) {
+      // A part is answered once whoever it is for has taken it, which can be a phone that stands still. It ends with the connection.
       const r = await fetch(new URL(`${at}/answers`, base), {
-        method: "POST", redirect: "error", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(a), signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+        method: "POST", redirect: "error", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(a), signal: "part" in a ? signal : AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
       }).catch((e) => { if (tries >= 3 || signal.aborted || "part" in a) throw e })
       if (r) {
         await r.body?.cancel()

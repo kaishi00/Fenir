@@ -40,7 +40,7 @@ async function home(t: TestContext, aliveMs = 100) {
   // Fenir's own computer, which notes what it is asked.
   const chats = openChats(server), clock = { now: Date.now(), system: "linux" }, own: any[] = []
   const runnerAsks = { connected: () => true, ask: async (_a: unknown, _r: string, _to: string, what: any, _how?: any): Promise<any> => { own.push(what); return what.do === "kept" ? [] : what.do === "act" ? { done: "yes", page } : null } }
-  const far = openReaches(server, { saved: () => ({ home: "closed", administer: false }), port: () => undefined, doors: () => [] })
+  const far = openReaches(server, { saved: () => ({ home: "closed", administer: false }), port: () => undefined, doors: () => ["fenir.example.com"] })
   const browser = openBrowser(chats, { ready: () => "own", preparing: () => undefined, platform: () => clock.system, portion: () => usualPortion }, runnerAsks, () => [], far, appAsks, () => clock.now)
   async function of(secret: string) {
     const me = (await call(secret, "GET", "/v1/me")).body, a = server.access(me.person, me.space), bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id
@@ -65,6 +65,7 @@ test("a bot's browser comes to the app that asks for it, and is back on Fenir's 
   assert.equal(h.own.at(-1).do, "rest", "there is never more than one")
   await h.browser.act(ana.a, ana.chat, read)
   assert.deepEqual([acts(h.own), app.acts()], [2, 1])
+  assert.deepEqual(app.asked.at(-1).doors, ["fenir.example.com"], "it opens Fenir to no bot either")
   await app.close()
   await until("it is gone", () => !h.appAsks.connected(ana.me.session))
   await h.browser.act(ana.a, ana.chat, read)
@@ -127,6 +128,74 @@ test("what the person took stays theirs when the browser moves, so a bot that wa
   end.abort()
   await last
   assert.deepEqual(seen, ["here person", "app person", "here again person"])
+})
+
+test("an app that couldn't be told yet that the person has the browser hears it before the browser counts as there", { tags: ["browser.app", "browser.takeover"] }, async (t) => {
+  const h = await home(t), { ana } = h
+  let turn = "bot", fails = true
+  await h.app(ana.secret, async (_s, what: any) => {
+    if (what.do === "takeOver") { if (fails) throw new Error("not now"); turn = "person" }
+    return what.do === "kept" ? [] : what.do === "turn" ? turn : null
+  })
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  h.chats.open(ana.a).prepare("UPDATE chats SET waits = 1 WHERE id = ?").run(ana.chat)
+  const into = () => h.browser.into(ana.a, ana.bot, ana.me.session)
+  for (let i = 0; i < 2; i++) await assert.rejects(into())
+  assert.equal(turn, "bot")
+  fails = false
+  assert.equal(await into(), true)
+  assert.equal(turn, "person")
+})
+
+/** A place where the person can have the browser, as packages/browser does it. */
+function holds() {
+  let turn = "bot", move: string | undefined, still = false
+  return (what: any): unknown => {
+    if (what.do === "takeOver") { if (what.move === undefined) still = false; else if (what.move === move) return null; else { move = what.move; still = true } turn = "person" }
+    if (what.do === "input") still = false
+    if (what.do === "handBack" && (what.move === undefined || (what.move === move && still))) turn = "bot"
+    return what.do === "kept" ? [] : what.do === "turn" ? turn : what.do === "act" ? { done: "no", waits: true, page } : what.do === "input" ? true : null
+  }
+}
+const theyHave = ["after the person went on with it there", "after they took it there first of all", "while they do something there, which Fenir hasn't heard yet"]
+for (const late of ["before Fenir saw the browser move", "after that", "with its second try", "after the move was told twice", ...theyHave]) test(`what was given back in the app counts although the app is gone: it is heard ${late}`, { tags: ["browser.app", "browser.takeover"] }, async (t) => {
+  const h = await home(t), { ana } = h, inApp = holds(), here = holds(), app = await h.app(ana.secret, async (_s, what) => inApp(what)), typed = Promise.withResolvers<void>()
+  let fails = late === "with its second try" ? "handBack" : late === "after the move was told twice" ? "takeOver" : ""
+  h.runnerAsks.ask = async (_a, _r, _to, what: any) => {
+    if (what.do === fails && fails === "handBack") { fails = ""; throw new Error("not now") }
+    const done = here(what)
+    if (what.do === fails) { fails = ""; throw new Error("Its answer is lost") }
+    if (what.do === "input" && late === theyHave[2]) await typed.promise
+    return done
+  }
+  const text = { do: "text", text: "a" } as const, given = () => h.browser.given(ana.a, ana.chat, ana.me.session)
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  await h.browser.into(ana.a, ana.bot, ana.me.session)
+  await h.browser.act(ana.a, ana.chat, read)
+  h.chats.open(ana.a).prepare("UPDATE chats SET waits = 1 WHERE id = ?").run(ana.chat)
+  await app.close()
+  await until("it is gone", () => !h.appAsks.connected(ana.me.session))
+  const went = theyHave.includes(late)
+  if (late === theyHave[1]) await h.browser.takeOver(ana.a, ana.chat)
+  else if (late === "after the move was told twice") await assert.rejects(h.browser.turn(ana.a, ana.chat))
+  else if (late !== "before Fenir saw the browser move") assert.equal(await h.browser.turn(ana.a, ana.chat), "person")
+  const typing = late === theyHave[0] || late === theyHave[2] ? h.browser.input(ana.a, ana.chat, text) : undefined
+  if (late === theyHave[0]) assert.equal(await typing, true)
+  if (late === "with its second try") await assert.rejects(given())
+  assert.equal(await given(), went ? "person" : "bot")
+  assert.equal(here({ do: "turn" }), went ? "person" : "bot")
+  typed.resolve()
+  await typing
+})
+
+test("what was given back in one app takes the browser from nobody who had it somewhere else since", { tags: ["browser.app", "browser.takeover"] }, async (t) => {
+  const h = await home(t), { ana } = h, other = await h.signIn("Ana", "Another computer"), session = (await h.call(other, "GET", "/v1/me")).body.session, there = holds()
+  await h.app(other, async (_s, what) => there(what))
+  await until("the app", () => h.appAsks.connected(session))
+  h.chats.open(ana.a).prepare("UPDATE chats SET waits = 1 WHERE id = ?").run(ana.chat)
+  assert.equal(await h.browser.into(ana.a, ana.bot, session), true)
+  for (const from of [ana.me.session, session]) assert.equal(await h.browser.given(ana.a, ana.chat, from), "person", "it came from Fenir's own computer")
+  assert.equal(there({ do: "turn" }), "person")
 })
 
 test("it stays where it was if nobody knows whether it ended there, and can be asked for again", { tags: ["browser.app"] }, async (t) => {
