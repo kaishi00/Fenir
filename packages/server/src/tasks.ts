@@ -54,7 +54,7 @@ export type Start = { id: string; from: string; goal: string; title?: string | u
  * Tasks that a bot began by itself, to look at what is due, see follows/wakes.ts. They run beside the others, and what they come to is their own. All of it in the caller's transaction.
  * `may`: false if it is over. `ended`: an answer of it ended. Undefined if it goes on like any other task.
  */
-export type Wakes = { is(db: Db, chat: string): boolean; may(db: Db, chat: string): boolean; over(db: Db, chat: string, message: string): boolean; ended(db: Db, chat: string, message: string, end: End, stuck: boolean): true | undefined; waits(db: Db, chat: string): void; /** It ended in another way, such as the person's Stop. */ cut(db: Db, chat: string): void; /** What a task came to is for nobody any more. */ lost(db: Db, chat: string): boolean }
+export type Wakes = { is(db: Db, chat: string): boolean; may(db: Db, chat: string): boolean; over(db: Db, chat: string, message: string): boolean; ended(db: Db, chat: string, message: string, end: End, stuck: boolean): true | undefined; waits(db: Db, chat: string): void; /** It ended in another way. */ cut(db: Db, chat: string, by: "person" | "bot" | "fenir"): void; /** It asked the person something in this message. */ asks(db: Db, chat: string, message: string): void; /** Why a task that one began can't go on by itself. */ mayNot(db: Db, chat: string): string | undefined; /** What a task came to is for nobody any more. */ lost(db: Db, chat: string): boolean }
 export type Outcome = { title: string; state: Task["state"]; why: Task["why"]; text: string; outside: boolean; message?: string | undefined }
 /** For a task that is one of several. `what`: what its bot does once all have ended. `repair`: the bot goes on with a group without the person. `after`: those that it begins after, `anyway` also if one of them isn't done. `hurry`: the bot wants to know at once if it fails. */
 export type Next = { together: string; what: string; repair?: boolean; after?: string[]; anyway?: boolean; hurry?: boolean }
@@ -124,7 +124,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     }
     if (state === "stopped" || state === "failed") holdWaiting(db, chat)
     if (ended || (was.why === "limit") !== (why === "limit")) for (const g of db.prepare("SELECT id, chat FROM together WHERE id = (SELECT together FROM tasks WHERE chat = ?)").all(chat)) showLimit(db, g as { id: string; chat: string })
-    if (ended && isWake(db, chat)) wakes!.cut(db, chat)
+    if (ended && isWake(db, chat)) wakes!.cut(db, chat, doer)
     followTask(db, chat, doer, now())
     touch(db, chat)
     showAgain(db, chat)
@@ -427,13 +427,16 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       const t = rowOf(db, chat)
       if (!t || readersIn(db).has(chat)) return true
       if (isWake(db, chat)) return t.state === "running" && transaction(db, () => { const may = wakes!.may(db, chat), full = may && isFull(db, t); if (full) hold(db, t); return may && !full })
+      const not = t.state === "running" ? wakes?.mayNot(db, chat) : undefined
+      if (not !== undefined) { transaction(db, () => waits(db, chat, "model", { problem: not })); return false }
       if (t.state !== "running" || !isFull(db, t)) return t.state === "running"
       transaction(db, () => hold(db, t))
       return false
     },
     /** It asked the person something in the middle of a step. Until they answer, another one has its place. */
-    holds(a: Access, chat: string): void {
+    holds(a: Access, chat: string, message: string): void {
       const db = chats.open(a)
+      if (isWake(db, chat)) { transaction(db, () => wakes!.asks(db, chat, message)); chats.saved(a.space) }
       if (rowOf(db, chat)?.state !== "running") return
       transaction(db, () => put(db, chat, "waiting", "approval"))
       next(a)

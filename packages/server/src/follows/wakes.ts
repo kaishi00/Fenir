@@ -14,7 +14,7 @@ import { askedBefore, gotOutside, markOf } from "../outside.ts"
 import { takeBack } from "../schedules/store.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import type { Tasks, Wakes } from "../tasks.ts"
-import { comesAt, fail, finishedIn, isExact, isStale, newsFor, outcomeOf, settle, spaced, tried, wakeOf, type Wake } from "./look.ts"
+import { asksThere, comesAt, fail, finishedIn, isExact, isStale, newsFor, outcomeOf, rest, settle, spaced, tried, wakeOf, type Wake } from "./look.ts"
 import { finishTool, isWake, mayUse } from "./is.ts"
 import { isUnsure, newestSaid, packOf, sinceOf } from "./pack.ts"
 import { codeOf, followsUp, openIn, rowOf, type FollowRow } from "./store.ts"
@@ -105,6 +105,8 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
   }
   /** It came to nothing. What it would only have liked to do goes with it, since nobody would see why. */
   function lose(db: Db, w: Wake, busy?: { until?: number | undefined }): void { takeBack(db, w.chat, true); fail(db, w, now(), busy) }
+  /** The person's Stop. What it set stays, and what it would have liked to do goes. */
+  function stopped(db: Db, w: Wake): void { takeBack(db, w.chat, true); rest(db, w, now()) }
   const said = (db: Db, chat: string) => db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'person' LIMIT 1").get(chat) !== undefined
   const tidying = new Set<string>()
   /** Ends what can't count any more: looks, with the tasks that they started, and tasks for something that is gone or for a bot that follows up on nothing now. */
@@ -143,6 +145,7 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
       const w = wakeOf(db, chat)!, at = now()
       if (w.state !== "open") return true
       if (isStale(db, w)) { drop(db, w); return true }
+      if (end.state === "stopped") { stopped(db, w); tasks.settle(db, chat, "stopped"); return true }
       const failed = (): true => { lose(db, w, end.wait ? { until: end.until } : undefined); tasks.settle(db, chat, "failed"); return true }, input = finishedIn(db, message)
       if (input && end.state === "done") {
         // Between the last step and now the person can have said something too.
@@ -162,7 +165,16 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
       return true
     },
     waits(db, chat) { const w = wakeOf(db, chat)!; if (w.state === "open") { lose(db, w); tasks.settle(db, chat, "failed") } },
-    cut(db, chat) { const w = wakeOf(db, chat)!; if (w.state === "open") (isStale(db, w) ? undo : lose)(db, w) },
+    cut(db, chat, by) { const w = wakeOf(db, chat)!; if (w.state === "open") (isStale(db, w) ? undo : by === "person" ? stopped : lose)(db, w) },
+    asks(db, chat, message) { const w = wakeOf(db, chat); if (w?.state === "open") asksThere(db, w, message, now()) },
+    mayNot(db, chat) {
+      // What the person wrote to has their word for it.
+      const { account, parent, bot } = db.prepare("SELECT account, parent, bot FROM chats WHERE id = ?").get(chat) as { account: string | null; parent: string; bot: string }
+      if (mayUse(db, bot, account) || said(db, chat)) return undefined
+      const began = db.prepare("SELECT task FROM helps WHERE task IN (?, ?)").get(chat, parent)?.task as string | undefined // itself, or the one that it helps
+      if (began === undefined || said(db, began)) return undefined
+      return "Its bot may not use your plan by itself any more. Write to it here if it is to go on with that, or choose another model first."
+    },
     lost: (db, task) => db.prepare("SELECT 1 FROM helps WHERE task = ? AND follow NOT IN (SELECT id FROM follows)").get(task) !== undefined,
   }
   tasks.wakes(own)

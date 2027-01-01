@@ -45,6 +45,23 @@ test("what a bot would like to change after it looked by itself has its card at 
   await expect(button(page, "Set it")).toHaveCount(0)
 })
 
+test("what a bot asks while it looks by itself stands in the Bot Chat with the answers, and says afterwards what was answered", { tag: "@commands.ask" }, async ({ page, open }) => {
+  await on(page)
+  const question = { kind: "approval", id: "approval-1", of: "command", value: "echo one", title: "Run a command on this computer?", may: ["once"], answer: "open" }, sent: unknown[] = []
+  await page.route("**/v1/chats/chat-2/messages*", async (r) => {
+    if (r.request().method() !== "GET") return r.fallback()
+    const came = await r.fetch(), body = await came.json() as { messages: { from: string; did?: unknown }[] }, last = body.messages.findLastIndex((m) => m.from === "model")
+    await r.fulfill({ response: came, json: { ...body, messages: body.messages.map((m, i) => (i === last ? { ...m, from: "fenir", text: "It needs your answer.", did: [question], card: { kind: "task", task: "chat-9", title: "Follow-up", state: "waiting", why: "approval" } } : m)) } })
+  })
+  await page.route("**/v1/approvals/approval-1", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { approval: { ...question, answer: "once" } } }) })
+  await open("reminders", asked)
+  await expect(page.getByText("It asked you something first.")).toBeVisible()
+  await expect(page.getByRole("group", { name: "Fenir asks first" })).toContainText("echo one")
+  await button(page, "Run once").click()
+  await expect(page.getByText("You allowed it once.")).toBeVisible()
+  expect(sent).toEqual([{ answer: "once" }])
+})
+
 test("without a connection the yes isn't taken for given, and can be said again", { tag: "@remind.consent" }, async ({ page, open }) => {
   await on(page)
   const server = await open("reminders", asked)

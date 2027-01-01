@@ -183,7 +183,9 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
   function run(a: Access, db: Db, r: Row, due: number, at: number, tried = false): boolean {
     const job = valuesOf(r).job
     if (isHidden(db, r.id) || isAtWork(db, r.id)) return false
-    const id = runId(a.person, r.id, due), from = botChat(db, r.bot), model = job!.model ?? usual(a, r.bot, r.chat)
+    const id = runId(a.person, r.id, due), from = botChat(db, r.bot), can = [job!.model, usual(a, r.bot, r.chat)].filter((m) => !!m)
+    // What its bot set while it followed up on something uses a plan only as long as it may. Without another model it waits, see `mayNot`.
+    const model = can.find((m) => r.follow === null || tried || mayUse(db, r.bot, m.account)) ?? can[0] ?? null
     if (db.prepare("SELECT 1 FROM gone WHERE chat = ?").get(id)) return false
     // It is given what the last one had said, with that one's mark, see context.ts.
     const last = db.prepare("SELECT task, delivered FROM comings WHERE schedule = ? AND due < ? AND task IS NOT NULL AND how IN ('done', 'partly') ORDER BY due DESC LIMIT 1").get(r.id, due) as { task: string; delivered: number } | undefined, marked = last !== undefined && isMarked(db, last.task, 0, last.delivered)

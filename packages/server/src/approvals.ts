@@ -7,8 +7,6 @@
 import { randomUUID } from "node:crypto"
 import type { Did } from "@fenir/protocol"
 import { addDid, nextN, showAgain, titleFor, touch, type Chats } from "./chats.ts"
-import { Refused } from "./commands.ts"
-import { isWake } from "./follows/is.ts"
 import { unread } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 import type { Tasks } from "./tasks.ts"
@@ -28,8 +26,7 @@ const rows = "SELECT x.*, m.chat, c.bot FROM approvals x JOIN messages m ON m.id
 /** Asks the person, and gives a task's place to another meanwhile. `then` is done with their answer at once, before the task has its place again. */
 export type AskPerson = (a: Access, chat: string, message: string, q: Question, signal: AbortSignal, then?: (said: Said) => void) => Promise<Said>
 export const askPerson = (chats: Chats, approvals: Approvals, tasks: Pick<Tasks, "holds" | "placeFor">): AskPerson => async (a, chat, message, q, signal, then) => {
-  if (isWake(chats.open(a), chat)) throw new Refused("This needs the person's yes, and nobody sees a question from here. Start it with start_help: a task can ask them.")
-  const said = await approvals.ask(a, chat, message, q, signal, { waits: (on) => { if (on) tasks.holds(a, chat) } })
+  const said = await approvals.ask(a, chat, message, q, signal, { waits: (on) => { if (on) tasks.holds(a, chat, message) } })
   signal.throwIfAborted()
   try { then?.(said) } finally { await tasks.placeFor(a, chat, signal) }
   return said

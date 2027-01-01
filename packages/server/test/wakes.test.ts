@@ -1,15 +1,17 @@
 // A bot looks by itself at what is due: at the right moment, once, only as long as it is wanted, and without what was forgotten.
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
+import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
 import { EngineError, type AskRequest } from "@fenir/engine"
 import { parseFollows, type Follow, type Message } from "@fenir/protocol"
-import { until } from "../../runner/test/helpers.ts"
-import { askPerson } from "../src/approvals.ts"
+import { runLoop } from "../../runner/src/loop.ts"
+import { openRecords } from "../../runner/src/records.ts"
+import { folder, until } from "../../runner/test/helpers.ts"
+import { openPairing } from "../src/pairing.ts"
 import type { Tool } from "../src/answers.ts"
 import { estimate } from "../src/tokens.ts"
-import { openChats } from "../src/chats.ts"
 import { sinceOf } from "../src/follows/pack.ts"
 import { openIn } from "../src/follows/store.ts"
 import { whenOf } from "../src/follows/tool.ts"
@@ -52,6 +54,16 @@ async function setup(t: TestContext, o: Parameters<typeof app>[1] = {}) {
     quiet: () => pause(200),
   }
   return h
+}
+
+/** Her computer runs commands, once she says yes. */
+async function runs(t: TestContext, h: Awaited<ReturnType<typeof setup>>): Promise<void> {
+  const pairing = openPairing(h.a.server), secret = pairing.handOver("local"), closing = new AbortController(), records = openRecords(path.join(folder(t), "records"))
+  pairing.local(h.ana.person, "home", process.platform, "local")
+  h.a.db(h.ana).prepare("UPDATE bots SET commands = 'ask'").run()
+  const loop = runLoop({ address: h.a.base, secret, records, closing: closing.signal, log: () => {} })
+  t.after(async () => { closing.abort(); await loop })
+  await until("the computer", () => h.a.server.db.prepare("SELECT seen FROM runners").get()?.seen != null)
 }
 
 describe("something that is due", () => {
@@ -266,6 +278,23 @@ describe("off", () => {
     assert.deepEqual([await h.told(), (await h.a.ok(h.ana, "GET", "/v1/tasks")).tasks], [["Look 2."], []])
   })
 
+  test("without that yes a task that a look had started waits, until the person writes to it", async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>
+    h = await setup(t, { looks: (r, n) => (n === 1 ? { name: "start_help", input: { code: dueIn(r)[0], title: "Compare", goal: "say They work" } } : finish(r, "I compare them.")) })
+    await h.promise(h.home, "say Look tomorrow", { what: "The drivers", at: "2027-01-05" })
+    const db = h.a.db(h.ana)
+    db.exec("CREATE TRIGGER on_a_plan AFTER INSERT ON helps BEGIN UPDATE chats SET account = 'chatgpt' WHERE id = new.task; END") // as if its model were of a plan that it might use then
+    h.clock.now = at("2027-01-05T09:00")
+    await h.ended()
+    const task = db.prepare("SELECT task FROM helps").get()!.task as string, its = () => db.prepare("SELECT state, why FROM tasks WHERE chat = ?").get(task)
+    await until("it to wait", () => its()!.state === "waiting", 5000)
+    assert.deepEqual({ ...its() }, { state: "waiting", why: "model" })
+    assert.ok((await h.a.messages(h.ana, h.home)).some((m) => m.from === "fenir" && /may not use your plan by itself/.test(m.text)))
+    assert.equal(db.prepare("SELECT count(*) AS n FROM messages WHERE chat = ? AND sender = 'model'").get(task)!.n, 0)
+    await h.a.send(h.ana, task, "say Go on")
+    await until("its answer", () => Number(db.prepare("SELECT count(*) AS n FROM messages WHERE chat = ? AND sender = 'model'").get(task)!.n) > 0, 5000)
+  })
+
   test("a plan is only used after a yes for that bot", async (t) => {
     const h = await setup(t), id = await h.promise(h.home, "say Look tomorrow", { what: "The page", at: "2027-01-05" })
     h.a.db(h.ana).prepare("UPDATE bots SET follow_model = ?").run(JSON.stringify({ account: "chatgpt", model: "gpt-5.4" }))
@@ -361,7 +390,8 @@ describe("while it looks", () => {
     h.clock.now = at("2027-01-06T09:00")
     await until("the other", async () => (await h.told()).length === 1)
     await h.a.ok(h.ana, "POST", `/v1/tasks/${h.wakes()[0]!.chat}/stop`)
-    assert.deepEqual([h.wakes()[0]!.state, (await h.one(id))!.next], ["failed", at("2027-01-06T10:00")])
+    // It is theirs to say that it should be looked at again.
+    assert.deepEqual([h.wakes()[0]!.state, (await h.one(id))!.state, (await h.one(id))!.next], ["failed", "open", null])
   })
 
   test("with a busy model it looks again soon, and in time if it is only of use today", async (t) => {
@@ -424,21 +454,45 @@ describe("while it looks", () => {
     assert.deepEqual([await h.told(), (await h.one(id))!.state], [["It is out."], "resolved"])
   })
 
-  test("what needs the person's yes isn't asked from there, since nobody would see it", async (t) => {
+  for (const answer of ["once", "declined"] as const) test(`what needs the person's yes is asked in the Bot Chat, and it goes on once they answer: ${answer}`, { tags: ["commands.ask"] }, async (t) => {
     const says: string[] = []
-    const h = await setup(t, {
-      tools: (_, approvals) => [{ name: "shop", description: "Buys something.", work: true, input: { type: "object", properties: {} }, run: async (a, chat, _input, signal) => {
-        const db = h.a.server.space(a), m = db.prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)!.id as string
-        await askPerson(openChats(h.a.server), approvals, { holds: () => {}, placeFor: async () => {} })(a, chat, m, { of: "file", value: "x", title: "Buy it?", may: ["once"] }, signal)
-        return { text: "Bought." }
-      } }],
-      looks: (r, n) => { const last = r.messages.at(-1)!; if (last.from === "tool") says.push(last.text); return n === 1 ? { name: "shop", input: {} } : finish(r) },
-    })
+    const h = await setup(t, { looks: async (r, n) => { const last = r.messages.at(-1)!; if (last.from === "tool") says.push(last.text); await pause(10); return n === 1 ? { name: "run", input: { command: "echo bought" } } : finish(r, "That is done.") } })
+    await runs(t, h)
     await h.promise(h.home, "say Look tomorrow", { what: "The shop", at: "2027-01-05" })
     h.clock.now = at("2027-01-05T09:00")
+    const card = async () => (await h.a.messages(h.ana, h.home)).find((m): m is Fenir => m.from === "fenir" && m.card?.kind === "task"), asked = async () => { const d = (await card())?.did?.[0]; return d?.kind === "approval" ? d : undefined }
+    await until("the question", async () => (await asked())?.answer === "open")
+    const c = (await card())!.card!
+    assert.ok(c.kind === "task" && c.task === h.wakes()[0]!.chat && c.why === "approval")
+    assert.deepEqual([await h.told(), says], [[], []], "nothing was done yet")
+    assert.equal((await h.a.ok(h.ana, "POST", `/v1/approvals/${(await asked())!.id}`, { answer })).approval.answer, answer)
+    await until("the end", async () => (await h.told()).length === 1)
+    assert.match(says[0]!, answer === "once" ? /^exit 0/ : /said no/)
+    assert.deepEqual([(await asked())!.answer, h.wakes().map((w) => w.state)], [answer, ["told"]])
+  })
+
+  test("a question at night is there at once, and the notice of it comes in the morning", async (t) => {
+    const h = await setup(t, { looks: (r, n) => (n === 1 ? { name: "run", input: { command: "echo bought" } } : finish(r)) })
+    await runs(t, h)
+    await h.promise(h.home, "say Look at two", { what: "The shop", at: "2027-01-05T02:00" })
+    h.clock.now = at("2027-01-05T02:00")
+    await until("the question", async () => (await h.a.messages(h.ana, h.home)).some((m) => m.from === "fenir" && m.card?.kind === "task"))
+    assert.equal(h.a.db(h.ana).prepare("SELECT created FROM notices WHERE chat = ?").get(h.wakes()[0]!.chat)!.created, at("2027-01-05T09:00"))
+  })
+
+  test("a chat that is deleted while it looks doesn't keep it from ending", async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>, other = ""
+    h = await setup(t, { looks: async (r, n) => { if (n === 1) await h.a.ok(h.ana, "DELETE", `/v1/chats/${other}`); return finish(r, "The page is up.") } })
+    await h.promise(h.home, "say Look tomorrow", { what: "The page", at: "2027-01-05T09:00" })
+    h.clock.now = at("2027-01-05T08:59")
+    other = await h.open()
+    await h.a.send(h.ana, other, "say Something else")
+    await h.a.answered(h.ana, other)
+    // It was heard of before the look, so it isn't among what that was given to look at.
+    h.a.db(h.ana).prepare("UPDATE messages SET created = rowid WHERE chat = ?").run(other)
+    h.clock.now = at("2027-01-05T09:00")
     await h.ended()
-    assert.match(says[0]!, /needs the person's yes.*start_help/)
-    assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM messages WHERE did LIKE '%approval%'").get()!.n, 0)
+    assert.deepEqual([await h.told(), h.a.ai.looked.length], [["The page is up."], 1])
   })
 
   for (const what of ["before it asked", "while it asks", "after it ended"]) test(`a restart ${what} neither loses it nor tells it twice`, async (t) => {
@@ -663,6 +717,16 @@ describe("a bot that plans further while it looks", () => {
     h.clock.now = at(friday)
     await until("its run", () => db.prepare("SELECT count(*) AS n FROM comings WHERE schedule = ? AND delivered IS NOT NULL").get(one!.id)!.n === 1)
     assert.deepEqual((await h.a.messages(h.ana, h.home)).flatMap((m) => (m.from === "fenir" && m.card && ["task", "result"].includes(m.card.kind) ? [m.card.kind] : [])), ["task"])
+  })
+
+  test("its scheduled work leaves a plan that it may not use any more, and goes on with its bot's model", async (t) => {
+    const h = await plans(t, [set({ task: check })])
+    await h.look()
+    const db = h.a.db(h.ana)
+    db.exec(`UPDATE schedules SET job = json_set(job, '$.model', json('{"account":"chatgpt","model":"gpt-5.4"}')) WHERE follow IS NOT NULL`)
+    h.clock.now = at(friday)
+    await until("its run", () => db.prepare("SELECT 1 FROM comings WHERE delivered IS NOT NULL").get() !== undefined)
+    assert.deepEqual({ ...db.prepare("SELECT c.account, c.model, t.state FROM comings x JOIN chats c ON c.id = x.task JOIN tasks t ON t.chat = c.id").get() }, { ...mid, state: "done" })
   })
 
   test("off: its scheduled work asks no model", async (t) => {

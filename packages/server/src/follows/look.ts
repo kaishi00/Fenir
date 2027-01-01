@@ -35,7 +35,10 @@ const itemsOf = (db: Db, wake: string): Item[] => (db.prepare("SELECT follow, ve
 /** What the person did meanwhile that it hasn't heard of. It is heard of from here on, and what comes of the look hangs on that too. `outside`: files came with it. `ends`: it was about to end. */
 export function newsFor(db: Db, w: Wake, ends = true): { text: string; outside: boolean } | undefined {
   const items = itemsOf(db, w.chat).filter((i) => i.f.version !== i.version), zone = zoneNow(db), said: ReturnType<typeof saidSince> = []
-  if (!items.length && newestSaid(db, w.bot) === w.heard) return undefined
+  const newest = newestSaid(db, w.bot)
+  // What was heard last can have been deleted since.
+  if (newest < w.heard) db.prepare("UPDATE wakes SET heard = ? WHERE chat = ?").run(newest, w.chat)
+  if (!items.length && newest <= w.heard) return undefined
   for (const { f } of items) db.prepare("UPDATE wake_items SET version = ? WHERE wake = ? AND follow = ?").run(f.version, w.chat, f.id)
   let room = newsAtOnce
   for (const m of saidSince(db, w.bot, { row: w.heard }, 100)) { const text = cut(m.text, 400); if (said.length && (room -= estimate(text)) < 0) break; said.push({ ...m, text }) }
@@ -87,11 +90,11 @@ export function outcomeOf(db: Db, w: Wake, input: Record<string, unknown>, now: 
 /** Whether that is after its last day. */
 const isAfter = (db: Db, f: FollowRow, at: string): boolean => f.latest !== null && momentOf(at, zoneNow(db), morning) > f.latest
 /** When someone may be told: at night only of what can't wait until the morning. */
-function tellsAt(items: Came[], zone: string, now: number): number {
+function tellsAt(about: FollowRow[], zone: string, now: number): number {
   const hour = Temporal.Instant.fromEpochMilliseconds(now).toZonedDateTimeISO(zone).hour
   if (hour >= morning && hour < evening) return now
   const next = morningOf(now, zone, hour < morning ? 0 : 1)
-  return items.some((c) => c.told && c.f.latest !== null && c.f.latest < next) ? now : next
+  return about.some((f) => f.latest !== null && f.latest < next) ? now : next
 }
 
 /** Saves all that came of it. `answer`: that of the bot which said so. */
@@ -109,7 +112,7 @@ export function settle(db: Db, w: Wake, o: Outcome, answer: string, now: number)
     const home = db.prepare("SELECT parent FROM chats WHERE id = ?").get(w.chat)!.parent as string, { id } = fenirSays(db, home, { kind: "followed", wake: w.chat }, { now, text: o.message, outside })
     // What it set, and what it would like to change, which waits for their yes.
     for (const { schedule } of db.prepare("SELECT DISTINCT d.value ->> 'id' AS schedule FROM messages m, json_each(m.did) d WHERE m.chat = ? AND m.did IS NOT NULL AND d.value ->> 'kind' = 'schedule'").all(w.chat)) addDid(db, id, { kind: "schedule", id: schedule as string })
-    note(db, id, "done", tellsAt(o.items, zone, now))
+    note(db, id, "done", tellsAt(o.items.filter((c) => c.told).map((c) => c.f), zone, now))
   }
   close(db, w, o.message ? "told" : "quiet", now)
 }
@@ -144,6 +147,18 @@ export function fail(db: Db, w: Wake, now: number, busy?: { until?: number | und
     later.run({ 1: f.latest === null || at <= f.latest ? at : Math.min(f.latest, Math.max(now + hourMs / 60, Math.floor((now + f.latest) / 2))), 2: f.id })
   }
   close(db, w, "failed", now)
+}
+/** The person stopped it, so nobody looks at this again until something about it is said that has a new time. */
+export function rest(db: Db, w: Wake, now: number): void {
+  for (const { f } of itemsOf(db, w.chat)) if (isOpen(f)) db.prepare("UPDATE follows SET next = NULL, began = iif(began IS NULL, NULL, json_set(began, '$.next', NULL)), version = version + 1 WHERE id = ?").run(f.id)
+  close(db, w, "failed", now)
+}
+/** What it asks in the middle of a look stands in its Bot Chat, since no list has the look itself. */
+export function asksThere(db: Db, w: Wake, message: string, now: number): void {
+  const { parent, title } = db.prepare("SELECT parent, title FROM chats WHERE id = ?").get(w.chat) as { parent: string; title: string }, asked = db.prepare("SELECT id FROM approvals WHERE message = ? AND answer IS NULL ORDER BY rowid DESC LIMIT 1").get(message)!.id as string
+  const { id } = fenirSays(db, parent, { kind: "task", task: w.chat, title, state: "waiting", why: "approval" }, { now, text: "It is looking at something that it meant to come back to. For that it needs your answer." })
+  addDid(db, id, { kind: "approval", id: asked })
+  db.prepare("UPDATE notices SET created = ? WHERE message = ?").run(tellsAt(itemsOf(db, w.chat).map((i) => i.f), zoneNow(db), now), message)
 }
 /** Of the looks before this one, which is still open. */
 const failedInARow = (db: Db, follow: string): number => {

@@ -120,9 +120,10 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   if (card?.kind !== "task" && card?.kind !== "result") return null
   return <article className="reply">
     <p className="reply-name"><b>{card.title}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
-    <p className="small muted">{card.why === "person" ? "It needs an answer from you. Write to it there." : card.why === "unsaid" ? "It ended without saying whether all of it is done." : became[card.state]}</p>
+    <p className="small muted">{card.why === "person" ? "It needs an answer from you. Write to it there." : card.why === "approval" ? "It asked you something first." : card.why === "unsaid" ? "It ended without saying whether all of it is done." : became[card.state]}</p>
     {m.text && <Markdown text={m.text} live={false} />}
     {card.files && <MadeFiles of={card.files} />}
+    {m.did?.map((d) => d.kind === "approval" && <Approval key={d.id} of={d} bot={bot} here="task" />)}
     {card.kind === "result" && <Acts of={card} />}
     {(card.task !== null || (card.kind === "result" && card.schedule !== null)) && <div className="buttons links">{card.task !== null && <a className="text-button" {...linkToTask(card.task)}>Open the task</a>}
       {card.kind === "result" && card.schedule !== null && <a className="text-button" {...linkTo({ id: "soon", schedule: card.schedule })}>Its schedule</a>}</div>}
