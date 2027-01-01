@@ -385,7 +385,7 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "browser.turns": {
-    promise: "Two browsers run at once for everyone who shares Fenir's computer. The next one gets its turn once one has rested for a minute, and whoever waits sees why.",
+    promise: "As many of the bots' browsers run at once on Fenir's computer as fit into its memory, or as the owner says. The next one gets its turn once one has rested for a minute, and whoever waits sees why.",
   },
   "browser.takeover": {
     promise: "A person watches a bot's browser and takes it over at once. Nothing the bot had planned happens afterwards: it sees the page as it is then, and decides anew.",

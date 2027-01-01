@@ -522,11 +522,11 @@ export const webServices = ["parallel", "searxng"] as const
 /**
  * How bots search the web, as this person sees it. `limit`: searches a day for each person. `today`, `month`: how often theirs searched, `month` in the
  * last 30 days. `note`: what to know before turning it on. `owner`: the rest, which only the owner gets. `key`: the end of Parallel's, null without one.
- * `home`: networks that are home too. `people`: how often those of each person searched, never what for.
+ * `home`: networks that are home too. `browsers`: how many of the bots' browsers run at once on Fenir's computer, null for no fixed number. `people`: how often those of each person searched, never what for.
  */
 export type Web = {
   on: boolean; service: (typeof webServices)[number]; limit: number | null; today: number; month: number; note: string
-  owner: { key: string | null; searxng: string | null; firecrawl: string | null; home: string[]; people: { person: string; today: number; month: number }[] } | null
+  owner: { key: string | null; searxng: string | null; firecrawl: string | null; home: string[]; browsers: "auto" | number | null; people: { person: string; today: number; month: number }[] } | null
 }
 export function parseWeb(x: unknown): Web {
   const w = object(x, "web"), or = <T>(v: unknown, f: (v: unknown) => T): T | null => (v === null ? null : f(v))
@@ -536,7 +536,7 @@ export function parseWeb(x: unknown): Web {
     on: w.on, service: oneOf(w.service, "service", webServices), limit: or(w.limit, (v) => integer(v, "limit")), ...counts(w), note: text(w.note, "note"),
     owner: or(w.owner, (y) => {
       const o = object(y, "owner"), some = (k: "key" | "searxng" | "firecrawl") => or(o[k], (v) => text(v, k))
-      return { key: some("key"), searxng: some("searxng"), firecrawl: some("firecrawl"), home: list(o.home, "home", (n) => text(n, "network")), people: list(o.people, "people", (z) => { const p = object(z, "person"); return { person: id(p.person, "person"), ...counts(p) } }) }
+      return { key: some("key"), searxng: some("searxng"), firecrawl: some("firecrawl"), home: list(o.home, "home", (n) => text(n, "network")), browsers: o.browsers === undefined || o.browsers === "auto" ? "auto" : or(o.browsers, (v) => integer(v, "browsers")), people: list(o.people, "people", (z) => { const p = object(z, "person"); return { person: id(p.person, "person"), ...counts(p) } }) }
     }),
   }
 }

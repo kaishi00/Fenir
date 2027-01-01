@@ -13,7 +13,8 @@ import type { Tasks } from "./tasks.ts"
 import { writingIn } from "./web/pages.ts"
 
 const does = ["open", "read", "find", "click", "type", "choose", "key", "scroll", "back", "tab", "close", "attach", "ask", "look"] as const
-const longest = 10_000, off = "This bot may not use a browser. The person can change that in the bot's settings."
+/** What one step can type. More at once would be more than the connection to the browser takes. */
+const longest = 10_000, longestTyped = 200_000, off = "This bot may not use a browser. The person can change that in the bot's settings."
 
 /** It may unless its person said no. */
 export const mayBrowse = (db: Db, chat: string): boolean => db.prepare("SELECT 1 FROM bots b JOIN chats c ON c.bot = b.id WHERE c.id = ? AND b.browser IS NOT 0").get(chat) !== undefined
@@ -39,7 +40,8 @@ export function actOf(input: Record<string, unknown>): Act {
     case "click": return { ...page, do: "click", ref: words("ref") }
     case "type": {
       const { text } = input
-      if (typeof text !== "string" || text.length > longest) throw new Refused("`type` needs `text`. An empty one clears the field.")
+      if (typeof text !== "string") throw new Refused("`type` needs `text`. An empty one clears the field.")
+      if (text.length > longestTyped) throw new Refused(`\`type\` takes at most ${longestTyped} characters at once. If the page takes files, give it this as one with \`attach\`.`)
       return { ...page, do: "type", ref: words("ref"), text, ...(input.enter === true ? { enter: true } : {}) }
     }
     case "choose": return { ...page, do: "choose", ref: words("ref"), option: words("text") }

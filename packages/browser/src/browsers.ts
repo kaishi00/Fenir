@@ -64,7 +64,7 @@ export type Touch = { text: string } | { key: string } | { press: true }
 type Stander = { send(s: Stand): void; busy: boolean; late: boolean }
 type Watcher = { send(p: Picture): Promise<void> | void; busy: boolean; late: boolean }
 /** `wants`: what it is about to open again. `at`: the screen it is on, which a page can change without another document. */
-type Tab = { page: Page; target: string | undefined; cdp: CDPSession | undefined; dialog: Dialog | undefined; wants: string | undefined; at: string }
+type Tab = { page: Page; target: string | undefined; cdp: CDPSession | undefined; dialog: Dialog | undefined; wants: string | undefined; at: string; /** A page opened it by itself. */ byPage: boolean }
 type Chat = {
   id: string; tabs: Tab[]; at: number; page: number; turn: "bot" | "person"
   /** Goes up at every takeover, so that whatever waited knows of it, also if the browser was given back since. */
@@ -114,10 +114,15 @@ async function siteOf(frame: Frame | null): Promise<string | undefined> {
 }
 
 const botId = /^[\w-]{1,64}$/
-const mostTabs = 8
-/** How many files that nobody took yet a chat has at most, so that a page can't fill the computer. */
-const mostWaiting = 10
-const tooMany = `The page offered too many files at once. Only ${mostWaiting} are kept at a time, and the others weren't saved.`
+/** How many tabs that pages opened by themselves a chat has at most. A page can open any number. The bot and the person open as many as they want. */
+const mostByPages = 8
+/** How much of a text is typed in one go. */
+const inPieces = /[^]{1,2000}/gu
+/** How many tabs load at once when a browser starts again. */
+const loadsAtOnce = 4
+/** How many files wait at most until the bot's step ends and they are fetched, and what stays free on the disk. A page can offer any number. */
+const mostWaiting = 100, leastFree = 1 << 30
+const tooMany = `The page offered too many files at once. Only ${mostWaiting} are kept at a time, and the others weren't saved.`, noRoom = "The computer that the browser runs on has almost no room left on its disk, so what the page offered wasn't saved."
 /** How many notes the bot gets with a page. A page can cause any number of them. */
 const mostNotes = 20
 /** How long the bot waits for a download before it goes on without it. */
@@ -176,7 +181,7 @@ function wentWrong(e: unknown, acted: boolean): { done: "no" | "unknown"; why: s
 
 /** `mostFile`: how many bytes a download can have. `most`: how many run at once. `idleMs`: how long one runs that nobody uses. `start`: what starts a bot's browser, if not Chromium in a box. */
 export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; mostFile?: number; restMs?: number; holdMs?: number; quietMs?: number; program?: string; start?: (bot: string, own: string) => Promise<BrowserContext> } = {}) {
-  const { mostFile = 25 << 20, most = 2, idleMs = 10 * 60_000, restMs: rest = restMs, holdMs = 10 * 60_000, quietMs: calm = quietMs } = o
+  const { mostFile = 25 << 20, most = Infinity, idleMs = 10 * 60_000, restMs: rest = restMs, holdMs = 10 * 60_000, quietMs: calm = quietMs } = o
   const browsers = new Map<string, Browser>(), secrets = new Map<string, Secrets>()
   const over = new AbortController()
   let starting: Promise<unknown> = Promise.resolve()
@@ -227,13 +232,13 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
 
   // Tabs
 
-  async function adopt(b: Browser, c: Chat, page: Page, inFront = true, wants?: string): Promise<void> {
+  async function adopt(b: Browser, c: Chat, page: Page, inFront = true, wants?: string, byPage = false): Promise<void> {
     if (c.gone) { await page.close().catch(() => {}); return }
     if (c.tabs.some((t) => t.page === page)) return
-    if (c.tabs.length >= mostTabs) { c.notes.push(`A page wanted to open another tab, but ${mostTabs} are open already.`); await page.close().catch(() => {}); return }
-    const tab: Tab = { page, target: undefined, cdp: undefined, dialog: undefined, wants, at: screen(page.url()) }
+    if (byPage && c.tabs.filter((t) => t.byPage).length >= mostByPages) { const why = `Pages opened ${mostByPages} tabs by themselves, and want to open more. Close some of those, or open the address yourself.`; if (!c.notes.includes(why)) c.notes.push(why); await page.close().catch(() => {}); return }
+    const tab: Tab = { page, target: undefined, cdp: undefined, dialog: undefined, wants, at: screen(page.url()), byPage }
     c.tabs.push(tab)
-    page.on("popup", (p) => void adopt(b, c, p))
+    page.on("popup", (p) => void adopt(b, c, p, true, undefined, true))
     // When the whole browser ends, its tabs close first. Those are opened again, so this waits to see which it is.
     page.on("close", () => { setTimeout(() => lose(b, c, tab), 50) })
     page.on("framenavigated", (f) => {
@@ -276,6 +281,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const never = () => void download.cancel().catch(() => {}).then(() => download.delete()).catch(() => {})
     if (c.gone || c.turn === "person") return never()
     if (c.files.size + c.coming.size >= mostWaiting) { if (!c.notes.includes(tooMany)) c.notes.push(tooMany); return never() }
+    const { bavail, bsize } = fs.statfsSync(b.own)
+    if (bavail * bsize < leastFree) { if (!c.notes.includes(noRoom)) c.notes.push(noRoom); return never() }
     let large = false, several = false
     // Chromium doesn't say how much there is of which. More than one at a time is rare, and then all of them end.
     const watching = setInterval(() => {
@@ -436,23 +443,22 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     return start
   }
 
+  /** Opens what a tab is to show again, unless it does already. */
+  const wanted = async (t: Tab): Promise<void> => { const { wants } = t; if (wants && !t.page.isClosed()) await t.page.goto(wants, { timeout: loadMs, waitUntil: "domcontentloaded" }).catch(() => {}) }
   /** The chat's tabs, open again if the browser was stopped since. */
   async function ready(b: Browser, c: Chat): Promise<BrowserContext> {
     const context = await contextOf(b)
     if (c.gone) throw new NoBrowser("This chat is gone.")
     c.open ??= (async () => {
-      const k = b.kept.get(c.id), open = k?.open.slice(0, mostTabs) ?? []
+      const k = b.kept.get(c.id), open = k?.open ?? []
       if (!open.length) return
       c.opening = true
       try {
-        const loads: Promise<unknown>[] = []
-        for (const address of open) {
-          const page = await context.newPage(), web = webAddress(address)
-          await adopt(b, c, page, false, web)
-          loads.push(web ? page.goto(web, { timeout: loadMs, waitUntil: "domcontentloaded" }).catch(() => {}) : Promise.resolve())
-        }
+        for (const address of open) await adopt(b, c, await context.newPage(), false, webAddress(address))
         c.at = Math.min(k!.at, c.tabs.length - 1)
-        await loads[c.at]
+        const first = c.tabs[c.at]!, rest = c.tabs.filter((t) => t !== first)
+        await wanted(first)
+        for (let i = 0; i < loadsAtOnce; i++) void (async () => { for (let t; (t = rest.shift());) await wanted(t) })()
         c.notes.push("The browser was closed since, and its pages were opened again. What was typed but not sent is gone.")
       } finally { c.opening = false }
       next(b, c)
@@ -497,7 +503,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (c.page !== number && tries < 3) continue // it became another page meanwhile
       const last = c.read && { ...c.read, lines: c.read.lines.map((l) => s.hide(l)) }, same = how.after && last?.number === number ? changed(last.lines, lines) : undefined
       c.read = { number, lines }
-      const all = c.notes.splice(0), notes = all.slice(0, mostNotes).map((n) => s.hide(n).slice(0, 600)), several = c.tabs.length > 1 ? [`Tabs: ${c.tabs.map((t, i) => `${i + 1} ${s.hideIn(t.page.url()).slice(0, 80)}${i === c.at ? " (in front)" : ""}`).join(", ")}`] : []
+      const all = c.notes.splice(0), notes = all.slice(0, mostNotes).map((n) => s.hide(n).slice(0, 600)), several = c.tabs.length > 1 ? [`Tabs: ${c.tabs.map((t, i) => `${i + 1} ${s.hideIn(t.page.url()).slice(0, c.tabs.length > 10 ? 40 : 80)}${i === c.at ? " (in front)" : ""}`).join(", ")}`] : []
       // If it still changes, this has the number of what was read. Acting on it is refused then.
       return { number, text: [
         `Page ${number}: ${s.hide(title).slice(0, 200)}`, s.hideIn(page.url()).slice(0, 500), ...several, ...notes, ...(all.length > mostNotes ? [`${all.length - mostNotes} more things like these happened.`] : []), "",
@@ -578,7 +584,6 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const no = (why: string) => ({ done: "no" as const, why }), yes = { done: "yes" as const }
     if (signal.aborted) return no("This was stopped.")
     if (a.do === "open") {
-      if (a.tab === "new" && c.tabs.length >= mostTabs) return no(`${mostTabs} tabs are open already. Close one first.`)
       if (a.tab === "new" || !front(c)) await adopt(b, c, await context.newPage())
       const tab = front(c)
       if (!tab) return no("No page is open.")
@@ -602,7 +607,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const other = c.tabs[a.tab - 1]
       if (!other) return no("There is no such tab.")
       if (a.do === "close") { await other.page.close(); lose(b, c, other) }
-      else { c.at = a.tab - 1; next(b, c); await cast(c) }
+      else { c.at = a.tab - 1; next(b, c); await wanted(other); await cast(c) }
       return yes
     }
     const options = { timeout: actMs, signal }
@@ -623,7 +628,10 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
           case "click": return page.locator(`aria-ref=${a.ref}`).click(options)
           case "type": {
             const field = page.locator(`aria-ref=${a.ref}`)
-            await field.fill(a.text, options)
+            // Cut between characters, never inside one.
+            const first = a.text.match(inPieces)?.[0] ?? "", rest = a.text.slice(first.length)
+            await field.fill(first, options)
+            if (rest) { acted = true; await typeRest(page, field, rest, signal) }
             if (a.enter) { acted = true; await field.press("Enter", options) }
             return
           }
@@ -652,6 +660,23 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       }, signal)
       return elsewhere ? no("The page got no file, because what asked for it belongs to another site. It was pressed, though.") : yes
     } catch (e) { return wentWrong(e, acted) }
+  }
+
+  /** The rest of a long text. A field takes it at once, since Chromium needs longer for each line that is there already. An editor gets it in pieces. */
+  async function typeRest(page: Page, field: Locator, rest: string, signal: AbortSignal): Promise<void> {
+    const taken = await field.evaluate((e, more) => {
+      if (!(e instanceof HTMLTextAreaElement || e instanceof HTMLInputElement) || e.selectionEnd === null) return false
+      const room = e.maxLength < 0 ? more.length : Math.max(0, e.maxLength - e.value.length)
+      e.setRangeText(more.slice(0, room), e.value.length, e.value.length, "end")
+      e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: more.slice(0, room) }))
+      return true
+    }, rest, { timeout: actMs, signal })
+    if (taken) return
+    for (const piece of rest.match(inPieces)!) {
+      signal.throwIfAborted()
+      if (!await field.evaluate((e) => { const at = (e.getRootNode() as Document | ShadowRoot).activeElement; return !!at && (e.contains(at) || at.contains(e)) }, undefined, { timeout: actMs, signal })) throw new Error("The page took the cursor away in the middle of the text.")
+      await page.keyboard.insertText(piece)
+    }
   }
 
   /** Whether the page in front asks the person to sign in, or for something like it. A page that doesn't answer may. */

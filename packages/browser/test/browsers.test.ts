@@ -92,6 +92,35 @@ describe("a bot uses a page", real, () => {
     const back = await b.act("nova", "c1", { do: "close", tab: 2, page: popped.page!.number })
     assert.match(back.page!.text, /First/)
   })
+
+  test("a bot opens as many tabs as it wants, and they are all there after a restart, but a page can't go on opening them", { tags: ["browser.use"] }, async (t) => {
+    const p = await person(t, (q, r) => { r.end(q.url === "/many" ? `<title>Many</title><button onclick="for (let i = 0; i < 12; i++) window.open('/pop' + i)">Open</button>` : `<title>Page ${q.url}</title>`) })
+    let b = p.browsers
+    let d = await b.act("nova", "c1", { do: "open", address: "http://site.test/t1" })
+    for (let i = 2; i <= 10; i++) d = await b.act("nova", "c1", { do: "open", address: `http://site.test/t${i}`, tab: "new", page: d.page!.number })
+    assert.match(d.page!.text, /Page \/t10[^]*Tabs: 1 [^]*, 10 http:\/\/site\.test\/t10 \(in front\)/)
+    await b.close()
+    b = p.open()
+    d = await b.act("nova", "c1", { do: "read" })
+    d = await b.act("nova", "c1", { do: "tab", tab: 2, page: d.page!.number })
+    assert.match(d.page!.text, /Page \/t2\n[^]*, 10 http:\/\/site\.test\/t10/)
+    d = await b.act("nova", "c2", { do: "open", address: "http://site.test/many" })
+    await b.act("nova", "c2", { do: "click", ref: ref(d.page!.text, /Open/), page: d.page!.number })
+    await pause(1500)
+    const after = (await b.act("nova", "c2", { do: "read" })).page!.text
+    assert.match(after, /, 9 http/)
+    assert.doesNotMatch(after, /, 10 http/)
+  })
+
+  test("a long text is typed in one step, into a field and into an editor", { tags: ["browser.use"] }, async (t) => {
+    const p = await person(t, { "/": `<textarea aria-label=Text oninput="document.title = this.value.length + this.value.slice(-9, -1)"></textarea>`, "/editor": `<div contenteditable role=textbox aria-label=Text oninput="document.title = this.innerText.replaceAll('\\n', '').length + this.innerText.trim().slice(-5)"></div>` }), b = p.browsers
+    const d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    const typed = await b.act("nova", "c1", { do: "type", ref: ref(d.page!.text, /Text/), text: "Grüße ☕\n".repeat(25_000), page: d.page!.number })
+    assert.match(typed.page!.text, /^Page \d+: 200000 ?Grüße ☕/)
+    const e = await b.act("nova", "c1", { do: "open", address: "http://site.test/editor", page: typed.page!.number })
+    const long = await b.act("nova", "c1", { do: "type", ref: ref(e.page!.text, /Text/), text: `${"Grüße ☕ ".repeat(2500)}Ende.`, page: e.page!.number })
+    assert.match(long.page!.text, /^Page \d+: 20005Ende\./)
+  })
 })
 
 describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
@@ -478,13 +507,15 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
   })
 
   test("of too many at once some are kept, the bot hears it once, and nothing of the rest stays", async (t) => {
-    const p = await person(t, (q, r) => { if (q.url!.startsWith("/f")) return void r.setHeader("content-disposition", "attachment; filename=f.txt").end("x"); r.end(`<script>for (let i = 0; i < 40; i++) setTimeout(() => { const a = document.createElement("a"); a.href = "/f" + i; a.download = "f" + i + ".txt"; a.click() }, i * 30)</script><p>Many</p>`) }), b = p.browsers
-    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
-    await pause(2500)
+    const p = await person(t, (q, r) => { if (q.url!.startsWith("/f")) return void r.setHeader("content-disposition", "attachment; filename=f.txt").end("x"); r.end(`<script>for (let i = 0; i < 140; i++) setTimeout(() => { const f = document.createElement("iframe"); f.src = "/f" + i; document.body.append(f) }, i * 20)</script><p>Many</p>`) }), b = p.browsers
+    const first = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    const kept = () => fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")).length
+    await until("the first hundred", () => kept() >= 100, 30_000)
+    await pause(1500)
     const d = await b.act("nova", "c1", { do: "read" })
-    assert.equal(d.files?.length, 10)
-    assert.equal(d.page!.text.split("too many files").length, 2)
-    await until("only those", () => fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")).length === 10)
+    assert.equal(d.files?.length, 100)
+    assert.equal(`${first.page!.text}${d.page!.text}`.split("too many files").length, 2)
+    await until("only those", () => fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")).length === 100)
   })
 
   test("a name is hidden as soon as it is known to be secret, and a browser with files waiting isn't stopped for another", async (t) => {

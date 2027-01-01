@@ -47,9 +47,9 @@ function parsePicture(x: unknown): Picture {
   }
 }
 
-export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "runnerOf" | "preparing" | "platform">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[] = () => [], appAsks?: Pick<RunnerAsks, "ask" | "connected" | "of">, now: () => number = Date.now) {
-  /** `home`: what else is home, as the owner says. */
-  const send = (a: Access, runner: string, what: object, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home() }, how)
+export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "runnerOf" | "preparing" | "platform">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[] = () => [], appAsks?: Pick<RunnerAsks, "ask" | "connected" | "of">, now: () => number = Date.now, atOnce: () => number | "auto" | null = () => "auto") {
+  /** `home`: what else is home, as the owner says. `atOnce`: how many browsers run at once there, as they say. */
+  const send = (a: Access, runner: string, what: object, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home(), ...(atOnce() === "auto" ? {} : { atOnce: atOnce() }) }, how)
   /** The bots whose browser is in an app, by space and bot: which one. And what is known of how busy each is. */
   const inApp = new Map<string, string>(), doing = new Map<string, { now: number; last: number }>(), keyOf = (a: Access, bot: string) => `${a.space} ${bot}`
   const appOf = (a: Access, bot: string): string | undefined => {

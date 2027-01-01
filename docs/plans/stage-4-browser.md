@@ -49,8 +49,8 @@ Profiles and pages of deleted bots and chats are removed at once, or before the 
   2026-12-31). The person can watch, take over or stop it at any moment, and turn its browser off.
 - What a page offers for download becomes a file below the bot's answer, of any kind and up to 25 MB, as for files that a
   person adds. The browser's process takes it in, the server fetches it in pieces, and then it is gone from there. The bot
-  reads it by its code with `read`, if Fenir can read that kind, and what is in it counts as what the page says. At most
-  ten wait at once, so that a page can't fill the computer. What the bot must not read on a page is hidden from it in the
+  reads it by its code with `read`, if Fenir can read that kind, and what is in it counts as what the page says. So
+  that a page can't fill the computer, at most 100 wait at once, and none is taken in when less than 1 GB is free there. What the bot must not read on a page is hidden from it in the
   file's text too. The person's file stays as it came. A slow one comes with the bot's next look at the page.
 - With `attach` a bot gives a page a file by its code or name: one that its person gave it, that it made or that it
   downloaded, never another person's or another bot's. It works for a file field and for a button that opens one.
@@ -85,10 +85,15 @@ Profiles and pages of deleted bots and chats are removed at once, or before the 
   lets it go on: Fenir tells it to read the page first, which counts as no word of the person's. It doesn't go on if the
   person stopped it or turned its browser off meanwhile, or if its task has ended.
 
-- Two browsers run at once for everyone who shares Fenir's own computer, and two more for its owner, whose bots have a runner
-  of their own. The next one waits its turn, first come first served. One that nobody has used for a minute is stopped for
+- As many browsers run at once on Fenir's own computer as fit into a quarter of its memory, at 350 MB each and two at least
+  (Eric, 2027-01-01: no fixed number, and the host is never at risk). The owner sets another number, or none, in Settings.
+  Whatever is set, no further one starts when the memory is almost used up. The owner's bots have a runner of their own, so
+  theirs are counted apart from everyone else's. The next one waits its turn, first come first served. One that nobody has used for a minute is stopped for
   it, and its pages are there again when it is next used. Whoever waits sees why, in the chat and in the live view, and
   waits until one is free. A page that someone watches counts as used.
+- A bot and its person open as many tabs as they want. Only tabs that pages open by themselves are limited, to eight a chat,
+  because a page can open any number. When a browser starts again, four of its tabs load at a time, the one in front first.
+- `type` takes up to 200,000 characters in one step. Anything longer goes to the page as a file.
 
 ## Still to come
 
