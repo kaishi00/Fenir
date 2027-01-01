@@ -85,6 +85,9 @@ summary::-webkit-details-marker { display: none; }
 /* What went wrong is yours to settle, so it has that color. Nothing here is red. */
 .problem { color: var(--turn-text); font-weight: 500; }
 .problem:empty { display: none; }
+/* It failed by itself, and isn't about what someone just typed. */
+.broken { color: var(--broken-text); font-weight: 500; }
+.broken:empty { display: none; }
 
 @media (max-width: 760px) {
   body { font-size: 1rem; }
@@ -97,6 +100,7 @@ summary::-webkit-details-marker { display: none; }
   *, ::before { transition: none !important; animation: none !important; }
 }
 @media (forced-colors: active) {
+  .count { border: 1px solid; }
   [data-chosen]::before { border: 2px solid Highlight; }
   .button, .input { border: 1px solid ButtonBorder; }
   .input:focus { outline: 2px solid Highlight; }

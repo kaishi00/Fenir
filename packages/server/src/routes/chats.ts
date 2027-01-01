@@ -78,7 +78,7 @@ function wayIn(b: Record<string, unknown>): [How, string | undefined] {
   const how = b.how === undefined ? "steer" : oneOf(b.how, "how", hows)
   return [how, how === "interrupt" ? id(b.answer, "answer") : undefined]
 }
-/** `zone`: where the person is, such as Europe/Berlin. The model hears which day it is there. `files`: the IDs of those that go with it. They can still be on their way. */
+/** `zone`: where the person is, such as Europe/Berlin. The model hears what day and time it is there. `files`: the IDs of those that go with it. They can still be on their way. */
 route("message-send", "POST", "/v1/chats/:chat/messages", (c) => {
   const a = account(c), b = object(c.body, "body"), zone = parseZone(b.zone), at = c.now()
   const sent = c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text"), zone, b.files === undefined ? [] : list(b.files, "files", (x) => id(x, "file")), ...wayIn(b))

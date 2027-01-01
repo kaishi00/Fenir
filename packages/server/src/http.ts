@@ -6,7 +6,7 @@ import { EngineError, type Asker, type Provider } from "@fenir/engine"
 import { Told } from "@fenir/protocol"
 import { openAccounts, type Accounts } from "./accounts.ts"
 import { asksOf, openAnswers, type Answers, type Tool } from "./answers.ts"
-import { openApprovals, type Approvals } from "./approvals.ts"
+import { askPerson, openApprovals, type Approvals } from "./approvals.ts"
 import { openViews, type Views } from "./views.ts"
 import { openBrowser, type BrowserOf } from "./browser.ts"
 import { browserTool } from "./browser-tool.ts"
@@ -153,10 +153,10 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   }, o)
   const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now, (person) => updates.tell("tasks", person))
   const push = openWebPush(server, o), notices = openNotices(server, people, chats, { ...o, transports: [push, ...o.transports ?? []] })
-  const schedules = openSchedules(server, chats, { ...o, tell: (person) => updates.tell("schedules", person), came: notices.now })
+  const schedules = openSchedules(server, chats, tasks, { ...o, tell: (person) => updates.tell("schedules", person), came: notices.now })
   const follows = openFollows(chats, o)
   const forTasks = taskTools(chats, tasks, approvals, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true))) // a task without tools could do nothing that an answer can't
-  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, o.now), ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, commands, () => kept), commandTool(server, chats, commands, pairing, approvals, tasks, () => long, o), makeTool(() => kept)], tools: Tool[] = [...(o.tools?.(own, long, approvals) ?? own), endTask(chats)]
+  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, o.now), ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, commands, () => kept, askPerson(approvals, tasks)), commandTool(server, chats, commands, pairing, approvals, tasks, () => long, o), makeTool(() => kept)], tools: Tool[] = [...(o.tools?.(own, long, approvals) ?? own), endTask(chats)]
   const skills = openSkills(chats, () => new Set(tools.map((t) => t.name).filter((n) => n !== "search_web" || onWeb.on())), (person) => updates.tell("skills", person), o.now)
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),

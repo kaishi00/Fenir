@@ -9,6 +9,7 @@ import type { Did } from "@fenir/protocol"
 import { addDid, nextN, showAgain, titleFor, touch, type Chats } from "./chats.ts"
 import { unread } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
+import type { Tasks } from "./tasks.ts"
 
 type Shown = Extract<Did, { kind: "approval" }>
 /** `value`: exactly what it is for, never a pattern. Several sites have a space between them, and each is allowed by itself. `title`: what the person reads. `may`: which kinds of yes there are, besides no. */
@@ -21,6 +22,15 @@ export const closing = new Error("The server stops")
 export type Row = { id: string; message: string; chat: string; bot: string; of: Shown["of"]; value: string; title: string; may: string; answer: Said | null; part: number | null; later: string | null; goes: number }
 
 const rows = "SELECT x.*, m.chat, c.bot FROM approvals x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat"
+
+/** Asks the person, and gives a task's place to another meanwhile. `then` is done with their answer at once, before the task has its place again. */
+export type AskPerson = (a: Access, chat: string, message: string, q: Question, signal: AbortSignal, then?: (said: Said) => void) => Promise<Said>
+export const askPerson = (approvals: Approvals, tasks: Pick<Tasks, "holds" | "placeFor">): AskPerson => async (a, chat, message, q, signal, then) => {
+  const said = await approvals.ask(a, chat, message, q, signal, { waits: (on) => { if (on) tasks.holds(a, chat) } })
+  signal.throwIfAborted()
+  try { then?.(said) } finally { await tasks.placeFor(a, chat, signal) }
+  return said
+}
 
 export function openApprovals(chats: Chats, now: () => number = Date.now) {
   /** By space and ID. One that is open and isn't here waited when the server stopped. */

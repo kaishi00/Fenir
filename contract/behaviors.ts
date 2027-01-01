@@ -94,6 +94,9 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Fenir answers what a person writes, one after the other, and they can stop an answer and keep what is there.",
     joined: true,
   },
+  "chat.time": {
+    promise: "A bot knows the day, the time and the time zone where the person is whenever it begins to answer or goes on with a task, and when something was sent earlier than that. It asks nobody for it.",
+  },
   "chat.steer": {
     promise: "What a person writes while their bot is working is in its very next request, and nothing the bot did is cut off or lost.",
     joined: true,
@@ -158,6 +161,16 @@ export const behaviors: Record<string, Behavior> = {
   },
   "remind.consent": {
     promise: "A bot sets or changes a reminder by itself only if the person asked for it in their own words. Otherwise they are asked, and nothing counts before they agree.",
+  },
+  "schedule.run": {
+    promise: "A scheduled task begins once each time it is due, one at a time. What came of it is in Inbox as a conversation to go on with, or in the chat that the person chose, once. One that failed or needs them is in Inbox in any case. A plan is only used for it if the person picked it for that. One that fails three times in a row is paused, and they can have one done at once.",
+    joined: true,
+  },
+  "schedule.quiet": {
+    promise: "A scheduled task that is to tell only what is new knows what it said last. When there is nothing to tell, the person doesn't hear of it, and one that is to tell once ends after it did.",
+  },
+  "schedule.act": {
+    promise: "Nobody but the person decides that a bot acts on what came of a scheduled task. Without that no model is asked, and a bot that acts does it once, treats the result as information, and sets off nothing further.",
   },
   "task.run": {
     promise: "A bot does long work in a task of its own, several of a person's at once, and what comes of it arrives in the chat that it belongs to, once: done, partly done with what is missing, or what it needs from them.",
@@ -367,6 +380,13 @@ export const behaviors: Record<string, Behavior> = {
   "browser.files": {
     promise: "What a page offers a bot for download is a file below its answer, which its person opens or saves.",
     joined: true,
+  },
+  "browser.attach": {
+    promise: "A bot gives a page a file that its person sent or named in the chat, and asks them before it gives a page any other.",
+    joined: true,
+  },
+  "browser.turns": {
+    promise: "Two browsers run at once for everyone who shares Fenir's computer. The next one gets its turn once one has rested for a minute, and whoever waits sees why.",
   },
   "browser.takeover": {
     promise: "A person watches a bot's browser and takes it over at once. Nothing the bot had planned happens afterwards: it sees the page as it is then, and decides anew.",

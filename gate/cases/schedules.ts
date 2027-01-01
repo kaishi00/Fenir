@@ -1,11 +1,12 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { until } from "../../packages/runner/test/helpers.ts"
+import { model } from "../../packages/server/test/app.ts"
 import { others, type Cases, type Household } from "../household.ts"
 
 const own = (h: Household) => Object.values(h.people), soon = "2100-01-01T09:00"
 /** The addresses that everyone asks for in the marker search. */
-export const reads = (): string[] => ["/v1/schedules", "/v1/schedules?all=true"]
+export const reads = (): string[] => ["/v1/schedules", "/v1/schedules?all=true", "/v1/inbox"]
 
 /** One reminder of each person, with a marker in it. */
 async function set(h: Household): Promise<Map<string, string>> {
@@ -53,11 +54,27 @@ export const cases: Cases = {
   },
   "schedule": (h) => closed(h, "GET", ""),
   "schedule-change": (h) => closed(h, "PATCH", "", { words: "Changed" }),
-  "schedule-turn": (h) => closed(h, "POST", "/turn", { what: "cancel" }),
+  "schedule-turn": async (h) => { await closed(h, "POST", "/turn", { what: "cancel" }); await closed(h, "POST", "/turn", { what: "try" }) },
   "schedule-answer": (h) => closed(h, "POST", "/answer", { answer: "declined" }),
   "schedule-undo": (h) => closed(h, "POST", "/undo"),
   "schedule-done": (h) => closed(h, "POST", "/done", { due: 1 }),
   "schedule-put-off": (h) => closed(h, "POST", "/put-off", { at: Date.now() + 60_000 }),
+  "inbox": async (h) => {
+    // All of them have a scheduled task at the same moment, with the same ID. Each gets their own run, and nobody can open another's.
+    const id = randomUUID(), at = new Date(Math.ceil((Date.now() + 30_000) / 60_000) * 60_000).toISOString().slice(0, 16), words = new Map<string, string>(), read = async (key: string) => (await h.ok(key, "GET", "/v1/inbox")).runs
+    for (const p of own(h)) {
+      words.set(p.name, h.mark(p.name, "scheduled task"))
+      await h.ok(p.key, "POST", "/v1/schedules", { id, bot: p.bot, words: `say ${words.get(p.name)}`, at, zone: "UTC", job: { title: words.get(p.name), act: words.get(p.name), model } })
+    }
+    await until("all of them", async () => (await Promise.all(own(h).map((p) => read(p.key)))).every((runs) => runs.some((r: any) => r.schedule === id && r.chat.doing === "nothing")), 120_000)
+    const runs = new Map(await Promise.all(own(h).map(async (p) => [p.name, (await read(p.key)).filter((r: any) => r.schedule === id)] as const)))
+    for (const p of own(h)) assert.deepEqual(runs.get(p.name).map((r: any) => r.chat.title), [words.get(p.name)])
+    await others(h, async (me, them) => {
+      assert.ok(!JSON.stringify([await read(me.key), await h.ok(me.key, "GET", "/v1/chats"), await h.ok(me.key, "GET", "/v1/tasks")]).includes(words.get(them.name)!))
+      await h.same(me.key, "GET", `/v1/chats/${runs.get(them.name)[0].chat.id}/messages`, `/v1/chats/${h.madeUp}/messages`)
+    })
+    for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "GET", "/v1/inbox")).status, 401)
+  },
   "zone": async (h) => {
     const zones = { ana: "Europe/Lisbon", ben: "Asia/Tokyo", gia: "America/New_York" } as const
     for (const p of own(h)) await h.ok(p.key, "PUT", "/v1/zone", { zone: zones[p.name as keyof typeof zones] })
