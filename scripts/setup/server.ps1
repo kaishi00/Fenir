@@ -4,13 +4,30 @@
 # release (scripts/release) or in the source after `pnpm install`, and again to update. remove.ps1 removes it. It asks for an administrator's approval:
 #   powershell -ExecutionPolicy Bypass -File scripts\setup\server.ps1
 # -Owner, -Node and -Said are for the part that has the administrator's rights: the owner's SID, Node, and where it says how it went.
-param([string]$Owner, [string]$Node, [string]$Said)
+# With -Idle it ends with 3, and nothing changed, if something is at work.
+param([string]$Owner, [string]$Node, [string]$Said, [switch]$Idle)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $from = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $data = Join-Path $env:ProgramData 'Fenir'
 $programs = Join-Path $env:ProgramFiles 'Fenir'
 $at = 'http://127.0.0.1:8420'
+
+function Get-Ours { Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { "$($_.ExecutablePath)".StartsWith("$programs\", 'OrdinalIgnoreCase') } }
+# What the runner has started goes on meanwhile, and the new one finds it. So only these two are ended, and not their tasks.
+function Stop-Fenir {
+  Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Disable-ScheduledTask | Out-Null
+  foreach ($p in Get-Ours) { if ($p.CommandLine -match '\\(server\\src\\main\.ts"? serve|runner\\src\\main\.ts"? run) ') { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue } }
+  for ($i = 0; ; $i++) {
+    $other = New-Object Net.Sockets.TcpClient
+    try { $other.Connect('127.0.0.1', 8420) } catch { break } finally { $other.Dispose() }
+    if ($i -ge 10) { throw "Another program already answers at $at. End it, then run this again." }
+    Start-Sleep 1
+  }
+}
+# The version before an update: its folder, its tasks and the copy of everyone's data that it made.
+$before = $null
+$busy = $false
 
 function Install-Fenir {
   $theirs = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$Owner" -ErrorAction SilentlyContinue).ProfileImagePath
@@ -45,15 +62,17 @@ function Install-Fenir {
   }
   Assert-NoLinks
 
-  # What the runner has started goes on meanwhile, and the new one finds it. So only these two are ended, and not their tasks.
-  Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Disable-ScheduledTask | Out-Null
-  function Get-Ours { Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { "$($_.ExecutablePath)".StartsWith("$programs\", 'OrdinalIgnoreCase') } }
-  foreach ($p in Get-Ours) { if ($p.CommandLine -match '\\(server\\src\\main\.ts"? serve|runner\\src\\main\.ts"? run) ') { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue } }
-  for ($i = 0; ; $i++) {
-    $other = New-Object Net.Sockets.TcpClient
-    try { $other.Connect('127.0.0.1', 8420) } catch { break } finally { $other.Dispose() }
-    if ($i -ge 10) { throw "Another program already answers at $at. End it, then run this again." }
-    Start-Sleep 1
+  $tasks = @(Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | ForEach-Object { @{ name = $_.TaskName; xml = (Export-ScheduledTask -TaskPath '\Fenir\' -TaskName $_.TaskName) } })
+  $old = "$((Get-ScheduledTask -TaskPath '\Fenir\' -TaskName Server -ErrorAction SilentlyContinue).Actions.WorkingDirectory)"
+  Stop-Fenir
+
+  # The installed version copies everyone's data, since it knows its shape. An update that doesn't start goes back to both.
+  $change = if ($old) { Join-Path $old 'packages\server\src\newer\change.ts' }
+  if ($change -and (Test-Path $change) -and (Test-Path (Join-Path $data 'server.db'))) {
+    $copy = & (Join-Path $old 'node.exe') $change before $data @(if ($Idle) { 'idle' })
+    if ($LASTEXITCODE -eq 3) { $script:busy = $true; throw "Something is at work, so Fenir wasn't updated." }
+    if ($LASTEXITCODE -or -not $copy) { throw "Everyone's data couldn't be copied, so Fenir wasn't updated." }
+    $script:before = @{ app = $old; change = $change; copy = "$copy"; tasks = $tasks }
   }
 
   # The old secret counts until there is a new one, so it is tried first whether that can be written.
@@ -83,7 +102,7 @@ function Install-Fenir {
   }
 
   $log = Join-Path $data 'server.log'
-  $before = Join-Path $data 'server.before.log' # what the one before it said last
+  $last = Join-Path $data 'server.before.log' # what the one before it said last
   $web = Join-Path $app 'packages\web\dist'
   $shows = if (Test-Path (Join-Path $web 'index.html')) { " --web `"$web`"" } else { '' }
   # A task isn't started again when its program ends, so both are asked for every minute, which does nothing while they run.
@@ -113,7 +132,7 @@ function Install-Fenir {
   }
   $system = Join-Path $env:SystemRoot 'System32'
   Add-Task 'Server' '<UserId>S-1-5-19</UserId><ProcessTokenSidType>Unrestricted</ProcessTokenSidType>' '<BootTrigger />' "$system\cmd.exe" `
-    "/d /s /c `"move /y `"$log`" `"$before`" >nul 2>&1 & `"$run`" `"$app\packages\server\src\main.ts`" serve --dir `"$data`"$shows > `"$log`" 2>&1`"" $app
+    "/d /s /c `"move /y `"$log`" `"$last`" >nul 2>&1 & `"$run`" `"$app\packages\server\src\main.ts`" serve --dir `"$data`"$shows > `"$log`" 2>&1`"" $app
   # Without a window.
   Add-Task 'Runner' "<UserId>$Owner</UserId><LogonType>InteractiveToken</LogonType>" "<LogonTrigger><UserId>$Owner</UserId></LogonTrigger>" "$system\conhost.exe" `
     "--headless `"$run`" `"$app\packages\runner\src\main.ts`" run --dir `"$local`"" $theirs
@@ -125,22 +144,31 @@ function Install-Fenir {
     }
   }
   $used = Get-Ours | ForEach-Object { Split-Path $_.ExecutablePath }
-  Get-ChildItem $programs -Directory | Where-Object { $_.FullName -ne $app -and $_.FullName -notin $used } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+  Get-ChildItem $programs -Directory | Where-Object { $_.FullName -ne $app -and $_.FullName -notin $used -and $_.FullName -ne $before.app } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
   "Fenir runs at $at"
   if (-not $linux) { 'Only you can run commands here so far. For the others in your household, run "wsl --install --no-distribution" as an administrator, restart, then run this again.' }
   Get-Content $log | Where-Object { $_ -match 'Set-up code: ' } | Select-Object -Last 1
 }
 
-# If something goes wrong before the new tasks are there, the old ones start again.
+# If something goes wrong, the version before starts again, with everyone's data as it left it. The runner's newest secret stays good.
 function Install-OrGoBack {
   try { Install-Fenir } catch {
+    $why = $_
+    if ($before) {
+      Stop-Fenir
+      & (Join-Path $before.app 'node.exe') $before.change back $data $before.copy
+      if ($LASTEXITCODE) { throw "$why`nEveryone's data couldn't be put back. The copy is in $data\copies\$($before.copy), and the version before in $($before.app)." }
+      foreach ($task in $before.tasks) { Register-ScheduledTask -TaskPath '\Fenir\' -TaskName $task.name -Force -Xml $task.xml | Out-Null }
+      if (Test-Path (Join-Path $data 'household.json')) { & (Join-Path $before.app 'node.exe') (Join-Path $before.app 'packages\server\src\vm-make.ts') $data plan | Out-Null }
+    }
     Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Enable-ScheduledTask | Start-ScheduledTask -ErrorAction SilentlyContinue
+    if ($before) { throw "$why`nThe version before is back, with everyone's data as it was." }
     throw
   }
 }
 
 if ($Said) {
-  try { $lines = Install-OrGoBack; $code = 0 } catch { $lines = $_.Exception.Message; $code = 1 }
+  try { $lines = Install-OrGoBack; $code = 0 } catch { $lines = $_.Exception.Message; $code = if ($busy) { 3 } else { 1 } }
   [IO.File]::WriteAllLines($Said, [string[]]@($lines))
   exit $code
 }
