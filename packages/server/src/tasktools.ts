@@ -47,7 +47,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     const { what, command } = JSON.parse(r.later!) as Later, { outside, stop } = what as Passes
     // It is gone, something in this was forgotten, or it went on meanwhile.
     if (r.goes || !tasks.is(db, r.value) || tasks.heldAt(a, r.value) !== stop) return undefined
-    return tasks.tell(a, r.value, command, { from: r.chat, outside, asked: true, yes: true, own: true }) // they saw the words with the button
+    return tasks.tell(a, r.value, command, { from: r.chat, outside, asked: true, yes: true, theirs: askedBefore(db, r.chat, db.prepare("SELECT created FROM messages WHERE id = ?").get(r.message)!.created as number) }) // they saw the words with the button
   })
   /** Whether the person's own message led to this answer, and not one of Fenir's. `group`: else, what Fenir told the bot of. */
   function ledBy(db: Db, chat: string, before: number): { asked: boolean; group: string | null } {
@@ -130,7 +130,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
             approvals.offer(a, chat, now.id, { of: "resume", value: id, title: "A task was stopped. Let it go on?", may: ["once"], later: { part, what: { outside, stop: tasks.heldAt(a, id)! } satisfies Passes, command: passes } })
             return { text: "It was stopped, so it hasn't got this. It isn't clear that the person wants it to go on, so they have a button for that here now. Tell them so in one line." }
           }
-          transaction(db, () => tasks.tell(a, id, passes, { from: chat, outside, asked, own: asked && !outside, ...(says === "asks" ? { yes: true } : {}) }))()
+          transaction(db, () => tasks.tell(a, id, passes, { from: chat, outside, asked, ...(asked && !outside ? { theirs: askedBefore(db, chat, now.created) } : {}), ...(says === "asks" ? { yes: true } : {}) }))()
           return { text: `It has it. ${line(chats.get(a, id))}` }
         }
         if (what !== "look") throw new Refused('"do" has to be look, tell or stop.')

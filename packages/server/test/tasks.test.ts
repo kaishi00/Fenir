@@ -325,11 +325,13 @@ describe("steering a task", { tags: ["task.steer"] }, () => {
     await a.answered(ana, chat)
     await g.next(2)
     await is(a, ana, task, "done")
-    const heard = a.ai.asked.filter((r) => r.system.includes("# The task")).map((r) => (r.messages.findLast((m) => m.from === "person") as { text: string }).text)
-    assert.match(heard[1]!, /passes this on\. It counts from now on like what the person writes here, over what the task said before:\n\nuse note 1 y/)
+    const own = a.ai.asked.flatMap((r, i) => (r.system.includes("# The task") ? [i] : [])), heard = own.map((i) => (a.ai.asked[i]!.messages.findLast((m) => m.from === "person") as { text: string }).text)
+    // Their own words stand there as theirs, like those that they write in the task, and what the bot made of them beside them.
+    assert.equal(heard[1], "Tell it to do y too")
+    assert.match(a.ai.notes[own[1]!]!.at(-1)!, /<from-fenir>\n[^]*It counts like what they write here, over what the task said before\. Their bot passes this on with it:\n\nuse note 1 y \/\/ say Verde\n<\/from-fenir>$/)
     const all = await a.messages(ana, task)
     assert.deepEqual([calls, all.flatMap((m) => (m.from === "fenir" ? [m.card?.kind] : [])), all.filter((m) => m.from === "model" && m.text).map((m) => m.text)], [["x", "y"], ["goal", "told", "check"], ["Verde"]])
-    assert.match(heard.at(-1)!, /or their bot passed on[^]*use note 1 y/)
+    assert.match(heard.at(-1)!, /or their bot passed on[^]*<person>\nTell it to do y too\n<\/person>\n<bot>\nuse note 1 y/)
     // It hears so where it wants to end, and not after it was told to write its last words: a real model took itself for finished then.
     const ends = a.db(ana).prepare("SELECT p.failed, p.result FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.name = 'end_task' ORDER BY m.created, p.nr").all(task) as { failed: number; result: string }[]
     assert.deepEqual(ends.map((e) => e.failed), [1, 0])
