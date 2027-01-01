@@ -127,3 +127,11 @@ The tool `reminder` has `task` for it, and is at most 430 tokens.
 ## 7. Checks without a model
 
 A script on the same clock, as a run without a model. A bot is only asked when the check finds something. It uses commands from stage-4-tasks.md, and nothing of its own to start or stop them.
+
+`packages/server/src/checks.ts` is the command side. `run` takes whose it is, the bot, the schedule, the command and an ID made of the time that is due, and says how it ended.
+
+- **One time runs it once.** Asked for again with the same ID, after a restart too, it waits for the same command.
+- **Nobody is there to say yes.** What the bot's setting would ask about doesn't run and comes back as `person`. What the person always allows runs.
+- **The walls are those of a chat's command.** A member's and a guest's is in a box.
+- **It has a folder of the schedule's own,** so that a check can remember what it saw. The folder goes when the bot is deleted.
+- **What it prints is from outside,** and whether nobody knows how it ended is a result of its own, `unknown`.
