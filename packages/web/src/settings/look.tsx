@@ -64,7 +64,7 @@ function LanguageChoice() {
   async function pick(to: string) {
     setProblem("")
     picked = true
-    if (await choose(to || null)) return
+    if (await choose(to || null)) { if (speaking.get().language === language) picked = false; return } // the same page stays
     picked = false
     setProblem(say("That language couldn’t be loaded. Try again when there is a connection."))
   }

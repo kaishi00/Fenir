@@ -53,6 +53,8 @@ async function wordsOf(language: string): Promise<Words | undefined> {
     return got.ok && got.headers.get("content-type")?.startsWith("application/json") ? await got.json() as Words : undefined
   } catch { return undefined }
 }
+/** On the first visit the words came before there was a keep.js to keep them. */
+export const keepWords = async (): Promise<void> => void await wordsOf(speaking.get().language)
 let turn = 0
 /** Before the first picture, and when someone chooses. False: it couldn't come, and all stays as it was. */
 export async function speak(chosen: string | null = kept.get(name)): Promise<boolean> {
@@ -65,6 +67,7 @@ export async function speak(chosen: string | null = kept.get(name)): Promise<boo
 }
 export async function choose(chosen: string | null): Promise<boolean> {
   if (!await speak(chosen)) return false
+  if (speaking.get().chosen !== chosen) return true // another one was chosen meanwhile, and that one is saved
   if (chosen) kept.set(name, chosen)
   else kept.drop(name)
   return true
