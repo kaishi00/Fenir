@@ -70,6 +70,7 @@ function One({ of: f }: { of: AddedFile | Attached }) {
   return <li className="file" data-state={state}><Icon name="file" /><div>
     <p className="cut">{here && f.id !== null ? <a href={contentOf(f.id)} download={f.name} title={`Download ${f.name}`}>{f.name}</a> : f.name}</p>
     <p className={state === "failed" ? "small broken" : "small muted"}>{words}</p>
+    {state === "ready" && "problem" in f && f.problem && <p className="small broken">{f.problem}</p>}
     {part && part.tokens < part.of && <p className="small muted">The model got only its beginning, about {number(part.tokens)} of {number(part.of)} tokens. It can’t read on by itself.</p>}
     {going && <Way of={up} />}</div></li>
 }

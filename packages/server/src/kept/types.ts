@@ -53,6 +53,18 @@ export const harmless = (type: string) => known.has(type) || isMedia(type)
 export const works = "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), sound, video, text, Markdown, tables as CSV, code and web pages work."
 const old = "This is an old Word or Excel file, or one with a password. Save it as .docx or .xlsx without a password and add it again."
 
+/** The same for one on the disk, which can be too large to have all of it in memory. */
+export async function typeIn(file: string): Promise<string> {
+  const from = await fs.promises.open(file)
+  try {
+    const some = Buffer.alloc(1 << 20), { size } = await from.stat(), next = async () => some.subarray(0, (await from.read(some, 0, some.length, null)).bytesRead)
+    let b = await next()
+    const type = typeOf(b, b.length === size)
+    if (type.startsWith("text/") && !starts(b, 0xff, 0xfe) && !starts(b, 0xfe, 0xff)) while ((b = await next()).length) if (b.includes(0)) throw new Refused(works)
+    return type
+  } finally { await from.close() }
+}
+
 /** With fewer bytes than this, even a kind that Fenir knows can't be told. */
 export const enoughToTell = 12
 const starts = (b: Uint8Array, ...bytes: number[]) => bytes.every((x, i) => b[i] === x)

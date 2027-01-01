@@ -9,12 +9,12 @@ import { randomUUID } from "node:crypto"
 import { readable as unforgotten } from "../memory/readable.ts"
 import fs from "node:fs"
 import path from "node:path"
-import { firstLargest, isMedia, isVideo, largestCopy, largestFile, longestSide, mediaOf, mostFiles, type KeptFile, type Largest, type MadeText, type Writing, type Space, saying } from "@fenir/protocol"
+import { firstLargest, isMedia, isVideo, largestCopy, longestSide, mediaOf, type KeptFile, type Largest, type MadeText, type Writing, type Spaces, saying } from "@fenir/protocol"
 import { roleAtHome } from "../accounts.ts"
 import { addDid, nextN, showAgain as didAgain, touch, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { openSecrets } from "@fenir/browser/secrets"
-import { linesOf, readInto, type Limits } from "../long/apart.ts"
+import { firstMemory, linesOf, type Limits } from "../long/apart.ts"
 import { codeOf, idOf, pictureTop, short, type Long } from "../long/store.ts"
 import { kindOf } from "../made/build.ts"
 import { showsTable } from "../made/excel.ts"
@@ -24,13 +24,20 @@ import { plain } from "../memory/places.ts"
 import { hereZone, ownZone } from "../schedules/store.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { forgetMade } from "./forget.ts"
+import { readFile } from "./read.ts"
 import { chatsToLookAt, madeNow, newest, stallsAfter, stateOf } from "./rows.ts"
 import { deleted } from "./told.ts"
-import { bare, enoughToTell, harmless, isPicture, played, readers, typeOf, withText, works } from "./types.ts"
+import { bare, enoughToTell, harmless, isPicture, played, typeIn, typeOf, withText, works } from "./types.ts"
 
 const day = 24 * 3600_000, page = 50, longestName = 200
 /** How many are read at once. Of one person it is one. */
 const mostAtOnce = 2
+/** What stays free on the disk. With less, Fenir itself can't save what people write. */
+const leastFree = 1e9
+/** The process that reads needs some of it for itself. */
+const leastMemory = 256 * 2 ** 20
+const noSpace = "There is no space left on Fenir's computer."
+const inMb = (bytes: number) => `${Number((bytes / 2 ** 20).toFixed(bytes < 10 * 2 ** 20 ? 1 : 0))} MB`
 
 /** A chat, `?1`, and its tasks with their helpers, which go with it. */
 const withTasks = "WITH RECURSIVE with_tasks (id) AS (SELECT ?1 UNION SELECT c.id FROM chats c JOIN with_tasks p ON c.parent = p.id) SELECT id FROM with_tasks"
@@ -109,9 +116,18 @@ async function without(file: string, secrets: string[], signal: AbortSignal): Pr
 }
 
 /** `look`: something changed for a chat that may have waited for it. `changed`: something changed for a person's list of files. */
-export function openKept(server: Server, chats: Chats, long: Long, { now = Date.now, look, changed: tell, sweepEveryMs = 60_000, reading }: { now?: (() => number) | undefined; look(a: Access, chat: string): void; changed(person: string): void; sweepEveryMs?: number | undefined; reading?: Limits | undefined }) {
+export function openKept(server: Server, chats: Chats, long: Long, { now = Date.now, look, changed: tell, sweepEveryMs = 60_000, reading, free = () => { const s = fs.statfsSync(server.dir); return s.bavail * s.bsize } }: { now?: (() => number) | undefined; look(a: Access, chat: string): void; changed(person: string): void; sweepEveryMs?: number | undefined; reading?: Limits | undefined; /** How many bytes are free on the disk. */ free?: (() => number) | undefined }) {
   const stop = new AbortController(), { signal } = stop
   const everyone = (): Access[] => server.db.prepare("SELECT id, space FROM people").all().map((p) => server.access(p.id as string, p.space as string))
+
+  /** How many bytes one file can have, and sound or a video, which is never less. Null: as many as there is space for. */
+  const largest = (): Largest => {
+    const file = JSON.parse(server.setting("largest-file", () => String(firstLargest.file))) as number | null, media = JSON.parse(server.setting("largest", () => String(firstLargest.media))) as number | null
+    return { file, media: file === null || media === null ? null : Math.max(file, media) }
+  }
+  /** How many bytes of memory reading one file may take. Null: as many as it needs. */
+  const memory = (): number | null => { const n = server.setting("memory-for-reading", () => "usual"); return n === "none" ? null : n === "usual" ? firstMemory() : Number(n) }
+  const roomFor = (bytes: number): void => { if (free() < bytes + leastFree) throw new Refused(noSpace) }
 
   const folder = (a: Access) => path.join(path.dirname(server.fileOf(a)), "files")
   const at = (a: Access, disk: string) => path.join(folder(a), disk)
@@ -251,25 +267,24 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     try {
       f = any(db, id)
       if (f?.state === "reading") {
-        const media = f.small_of === null ? mediaOf(await headOf(at(a, f.disk))) : undefined
+        const from = at(a, f.disk), media = f.small_of === null ? mediaOf(await headOf(from)) : undefined
         if (media) { // it can be large, and has no text
-          const type = await played(at(a, f.disk), media)
+          const type = await played(from, media)
           if (!still(db, f)) return
           wipe(a, transaction(db, () => { db.prepare("UPDATE files SET state = 'ready', type = ? WHERE id = ?").run(type, id); return dropCopies(db, id) }))
           return changed(a, id)
         }
-        const bytes = await fs.promises.readFile(at(a, f.disk)), looks = typeOf(bytes)
-        if (f.small_of !== null) return await copied(a, f, f.small_of, looks === "image/jpeg" ? bytes : undefined)
+        const looks = await typeIn(from)
+        if (f.small_of !== null) return await copied(a, f, f.small_of, looks === "image/jpeg" ? await fs.promises.readFile(from) : undefined)
         if (isPicture(looks)) {
           if (!still(db, f)) return
           transaction(db, () => { db.prepare("UPDATE files SET state = 'arriving', type = ?, last = ? WHERE id = ?").run(looks, now(), id); settle(db, id) })
           changed(a, id)
           return failWith(a, id)
         }
-        const { texts, type = looks } = await readInto(textAt(a, f.disk), readers[looks]!, bytes, {}, signal, reading)
-        if (type === "application/zip") throw new Refused(works)
-        if (!texts) throw new Refused("There is no text in this file.")
-        const { disk } = f, copies = transaction(db, () => (db.prepare("UPDATE files SET state = 'ready', type = ? WHERE id = ? AND disk = ?").run(type, id, disk).changes ? dropCopies(db, id) : undefined))
+        const { type, left } = await readFile(textAt(a, f.disk), from, looks, signal, { memory: memory(), limits: reading })
+        if (type === "application/zip" && left === undefined) throw new Refused(works)
+        const { disk } = f, copies = transaction(db, () => (db.prepare("UPDATE files SET state = 'ready', type = ?, problem = ? WHERE id = ? AND disk = ?").run(type, left ?? null, id, disk).changes ? dropCopies(db, id) : undefined))
         if (copies) { wipe(a, copies); changed(a, id) }
       }
       const without = db.prepare(`SELECT b.bot FROM file_bots b JOIN files f ON f.id = b.file WHERE f.id = ? AND f.state = 'ready' AND ${withText} AND NOT EXISTS (SELECT 1 FROM long WHERE file = b.file AND bot = b.bot AND whole = 1) LIMIT 1`)
@@ -306,10 +321,10 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   }
 
   const usedBy = (db: Db): number => Number(db.prepare("SELECT total(size) AS n FROM files WHERE small_of IS NULL AND state <> 'failed'").get()!.n)
-  const largest = (): Largest => ({ bytes: JSON.parse(server.setting("largest", () => String(firstLargest))) as number | null })
   const tooLarge = (): Refused => {
-    const { bytes } = largest(), mb = largestFile / 2 ** 20
-    return new Refused(bytes === null ? saying("This file is too large. One can have up to {mb} MB, and sound or video more.", { mb }) : saying("This file is too large. One can have up to {mb} MB, and sound or video up to {media} MB.", { mb, media: Math.round(bytes / 1e6) }))
+    const { file, media } = largest()
+    if (file === media) return new Refused(saying("This file is too large. One can have up to {size}.", { size: inMb(file!) }))
+    return new Refused(media === null ? saying("This file is too large. One can have up to {size}, and sound or video more.", { size: inMb(file!) }) : saying("This file is too large. One can have up to {size}, and sound or video up to {media}.", { size: inMb(file!), media: inMb(media) }))
   }
   const limitOf = (person: string) => (server.db.prepare("SELECT bytes FROM file_limits WHERE person = ?").get(person)?.bytes ?? null) as number | null
 
@@ -326,9 +341,10 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     return true
   }
   /** Adds one to the answer that is being written in this chat, once `write` put its bytes there. */
-  async function add(a: Access, chat: string, f: { id: string; disk: string; name: string; type: string; size: number; source: Writing | null; before: { id: string; first: string } | undefined }, stopped: AbortSignal, write: () => Promise<void>): Promise<void> {
+  async function add(a: Access, chat: string, f: { id: string; disk: string; name: string; type: string; size: number; source: Writing | null; problem?: string | undefined; before: { id: string; first: string } | undefined }, stopped: AbortSignal, write: () => Promise<void>): Promise<void> {
     const db = chats.open(a), { bot } = chats.get(a, chat)
     try {
+      roomFor(f.size)
       fs.mkdirSync(folder(a), { recursive: true, mode: 0o700 })
       await write()
       stopped.throwIfAborted()
@@ -337,7 +353,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         const message = db.prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)?.id as string | undefined, limit = limitOf(a.person)
         if (message === undefined || (f.before && !find(db, f.before.id))) throw new NotFound()
         if (limit !== null && usedBy(db) + f.size > limit) throw new Refused("There is no room left for this person's files. They can delete some, or ask the owner of this Fenir for more room.")
-        db.prepare("INSERT INTO files (id, disk, name, type, size, has, last, created, sent, state, made, source, first, maker) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'ready', ?, ?, ?, ?)").run(f.id, f.disk, f.name, f.type, f.size, f.size, now(), now(), message, f.source, ...(f.source === null ? [null, null] : [f.before?.first ?? f.id, bot]))
+        db.prepare("INSERT INTO files (id, disk, name, type, size, has, last, created, sent, state, made, problem, source, first, maker) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'ready', ?, ?, ?, ?, ?)").run(f.id, f.disk, f.name, f.type, f.size, f.size, now(), now(), message, f.problem ?? null, f.source, ...(f.source === null ? [null, null] : [f.before?.first ?? f.id, bot]))
         db.prepare("INSERT INTO file_bots (file, bot) VALUES (?, ?)").run(f.id, bot)
         // Whoever the person gave it to gets the new version too.
         if (f.before) db.prepare(`INSERT INTO file_bots (file, bot) SELECT ?1, b.bot FROM file_bots b JOIN files f ON f.id = b.file WHERE b.file = ?2 AND b.given = 1 AND b.bot <> ?3 AND NOT ${ofItself}`).run({ 1: f.id, 2: f.before.id, 3: bot })
@@ -347,7 +363,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     } catch (e) {
       wipe(a, [f.disk])
       const { code } = e as NodeJS.ErrnoException
-      throw code === "ENOSPC" || code === "EDQUOT" ? new Refused("There is no space left on Fenir's computer.") : e
+      throw code === "ENOSPC" || code === "EDQUOT" ? new Refused(noSpace) : e
     }
     chats.saved(a.space)
     tell(a.person)
@@ -400,8 +416,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     begin(a: Access, id: string, name: string, size: number, smallOf: string | null = null): KeptFile {
       const db = chats.open(a), of = smallOf === null ? undefined : get(db, smallOf), as = of?.name ?? named(name)
       if (size < 1) throw new Refused("This file is empty.")
-      const most = largest().bytes
-      if (most !== null && size > Math.max(most, largestFile)) throw tooLarge()
+      const { media } = largest()
+      if (media !== null && size > media) throw tooLarge()
       const old: string[] = []
       const made = transaction(db, () => {
         const known = any(db, id)
@@ -409,6 +425,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
           if (known.size !== size || known.name !== as || known.small_of !== smallOf) throw new Refused("Another file already has this ID.")
           return false
         }
+        roomFor(size)
         if (of) {
           if (of.state === "failed") throw new Refused(of.problem!)
           if (of.type !== null && !isPicture(of.type)) throw new Refused("Only a picture has a copy.")
@@ -433,16 +450,18 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (from + bytes.length > f.size) throw new Refused("This is more than the file was said to have.")
       const more = bytes.subarray(f.has - from)
       if (!more.length) return shown(db)(f)
-      if (!f.has && f.size > largestFile && more.length < enoughToTell) throw new Refused("The first piece of a large file has to say what kind it is.")
-      if (!f.has && (more.length >= enoughToTell || more.length === f.size)) try { if (!isMedia(typeOf(more, more.length === f.size)) && f.size > largestFile) throw tooLarge() } catch (e) { fail(a, id, (e as Refused).message); throw e }
+      const large = f.size > (largest().file ?? Infinity)
+      if (!f.has && large && more.length < enoughToTell) throw new Refused("The first piece of a large file has to say what kind it is.")
+      if (!f.has && (more.length >= enoughToTell || more.length === f.size)) try { if (!isMedia(typeOf(more, more.length === f.size)) && large) throw tooLarge() } catch (e) { fail(a, id, (e as Refused).message); throw e }
       const file = at(a, f.disk)
+      roomFor(more.length)
       try {
         fs.mkdirSync(folder(a), { recursive: true, mode: 0o700 })
         const to = await fs.promises.open(file, f.has ? "r+" : "w", 0o600)
         try { for (let n = 0; n < more.length;) n += (await to.write(more, n, more.length - n, f.has + n)).bytesWritten; await to.datasync() } finally { await to.close() }
       } catch (e) {
         const { code } = e as NodeJS.ErrnoException
-        if (code === "ENOSPC" || code === "EDQUOT") throw new Refused("There is no space left on Fenir's computer.")
+        if (code === "ENOSPC" || code === "EDQUOT") throw new Refused(noSpace)
         if (code !== "ENOENT") throw e
         fail(a, id, "What was here of this file is gone. Add it again.", f.disk)
         throw new Refused("What was here of this file is gone. Add it again.")
@@ -498,7 +517,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const kind = ((): ReturnType<typeof kindOf> => { try { return kindOf(as) } catch (e) { throw e instanceof CantMake ? new Refused(e.message) : e } })()
       const before = replaces === undefined ? undefined : madeBy(db, bot, replaces), zone = hereZone(db) ?? ownZone(db)
       const { data, text, notes } = await inTurn(`${a.space}/making`, () => buildAside({ name: as, content, paper: letters.test(zone ?? "") ? letter : a4 }, AbortSignal.any([stopped, signal])))
-      if (data.length > largestFile) throw new Refused(`This came out too large. A file can have up to ${largestFile / 2 ** 20} MB.`)
+      const most = largest().file
+      if (most !== null && data.length > most) throw new Refused(`This came out too large. A file can have up to ${inMb(most)}.`)
       const id = randomUUID(), disk = randomUUID()
       await add(a, chat, { id, disk, name: as, type: kind.type, size: data.length, source: kind.source, before }, stopped, async () => {
         await fs.promises.writeFile(at(a, disk), data, { mode: 0o600, flush: true })
@@ -512,8 +532,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     async got(a: Access, chat: string, { name, data, secrets }: { name: string; data: Buffer; secrets: string[] }, stopped: AbortSignal): Promise<string> {
       const as = named(name), id = randomUUID(), disk = randomUUID(), { bot } = chats.get(a, chat), end = AbortSignal.any([stopped, signal])
       if (!data.length) throw new Refused("It is empty.")
-      let type = "application/octet-stream", reads = false
-      const f = { id, disk, name: as, get type() { return type }, size: data.length, source: null, before: undefined }
+      let type = "application/octet-stream", reads = false, problem: string | undefined
+      const f = { id, disk, name: as, get type() { return type }, get problem() { return problem }, size: data.length, source: null, before: undefined }
       await inTurn(`${a.space}/making`, () => add(a, chat, f, stopped, async () => {
         await fs.promises.writeFile(at(a, disk), data, { mode: 0o600, flush: true })
         try {
@@ -522,9 +542,10 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
           else {
             type = typeOf(data)
             if (isPicture(type)) return
-            const head = await readInto(textAt(a, disk), readers[type]!, data, {}, end, reading)
-            type = head.type ?? type
-            reads = !!head.texts && type !== "application/zip"
+            const read = await readFile(textAt(a, disk), at(a, disk), type, end, { memory: memory(), limits: reading })
+            type = read.type
+            problem = read.left
+            reads = type !== "application/zip" || read.left !== undefined
             if (reads && secrets.length) await without(textAt(a, disk), secrets, end)
           }
         } catch (e) { if (!(e instanceof Refused)) throw e }
@@ -607,7 +628,6 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     },
     /** Adds them to a message that was just saved, and gives them to its bot. In the caller's transaction. Gives what to do once that is saved. `waits`: the message isn't in its chat yet, and its files are read meanwhile. */
     attach(db: Db, a: Access, message: string, bot: string, ids: string[], waits = false): () => void {
-      if (ids.length > mostFiles) throw new Refused(`A message can have up to ${mostFiles} files.`)
       for (const [nr, id] of ids.entries()) {
         const f = get(db, id)
         if (f.state === "failed") throw new Refused(`"${f.name}" can't be sent. ${f.problem}`)
@@ -624,17 +644,9 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (gone.length) transaction(db, () => remove(db, a, gone))()
     },
     /** How much everyone's files take, for the owner. Anyone else sees their own. */
-    largest,
-    /** It holds for files that are added from now on. */
-    allowLargest(a: Access, bytes: number | null): void {
-      if (roleAtHome(server, a) !== "owner") throw new Refused("Only the owner can change this.")
-      if (bytes !== null && bytes < largestFile) throw new Refused(saying("Every file can have {mb} MB, so this can't be less.", { mb: largestFile / 2 ** 20 }))
-      server.changeSetting("largest", String(bytes))
-      for (const b of everyone()) tell(b.person)
-    },
-    space(a: Access): Space[] {
+    space(a: Access): Spaces {
       const all = roleAtHome(server, a) === "owner" ? everyone() : [a]
-      return all.map((b) => ({ person: b.person, name: server.db.prepare("SELECT name FROM people WHERE id = ?").get(b.person)!.name as string, used: usedBy(server.space(b)), limit: limitOf(b.person) }))
+      return { largest: largest(), memory: memory(), people: all.map((b) => ({ person: b.person, name: server.db.prepare("SELECT name FROM people WHERE id = ?").get(b.person)!.name as string, used: usedBy(server.space(b)), limit: limitOf(b.person) })) }
     },
     /** Null: none. It holds for files that are added from now on. */
     limit(a: Access, person: string, bytes: number | null): void {
@@ -643,6 +655,24 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (bytes === null) server.db.prepare("DELETE FROM file_limits WHERE person = ?").run(person)
       else server.db.prepare("INSERT INTO file_limits (person, bytes) VALUES (?, ?) ON CONFLICT DO UPDATE SET bytes = excluded.bytes").run(person, bytes)
       tell(person)
+    },
+    largest,
+    /** For everyone, for files that are added from now on. Null: as many bytes as there is space for. */
+    setLargest(a: Access, to: Partial<Largest>): void {
+      if (roleAtHome(server, a) !== "owner") throw new Refused("Only the owner can set how large a file can be.")
+      if (Object.values(to).some((n) => n !== null && n < 1)) throw new Refused("A file has to be allowed to have something in it.")
+      const file = to.file === undefined ? largest().file : to.file
+      if (typeof to.media === "number" && to.media < (file ?? Infinity)) throw new Refused("Sound and video can't have less than any other file.")
+      if (to.file !== undefined) server.changeSetting("largest-file", String(to.file))
+      if (to.media !== undefined) server.changeSetting("largest", String(to.media))
+      for (const p of everyone()) tell(p.person)
+    },
+    /** The same for how much memory reading one may take. */
+    setMemory(a: Access, bytes: number | null): void {
+      if (roleAtHome(server, a) !== "owner") throw new Refused("Only the owner can set how much memory reading a file may take.")
+      if (bytes !== null && bytes < leastMemory) throw new Refused("With less than 256 MB, hardly any file could be read.")
+      server.changeSetting("memory-for-reading", bytes === null ? "none" : String(bytes))
+      for (const p of everyone()) tell(p.person)
     },
     close(): void { stop.abort(new Error("The server stopped")); clearInterval(sweeping) },
   }

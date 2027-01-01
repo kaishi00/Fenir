@@ -1,5 +1,5 @@
 // The message box. On Home it says where a message goes: on in a bot's Bot Chat, or into a new session.
-import { mostFiles, type Bot, type Chat, type Choice as Chosen, type How } from "@fenir/protocol"
+import { type Bot, type Chat, type Choice as Chosen, type How } from "@fenir/protocol"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { InBox, useDrop } from "../files/files.tsx"
@@ -98,7 +98,6 @@ export function Composer({ place, beside }: { place: Extract<Place, { id: "home"
     const said = text.current!.value, files = inBox(where), bad = files.find((u) => u.state === "refused")
     if (!said.trim() && !files.length) return
     if (bad) { setProblem(`Take out “${bad.name}” first, or add it again.`); return }
-    if (files.length > mostFiles) { setProblem(`A message can have up to ${mostFiles} files.`); return }
     // A chat opened by its address can be written in before anything about it has come. The server knows its bot.
     if (!bot && !chatId) { setProblem("Your bots are still on their way. Try again in a moment."); return }
     if (bot && !model) { setProblem(models?.models.length ? `Choose a model for ${bot.name} first.` : "Fenir has no model yet, so it can’t answer."); return }

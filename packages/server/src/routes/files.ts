@@ -57,18 +57,15 @@ route("file-give", "PUT", "/v1/files/:file/bots/:bot", (c) => ({ file: c.kept.gi
 route("file-take-back", "DELETE", "/v1/files/:file/bots/:bot", (c) => ({ file: c.kept.takeBack(account(c), c.params.file!, c.params.bot!) }))
 route("file-remove", "DELETE", "/v1/files/:file", (c) => { c.kept.remove(account(c), c.params.file!) })
 
-/** How large sound or a video can be. */
-route("largest", "GET", "/v1/largest", (c) => { account(c); return c.kept.largest() })
-route("largest-set", "PUT", "/v1/largest", (c) => {
-  const a = account(c), { bytes } = object(c.body, "body")
-  c.kept.allowLargest(a, bytes === null ? null : integer(bytes, "bytes"))
-  return c.kept.largest()
-})
-
-/** How much each person's files take. The owner sees everyone's, and nothing else of them. */
-route("space", "GET", "/v1/space", (c) => ({ people: c.kept.space(account(c)) }))
+/** How much each person's files take, how large one can be, and how much memory reading it may take. The owner sees everyone's, and nothing else of them. */
+route("space", "GET", "/v1/space", (c) => c.kept.space(account(c)))
 route("space-limit", "PUT", "/v1/space", (c) => {
   const a = account(c), b = object(c.body, "body")
-  c.kept.limit(a, id(b.person, "person"), b.limit === null ? null : integer(b.limit, "limit"))
-  return { people: c.kept.space(a) }
+  if (b.largest !== undefined) {
+    const l = object(b.largest, "largest"), bytes = (n: "file" | "media") => (l[n] === undefined ? {} : { [n]: l[n] === null ? null : integer(l[n], n) })
+    c.kept.setLargest(a, { ...bytes("file"), ...bytes("media") })
+  }
+  if (b.memory !== undefined) c.kept.setMemory(a, b.memory === null ? null : integer(b.memory, "memory"))
+  if (b.person !== undefined || (b.largest === undefined && b.memory === undefined)) c.kept.limit(a, id(b.person, "person"), b.limit === null ? null : integer(b.limit, "limit"))
+  return c.kept.space(a)
 })

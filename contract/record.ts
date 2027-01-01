@@ -46,6 +46,7 @@ async function house(dir: string, can: string[]) {
   // What is searched with, and one site.
   const ends: (() => void)[] = [], internet = await services({ after: (f: () => void) => { ends.push(f) } }), site = "http://garden.example"
   internet.page = "<title>Beans in the garden</title><h1>Beans</h1><p>Sow them from the middle of May."
+  server.changeSetting("memory-for-reading", String(4 * 2 ** 30)) // otherwise it goes by the computer
   const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, clockEveryMs: 20, mostMissed: 12, parallelAt: internet.parallelAt, openAt: { address: "127.0.0.1", port: Number(new URL(internet.base).port) }, providers: home.providers, tryAgainMs: [1000], tools: (own) => [lookUp, ...own.filter((t) => can.includes(t.name))] })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
@@ -967,8 +968,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     const { person } = await ana.ask("GET", "/v1/me")
     await ana.ask("PUT", "/v1/space", { person, limit: 5_000_000_000 })
     await ana.updates(changed("files"))
-    await ana.ask("GET", "/v1/largest")
-    await ana.ask("PUT", "/v1/largest", { bytes: null })
+    await ana.ask("PUT", "/v1/space", { largest: { file: 100 * 2 ** 20 } })
     await ana.updates(changed("files"))
     const { files: [{ id }] } = await ana.ask("GET", "/v1/files")
     await ana.ask("DELETE", `/v1/files/${id}`)

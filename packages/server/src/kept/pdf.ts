@@ -26,8 +26,8 @@ function linesOf(items: Item[]): string {
   return text.replace(/\n{3,}/g, "\n\n").trim()
 }
 
-export async function read(bytes: Uint8Array<ArrayBuffer>, { library }: About): Promise<Read> {
-  const at = (file: string) => new URL(file, library).href
+export async function read(bytes: Uint8Array<ArrayBuffer>, { library, page: first = 1, parts }: About): Promise<Read> {
+  const began = Date.now(), at = (file: string) => new URL(file, library).href
   // It looks for this before it starts a thread of its own, which nothing here may do.
   Object.assign(globalThis, { pdfjsWorker: await import(at("legacy/build/pdf.worker.mjs")) })
   const { getDocument } = await import(at("legacy/build/pdf.mjs")) as Library
@@ -45,11 +45,14 @@ export async function read(bytes: Uint8Array<ArrayBuffer>, { library }: About): 
     throw e
   }
   const texts: Read["texts"] = [], title = ((await doc.getMetadata().catch(() => undefined))?.info as { Title?: unknown } | undefined)?.Title
-  for (let page = 1; page <= doc.numPages; page++) {
+  let letters = 0, next: number | undefined
+  for (let page = first; page <= doc.numPages; page++) {
+    if (parts && page > first && (Date.now() - began > parts.ms || letters > parts.letters)) { next = page; break }
     const p = await doc.getPage(page), text = linesOf((await p.getTextContent()).items.filter((i) => "str" in i) as Item[])
+    letters += text.length
     if (text) texts.push({ text: `${text}\n\n`, page })
     p.cleanup()
   }
-  if (!texts.length) return { texts, problem: "There is no text in this PDF, only pictures of pages. Fenir can't read those yet." }
-  return { ...(typeof title === "string" && title.trim() ? { title: title.trim() } : {}), texts }
+  if (!texts.length && !parts) return { texts, problem: "There is no text in this PDF, only pictures of pages. Fenir can't read those yet." }
+  return { ...(next === undefined ? {} : { next }), ...(typeof title === "string" && title.trim() ? { title: title.trim() } : {}), texts }
 }

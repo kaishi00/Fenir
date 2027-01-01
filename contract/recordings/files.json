@@ -1142,6 +1142,11 @@
    },
    "status": 200,
    "answer": {
+    "largest": {
+     "file": 26214400,
+     "media": 524288000
+    },
+    "memory": 4294967296,
     "people": [
      {
       "person": "person-1",
@@ -1203,6 +1208,11 @@
    },
    "status": 200,
    "answer": {
+    "largest": {
+     "file": 26214400,
+     "media": 524288000
+    },
+    "memory": 4294967296,
     "people": [
      {
       "person": "person-1",
@@ -1225,25 +1235,29 @@
   },
   {
    "ask": {
-    "method": "GET",
-    "path": "/v1/largest"
-   },
-   "status": 200,
-   "answer": {
-    "bytes": 500000000
-   }
-  },
-  {
-   "ask": {
     "method": "PUT",
-    "path": "/v1/largest",
+    "path": "/v1/space",
     "body": {
-     "bytes": null
+     "largest": {
+      "file": 104857600
+     }
     }
    },
    "status": 200,
    "answer": {
-    "bytes": null
+    "largest": {
+     "file": 104857600,
+     "media": 524288000
+    },
+    "memory": 4294967296,
+    "people": [
+     {
+      "person": "person-1",
+      "name": "Ana",
+      "used": 1547,
+      "limit": 5000000000
+     }
+    ]
    }
   },
   {

@@ -7,15 +7,16 @@
 // someone who gets to run machine code in it. Node says so itself.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
+import os from "node:os"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { Refused } from "../commands.ts"
 
 /** `address`: where it is from, for links that are written without the whole address. `charset`: what the site says it is. `library`: the address of the folder that it may load from. */
-export type About = { address?: string; charset?: string; library?: string }
+export type About = { address?: string; charset?: string; library?: string; /** From which page on, and after how much it may stop and say where it goes on. */ page?: number; parts?: { ms: number; letters: number } }
 /** One on a page: where it is, and what the page says it shows. In the text stands `[picture 1: …]` for the first. */
 export type Picture = { address: string; words: string }
 /** `links`: the addresses it leads to. `problem`: why it can't be read, for the person. `type`: what kind of file it turned out to be, where only its reader can tell. */
-export type Read = { type?: string; title?: string; problem?: string; texts: { text: string; page?: number }[]; links?: string[]; pictures?: Picture[] }
+export type Read = { type?: string; title?: string; problem?: string; texts: { text: string; page?: number }[]; links?: string[]; pictures?: Picture[]; /** The page where another go has to begin, if this one stopped before the end. */ next?: number }
 /** What a reader's file exports as `read`. */
 export type Reader = (bytes: Uint8Array<ArrayBuffer>, about: About) => Read | Promise<Read>
 /** The file that has `read`. `with`: another one that it loads. `library`: the folder of a library that it may load from. */
@@ -23,6 +24,13 @@ export type Source = URL | { file: URL; with?: URL; library?: string }
 export type Limits = { ms: number; megabytes: number; output: number }
 
 const limits: Limits = { ms: 60_000, megabytes: 512, output: 32 * 2 ** 20 }
+/** How much memory reading one file may take until the owner says otherwise: a quarter of what the computer has, since two can be read at once. */
+export const firstMemory = (): number => Math.max(limits.megabytes * 2 ** 20, Math.floor(os.totalmem() / 4))
+/** For a file with this many bytes: a larger one gets more time and memory. `memory`: how many bytes of that at most, null for as many as it needs. */
+export const limitsFor = (size: number, memory: number | null = firstMemory()): Limits => ({
+  ms: Math.max(limits.ms, size / (25 * 2 ** 20) * limits.ms), output: Math.max(limits.output, 2 * size),
+  megabytes: Math.min(Math.max(limits.megabytes, 4 * size / 2 ** 20), memory === null ? Infinity : memory / 2 ** 20),
+})
 const inside = new URL("./inside.ts", import.meta.url)
 /** How it ends when it took too much memory. */
 const tooMuch = 3
@@ -32,6 +40,12 @@ export const html = new URL("./html.ts", import.meta.url)
 type Head = Omit<Read, "texts"> & { texts: number }
 function asked(h: Head): Head { if (h.problem !== undefined) throw new Refused(h.problem); return h }
 
+/** It is a good file, as far as anybody knows, and only needs more than reading it may take. */
+export type TooMuch = Refused & { why: string }
+const needsMore = (why: string): TooMuch => Object.assign(new Refused(`It couldn't be read: ${why}.`), { why })
+export const isTooMuch = (e: unknown): e is TooMuch => e instanceof Refused && "why" in e
+/** A file on the disk, or a part of it: its first and its last byte. */
+export type OnDisk = { file: string; start?: number; end?: number }
 const damaged = "It couldn't be read. It may be damaged."
 /** A line that a reader gave. One that isn't what it should be is the reader's fault. */
 function parsed(line: string): unknown { try { return JSON.parse(line) } catch { throw new Refused(damaged) } }
@@ -43,8 +57,8 @@ export async function readApart(reader: Source, bytes: Uint8Array, about: About,
   const [head, ...texts] = Buffer.concat(all).toString().split("\n")
   return { ...asked(parsed(head!) as Head), texts: texts.map((t) => parsed(t) as Read["texts"][number]) }
 }
-/** The same for what can be long: the texts go into a file, for `linesOf`, and never through the server's own memory. */
-export async function readInto(file: string, reader: Source, bytes: Uint8Array, about: About, signal: AbortSignal, o: Limits = limits): Promise<Head> {
+/** The same for what can be long: the texts go into a file, for `linesOf`, and never through the server's own memory. `bytes`: if they are in a file, they don't either. */
+export async function readInto(file: string, reader: Source, bytes: Uint8Array | OnDisk, about: About, signal: AbortSignal, o: Limits = limits): Promise<Head> {
   const to = fs.createWriteStream(file, { mode: 0o600 }), saved = new Promise<void>((resolve, reject) => { to.on("close", resolve); to.on("error", reject) })
   let goOn = () => {}, broken = false
   to.on("drain", () => goOn())
@@ -78,17 +92,17 @@ function* jsonLines(file: string): Generator<unknown, void, undefined> {
 }
 
 /** `take`: gets what it gives, a line of JSON for its `Head` and one for each text. */
-function run(from: Source, bytes: Uint8Array, about: About, signal: AbortSignal, { ms, megabytes, output }: Limits, take: (c: Buffer) => unknown): Promise<void> {
+function run(from: Source, bytes: Uint8Array | OnDisk, about: About, signal: AbortSignal, { ms, megabytes, output }: Limits, take: (c: Buffer) => unknown): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>()
   if (signal.aborted) return Promise.reject(signal.reason)
   const code = fileURLToPath(inside), { file: reader, with: other, library }: Exclude<Source, URL> = from instanceof URL ? { file: from } : from
   const child = spawn(process.execPath, ["--permission", "--allow-worker", ...[code, fileURLToPath(reader), ...(other ? [fileURLToPath(other)] : []), ...(library === undefined ? [] : [library])].map((f) => `--allow-fs-read=${f}`), "--disallow-code-generation-from-strings", code], { env: {}, stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
   let size = 0, why: Error | undefined
   const end = (e: Error) => { why ??= e; child.kill("SIGKILL") }
-  const stop = () => end(signal.reason), late = setTimeout(() => end(new Refused("It couldn't be read: it takes too long.")), ms)
+  const stop = () => end(signal.reason), late = setTimeout(() => end(needsMore("it takes too long")), ms)
   signal.addEventListener("abort", stop, { once: true })
   child.stdout.on("data", (c: Buffer) => {
-    if ((size += c.length) > output) end(new Refused("It couldn't be read: there is too much text in it."))
+    if ((size += c.length) > output) end(needsMore("there is too much text in it"))
     else {
       const taken = take(c)
       if (taken instanceof Promise) { child.stdout.pause(); void taken.then(() => child.stdout.resume()) }
@@ -99,12 +113,13 @@ function run(from: Source, bytes: Uint8Array, about: About, signal: AbortSignal,
     clearTimeout(late)
     signal.removeEventListener("abort", stop)
     if (why) return reject(why)
-    if (status === tooMuch) return reject(new Refused("It couldn't be read: it takes too much memory."))
+    if (status === tooMuch) return reject(needsMore("it takes too much memory"))
     if (status !== 0) return reject(new Refused(damaged))
     resolve()
   })
   child.stdin.on("error", () => {}) // it ended before it had everything, and `close` says why
   child.stdin.write(`${JSON.stringify({ reader: reader.href, about: { ...about, ...(library === undefined ? {} : { library: `${pathToFileURL(library).href}/` }) }, megabytes })}\n`)
-  child.stdin.end(bytes)
+  if ("file" in bytes) fs.createReadStream(bytes.file, bytes).on("error", end).pipe(child.stdin)
+  else child.stdin.end(bytes)
   return promise
 }

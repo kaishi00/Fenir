@@ -21,7 +21,7 @@ import { wayOf } from "./uploads.ts"
 import { chatsOf, remove, useFiles, words } from "./list.ts"
 
 export function Files({ me }: { me: Me }) {
-  const typed = useStore(words), find = typed.trim(), { all, sure, more } = useFiles(find), told = useStore(line, (l) => l.told), space = useList("space")?.find((s) => s.person === me.person)
+  const typed = useStore(words), find = typed.trim(), { all, sure, more } = useFiles(find), told = useStore(line, (l) => l.told), space = useList("space")?.people.find((s) => s.person === me.person)
   const list = useRef<HTMLUListElement>(null), search = useRef<HTMLInputElement>(null), [getting, setGetting] = useState(false), [problem, setProblem] = useState("")
   useGlide(list)
   async function next() {
@@ -65,7 +65,7 @@ function One({ of: f, onGone }: { of: KeptFile; onGone: (goes: boolean) => void 
   return <li data-glide={f.id}><Icon name="file" />
     <div><b>{f.name}</b><p className="small muted">{[sizeOf(f.size), dayOf(f.created), up ? `sending, ${Math.floor(wayOf(up) * 100)}%` : "", f.made ? "made by a bot" : "", versions > 1 ? `${versions} versions` : ""].filter(Boolean).join(", ")}
       {chats.map(({ id, chat: c }, i) => <span key={id}>{i ? ", " : ". In "}<a className="text-button" {...linkTo({ id: "chat", chat: id })}>{c ? titleOf(c, data.bots[c.bot]) : "an older chat"}</a></span>)}</p>
-      {f.state === "failed" ? <p className="small broken">{f.problem}</p> : f.state !== "ready" && !up && <p className="small muted">{states[f.state]}</p>}</div>
+      {f.state === "failed" || (f.state === "ready" && f.problem) ? <p className="small broken">{f.problem}</p> : f.state !== "ready" && !up && <p className="small muted">{states[f.state]}</p>}</div>
     <div className="buttons">{f.made && <Opens of={{ id: f.id, name: f.name, source: f.made.source }} />}{here && <a className="button" href={contentOf(f.id)} download={f.name} aria-label={`Download ${f.name}`}>Download</a>}
       {here && many && <button type="button" className="button quiet-button" aria-expanded={shares} aria-label={say("Bots that can read {name}", { name: f.name })} onClick={() => { setSure(false); setShares(!shares) }}>{say("Bots", "who can read a file")}</button>}
       <button type="button" className="button quiet-button" ref={opener} aria-expanded={sure} aria-label={`Delete ${f.name}`} onClick={() => { setShares(false); if (sure) keep(); else setSure(true) }}>Delete</button></div>

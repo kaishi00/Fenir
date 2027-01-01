@@ -1,13 +1,14 @@
 // Files on their way to the server. One begins to go as soon as it is added, while the person still writes. Its bytes are
 // kept on this device until a message has it and the server has all of it, so it goes on after a lost connection or a closed app.
-import { largestFile, largestPiece, mediaOf, isMedia, mostFiles, object, parseFile, type AddedFile, type KeptFile } from "@fenir/protocol"
+import { isMedia, largestPiece, mediaOf, object, parseFile, type AddedFile, type KeptFile } from "@fenir/protocol"
 import { line, onUpdate } from "../chats/connection.ts"
 import * as saves from "../chats/saves.ts"
 import type { Attached, Upload } from "../chats/saves.ts"
 import { app, askMine, change, Over, unkept } from "../chats/state.ts"
 import { newId } from "../ids.ts"
 import { Refused } from "../server.ts"
-import { say } from "../words.ts"
+import { lists } from "../settings/lists.ts"
+import { number, say } from "../words.ts"
 import { copyOf, forgetPicture, isPicture, keepPicture, Unreadable } from "./pictures.ts"
 
 /** Of those that were added since the app was opened, or read from what is kept. */
@@ -60,7 +61,8 @@ async function looks(id: string): Promise<void> {
   if (!upload(id) || upload(id)!.copy !== undefined || upload(id)!.state === "refused") return
   try {
     const all = await bytesOf(id), media = mediaOf(new Uint8Array(await all.slice(0, 12).arrayBuffer()))
-    if (!media && all.size > largestFile) return set(id, { state: "refused", why: say("It is too large. Only sound and video can have more than {mb} MB.", { mb: largestFile / 2 ** 20 }) })
+    const most = lists.get().space?.largest.file ?? Infinity
+    if (!media && all.size > most) return set(id, { state: "refused", why: say("It is too large. Only sound and video can have more than {n} MB.", { n: number(megabytes(most)) }) })
     if (!media && await isPicture(all)) set(id, { picture: true }) // others may be before it, and the person can send it before that
     const made = media ? undefined : await copyOf(all)
     if (!upload(id)) return
@@ -77,16 +79,19 @@ async function bytesOf(id: string): Promise<Blob> {
   return all
 }
 
+/** As one says how large a file may be. */
+export const megabytes = (bytes: number): number => Number((bytes / 2 ** 20).toFixed(bytes < 10 * 2 ** 20 ? 1 : 0))
 /** Puts them into a message box. Gives a sentence about those that can't be. */
 export function add(where: string, files: File[]): string {
   const { person } = app.get(), problems: string[] = [], fit: { u: Upload; f: File }[] = []
   // Right after signing in, what is kept here is still being read.
   if (!person) { const off = app.on(() => { if (app.get().person) { off(); queueMicrotask(() => add(where, files)) } }); return "" }
-  let room = mostFiles - inBox(where).length
+  // If it isn't known here yet, the server says it.
+  const largest = lists.get().space?.largest.media ?? Infinity
   for (const f of files) {
     const name = f.name || "File"
     if (!f.size) problems.push(`“${name}” is empty.`)
-    else if (room-- <= 0) { problems.push(`A message can have up to ${mostFiles} files.`); break }
+    else if (f.size > largest) problems.push(say("“{name}” is too large. Even sound and video can have only up to {size} MB.", { name, size: number(megabytes(largest)) }))
     else fit.push({ f, u: { id: newId(), name, size: f.size, where, created: Date.now(), has: 0, state: "going" } })
   }
   change((a) => ({ ...a, uploads: [...a.uploads, ...fit.map((x) => x.u)] }))

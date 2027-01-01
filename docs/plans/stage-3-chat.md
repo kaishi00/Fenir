@@ -84,7 +84,7 @@ Tests: `long-html.test.ts`, `web-pages.test.ts`, `gate/cases/web.ts`, `packages/
 
 First step, sending and playing. What a bot gets of a recording comes next, and until then it gets the name and hears that it can't hear it. The message box says so before one sends.
 
-- **Told by the first bytes,** in `packages/protocol/src/media.ts`, by the app and the server alike. As large as the owner allows (`/v1/largest`, in the settings under People; 500 MB at first, or no limit), where other files stay at 25 MB, so a large file has to show what it is with its first piece. Once all is there, `played` in `kept/types.ts` looks whether an MP4 or WebM has a picture or only sound, and reads at most 4 MB for that.
+- **Told by the first bytes,** in `packages/protocol/src/media.ts`, by the app and the server alike. As large as the owner allows (`largest` at `/v1/space`, in the settings under People; 500 MB at first, or no limit), where other files have 25 MB at first, so a large file has to show what it is with its first piece. Once all is there, `played` in `kept/types.ts` looks whether an MP4 or WebM has a picture or only sound, and reads at most 4 MB for that.
 - **Played from `GET /v1/files/:file/content`,** which answers with the part that is asked for (`Range`). So it plays before all of it has loaded, and one can jump. Nobody but its owner gets any of it, as with every file.
 - **The player is the browser's own.** Only one that is near the screen asks for its length and first picture, and one that starts stops the others.
 - **A file with the least left goes first** when several upload, so a photo doesn't wait for a video. Those of a message that was sent go before the others.
