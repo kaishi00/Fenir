@@ -169,22 +169,21 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
   type Other = { chat: string; branch: string; at?: string; in?: string }
   const othersOf = (x: unknown): Other[] => list(x ?? [], "others", (one) => { const t = object(one, "other"); return { chat: isId(t.chat) ? t.chat : text(undefined, "chat"), branch: branchOf(t.branch), ...(t.at === undefined ? {} : { at: commitOf(t.at) }), ...(t.in === undefined ? {} : { in: commitOf(t.in) }) } })
 
-  /** What a new copy begins with: what those tasks did, in this order, on the newest state. What doesn't go together with those before it is left out, and `files` says where. */
+  /** What a new copy begins with: what those tasks did, in this order, and the newest state, also if that moved on since they began. What doesn't go together with what came before it is left out, and `files` says where. A helper is on what its task had, and on nothing that its task doesn't know of. */
   async function begins(space: string, r: Repository, at: string, tip: string, all: Other[], how: Signal): Promise<{ now: string; from: { chat: string | null; files: string[] }[]; there: { branch: string; now: string }[] }> {
     const from: { chat: string | null; files: string[] }[] = [], there: { branch: string; now: string }[] = []
-    let now: string | undefined, came = false
+    let now: string | undefined
     for (const o of all) {
       const its = o.at ?? (await save(space, r, o.chat, how))?.now
       if (!its || await has(at, its, how) === undefined) continue
-      if (its === o.in || await inside(at, its, tip, how)) { came = true; continue }
+      if (its === o.in || await inside(at, its, tip, how)) continue // it is there with the newest state
       there.push({ branch: o.branch, now: its })
       const both = now === undefined ? { to: its } : await together(at, now, its, `Take in ${o.branch}`, how)
       if ("to" in both) now = both.to
       from.push({ chat: o.chat, files: "to" in both ? [] : both.files })
     }
     if (now === undefined) return { now: tip, from, there }
-    // What came in is only there with the newest state.
-    const both = came ? await together(at, now, tip, `Take in ${r.base}`, how) : { to: now }
+    const both = all.some((o) => o.at !== undefined) ? { to: now } : await together(at, now, tip, `Take in ${r.base}`, how)
     if ("files" in both) from.push({ chat: null, files: both.files })
     return { now: "to" in both ? both.to : now, from, there }
   }
