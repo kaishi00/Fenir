@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
 import { Mark, Word } from "../mark/mark.tsx"
-import { come, enter, look, me, names, signOut, type Getting, type Me, waiting } from "../me.ts"
+import { codeToStart, come, dropStart, enter, look, me, names, signOut, type Getting, type Me, waiting } from "../me.ts"
 import { arrive, onPhone } from "../motion.ts"
 import { go } from "../places.ts"
 import { wordFor } from "../copy.ts"
@@ -39,8 +39,6 @@ async function lookAt(code: string): Promise<Invited> {
 }
 /** The code in a link such as /join#abc. It stays behind the #, so the server's logs never hold it. */
 export const codeInLink = () => (location.pathname === "/join" ? location.hash.slice(1) : "")
-/** The set-up code in the link that the installer shows, such as /start#ABC. */
-export const codeToStart = () => (location.pathname === "/start" ? location.hash.slice(1) : "")
 
 const first = (now: Getting): Screen =>
   codeInLink() ? { at: "waiting" } : now.at !== "out" ? { at: "waiting" } : !now.setUp ? { at: codeToStart() ? "yourself" : "new" } : names().length ? { at: "who" } : { at: "password", name: undefined }
@@ -102,7 +100,8 @@ export function Gate({ now }: { now: Getting }) {
   function goIn(m: Me) {
     const land = lift(gate.current!)
     flushSync(() => {
-      if (codeInLink() || codeToStart()) history.replaceState(null, "", "/")
+      if (codeInLink()) history.replaceState(null, "", "/")
+      dropStart()
       go({ id: "home" })
       enter(m)
     })
@@ -266,7 +265,7 @@ function Yourself({ busy, problem, check, show, code, onCode, name, onName }: Sh
     if (no) return input.current?.focus()
     const refused = await check(say("Checking", "while a password or code is looked at"), async () => show({ at: "first", me: await come("/v1/set-up", { code: code.trim(), name: name.trim(), password }) }))
     if (refused?.status !== 403) return
-    if (codeToStart()) { history.replaceState(null, "", "/"); onCode("") }
+    if (codeToStart()) { dropStart(); onCode("") }
     show({ at: "new" }, { back: true, problem: refused.message }) // it was the code
     void look() // or someone else set it up meanwhile
   }

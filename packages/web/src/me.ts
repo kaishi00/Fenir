@@ -33,7 +33,12 @@ function forget(): void {
   kept.drop("fenir.me")
   wear(undefined)
 }
+/** The set-up code in the link that the installer shows, such as /start#ABC. */
+export const codeToStart = (): string => (location.pathname === "/start" ? location.hash.slice(1) : "")
+/** One that was used or is out of date goes from the address, and from what the browser remembers of this page. */
+export const dropStart = (): void => { if (codeToStart()) history.replaceState(null, "", "/") }
 export function enter(m: Me): void {
+  dropStart()
   if (me()?.session !== m.session) entered.times++
   if (me() && me()!.person !== m.person) { forget(); void quiet() }
   kept.set("fenir.me", JSON.stringify(m))

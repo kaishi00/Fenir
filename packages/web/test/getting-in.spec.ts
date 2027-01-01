@@ -64,6 +64,21 @@ test("the installer's link has the code already, and an old one asks for the new
   expect(new URL(page.url()).pathname + new URL(page.url()).hash).toBe("/")
 })
 
+test("a page that is loaded anew after setting up is the owner's app, and the used code is gone", { tag: "@account.start-link" }, async ({ page, open }) => {
+  await open("set-up", { path: "/start#WRONG-CODE" })
+  await page.getByLabel("Name").fill("Ana")
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click()
+  await page.goto(new URL("/start#code-1", page.url()).href)
+  await page.getByLabel("Name").fill("Ana")
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click()
+  await expect(page.getByText("Step 2 of 3")).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  await expect.poll(() => new URL(page.url()).pathname + new URL(page.url()).hash).toBe("/")
+})
+
 test("the installer's link works where someone was signed in to the Fenir before", { tag: "@account.start-link" }, async ({ page, open }) => {
   await page.addInitScript(() => { localStorage.setItem("fenir.names", '["Ana"]'); localStorage.setItem("fenir.me", '{"person":"p","name":"Ana","role":"owner","session":"s"}') })
   await open("set-up", { path: "/start#code-1" })

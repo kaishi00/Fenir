@@ -6,7 +6,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import os from "node:os"
-import type { AddressInfo } from "node:net"
+import { isIPv6, type AddressInfo } from "node:net"
 import { parseArgs } from "node:util"
 import { EngineError, providerIds } from "@fenir/engine"
 import { claudeNote, openClaude } from "./claude.ts"
@@ -110,7 +110,7 @@ if (action === "reset-password") {
   const awake = installed() ? openAwake(server) : undefined
   const web = serve(server, { people, vm, ...(awake ? { awake } : {}), ...(keeper ? { newer: keeper } : {}), goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], relayAt: values["relay-at"], settleMs, meaning: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
   // It is asked here, on this computer, whatever other addresses the server has.
-  const here = ({ "0.0.0.0": "127.0.0.1", "::": "[::1]", "::1": "[::1]" } as Record<string, string>)[values.host] ?? values.host
+  const here = ({ "0.0.0.0": "127.0.0.1", "::": "[::1]" } as Record<string, string>)[values.host] ?? (isIPv6(values.host) ? `[${values.host}]` : values.host)
   const runs = !values["no-runner"] && ["127.0.0.1", "localhost", "[::1]"].includes(here)
   const startLocal = (owner: string) => {
     if (!runs) return
