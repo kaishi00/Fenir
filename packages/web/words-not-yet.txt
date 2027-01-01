@@ -16,7 +16,6 @@ packages/web/src/chats/make.tsx
 packages/web/src/chats/markdown.tsx
 packages/web/src/chats/memories.ts
 packages/web/src/chats/memory.tsx
-packages/web/src/chats/message.tsx
 packages/web/src/chats/model.tsx
 packages/web/src/chats/pins.ts
 packages/web/src/chats/ran.tsx

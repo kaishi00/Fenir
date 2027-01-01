@@ -208,7 +208,7 @@ test("the owner turns writing out recordings off and on, and sees what is downlo
   const server = await open("files", { signedIn: true, after: "POST /v1/chats", path: "/settings/models" }), h = await hears(page, server, { ...known, fetching: { size: 80_000_000, got: 20_000_000 } })
   server.tell({ kind: "changed", what: "files" })
   await expect(page.getByText("Downloading, 20 of 80 MB.")).toBeVisible()
-  await page.getByRole("switch", { name: "Write out what is said in recordings" }).click()
+  await page.getByRole("switch", { name: "Write out what is said" }).click()
   await expect.poll(() => h.asked).toEqual([{ on: false }])
 })
 

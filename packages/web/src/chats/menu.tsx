@@ -47,10 +47,13 @@ export function Pop({ button, label, side, kind, title, look, most = 520, onClos
     place(p)
     move(p, [{ transform: "scale(.84)" }, { transform: "none" }], 200)
     ;(p.querySelector<HTMLElement>("[data-first]") ?? (kind === "menu" ? p.querySelector<HTMLElement>("button") : null) ?? p).focus() // so that the keyboard also closes one with nothing to choose
-    // What holds it can still change its size, as when a panel opens beside it.
+    // What holds it can still change its size, as when a panel opens beside it, and so can what is in it, with larger text.
     const sized = new ResizeObserver(() => place(p))
     sized.observe(holds)
-    return () => sized.disconnect()
+    sized.observe(p)
+    const turned = () => place(p) // a phone that is turned, or a window made smaller
+    addEventListener("resize", turned)
+    return () => { sized.disconnect(); removeEventListener("resize", turned) }
   }, [open, side, kind, most])
   // What had the keyboard can go by itself, such as a pin that was taken away on another device. And where one types can come only later, with the first models.
   useLayoutEffect(() => {

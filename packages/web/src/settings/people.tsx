@@ -4,6 +4,7 @@ import { flushSync } from "react-dom"
 import { copy as copyText, wordFor } from "../copy.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import { sizeOf } from "../files/files.tsx"
+import { Why } from "../chats/why.tsx"
 import { Icon } from "../icon.tsx"
 import { getting, me as who, type Me } from "../me.ts"
 import { rise, useGlide } from "../motion.ts"
@@ -54,7 +55,7 @@ export function People({ me }: { me: Me }) {
   }
   return <>
     <section className="part">
-      <p className="muted">Everyone has their own bots, chats and memory. In Fenir, nobody can open someone else’s, not even the owner. Someone who can read the server’s disk still could, so keep that computer safe.</p>
+      <div className="with-why"><p className="muted">{say("Everyone has their own bots, chats and memory.")}</p><Why about={say("Who sees what")}>In Fenir, nobody can open someone else’s, not even the owner. Someone who can read the server’s disk still could, so keep that computer safe.</Why></div>
       {people ? <ul className="lines" ref={rows}>
         {people.map((p) => <li key={p.id} data-glide={p.id}><span className="person" data-letter={[...p.name][0]} /><div><b>{p.name}</b><p className="small muted">{roles[p.role] ?? p.role}{p.id === me.person ? ", you" : ""}</p></div></li>)}
         {owner && invites?.map((i) => <li key={i.id} data-glide={i.id}><span className="person invited" data-letter={[...i.name][0]} /><div><b>{i.name}</b><p className="small muted">{roles[i.role] ?? i.role}, invited. {i.expires > now ? `The link works once, until ${dateOf(i.expires)}` : "The link has expired. Withdraw it to invite them again."}</p></div>

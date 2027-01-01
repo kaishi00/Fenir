@@ -3,11 +3,13 @@
 import { object, parseWeb, type Web } from "@fenir/protocol"
 import { useId, useRef, useState } from "react"
 import { flushSync } from "react-dom"
+import { Titled, Why } from "../chats/why.tsx"
 import { Field, Submit } from "../gate/fields.tsx"
 import { Icon } from "../icon.tsx"
 import type { Me } from "../me.ts"
 import { useGlide } from "../motion.ts"
 import { ask } from "../server.ts"
+import { say } from "../words.ts"
 import { secret, unfolds, useSend } from "./adder.tsx"
 import { get, put, refresh, useList } from "./lists.ts"
 import { Allow, Line } from "./models.tsx"
@@ -30,7 +32,7 @@ export function WebPage({ me }: { me: Me }) {
     <section className="part">
       {w.owner ? <Allow name="Bots may search the web" note={who(w)} on={w.on} path="/v1/web" trying="Trying one search first" onLost={() => refresh("web")} onDone={(on) => { put("web", (now) => ({ ...now, on })); refresh("web") }} />
         : <><p><b>{w.on ? "Your bots may search the web." : "Searching the web is turned off here."}</b>{!w.on && <span className="muted"> Whoever looks after this Fenir can turn it on.</span>}</p>{w.on && <p className="small muted">{who(w)}</p>}</>}
-      <p className="small muted">{always}</p>
+      <div className="with-why"><p className="small muted">{say("A bot can always open a page whose address you give it.")}</p><Why about={say("Opening pages")}>{always}</Why></div>
       {me.role !== "owner" && (w.on || w.month > 0) && <p className="small">{often(w)}{w.limit === null ? "" : `. At most ${times(w.limit)} a day`}</p>}
     </section>
     {w.owner && <><Services of={w} owner={w.owner} /><Limits of={w} owner={w.owner} /><Home owner={w.owner} /></>}
@@ -128,8 +130,8 @@ const networks = async (f: (all: string[]) => string[]): Promise<void> => { cons
 function Home({ owner: { home } }: { owner: Owner }) {
   const [adds, setAdds] = useState(false), [said, setSaid] = useState(""), opener = useRef<HTMLButtonElement>(null), more = useId()
   const done = (words: string) => { flushSync(() => { setAdds(false); setSaid(words) }); requestAnimationFrame(() => opener.current?.focus()) }
-  return <section className="part"><h2>Your home stays closed</h2>
-    <p className="muted" id={more}>No bot opens an address in your home, such as the router’s page. Fenir finds the networks it is on by itself. If there are others, such as one for guests or behind a VPN, add them here.</p>
+  return <section className="part"><Titled name={say("Your home stays closed")}>Fenir finds the networks it is on by itself. If there are others, such as one for guests or behind a VPN, add them here.</Titled>
+    <p className="muted" id={more}>{say("No bot opens an address in your home, such as the router’s page.")}</p>
     {home.length > 0 && <ul className="lines">{home.map((n) => <li key={n}><div><b>{n}</b></div><Do quiet label={`Remove ${n}`} go={() => networks((all) => all.filter((x) => x !== n))} busy="Removing it" onDone={() => done(`${n} is removed.`)}>Remove</Do></li>)}</ul>}
     {adds ? <Network onDone={() => done("The network is added.")} onClose={() => done("")} /> : <div><button type="button" className="button" ref={opener} aria-describedby={more} onClick={() => { setAdds(true); setSaid("") }}><Icon name="plus" size={16} />Add a network</button></div>}
     <Said>{said}</Said>

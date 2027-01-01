@@ -128,3 +128,8 @@ export async function chooseReport(page: Page): Promise<void> {
     input.dispatchEvent(new Event("change", { bubbles: true }))
   }, ask.ask.body.files)
 }
+
+/** What came of a task, in the chat it came from: the link that its title is, of one or of the first. */
+export const toTask = (page: Page | Locator, name?: string) => (name ? page.getByRole("link", { name, exact: true }) : page.locator(".came-of").getByRole("link")).first()
+/** The limits under a bot's tasks are folded away. */
+export const limits = (page: Page) => page.getByRole("button", { name: /^Limits for tasks/ })
