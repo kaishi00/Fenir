@@ -714,17 +714,23 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
   })
 
   test("a file that the person asked for stays theirs also when the bot asks for the same one in another tab meanwhile", async (t) => {
-    // The person's comes first, since they asked first.
+    // The person's is let through once both wait, and the bot's only after that one got there.
     let came = 0
-    const p = await person(t, (q, r) => q.url === "/late" ? void setTimeout(() => r.writeHead(302, { location: "/report" }).end(), 3000) : q.url === "/report" ? void r.writeHead(200, { "content-disposition": `attachment; filename="${came++ ? "bot" : "person"}.txt"` }).end("x") : files(q, r)), b = p.browsers
+    const waiting: (() => void)[] = []
+    const p = await person(t, (q, r) => q.url === "/late" ? void waiting.push(() => r.writeHead(302, { location: "/report" }).end()) : q.url === "/report" ? void r.writeHead(200, { "content-disposition": `attachment; filename="${came++ ? "bot" : "person"}.txt"` }).end("x") : files(q, r)), b = p.browsers
     const { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await b.takeOver("nova", "c1")
     await b.input("nova", "c1", { do: "go", address: "http://site.test/late" })
     await until("the file", () => p.web.seen.includes("/late"))
     await b.handBack("nova", "c1")
     // Reading would wait for the person's. Taking it over and giving it back made two new pages of it.
-    const own = await b.act("nova", "c1", { do: "open", tab: "new", address: "http://site.test/late", page: page!.number + 2 })
-    await until("both", () => p.web.seen.filter((x) => x === "/report").length === 2)
+    const opens = b.act("nova", "c1", { do: "open", tab: "new", address: "http://site.test/late", page: page!.number + 2 })
+    await until("both", () => waiting.length === 2)
+    waiting[0]!()
+    await until("the person's", () => came === 1)
+    waiting[1]!()
+    const own = await opens
+    await until("the bot's", () => came === 2)
     await pause(1000)
     const last = await b.act("nova", "c1", { do: "read" })
     assert.deepEqual([...new Set([own, last].flatMap((x) => x.files ?? []).map((f) => f.name))], ["bot.txt"])
