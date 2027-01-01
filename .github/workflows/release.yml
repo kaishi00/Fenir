@@ -23,7 +23,20 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
+      checks: read
     steps:
+      # The gate holds the tests that try to cross between two people. A tag that is there already could name other code.
+      - name: This commit passed the CI Gate, and the version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          how=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=CI%20Gate" --jq '.check_runs[0].conclusion')
+          if [ "$how" != success ]; then echo "::error::The CI Gate of $GITHUB_SHA hasn't passed: ${how:-not run}"; exit 1; fi
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
+          if grep -qxF "refs/tags/v$VERSION" <<<"$tags"; then echo "::error::There is a v$VERSION already"; exit 1; fi
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
