@@ -6,7 +6,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { runLoop } from "../packages/runner/src/loop.ts"
 import { openRecords } from "../packages/runner/src/records.ts"
-import { homeFolder, until, windows } from "../packages/runner/test/helpers.ts"
+import { homeFolder, inHome, until, windows } from "../packages/runner/test/helpers.ts"
 import { app, model, type Device } from "../packages/server/test/app.ts"
 import { openApprovals } from "../packages/server/src/approvals.ts"
 import { openChats } from "../packages/server/src/chats.ts"
@@ -21,7 +21,7 @@ const marker = "mark-in-bens-own-file"
 const show = (file: string) => (windows ? `Get-Content -LiteralPath '${file}'` : `cat '${file}'`), write = (file: string, text: string) => (windows ? `Set-Content -LiteralPath '${file}' '${text}'` : `echo '${text}' > '${file}'`)
 
 for (const by of ["a task that a guest's bot starts", "a task that a guest's schedule starts", "a guest's check without a model"] as const) test(`${by} reaches nothing of another person, of Fenir or of the home`, { tags: ["household.isolation", "work.household"], timeout: 3 * slowMs }, async (t) => {
-  const a = await app(t, { memory: true, dir: homeFolder(t), atFirstMs: slowMs }), dir = homeFolder(t), records = openRecords(path.join(dir, "records")), closing = new AbortController()
+  const a = await app(inHome(t), { memory: true, atFirstMs: slowMs }), dir = homeFolder(t), records = openRecords(path.join(dir, "records")), closing = new AbortController()
   a.person("Olga", "owner")
   const ben = a.person("Ben", "member"), gia = a.person("Gia", "guest"), pairing = openPairing(a.server), secret = pairing.handOver("household")
   for (const d of [ben, gia]) {

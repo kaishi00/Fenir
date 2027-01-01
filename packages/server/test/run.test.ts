@@ -7,7 +7,7 @@ import { describe, test, type TestContext } from "node:test"
 import type { Bot, Did, Outcome, Output, Report, SyncResponse } from "@fenir/protocol"
 import { runLoop } from "../../runner/src/loop.ts"
 import { openRecords } from "../../runner/src/records.ts"
-import { homeFolder, lines, node, tally, until, windows } from "../../runner/test/helpers.ts"
+import { homeFolder, inHome, lines, node, tally, until, windows } from "../../runner/test/helpers.ts"
 import { openPairing } from "../src/pairing.ts"
 import type { Role } from "../src/storage.ts"
 import { app } from "./app.ts"
@@ -17,7 +17,7 @@ const pause = (seconds: number) => (windows ? `Start-Sleep ${seconds}` : `sleep 
 
 /** Ana's Fenir, on a computer that runs commands. `level`: what her bot may do. */
 async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; real?: boolean; atFirstMs?: number; vm?: { onSay(f: (what?: string) => void): void } } = {}) {
-  const { role = "owner", real = true } = o, a = await app(t, { memory: true, dir: homeFolder(t), ...(real ? {} : { goneAfterMs: 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }), ...(o.vm ? { vm: o.vm } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
+  const { role = "owner", real = true } = o, a = await app(inHome(t), { memory: true, ...(real ? {} : { goneAfterMs: 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }), ...(o.vm ? { vm: o.vm } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
   const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind), { runner: _ } = pairing.local(ana.person, "home", process.platform, kind), at = homeFolder(t), records = openRecords(path.join(at, "records"))
   a.db(ana).prepare("UPDATE bots SET commands = ?").run(level)
   const closing = new AbortController(), loops: Promise<void>[] = [], { ask } = a.ai

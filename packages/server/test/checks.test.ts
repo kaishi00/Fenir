@@ -9,7 +9,7 @@ import { openJobs } from "../../runner/src/jobs.ts"
 import { runLoop } from "../../runner/src/loop.ts"
 import { openAsks } from "../../runner/src/asks.ts"
 import { openRecords } from "../../runner/src/records.ts"
-import { homeFolder, lines, tally, until, windows } from "../../runner/test/helpers.ts"
+import { homeFolder, inHome, lines, tally, until, windows } from "../../runner/test/helpers.ts"
 import { openApprovals } from "../src/approvals.ts"
 import { openChats } from "../src/chats.ts"
 import { openChecks, type Check } from "../src/checks.ts"
@@ -21,7 +21,7 @@ import { app } from "./app.ts"
 
 /** Ana's Fenir on a computer that runs commands, with a schedule of her bot. */
 async function home(t: TestContext, level: Bot["commands"], role: Role = "owner") {
-  const a = await app(t, { memory: true, dir: homeFolder(t), jobsAgainMs: 200, goneAfterMs: 2000 }), kind = role === "owner" ? "local" : "household"
+  const a = await app(inHome(t), { memory: true, jobsAgainMs: 200, goneAfterMs: 2000 }), kind = role === "owner" ? "local" : "household"
   if (role !== "owner") a.person("Olga", "owner")
   const ana = a.person("Ana", role), bot = a.bot(ana, "Fern"), pairing = openPairing(a.server), secret = pairing.handOver(kind)
   pairing.local(ana.person, "home", process.platform, kind)

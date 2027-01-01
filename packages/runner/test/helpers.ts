@@ -18,15 +18,18 @@ const folders: string[] = []
 process.on("exit", () => {
   for (const dir of folders) try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch { /* the system clears its temporary files */ }
 })
-export function folder(_t: TestContext, at = os.tmpdir()): string {
-  let dir = fs.mkdtempSync(path.join(at, "fenir-"))
+const atHome = new WeakSet<TestContext>()
+export function folder(t: TestContext): string {
+  let dir = fs.mkdtempSync(path.join(windows && atHome.has(t) ? path.join(os.homedir(), "AppData", "Local", "Temp") : os.tmpdir(), "fenir-"))
   // CI's is spelled C:\Users\RUNNER~1, which another account can't look up. A refusal for that reason would prove nothing.
   if (windows) dir = fs.realpathSync.native(dir)
   folders.push(dir)
   return dir
 }
 /** For what a command in a box works in, or has to be kept out of. On Windows that is in the person's own folder, and CI keeps the other temporary files on a faster disk, where a folder that is closed to everyone can still be opened. */
-export const homeFolder = (t: TestContext): string => folder(t, windows ? path.join(os.homedir(), "AppData", "Local", "Temp") : undefined)
+export const homeFolder = (t: TestContext): string => folder(inHome(t))
+/** The same for every folder that this test gets from now on, such as the one of its server. */
+export const inHome = (t: TestContext): TestContext => { atHome.add(t); return t }
 
 /** A shell line that adds one line to a file. */
 export const tally = (file: string) => (windows ? `Add-Content -LiteralPath '${file}' -Value x` : `echo x >> '${file}'`)
