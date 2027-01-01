@@ -22,11 +22,9 @@ permissions:
   contents: read
 
 jobs:
-  # Whether the PR that main got this commit from already passed all of this with exactly the files that main has now. CI Gate leaves a note
-  # for it. If this can't be told, everything runs.
+  # What this run can leave out. If it can't be told, everything runs.
   before:
-    name: Tested before
-    if: github.event_name == 'push'
+    name: What has to run
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -35,8 +33,31 @@ jobs:
       pull-requests: read
     outputs:
       run: ${{ steps.look.outputs.run }}
+      tests: ${{ steps.changed.outputs.tests }}
     steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        continue-on-error: true
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # No test, app or release reads these files. LICENSE isn't one of them, because each release has it, and neither are this file and release.yml.
+      # Only for what goes on main itself: a PR stacked on another one can be pointed at main later, with what nobody tested below it.
+      - id: changed
+        if: github.event_name == 'push' || github.event_name == 'pull_request' && github.base_ref == 'main'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
+          other=$(grep -vE '^(README|CONTRIBUTING|CLAUDE|SECURITY)\.md$|^docs/.+\.md$|^opencode\.json$|^\.github/(pull_request_template\.md|workflows/(ci-rerun|contributor-label|opencode-review)\.yml)$' <<<"$changed" || true)
+          if [ -n "$changed" ] && [ -z "$other" ]; then
+            echo "tests=no" >> "$GITHUB_OUTPUT"
+            echo "No test reads what changed here, so only the workflows and the cross-person gate are checked." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # Whether the PR that main got this commit from already passed all of this with exactly the files that main has now. CI Gate leaves a
+      # note for it.
       - id: look
+        if: github.event_name == 'push'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,7 +79,7 @@ jobs:
   config:
     name: Workflows and config
     needs: before
-    if: &new ${{ !cancelled() && !needs.before.outputs.run }}
+    if: &always ${{ !cancelled() && !needs.before.outputs.run }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -78,7 +99,7 @@ jobs:
   linux:
     name: Test (Linux)
     needs: before
-    if: *new
+    if: &new ${{ !cancelled() && !needs.before.outputs.run && needs.before.outputs.tests != 'no' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env: { PART: 1/1, AT: 6 }
@@ -400,7 +421,7 @@ jobs:
   crossing:
     name: Cross-person gate
     needs: before
-    if: *new
+    if: *always
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -429,19 +450,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every job passed, here or in the run of its PR
+      - name: Every job that has to run passed, here or in the run of its PR
         env:
           RESULTS: ${{ toJSON(needs) }}
-          EVENT: ${{ github.event_name }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
-          jq -e --arg event "$EVENT" '
-            (if $event == "push" then "success" else "skipped" end) as $before
-            | (if (.before.outputs.run // "") != "" then "skipped" else "success" end) as $rest
-            | .before.result == $before and (del(.before) | all(.[]; .result == $rest))' <<<"$RESULTS" >/dev/null
+          jq -e '
+            (if (.before.outputs.run // "") != "" then "skipped" else "success" end) as $always
+            | (if .before.outputs.tests == "no" then "skipped" else $always end) as $rest
+            | .before.result == "success" and .config.result == $always and .crossing.result == $always
+              and (del(.before, .config, .crossing) | all(.[]; .result == $rest))' <<<"$RESULTS" >/dev/null
       # For main, which may get exactly these files. Without the note main runs everything, so nothing here makes a PR wait.
+      # A run that left tests out leaves none.
       - name: Note which files passed
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: needs.before.outputs.tests != 'no' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
