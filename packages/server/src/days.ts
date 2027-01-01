@@ -15,7 +15,7 @@ export const zoneNow = (db: Db): string => (db.prepare("SELECT coalesce(here, ow
 /** Writes times of any zone. Making a format takes far longer than using it, and a request has a time for each message. */
 export function timesAs(locale: string, how: Intl.DateTimeFormatOptions): (zone: string, at: number) => string {
   const made = new Map<string, Intl.DateTimeFormat>()
-  return (zone, at) => made.getOrInsertComputed(zone, () => new Intl.DateTimeFormat(locale, { ...how, timeZone: zone })).format(at)
+  return (zone, at) => made.getOrInsertComputed(zone.toLowerCase(), () => new Intl.DateTimeFormat(locale, { ...how, timeZone: zone })).format(at)
 }
 export const dayIn = timesAs("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" })
 const long = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", year: "numeric", month: "long", day: "numeric" })
