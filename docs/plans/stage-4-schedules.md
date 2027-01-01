@@ -128,6 +128,39 @@ The tool `reminder` has `task` for it, and is at most 430 tokens.
 
 A script on the same clock, as a run without a model. A bot is only asked when the check finds something. It uses commands from stage-4-tasks.md, and nothing of its own to start or stop them.
 
+### Rules
+
+- **Its command comes first, and no model.** Nothing printed and code 0 means that all is well: it stays with its schedule and nobody hears of it. Everything else is something found, also a code other than 0 with nothing printed.
+- **The same as last time isn't told again,** unless the person chose each time. All of a long output counts, also the middle that isn't shown. What can't be compared, and what the bot failed at the last time, counts as new, and a try by hand changes nothing.
+- **What it found goes where the result goes,** as its own kind of message, `found`, never as something that a bot or the person said. Without words for a bot no model is asked, and the person can go on with it as with any result.
+- **With words for a bot,** the bot gets them as the task and what was found as information.
+- **The yes is for this command, there.** One that the person sets or changes counts as allowed for its schedule, with its sites. A yes that was given while the bot's commands were in a box is none for one without a box. If its bot is set to ask first later, it doesn't run until the person sets it again. If it is set to never ask, it runs as all of that bot's commands do. One that a bot sets or changes asks first wherever the bot's commands would ask, with the command in view. A bot that may not run commands has none.
+- **One that couldn't run, or nobody knows how it ended,** is in Inbox and counts as failed, toward the number in a row that the person set for a pause. So does a bot's run on what it found, if that fails.
+- **A bot that may do less now** starts nothing that was still waiting for its computer. What can never run there, such as one that may take longer than that person's commands can, is refused when it is set.
+- **Checks that a bot repeats by the minute keep their times,** also while they find the same, since they ask no model.
+- **Changed or paused while it runs,** its command ends as it was set and nothing follows. Canceled, it is stopped.
+- **A restart** waits for the same command, by the ID of its time.
+- **It takes as long as it needs** (Eric, 2027-01-01). A limit is optional, for each schedule, and as long as one likes. Only one that the owner set for the household's commands also counts for a member's.
+- **One that isn't over is watched, not ended.** Its schedule says for how long it has been going, whether it waits for its computer, and whether that is out of reach. The person is told once, in the Bot Chat and as a notice, when it has run three times as long as the longest of the last ten and at least 10 minutes, or an hour if there was none before, or when it couldn't start for an hour. It goes on.
+- **No two of a schedule at a time.** What comes due meanwhile is left out, and its page says so, one line for all that follow each other.
+- **The person can stop a run at any time.** That is no failure, and the schedule goes on.
+- **What surely went wrong is no matter of time.** A runner that lost it, or was removed, ends it as unknown. The whole of a long output is waited for as long as more of it comes. Once nothing new came for 10 minutes, what there is counts.
+- **A follow-up that a bot sets for a result** has the same command, and the yes for it, unless the bot says otherwise. Another command asks first only where the bot's commands would ask.
+
+| | |
+| --- | --- |
+| `job.check` in `POST` and `PATCH /v1/schedules` | `command`, `sites`, `minutes` (null or left out: no limit). `words` may be empty then |
+| `run.how` in `GET /v1/schedules/:schedule` | Also `same`. `run.task` is null when there is no conversation. `run.checking` is there while the command runs or waits for its computer, with `away`, `late` and `stopping`. `run.began` and `run.took` are about the command. `busy`: left out because the one before wasn't over |
+| `now` in a schedule | The run that isn't over |
+| `POST /v1/schedules/:schedule/turn` | Also `stop`, which ends that run |
+| `checks` in `GET /v1/schedules` | The bots that can run a command first |
+
+### On screen
+
+Coming up has Add a check where a bot may run commands. It starts as every day, told only what is new, with no bot looking into it. Its page shows the command, the sites and how each time went.
+
+### The command
+
 `packages/server/src/checks.ts` is the command side. `run` takes whose it is, the bot, the schedule, the command and an ID made of the time that is due, and says how it ended.
 
 - **One time runs it once.** Asked for again with the same ID, after a restart too, it waits for the same command.

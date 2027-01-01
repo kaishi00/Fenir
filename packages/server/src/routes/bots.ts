@@ -55,8 +55,10 @@ route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
   if (about.commands) mayChoose(c.server, c.pairing, a, about.commands)
   if (about.administers && !mayLet(c.server, a)) throw new Refused(onlyOwners)
   const { commands } = c.chats.bot(a, c.params.bot!), bot = c.chats.changeBot(a, c.params.bot!, about, maybe(object(b.was ?? {}, "was"), "personality", "instructions"))
-  if (bot.commands !== commands) c.approvals.withdrawOf(a, bot.id, ["command", "site", "repository", "push", "merge", "doubt"]) // a yes would be for what it may no longer do in that way
-  if (about.browser === false) c.approvals.withdrawOf(a, bot.id, ["file", "browser"])
+  if (bot.commands !== commands) c.approvals.withdrawOf(a, bot.id, ["command", "site", "machine", "repository", "push", "merge", "doubt"]) // a yes would be for what it may no longer do in that way
+  if (bot.commands !== commands && bot.commands !== "trusted") c.commands.narrow(a, bot.id, bot.commands)
+  c.commands.lookAgainAt(a)
+  if (about.browser === false) { c.approvals.withdrawOf(a, bot.id, ["file", "browser", "at-browser"]); c.browser.off(a, bot.id) }
   for (const m of [about.model, about.taskModel]) if (m) c.pins.used(a, m)
   return { bot }
 }, longest)

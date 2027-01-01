@@ -32,7 +32,7 @@ type MessageRow = {
   account: string | null; model: string | null; state: string | null; problem: string | null; until: number | null; since: string | null; count: string | null; kept: string | null; did: string | null; card: string | null; said: string | null; written: number | null
 }
 /** Something that a tool did, as it is saved: without its text, so that nothing forgotten stays here. */
-export type DidId = { kind: Did["kind"]; id?: string; /** A file that a page gave, and not one that the bot wrote. */ page?: true }
+export type DidId = { kind: Did["kind"]; id?: string; /** A file that a page gave, and not one that the bot wrote. */ page?: true; /** One from the folder of its commands. */ folder?: true }
 
 export const nextN = (db: Db): number => db.prepare("UPDATE counter SET n = n + 1 RETURNING n").get()!.n as number
 /** What a chat does changed, so apps get it again. */
@@ -133,7 +133,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
     db.prepare("INSERT INTO chats (id, bot, kind, n, title, created, active) VALUES (?, ?, 'bot-chat', ?, '', ?, ?)").run(randomUUID(), id, nextN(db), now(), now())
   }
   function doing(a: Access, chat: string): Chat["doing"] {
-    for (const [id, l] of live) if (l.space === a.space && l.chat === chat) return open(a).prepare("SELECT 1 FROM approvals WHERE message = ? AND answer IS NULL AND of <> 'resume'").get(id) ? "asks" : l.text ? "writing" : "thinking"
+    for (const [id, l] of live) if (l.space === a.space && l.chat === chat) return open(a).prepare("SELECT 1 FROM approvals WHERE message = ? AND answer IS NULL AND of <> 'resume'").get(id) || (shown.get("browsed")?.(a, id, { kind: "browsed", id }) as { yours?: true } | undefined)?.yours ? "asks" : l.text ? "writing" : "thinking"
     return "nothing"
   }
   /** The last answer in a chat that isn't being written any more, and the last thing that the person can read. Prepared once for all chats of a list. */
@@ -167,6 +167,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
     ...summary(r.id), ...(r.next === null ? {} : { next: JSON.parse(r.next) }), ...(waiting.length ? { waiting } : {}), ...(r.kind === "task" ? { task: taskOf(open(a), r.id, r.parent!) } : {}),
   } }
   const messageOf = (a: Access, r: MessageRow): Message => {
+    const did = r.did === null ? {} : { did: (JSON.parse(r.did) as DidId[]).flatMap((d) => shown.get(d.kind)?.(a, d.id ?? "", d) ?? []) }
     const found = live.get(r.id), writing = found?.space === a.space ? found : undefined // apps make IDs too, so another person can have the same one
     const all = { id: r.id, chat: r.chat, n: r.n, created: r.created, text: writing ? writing.text : r.text }
     if (r.sender === "person") {
@@ -176,13 +177,13 @@ export function openChats(server: Server, now: () => number = Date.now) {
     }
     if (r.sender === "fenir") {
       const card = JSON.parse(r.card!) as Card
-      return { ...all, from: "fenir", card, ...cards.get(card.kind)?.(a, card as never, all.text) }
+      return { ...all, from: "fenir", card, ...did, ...cards.get(card.kind)?.(a, card as never, all.text) }
     }
     const work = works(open(a))(r, writing?.thinking)
     return {
       ...all, from: "model", model: { account: r.account!, model: r.model! }, state: r.state as never,
       ...(r.problem === null ? {} : { problem: r.problem }), ...(r.until === null ? {} : { until: r.until }), ...(r.since === null ? {} : { since: r.since }), ...(r.count === null ? {} : { count: JSON.parse(r.count) }),
-      ...(r.did === null ? {} : { did: (JSON.parse(r.did) as DidId[]).flatMap((d) => shown.get(d.kind)?.(a, d.id ?? "", d) ?? []) }),
+      ...did,
       ...(work ? { work } : {}), ...(r.said === null ? {} : { said: JSON.parse(r.said) }),
     }
   }
@@ -287,14 +288,14 @@ export function openChats(server: Server, now: () => number = Date.now) {
         .all({ 1: row ? Number(active) : Number.MAX_SAFE_INTEGER, 2: Number(row ?? 0), 3: sessionsPage + 1 }) as (ChatRow & { row: number })[]
       const some = rows.slice(0, sessionsPage), last = some.at(-1)
       const first = before === undefined ? db.prepare("SELECT * FROM chats WHERE kind = 'bot-chat' ORDER BY active DESC, rowid DESC").all() as ChatRow[] : []
-      if (before === undefined) first.push(...db.prepare("SELECT c.* FROM chats c JOIN tasks t ON t.chat = c.id WHERE t.state IN ('queued', 'running', 'waiting') ORDER BY t.nr").all() as ChatRow[])
+      if (before === undefined) first.push(...db.prepare("SELECT c.* FROM chats c JOIN tasks t ON t.chat = c.id WHERE t.state IN ('queued', 'running', 'waiting') AND c.id NOT IN (SELECT chat FROM wakes) ORDER BY t.nr").all() as ChatRow[])
       const answered = answers(db), summary = summaries(db)
       return { chats: [...first, ...some].map((r) => chatOf(a, r, answered, summary)), next: rows.length > sessionsPage ? `${last!.active}_${last!.row}` : null }
     },
     there: (a: Access, chat: string): boolean => open(a).prepare("SELECT 1 FROM chats WHERE id = ?").get(chat) !== undefined,
     get: (a: Access, chat: string): Chat => chatOf(a, find(open(a), chat)),
     /** The first of its bot's last words, for the person's own lists and never for a model. */
-    saidIn: (a: Access, chat: string): string => (open(a).prepare("SELECT substr(text, 1, 300) AS said FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat)?.said ?? "") as string,
+    saidIn: (a: Access, chat: string): string => (open(a).prepare("SELECT substr(text, 1, 300) AS said FROM messages WHERE chat = ? AND (sender = 'model' OR card ->> 'kind' = 'found') AND text <> '' ORDER BY created DESC LIMIT 1").get(chat)?.said ?? "") as string,
     /** What answers in this chat now. */
     modelOf(a: Access, chat: string): Choice | null {
       const db = open(a), c = find(db, chat)
@@ -422,8 +423,8 @@ export function openChats(server: Server, now: () => number = Date.now) {
     /** How many things changed after `n`, and how much text is in them. */
     missed(a: Access, n: number): { changes: number; text: number } {
       const r = open(a).prepare(`
-        SELECT (SELECT count(*) FROM bots WHERE n > ?1) + (SELECT count(*) FROM chats WHERE n > ?1) + (SELECT count(*) FROM gone WHERE n > ?1) + (SELECT count(*) FROM gone_bots WHERE n > ?1) + count(*) AS changes, total(octet_length(text)) AS text
-        FROM messages WHERE n > ?1`).get({ 1: n })!
+        SELECT (SELECT count(*) FROM bots WHERE n > ?1) + (SELECT count(*) FROM chats WHERE n > ?1 AND id NOT IN (SELECT chat FROM wakes)) + (SELECT count(*) FROM gone WHERE n > ?1) + (SELECT count(*) FROM gone_bots WHERE n > ?1) + count(*) AS changes, total(octet_length(text)) AS text
+        FROM messages WHERE n > ?1 AND chat NOT IN (SELECT chat FROM wakes)`).get({ 1: n })!
       return { changes: Number(r.changes), text: Number(r.text) }
     },
     /** The chats and the bots that were deleted after `n`. A bot's chats aren't named. */
@@ -431,11 +432,11 @@ export function openChats(server: Server, now: () => number = Date.now) {
       const db = open(a)
       return { gone: db.prepare("SELECT chat FROM gone WHERE n > ? ORDER BY n").all(n).map((r) => r.chat as string), bots: db.prepare("SELECT bot FROM gone_bots WHERE n > ? ORDER BY n").all(n).map((r) => r.bot as string) }
     },
-    /** The first few things that changed after `n`, each as it is now. */
+    /** The first few things that changed after `n`, without a bot's own looks at what is due, each as it is now. */
     since(a: Access, n: number): { n: number; update: Update }[] {
       const db = open(a)
       const rows = db.prepare(`
-        SELECT n, id, 'bot' AS kind FROM bots WHERE n > ?1 UNION ALL SELECT n, id, 'chat' FROM chats WHERE n > ?1 UNION ALL SELECT n, id, 'message' FROM messages WHERE n > ?1
+        SELECT n, id, 'bot' AS kind FROM bots WHERE n > ?1 UNION ALL SELECT n, id, 'chat' FROM chats WHERE n > ?1 AND id NOT IN (SELECT chat FROM wakes) UNION ALL SELECT n, id, 'message' FROM messages WHERE n > ?1 AND chat NOT IN (SELECT chat FROM wakes)
         UNION ALL SELECT n, chat, 'gone' FROM gone WHERE n > ?1 UNION ALL SELECT n, bot, 'bot-gone' FROM gone_bots WHERE n > ?1 ORDER BY n LIMIT 20`).all({ 1: n }) as { n: number; id: string; kind: "bot" | "chat" | "message" | "gone" | "bot-gone" }[]
       return rows.map(({ n, id, kind }) => ({
         n, update: kind === "gone" ? { kind, chat: id }

@@ -26,7 +26,7 @@ export type BotRow = Chosen & { id: string; n: number; name: string; chat: strin
 const rows = "SELECT b.*, c.id AS chat, p.id AS picture, p.moving IS NOT NULL AS moves, p.color AS picture_color FROM bots b JOIN chats c ON c.bot = b.id AND c.kind = 'bot-chat' LEFT JOIN bot_pictures p ON p.bot = b.id"
 export const botOf = (r: BotRow): Bot => ({
   id: r.id, n: r.n, name: r.name, model: choiceOf(r), chat: r.chat, created: r.created, personality: r.personality, instructions: r.instructions,
-  face: r.shape === null ? null : { shape: r.shape, color: r.color } as Look, ...(r.picture === null ? {} : { picture: { id: r.picture, moves: r.moves === 1, ...(r.picture_color === null ? {} : { color: r.picture_color }) } }), notices: r.notices === 1, web: r.web === 1, browser: r.browser === 1, commands: r.commands ?? "contained", administers: r.administers === 1,
+  face: r.shape === null ? null : { shape: r.shape, color: r.color } as Look, ...(r.picture === null ? {} : { picture: { id: r.picture, moves: r.moves === 1, ...(r.picture_color === null ? {} : { color: r.picture_color }) } }), notices: r.notices === 1, web: r.web === 1, browser: r.browser !== 0, commands: r.commands ?? "contained", administers: r.administers === 1,
   ...(r.task_model === null ? {} : { taskModel: JSON.parse(r.task_model) as Choice }), ...(r.place === null ? {} : { place: r.place }),
 })
 export function findBot(db: Db, bot: string): BotRow {

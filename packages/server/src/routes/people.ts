@@ -15,6 +15,7 @@ async function signsIn(c: Context, f: (b: Fields) => Promise<SignedIn>) {
   if (keep === "cookie") c.ownSite() // no other site signs this browser in as someone else
   const { session, secret } = await f(b)
   c.updates.tell("devices", session.person)
+  if (c.phone) c.away.knows(c.phone)
   if (keep === "secret") return { person: session.person, session: session.id, secret }
   c.setCookie(secret)
   return { person: session.person, session: session.id }
@@ -22,18 +23,18 @@ async function signsIn(c: Context, f: (b: Fields) => Promise<SignedIn>) {
 
 route("house", "GET", "/v1/house", (c) => ({ setUp: c.people.setUpCode() === undefined }))
 route("set-up", "POST", "/v1/set-up", async (c) => {
-  const answer = await signsIn(c, (b) => c.people.setUp(text(b.code, "code"), text(b.name, "name"), text(b.password, "password"), text(b.device, "device")))
+  const answer = await signsIn(c, (b) => c.people.setUp(text(b.code, "code"), text(b.name, "name"), text(b.password, "password"), text(b.device, "device"), c.phone))
   c.updates.tell("people")
   return answer
 })
 route("join-look", "POST", "/v1/join/look", (c) => c.people.look(text(object(c.body, "body").code, "code")))
 route("join", "POST", "/v1/join", async (c) => {
-  const answer = await signsIn(c, (b) => c.people.join(text(b.code, "code"), text(b.password, "password"), text(b.device, "device")))
+  const answer = await signsIn(c, (b) => c.people.join(text(b.code, "code"), text(b.password, "password"), text(b.device, "device"), c.phone))
   c.updates.tell("people")
   return answer
 })
 route("sign-in", "POST", "/v1/sign-in", (c) => signsIn(c, (b) =>
-  c.people.signIn(text(b.name, "name"), text(b.password, "password"), text(b.device, "device"))))
+  c.people.signIn(text(b.name, "name"), text(b.password, "password"), text(b.device, "device"), c.phone)))
 route("sign-out", "DELETE", "/v1/sign-in", (c) => {
   const { id, person } = c.session()
   c.people.end(person, id)

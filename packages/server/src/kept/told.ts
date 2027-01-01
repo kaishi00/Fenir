@@ -29,7 +29,7 @@ export function shares(needs: number[], all: number): number[] {
 }
 
 /** 0:07, or 1:02:07. */
-const clock = (s: number) => `${s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}` : Math.floor(s / 60)}:${String(Math.floor(s) % 60).padStart(2, "0")}`
+export const clock = (s: number) => `${s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}` : Math.floor(s / 60)}:${String(Math.floor(s) % 60).padStart(2, "0")}`
 const stillsOf = (db: Db, file: string | null): number[] => db.prepare("SELECT at FROM stills WHERE file = ? ORDER BY at").all(file).map((r) => r.at as number)
 const kindOf = (type: string) => (isVideo(type) ? "video" : "sound recording")
 /** The names and codes of the files of a message, for a task that came from it. It reads them itself. Pictures it gets with its first message. */

@@ -30,6 +30,10 @@ export const isNoticing = (r: AskRequest) => isReading(r) && !text(r).includes('
 /** Or about when memories matter. */
 const isScoping = (r: AskRequest) => isReading(r) && text(r).includes('{"limits": ')
 export type Call = { name: string; input: object }
+/** What it does when it looks by itself. */
+export type Looks = Call | Call[] | string | Wait
+/** The codes of what is due, in the order in which they came. */
+export const dueIn = (r: AskRequest): string[] => [...new Set(r.messages.flatMap((m) => ("text" in m && m.from === "person" ? [...m.text.matchAll(/^- \[(f-[0-9a-f]{8})\]/gm)].map((x) => x[1]!) : [])))]
 type Way = { how: "done" | "partly" | "person" | "nothing" | undefined }
 const text = (r: AskRequest) => { const m = r.messages.at(-1); return m && "text" in m ? m.text : "" }
 type Noticed = { text: string; quote: string; stated?: boolean; applies?: string; matters?: string; serious?: boolean; about?: string; replaces?: string[]; change?: string }
@@ -42,8 +46,8 @@ export const noticing = (...remember: Noticed[]) => JSON.stringify({ remember })
 /** With `cut`, the model had no room to write more. */
 type Reads = (r: AskRequest, n: number) => string | { cut: string } | Promise<string>
 /** `small`: how much the small one reads. `thinks`: what it shows of its thinking before it answers. `uncounted`: it doesn't say how much a request with a tool took. */
-export function standin(o: { small?: number; more?: Model[]; slowMs?: number; reads?: Reads; notices?: Reads; scopes?: (r: AskRequest, n: number) => string | Promise<string>; between?: () => Promise<void>; lookUp?: Asker["lookUp"]; uncounted?: boolean; thinks?: (r: AskRequest, n: number) => string | undefined } = {}): Engine & { asked: AskRequest[]; notes: string[][]; pictures: string[][]; read: AskRequest[]; noticed: AskRequest[]; scoped: AskRequest[]; next: (Call | Call[])[]; means: Record<string, string>; plans: Map<string, (string | Call | Call[])[]>; held: { until?: Promise<void> } } {
-  const asked: AskRequest[] = [], notes: string[][] = [], pictures: string[][] = [], read: AskRequest[] = [], noticed: AskRequest[] = [], scoped: AskRequest[] = [], next: (Call | Call[])[] = [], means: Record<string, string> = {}, plans = new Map<string, (string | Call | Call[])[]>(), held: { until?: Promise<void> } = {}, tried: Record<string, number> = {}
+export function standin(o: { small?: number; more?: Model[]; slowMs?: number; reads?: Reads; notices?: Reads; scopes?: (r: AskRequest, n: number) => string | Promise<string>; between?: () => Promise<void>; looks?: (r: AskRequest, n: number) => Looks | Promise<Looks>; lookUp?: Asker["lookUp"]; uncounted?: boolean; thinks?: (r: AskRequest, n: number) => string | undefined } = {}): Engine & { asked: AskRequest[]; notes: string[][]; pictures: string[][]; read: AskRequest[]; noticed: AskRequest[]; looked: AskRequest[]; scoped: AskRequest[]; next: (Call | Call[])[]; means: Record<string, string>; plans: Map<string, (string | Call | Call[])[]>; held: { until?: Promise<void> } } {
+  const asked: AskRequest[] = [], notes: string[][] = [], pictures: string[][] = [], read: AskRequest[] = [], noticed: AskRequest[] = [], scoped: AskRequest[] = [], looked: AskRequest[] = [], next: (Call | Call[])[] = [], means: Record<string, string> = {}, plans = new Map<string, (string | Call | Call[])[]>(), held: { until?: Promise<void> } = {}, tried: Record<string, number> = {}
   const no = async () => { throw new EngineError("failed", "The stand-in has no sign-in.") }
   return {
     /** Each request, without what Fenir added to the messages. That is in `notes`, with the place of its message in front. */
@@ -58,6 +62,8 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
     noticed,
     /** What it asked only about when memories matter. `scopes` answers it. */
     scoped,
+    /** What a bot asked while it looked at what is due by itself. `looks` answers it: with calls, or with words. */
+    looked,
     models: async () => [
       { id: "stand-in", name: "Stand-in", efforts: ["off", "low", "medium", "high"], effort: "medium", fast: { costs: "price", times: 2 } },
       { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: o.small ?? 1760, efforts: [] }, ...o.more ?? [],
@@ -74,6 +80,13 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
         const n = (isNoticing(r) ? noticed : read).push(r), said = await (isNoticing(r) ? o.notices?.(r, n) ?? noticing() : o.reads?.(r, n) ?? summary()), cut = typeof said !== "string", text = typeof said === "string" ? said : said.cut
         r.signal.throwIfAborted()
         return { text, calls: [], tokens: { input: 50, output: 20, cached: 0 }, cut, kept: "{}" }
+      }
+      if (r.system.includes("# You are looking by yourself")) {
+        const n = looked.push(r), does = await (o.looks?.(r, n) ?? { name: "finish", input: { items: dueIn(r).map((code) => ({ code, now: "open" })) } }), calls = typeof does === "string" || "wait" in does ? [] : [does].flat(), said = typeof does === "string" ? does : ""
+        r.signal.throwIfAborted()
+        if (typeof does !== "string" && "wait" in does) return does
+        if (said) r.write(said)
+        return { text: said, calls: calls.map((x, i) => ({ id: `l${n}-${i}`, name: x.name, input: x.input as Record<string, unknown> })), tokens: { input: 50, output: 20, cached: 0 }, cut: false, kept: JSON.stringify({ standin: said, calls: calls.length }) }
       }
       pictures.push((await Promise.all(r.messages.map(async (m, i) => ("pictures" in m ? (await picturesOf(m)).map((p) => `${i} ${p.type} ${p.data}`) : [])))).flat())
       notes.push(r.messages.flatMap((m, i) => (m.from === "person" && m.notes ? [`${i} ${m.notes}`] : [])))

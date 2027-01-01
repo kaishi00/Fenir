@@ -411,12 +411,12 @@ describe("what one asks another", { tags: ["task.ask"] }, () => {
     assert.match(sent("Asks"), /The blue one/)
   })
 
-  test("one that waits for the person's yes in the middle of a step is at work, so it answers with its next request", async (t) => {
+  for (const [what, why] of [["the person's yes", "approval"], ["its browser, which the person has,", "browser"]] as const) test(`one that waits for ${what} in the middle of a step is at work, so it answers with its next request`, async (t) => {
     const { a, ana, plans, go, come, is, sent, cards, asked, calls } = await setup(t)
     const all = await plans({ Deploys: [note("d"), others({ answer: true, say: "The new one" }), "say Deployed", end()], Asks: [note("a"), others({ to: ["Deploys"], ask: true, say: "Which version?" }), "say The new one then", end()] })
     await until("its step", () => calls.includes("d"))
-    const became = (state: string, why: string | null) => a.db(ana).prepare("UPDATE tasks SET state = ?, why = ? WHERE chat = ?").run(state, why, all.Deploys!) // as `holds` does, and `placeFor`
-    became("waiting", "approval")
+    const became = (state: string, now: string | null) => a.db(ana).prepare("UPDATE tasks SET state = ?, why = ? WHERE chat = ?").run(state, now, all.Deploys!) // as `holds` does, and `placeFor`
+    became("waiting", why)
     await go("a")
     await is(all.Asks!, "others")
     assert.deepEqual((await cards(all.Deploys!, "question")).map((m) => m.from === "fenir" && m.card?.kind === "question" && m.card.reads), [undefined])
@@ -445,7 +445,7 @@ describe("what one asks another", { tags: ["task.ask"] }, () => {
     let own: Tool[] = []
     const { a, ana } = await setup(t, { memory: false, tools: (_, __, all) => { own = all; return [] } })
     const chats = openChats(a.server), all = [...own, ...workTools(chats, openTasks(a.server, chats))].filter((x) => x.work)
-    assert.deepEqual(all.map((x) => x.name).toSorted(), ["browser", "edit_file", "end_task", "fenir", "make_file", "others", "read", "read_file", "remember", "repository", "run", "save_skill", "search_files", "search_memory", "search_web", "skill", "start_helper", "write_file"])
+    assert.deepEqual(all.map((x) => x.name).toSorted(), ["browser", "edit_file", "end_task", "fenir", "finish", "make_file", "others", "read", "read_file", "remember", "repository", "run", "save_skill", "search_files", "search_memory", "search_web", "see_video", "skill", "start_help", "start_helper", "write_file"])
     for (const x of all) assert.notEqual(x.reads, undefined, `${x.name} doesn't say in "reads" whether it only reads`)
     // What was saved can be read. An address would be opened, whoever gave it.
     const { reads } = all.find((x) => x.name === "read")!

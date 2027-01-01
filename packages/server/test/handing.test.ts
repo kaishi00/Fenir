@@ -118,7 +118,7 @@ describe("a bot hands work to another one", handing, () => {
     const acts: string[] = []
     const { a, ana, hand, own, nova, may, come, db, get, allow } = await setup(t, { tools: (_, approvals, __, tasks): Tool[] => {
       const late = { open: (x) => a.server.space(x), showsDid: () => {}, saved: () => {}, bot: (_, id) => a.db(ana).prepare("SELECT * FROM bots WHERE id = ?").get(id) as unknown as Bot } as Pick<Chats, "open" | "bot" | "showsDid" | "saved"> as Chats
-      return [browserTool(late, { act: async (_, chat) => { acts.push(chat); return { done: "yes", page: { number: 1, text: "Page 1" } } }, take: () => assert.fail("no file here"), give: () => assert.fail("no file here"), hold: () => assert.fail("no file here"), there: () => true }, () => assert.fail("no file here"), askPerson(approvals, tasks))]
+      return [browserTool(late, { act: async (_, chat) => { acts.push(chat); return { done: "yes", page: { number: 1, text: "Page 1" } } }, take: () => assert.fail("no file here"), give: () => assert.fail("no file here"), hold: () => assert.fail("no file here"), there: () => true, takeOver: () => assert.fail("nobody asked"), handBack: () => assert.fail("nobody asked") }, () => assert.fail("no file here"), askPerson(approvals, tasks), tasks)]
     } })
     may(own.id, "browser", true); may(nova.id, "browser", true)
     const goal = (x: string) => `use browser 1 {"do":"read"} // say ${x}`, questions = async (task: string) => (await a.messages(ana, task)).flatMap((m) => (m.from === "model" ? m.did ?? [] : [])).filter((d) => d.kind === "approval")
@@ -191,7 +191,7 @@ describe("a bot hands work to another one", handing, () => {
     const { a, ana, hand, own, nova, may } = await setup(t), task = await hand("Trip", "use note 1 trip"), answers = ["always", "declined"], chats = openChats(a.server)
     may(own.id, "browser", true); may(nova.id, "browser", true)
     await until("its step", async () => (await a.messages(ana, task)).some((m) => m.from === "model" && m.state === "writing"))
-    const no = () => assert.fail("not this"), tool = browserTool(chats, { act: no, take: no, give: no, hold: no, there: () => true }, no, async () => answers.shift() as "always")
+    const no = () => assert.fail("not this"), tool = browserTool(chats, { act: no, take: no, give: no, hold: no, there: () => true, takeOver: no, handBack: no }, no, async () => answers.shift() as "always", { holds: () => {}, placeFor: async () => {} })
     assert.equal((await tool.run(a.server.access(ana.person, ana.space), task, { do: "read" }, new AbortController().signal)).failed, true)
     assert.deepEqual(answers, [])
   })
