@@ -162,7 +162,7 @@ test("the first request of a new chat stays small, with tools too", async (t) =>
   await a.answered(ana, chat)
   const { system, messages, tools: sent } = a.ai.asked[0]!, all = estimate(system, JSON.stringify(sent), ...a.ai.notes[0]!, JSON.stringify(messages))
   assert.equal(sent.length, 6)
-  assert.ok(all < 1700, `${all} tokens`)
+  assert.ok(all < 1800, `${all} tokens`)
   // Where its bot can run commands, it can also start tasks.
   openPairing(a.server).local(ana.person, "here", "linux")
   const other = await a.chat(ana, (await a.bots(ana))[0]!.id)
@@ -170,7 +170,7 @@ test("the first request of a new chat stays small, with tools too", async (t) =>
   await a.answered(ana, other)
   const r = a.ai.asked.at(-1)!, more = estimate(r.system, JSON.stringify(r.tools), ...a.ai.notes.at(-1)!, JSON.stringify(r.messages))
   assert.deepEqual(r.tools!.map((x) => x.name).filter((x) => !sent.some((y) => y.name === x)), ["start_task", "tasks", "run"])
-  assert.ok(more < 2250, `${more} tokens`) // about 80 of them say that tasks can wait for each other
+  assert.ok(more < 2350, `${more} tokens`) // about 80 of them say that tasks can wait for each other, and 90 what a scheduled task is
 })
 
 test("what a request is made of adds up to our estimate, and each part is what it says", { tags: ["tokens.where-they-went"] }, async (t) => {

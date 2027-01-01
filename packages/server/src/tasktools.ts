@@ -24,10 +24,11 @@ const writing = (db: Db, chat: string) => db.prepare("SELECT id, created FROM me
 export const endTask = (chats: Chats): Tool => ({
   name: endTool, work: "only",
   description: "Ends the task. Call it alone, in the same message as your last words, once you have seen what everything else gave. If the task had ended before and the person only asks about it, answer without this.",
-  input: { type: "object", properties: { how: { type: "string", enum: ["done", "partly", "person"], description: "done: all that was asked is done. partly: you can't do more, and something is missing. person: you can't go on without an answer from the person" }, left: words("With partly: what is missing, in one line") }, required: ["how"] },
+  input: { type: "object", properties: { how: { type: "string", enum: ["done", "partly", "person", "nothing"], description: "done: all that was asked is done. partly: you can't do more, and something is missing. person: you can't go on without an answer from the person. nothing: only if this task says when to use it" }, left: words("With partly: what is missing, in one line") }, required: ["how"] },
   async run(a, chat, { how, left }) {
     const db = chats.open(a), { id } = writing(db, chat)
-    if (how !== "done" && how !== "partly" && how !== "person") throw new Refused('"how" has to be done, partly or person.')
+    if (how !== "done" && how !== "partly" && how !== "person" && how !== "nothing") throw new Refused('"how" has to be done, partly or person.')
+    if (how === "nothing" && !db.prepare("SELECT 1 FROM comings WHERE task = ? AND tell IN ('news', 'once') AND delivered IS NULL").get(chat)) throw new Refused("This task has to say what came of it. Use done, partly or person.")
     if (how === "partly" && (typeof left !== "string" || !left.trim() || left.length > 500)) throw new Refused('With partly, say in "left" what is missing, in one line.')
     if (Number(db.prepare("SELECT count(*) AS n FROM parts WHERE message = ?1 AND call IS NOT NULL AND nr > (SELECT max(nr) FROM parts WHERE message = ?1 AND call IS NULL)").get({ 1: id })!.n) > 1) throw new Refused("Call it alone, after you have seen what the others gave.")
     const runs = how === "person" ? undefined : db.prepare("SELECT id FROM commands WHERE chat = ? AND state <> 'settled' LIMIT 1").get(chat)

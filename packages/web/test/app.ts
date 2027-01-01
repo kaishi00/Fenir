@@ -16,9 +16,11 @@ export const test = base.extend<{ open: (recording: string | Recording, o?: Para
       await page.goto(p.url + (o.path ?? "/"))
       return p
     })
+    const unknown = players.flatMap((p) => p.unknown) // before the routes go, or what they still answer would come here
+    await page.unrouteAll({ behavior: "ignoreErrors" }) // what a test answers in its place may still be asking
     for (const p of players) await p.close()
     expect(errors).toEqual([])
-    expect(players.flatMap((p) => p.unknown)).toEqual([])
+    expect(unknown).toEqual([])
   },
 })
 
@@ -38,6 +40,12 @@ export async function signIn(page: Page): Promise<void> {
 /** The settings are at the side on a computer and at the bottom on a phone. */
 export const settings = (page: Page) => page.getByRole("link", { name: /Settings$/ })
 
+/** The next that the server says. What the app did has to arrive first, and until then there is nothing. */
+export const says = (server: { next(): boolean }): Promise<void> => expect.poll(() => server.next()).toBe(true)
+/** So many messages have reached the server, in the second chat of a recording. */
+export const sent = (server: { asked: string[] }, n: number): Promise<void> => expect.poll(() => server.asked.filter((a) => a === "POST /v1/chats/chat-2/messages").length).toBe(n)
+/** The app is connected for updates. What is said before that, it finds only by loading. */
+export const listens = (server: { asked: string[] }): Promise<void> => expect.poll(() => server.asked).toContain("GET /v1/updates")
 /** Where one writes a message. */
 export const box = (page: Page) => page.getByLabel("Message", { exact: true })
 export async function write(page: Page, text: string): Promise<void> {
