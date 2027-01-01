@@ -58,6 +58,14 @@ describe("the app's pages", { timeout: 60_000 }, () => {
     assert.ok(f.refused.length, "they were asked of the way out")
   })
 
+  test("sites see Chromium, not an app around it", async (t) => {
+    const dir = folder(t), said: string[] = [], web = await site(t, (q, r) => { said.push(q.headers["user-agent"]!); r.end("<h1 id=a></h1><script>a.textContent = navigator.userAgent</script>") }), f = await filter(t, dir, { "site.test": web.port }), p = openPages({ folder: dir, wayOut: f.at })
+    t.after(() => p.close())
+    const d = await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    assert.match(said[0]!, /^Mozilla\/5\.0 \([^)]+\) AppleWebKit\/537\.36 \(KHTML, like Gecko\) Chrome\/[\d.]+ Safari\/537\.36$/)
+    assert.ok(d.page!.text.includes(said[0]!))
+  })
+
   test("a page gets nothing of this computer, and one bot's sign-ins are never another's", async (t) => {
     const dir = folder(t), web = await site(t, (q, r) => { if (q.url === "/in") r.setHeader("set-cookie", "who=gia; Max-Age=9999"); r.end(`<h1>${/who=gia/.test(q.headers.cookie ?? "") ? "Known" : "Stranger"}</h1>`) }), f = await filter(t, dir, { "site.test": web.port }), p = openPages({ folder: dir, wayOut: f.at })
     t.after(() => p.close())

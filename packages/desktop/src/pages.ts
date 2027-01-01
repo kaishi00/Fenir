@@ -57,6 +57,8 @@ export function openPages({ folder, wayOut }: Pick<Place, "folder" | "wayOut">, 
   async function profile(folder: string): Promise<Session> {
     const own = session.fromPath(path.join(folder, "data"))
     await own.setProxy({ proxyRules: wayOut, proxyBypassRules: "<-loopback>" })
+    // To sites it is the Chromium that it is. Some turn away what names itself as an app around it.
+    own.setUserAgent(own.getUserAgent().replace(/ (?!Mozilla|AppleWebKit|Chrome|Safari)[\w.@-]+\/[\d.]+[\w.-]*(?= |$)/g, ""))
     // A page gets nothing of this computer.
     own.setPermissionRequestHandler((_, _what, answer) => answer(false))
     own.setPermissionCheckHandler(() => false)
