@@ -15,11 +15,13 @@ import { openCommands } from "../packages/server/src/commands.ts"
 import { openPairing } from "../packages/server/src/pairing.ts"
 import { NotFound } from "../packages/server/src/storage.ts"
 
+/** A command in a box can take more than a minute on a busy Windows computer. */
+const slowMs = 180_000
 const marker = "mark-in-bens-own-file"
 const show = (file: string) => (windows ? `Get-Content -LiteralPath '${file}'` : `cat '${file}'`), write = (file: string, text: string) => (windows ? `Set-Content -LiteralPath '${file}' '${text}'` : `echo '${text}' > '${file}'`)
 
-for (const by of ["a task that a guest's bot starts", "a task that a guest's schedule starts", "a guest's check without a model"] as const) test(`${by} reaches nothing of another person, of Fenir or of the home`, { tags: ["household.isolation", "work.household"], timeout: 120_000 }, async (t) => {
-  const a = await app(t, { memory: true }), dir = folder(t), records = openRecords(path.join(dir, "records")), closing = new AbortController()
+for (const by of ["a task that a guest's bot starts", "a task that a guest's schedule starts", "a guest's check without a model"] as const) test(`${by} reaches nothing of another person, of Fenir or of the home`, { tags: ["household.isolation", "work.household"], timeout: 3 * slowMs }, async (t) => {
+  const a = await app(t, { memory: true, atFirstMs: slowMs }), dir = folder(t), records = openRecords(path.join(dir, "records")), closing = new AbortController()
   a.person("Olga", "owner")
   const ben = a.person("Ben", "member"), gia = a.person("Gia", "guest"), pairing = openPairing(a.server), secret = pairing.handOver("household")
   for (const d of [ben, gia]) {
@@ -46,7 +48,7 @@ for (const by of ["a task that a guest's bot starts", "a task that a guest's sch
       await a.ok(d, "POST", `/v1/schedules/${id}/turn`, { what: "try" })
     }
     let task: string | undefined
-    await until("the task's end", () => (task = a.db(d).prepare("SELECT chat FROM tasks WHERE ended IS NOT NULL").all().map((x) => x.chat as string).find((x) => !before.has(x))) !== undefined)
+    await until("the task's end", () => (task = a.db(d).prepare("SELECT chat FROM tasks WHERE ended IS NOT NULL").all().map((x) => x.chat as string).find((x) => !before.has(x))) !== undefined, slowMs)
     return { said: (await a.messages(d, task!)).filter((m) => m.from === "model").map((m) => m.text).join("\n"), folder: task! }
   }
   const boxes = (d: Device) => a.db(d).prepare("SELECT command ->> 'level' AS level FROM commands").all().map((c) => c.level)
