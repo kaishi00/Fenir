@@ -174,7 +174,6 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 
 - Files that Git LFS keeps elsewhere, and submodules, aren't fetched into a copy.
 - What GitHub's checks say of a pull request doesn't wake the bot.
-- A helper that a coding task starts gets no copy of the repository. Part 5 of [stage-4-together.md](stage-4-together.md) says how helpers work on code.
 - A pull request is opened with the program `gh` on Fenir's computer. Without it the person gets a link that opens one.
 
 ### Tests

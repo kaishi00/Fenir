@@ -435,6 +435,12 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Each task works in a full copy on a branch of its own, several at once. The repository's own folder isn't touched meanwhile, and only bots in such a task have the tools for it.",
     joined: true,
   },
+  "code.after": {
+    promise: "A task that waits for others in its repository begins with what they changed, and a helper with what its task has by then. What doesn't go together is left out, and the task hears whose changes those are and in which files before it does anything else.",
+  },
+  "code.beside": {
+    promise: "Tasks in one repository hear once when they work on the same file, and when one ends, whether its changes still go together with the others'. Changes come into a repository one after the other, each looked at again on top of the one before.",
+  },
   "code.files": {
     promise: "In its copy a bot reads, searches and changes files without a question, and never one outside it, also not through a link that leads there.",
   },

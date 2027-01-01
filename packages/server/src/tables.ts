@@ -922,4 +922,16 @@ CREATE INDEX handed_long ON handed (long);
 CREATE TABLE handed_files (chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, PRIMARY KEY (chat, file)) STRICT;
 CREATE INDEX handed_files_file ON handed_files (file);
 ` },
+  // `at`: the state of its task's copy that a helper's begins with. `begun`: with whose changes a copy began, and whose are left out.
+  // `crossings`: what a task hears of another one in its repository, once. `file`: one that both work on, or empty for what came of trying the changes of
+  // the two together when one of them ended: the `files` where they don't go together, none if only something is missing, and `now`: the state of the other.
+  { name: "beside", sql: `
+ALTER TABLE copies ADD COLUMN at TEXT;
+ALTER TABLE copies ADD COLUMN begun TEXT;
+CREATE TABLE crossings (
+  chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, other TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, file TEXT NOT NULL,
+  files TEXT, now TEXT, told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (chat, other, file)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX crossings_other ON crossings (other);
+` },
 ]

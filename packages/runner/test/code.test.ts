@@ -317,6 +317,7 @@ function github(t: TestContext, h: ReturnType<typeof kitchen>) {
     if (fs.existsSync(STATE + ".down")) { console.error("no network"); process.exit(1) }
     if (a[1] === "list") console.log(JSON.stringify(all.filter((p) => p.head === of("--head")).map((p) => ({ ...p, headRefOid: oid(p.head) }))))
     if (a[1] === "create") all.push({ number: all.length + 1, url: "https://github.com/ana/kitchen/pull/" + (all.length + 1), state: "OPEN", head: of("--head"), title: of("--title"), body: fs.readFileSync(0, "utf8") })
+    if (a[1] === "merge" && fs.existsSync(STATE + ".busy")) { fs.rmSync(STATE + ".busy"); console.error("GraphQL: Base branch was modified. Review and try the merge again."); process.exit(1) }
     if (a[1] === "merge") { if (a.includes("--squash")) { console.error("Squash merges are not allowed"); process.exit(1) } all[Number(a[2]) - 1].state = "MERGED" }
     fs.writeFileSync(STATE, JSON.stringify(all))
   `.replaceAll("STATE", JSON.stringify(state)).replaceAll("FAR", JSON.stringify(far))}`, { mode: 0o755 })
@@ -326,6 +327,102 @@ function github(t: TestContext, h: ReturnType<typeof kitchen>) {
   g(h.at, "remote", "add", "origin", "git@github.com:ana/kitchen.git")
   return { far, state, pulls: () => JSON.parse(fs.readFileSync(state, "utf8")) as Any[] }
 }
+
+describe("tasks that build on each other", { tags: ["code.after"] }, () => {
+  /** A task that changed some files, committed, and is as its server saved it. */
+  const did = async (h: ReturnType<typeof kitchen>, chat: string, files: Record<string, string>, more: object = {}) => {
+    await h.run({ do: "make", chat, nr: 1, branch: `fenir/${chat}`, begin: "new", ...more })
+    for (const [path, text] of Object.entries(files)) await h.file(chat, { do: "write", path, text })
+    g(h.work(chat), "add", "-A")
+    g(h.work(chat), "commit", "-q", "-m", `What ${chat} did`)
+    return (await h.run({ do: "save", chat })).now as string
+  }
+  const from = (...chats: string[]) => ({ from: chats.map((chat) => ({ chat, branch: `fenir/${chat}` })) })
+  const after = (h: ReturnType<typeof kitchen>, chat: string, more: object) => h.run({ do: "make", chat, nr: 1, branch: `fenir/${chat}`, begin: "new", ...more })
+
+  test("one begins with what the others did, in their order, also with what wasn't committed", async (t) => {
+    const h = kitchen(t)
+    await did(h, "a", { "a.txt": "a\n" })
+    await h.file("a", { do: "write", path: "loose.txt", text: "loose\n" })
+    await did(h, "b", { "b.txt": "b\n" })
+    const made = await after(h, "c", from("a", "b"))
+    assert.deepEqual(made.from, [{ chat: "a", files: [] }, { chat: "b", files: [] }])
+    assert.deepEqual(["a.txt", "b.txt", "loose.txt"].map((f) => textOf(path.join(h.work("c"), f))), ["a\n", "b\n", "loose\n"])
+    assert.equal(g(h.work("c"), "status", "--porcelain"), "")
+    assert.deepEqual(await after(h, "c", from("a", "b")), made) // asked again, the same
+    assert.ok(!fs.existsSync(path.join(h.at, "a.txt")))
+  })
+
+  test("what doesn't go together is left out, named with its files, and there to be merged", async (t) => {
+    const h = kitchen(t)
+    await did(h, "a", { "src/tea.txt": "one\nA\nthree\n" })
+    await did(h, "b", { "src/tea.txt": "one\nB\nthree\n", "b.txt": "b\n" })
+    await did(h, "c", { "c.txt": "c\n" })
+    const made = await after(h, "d", from("a", "b", "c"))
+    assert.deepEqual(made.from, [{ chat: "a", files: [] }, { chat: "b", files: ["src/tea.txt"] }, { chat: "c", files: [] }])
+    assert.equal(textOf(path.join(h.work("d"), "src", "tea.txt")), "one\nA\nthree\n")
+    assert.deepEqual(["b.txt", "c.txt"].map((f) => fs.existsSync(path.join(h.work("d"), f))), [false, true])
+    assert.equal(g(h.work("d"), "show", "fenir/b:b.txt"), "b")
+    // Cleared and made again, it can still be merged.
+    await h.run({ do: "save", chat: "d" })
+    await h.run({ do: "clear", chat: "d" })
+    await h.run({ do: "make", chat: "d", nr: 2, branch: "fenir/d", begin: "saved", ...from("a", "b", "c") })
+    assert.equal(g(h.work("d"), "show", "fenir/b:b.txt"), "b")
+  })
+
+  test("what came in meanwhile isn't taken twice, and one that did nothing isn't named", async (t) => {
+    const h = kitchen(t), a = await did(h, "a", { "src/tea.txt": "one\nA\nthree\n" })
+    await did(h, "b", { "b.txt": "b\n" })
+    fs.writeFileSync(path.join(h.at, "src", "tea.txt"), "one\nA\nthree\n") // as a pull request whose commits became one
+    g(h.at, "commit", "-aqm", "A, in one")
+    fs.writeFileSync(path.join(h.at, "src", "tea.txt"), "one\nA2\nthree\n")
+    g(h.at, "commit", "-aqm", "And on")
+    const made = await after(h, "c", { from: [{ chat: "a", branch: "fenir/a", in: a }, { chat: "b", branch: "fenir/b" }, { chat: "none", branch: "fenir/none" }] })
+    assert.deepEqual(made.from, [{ chat: "b", files: [] }])
+    assert.deepEqual([textOf(path.join(h.work("c"), "src", "tea.txt")), textOf(path.join(h.work("c"), "b.txt"))], ["one\nA2\nthree\n", "b\n"])
+  })
+
+  test("a helper begins as its task was when it started it, and its changes get there with an update", async (t) => {
+    const h = kitchen(t), at = await did(h, "a", { "a.txt": "a\n" })
+    await h.file("a", { do: "write", path: "later.txt", text: "later\n" })
+    await did(h, "h", { "h.txt": "h\n" }, { from: [{ chat: "a", branch: "fenir/a", at }] })
+    assert.deepEqual(["a.txt", "later.txt"].map((f) => fs.existsSync(path.join(h.work("h"), f))), [true, false])
+    const more = await h.run({ do: "update", chat: "a", also: [{ chat: "h", branch: "fenir/h" }, { chat: "none", branch: "fenir/none" }] })
+    assert.deepEqual(more, { behind: 0, also: [{ chat: "h", behind: 1 }] })
+    g(h.work("a"), "merge", "-q", "--no-edit", "fenir/h")
+    assert.equal(textOf(path.join(h.work("a"), "h.txt")), "h\n")
+    assert.deepEqual((await h.run({ do: "update", chat: "a", also: [{ chat: "h", branch: "fenir/h" }] })).also, [{ chat: "h", behind: 0 }])
+  })
+
+  test("changes of several are tried together without touching any of them", async (t) => {
+    const h = kitchen(t), a = await did(h, "a", { "src/tea.txt": "one\nA\nthree\n" })
+    await did(h, "b", { "b.txt": "b\n" })
+    await did(h, "c", { "src/tea.txt": "one\nC\nthree\n" }, from("b"))
+    await h.make("idle")
+    await h.file("a", { do: "write", path: "src/tea.txt", text: "one\ntwo\nthree\n" }) // not saved yet
+    const with_ = (live: boolean) => ({ do: "compare", chat: "c", with: [{ chat: "a", live }, { chat: "b", live: false }, { chat: "idle", live: true }, { chat: "none", live: false }] })
+    const saved = (await h.run(with_(false))).all
+    assert.deepEqual(saved.map((x: Any) => [x.chat, x.inside, x.files]), [["a", false, ["src/tea.txt"]], ["b", true, []]])
+    assert.equal(saved[0].now, a)
+    assert.deepEqual((await h.run(with_(true))).all[0].files, []) // as its file is now, it changes nothing there
+    for (const chat of ["a", "c"]) assert.match(g(h.work(chat), "log", "-1", "--format=%s"), new RegExp(`What ${chat} did`))
+  })
+
+  test("another person's task with that name gives nothing", async (t) => {
+    const h = kitchen(t)
+    await did(h, "a", { "a.txt": "a\n" })
+    const ben = (what: object) => h.code.doing("s-ben", { repository: h.repository, ...what }, { signal, part: async () => {} }) as Promise<Any>
+    assert.equal((await ben({ do: "make", chat: "b", nr: 1, branch: "fenir/b", begin: "new", ...from("a") })).from, undefined)
+    assert.deepEqual(await ben({ do: "update", chat: "b", also: [{ chat: "a", branch: "fenir/a" }] }), { behind: 0, also: [] })
+    assert.deepEqual((await ben({ do: "compare", chat: "b", with: [{ chat: "a", live: true }] })).all, [])
+  })
+
+  test("what can't come in says in which files", async (t) => {
+    const h = kitchen(t), a = await did(h, "a", { "src/tea.txt": "one\nA\nthree\n" }), b = await did(h, "b", { "src/tea.txt": "one\nB\nthree\n" })
+    assert.deepEqual(await h.run({ do: "bring", now: a, branch: "fenir/a", title: "A" }), { into: "main" })
+    await refuses(h.run({ do: "bring", now: b, branch: "fenir/b", title: "B" }), /main was changed meanwhile in the same places: src\/tea\.txt\./)
+  })
+})
 
 test("Git goes on for as long as it says something, and ends when it stands still", { tags: ["code.push"], skip: windows }, async (c) => {
   const signal = AbortSignal.timeout(30_000), says = (text: string) => git(["-c", `alias.x=!${text}`, "x"], { signal, idle: 1000 })
@@ -369,6 +466,24 @@ describe("what is pushed", { skip: windows && "the stand-ins for GitHub are scri
     fs.rmSync(`${hub.state}.down`)
     assert.deepEqual(await h.run({ do: "merge", ...it, now: later }), { url: made.url, number: 1, into: "main" })
     assert.deepEqual(await h.run({ do: "merge", ...it, now: later }), { url: made.url, number: 1, into: "main" })
+  })
+
+  test("is looked at again once something else came in before it", { tags: ["code.push"] }, async (t) => {
+    const h = kitchen(t), hub = github(t, h), now: string[] = [], other = path.join(folder(t), "other")
+    for (const [chat, file] of [["t1", "one.txt"], ["t2", "src/tea.txt"]] as const) {
+      await h.make(chat)
+      await h.file(chat, { do: "write", path: file, text: "1\n" })
+      now.push((await h.run({ do: "save", chat })).now)
+      await h.run({ do: "pull", now: now.at(-1), branch: `fenir/${chat}`, title: chat, body: "" })
+    }
+    fs.writeFileSync(`${hub.state}.busy`, "")
+    assert.equal((await h.run({ do: "merge", now: now[0], branch: "fenir/t1", title: "", body: "" })).number, 1)
+    g(h.at, "clone", "-q", hub.far, other)
+    fs.writeFileSync(path.join(other, "src", "tea.txt"), "2\n")
+    g(other, "commit", "-aqm", "Someone else")
+    g(other, "push", "-q", "origin", "main")
+    await refuses(h.run({ do: "merge", now: now[1], branch: "fenir/t2", title: "", body: "" }), /main was changed meanwhile in the same places: src\/tea\.txt/)
+    assert.deepEqual(hub.pulls().map((p) => p.state), ["MERGED", "OPEN"])
   })
 
   test("never overwrites what someone else pushed, nor the branch that work begins from", { tags: ["code.push"] }, async (t) => {

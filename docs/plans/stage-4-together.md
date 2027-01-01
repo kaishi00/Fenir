@@ -14,7 +14,7 @@ Eric approved the plan on 2026-12-30. Runs with real models (part 3 and the codi
 | 2. Findings, questions and helpers. Built | After 1 | New: `packages/server/src/between.ts`, `packages/server/test/between.test.ts`. Changes `tasks.ts`, `tasktools.ts`, `context.ts`, and `runTool` and `send` in `answers.ts` |
 | 3. First measurement | After 2, and web search and files. With Eric's yes | `scripts/stage4/together/` |
 | 4. Handing work to another bot. Built | After 2, and commands with approvals | New: `packages/server/src/handing.ts`, `routes/handing.ts`, `gate/cases/handing.ts` |
-| 5. Code | After 2, and coding in a repository | With the coding tasks' files |
+| 5. Code. Built | After 2, and coding in a repository | New: `packages/server/src/code/beside.ts`. Changes the coding tasks' files |
 | 6. Screens | After 2, and the screens for tasks. The exceptions in Settings after 4 | `packages/web` |
 
 **Not here:** a model that decides who should hear something, groups across people, a notebook that tasks share, waiting for only the first of several. Leave no stubs. A finding gets its receivers in one function, `receivers` in `between.ts`. That is all that is kept for a second look, which is only built if parts 3 and 5 show that it is needed.
@@ -244,7 +244,7 @@ About 2,000,000 tokens for one pass, an estimate. **Ask Eric first.**
 - A yes to a command or a site is offered as anywhere else. "Always" is then for these two bots alone: `giver` in `allowed` says for whose work. An "always" that isn't for the two counts only if both bots have it.
 - What the person allowed for two bots is in the profile of the second one, under "Does without asking", with whose work it is for, and can be taken back there.
 - **The second bot reads what the first one named,** and nothing else of it: `handed` has the texts and files that a goal or a message named, and those that the person sent along, for that one task. What the task made or names in its report goes back the same way. The one who names something has to be able to read it.
-- **Exceptions are the person's.** The table `handing` has the bot that gives, the bot that does, what it covers (commands, the web or the browser), when it was allowed and when taken back. An exception never goes beyond what the second bot may do itself. Only `POST /v1/handing` and a press on the question about the browser make one, from a signed-in person, and no tool does. The task says which one it used. A bot that may do nothing for a task itself can still start one if an exception helps another bot with it.
+- **Exceptions are the person's.** The table `exceptions` has the bot that gives, the bot that does, what it covers (commands, the web or the browser), when it was allowed and when taken back. An exception never goes beyond what the second bot may do itself. Only `POST /v1/handing` and a press on the question about the browser make one, from a signed-in person, and no tool does. The task says which one it used. A bot that may do nothing for a task itself can still start one if an exception helps another bot with it.
 - Approvals ask the person as always. A handed-over task can't hand on. Its helpers count as helpers and have the same rights.
 - Only bots of the same person. Another person's bot reads like one that doesn't exist.
 - `removeBot` in `chats.ts` settles what others waited for in that bot's tasks, and deletes the tasks that it had handed to others.
@@ -261,10 +261,20 @@ About 2,000,000 tokens for one pass, an estimate. **Ask Eric first.**
 
 # Part 5: Code
 
-- A task `after` others begins from their commits, not from main. With several, the server brings them together in the order they were named. If they conflict, it begins from the first, and is told which of the others aren't in and which files conflict, as the first thing to do. So nothing is ever missing without a word.
-- When two tasks change the same file, both hear it once. When one ends, the server tries the changes together in a folder of its own and tells only of real conflicts.
-- Merging and publishing in one repository go one after the other. The next one is checked again against what changed. That needs no model.
+`packages/server/src/code/beside.ts` says what tasks in one repository have to do with each other. Git is asked by `work.ts`, and answers in `packages/runner/src/code.ts` (`begins`, `compare`, `update`). All of it is tried in Fenir's own store of the repository, so no copy changes by it.
+
+- A task `after` others begins from their commits, not from main, also with what they hadn't committed. With several, they are brought together in the order they were named. One that doesn't go together with those before it is left out, and the task is told which and in which files, as the first thing to do. Its branch is in the copy, to be merged. So nothing is ever missing without a word.
+- **A helper has a copy of its own,** which begins as its task's is when it starts it. Its changes get to the task with `repository` and `update`, as those of every task that belongs together with it, and the task merges them. If a helper's changes aren't in when the task wants to end, it hears that first.
+- When two tasks change the same file with their tools, both hear it once, with whatever a tool gives next. So it takes no request of its own, and wakes nobody.
+- **When one ends, the changes are tried together,** with those of the tasks that belong to it and of all others at work in the repository. Only real conflicts are told: one that still works hears it with its next step, and the one that ends last hears it before it may end. Said once for each state, so a task can always end by calling `end_task` again. What stays apart is in the message that wakes the bot, which can start a task `after` both.
+- Merging and bringing in go one after the other in a repository. The next one is checked again against what is there now, and a conflict names its files. That needs no model. A question before a merge names whose changes come in with the task's own.
 - Rules about tests, reviews and releases stay with coding tasks.
+
+**Left for later:** two tasks that change the same file only with commands hear it when one of them ends, not before. Whose changes are in a task's own, beside "Looks good", comes with the screens.
+
+- [x] `packages/runner/test/code.test.ts`, "tasks that build on each other" and "is looked at again once something else came in before it"
+- [x] `packages/server/test/code-beside.test.ts`
+- [ ] The coding job of part 3, both ways.
 
 # Part 6: Screens
 
@@ -281,5 +291,6 @@ A group is one line, such as "Mum's 60th, 2 of 3 done". In it: each task, what i
 | `task.tell` | 2 | Tasks for one thing tell each other what they find, and the bot hears of what was found about work that was finished by then. That never counts as the person's words, a permission or an order. |
 | `task.ask` | 2 | A task can ask another one and waits for the answer. One whose own work doesn't go on, since it is finished or waits, answers without changing anything. |
 | `task.helpers` | 2 | A task can start helpers for parts of its work, and goes on with what came of them. They end when it does. |
+| `code.after`, `code.beside` | 5 | In `contract/behaviors.ts` |
 | `task.send-together` | 2 | A person can write the same to several tasks for one thing at once. Each has it word for word, or none has it. |
 | `bot.hand-over` | 4 | A bot can hand work to another of the same person's bots, which may then do only what both may, unless the person allowed more. |
