@@ -10,16 +10,48 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A push to a PR takes the place of the one before. Main's own run always ends, and only the newest one waits behind it.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 permissions:
   contents: read
 
 jobs:
+  # Whether a PR of this repository already passed all of this with exactly the files that main has now. CI Gate leaves a note for it.
+  before:
+    name: Tested before
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.look.outputs.run }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          tree=$(gh api "repos/$REPO/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          # A fork's run can leave any note, so those don't count.
+          for run in $(gh api "repos/$REPO/actions/artifacts?name=tested-$tree&per_page=100" --jq ".artifacts[] | select(.expired | not) | select(.workflow_run.head_repository_id == $REPO_ID) | .workflow_run.id"); do
+            if gh api "repos/$REPO/actions/runs/$run" --jq '[.path, .event, .conclusion] | join(" ")' | grep -qE '^\.github/workflows/ci\.yml(@\S+)? pull_request success$'; then
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              echo "These files passed everything in $GITHUB_SERVER_URL/$REPO/actions/runs/$run, so nothing runs again." >> "$GITHUB_STEP_SUMMARY"
+              break
+            fi
+          done
+
   config:
     name: Workflows and config
+    needs: before
+    if: &new ${{ !cancelled() && !needs.before.outputs.run }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -34,20 +66,16 @@ jobs:
       - name: Check opencode.json
         run: jq -e '.provider | length > 0' opencode.json
 
-  # The runner works on all three systems, so everything is tested on all three.
-  test:
-    name: Test (${{ matrix.os }}${{ matrix.part != '1/1' && format(', {0}', matrix.part) || '' }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-latest]
-        part: [1/1]
-        include: # it takes 24 to 35 minutes there for all of them, so in two halves
-          - { os: windows-latest, part: 1/2, name: windows-1 }
-          - { os: windows-latest, part: 2/2, name: windows-2 }
-    runs-on: ${{ matrix.os }}
+  # The runner works on all three systems, so everything is tested on all three. `AT`: how many files at once.
+  # The tests in gate/ run on Linux in a job of their own, below.
+  linux:
+    name: Test (Linux)
+    needs: before
+    if: *new
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
-    steps:
+    env: { PART: 1/1, AT: 6 }
+    steps: &test
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -70,11 +98,14 @@ jobs:
       # Not from bash: Git's bash on Windows gives all it starts an administrator's rights to open closed folders.
       - name: pnpm test, or this part of it
         shell: node {0}
-        env:
-          PART: ${{ matrix.part }}
         run: |
-          const test = require(process.cwd() + "/package.json").scripts.test.replace("--test ", `--test --test-shard=${process.env.PART} `)
-          process.exit(require("node:child_process").spawnSync(test, { shell: true, stdio: "inherit" }).status ?? 1)
+          const { PART, AT, RUNNER_OS } = process.env
+          let test = require(process.cwd() + "/package.json").scripts.test.replace("--test ", `--test --test-shard=${PART} --test-concurrency=${AT} `)
+          if (RUNNER_OS === "Linux") test = test.replace('"gate/*.test.ts"', "")
+          const env = { ...process.env }
+          // Databases on GitHub's C: are four times as slow. What a command in a box uses stays there, see homeFolder.
+          if (RUNNER_OS === "Windows") require("node:fs").mkdirSync(env.TEMP = env.TMP = "D:\\tests", { recursive: true })
+          process.exit(require("node:child_process").spawnSync(test, { shell: true, stdio: "inherit", env }).status ?? 1)
       # Installed as on a real computer, first from the source, then as an update from a release that has all it needs, with
       # no Node, pnpm or Git of this computer in reach. Then removed.
       - name: The server under its own account (Linux and Mac)
@@ -122,14 +153,39 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: behaviors-${{ matrix.name || matrix.os }}
+          name: behaviors-${{ runner.os }}-${{ strategy.job-index }}
           path: behaviors.jsonl
           if-no-files-found: error
           overwrite: true
 
+  windows:
+    name: Test (Windows, ${{ matrix.part }})
+    needs: before
+    if: *new
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/3, 2/3, 3/3]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env: { PART: '${{ matrix.part }}', AT: 3 }
+    steps: *test
+
+  # GitHub gives the whole account five Macs, so they only get what passed on Linux.
+  mac:
+    name: Test (Mac)
+    needs: [before, config, linux]
+    if: &passed ${{ !cancelled() && needs.config.result == 'success' && needs.linux.result == 'success' }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env: { PART: 1/1, AT: 4 }
+    steps: *test
+
   # Installed as on a real computer, for two kinds of accounts, the second as an update.
   windows-server:
     name: The server's own identity (Windows)
+    needs: before
+    if: *new
     runs-on: windows-latest
     timeout-minutes: 35
     steps:
@@ -154,7 +210,16 @@ jobs:
 
   # The web app in a real browser, on a computer's and a phone's size. The answers are recorded ones.
   web:
-    name: Web app
+    name: Web app (${{ matrix.part }})
+    needs: before
+    if: *new
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: 1/2, tests: --shard=1/2 --grep-invert @speed }
+          - { part: 2/2, tests: --shard=2/2 --grep-invert @speed }
+          - { part: speed, tests: --grep @speed --workers=1 } # alone, since other tests would take the processor it measures
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -167,11 +232,12 @@ jobs:
       - run: npm install --global pnpm@12.31.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps --only-shell chromium
-      - run: pnpm test:web
+      - run: pnpm --filter @fenir/web build
+      - run: pnpm --filter @fenir/web test ${{ matrix.tests }}
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: behaviors-web
+          name: behaviors-web-${{ strategy.job-index }}
           path: behaviors-web.jsonl
           if-no-files-found: error
           overwrite: true
@@ -179,6 +245,8 @@ jobs:
   # The real server and the real apps together (e2e/).
   joined:
     name: Joined
+    needs: before
+    if: *new
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -204,13 +272,15 @@ jobs:
   # The desktop app itself, with the real server behind it.
   desktop:
     name: Desktop app (${{ matrix.os }})
+    needs: before
+    if: *new
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
-    steps:
+    steps: &desktop
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -230,17 +300,25 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: behaviors-desktop-${{ matrix.os }}
+          name: behaviors-desktop-${{ runner.os }}
           path: behaviors-desktop.jsonl
           if-no-files-found: error
           overwrite: true
+
+  desktop-mac:
+    name: Desktop app (Mac)
+    needs: [before, config, linux]
+    if: *passed
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps: *desktop
 
   # What each promise in contract/behaviors.ts is backed by, at this commit
   # (CONTRIBUTING.md). The table is on the run's summary page.
   behaviors:
     name: Behaviors
-    if: ${{ !cancelled() }}
-    needs: [test, web, joined, desktop]
+    if: *new
+    needs: [before, linux, windows, mac, web, joined, desktop, desktop-mac, crossing]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -267,6 +345,8 @@ jobs:
   # release goes out while it is red (CONTRIBUTING.md).
   crossing:
     name: Cross-person gate
+    needs: before
+    if: *new
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -280,17 +360,45 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: sudo sh scripts/setup/linux.sh
       - run: pnpm gate
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: behaviors-gate
+          path: behaviors.jsonl
+          if-no-files-found: error
+          overwrite: true
 
   gate:
     name: CI Gate
     if: always()
-    needs: [config, test, windows-server, web, joined, desktop, crossing, behaviors]
+    needs: [before, config, linux, windows, mac, windows-server, web, joined, desktop, desktop-mac, crossing, behaviors]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every job passed
+      - name: Every job passed, here or in the run of its PR
         env:
           RESULTS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
-          jq -e 'all(.[]; .result == "success")' <<<"$RESULTS" >/dev/null
+          jq -e --arg event "$EVENT" '
+            (if $event == "push" then "success" else "skipped" end) as $before
+            | (if (.before.outputs.run // "") != "" then "skipped" else "success" end) as $rest
+            | .before.result == $before and (del(.before) | all(.[]; .result == $rest))' <<<"$RESULTS" >/dev/null
+      # For main, which may get exactly these files.
+      - name: Note which files passed
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          tree=$(gh api "repos/$REPO/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          echo "TREE=$tree" >> "$GITHUB_ENV"
+          echo "$tree" > tested
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'pull_request'
+        with:
+          name: tested-${{ env.TREE }}
+          path: tested
+          retention-days: 7
+          overwrite: true

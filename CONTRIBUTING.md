@@ -138,6 +138,11 @@ The table is on the summary page of every CI run. To run one behavior's tests:
 - Branch from main and open a PR. Main takes squash merges only.
 - `CI Gate` must pass. A new CI job goes in `.github/workflows/ci.yml` and in
   the gate's `needs`, which makes it required.
+- The Mac jobs start once the Linux tests passed, because GitHub gives the whole
+  account five Macs. Main skips its own run if a PR passed with exactly its files.
+- A browser test that measures how long something takes has the tag `@speed`, so
+  that CI runs it alone. A test whose commands run in a box works in
+  `homeFolder`, since CI keeps other temporary files on another disk on Windows.
 - Say in the PR what you tested and what you couldn't.
 
 Fenir runs on Node 26 and needs no build step. CI runs these on Linux, Mac and

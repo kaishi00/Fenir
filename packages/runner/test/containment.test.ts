@@ -16,7 +16,7 @@ import { tooLong, usualPortion } from "@fenir/protocol"
 import { askToStop } from "../src/holder.ts"
 import { checkContainment, ownFolders, permissionTurn, windowsPorts } from "../src/containment.ts"
 import { computer } from "./contained.ts"
-import { fixture, folder, lines, pausedHolder, received, until, windows } from "./helpers.ts"
+import { fixture, folder, homeFolder, lines, pausedHolder, received, until, windows } from "./helpers.ts"
 
 const linux = process.platform === "linux"
 const quote = (s: string) => `${windows ? "& " : ""}'${process.execPath}' ${s}`
@@ -314,7 +314,7 @@ test("a refused site is named in the output", async (t) => {
 })
 
 test("a job folder with spaces and accents works", async (t) => {
-  const dir = path.join(folder(t), "Zoë's projects")
+  const dir = path.join(homeFolder(t), "Zoë's projects")
   fs.mkdirSync(dir)
   const c = computer(t, dir)
   const { outcome, printed } = await c.end(c.start(windows ? "Set-Content out.txt 'é'; Get-Content out.txt; (Get-Location).ProviderPath" : "echo é > out.txt; cat out.txt; pwd"))
