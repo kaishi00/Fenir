@@ -143,6 +143,10 @@ summary links the PR's run that has it. To run one behavior's tests:
 - GitHub gives the whole account five Macs. The Mac jobs start at once when one is
   free, and otherwise once the Linux tests passed. Main skips its own run if a PR
   passed with exactly its files.
+- A PR tries one update of an installed Fenir. The refused, broken and cut off ones
+  run too if it changes something about updates or installing. CI does all of it on
+  main every day, and a release needs such a run of its commit, started by hand if
+  there is none.
 - A browser test that measures how long something takes has the tag `@speed`, so
   that CI runs it alone. A test whose commands run in a box, or that closes a
   folder, works in `homeFolder`, since CI keeps other temporary files on another
