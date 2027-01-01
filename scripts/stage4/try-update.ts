@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process"
 import { createPrivateKey, generateKeyPairSync } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 import { list } from "../release/list.ts"
 import { signed } from "../../packages/server/src/newer/release.ts"
 import type { Said } from "../../packages/server/src/newer/apply.ts"
@@ -93,9 +94,12 @@ if (what === "key") {
     assert.equal(await update("0.0.2", false, key, false), "work") // nobody asked for it in this server, and by itself is off
     assert.equal(installed(), was)
     // By itself and at any hour, as the owner would have chosen it on the page.
-    const hours = `new (require("node:sqlite").DatabaseSync)(process.argv[1]).prepare("INSERT INTO settings (name, value) VALUES ('update-hours', ?) ON CONFLICT DO UPDATE SET value = excluded.value").run(JSON.stringify({ alone: true, from: "00:00", to: "00:00" }))`, db = path.join(data, "server.db")
-    if (windows) execFileSync(process.execPath, ["-e", hours, db])
-    else execFileSync("sudo", ["-u", account, "/opt/fenir/node", "-e", hours, db], { cwd: "/" })
+    const hours = `const { open } = await import(process.argv[2]), db = open(process.argv[1], [])
+      db.prepare("INSERT INTO settings (name, value) VALUES ('update-hours', ?) ON CONFLICT DO UPDATE SET value = excluded.value").run(JSON.stringify({ alone: true, from: "00:00", to: "00:00" }))
+      db.close()`
+    const args = (app: string) => ["--input-type=module", "-e", hours, path.join(data, "server.db"), pathToFileURL(path.join(app, "packages/server/src/storage.ts")).href]
+    if (windows) execFileSync(process.execPath, args(program()))
+    else execFileSync("sudo", ["-u", account, "/opt/fenir/node", ...args("/opt/fenir")], { cwd: "/" })
     assert.equal(await update("0.0.3", true, key, false), "back")
     assert.deepEqual([installed(), (await house()).setUp], [was, true])
     const before = windows ? kept() : ""
