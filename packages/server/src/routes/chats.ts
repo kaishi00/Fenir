@@ -87,8 +87,9 @@ function wayIn(b: Record<string, unknown>): [How, string | undefined] {
 }
 /** `zone`: where the person is, such as Europe/Berlin. The model hears what day and time it is there. `files`: the IDs of those that go with it. They can still be on their way. */
 route("message-send", "POST", "/v1/chats/:chat/messages", (c) => {
-  const a = account(c), b = object(c.body, "body"), zone = parseZone(b.zone), at = c.now()
-  const sent = c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text"), zone, b.files === undefined ? [] : list(b.files, "files", (x) => id(x, "file")), ...wayIn(b))
+  const a = account(c), b = object(c.body, "body"), zone = parseZone(b.zone), at = c.now(), [how, answer] = wayIn(b)
+  const ids = (x: unknown, what: string, each: string) => (x === undefined ? [] : list(x, what, (y) => id(y, each)))
+  const sent = c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text"), zone, { files: ids(b.files, "files", "file"), skills: ids(b.skills, "skills", "skill"), how, answer })
   if (typeof b.zone === "string" && sent.created >= at) c.schedules.seen(a, zone) // one that is sent again says nothing new
   return "from" in sent ? { message: sent } : { waiting: sent, chat: c.chats.get(a, c.params.chat!) }
 })

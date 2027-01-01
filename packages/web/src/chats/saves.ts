@@ -9,6 +9,8 @@ export type Unsent = {
   /** What goes with it. The server may not have all of it yet either. */
   files?: Attached[]
   make?: { bot: string; model?: Choice }
+  /** Those that the person picked for it. */
+  skills?: { id: string; name: string }[]
   /** What it does if the bot is working. It steers without this. */
   way?: Way
   /** "waiting": not on its way. "unsure": it went, and no answer came. "refused": the server said no. */

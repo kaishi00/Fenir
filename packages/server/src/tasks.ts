@@ -12,6 +12,7 @@ import { cameTo, readableOf, roomIn } from "./context.ts"
 import { readable } from "./memory/readable.ts"
 import { note } from "./notices/store.ts"
 import { branchFor } from "./code/branch.ts"
+import { learns } from "./skills/learn.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 import { aboutFinished, answer, answerRead, ask, askAgain, endedAnswer, hasToRead, leaveUnread, named, peersOf, readUnread, reportOf, tell, titled } from "./between.ts"
 import { madeIn, waitsForFiles } from "./kept/rows.ts"
@@ -53,7 +54,7 @@ export type Said = { how: "done" | "partly" | "person" | "nothing"; left: string
 export const endTool = "end_task"
 /** How an answer ended. `wait`: its model can't be used now. `said`: how the task came out, and `canSay`: its model has the tool for that. */
 export type End = { state: State; text: string; problem?: string | undefined; until?: number | undefined; wait?: true; pause?: Pause | undefined; said?: Said | undefined; canSay?: boolean; /** It wanted a tool instead of its last words. */ stray?: true; /** What went wrong can go by itself. `until`: when it does, if anybody said. */ passes?: { until: number | undefined } }
-export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; repository?: string | undefined; next?: Next | undefined; by?: Step["by"]; model?: Choice | null; helper?: true; bot?: string | undefined }
+export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; repository?: string | undefined; next?: Next | undefined; by?: Step["by"]; model?: Choice | null; helper?: true; /** Those that it is to work with from the start. */ skills?: string[]; bot?: string | undefined }
 /** What came of a run of a scheduled task, or what it waits for. `message`: its last words, if it is that which says so. */
 export type Outcome = { title: string; state: Task["state"]; why: Task["why"]; text: string; outside: boolean; message?: string | undefined }
 /** For a task that is one of several. `what`: what its bot does once all have ended. `repair`: the bot goes on with a group without the person. `after`: those that it begins after, `anyway` also if one of them isn't done. `hurry`: the bot wants to know at once if it fails. */
@@ -73,7 +74,7 @@ const waitsFor: Record<"model" | "stopped-twice", string> = {
 
 export function openTasks(server: Server, chats: Chats, now: () => number = Date.now, changed: (person: string) => void = () => {}, there: (a: Access, model: Choice) => boolean = () => true, contextOf: (a: Access, chat: string) => number | null = () => null) {
   /** Set once there is something that answers. */
-  let answers: { heard(a: Access, chat: string): void; wake(a: Access, chat: string): void; halt(a: Access, chat: string): void } | undefined, closed = false
+  let answers: { heard(a: Access, chat: string): void; wake(a: Access, chat: string): void; halt(a: Access, chat: string): void; pick(db: Db, chat: string, message: string, skills: string[]): void } | undefined, closed = false
   /** By space, for the next one that goes on by itself. */
   const timers = new Map<string, NodeJS.Timeout>()
   /** Whose doing it is what changes now. */
@@ -201,8 +202,10 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     fenirSays(db, t.chat, { kind: "check" }, { now: now(), wakes: true })
     return true
   }
-  /** What one that had ended was before it was taken up again, for as long as it only answers and does nothing. */
-  const asBefore = (db: Db, t: Row) => (t.was === null || db.prepare("SELECT 1 FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created > ? AND p.call IS NOT NULL AND p.name <> ? LIMIT 1").get(t.chat, t.began, endTool) ? undefined : JSON.parse(t.was) as Pick<Row, "state" | "why">)
+  /** Whether it was only asked what is worth keeping of it, see skills/learn.ts. */
+  const learning = (db: Db, t: Row) => t.was !== null && learns((db.prepare("SELECT text FROM messages WHERE chat = ? AND created = ? AND sender = 'person'").get(t.chat, t.began)?.text as string | undefined) ?? "")
+  /** What one that had ended was before it was taken up again, for as long as it only answers and does nothing, or only looks for what is worth keeping. */
+  const asBefore = (db: Db, t: Row) => (t.was === null || !learning(db, t) && db.prepare("SELECT 1 FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created > ? AND p.call IS NOT NULL AND p.name <> ? LIMIT 1").get(t.chat, t.began, endTool) ? undefined : JSON.parse(t.was) as Pick<Row, "state" | "why">)
   /** Stopped. If it had ended and has done nothing since, it is again what it was, and what waits for it has that. */
   const stopped = (db: Db, t: Row): void => { const was = asBefore(db, t); put(db, t.chat, was?.state ?? "stopped", was?.why ?? null); db.prepare("UPDATE tasks SET held = ? WHERE chat = ?").run(now(), t.chat); holdWaiting(db, t.chat); if (!was) hearsOfHelper(db, t.chat) }
   /** Something new to do: it gets its turn, unless it has used up its tokens. */
@@ -405,6 +408,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     const { id: said, created } = fenirSays(db, o.id, { kind: "goal" }, { now: now(), text: goal, wakes: true, outside: o.outside ?? false })
     if (o.next?.repair) repair(db, o.next.together)
     const limits = limitsOf(db), most = o.most === undefined ? (o.next || lead ? 0 : limits.one) : o.most ?? 0
+    if (o.skills?.length) answers?.pick(db, o.id, said, o.skills)
     if (o.asked) handOn(db, o.from, o.asked, said)
     if (o.next) db.prepare("INSERT INTO together (id, chat, next, most) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET next = CASE WHEN instr(next, ?3) THEN next ELSE next || char(10) || ?3 END").run({ 1: o.next.together, 2: o.from, 3: o.next.what, 4: limits.together })
     const after = [...new Set(o.next?.after ?? [])]
@@ -500,6 +504,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       if (saidIn(db, chat, message) && (turnsOf(db, message).at(-1) || wasAsked(db, chat, t.began) || onlyEnds(db, chat, message, t.began))) return "end"
       if (isFull(db, t)) return "limit"
       if (db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND created > (SELECT created FROM messages WHERE id = ?2) AND wakes = 2 LIMIT 1").get({ 1: chat, 2: message })) return "steer" // it is asked something now anyway
+      if (learning(db, t)) return undefined // the next answer wouldn't know what it is for
       if (stuck(db, chat)) return undefined // its last words come next
       return takenIn(db, message) > Math.min(longestAnswer, (context ?? Infinity) / 5) ? "part" : undefined
     },
@@ -550,7 +555,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       // One that got nowhere has said what is in its way, and waits like one that asks, also where it wanted another tool instead.
       const { canSay } = end, said = end.said ?? (good && stuck(db, chat) ? { how: "person", left: null } satisfies Said : undefined), was = asBefore(db, t)
       // A question to one that had ended is answered there, like in any other chat, and changes nothing.
-      if (was && (!good || !said || said.how === was.state)) {
+      if (was && (learning(db, t) || !good || !said || said.how === was.state)) {
         give(words(message, end.text))
         put(db, chat, was.state, was.why)
         if (!good) holdWaiting(db, chat)

@@ -276,7 +276,7 @@ describe("a check without a model", { tags: ["schedule.check"] }, () => {
     const set = (minutes: number) => h.a.call(ben, "POST", "/v1/schedules", { id: randomUUID(), bot: bot.id, chat, words: "", at: "2027-01-05T07:00", zone: "UTC", job: { title: "Disk", check: { command: "echo", minutes } } }), can = async () => (await h.a.ok(ben, "GET", "/v1/schedules")).checks
     assert.deepEqual(await can(), [bot.id])
     const { status, body } = await set(241)
-    assert.deepEqual([status, body.error], [409, "A command can run for 4 hours at most."])
+    assert.deepEqual([status, body.error], [409, "Fenir's owner lets a command run for 4 hours at most."])
     const fine = await set(240)
     assert.equal(fine.status, 200, JSON.stringify(fine.body))
     h.a.db(ben).prepare("UPDATE bots SET commands = 'off'").run()

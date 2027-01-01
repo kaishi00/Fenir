@@ -31,13 +31,13 @@ const thing = (s: Set) => (s.job ? "scheduled task" : "reminder"), nameIt = (s: 
 const goes: Record<Job["to"], string> = { inbox: "What comes of it goes to Inbox.", chat: "What comes of it goes to the chat it was asked for in.", "bot-chat": "What comes of it goes to the Bot Chat.", history: "What comes of it stays with its schedule. You aren’t told." }
 const hears: Record<Job["tell"], string> = { always: "", news: " You hear of it only when there is something to tell.", once: " You hear of it once there is something to tell. Then it ends." }
 /** What a scheduled task does, where that goes and which model does it. A reminder's words say it all. */
-export function Work({ of: s, bot }: { of: Set; bot: string }) {
-  const models = useStore(app, (a) => a.models), { job } = s
+export function Work({ of: s, bot, id }: { of: Set; /** Its name. */ bot: string; id: string }) {
+  const models = useStore(app, (a) => a.models), { job } = s, web = useBots().find((b) => b.id === id && b.commands === "contained" && b.web) !== undefined
   if (!job) return null
   const from = job.model && models?.models.find((m) => same(m.ref, job.model))
   const { check } = job
   if (check) return <><p className="small muted">First this runs, without a model:</p><pre className="found"><code>{check.command}</code></pre>
-    <p className="small muted">{check.sites.length ? `In its box it reaches ${and(check.sites)}. ` : ""}If it prints nothing and ends well, you hear nothing. {s.words ? `Otherwise ${bot} gets what it found and does this:` : "Otherwise you are told what it found, and no model is asked."}</p>
+    <p className="small muted">{check.sites.length ? `In its box it reaches ${and(check.sites)}. ` : ""}{web ? `${say("It can reach any public site, as long as {bot} may use the web.", { bot })} ` : ""}If it prints nothing and ends well, you hear nothing. {s.words ? `Otherwise ${bot} gets what it found and does this:` : "Otherwise you are told what it found, and no model is asked."}</p>
     {s.words && <p className="does-what">{s.words}</p>}
     <p className="small muted">{goes[job.to]}{job.act ? ` Then ${bot} acts on it: ${job.act}` : ""}{job.tell === "always" ? " You hear of it each time." : job.tell === "news" ? " You hear of the same thing only once." : " You hear of it once. Then it ends."}</p>
     {job.model && s.words && <p className="small muted">{nameOf(models, job.model)} does it{from && `, from ${accountOf(from)}`}.</p>}</>
@@ -78,8 +78,8 @@ function Asks({ of: s, name, onSaid }: { of: Schedule; name: string; onSaid: (s:
   const reply = (answer: "done" | "declined") => void run(answer, async () => onSaid(await schedule("POST", `/${s.id}/answer`, { answer, version: s.version })))
   return <div className="suggested" role="group" aria-label={`${name} ${does}: ${nameIt(s)}`}>
     <p className="small muted">{name} {does}:</p>
-    {w?.set ? <><div><span className="small muted">Now</span><p>{nameIt(s)}</p><Work of={s} bot={name} /><When of={s} zone={s.zone} next={s.next} /></div><div><span className="small muted">Then</span><p><b>{nameIt(w.set)}</b></p><Work of={w.set} bot={name} /><When of={w.set} zone={w.set.zone ?? s.zone} /></div></>
-      : <div><p><b>{nameIt(s)}</b></p><Work of={s} bot={name} /><When of={s} zone={s.zone} next={s.next} /></div>}
+    {w?.set ? <><div><span className="small muted">Now</span><p>{nameIt(s)}</p><Work of={s} bot={name} id={s.bot} /><When of={s} zone={s.zone} next={s.next} /></div><div><span className="small muted">Then</span><p><b>{nameIt(w.set)}</b></p><Work of={w.set} bot={name} id={s.bot} /><When of={w.set} zone={w.set.zone ?? s.zone} /></div></>
+      : <div><p><b>{nameIt(s)}</b></p><Work of={s} bot={name} id={s.bot} /><When of={s} zone={s.zone} next={s.next} /></div>}
     <div className="buttons"><button type="button" className="button first" aria-disabled={!!doing} onClick={() => reply("done")}>{doing === "done" ? busy : yes}</button>
       <button type="button" className="button" aria-disabled={!!doing} onClick={() => reply("declined")}>{doing === "declined" ? "Saying no" : "No"}</button></div>
     <p className="problem small" role="alert">{problem}</p>
@@ -96,7 +96,7 @@ export function SetBy({ of: given, bot }: { of: Schedule; bot: Bot | undefined }
   return <div className="reminder" ref={end}>
     <p tabIndex={-1}><span className="small muted">{title}</span></p>
     <p>{s.state === "canceled" || s.state === "declined" ? <del className="muted">{nameIt(s)}</del> : <b>{nameIt(s)}</b>}</p>
-    {still(s) && <Work of={s} bot={name} />}
+    {still(s) && <Work of={s} bot={name} id={s.bot} />}
     {still(s) && <When of={s} zone={s.zone} next={s.next} />}
     {(still(s) || s.undo) && <div className="buttons">{s.undo && <button type="button" className="text-button" aria-label={`Undo: ${nameIt(s)}`} aria-disabled={!!doing} onClick={() => void run("undo", async () => said(await schedule("POST", `/${s.id}/undo`)))}>{doing ? "Undoing" : "Undo"}</button>}
       {still(s) && <a className="text-button" {...linkTo({ id: "soon" })}>See all that’s coming up</a>}</div>}
@@ -173,7 +173,7 @@ export function One({ of: s, own, name, many, alone = false, onSaid }: { of: Sch
   if (how === "writes") return <li ref={row}><Form of={s} bots={[]} own={own} onClose={back} onSaved={() => { onSaid(`Changed: ${nameIt(s)}`); back() }} /></li>
   return <li className="reminder" ref={row} data-glide={s.id}>
     <p><b>{nameIt(s)}</b></p>
-    <Work of={s} bot={name} />
+    <Work of={s} bot={name} id={s.bot} />
     <When of={s} zone={s.zone} next={s.next} />
     {many && <p className="small muted">{s.job ? `${name} does it` : `From ${name}`}</p>}
     {!still(s) ? <p className="small muted">{s.state === "canceled" ? "It was canceled." : s.state === "declined" ? "It wasn’t set." : "It is over."}</p> : how === "cancels" ? <div className="buttons"><button type="button" className="button first" ref={(e) => { e?.focus() }} aria-label={`Cancel this ${thing(s)}: ${nameIt(s)}`} aria-disabled={!!doing} onClick={() => turn("cancel", "Canceled")}>{doing ? "Canceling" : `Cancel this ${thing(s)}`}</button><button type="button" className="button" onClick={back}>Keep it</button></div>
@@ -231,6 +231,7 @@ function Form({ of: s, work = !!s?.job, looks = !!s?.job?.check, bots, own, onCl
       {looks ? <><Field name="Command to run">{(id) => <textarea id={id} className="input command" rows={3} maxLength={longestJob} spellCheck={false} autoCapitalize="off" autoCorrect="off" value={command} onChange={(e) => setCommand(e.target.value)} />}</Field>
         <p className="small muted">It runs without a model. If it prints nothing and ends well, all is well and you hear nothing.</p>
         {does?.commands === "contained" && <Field name="Sites it may reach">{(id) => <input id={id} className="input" placeholder="example.org, example.com" autoCapitalize="off" autoCorrect="off" value={sites} onChange={(e) => setSites(e.target.value)} />}</Field>}
+        {does?.commands === "contained" && does.web && <p className="small muted">{say("It can reach any public site, as long as {bot} may use the web.", { bot: doer })}</p>}
         <label className="tick"><input type="checkbox" checked={asks} onChange={(e) => setAsks(e.target.checked)} /><span>Let {doer} look into what it finds</span></label>
         {asks ? <Field name={`What ${doer} should do then`}>{(id) => <textarea id={id} className="input" rows={3} maxLength={longestJob} value={words} onChange={(e) => setWords(e.target.value)} />}</Field> : <p className="small muted">You are only told what it found. No model is asked.</p>}</>
       : <Field name="What it should do">{(id) => <textarea id={id} className="input" rows={3} maxLength={longestJob} value={words} onChange={(e) => setWords(e.target.value)} />}</Field>}</>

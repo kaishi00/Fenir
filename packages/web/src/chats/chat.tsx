@@ -31,7 +31,7 @@ export const useGone = (id: string | undefined): boolean => {
   const none = useStore(missing, (m) => id !== undefined && m.includes(id)), deleted = useStore(app, (a) => id !== undefined && a.data.gone.includes(id))
   return none || deleted
 }
-type Row = { at: Message | { id: string; created: number; from: "me"; text: string; files: Unsent["files"] }; day: string | undefined }
+type Row = { at: Message | { id: string; created: number; from: "me"; text: string; files: Unsent["files"]; skills?: Unsent["skills"] }; day: string | undefined }
 
 /** `beside`: in the panel, and not the page. */
 export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
@@ -73,7 +73,7 @@ export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
   const writing = all.findLast((m) => m.from === "model" && m.state === "writing")
   const rows: Row[] = [], shownRows = all.slice(from)
   let before = from > 0 ? all[from - 1]!.created : undefined
-  for (const at of [...shownRows, ...mine.map((u) => ({ id: u.id, created: u.created, from: "me" as const, text: u.text, files: u.files }))]) {
+  for (const at of [...shownRows, ...mine.map((u) => ({ id: u.id, created: u.created, from: "me" as const, text: u.text, files: u.files, skills: u.skills }))]) {
     if (at.from === "model" && at.state === "steered" && !at.text && !at.did?.length) continue // it had only begun to look when the person wrote
     rows.push({ at, day: before === undefined || !sameDay(before, at.created) ? dayOf(at.created) : undefined })
     before = at.created
@@ -97,7 +97,7 @@ export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
       {at.id === since && <p className="note small muted">This chat is longer than the model can read. {bot?.name ?? "Fenir"} answers from the messages below, and you still see everything.</p>}
       {at.id === onward && <Recap key={upto} chat={id} name={bot?.name ?? "Fenir"} />}
       <div className="row" data-row={at.id}>
-        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === said && !mine.length} newest={at === newest} task={chat && chat.kind === "task"} /> : at.from === "fenir" ? <Told of={at} /> : <Said id={at.id} text={at.text} files={at.files} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
+        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === said && !mine.length} newest={at === newest} task={chat && chat.kind === "task"} /> : at.from === "fenir" ? <Told of={at} /> : <Said id={at.id} text={at.text} files={at.files} skills={at.skills} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
         {at.from === "person" && writing && at.created > writing.created && <p className="way small muted">{bot?.name ?? "Fenir"} reads this at the next step, or right after this answer</p>}
         {at.from === "me" && <Way of={mine.find((u) => u.id === at.id)!} />}
       </div>

@@ -14,6 +14,14 @@ test("what came of a task stands in the chat it came from, and leads to the task
   expect(server.unknown).toEqual([])
 })
 
+test("a finished task is saved as a workflow with one press, which asks its bot in the task", { tag: "@skill.save" }, async ({ page, open }) => {
+  const server = await open("task", { signedIn: true, after: "PUT /v1/chats/chat-2/read", path: "/chat/chat-2" })
+  await button(page, "Save as workflow: Compare boilers").click()
+  await expect(page).toHaveURL(onPhone(page) ? /\/chat\/chat-3$/ : /\/chat\/chat-2$/) // beside the chat, where there is room
+  await expect(page.getByRole("article").last()).toContainText("/learn") // the stand-in says what it was asked
+  expect(server.unknown).toEqual([])
+})
+
 test("a task whose answer was cut off says how it goes on, and offers nothing that the server refuses", { tag: "@task.steer" }, async ({ page, open }) => {
   // As it was recorded, but with an end that a stand-in for a model gives only when it is told to.
   const said = JSON.parse(JSON.stringify(recording("task")), (_, x) => (x?.from === "model" && x.chat === "chat-3" && x.state === "done" ? { ...x, state: "failed", problem: "The connection broke." } : x)) as ReturnType<typeof recording>

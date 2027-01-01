@@ -70,7 +70,7 @@ function Texts({ bot }: { bot: Bot }) {
 /** Whether it may look on the web. Searching also needs the owner to have it on, for everyone. */
 function Web({ bot }: { bot: Bot }) {
   const web = useEdit(`${bot.id} web`), all = useList("web"), on = (web.edit?.why ? web.saved : web.value) === "true", id = useId()
-  return <section className="turn"><div><b id={id}>Use the web</b><p className="small muted" id={`${id}more`}>{bot.name} may search the web and open pages. {all?.on === false && <>Searching is turned off for everyone here, so for now it only opens pages. </>}<a className="text-button" {...linkTo({ id: "settings", tab: "web" })}>What is sent</a></p>
+  return <section className="turn"><div><b id={id}>Use the web</b><p className="small muted" id={`${id}more`}>{bot.name} may search the web and open pages, and its commands may reach any public site. {all?.on === false && <>Searching is turned off for everyone here, so for now it only opens pages. </>}<a className="text-button" {...linkTo({ id: "settings", tab: "web" })}>What is sent</a></p>
     {web.edit?.why && <p className="problem small" role="alert">{web.edit.why} It stays as it was.</p>}
     {web.edit?.how === "waits" && <p className="small muted" role="status">Not saved yet. Until the connection is back, it stays as it was.</p>}</div>
     <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby={id} aria-describedby={`${id}more`} onClick={() => choose(`${bot.id} web`, String(!on))} /></section>
@@ -111,7 +111,7 @@ function Remove({ bot }: { bot: Bot }) {
 /** What each says about a bot with this name. The first two are all that anyone but the owner has. */
 const levels: Record<Bot["commands"], { name: string; more: (bot: string) => string }> = {
   off: { name: "Off", more: (b) => `${b} runs no commands.` },
-  contained: { name: "In a box", more: (b) => `${b} runs them without asking. They change nothing but the folder of their chat, and reach only the sites that you allowed.` },
+  contained: { name: "In a box", more: (b) => `${b} runs them without asking. They change nothing but the folder of their chat, and reach any public site while ${b} may use the web. Any other needs your yes first.` },
   ask: { name: "Ask first", more: (b) => `They can do all that your own account on that computer can. ${b} shows you each one before it runs.` },
   trusted: { name: "Never ask", more: (b) => `They can do all that your own account on that computer can, and ${b} runs them without asking.` },
 }

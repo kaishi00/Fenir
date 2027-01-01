@@ -58,9 +58,9 @@ export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: nu
 /**
  * What the input of requests is made of. `rules`: Fenir's own instructions, and what it adds, such as the date. `bot`: who a bot is and what it is for.
  * `about`: what the person wrote about themselves. `summary`: the older part of a chat in short. `tools`: what each tool is. `results`: what was asked of them and what they gave.
- * `memory`: memories and passages from other chats. `files`: pictures too. `times`: when messages were sent and answered. `chat`: what the person and the model said.
+ * `memory`: memories and passages from other chats. `skills`: their list, and those that a bot opened or the person picked. `files`: pictures too. `times`: when messages were sent and answered. `chat`: what the person and the model said.
  */
-export const inputParts = ["rules", "bot", "about", "summary", "tools", "results", "memory", "files", "times", "chat"] as const
+export const inputParts = ["rules", "bot", "about", "summary", "tools", "results", "memory", "skills", "files", "times", "chat"] as const
 export type Part = (typeof inputParts)[number]
 /**
  * More about what the providers counted. `parts`: how the input splits up by our estimate, scaled to the provider's count, and `split`: the input that this is known for.
@@ -124,8 +124,10 @@ const doings = ["nothing", "thinking", "writing", "asks"] as const
  * `task`: only for a task. The list of sessions has those that are open beside it.
  */
 export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: Choice | null; created: number; active: number; doing: (typeof doings)[number]; ended: Exclude<State, "writing"> | null; read: number; answered: number | null; summary?: { upto: number }; next?: { model: Choice | null }; waiting?: Waiting[]; task?: Task }
+/** One that the person picked for a message. Nothing of it is left once it isn't available any more. */
+export type PickedSkill = { id: string | null; name: string | null }
 /** A message that isn't in its chat yet. `how`: it waits until the bot is done, or with "steer" only until its files are there. `held`: the answer before it was stopped or failed, the server started anew, or a file of it won't come. So it goes only when the person says so, and without such a file. */
-export type Waiting = { id: string; text: string; how: "steer" | "queue"; held: boolean; created: number; files?: AddedFile[] }
+export type Waiting = { id: string; text: string; how: "steer" | "queue"; held: boolean; created: number; files?: AddedFile[]; skills?: PickedSkill[] }
 /**
  * What a message does while the bot is working. "steer": the bot reads it at its next step, and nothing is cut off. "interrupt": the
  * answer that it names ends where it is, and this is answered. "queue": it waits until the bot is done. Without work under way all three are the same.
@@ -168,8 +170,8 @@ export type Reminded = { kind: "reminder"; schedule: string | null; due: number;
 export type Came = { task: string | null; title: string; state: Task["state"]; why: Task["why"]; files?: Extract<Did, { kind: "made" }>[] }
 /** No two in a chat have the same `created`, so it orders them. */
 export type Message = { id: string; chat: string; n: number; created: number; text: string } & (
-  /** `files`: what they added to it. */
-  | { from: "person"; files?: AddedFile[] }
+  /** `files`: what they added to it. `skills`: those that the person picked for it. `name`: null once one isn't available any more. */
+  | { from: "person"; files?: AddedFile[]; skills?: PickedSkill[] }
   /** `card`: null for one that only a newer server knows. */
   | { from: "fenir"; card: Card | null }
   /** `count`: of all its requests together, as sure as the least sure of them. None: the provider refused the request, or never got one. `until`: when it can work again, if the provider said so. `since`: the first message the model was given, if the chat was too long for it to get them all. `said`: if it used tools, where in `text` each thing it said begins. The last one that is there is the answer, or the newest that it said while it is still at work. One beyond the text is still to come. */
@@ -233,10 +235,10 @@ export type Did =
   | { kind: "searched" }
   /** It used its browser. `queued`: it waits for one, because as many run already as may. */
   | { kind: "browsed"; queued?: true }
-  /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. A "site" is what a contained command wants to reach, several with a space between them. A "file" goes to a page: `value` has the site, the file's ID and its name. "doubt": nobody knows how a command ended. `command`: the one that those two are about. "resume": it wants a task that was stopped to go on. `value`: that task, `command`: what it passes on to it. "push": to a repository's address, a pull request too. "merge": exactly the changes that there are now. "repository": it adds one that the person didn't name, by its folder or address. */
-  | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; command?: string; boxed?: true; giver?: string; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
-  /** It ran a command on Fenir's computer, or wants to. As that is now. `text`: exactly what, null once it was forgotten. `boxed`: it could only change its chat's own folder, and reach the `sites`. `code`: how it ended, once it did. `why`: why it was refused, or what it waits for. `output`: of a long one the beginning and the end, `tail`. `rest`: whether all of it can be had, or nobody can read more than that. */
-  | { kind: "command"; id: string; text: string | null; boxed: boolean; sites: string[]; state: (typeof commandStates)[number]; code: number | null; why: string | null; output: { head: string; tail: string; bytes: number } | null; rest?: "saved" | "lost" }
+  /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. A "site" is what a contained command wants to reach, several with a space between them. A "file" goes to a page: `value` has the site, the file's ID and its name. "doubt": nobody knows how a command ended. `command`: the one that those two are about. `web`: that one also reaches every site outside the home. "resume": it wants a task that was stopped to go on. `value`: that task, `command`: what it passes on to it. "push": to a repository's address, a pull request too. "merge": exactly the changes that there are now. "repository": it adds one that the person didn't name, by its folder or address. */
+  | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; command?: string; boxed?: true; web?: true; giver?: string; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
+  /** It ran a command on Fenir's computer, or wants to. As that is now. `text`: exactly what, null once it was forgotten. `boxed`: it could only change its chat's own folder, and reach the `sites`, with `web` also every one outside the home. `code`: how it ended, once it did. `why`: why it was refused, or what it waits for. `output`: of a long one the beginning and the end, `tail`. `rest`: whether all of it can be had, or nobody can read more than that. */
+  | { kind: "command"; id: string; text: string | null; boxed: boolean; sites: string[]; web?: true; state: (typeof commandStates)[number]; code: number | null; why: string | null; output: { head: string; tail: string; bytes: number } | null; rest?: "saved" | "lost" }
   /** It changed files of its task's repository, by their paths there. */
   | { kind: "edited"; files: string[] }
   /** It started one. As it is now. */
@@ -252,12 +254,16 @@ export type Did =
   | { kind: "schedule"; schedule: Schedule }
   /** What a bot may not do by itself, since it read something from outside and the person didn't clearly ask for it. `text`: null if there is none, also once it was a forget that is done. `replaces`: what would go. */
   | { kind: "asks"; id: string; what: (typeof wants)[number]; text: string | null; replaces: string[]; answer: (typeof askAnswers)[number] }
+  /** A skill that it used. `name`: null once that is deleted. */
+  | { kind: "skill"; skill: string; name: string | null }
+  /** What it suggests to save as a skill, or to change in one, since the person asked with "/learn". `text`: the instructions, until it is answered. `version`: what it was saved as. */
+  | { kind: "skill-card"; id: string; what: "made" | "changed"; skill: string; name: string | null; description: string | null; text: string | null; answer: (typeof askAnswers)[number]; version: number | null; undone: boolean }
 /** Where a fact is from that neither the person said nor the bot concluded from what they said. "other": what they read isn't known any more. */
 export type Source = { kind: "page"; name: string; address: string } | { kind: "file"; name: string } | { kind: "other" }
 /** One thing a bot remembers. `chat` and `message`: where it comes from, null if that is gone or it was typed in. `about`: when it was true, if that is another time. `applies`: the situation it holds for, null for always. `history`: what it replaced, the last first. */
 export type Memory = { id: string; text: string; basis: "said" | "noticed"; chat: string | null; message: string | null; created: number; about: number | null; applies: string | null; source?: Source; history: { text: string; created: number; replaced: number }[] }
-/** What forgetting it takes besides itself: where else in the bot's chats it was said. And what stays as it is: what the person wrote, and their files that say it. */
-export type ForgetPlaces = { places: { chat: string; message: string; start: number; length: number; text: string }[]; texts: (typeof writtenFor)[number][]; files: { id: string; name: string }[] }
+/** What forgetting it takes besides itself: where else in the bot's chats it was said. And what stays as it is: what the person wrote, and their files and skills that say it. */
+export type ForgetPlaces = { places: { chat: string; message: string; start: number; length: number; text: string }[]; texts: (typeof writtenFor)[number][]; files: { id: string; name: string }[]; skills: { id: string; name: string }[] }
 /** What a person writes that goes with every message to a bot. */
 export const writtenFor = ["profile", "personality", "instructions"] as const
 const suggestedTo = ["profile", "personality"] as const, suggestionAnswers = ["open", "added", "declined"] as const, wants = ["remember", "correct", "forget"] as const, askAnswers = ["open", "done", "declined"] as const
@@ -374,9 +380,10 @@ export function parseChat(x: unknown): Chat {
     ...(c.task === undefined || c.task === null ? {} : { task: parseTask(c.task) }),
   }
 }
+const parsePicked = (x: unknown): PickedSkill => { const s = object(x, "skill"); return { id: s.id === null ? null : id(s.id), name: s.name === null ? null : text(s.name, "name") } }
 export function parseWaiting(x: unknown): Waiting {
   const w = object(x, "waiting")
-  return { id: id(w.id), text: text(w.text, "text"), how: w.how === "steer" ? "steer" : "queue", held: w.held === true, created: integer(w.created, "created"), ...(w.files === undefined ? {} : { files: list(w.files, "files", parseAdded) }) }
+  return { id: id(w.id), text: text(w.text, "text"), how: w.how === "steer" ? "steer" : "queue", held: w.held === true, created: integer(w.created, "created"), ...(w.files === undefined ? {} : { files: list(w.files, "files", parseAdded) }), ...(w.skills === undefined ? {} : { skills: list(w.skills, "skills", parsePicked) }) }
 }
 function parseCode(x: unknown): NonNullable<Task["code"]> { const c = object(x, "code"); return { repository: c.repository === null ? null : id(c.repository, "repository"), name: text(c.name, "name"), branch: text(c.branch, "branch") } }
 function parseTask(x: unknown): Task {
@@ -407,13 +414,14 @@ export function parseDid(x: unknown): Did | undefined {
       kind: d.kind, id: id(d.id), of: oneOf(d.of, "of", approvable), value: text(d.value, "value"), title: text(d.title, "title"), may: list(d.may, "may", (x) => oneOf(x, "may", yeses)),
       ...(d.command === undefined ? {} : { command: text(d.command, "command") }),
       ...(d.boxed === true ? { boxed: true } : {}),
+      ...(d.web === true ? { web: true as const } : {}),
       ...(d.giver === undefined ? {} : { giver: id(d.giver, "giver") }),
       answer: oneOf(d.answer, "answer", ["open", ...yeses, "declined", "withdrawn"]),
     }
     case "command": {
       const o = d.output === null ? null : object(d.output, "output")
       return {
-        kind: d.kind, id: id(d.id), text: d.text === null ? null : text(d.text, "text"), boxed: d.boxed === true, sites: list(d.sites, "sites", (x) => text(x, "site")), state: oneOf(d.state, "state", commandStates),
+        kind: d.kind, id: id(d.id), text: d.text === null ? null : text(d.text, "text"), boxed: d.boxed === true, sites: list(d.sites, "sites", (x) => text(x, "site")), ...(d.web === true ? { web: true as const } : {}), state: oneOf(d.state, "state", commandStates),
         code: d.code === null ? null : integer(d.code, "code", Number.MIN_SAFE_INTEGER), why: d.why === null ? null : text(d.why, "why"), output: o && { head: text(o.head, "head"), tail: text(o.tail, "tail"), bytes: integer(o.bytes, "bytes") },
         ...(d.rest === "saved" || d.rest === "lost" ? { rest: d.rest } : {}),
       }
@@ -428,6 +436,8 @@ export function parseDid(x: unknown): Did | undefined {
     case "made": return { kind: d.kind, file: id(d.file, "file"), name: d.name === null ? null : text(d.name, "name"), size: integer(d.size, "size"), source: d.source === null ? null : sourceOf(d.source), ...(d.newer === true ? { newer: true } : {}) }
     case "suggested": return { kind: d.kind, id: id(d.id), to: oneOf(d.to, "to", suggestedTo), line: text(d.line, "line"), replaces: d.replaces === null ? null : text(d.replaces, "replaces"), answer: oneOf(d.answer, "answer", suggestionAnswers) }
     case "asks": return { kind: d.kind, id: id(d.id), what: oneOf(d.what, "what", wants), text: d.text === null ? null : text(d.text, "text"), replaces: list(d.replaces, "replaces", (x) => text(x, "replaces")), answer: oneOf(d.answer, "answer", askAnswers) }
+    case "skill": return { kind: d.kind, skill: id(d.skill, "skill"), name: d.name === null ? null : text(d.name, "name") }
+    case "skill-card": { const maybe = (x: unknown, what: string) => (x === null ? null : text(x, what)); return { kind: d.kind, id: id(d.id), what: oneOf(d.what, "what", ["made", "changed"]), skill: id(d.skill, "skill"), name: maybe(d.name, "name"), description: maybe(d.description, "description"), text: maybe(d.text, "text"), answer: oneOf(d.answer, "answer", askAnswers), version: d.version === null ? null : integer(d.version, "version"), undone: d.undone === true } }
   }
 }
 
@@ -495,7 +505,7 @@ export function parseMessage(x: unknown): Message {
   const m = object(x, "message")
   const all = { id: id(m.id), chat: id(m.chat, "chat"), n: integer(m.n, "n"), created: integer(m.created, "created"), text: text(m.text, "text") }
   const from = oneOf(m.from, "from", senders)
-  if (from === "person") return { ...all, from, ...(m.files === undefined ? {} : { files: list(m.files, "files", parseAdded) }) }
+  if (from === "person") return { ...all, from, ...(m.files === undefined ? {} : { files: list(m.files, "files", parseAdded) }), ...(m.skills === undefined ? {} : { skills: list(m.skills, "skills", parsePicked) }) }
   if (from === "fenir") return { ...all, from, card: parseCard(m.card) }
   return {
     ...all, from: "model", model: parseModel(m.model), state: oneOf(m.state, "state", states),
@@ -664,6 +674,7 @@ export function parseForgetPlaces(x: unknown): ForgetPlaces {
   return {
     places: list(a.places, "places", (y) => { const p = object(y, "place"); return { chat: id(p.chat, "chat"), message: id(p.message, "message"), start: integer(p.start, "start"), length: integer(p.length, "length"), text: text(p.text, "text") } }),
     texts: list(a.texts ?? [], "texts", (t) => oneOf(t, "text", writtenFor)),
+    skills: list(a.skills ?? [], "skills", (x) => { const s = object(x, "skill"); return { id: id(s.id), name: text(s.name, "name") } }),
     files: list(a.files ?? [], "files", (y) => { const f = object(y, "file"); return { id: id(f.id), name: text(f.name, "name") } }),
   }
 }

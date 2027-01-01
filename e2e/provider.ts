@@ -88,7 +88,7 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
     if (p.down) return no(503, "Down for repairs")
     if (wrongKey) return no(401, `Incorrect API key provided: ${key}`)
     const read = p.reads?.(it), { input, cached } = read ?? { input: 20, cached: 5 }
-    const uses = /^use (\S+) ([^]*)$/.exec(text)
+    const uses = /^(?:\/learn )?use (\S+) ([^]*)$/.exec(text)
     if (uses && p.callMs) await pause(p.callMs)
     if (uses) return tool(uses[1]!, uses[2]!, turns.slice(at))
     if (text.startsWith("no tools") && body.tools?.length) return no(400, `${body.model} does not support tools`)

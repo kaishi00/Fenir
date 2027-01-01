@@ -267,6 +267,9 @@ test("a question about sites shows the command that wants them, and one about an
   await expect(card.getByRole("region", { name: "Code, Command" })).toHaveText("curl https://a.test")
   await expect(card).toContainText("It reaches a.test, b.test.")
   await expect(card.getByRole("button", { name: /^(Run|For|Always|Don)/ })).toHaveText(["Run once", "For this chat", "Always allow these sites", "Don’t run"])
+  await expect(card).toContainText("Apart from these it reaches nothing")
+  s.did([{ ...question, id: "approval-3", of: "site", value: "192.168.1.5", title: "Kiki wants to run a command that reaches 192.168.1.5 and can reach any public site.", may: ["once", "chat", "always"], command: "curl http://192.168.1.5", web: true }], true)
+  await expect(card).toContainText("What it finds there can go out to any site.")
   s.did([{ ...question, id: "approval-2", of: "doubt", value: "x", title: "Nobody knows how this command ended.", may: ["happened", "again"], command: "git push" }], true)
   await expect(card.getByRole("button", { name: /^(It|Run|Leave)/ })).toHaveText(["It worked", "Run it again", "Leave it"])
 })
@@ -283,6 +286,9 @@ test("a question in work from another bot says that a yes for good is for these 
   s.did([{ ...question, id: "approval-3", giver, command: "npm install", boxed: true }], true)
   await expect(card).toContainText("It changes only its own folder")
   await expect(card).not.toContainText("your own account")
+  s.did([{ ...question, id: "approval-4", giver, command: "npm install", boxed: true, web: true }], true)
+  await expect(card).toContainText("What it finds can go out to any site.")
+  await expect(card).not.toContainText("only the sites above")
 })
 
 test("a stopped task goes on with a button that says what is passed on to it", { tag: "@task.steer" }, async ({ page, open }) => {

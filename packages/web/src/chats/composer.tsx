@@ -21,6 +21,7 @@ import { Menu, Pop, through } from "./menu.tsx"
 import { ModelMenu } from "./model.tsx"
 import { flights } from "./message.tsx"
 import { send, startWith, stop } from "./send.ts"
+import { useSlash } from "./skills.tsx"
 import { isTask, TaskLine } from "./tasks.tsx"
 import { app, chatIn, inOrder, messagesIn, modelFor, nameOf, same, waitsFor, writingIn } from "./state.ts"
 import { Waits } from "./waits.tsx"
@@ -79,6 +80,7 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
   }, [where])
   useEffect(() => { move(press.current?.firstElementChild, [{ transform: busy ? "translateY(-14px) scale(.4)" : "translateY(12px) scale(.6)", opacity: 0 }, { transform: "none", opacity: 1 }], 300, { easing: spring }) }, [busy])
 
+  const skills = useSlash({ page: where, bot, text, onText: () => { keep(where, text.current!.value); fit() } })
   const { over, listen } = useDrop((files, folders) => !document.querySelector("dialog[open]") && box.current?.checkVisibility?.() !== false && !box.current?.closest("[inert]") && attach(files, folders ? "A folder can’t be added, only the files in it." : ""), (e) => ((e.target instanceof Element && e.target.closest(".side-task, .page")) || document.querySelector(".page[data-on]")) === box.current?.closest(".side-task, .page"))
   useLayoutEffect(listen, [])
   function attach(files: File[], also = "") {
@@ -112,18 +114,18 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
     if (bot && !model) { setProblem(models?.models.length ? `Choose a model for ${bot.name} first.` : "Fenir has no model yet, so it can’t answer."); return }
     setProblem("")
     setWish(undefined)
-    const from = text.current!.getBoundingClientRect()
+    const from = text.current!.getBoundingClientRect(), picked = skills.take()
     keep(where, "")
     text.current!.value = ""
     fit()
     if (fresh && bot) {
-      const { chat, message } = startWith(bot.id, choice, said, where)
+      const { chat, message } = startWith(bot.id, choice, said, where, picked)
       flights.set(message, from)
       if (place.id === "home") point({ fresh: false })
       setPicked(undefined)
       go({ id: "chat", chat })
     } else {
-      const to = chatId ?? bot!.chat, id = send(to, said, where, wayIn(to, how ?? (!chatId && usual === "interrupt" ? "steer" : undefined))), sent = app.get().unsent.find((u) => u.id === id)
+      const to = chatId ?? bot!.chat, id = send(to, said, where, wayIn(to, how ?? (!chatId && usual === "interrupt" ? "steer" : undefined)), picked), sent = app.get().unsent.find((u) => u.id === id)
       if (!sent || !staysOut(app.get(), sent)) flights.set(id, from)
       if (place.id === "home") go({ id: "chat", chat: to })
     }
@@ -197,14 +199,17 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
         <Choice label="Where your message goes" all={[["chat", "Bot Chat"], ["new", "New session"]] as const} chosen={fresh ? "new" : "chat"} onChoose={(x) => point({ fresh: x === "new" })} />
         <span className="muted small hint">{hint}</span>
       </div>}
+      {skills.list}
+      {skills.chips}
       <label htmlFor={field} className="unseen">{beside !== undefined ? `Message to the task “${beside}”` : to !== undefined ? `Message in “${to}”` : "Message"}</label>
-      <textarea id={field} data-where={where} ref={text} rows={1} placeholder={ask} enterKeyHint={touch.matches ? "enter" : "send"} onInput={(e) => { keep(where, e.currentTarget.value); fit() }} onPaste={paste}
-        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch.matches) submit(e) }} />
+      <textarea id={field} data-where={where} ref={text} rows={1} placeholder={ask} enterKeyHint={touch.matches ? "enter" : "send"} onInput={(e) => { keep(where, e.currentTarget.value); fit(); skills.look() }} onPaste={paste} onBlur={skills.close} {...skills.aria}
+        onKeyDown={(e) => { if (skills.key(e)) return; if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch.matches) submit(e) }} />
       <InBox where={where} onEmpty={() => text.current!.focus()} />
       <p className="blind small" role="status">{played > 0 && !hears && `${bot ? say("Writing out recordings is turned off on this Fenir, so {bot} only gets the {n, plural, one {name of this one} other {names of these}}.", { bot: bot.name, n: played }) : say("Writing out recordings is turned off on this Fenir, so your bot only gets the {n, plural, one {name of this one} other {names of these}}.", { n: played })} `}{films > 0 && hears && unseeing && `${say("{model} can’t see pictures, so of a video it only gets what is said.", { model: nameOf(models, model) })} `}{blind && `${nameOf(models, model)} can’t see pictures, so it only gets the ${pictures === 1 ? "name of this one" : "names of these"}. Choose another model to have ${pictures === 1 ? "it" : "them"} looked at.`}</p>
       {spoken?.by ? <Speaking of={spoken.by} onSend={() => void done("send")} onWrite={() => void done("write")} onDrop={() => void done("drop")} /> : <div className="composer-end">
         <input type="file" multiple hidden ref={pickFiles} onChange={(e) => { attach([...e.currentTarget.files!]); e.currentTarget.value = "" }} />
         <button type="button" className="tool" aria-label="Add files" title="Add files" onClick={() => pickFiles.current!.click()}><Icon name="plus" /></button>
+        {skills.button}
         {hears && canRecord() && <button type="button" className="tool" aria-label={say("Speak a message")} title={say("Speak a message")} aria-disabled={!!spoken} onClick={() => void speak()}><Icon name="mic" /></button>}
         <span className="space" />
         <ModelMenu key={`${where} ${turn.nr}`} bot={bot} chat={goesTo} picked={choice} {...(fresh ? { onPick: (m: Chosen | null) => setPicked({ where: spot, model: m }) } : {})} onProblem={tell} />

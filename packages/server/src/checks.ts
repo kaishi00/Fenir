@@ -1,15 +1,17 @@
 // A command on the clock, without a model and with nobody there. It has the walls of a command that its bot
 // runs in a chat, and what would need the person's yes there doesn't run here: only what they always allow does.
+// While its bot may use the web it reaches any public site. What it carries there is looked at when it is set, in the chat that it comes from.
 // It belongs to the Bot Chat, so what is forgotten and deleted reaches it, and has a folder of its schedule's own.
 import { createHash } from "node:crypto"
 import type { Outcome } from "@fenir/protocol"
 import type { Approvals } from "./approvals.ts"
 import type { Chats } from "./chats.ts"
-import { levelFor, siteOf } from "./command-tool.ts"
+import { levelFor, reachOf } from "./command-tool.ts"
 import { Refused, type Commands, type Whole } from "./commands.ts"
 import { codeOf } from "./long/store.ts"
 import type { Pairing } from "./pairing.ts"
 import type { Access, Server } from "./storage.ts"
+import { carriesIn } from "./web/carries.ts"
 
 /** `id`: made of the time that it is due, so that a time runs it once, also when it is asked for again after a restart. */
 export type Check = { id: string; bot: string; schedule: string; /** The person said yes to it with this command and these sites before their eyes, so it is allowed here, and only here. */ agreed?: Agreed | null } & What
@@ -28,20 +30,21 @@ const usual = 10, everyMs = 3600_000, sendMs = 2_000
 export function openChecks(server: Server, chats: Chats, commands: Commands, own: Pick<Pairing, "handed">, approvals: Pick<Approvals, "allowed">, o: { lookMs?: number } = {}) {
   const isThere = (a: Access, id: string) => server.space(a).prepare("SELECT 1 FROM commands WHERE id = ?").get(id) !== undefined
   const levelOf = (a: Access, bot: string) => levelFor(server, own, a, chats.bot(a, bot).commands)
-  const hostsOf = (level: string, c: What) => (level === "contained" ? [...new Set((c.sites ?? []).map(siteOf))].sort() : [])
+  const reach = (a: Access, bot: string, c: What) => reachOf(chats.bot(a, bot).web, levelOf(a, bot), c.sites ?? [])
   const chatOf = (a: Access, bot: string) => chats.open(a).prepare("SELECT id FROM chats WHERE bot = ? AND kind = 'bot-chat'").get(bot)!.id as string
-  /** What it needs the person's yes for, if it does. */
-  function needs(a: Access, bot: string, c: What): string | undefined {
+  /** What it needs the person's yes for, if it does. `from`: the chat where a bot sets it, whose text can have come from a stranger. */
+  function needs(a: Access, bot: string, c: What, from?: string): string | undefined {
     const level = levelOf(a, bot), chat = chatOf(a, bot), always = (of: "command" | "site", value: string) => approvals.allowed(a, chat, of, value) === "always"
     if (level === "ask" && !always("command", c.command)) return "Its bot asks before each command, and this one isn't always allowed."
-    const open = hostsOf(level, c).filter((h) => !always("site", h))
+    if (level === "contained" && from !== undefined && carriesIn(chats.open(a), from, c.command)) return "It has something from your memories or files in it, and its bot read something before that others wrote." // also with the web off, since that can be turned on later
+    const open = reach(a, bot, c).hosts.filter((h) => !always("site", h))
     return open.length ? `It isn't always allowed to reach ${open.join(", ")}.` : undefined
   }
   /** What a yes of the person's that is given now covers. */
   const agrees = (a: Access, bot: string): Agreed | null => { const level = levelOf(a, bot); return level === "off" ? null : level === "contained" ? "contained" : "ask" }
   const levelIn = (level: string) => (level === "contained" ? "contained" as const : "trusted" as const), timeOf = (c: What) => (c.minutes ?? usual) * 60_000
   /** Why nobody can let it run here, if so. */
-  function refuses(a: Access, bot: string, c: What): string | undefined { const level = levelOf(a, bot); return commands.refuses(a, { level: levelIn(level), hosts: hostsOf(level, c), timeoutMs: timeOf(c) }) }
+  function refuses(a: Access, bot: string, c: What): string | undefined { const level = levelOf(a, bot); return commands.refuses(a, { level: levelIn(level), hosts: reach(a, bot, c).hosts, timeoutMs: timeOf(c) }) }
   /** What tells one output from another. All of it counts, also the middle that isn't shown. */
   function sameBy(a: Access, id: string, whole: Whole | undefined, printed: string): string | undefined {
     if (whole === "shown") return printed.trim()
@@ -53,7 +56,7 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
   }
   /** Why it doesn't start, if it doesn't. */
   function start(a: Access, c: Check): Extract<Checked, { why: string }> | undefined {
-    const level = levelOf(a, c.bot), hosts = hostsOf(level, c)
+    const level = levelOf(a, c.bot)
     if (level === "off") return { kind: "person", why: "Its bot may not run commands." }
     const never = refuses(a, c.bot, c)
     if (never) return { kind: "refused", why: never } // no yes could change that
@@ -61,7 +64,7 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
     if (why) return { kind: "person", why }
     commands.queue(a, undefined, {
       job: c.schedule, command: c.command, shell: commands.platform(a) === "win32" ? "powershell" : "bash",
-      level: levelIn(level), hosts, timeoutMs: timeOf(c),
+      level: levelIn(level), ...reach(a, c.bot, c), timeoutMs: timeOf(c),
     }, chatOf(a, c.bot), { id: c.id })
     return undefined
   }

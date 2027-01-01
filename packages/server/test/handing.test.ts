@@ -282,6 +282,34 @@ describe("a bot hands work to another one", handing, () => {
     assert.doesNotMatch(hers, /walnut/i)
   })
 
+  test("a skill that the other saved in it loses what the first bot forgets, and so does a card", { tags: ["bot.hand-over", "memory.forget", "skill.save"] }, async (t) => {
+    const { a, ana, own, nova, hand, come } = await setup(t, { memory: true }), memory = randomUUID(), task = await hand("Report", "say Done")
+    await come(task)
+    const cards = async () => (await a.messages(ana, task)).flatMap((m) => (m.from === "model" && m.state === "done" ? m.did ?? [] : [])).filter((d) => d.kind === "skill-card")
+    const learn = async (name: string, text: string) => { const n = (await cards()).length; await a.ok(ana, "POST", `/v1/chats/${task}/messages`, { id: randomUUID(), text: `/learn use save_skill 1 ${JSON.stringify({ name, description: `How to do the ${name}`, text })}` }); await until("the card", async () => (await cards()).length > n); await come(task); return (await cards()).at(-1)! }
+    const card = await learn("report", "1. Collect the numbers.\n2. Mind the walnut allergy of Tom.")
+    await a.ok(ana, "POST", `/v1/skill-cards/${card.id}`, { answer: "done" })
+    const open = await learn("dinner", "1. Cook.\n2. Mind the walnut allergy of Tom."), [skill] = (await a.ok(ana, "GET", "/v1/skills")).skills, text = async () => (await a.ok(ana, "GET", `/v1/skills/${skill.id}/file?path=SKILL.md`)).text as string
+    assert.deepEqual(skill.bots, [nova.id])
+    assert.match(await text(), /walnut/)
+    await a.ok(ana, "POST", `/v1/bots/${own.id}/memory`, { id: memory, text: "Tom has a walnut allergy" })
+    await a.ok(ana, "DELETE", `/v1/bots/${own.id}/memory/${memory}`)
+    assert.match(await text(), /Collect the numbers/)
+    assert.doesNotMatch(await text(), /walnut/)
+    assert.equal((await a.call(ana, "POST", `/v1/skill-cards/${open.id}`, { answer: "done" })).status, 404)
+  })
+
+  test("what the person picked goes along as far as the other bot has it", { tags: ["bot.hand-over", "skill.use"] }, async (t) => {
+    const { a, ana, own, nova, chat, all, come, db } = await setup(t), ids: string[] = []
+    for (const [name, bots] of [["mine", [own.id]], ["both", [own.id, nova.id]]] as const) ids.push((await a.ok(ana, "POST", "/v1/skills", { id: randomUUID(), bots, name, description: `For ${name}`, instructions: `Do ${name}.` })).skill.id)
+    a.ai.next.push({ name: "start_task", input: { title: "Trip", goal: "say Done", bot: "nova" } })
+    await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "Hand it over", skills: ids })
+    await until("the task", async () => (await all()).has("Trip"))
+    const task = (await all()).get("Trip")!
+    await come(task)
+    assert.deepEqual(db.prepare("SELECT p.skill FROM skill_picks p JOIN messages m ON m.id = p.message WHERE m.chat = ?").all(task).map((r) => r.skill), [ids[1]])
+  })
+
   test("a file that had what was forgotten stays without its text when it is passed on later", { tags: ["bot.hand-over", "memory.forget"] }, async (t) => {
     const note: Tool = { name: "note", description: "Notes.", work: true, input: { type: "object", properties: {} }, run: async () => ({ text: "noted" }) }
     const a = await app(t, { tools: [note], tasks: true }), ana = a.person("Ana", "owner"), own = (await a.bots(ana))[0]!

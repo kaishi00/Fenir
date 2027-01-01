@@ -132,7 +132,7 @@ const said = (p: (typeof places)[number], unread: string) => (p.id === "inbox" &
 
 function List({ me, now }: { me: Me; now: Place }) {
   const nav = useRef<HTMLElement>(null), collapsed = useListWidth() === strip, unread = useUnread()
-  const chosen = (id: Place["id"]) => (now.id === id ? { "aria-current": "page" as const, "data-chosen": "" } : {})
+  const chosen = (id: Place["id"]) => ((now.id === "skill" ? "skills" : now.id) === id ? { "aria-current": "page" as const, "data-chosen": "" } : {})
   useGlide(nav)
   return <nav className="list" aria-label={say("Main", "the menu of the whole app")} ref={nav}>
     <div className="brand"><Mark sign="idle" width={35} height={35} /><Word /></div>
@@ -153,6 +153,6 @@ function Bar({ now, covered }: { now: Place; covered: boolean }) {
   const bar = useRef<HTMLElement>(null), unread = useUnread()
   useGlide(bar)
   return <nav className="bar" aria-label={say("Main", "the menu of the whole app")} inert={covered} ref={bar}>
-    {places.map((p) => <a key={p.id} {...linkTo({ id: p.id })} {...((now.id === "chat" || now.id === "new" || now.id === "bot" || now.id === "memory" ? "chats" : now.id === "soon" ? "home" : now.id) === p.id ? { "aria-current": "page" as const, "data-chosen": "" } : {})}{...said(p, unread)}><Icon name={p.icon} />{p.name}{p.id === "inbox" && <Count of={unread} />}</a>)}
+    {places.map((p) => <a key={p.id} {...linkTo({ id: p.id })} {...((now.id === "chat" || now.id === "new" || now.id === "bot" || now.id === "memory" ? "chats" : now.id === "skill" ? "skills" : now.id === "soon" ? "home" : now.id) === p.id ? { "aria-current": "page" as const, "data-chosen": "" } : {})}{...said(p, unread)}><Icon name={p.icon} />{p.name}{p.id === "inbox" && <Count of={unread} />}</a>)}
   </nav>
 }

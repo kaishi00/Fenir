@@ -229,9 +229,9 @@ test("whoever needs Fenir's own computer gets the runner that works for them the
   assert.throws(() => commands.queue(bens, undefined, { ...work, timeoutMs: 2 * 3600_000 + 1 }), /2 hours at most/)
   const hers = commands.queue(mine, undefined, { ...work, timeoutMs: 3 * 3600_000 })
   assert.deepEqual(commands.sync(local, say()).run.map((c) => [c.id, c.portion]), [[hers, undefined]])
-  // On a computer of Ben's own those limits don't count, and no computer but Fenir's is told what is in the home.
-  const at = (a: typeof mine, person: string) => { const { runner } = pairing.pair(pairing.newCode(person), "own", "linux"); commands.queue(a, runner, { ...work, timeoutMs: 3 * 3600_000 }); return commands.sync(runner, say()).run.map((c) => [c.home, c.portion]) }
-  assert.deepEqual([at(bens, ben), at(mine, ana)], [[[undefined, undefined]], [[undefined, undefined]]])
+  // On a computer of Ben's own those limits don't count, and it isn't told what is in the owner's home. The owner's own is.
+  const at = (a: typeof mine, person: string) => { const { runner } = pairing.pair(pairing.newCode(person), "own", "linux"); commands.queue(a, runner, { ...work, web: true, timeoutMs: 3 * 3600_000 }); return commands.sync(runner, say()).run.map((c) => [c.web, c.home, c.portion]) }
+  assert.deepEqual([at(bens, ben), at(mine, ana)], [[[true, undefined, undefined]], [[true, ["198.51.100.0/24"], undefined]]])
   commands.ready(bens)
   pairing.localOff()
   assert.equal(fs.existsSync(wanted), false)

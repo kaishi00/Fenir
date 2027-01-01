@@ -107,6 +107,7 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
     let last: string = passed ?? (r.messages.findLast(wants) as { text: string } | undefined)?.text ?? ""
     const { signal } = r, goal = last.startsWith("<from-fenir>") && !last.includes("passes this on") ? /# The task\n\n([^]*?)(?=\n\n# |$)/.exec(r.system)?.[1] : undefined
     last = goal ?? /passes this on[^\n]*:\n\n([^]*)\n<\/from-fenir>/.exec(last)?.[1] ?? /you do this with it: (say [^\n]*)/.exec(last)?.[1] ?? last
+    last = last.replace(/^\/learn /, "")
     last = means[last] ?? last
     const plan = /^follow (\S+)/.exec(last)?.[1]
     if (plan) {

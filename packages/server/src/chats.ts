@@ -40,10 +40,12 @@ export function addDid(db: Db, message: string, did: DidId): void {
 }
 /** What a tool did is shown in another way now, by the IDs. Each message counts by itself, since apps go on after the last count they had, and its chat too, for an app that has the messages from before. */
 export function showAgain(db: Db, ...dids: string[]): void {
-  for (const m of db.prepare("SELECT id, chat FROM messages WHERE did IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(did) WHERE value ->> 'id' IN (SELECT value FROM json_each(?)))").all(JSON.stringify(dids))) {
-    db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), m.id!)
-    touch(db, m.chat as string)
-  }
+  for (const m of db.prepare("SELECT id, chat FROM messages WHERE did IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(did) WHERE value ->> 'id' IN (SELECT value FROM json_each(?)))").all(JSON.stringify(dids))) again(db, m.id as string, m.chat as string)
+}
+/** A message is shown in another way now. */
+export function again(db: Db, message: string, chat: string): void {
+  db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), message)
+  touch(db, chat)
 }
 /** The same for a task that has another name now, or is gone: what its bot did, what it asked about it, and what came of it. */
 function showTask(db: Db, task: string): void {
@@ -164,7 +166,11 @@ export function openChats(server: Server, now: () => number = Date.now) {
   const messageOf = (a: Access, r: MessageRow): Message => {
     const found = live.get(r.id), writing = found?.space === a.space ? found : undefined // apps make IDs too, so another person can have the same one
     const all = { id: r.id, chat: r.chat, n: r.n, created: r.created, text: writing ? writing.text : r.text }
-    if (r.sender === "person") { const files = filesWith(open(a), now)(r.id); return { ...all, from: "person", ...(files.length ? { files } : {}) } }
+    if (r.sender === "person") {
+      const picked = open(a).prepare("SELECT s.skill AS id, k.name FROM skill_picks s LEFT JOIN skills k ON k.id = s.skill WHERE s.message = ? ORDER BY s.nr").all(r.id) as { id: string | null; name: string | null }[]
+      const files = filesWith(open(a), now)(r.id)
+      return { ...all, from: "person", ...(files.length ? { files } : {}), ...(picked.length ? { skills: picked.map((p) => ({ ...p })) } : {}) }
+    }
     if (r.sender === "fenir") {
       const card = JSON.parse(r.card!) as Card
       return { ...all, from: "fenir", card, ...cards.get(card.kind)?.(a, card as never, all.text) }

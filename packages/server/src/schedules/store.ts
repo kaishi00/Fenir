@@ -452,7 +452,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     canCheck: checks.can,
     /** Which bots' can. */
     checking: (a: Access): string[] => chats.open(a).prepare("SELECT id FROM bots").all().map((b) => b.id as string).filter((b) => checks.can(a, b)),
-    needsYes: (a: Access, bot: string, c: Check): string | undefined => checks.needs(a, bot, c),
+    needsYes: (a: Access, bot: string, c: Check, from: string): string | undefined => checks.needs(a, bot, c, from),
     /** What came of the runs that go to Inbox, and all that failed or wait for the person, those that nobody has read first, then the newest first. Each is the run itself. */
     inbox(a: Access, before?: string): { runs: InInbox[]; next: string | null } {
       const [, fresh, row] = /^([01])_(\d{1,15})$/.exec(before ?? "") ?? []

@@ -56,6 +56,12 @@ export const cases: Cases = {
     await others(h, async (me, them) => {
       for (const from of [all.get(them.name)!.chat, them.botChat, h.madeUp]) assert.deepEqual(await h.call(me.key, "POST", "/v1/tasks", { id: randomUUID(), from, goal: "say Let me in" }), { status: 404, body: { error: "not found" } })
     })
+    // Nor does a skill of somebody else's go with a task in one's own chat.
+    await others(h, async (me, them) => {
+      const [theirs, none] = await Promise.all([them.skill, h.madeUp].map((skill) => h.call(me.key, "POST", "/v1/tasks", { id: randomUUID(), from: me.chat, goal: "say With theirs", skills: [skill] })))
+      assert.equal(theirs!.status, 409)
+      assert.deepEqual(theirs, none)
+    })
     assert.deepEqual([await seen(h), h.asked().length], [before, asked])
     for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "POST", "/v1/tasks", { id: randomUUID(), from: h.people.ana.chat, goal: "say Hello" })).status, 401)
     // As many as run at once of one person's keep nobody else waiting.

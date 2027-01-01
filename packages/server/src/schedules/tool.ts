@@ -160,7 +160,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         const same = schedules.list(a, true).find((s) => s.bot === bot && (s.state === "on" || (s.state === "over" && already(s)) || (s.state === "proposed" && (!family || family.includes(s.id)))) && s.missed === p.missed && s.words === p.words && (s.at === p.at || already(s)) && s.own === (p.repeat !== null && !often && p.zone === null) && (p.zone === null || s.zone === p.zone) && JSON.stringify(s.repeat) === JSON.stringify(p.repeat) && JSON.stringify(unnamed(s.job)) === JSON.stringify(unnamed(p.job)))
           ?? (aim && twin(p, schedules.nextOf(a, p).next, undefined, already)) // another result says the same in other words
         if (same && same.state !== "proposed") return { text: `It is set already: ${told(same)}`, did: { kind: "schedule", id: same.id } }
-        const names = p.job ? `${p.job.title}\n${p.words}` : p.words, needs = p.job?.check && JSON.stringify(p.job.check) !== JSON.stringify(from?.job?.check) && schedules.needsYes(a, bot, p.job.check), may = within([names, ...(p.job?.act && p.job.act !== from?.job?.act ? [p.job.act] : [])], p.words ? [p.words] : []), ok = !needs && may
+        const names = p.job ? `${p.job.title}\n${p.words}` : p.words, needs = p.job?.check && JSON.stringify(p.job.check) !== JSON.stringify(from?.job?.check) && schedules.needsYes(a, bot, p.job.check, chat), may = within([names, ...(p.job?.act && p.job.act !== from?.job?.act ? [p.job.act] : [])], p.words ? [p.words] : []), ok = !needs && may
         if (!ok && !aim) mayAsk(names)
         if (aim) { const { next, zone } = schedules.nextOf(a, p); notAgain(p, next, zone); mayLead(db, aim, p.job, next, now(), zone, true) }
         const s = same ? (ok ? schedules.answer(a, same.id, true, undefined, true) : same) : schedules.set(a, randomUUID(), { ...p, bot, chat: where, byBot: true, proposed: !ok, outside: markOf(db, answer.id) > 0, parent: aim?.schedule }), here = hereZone(db)
@@ -172,7 +172,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         const c = given(db, input, s)
         withModel(c.job, s.job, c.words ?? s.words)
         if (!Object.keys(c).length) throw new Refused("Say what to change.")
-        const needs = c.job?.check && JSON.stringify(c.job.check) !== JSON.stringify(s.job?.check) && schedules.needsYes(a, bot, c.job.check)
+        const needs = c.job?.check && JSON.stringify(c.job.check) !== JSON.stringify(s.job?.check) && schedules.needsYes(a, bot, c.job.check, chat)
         if (aim) {
           if (!family!.includes(s.id)) { within([about(s)]); schedules.propose(a, s.id, "change", c); return { text: waits, did } } // the person set that for itself, so it is theirs to say
           const v = { words: s.words, at: s.at, zone: s.own ? null : s.zone, repeat: s.repeat, missed: s.missed, job: s.job, ...c }

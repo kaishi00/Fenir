@@ -77,6 +77,8 @@ export type Person = {
   skill: string
   /** A repository that their tasks can work in. */
   repository: string
+  /** What a bot of theirs wants to save as a skill, which waits for their answer. */
+  skillCard: string
   /** What Claude Code saved for them. Gia has nothing. */
   claude?: string
 }
@@ -264,6 +266,12 @@ export async function household(t: TestContext) {
     const skill = () => [["SKILL.md", `---\nname: ${named}\ndescription: ${mark(p.name, "skill's description")}\n---\n${mark(p.name, "skill's text")}`], ["notes.md", mark(p.name, "skill's file")]].map(([path, text]) => ({ path, data: Buffer.from(text!).toString("base64") })), named = mark(p.name, "skill's name")
     await ok(p.key, "POST", "/v1/skills", { id: p.skill, bots: [p.bot], files: skill() })
     await ok(p.key, "PUT", `/v1/skills/${p.skill}`, { was: 1, files: skill() })
+    // As if they had agreed to one that their bot suggested, and not answered another.
+    p.skillCard = randomUUID()
+    const save = mine.open(a).prepare("INSERT INTO skill_saves (id, message, skill, made, version, wanted) VALUES (?, ?, ?, ?, ?, ?)"), saved = randomUUID()
+    save.run(saved, answer, p.skill, 0, 2, null)
+    save.run(p.skillCard, answer, randomUUID(), 1, null, JSON.stringify({ name: "wanted", description: mark(p.name, "skill card"), text: "Do it" }))
+    mine.open(a).prepare("UPDATE messages SET did = ? WHERE id = ?").run(JSON.stringify([{ kind: "asks", id: p.ask }, { kind: "skill", id: p.skill }, { kind: "skill-card", id: saved }, { kind: "skill-card", id: p.skillCard }]), answer)
     for (const chat of [p.botChat, p.chat]) {
       await ok(p.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: `say ${mark(p.name, "message")}` })
       await answered(p.key, chat)
