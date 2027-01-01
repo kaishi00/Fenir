@@ -42,8 +42,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       # No test, app or release reads these files. LICENSE isn't one of them, because each release has it, and neither are this file and release.yml.
+      # Only for what goes on main itself: a PR stacked on another one can be pointed at main later, with what nobody tested below it.
       - id: changed
-        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        if: github.event_name == 'push' || github.event_name == 'pull_request' && github.base_ref == 'main'
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -459,8 +460,9 @@ jobs:
             | .before.result == "success" and .config.result == $always and .crossing.result == $always
               and (del(.before, .config, .crossing) | all(.[]; .result == $rest))' <<<"$RESULTS" >/dev/null
       # For main, which may get exactly these files. Without the note main runs everything, so nothing here makes a PR wait.
+      # A run that left tests out leaves none.
       - name: Note which files passed
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: needs.before.outputs.tests != 'no' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
