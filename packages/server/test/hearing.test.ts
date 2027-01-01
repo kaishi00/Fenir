@@ -523,9 +523,9 @@ describe("hearing itself", { tags: ["file.heard"] }, () => {
     const h = await home(t, { againMs: 20, hears: { ...e.o.hears!, needs: () => [file], hear: async (dir) => ({ language: "en", lines: [{ at: 0, text: fs.readFileSync(`${dir}/model`, "utf8") }] }) } })
     const id = await h.add("voice.m4a", true)
     const problem = async () => parseHearing(await h.a.ok(h.ana, "GET", "/v1/hearing")).problem
-    await until("the download to fail", problem)
-    assert.match((await problem())!, /couldn't be downloaded.* tries again by itself/)
-    assert.match((await h.get(id)).heard!.problem!, /couldn't be downloaded/)
+    // While it tries again, that isn't said for a moment.
+    await until("that the download failed", async () => /couldn't be downloaded.* tries again by itself/.test(await problem() ?? ""))
+    await until("the same at the recording", async () => /couldn't be downloaded/.test((await h.get(id)).heard?.problem ?? ""))
     sent.it = right
     await until("the words", async () => (await h.get(id)).words === "a model")
     assert.equal(await problem(), undefined)
