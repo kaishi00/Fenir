@@ -17,18 +17,16 @@ route("browser-seen", "POST", "/v1/chats/:chat/browser/seen", (c) => {
 /** Take it over, or give it back. Answered once that is so. `given`: it was given back in Fenir's app, which only tells it here, so the person keeps it if they have it again. */
 route("browser-turn", "PUT", "/v1/chats/:chat/browser/turn", async (c) => {
   const { a, chat } = mine(c), b = object(c.body, "body"), turn = oneOf(b.turn, "turn", ["bot", "person"])
-  if (turn === "bot" && b.given === true) {
-    const now = await c.browser.given(a, chat, c.session().id)
-    if (now === "bot") c.tasks.gaveBack(a, chat)
-    return { turn: now }
-  }
-  if (turn === "person") await c.browser.takeOver(a, chat)
-  else {
-    await c.browser.handBack(a, chat)
-    c.tasks.gaveBack(a, chat)
-  }
+  if (turn === "person") { await c.browser.takeOver(a, chat); return { turn } }
+  const waited = c.browser.waited(a, chat)
+  if (b.given !== true) await c.browser.handBack(a, chat)
+  else if (await c.browser.given(a, chat, c.session().id) === "person") return { turn: "person" }
+  // What waits for it goes on by itself. Otherwise its bot may have stopped for that.
+  if (!c.approvals.did(a, chat)) c.tasks.gaveBack(a, chat, () => waited)
   return { turn }
 })
+/** The bot goes on without its browser, which the person keeps. `went`: false if it didn't wait for that. */
+route("browser-without", "POST", "/v1/chats/:chat/browser/without", (c) => { const { a, chat } = mine(c); return { went: c.browser.without(a, chat) } })
 /** What the person does, in order. `done`: false once one didn't count, because the bot has the browser or the page didn't take it. What came after that isn't done. */
 route("browser-input", "POST", "/v1/chats/:chat/browser/input", async (c) => {
   const { a, chat } = mine(c)

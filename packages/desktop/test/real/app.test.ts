@@ -9,7 +9,8 @@ import type { AddressInfo } from "node:net"
 import { createRequire } from "node:module"
 import fs from "node:fs"
 import path from "node:path"
-import { test, type TestContext } from "node:test"
+import { test as anyTest, type TestContext } from "node:test"
+import { setTimeout as pause } from "node:timers/promises"
 import { _electron, expect as expects, type ElectronApplication, type Page } from "@playwright/test"
 import { openPeople } from "../../../server/src/people.ts"
 import { openBrowser } from "../../../server/src/browser.ts"
@@ -26,6 +27,11 @@ import { usualPortion } from "@fenir/protocol"
 const expect = expects.configure({ timeout: 15_000 })
 const main = path.join(import.meta.dirname, "..", ".."), password = "a password of Ana's"
 const program = createRequire(import.meta.url)("electron") as unknown as string
+
+/** One that hangs ends by itself, and the others still run. */
+const test = (name: string, o: { tags: string[]; skip?: string | boolean }, run: (t: TestContext) => Promise<void>) => void anyTest(name, { timeout: 120_000, ...o }, run)
+/** What a page that stands still never answers fails early, and says what it was. */
+const soon = <T>(what: string, is: Promise<T>): Promise<T> => Promise.race([is, pause(20_000, undefined, { ref: false }).then(() => { throw new Error(`Waited in vain for ${what}`) })])
 
 async function fenir(t: TestContext) {
   const server = openServer(folder(t)), people = openPeople(server), appAsks = openAppAsks(server, people), f = { web: undefined as Web | undefined, port: 0, get at() { return `localhost:${f.port}` }, start, stop }
@@ -44,7 +50,9 @@ async function fenir(t: TestContext) {
 /** `opened`: what it gave to the computer's own browser. */
 async function start(t: TestContext, kept: string): Promise<{ app: ElectronApplication; page: Page; opened(): Promise<string[]> }> {
   const app = await _electron.launch({ executablePath: program, args: [main], env: { ...process.env as Record<string, string>, FENIR_APP_FOLDER: kept } })
-  t.after(() => app.close().catch(() => {}))
+  // It ends also if a page that stands still keeps it from closing.
+  const own = app.process()
+  t.after(async () => { await Promise.race([app.close().catch(() => {}), pause(15_000, undefined, { ref: false })]); own.kill("SIGKILL") })
   const page = await app.firstWindow()
   page.setDefaultTimeout(15_000)
   await app.evaluate(({ shell }) => { const all: string[] = (globalThis as any).opened = []; shell.openExternal = async (u) => { all.push(u) } })
@@ -79,10 +87,10 @@ test("it finds the person's Fenir, shows their chats, and goes on without its wi
 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.close())
   await expect.poll(() => windows(app)).toEqual([false])
-  assert.equal(await page.evaluate(async () => (await fetch("/v1/house")).ok), true, "it can't reach Fenir with its window closed")
+  assert.equal(await soon("its page to reach Fenir with its window closed", page.evaluate(async () => (await fetch("/v1/house")).ok)), true, "it can't reach Fenir with its window closed")
   await app.evaluate(({ app }) => { app.emit("second-instance") })
   await expect.poll(() => windows(app)).toEqual([true])
-  assert.equal(await page.evaluate(() => (globalThis as any).same), true, "the page isn't the same one")
+  assert.equal(await soon("its page to answer once it is open again", page.evaluate(() => (globalThis as any).same)), true, "the page isn't the same one")
 
   await quit(app)
   ;({ app, page } = await start(t, kept))
@@ -193,7 +201,7 @@ test("a bot's browser is a real page beside the chat: both use it, and the bot g
   const f = await fenir(t), kept = folder(t), { app, page } = await start(t, kept), person = (f.server.db.prepare("SELECT id FROM people").get() as { id: string }).id, a = f.server.access(person, f.server.personalSpace(person)), chats = openChats(f.server)
   const bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id, chat = chats.make(a, randomUUID(), bot).id
   chats.open(a).prepare("UPDATE bots SET browser = 1 WHERE id = ?").run(bot)
-  const b = openBrowser(chats, { ready: () => { throw new Refused("There is none here") }, preparing: () => undefined, platform: () => "linux", portion: () => usualPortion }, { connected: () => false, ask: async () => undefined }, () => [], () => ({ home: "closed", administer: false, fenir: { port: 0, doors: [], addresses: [] } }), f.appAsks)
+  const b = openBrowser(chats, { ready: () => { throw new Refused("There is none here") }, runnerOf: () => undefined, preparing: () => undefined, platform: () => "linux", portion: () => usualPortion }, { connected: () => false, ask: async () => undefined }, () => [], () => ({ home: "closed", administer: false, fenir: { port: 0, doors: [], addresses: [] } }), f.appAsks)
   await connect(page, f.at)
   await signIn(page)
   // A site without the internet, for this bot's pages only.

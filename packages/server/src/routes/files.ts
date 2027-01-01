@@ -41,8 +41,8 @@ route("file-content", "GET", "/v1/files/:file/content", (c) => {
   const f = c.kept.content(account(c), c.params.file!), name = encodeURIComponent(f.name).replace(/['()*]/g, (x) => `%${x.charCodeAt(0).toString(16).toUpperCase()}`)
   return bytesOf(f.file, f.size, { "content-type": f.type, "content-disposition": `attachment; filename*=UTF-8''${name}` }, c.range)
 })
-/** A picture as it is shown: small, always a JPEG, and without where it was taken. */
-route("file-picture", "GET", "/v1/files/:file/picture", (c) => { const f = c.kept.picture(account(c), c.params.file!); return bytesOf(f.file, f.size, { "content-type": "image/jpeg", "content-disposition": "attachment" }) })
+/** A picture as it is shown. Of one that a person added it is small, always a JPEG, and without where it was taken. */
+route("file-picture", "GET", "/v1/files/:file/picture", (c) => { const f = c.kept.picture(account(c), c.params.file!); return bytesOf(f.file, f.size, { "content-type": f.type, "content-disposition": "attachment" }) })
 /** What a bot wrote for one that it made, for showing it. */
 route("file-text", "GET", "/v1/files/:file/text", (c) => c.kept.source(account(c), c.params.file!))
 /** The same as a page, for a frame in the app. Nothing in it runs, it gets nothing from anywhere, and it isn't of Fenir's own site there. */

@@ -46,7 +46,8 @@ it or after it: a browser's push doesn't reach an Electron app.
 - **The server asks, the app answers,** over a connection that it holds as the person's signed-in device (`/v1/app`). It
   is asked only about the browsers of that person's bots, and the connection ends with the sign-in.
 - **A click, a key or the wheel takes the browser at once.** What the app sends for a bot is told apart from the person's
-  own hand. If the bot waits, it goes on 30 seconds after the last thing they did. The last 20 are shown. Pause has no end.
+  own hand. If the bot waits, it goes on 30 seconds after the last thing they did. The last 20 are shown. Pause has no end, and neither has signing in: from
+  a page that asks for a name, a password or a code on, it goes on only when they say so.
 - **It comes to the app** when the person opens it there. If the bot used it in the last minute it stays where it is
   until the bot is done, and is seen as pictures till then. If the app is gone, the server's own goes on.
 - **On a server with Windows or a Mac,** which has no browser of its own, the app's is used whenever the app runs.
