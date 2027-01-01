@@ -15,7 +15,7 @@ import { contextOf } from "../src/context.ts"
 import { app, model, type App, type Device } from "./app.ts"
 
 type Answer = Extract<Message, { from: "model" }>
-const unfinished = "This didn't finish. It isn't known whether it took effect."
+const unfinished = "This didn't finish. It isn't known whether it took effect. If it only looks something up, call it again if you still need that."
 /** A made-up tool that keeps what it was called with. */
 function note(run: Tool["run"] = async (_, __, { text }) => ({ text: `noted ${text}` })) {
   const calls: { person: string; chat: string; input: unknown }[] = []
