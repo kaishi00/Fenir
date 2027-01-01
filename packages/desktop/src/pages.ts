@@ -3,9 +3,13 @@
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { BaseWindow, clipboard, session, WebContentsView, type Rectangle, type Session, type WebContents } from "electron"
+import { app, BaseWindow, clipboard, session, WebContentsView, type Rectangle, type Session, type WebContents } from "electron"
 import { joinPages, openBrowsers, type Browsers, type BrowserContext, type Place, type Touch } from "@fenir/browser/pages"
 import { openWire, type Wire } from "./wire.ts"
+
+// Chromium throws away what is pressed while a page hasn't drawn anything yet, and says that it went through. A bot would
+// then believe that something happened. The server's browser has the same switch, from Playwright.
+app.commandLine.appendSwitch("allow-pre-commit-input")
 
 /** As large as the server's are, until something shows them. */
 const size = { width: 1280, height: 800 }

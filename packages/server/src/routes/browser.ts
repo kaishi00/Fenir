@@ -40,7 +40,10 @@ route("browser-input", "POST", "/v1/chats/:chat/browser/input", async (c) => {
 /** Fenir's app on a person's computer holds this, and is asked over it about their own bots' browsers, nothing else. It ends with their session. */
 route("app-asks", "GET", "/v1/app/asks", (c) => {
   const { id } = c.session()
-  return new Stream((res) => c.appAsks.connect(res, id, () => { try { return c.session().id === id } catch { return false } }))
+  return new Stream((res) => {
+    c.gone.addEventListener("abort", () => res.destroy(), { once: true }) // at once, not at the next look
+    c.appAsks.connect(res, id, () => { try { return c.session().id === id } catch { return false } })
+  })
 })
 route("app-answers", "POST", "/v1/app/answers", (c) => c.appAsks.answered(c.session().id, parseAskAnswer(c.body), Buffer.byteLength(JSON.stringify(c.body))), 8 << 20) // it can bring a picture
 /** Brings a bot's browser into this app. `here`: false while the bot is in the middle of something. */

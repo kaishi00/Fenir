@@ -2,7 +2,7 @@
 // Fenir to build, and adds what a browser tab can't do: it goes on when its window is closed.
 import fs from "node:fs"
 import path from "node:path"
-import { app, BrowserWindow, ipcMain, dialog, Menu, nativeImage, net, Notification, screen, session, shell, Tray, type MenuItemConstructorOptions, type WebContents } from "electron"
+import { app, BrowserWindow, ipcMain, dialog, Menu, nativeImage, net, Notification, screen, session, shell, Tray, webContents, type MenuItemConstructorOptions, type WebContents } from "electron"
 import { find, leads, startOf, Untrusted } from "./address.ts"
 import { openBotBrowser, type BotBrowser } from "./browser.ts"
 import { openKept } from "./kept.ts"
@@ -120,9 +120,11 @@ ipcMain.handle("browser", (e, x: unknown) => {
 
 function menus(): void {
   const other: MenuItemConstructorOptions = { label: "Use another Fenir", click: () => { show(); ask() } }, quit: MenuItemConstructorOptions = { label: "Quit Fenir", accelerator: "CommandOrControl+Q", click: () => app.quit() }
+  // By its keys, a page hears of it itself.
+  const paste: MenuItemConstructorOptions = { label: "Paste", accelerator: "CommandOrControl+V", registerAccelerator: false, click: (_, _w, e) => { if (e?.triggeredByAccelerator || !browser?.paste()) webContents.getFocusedWebContents()?.paste() } }
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     mac ? { label: "Fenir", submenu: [{ role: "about" }, other, { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { type: "separator" }, quit] } : { label: "Fenir", submenu: [other, { type: "separator" }, quit] },
-    { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" },
+    { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, paste, { role: "selectAll" }] }, { role: "viewMenu" }, { role: "windowMenu" },
   ]))
   // The app's own picture is too fine to be seen this small.
   const small = nativeImage.createFromPath(letter).resize({ width: mac ? 18 : 24, height: mac ? 18 : 24 })

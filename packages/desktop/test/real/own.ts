@@ -37,6 +37,31 @@ describe("the app's pages", { timeout: 60_000 }, () => {
     assert.equal(web.seen.filter((u) => u === "/").length, 1, "it was never opened again")
   })
 
+  test("a key counts also while a page hasn't drawn anything yet", async (t) => {
+    const dir = folder(t), web = await site(t, (q, r) => r.end(q.url === "/next" ? `<body onkeydown="fetch('/pressed')">` : "<h1>Page</h1>")), f = await filter(t, dir, { "site.test": web.port }), p = openPages({ folder: dir, wayOut: f.at })
+    t.after(() => p.close())
+    const { page } = await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    const next = await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/next", page: page!.number })
+    assert.equal((await p.browsers.act("nova", "c1", { do: "key", key: "a", page: next.page!.number })).done, "yes")
+    await until("the key", () => web.seen.includes("/pressed"), 2000)
+  })
+
+  test("what the bot presses and types is never taken for the person's hand", async (t) => {
+    const touched: unknown[] = [], dir = folder(t), web = await site(t, (q, r) => r.end(`<form action="/sent"><label>Note <input name=n></label></form><button>Press</button>`)), f = await filter(t, dir, { "site.test": web.port }), p = openPages({ folder: dir, wayOut: f.at }, { touched: (_, how) => { touched.push(how) } }), w = new BaseWindow({ width: 1000, height: 700 })
+    t.after(async () => { await p.close(); w.destroy() })
+    let d = await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    const c = webContents.getAllWebContents().find((x) => x.getURL() === "http://site.test/")!, target = (await c.debugger.sendCommand("Target.getTargetInfo")).targetInfo.targetId as string
+    p.show("nova", target, { window: w, at: { x: 0, y: 0, width: 800, height: 600 } })
+    d = await p.browsers.act("nova", "c1", { do: "click", ref: ref(d.page!.text, /Press/), page: d.page!.number })
+    d = await p.browsers.act("nova", "c1", { do: "key", key: "Tab", page: d.page!.number })
+    d = await p.browsers.act("nova", "c1", { do: "type", ref: ref((await p.browsers.act("nova", "c1", { do: "read" })).page!.text, /Note/), text: "pear", enter: true, page: d.page!.number })
+    await until("what was sent", () => web.seen.includes("/sent?n=pear"))
+    assert.deepEqual(touched, [])
+    c.focus()
+    c.sendInputEvent({ type: "keyDown", keyCode: "a" })
+    await until("the person's own", () => touched.length)
+  })
+
   test("nothing that a page does gets around the way out", async (t) => {
     const dir = folder(t), web = await site(t, (_, r) => r.end("<h1>Page</h1>")), home = await site(t, (_, r) => { r.setHeader("access-control-allow-origin", "*"); r.end("home") }, "0.0.0.0"), f = await filter(t, dir, { "site.test": web.port }), p = openPages({ folder: dir, wayOut: f.at })
     t.after(() => p.close())
