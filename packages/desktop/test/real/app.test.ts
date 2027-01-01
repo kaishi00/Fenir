@@ -47,6 +47,8 @@ async function start(t: TestContext, kept: string): Promise<{ app: ElectronAppli
   await app.evaluate(({ shell }) => { const all: string[] = (globalThis as any).opened = []; shell.openExternal = async (u) => { all.push(u) } })
   return { app, page, opened: () => app.evaluate(() => (globalThis as any).opened) }
 }
+/** It has ended, so another one can start with what it kept. */
+async function quit(app: ElectronApplication): Promise<void> { const p = app.process(), gone = p.exitCode === null ? once(p, "exit") : undefined; await app.evaluate(({ app }) => app.quit()).catch(() => {}); await gone }
 const windows = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible()))
 async function connect(page: Page, at: string): Promise<void> { await page.getByLabel("Address").fill(at); await page.getByRole("button", { name: "Connect" }).click() }
 async function signIn(page: Page): Promise<void> {
@@ -72,7 +74,7 @@ test("it finds the person's Fenir, shows their chats, and goes on without its wi
   await expect.poll(() => windows(app)).toEqual([true])
   assert.equal(await page.evaluate(() => (globalThis as any).same), true, "the page isn't the same one")
 
-  await app.evaluate(({ app }) => app.quit()).catch(() => {})
+  await quit(app)
   ;({ app, page } = await start(t, kept))
   await expect(page.getByRole("link", { name: "Home" }).first()).toBeVisible()
 })
@@ -81,7 +83,7 @@ test("when Fenir doesn't answer it says so, and opens by itself once it does", {
   const f = await fenir(t), kept = folder(t), one = await start(t, kept)
   await connect(one.page, f.at)
   await expect(one.page.getByLabel("Name")).toBeVisible()
-  await one.app.evaluate(({ app }) => app.quit()).catch(() => {})
+  await quit(one.app)
   await f.stop()
   const { page } = await start(t, kept)
   // The web app keeps itself for when there's no connection, so either it or the app says it.

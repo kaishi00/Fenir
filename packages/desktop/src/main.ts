@@ -1,8 +1,8 @@
 // Fenir as an app for a computer. It shows the same pages that the server gives every browser, so there is one
 // Fenir to build, and adds what a browser tab can't do: it goes on when its window is closed.
 import path from "node:path"
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, screen, session, shell, Tray, type MenuItemConstructorOptions, type WebContents } from "electron"
-import { find, leads } from "./address.ts"
+import { app, BrowserWindow, ipcMain, dialog, Menu, nativeImage, net, Notification, screen, session, shell, Tray, type MenuItemConstructorOptions, type WebContents } from "electron"
+import { find, leads, startOf, Untrusted } from "./address.ts"
 import { openBotBrowser, type BotBrowser } from "./browser.ts"
 import { openKept } from "./kept.ts"
 
@@ -14,6 +14,10 @@ if (process.env.FENIR_APP_FOLDER) app.setPath("userData", process.env.FENIR_APP_
 
 let window: BrowserWindow | undefined, browser: BotBrowser | undefined, tray: Tray | undefined, ending = false, again: NodeJS.Timeout | undefined
 const kept = openKept(app.getPath("userData"))
+/** Goes up whenever the window gets something else to show, so that a search from before changes nothing anymore. */
+let turn = 0
+/** With what this computer trusts, as its browser. */
+const look = (typed: string) => find(typed, net.fetch as typeof fetch)
 
 function show(): void {
   if (!window) return open()
@@ -25,6 +29,7 @@ function show(): void {
 /** The app's own page: which Fenir, or that it doesn't answer. */
 function ask(away = false): void {
   clearTimeout(again)
+  turn++
   void window?.loadFile(first, { query: { at: kept.get().at ?? "", ...(away ? { away: "1" } : {}) } }).catch(() => {})
   if (away) wait()
 }
@@ -32,16 +37,16 @@ function ask(away = false): void {
 function wait(): void {
   clearTimeout(again)
   again = setTimeout(async () => {
-    const { at } = kept.get(), there = !!at && !!await find(at)
-    if (isFirst(window?.webContents)) there ? enter() : wait()
+    const { at } = kept.get(), mine = turn, there = !!at && !!await look(at).catch(() => undefined)
+    if (mine === turn && isFirst(window?.webContents)) there ? enter() : wait()
   }, 3000)
 }
 const isFirst = (c: WebContents | undefined): boolean => !!c && !c.isDestroyed() && c.getURL().startsWith("file:")
-function enter(): void {
+function enter(to = kept.get().at): void {
   clearTimeout(again)
-  const { at } = kept.get()
-  if (!at) return ask()
-  void window?.loadURL(at).catch(() => {}) // did-fail-load tells of it
+  turn++
+  if (!to) return ask()
+  void window?.loadURL(to).catch(() => {}) // did-fail-load tells of it
 }
 
 function open(): void {
@@ -53,17 +58,19 @@ function open(): void {
   if (was?.large) w.maximize()
   w.once("ready-to-show", () => w.show())
   w.on("close", (e) => {
-    kept.set({ window: { ...w.getNormalBounds(), large: w.isMaximized() } })
+    try { kept.set({ window: { ...w.getNormalBounds(), large: w.isMaximized() } }) } catch { /* then it opens as it did before */ }
     if (ending) return
     // Its page stays as it is, so it is there at once the next time.
     e.preventDefault()
     w.hide()
-    if (!kept.get().told && Notification.isSupported()) { kept.set({ told: true }); new Notification({ title: "Fenir is still running", body: mac ? "You find it in the menu bar, and quit it there." : "You find it beside the clock, and quit it there." }).show() }
+    if (!kept.get().told && Notification.isSupported()) { try { kept.set({ told: true }) } catch { /* then it is said again */ } new Notification({ title: "Fenir is still running", body: mac ? "You find it in the menu bar, and quit it there." : "You find it beside the clock, and quit it there." }).show() }
   })
   w.on("closed", () => { window = undefined })
   for (const e of ["show", "hide", "minimize", "restore"] as const) w.on(e as "show", () => browser?.lay())
   w.webContents.on("did-start-navigation", (e) => { if (e.isMainFrame && !e.isSameDocument) browser?.hide() })
   w.webContents.on("did-finish-load", () => { if (!isFirst(w.webContents)) browser?.connect() })
+  // A server that is starting or a proxy in front of it can answer with a page of an error.
+  w.webContents.on("did-navigate", (_, _to, code) => { if (code >= 400) ask(true) })
   w.webContents.on("did-fail-load", (_, code, _why, _url, isMain) => { if (isMain && code !== -3) ask(true) }) // -3: another page came instead
   enter()
 }
@@ -71,7 +78,7 @@ function open(): void {
 /** Only Fenir's pages are shown here. Everything else is for the computer's own browser. The bots' pages go by rules of their own, in pages.ts. */
 app.on("web-contents-created", (_, c) => {
   if (c.session !== session.fromPartition("persist:fenir")) return
-  const out = (to: string) => { if (leads(to, kept.get().at) === "outside") void shell.openExternal(to) }
+  const out = (to: string) => { if (leads(to, kept.get().at) === "outside") shell.openExternal(to).catch(() => { void dialog.showMessageBox({ type: "info", message: "This link can’t be opened", detail: `No program on this computer opens it: ${to.slice(0, 300)}` }) }) }
   const stay = (e: { preventDefault(): void; url: string; isMainFrame?: boolean }) => { if (e.isMainFrame !== false && leads(e.url, kept.get().at) !== "fenir") { e.preventDefault(); out(e.url) } }
   c.on("will-navigate", stay)
   c.on("will-redirect", stay)
@@ -82,13 +89,18 @@ app.on("web-contents-created", (_, c) => {
   })
 })
 
-ipcMain.handle("connect", async (e, typed: unknown): Promise<boolean> => {
+ipcMain.handle("connect", async (e, typed: unknown): Promise<boolean | "untrusted"> => {
   // Only from the app's own page. Fenir's pages have nothing to ask here.
   if (!isFirst(e.sender) || e.senderFrame !== e.sender.mainFrame || typeof typed !== "string") return false
-  const at = await find(typed)
+  clearTimeout(again)
+  const mine = ++turn, at = await look(typed).catch((e) => { if (e instanceof Untrusted) return "untrusted" as const; throw e })
+  if (mine !== turn) return true // the window shows something else by now
   if (!at) return false
+  if (at === "untrusted") return "untrusted"
+  const was = kept.get().at
   kept.set({ at })
-  enter()
+  if (was !== at) for (const w of BrowserWindow.getAllWindows()) if (w !== window) w.destroy()
+  enter(startOf(typed, at))
   return true
 })
 

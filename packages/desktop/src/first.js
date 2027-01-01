@@ -9,13 +9,16 @@ if (away) {
 form.addEventListener("submit", async (e) => {
   e.preventDefault()
   if (button.getAttribute("aria-disabled")) return
-  const said = button.textContent
+  const said = button.textContent, typed = input.value
   problem.textContent = ""
   button.setAttribute("aria-disabled", "true")
   button.textContent = "Looking"
-  if (await window.fenir.connect(input.value).catch(() => false)) return
+  const found = await window.fenir.connect(typed).catch(() => "unsaved")
+  if (found === true) return
   button.removeAttribute("aria-disabled")
   button.textContent = said
-  problem.textContent = `There’s no Fenir at ${input.value.trim()}. Check the address, and whether that computer is turned on.`
+  problem.textContent = found === "untrusted" ? `Something answers at ${typed.trim()}, but this computer doesn’t trust its certificate. Install the certificate here, or type http:// in front to connect without encryption.`
+    : found === "unsaved" ? "The address couldn’t be saved on this computer. Is its disk full?"
+      : `There’s no Fenir at ${typed.trim()}. Check the address, and whether that computer is turned on.`
   input.focus()
 })
