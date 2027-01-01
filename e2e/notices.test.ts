@@ -13,7 +13,7 @@ import { pushService, type Pushed, type subscriber } from "./push.ts"
 type Browser = { page: Page; cdp: CDPSession; mine: ReturnType<typeof subscriber>[]; registration: () => string }
 /** In its turn, as the app does (notices.ts says why). */
 const shown = (page: Page) => page.evaluate(() => navigator.locks.request("fenir.notices", async () => (await (await navigator.serviceWorker.getRegistration())!.getNotifications()).map((n) => ({ title: n.title, body: n.body, tag: n.tag, silent: n.silent }))))
-const settings = async (page: Page) => { await page.getByRole("link", { name: /Settings$/ }).click(); await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible() }
+const settings = async (page: Page) => { await page.getByRole("link", { name: /Settings$/ }).click(); await page.getByRole("link", { name: /^Notifications/ }).click(); await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible() }
 const turn = (page: Page) => page.getByRole("switch", { name: "Tell me on this device" })
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -147,7 +147,7 @@ test("one that comes late neither covers a newer one, nor shows what was read or
   assert.deepEqual(await bodies(), [])
   // Another window shows the same, and what is turned off there is off here.
   const other = await b.page.context().newPage()
-  await other.goto(`${h.base}/settings/account`)
+  await other.goto(`${h.base}/settings/notify`)
   await expect(turn(other)).toHaveAttribute("aria-checked", "true")
   await turn(other).click()
   await expect(turn(b.page)).toHaveAttribute("aria-checked", "false")
@@ -244,7 +244,7 @@ test("someone who left while the page closed is still forgotten the next time th
   const held = await next(1)
   // As it is when the page closes before the worker has been told.
   await b.page.evaluate(() => { localStorage.setItem("fenir.notices.over", "1"); localStorage.removeItem("fenir.notices") })
-  await b.page.goto(`${h.base}/settings/account`)
+  await b.page.goto(`${h.base}/settings/notify`)
   await expect(turn(b.page)).toHaveAttribute("aria-checked", "false")
   await expect.poll(() => b.page.evaluate(() => localStorage.getItem("fenir.notices.over"))).toBeNull()
   await deliver(b, held)

@@ -67,17 +67,16 @@ function Session({ chat, bot, chosen }: { chat: Chat; bot: Bot | undefined; chos
   return <li data-glide={chat.id}><a className={`pick its${unread ? " unread" : ""}`} style={inColorOf(bot)} title={say("{session}, with {bot}", { session: titleOf(chat, bot), bot: bot?.name ?? "Fenir" })} {...linkTo({ id: "chat", chat: chat.id })} {...chosen}><Face bot={bot} size="small" /><span className="unseen">{say("With {bot}:", { bot: bot?.name ?? "Fenir" })} </span><span className="words">{titleOf(chat, bot)}</span><Status chat={chat.id} words="unseen" /></a></li>
 }
 
-/** On Home, with the last words of each. `named`: says whose session it is, where nothing above it does. */
-export function Row({ chat, bot, named = false }: { chat: Chat; bot: Bot | undefined; named?: boolean }) {
-  const last = useStore(app, (a) => messagesIn(a, chat.id).findLast((m) => m.text !== "")), s = useDoing(chat.id), never = chat.active === chat.created && !last
+/** One session, with its last words. */
+function Row({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
+  const last = useStore(app, (a) => messagesIn(a, chat.id).findLast((m) => m.text !== "")), s = useDoing(chat.id)
   return <li data-glide={chat.id}><a {...linkTo({ id: "chat", chat: chat.id })}>
     <Face bot={bot} size="small" /><b>{titleOf(chat, bot)}</b>
-    <span className="small muted whose">{named && say("with {bot}", { bot: bot?.name ?? "Fenir" })}</span>
-    {s.doing === "idle" ? <span className="small muted">{never ? "" : dayOf(chat.active, true)}</span> : <span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>}
-    <span className="last muted">{last ? plain(nameDrawings(last.text.slice(0, 300))) : chat.kind === "bot-chat" && never ? say("Never starts over, so {bot} knows where you left off.", { bot: bot?.name ?? "Fenir" }) : ""}</span>
+    {s.doing === "idle" ? <span className="small muted">{dayOf(chat.active, true)}</span> : <span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>}
+    <span className="last muted">{last ? plain(nameDrawings(last.text.slice(0, 300))) : ""}</span>
   </a></li>
 }
-export function Rows({ of, label }: { of?: string; label: string }) {
-  const bots = useBots(), all = useSessions(), mine = of ? all.filter((c) => c.bot === of) : all, { part, more } = usePart(mine, of)
-  return part.length || more ? <section><h2 className="label">{label}</h2><ul className="rows">{part.map((c) => <Row key={c.id} chat={c} bot={bots.find((b) => b.id === c.bot)} named={!of} />)}</ul>{more && <button className="text-button" onClick={more}>{say("More sessions")}</button>}</section> : null
+export function Rows({ of, label }: { of: string; label: string }) {
+  const bots = useBots(), all = useSessions(), mine = all.filter((c) => c.bot === of), { part, more } = usePart(mine, of)
+  return part.length || more ? <section><h2 className="label">{label}</h2><ul className="rows">{part.map((c) => <Row key={c.id} chat={c} bot={bots.find((b) => b.id === c.bot)} />)}</ul>{more && <button className="text-button" onClick={more}>{say("More sessions")}</button>}</section> : null
 }

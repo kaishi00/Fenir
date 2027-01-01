@@ -16,6 +16,8 @@ export const loading = store<readonly string[]>([])
 const running = new Map<string, Promise<void>>()
 /** Further pages that someone asked for and that didn't come. */
 const failed = new Map<string, () => Promise<void>>()
+/** Chats whose messages didn't come, also of one that isn't open but asks something on Home. */
+const missed = new Set<string>()
 /** The same thing is asked for once at a time, and again only when something says so. */
 function once(what: string, f: () => Promise<void>, page = false): Promise<void> {
   const have = running.get(what)
@@ -41,7 +43,7 @@ export function messages(chat: string): Promise<void> {
       const x = await askMine("GET", `/v1/chats/${chat}/messages`)
       putMessages(chat, parseMessages(x), parseNext(x), "latest")
     } catch (e) {
-      if (!(e instanceof Refused) || e.status !== 404) throw e
+      if (!(e instanceof Refused) || e.status !== 404) { if (!(e instanceof Over)) missed.add(chat); throw e }
       missing.set([...missing.get(), chat])
       take([{ update: { kind: "gone", chat } }]) // and nothing of it stays
     } finally { loading.set(loading.get().filter((c) => c !== chat)) }
@@ -161,10 +163,13 @@ let modelsOld = true, opened = 0
 
 /** Whatever is missing or old, the open chat first. */
 export async function bring(): Promise<void> {
+  const before = [...missed]
+  missed.clear()
   if (shown.chat !== undefined && stale(shown.chat)) await messages(shown.chat)
   if (!app.get().listed) await lists()
   if (opened && app.get().listed) { note({ what: "current", at: Date.now(), took: Date.now() - opened }); opened = 0 }
   if (shown.chat !== undefined) await details(shown.chat).then(() => messages(shown.chat!)) // the list may show that it went on
+  for (const c of before) if (!missed.has(c)) await messages(c)
   if (modelsOld) await models()
   for (const [what, f] of [...failed]) { failed.delete(what); await once(what, f, true) }
 }
@@ -179,4 +184,4 @@ onUpdate((u) => {
 line.on(() => { if (line.get().on) { tries = 0; void bring() } })
 
 export function begin(): void { opened = Date.now(); modelsOld = true; void start(); if (shown.chat !== undefined) void messages(shown.chat) }
-export function end(): void { stop(); clearTimeout(retry); missing.set([]); taskPages.set({}); left.set(""); target.set(undefined); loading.set([]); running.clear(); failed.clear() }
+export function end(): void { stop(); clearTimeout(retry); missing.set([]); taskPages.set({}); left.set(""); target.set(undefined); loading.set([]); running.clear(); failed.clear(); missed.clear() }
