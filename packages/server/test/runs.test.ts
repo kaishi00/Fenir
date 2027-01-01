@@ -56,7 +56,7 @@ describe("a scheduled task", { tags: ["schedule.run"] }, () => {
     assert.ok(a.ai.asked[0]!.system.includes("walnuts"))
     assert.match(JSON.stringify([a.ai.notes[0], a.ai.asked[0]!.messages]), /It is now Tuesday, January 5, 2027 at 7:00/)
     assert.ok(JSON.parse(a.db(ana).prepare("SELECT parts FROM requests WHERE chat = ?").get(task)!.parts as string).bot > 0, "the Tokens page counts what describes the bot as that")
-    assert.deepEqual(a.ai.asked[0]!.tools.map((x) => x.name).sort(), ["end_task", "make_file", "note", "read", "search_memory"])
+    assert.deepEqual(a.ai.asked[0]!.tools.map((x) => x.name).sort(), ["end_task", "make_file", "note", "others", "read", "search_memory", "start_helper"])
     assert.deepEqual([await fenir(chat), await fenir(home)], [[], []])
     // Reading it on one device is reading it in Inbox. What the person has it do there stays there.
     const last = (await a.messages(ana, task)).at(-1)!
@@ -340,7 +340,7 @@ describe("setting a scheduled task", { tags: ["schedule.run", "remind.consent"] 
 })
 
 test("a scheduled task without a model of its own uses that of its bot's tasks, as one that the person picked comes first", { tags: ["models.tasks", "schedule.run"] }, async (t) => {
-  const { a, ana, bot, clock, set, run } = await setup(t), other = { account: "stand-in", model: "stand-in-2" }, small = { account: "stand-in", model: "stand-in-small" }
+  const { a, ana, bot, clock, set, run } = await setup(t, { small: 4000 }), other = { account: "stand-in", model: "stand-in-2" }, small = { account: "stand-in", model: "stand-in-small" }
   await a.ok(ana, "PATCH", `/v1/bots/${bot.id}`, { taskModel: other })
   const plain = await set("say One"), picked = await set("say Two", { model: small })
   clock.now = first

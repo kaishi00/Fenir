@@ -10,8 +10,8 @@ import { zoneNow } from "./days.ts"
 import { readable } from "./memory/readable.ts"
 import { filesWith } from "./kept/rows.ts"
 import { inUse } from "./reader/summaries.ts"
-import { requestsOf, usedIn } from "./tokens.ts"
-import { settle } from "./together.ts"
+import { requestsOf, usedByTask } from "./tokens.ts"
+import { begun, settle } from "./together.ts"
 import { waitingIn } from "./waiting.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 import { stepsOf, works } from "./steps.ts"
@@ -68,13 +68,13 @@ export const readTo = (db: Db, chat: string, created: number = Number.MAX_SAFE_I
   db.prepare(`UPDATE chats SET read = r.upto FROM (SELECT max(created) AS upto FROM messages WHERE chat = ?1 AND ${isNews} AND created <= ?2) r WHERE id = ?1 AND r.upto > read`).run({ 1: chat, 2: created }).changes > 0
 /** Later than every other message of its chat, also when the clock was set back. */
 export const nextTime = (db: Db, chat: string, now: number): number => Math.max(now, Number(db.prepare("SELECT max(created) AS last FROM messages WHERE chat = ?").get(chat)!.last ?? 0) + 1)
-/** Whether the last thing in the chat is something that the bot has to answer: what the person said, or what Fenir tells the bot. What Fenir tells the person isn't. */
-export const owed = (db: Db, chat: string): boolean => {
-  const last = db.prepare("SELECT sender FROM messages WHERE chat = ? AND NOT (sender = 'fenir' AND wakes = 0) ORDER BY created DESC LIMIT 1").get(chat)
+/** Whether the last thing in the chat is something that the bot has to answer: what the person said, or what Fenir tells the bot. What Fenir tells the person isn't. `firm`: only what it would be woken for. */
+export const owed = (db: Db, chat: string, firm = false): boolean => {
+  const last = db.prepare("SELECT sender FROM messages WHERE chat = ? AND (sender <> 'fenir' OR wakes = 1 OR wakes = ?) ORDER BY created DESC LIMIT 1").get(chat, firm ? 1 : 2)
   return last !== undefined && last.sender !== "model"
 }
-/** Something that Fenir itself says in a chat. In the caller's transaction. `wakes`: it is there for the bot to answer. `outside`: it can hold what strangers wrote. */
-export function fenirSays(db: Db, chat: string, card: object, o: { now: number; text?: string; wakes?: boolean; outside?: boolean | 2 }): { id: string; created: number } {
+/** Something that Fenir itself says in a chat. In the caller's transaction. `wakes`: it is there for the bot to answer. 2: it counts only while a task goes on, and wakes nothing. 3: it is about finished work, and the bot that began that hears of it. `outside`: it can hold what strangers wrote. */
+export function fenirSays(db: Db, chat: string, card: object, o: { now: number; text?: string; wakes?: boolean | 2 | 3; outside?: boolean | 2 }): { id: string; created: number } {
   const id = randomUUID(), created = nextTime(db, chat, o.now)
   touch(db, chat)
   db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, card, wakes, outside, zone) VALUES (?, ?, ?, ?, ?, 'fenir', ?, ?, ?, ?)").run(id, chat, nextN(db), created, o.text ?? "", JSON.stringify(card), Number(o.wakes ?? false), Number(o.outside ?? false), zoneNow(db))
@@ -144,7 +144,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
     const run = db.prepare("SELECT schedule FROM comings WHERE task = ?").get(chat) as { schedule: string } | undefined
     const m = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat)
     const last = m ? lastWords(db, m.id as string, m.text as string).trim() : ""
-    return { from, goal: goalOf(db, chat), ...t, most: t.most || null, used: usedIn(db, chat), last: [...last.slice(0, 400)].slice(0, 200).join(""), waits: db.prepare("SELECT of FROM waits WHERE chat = ? AND over IS NULL ORDER BY nr").all(chat).map((w) => w.of as string), ...run }
+    return { from, goal: goalOf(db, chat), ...t, most: t.most || null, used: usedByTask(db, chat), last: [...last.slice(0, 400)].slice(0, 200).join(""), waits: db.prepare("SELECT of FROM waits WHERE chat = ? AND over IS NULL ORDER BY nr").all(chat).map((w) => w.of as string), ...(t.why === "others" && begun(db, chat) ? { begun: true } : {}), ...run }
   }
   const clock = now // `now` in there is what it does now
   const chatOf = (a: Access, r: ChatRow, answered = answers(open(a)), summary = summaries(open(a))): Chat => { const now = doing(a, r.id), last = answered(r.id), waiting = waitingIn(open(a), r.id, clock); return {
@@ -299,7 +299,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
       return this.get(a, chat)
     },
     /** The tasks that belong to a chat, which go with it. */
-    tasksOf: (a: Access, chat: string): string[] => open(a).prepare("SELECT id FROM chats WHERE parent = ?").all(chat).map((r) => r.id as string),
+    tasksOf: (a: Access, chat: string): string[] => open(a).prepare("WITH RECURSIVE all_of (id) AS (SELECT id FROM chats WHERE parent = ? UNION SELECT c.id FROM chats c JOIN all_of p ON c.parent = p.id) SELECT id FROM all_of").all(chat).map((r) => r.id as string),
     /** Only its ID stays, for apps that were away. What its requests cost stays too. */
     /** `first`: what happens with it, before the chat is gone. `keep`: its files stay. */
     remove(a: Access, chat: string, { first, keep = false }: { first?: () => void; keep?: boolean } = {}): void {
@@ -308,8 +308,9 @@ export function openChats(server: Server, now: () => number = Date.now) {
       transaction(db, () => {
         if (find(db, chat).kind === "bot-chat") throw new Refused("A Bot Chat stays as long as its bot.")
         first?.()
-        for (const w of settle(db, chat, "deleted", now())) touch(db, w.chat) // while it is still known who waits for it
-        for (const task of this.tasksOf(a, chat)) db.prepare("INSERT INTO gone (chat, n) VALUES (?, ?)").run(task, nextN(db))
+        const tasks = this.tasksOf(a, chat)
+        for (const x of [chat, ...tasks]) for (const w of settle(db, x, "deleted", now())) touch(db, w.chat) // while it is still known who waits for it
+        for (const task of tasks) db.prepare("INSERT INTO gone (chat, n) VALUES (?, ?)").run(task, nextN(db))
         after = goers.map((f) => f(db, a, { chat }, keep))
         db.prepare("DELETE FROM chats WHERE id = ?").run(chat) // its messages go with it
         showTask(db, chat)

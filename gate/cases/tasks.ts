@@ -22,6 +22,13 @@ async function started(h: Household): Promise<Map<string, { chat: string; task: 
 async function ended(h: Household, all: Map<string, { chat: string }>): Promise<void> { for (const p of own(h)) await h.ok(p.key, "DELETE", `/v1/chats/${all.get(p.name)!.chat}`) }
 /** Everyone's own, as each sees it. */
 const seen = async (h: Household) => JSON.stringify(await Promise.all(own(h).map((p) => h.ok(p.key, "GET", "/v1/tasks"))))
+/** Each task is one of a group from here on. */
+const grouped = (h: Household, all: Map<string, { chat: string; task: string }>) => new Map(own(h).map((p) => {
+  const { chat, task } = all.get(p.name)!, id = randomUUID(), db = h.server.space(h.server.access(p.id, h.server.personalSpace(p.id)))
+  db.prepare("INSERT INTO together (id, chat, next) VALUES (?, ?, 'Tell them')").run(id, chat)
+  db.prepare("UPDATE tasks SET together = ? WHERE chat = ?").run(id, task)
+  return [p.name, id]
+}))
 /** Another person's task reads like one that doesn't exist, whatever is tried with it. */
 async function closed(h: Household, method: string, rest: string, body?: unknown): Promise<void> {
   const all = await started(h), before = await seen(h)
@@ -79,13 +86,22 @@ export const cases: Cases = {
   "task-without": (h) => closed(h, "POST", "/without"),
   "task-begin": (h) => closed(h, "POST", "/begin"),
   "task-history": (h) => closed(h, "GET", "/history"),
+  "group-send": async (h) => {
+    const all = await started(h), groups = grouped(h, all), before = await seen(h), at = (group: string) => `/v1/groups/${group}/messages`
+    // Neither to another's group, nor to another's task by way of one's own. If one of them isn't theirs, nobody gets it.
+    await others(h, async (me, them) => {
+      const mine = all.get(me.name)!.task, theirs = all.get(them.name)!.task, send = (group: string, ...to: string[]) => h.call(me.key, "POST", at(group), { text: "Let me in", to: to.map((task) => ({ task, id: randomUUID() })) })
+      for (const r of [await send(groups.get(them.name)!, theirs), await send(groups.get(them.name)!, mine), await send(groups.get(me.name)!, theirs), await send(groups.get(me.name)!, mine, theirs), await send(h.madeUp, h.madeUp)]) assert.deepEqual(r, { status: 404, body: { error: "not found" } })
+    })
+    for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "POST", at(groups.get(h.people.ana.name)!), { text: "Let me in", to: [{ task: all.get(h.people.ana.name)!.task, id: randomUUID() }] })).status, 401)
+    assert.equal(await seen(h), before)
+    for (const p of own(h)) assert.equal((await h.ok(p.key, "POST", at(groups.get(p.name)!), { text: "Go on", to: [{ task: all.get(p.name)!.task, id: randomUUID() }] })).messages.length, 1)
+    await ended(h, all)
+  },
   "group-change": async (h) => {
-    const all = await started(h), groups = new Map<string, string>()
+    const all = await started(h), groups = grouped(h, all)
     for (const p of own(h)) {
-      const { chat, task } = all.get(p.name)!, id = randomUUID(), db = h.server.space(h.server.access(p.id, h.server.personalSpace(p.id)))
-      db.prepare("INSERT INTO together (id, chat, next) VALUES (?, ?, 'Tell them')").run(id, chat)
-      db.prepare("UPDATE tasks SET together = ? WHERE chat = ?").run(id, task)
-      groups.set(p.name, id)
+      const { task } = all.get(p.name)!, id = groups.get(p.name)!
       assert.deepEqual((await h.ok(p.key, "PATCH", `/v1/groups/${id}`, { most: 1_000_000 })).group.tasks, [task])
     }
     const before = await seen(h)

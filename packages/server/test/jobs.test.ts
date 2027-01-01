@@ -55,6 +55,17 @@ describe("the files of a deleted chat's commands", { tags: ["work.files-go"] }, 
     await until("the bot's to go", () => !fs.existsSync(h.at(two)) && !h.noted().length)
   })
 
+  test("the files of a task and of its helpers go with the chat that they belong to", async (t) => {
+    const h = await home(t), [one, task, helper] = [await h.chat(), await h.chat(), await h.chat()], db = h.a.db(h.ana), into = db.prepare("UPDATE chats SET kind = 'task', parent = ? WHERE id = ?")
+    into.run(one, task)
+    into.run(task, helper)
+    const all = [task, helper].map((x) => h.run(x, writes))
+    h.connect()
+    await until("both to end", () => all.every((id) => h.view(id).state === "settled"))
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${one}`)
+    await until("the files to go", () => ![task, helper].some((x) => fs.existsSync(h.at(x))) && !h.noted().length)
+  })
+
   test("a computer that was away hears of it when it is back", async (t) => {
     const h = await home(t), chat = await h.chat()
     h.connect()
