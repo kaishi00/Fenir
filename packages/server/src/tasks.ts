@@ -62,7 +62,7 @@ const waitsFor: Record<"model" | "stopped-twice", string> = {
   "stopped-twice": "Fenir stopped twice while this was in the same step, so it doesn't try that again by itself. It goes on when you write to it.",
 }
 
-export function openTasks(server: Server, chats: Chats, now: () => number = Date.now, changed: (person: string) => void = () => {}) {
+export function openTasks(server: Server, chats: Chats, now: () => number = Date.now, changed: (person: string) => void = () => {}, there: (a: Access, model: Choice) => boolean = () => true) {
   /** Set once there is something that answers. */
   let answers: { heard(a: Access, chat: string): void; wake(a: Access, chat: string): void; halt(a: Access, chat: string): void } | undefined, closed = false
   /** By space, for the next one that goes on by itself. */
@@ -271,6 +271,11 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   const onlyEnds = (db: Db, chat: string, message: string, since: number) => db.prepare(`SELECT 1 FROM messages c WHERE chat = ?1 AND created > ?3 AND card ->> 'kind' = 'check' AND EXISTS (SELECT 1 FROM messages WHERE chat = ?1 AND sender = 'model' AND text <> '' AND created BETWEEN ?3 AND c.created)
     AND NOT EXISTS (SELECT 1 FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ?1 AND m.created > c.created AND p.call IS NOT NULL AND p.name <> ?4) AND created < (SELECT created FROM messages WHERE id = ?2) ORDER BY created DESC LIMIT 1`).get({ 1: chat, 2: message, 3: since, 4: endTool }) !== undefined
 
+  /** What the person chose for a bot's tasks, as long as they can use it. */
+  function modelFor(a: Access, bot: string): Choice | null {
+    const { taskModel } = chats.bot(a, bot)
+    return taskModel && there(a, taskModel) ? taskModel : null
+  }
   /** In the caller's transaction. The same ID again changes nothing. */
   function startIn(db: Db, a: Access, o: Start): void {
     const goal = o.goal.trim(), title = titleOf(o.title?.trim() || goal)
@@ -282,8 +287,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     const from = db.prepare("SELECT * FROM chats WHERE id = ?").get(o.from) as (Chosen & { bot: string; kind: string }) | undefined
     if (!from) throw new NotFound()
     if (from.kind === "task") throw new Refused("A task can't start another one.")
-    if (o.model === undefined && !chats.modelOf(a, o.from)) throw new Refused("Choose a model first.") // one of a schedule is there in any case, and says what it lacks
-    const own: Choice | null = o.model ?? choiceOf(from)
+    const own = o.model ?? modelFor(a, from.bot) ?? choiceOf(from)
+    if (o.model === undefined && !own && !chats.modelOf(a, o.from)) throw new Refused("Choose a model first.") // one of a schedule is there in any case, and says what it lacks
     db.prepare("INSERT INTO chats (id, bot, kind, parent, n, title, account, model, effort, fast, created, active) VALUES (?, ?, 'task', ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, from.bot, o.from, nextN(db), title, ...cells(own), now(), now())
     const { id: said, created } = fenirSays(db, o.id, { kind: "goal" }, { now: now(), text: goal, wakes: true, outside: o.outside ?? false })
     if (o.next?.repair) repair(db, o.next.together)
@@ -297,7 +302,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   }
 
   return {
-    next, saidIn, startIn,
+    next, saidIn, startIn, modelFor,
     /** In the caller's transaction: it can't begin with its model, and says why. */
     hold(db: Db, chat: string, problem: string): void { waits(db, chat, "model", { problem }) },
     /** `then`: called for a person once that is saved. */
