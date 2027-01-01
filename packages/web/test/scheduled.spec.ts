@@ -131,7 +131,7 @@ test("what a bot does with a result says that the person wanted it, and leads to
   await expect(card.getByRole("link", { name: "Its schedule" })).toBeVisible()
   await card.getByRole("link", { name: "Open the task" }).click()
   if (project.name === "phone") await expect(page).toHaveURL(/\/chat\/chat-4$/)
-  else await expect(page.getByRole("complementary", { name: "Task" }).getByRole("link", { name: "Open it as a page" })).toHaveAttribute("href", "/chat/chat-4")
+  else await expect(page.getByRole("complementary", { name: "Task" }).getByRole("link", { name: "Open it in a tab" })).toHaveAttribute("href", "/chat/chat-4")
 })
 
 test("a failed answer can still be asked for again after a reminder, but not once Fenir has asked the bot something", { tag: "@schedule.act" }, async ({ page, open }) => {
