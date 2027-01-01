@@ -113,3 +113,24 @@ test("who reads slowly still gets all of it", async (t) => {
   await once(s, "close")
   assert.ok(bytes > whole, `${bytes} of ${whole}`)
 })
+
+test("a lookup that got no answer is tried again, and one that says there is no such name only for a name that the person allowed", { tags }, async (t) => {
+  const site = await listen(t, http.createServer((_req, res) => res.end("reached"))), looked: string[] = []
+  const fails: Record<string, string> = { "busy.example": "EAI_AGAIN", "nas": "ENOTFOUND", "unknown.example": "ENOTFOUND", "gone": "ENOTFOUND", "never.example": "EAI_AGAIN" }
+  const out = await listen(t, openWayOut({ has: async () => false, named: (name) => name === "nas" || name === "gone" }, { ms: 2500, resolve: async (name) => {
+    looked.push(name)
+    if (name === "gone" || name === "never.example" || looked.filter((n) => n === name).length === 1) throw Object.assign(new Error(name), { code: fails[name] })
+    return [{ address: "127.0.0.1", family: 4 }]
+  } }))
+  const ask = async (name: string) => {
+    const [res] = await once(http.get({ host: "127.0.0.1", port: out, path: `http://${name}:${site}/`, agent: false }), "response") as [http.IncomingMessage]
+    res.resume()
+    return res.statusCode
+  }
+  assert.deepEqual(await Promise.all(Object.keys(fails).map(ask)), [200, 200, 403, 403, 502])
+  const times = (name: string) => looked.filter((n) => n === name).length
+  assert.deepEqual(["busy.example", "nas", "unknown.example", "gone"].map(times), [2, 2, 1, 4])
+  const until = times("never.example")
+  await new Promise((r) => setTimeout(r, 1500))
+  assert.ok(times("never.example") <= until + 1, "nobody waits for it any more")
+})
