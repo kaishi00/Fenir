@@ -12,6 +12,7 @@ import type { AddressInfo } from "node:net"
 import { describe, test, type TestContext } from "node:test"
 import { promisify } from "node:util"
 import { hasPublicName } from "@fenir/home"
+import { tooLong, usualPortion } from "@fenir/protocol"
 import { askToStop } from "../src/holder.ts"
 import { checkContainment, ownFolders, permissionTurn, windowsPorts } from "../src/containment.ts"
 import { computer } from "./contained.ts"
@@ -101,6 +102,13 @@ describe("escapes", { concurrency: 3, tags: ["work.contain"] }, () => {
     assert.match((await ask("nothing.invalid")).printed, /Fenir doesn't open/)
     for (const host of ["127.0.0.1", "localhost", "192.168.1.5", "nas", "*"]) assert.match(JSON.stringify((await c.end(c.start("echo x", { hosts: [host] }))).outcome), /public name/, host)
     assert.match(JSON.stringify((await c.end(c.start("echo x", { level: "trusted" }))).outcome), /have to be contained/)
+  })
+
+  test("where several share the computer, one that waited goes by the hours that its person has now", { tags: ["work.household"] }, async (t) => {
+    const c = computer(t), ask = async (hours: number | null) => (await c.end(c.start("echo x", { timeoutMs: 2 * 3600_000, portion: { ...usualPortion, hours } }))).outcome
+    assert.equal((await ask(1))?.kind, "ended", "its owner's own computer has no such limit")
+    fs.writeFileSync(path.join(c.runner, "identity.json"), JSON.stringify({ containedOnly: true }))
+    assert.deepEqual([await ask(1), (await ask(2))?.kind, (await ask(null))?.kind], [{ kind: "refused", why: tooLong(1) }, "ended", "ended"])
   })
 
   test("with the web a command still reaches nothing of this computer or the home, whoever it is for", { tags: ["work.home-closed", "work.household"] }, async (t) => {

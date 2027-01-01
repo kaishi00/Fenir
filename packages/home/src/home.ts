@@ -58,7 +58,7 @@ function ownAddressFor(ip: string): Promise<string> {
   return promise.finally(() => socket.close())
 }
 
-/** `networks`: what else is home, as its owner says. One such as `198.41.0.9 except 80,443` leaves those ports open, and a name such as fenir.example.com is home wherever it leads. The others are for tests. */
+/** `networks`: what else is home, as its owner says. One such as `198.41.0.9 except 80,443` leaves those ports open, and a name such as fenir.example.com or nas.example.com:8420 is home wherever it leads, at that port, or as a website without one. The others are for tests. */
 export function openHome(o: { networks?: () => string[]; interfaces?: () => Interfaces; ownAddressFor?: (ip: string) => Promise<string> } = {}) {
   const from = o.ownAddressFor ?? ownAddressFor
 
@@ -80,7 +80,8 @@ export function openHome(o: { networks?: () => string[]; interfaces?: () => Inte
       if (!net.isIP(ip) || ip.includes("%") || !isPublic(ip)) return true
       try {
         const given = o.networks?.() ?? []
-        if (name !== undefined && given.includes(name.toLowerCase().replace(/\.$/, ""))) return true
+        const asked = name?.toLowerCase().replace(/\.$/, "")
+        if (given.some((n) => { const [host, at] = n.split(":"); return host === asked && hasPublicName(n) && (port === undefined || (at === undefined ? port === 80 || port === 443 : port === Number(at))) })) return true
         const all = (o.interfaces ?? os.networkInterfaces)(), kind = kindOf(ip)
         const attached = Object.values(all).flatMap((some) => some!).flatMap(({ address, cidr }) => {
           if (cidr === null) throw new Error("Not known how far this network goes")

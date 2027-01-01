@@ -83,8 +83,9 @@ test("a network that leaves some ports open is home at all others, and where the
 })
 
 test("a name of the list is home wherever it leads, and another for the same address isn't", { tags: ["web.read"] }, async () => {
-  const home = openHome({ ...computer(usual(), everywhere), networks: () => ["93.184.216.34 except 80,443", "fenir.example.com"] }), to = (name: string) => home.has("93.184.216.34", name, 443)
-  assert.deepEqual(await Promise.all(["fenir.example.com", "Fenir.Example.com.", "blog.example.com"].map(to)), [true, true, false])
+  const home = openHome({ ...computer(usual(), everywhere), networks: () => ["93.184.216.34 except 80,443", "fenir.example.com", "nas.example.com:8420"] }), to = (name: string, port = 443) => home.has("93.184.216.35", name, port)
+  assert.deepEqual(await Promise.all(["fenir.example.com", "Fenir.Example.com.", "blog.example.com", "nas.example.com"].map((name) => to(name))), [true, true, false, false])
+  assert.deepEqual(await Promise.all([to("nas.example.com", 8420), to("fenir.example.com", 8420)]), [true, false])
 })
 
 test("a name that only a home knows is no public one", () => {

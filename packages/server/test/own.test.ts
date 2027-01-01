@@ -48,7 +48,9 @@ test("what the router and Fenir's names say is home, without the websites there,
   now = 600_000
   own()
   await own.known()
-  assert.deepEqual([own(), asked], [[`${ours} ${except}`, `93.184.216.40 ${except}`, ...names], ["192.168.1.1", "192.168.1.1"]])
+  // Soon again, and then later.
+  for (now of [629_999, 630_000, 689_999]) { own(); await own.known() }
+  assert.deepEqual([own(), asked], [[`${ours} ${except}`, `93.184.216.40 ${except}`, ...names], Array(3).fill("192.168.1.1")])
 })
 
 test("what was found is there from the next start on, and a new name of Fenir's is looked up at once", { tags }, async () => {
