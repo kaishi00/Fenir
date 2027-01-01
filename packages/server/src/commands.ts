@@ -280,7 +280,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                   // Nothing was sent yet, so what was changed meanwhile counts.
                   if ((report!.away === "before" || report!.away === "ready") && !row.stop && notFar(space, row, JSON.parse(row.command) as Command)) { s.prepare("UPDATE commands SET stop = 1 WHERE id = ?").run(row.id); row.stop = 1 }
                   if (row.stop && !report!.stopping) answer.stop.push(row.id)
-                  if (!row.stop && report!.away === "ready") (answer.go ??= []).push(row.id)
+                  if (!row.stop && report!.away === "ready" && report!.ask) (answer.go ??= []).push(report!.ask)
                 } else {
                   const whole = wholeOf(s, row, report!.output)
                   end(s, row.id, report!.outcome!, whole === "lost" ? undefined : report!.output) // what was forgotten meanwhile could be in it
