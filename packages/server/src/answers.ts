@@ -127,7 +127,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     }
     const waited: { message: string; chat: string; forgot: number; began: number }[] = []
     for (const { id, chat, text, until, began } of db.prepare("SELECT id, chat, text, until, began FROM messages WHERE state = 'writing'").all() as { id: string; chat: string; text: string; until: number | null; began: number | null }[]) {
-      const often = began !== null && !tasks.is(db, chat) && until === null && !asksStill(db, id) && Number(db.prepare("UPDATE messages SET starts = starts + 1 WHERE id = ? RETURNING starts").get(id)!.starts) > startsMost
+      const often = began !== null && !tasks.is(db, chat) && until === null && !asksStill(db, id) && Number(db.prepare("UPDATE messages SET starts = iif(?, 0, starts + 1) WHERE id = ? RETURNING starts").get(Number(wroteMore(db, chat, id, text, began)), id)!.starts) > startsMost
       if (began !== null && !often && !tasks.is(db, chat)) {
         forgetMade(db, id)
         cutSteps(db, id)
@@ -144,6 +144,10 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     holdAll(db)
     left.set(space, waited)
   }))
+  /** What a model had written of its last turn when the server stopped, as far as that is whole. What was forgotten meanwhile can be in it, and then none of it counts. */
+  const wholeDraft = (db: Db, chat: string, before: string, text: string, began: number): string => text !== before && text.startsWith(before) && forgotIn(db, chat) === began ? wholeOf(addedTo(before, text)) : ""
+  /** Whether an answer got further with words alone since the server started the last time. */
+  const wroteMore = (db: Db, chat: string, message: string, text: string, began: number): boolean => wholeDraft(db, chat, joined(turnsOf(db, message)), text, began) !== ""
   /** Whether the person can still answer what an answer asked them before the server stopped. */
   const asksStill = (db: Db, message: string): boolean => db.prepare("SELECT 1 FROM approvals x JOIN parts p ON p.message = x.message AND p.nr = x.part WHERE x.message = ? AND x.answer IS NULL AND x.later IS NOT NULL AND p.result IS NULL").get(message) !== undefined
   /** Says of each call that the server stopped in or before what is known of it. One whose question is still open waits for that, and one that runs commands said it itself by now. */
@@ -311,8 +315,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     if (!db.prepare("SELECT 1 FROM requests WHERE message = ?").get(b.message)) return void Object.assign(b, beginning(db, a, chat, b.ref, b.message))
     const before = joined(turnsOf(db, b.message))
     if (b.text !== before) {
-      // What was forgotten meanwhile can be in it.
-      const some = b.text.startsWith(before) && forgotIn(db, chat) === b.began ? wholeOf(addedTo(before, b.text)) : "", text = joined([before, some])
+      const some = wholeDraft(db, chat, before, b.text, b.began), text = joined([before, some])
       if (some) db.prepare("INSERT INTO parts (message, nr, kept, text) SELECT ?1, coalesce(max(nr), 0) + 1, ?2, ?3 FROM parts WHERE message = ?1").run({ 1: b.message, 2: keptAs(b.ref.model, some, null), 3: some })
       db.prepare("UPDATE messages SET text = ?1, n = ?2 WHERE id = ?3").run({ 1: text, 2: nextN(db), 3: b.message })
       if (some) db.prepare("UPDATE messages SET said = json_insert(coalesce(said, json_array(?1)), '$[#]', ?2) WHERE id = ?3").run({ 1: text.length - some.length, 2: text.length + 2, 3: b.message })

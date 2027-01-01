@@ -9,16 +9,16 @@ import { app, type App, type Device } from "./app.ts"
 const never = () => new Promise<never>(() => {})
 /** Ana's Fenir with a tool that does something and never ends the first time, and one that first asks her. */
 async function setup(t: TestContext, o: Parameters<typeof app>[1] = {}) {
-  const ran: string[] = []
+  const ran: string[] = [], by: string[] = []
   const a = await app(t, { slowMs: 15, ...o, tools: (_, approvals): Tool[] => [
-    { name: "note", description: "Writes something down.", input: { type: "object", properties: {} }, acts: () => true, async run(_a, _c, { text }) { ran.push(String(text)); return ran.length > 1 || text === "quick" ? { text: `noted ${text}` } : never() } },
+    { name: "note", description: "Writes something down.", input: { type: "object", properties: {} }, acts: () => true, async run(of, _c, { text }) { by.push(of.person); ran.push(String(text)); return ran.length > 1 || text === "quick" ? { text: `noted ${text}` } : never() } },
     { name: "try", description: "Does something with a yes.", input: { type: "object", properties: {} }, async run(of, chat, _, signal) {
       const said = await approvals.ask(of, chat, writingIn(a.server.space(of), chat), { of: "command", value: "deploy", title: "Fenir wants to run deploy.", may: ["once"] }, signal)
       if (said === "once") ran.push("deploy")
       return { text: said }
     } },
   ] }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
-  return { a, ana, chat, ran, async restart() { await a.stop(); await a.start() } }
+  return { a, ana, chat, ran, by, async restart() { await a.stop(); await a.start() } }
 }
 const last = async (a: App, d: Device, chat: string) => { const m = (await a.messages(d, chat)).at(-1)!; assert.equal(m.from, "model"); return m as Extract<typeof m, { from: "model" }> }
 /** What the model got, in short. */
@@ -139,6 +139,39 @@ describe("an answer that was under way when the server stopped", { tags: ["chat.
     a.ai.means["Wait"] = "say Here"
     await a.ok(ana, "POST", `/v1/chats/${chat}/again`, { message: m.id })
     assert.equal((await a.answered(ana, chat)).text, "Here")
+  })
+
+  test("one that got further each time isn't held up by that, however often the server stops", async (t) => {
+    const { a, ana, chat, restart } = await setup(t)
+    for (let n = 1; n <= 5; n++) {
+      a.ai.means["Tell it"] = `slow Part ${n}.\n\n${"On and on. ".repeat(80)}`
+      if (n === 1) await a.send(ana, chat, "Tell it")
+      else await restart()
+      await until(`part ${n}`, () => String(a.db(ana).prepare("SELECT text FROM messages WHERE state = 'writing'").get()?.text).includes(`Part ${n}.\n\nOn`))
+    }
+    a.ai.means["Tell it"] = "say The end."
+    await restart()
+    const m = await a.answered(ana, chat)
+    assert.deepEqual([m.state, m.text], ["done", "Part 1.\n\nPart 2.\n\nPart 3.\n\nPart 4.\n\nPart 5.\n\nThe end."])
+  })
+
+  test("it goes on with its own person's rights and in their chat alone, whoever comes back first", { tags: ["household.isolation"] }, async (t) => {
+    const { a, ana, chat, ran, by, restart } = await setup(t), ben = a.person("Ben"), his = await a.chat(ben)
+    a.ai.means["Wait"] = "hang"
+    await a.send(ana, chat, "Wait")
+    await until("the request", () => a.ai.asked.length === 1)
+    a.ai.means["Wait"] = "use note 1 quick"
+    await restart()
+    const seen = a.follow(ben, { state: await a.fresh(ben) })
+    await seen.has("start")
+    await a.send(ben, his, "say Hello Ben")
+    assert.equal((await a.answered(ben, his)).text, "Hello Ben")
+    assert.equal((await a.call(ben, "GET", `/v1/chats/${chat}/messages`)).status, 404)
+    assert.equal((await a.answered(ana, chat)).text, "noted quick")
+    assert.deepEqual([ran, by], [["quick"], [ana.person]], "her tool ran once, for her")
+    assert.ok(!/noted quick|Wait/.test(JSON.stringify([seen.state, seen.got])) && !JSON.stringify(seen.got).includes(chat), "he hears nothing of it")
+    assert.deepEqual(a.db(ben).prepare("SELECT text FROM messages ORDER BY created").all().map((m) => m.text), ["say Hello Ben", "Hello Ben"])
+    await seen.cut()
   })
 
   test("if its model can't go on, all that had come stays", async (t) => {
