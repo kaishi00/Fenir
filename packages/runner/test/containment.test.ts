@@ -127,9 +127,10 @@ describe("escapes", { concurrency: 3, tags: ["work.contain"] }, () => {
     assert.deepEqual([s.reached(), other.reached()], [1, 0], printed)
   })
 
-  test("a name in the home that the owner named is reached, with the web and without, and by nobody else", { skip: (!lan() || !os.hostname() || hasPublicName(os.hostname())) && "this computer has no name at home" }, async (t) => {
-    const c = computer(t), s = await site(t), name = os.hostname(), ips = (await dns.lookup(name, { all: true }).catch(() => [])).map((x) => x.address)
-    if (!ips.length) return t.skip("nobody here knows this computer's name")
+  test("a name in the home that the owner named is reached, with the web and without, and by nobody else", { skip: !lan() && "no network" }, async (t) => {
+    const c = computer(t), s = await site(t), names = [os.hostname(), ...(process.platform === "darwin" ? [`${execFileSync("scutil", ["--get", "LocalHostName"], { encoding: "utf8" }).trim()}.local`] : [])]
+    const known = await Promise.all(names.map((n) => !hasPublicName(n) && dns.lookup(n).then(() => true, () => false))), name = names[known.indexOf(true)]
+    if (name === undefined) return t.skip("nobody here knows this computer's name")
     const ask = async (o: object) => (await c.end(c.start(`curl${windows ? ".exe" : ""} -s -m 10 http://${name}:${s.port}/`, o))).printed
     for (const web of [{}, { web: true }]) assert.match(await ask({ ...web, hosts: [name] }), /reached/)
     assert.doesNotMatch(await ask({ web: true }), /reached/)
