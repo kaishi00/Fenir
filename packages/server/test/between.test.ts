@@ -646,7 +646,7 @@ describe("helpers of a task", { tags: ["task.helpers"] }, () => {
     const { a, ana, plans, go, come, is } = await setup(t), all = await plans({ Leads: [helper("H"), note("l"), "fail"], H: [note("h"), "say Done"] }, { H: null }), lead = all.Leads!, db = a.db(ana)
     let h: any
     await until("its step", async () => { h = (await a.ok(ana, "GET", `/v1/tasks?from=${lead}`)).tasks[0]; return h?.task.state === "running" })
-    db.prepare("INSERT INTO commands (id, runner, person, created, command, chat) VALUES ('c1', 'pc', ?, 1, '{}', ?)").run(ana.person, h.id)
+    db.prepare("INSERT INTO commands (id, runner, person, created, command, chat) VALUES ('c1', 'pc', ?1, 1, json_object('job', ?2), ?2)").run({ 1: ana.person, 2: h.id })
     await go("l")
     assert.equal((await come(lead)).state, "failed")
     await is(h.id, "stopped")
