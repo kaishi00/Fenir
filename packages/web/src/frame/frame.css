@@ -61,11 +61,11 @@
 .top.its [aria-expanded="true"] { background: var(--on-c); color: var(--c); --muted: var(--c); --turn-text: var(--c); }
 .top-face { flex: none; align-self: flex-start; position: relative; width: 84px; height: 52px; }
 .top-face .face { position: absolute; inset-inline-start: 0; top: 10px; width: 80px; height: 80px; font-size: 2.125rem; transform-origin: calc(50% - 50% * var(--way)) 0; box-shadow: 0 0 0 5px var(--bg); transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1), box-shadow 0.28s; }
-.its-name { transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1); }
+.its-name { min-width: 0; transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1); }
 .page[data-down] .top-face .face { transform: scale(0.64); }
 .page[data-down] .top-face + * { transform: translateX(calc(-26px * var(--way))); }
 .top.its h1 { font-size: 1.3125rem; line-height: 1.2; letter-spacing: -0.012em; transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1); }
-.its-state { display: flex; align-items: center; gap: 10px; line-height: 1.35; font-weight: 500; }
+.its-state { display: flex; align-items: center; gap: 10px; line-height: 1.35; font-weight: 500; overflow: clip; overflow-clip-margin: 6px; }
 .its-state:empty { display: none; }
 .its-state .status { color: inherit; }
 .page:is([data-page="chat"], [data-page="new"], [data-page="memory"]) .scroll > .in { padding-top: 44px; }
@@ -98,9 +98,11 @@
 .top .back { display: none; margin-inline-start: -10px; }
 .top { container-type: inline-size; }
 @container (max-width: 15rem) { .top .in { flex-wrap: wrap; } } /* large text on a small screen */
+@container page (max-width: 15rem) { .with-about .top.its { width: auto; padding-inline-end: 0; } } /* it can be higher then, and would cover the top of the panel */
 .top .always { display: grid; }
 .cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.with, .slow { flex: none; }
+.with { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slow { flex: none; }
 .slow { animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: 0.45; } }
 .top h1 { font: 600 1.0625rem/1.3 "Red Hat Display Variable", sans-serif; }

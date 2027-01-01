@@ -491,7 +491,7 @@
 .task-line p[role="status"] { flex: 1 1 180px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
 .task-line .problem { flex-basis: 100%; }
 .about h3.label { font: inherit; font-size: 0.875rem; font-weight: 600; }
-@media (max-width: 760px) { .top .quiet-button { padding-inline: 8px; } .top:has([data-task]) .face { display: none; } .top button:has(.sign) > .muted { display: none; } }
+@media (max-width: 760px) { .top .quiet-button { padding-inline: 8px; } .top:has([data-task]) .top-face { display: none; } .page[data-down] .top:has([data-task]) .its-name { transform: none; } .top button:has(.sign) > .muted { display: none; } }
 .goal { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Scheduled tasks and Inbox. */

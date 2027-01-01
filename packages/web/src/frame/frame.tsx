@@ -29,7 +29,7 @@ import { dateOf } from "../chats/when.ts"
 import { forward, rich, say } from "../words.ts"
 import { AboutEdge, ListEdge } from "./edge.tsx"
 import { Home } from "./home.tsx"
-import { panels, type Panels, resize, strip, useAboutWidth, useListWidth } from "./panels.ts"
+import { beside, panels, type Panels, resize, strip, turnList, useAboutWidth, useListWidth } from "./panels.ts"
 
 /** How deep a page lies: what opens from another comes in from the right, and going back leads left. */
 const depth = (p: Place) => (p.id === "home" ? 0 : p.id === "inbox" ? 1 : p.id === "chats" ? 2 : p.id === "files" ? 3 : p.id === "settings" ? 10 + places.find((x) => x.id === "settings")!.tabs.findIndex((t) => t.id === p.tab) : p.id === "memory" || (p.id === "soon" && p.schedule) ? 6 : 5)
@@ -40,7 +40,7 @@ export function Frame({ me }: { me: Me }) {
   const chatId = now.id === "chat" ? now.chat : undefined, chat = useStore(app, (a) => (chatId ? chatIn(a, chatId) : undefined)), bot = useStore(app, (a) => (chat ? a.data.bots[chat.bot] : undefined))
   // A chat, a new session and what a bot remembers are that bot's place, in its color.
   const its = useStore(app, (a) => (now.id === "chat" ? bot : now.id === "memory" ? a.data.bots[now.bot] : now.id === "new" ? (now.bot && a.data.bots[now.bot]) || inOrder(a.data.bots)[0] : undefined))
-  const about = !!open && !!chat && (open !== "browser" || !!bot?.browser)
+  const about = beside(panels.get())
 
   useLayoutEffect(() => {
     const before = was.current
@@ -60,7 +60,7 @@ export function Frame({ me }: { me: Me }) {
       if (!(e.ctrlKey || e.metaKey) || e.code !== "KeyB") return
       e.preventDefault()
       const p = panels.get()
-      resize(e.altKey ? { open: p.open === "profile" ? "" : "profile" } : { collapsed: !p.collapsed })
+      if (e.altKey) resize({ open: p.open === "profile" ? "" : "profile" }); else turnList()
     }
     addEventListener("keydown", key)
     return () => removeEventListener("keydown", key)
@@ -150,7 +150,7 @@ function Side({ open: view, width, browser, edge, children }: { open: Panels["op
     was.current = open
     // On a phone it covers the page. The focus goes in with it, and back to where it was opened.
     if (open && onPhone()) side.current?.querySelector("button")?.focus({ preventScroll: true })
-    else if (!open && (onPhone() || side.current?.contains(document.activeElement))) side.current?.parentElement?.querySelector<HTMLElement>(`.top [data-panel="${last.current}"]`)?.focus({ preventScroll: true })
+    else if (!open && (onPhone() || side.current?.contains(document.activeElement) || document.activeElement === document.body /* its edge was dragged shut */)) side.current?.parentElement?.querySelector<HTMLElement>(`.top [data-panel="${last.current}"]`)?.focus({ preventScroll: true })
     const app = side.current?.parentElement, wide = `${side.current?.offsetWidth || 340}px`
     if (open) { setThere(true); if (onPhone()) move(side.current, [{ transform: `translateX(${100 * forward()}%)` }, { transform: "none" }], 300); else move(app, [{ "--about": "0px" } as Keyframe, { "--about": app!.style.getPropertyValue("--about") } as Keyframe], 340); return }
     const a = onPhone() ? move(side.current, [{ transform: "none" }, { transform: `translateX(${100 * forward()}%)` }], 240, { fill: "forwards" }) : move(app, [{ "--about": wide } as Keyframe, { "--about": "0px" } as Keyframe], 260)
@@ -178,7 +178,7 @@ function List({ me, now }: { me: Me; now: Place }) {
   useGlide(nav)
   return <nav className="list" aria-label={say("Main", "the menu of the whole app")} ref={nav}>
     <div className="brand"><Mark sign="idle" width={35} height={35} /><Word /></div>
-    <button className="tool fold" aria-expanded={!collapsed} title={collapsed ? say("Open the list (Ctrl B)") : say("Collapse the list (Ctrl B)")} onClick={() => resize({ collapsed: !collapsed })}>
+    <button className="tool fold" aria-expanded={!collapsed} title={collapsed ? say("Open the list (Ctrl B)") : say("Collapse the list (Ctrl B)")} onClick={turnList}>
       <Icon name="side" /><span className="unseen">{collapsed ? say("Open the list") : say("Collapse the list")}</span>
     </button>
     <div className="list-in">
