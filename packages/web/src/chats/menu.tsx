@@ -77,7 +77,7 @@ export function Pop({ button, label, side, kind, title, look, most = 520, onClos
     onClose?.()
     if (back) from.current?.focus()
   }
-  useOver(open, close)
+  useOver(open, close, () => from.current?.click())
   return <span className="menu-from" onBlur={(e) => { if (open && kind === "dialog" && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) close(false) }}>
     <button type="button" className="quiet" ref={from} aria-label={label} aria-haspopup={kind} aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => (open ? close() : setOpen(true))}>{button}</button>
     {open && <div className={look ? `menu ${look}` : "menu"} id={id} tabIndex={-1} ref={pop} style={{ [side]: 0 }} {...(kind === "dialog" ? { role: kind, "aria-label": title } : {})}

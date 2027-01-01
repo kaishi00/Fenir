@@ -52,6 +52,10 @@ test("back closes a menu, and choosing in one is a step of its own", { tag: "@ap
   await page.goBack()
   await expect(picker).toHaveCount(0)
   expect(path(page)).toBe("/chat/chat-4")
+  await page.goForward()
+  await expect(picker).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(picker).toHaveCount(0)
   if (onPhone(page)) return
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Fenir/ }).first().click({ button: "right" })
   await page.getByRole("menuitem", { name: "Open", exact: true }).click()
@@ -127,6 +131,11 @@ test.describe("keys", () => {
     await page.goBack()
     await expect(finder).toHaveCount(0)
     expect(path(page)).toBe("/chat/chat-4")
+    await page.goForward()
+    await expect(words).toBeFocused()
+    await page.goBack()
+    await expect(finder).toHaveCount(0)
+    expect(path(page)).toBe("/chat/chat-4")
   })
 
   test("keys open the next bot, a new session with it, the settings and their own list", { tag: "@app.keys" }, async ({ page, open }) => {
@@ -164,5 +173,26 @@ test.describe("keys", () => {
     await page.getByRole("searchbox").fill("lisbon")
     await expect(page.getByRole("dialog", { name: "Search" }).getByRole("link", { name: /The boat in Lisbon/ })).toBeVisible()
     expect(asked).toBe(1)
+  })
+
+  test("when what is here fills the search, the older ones can still be had", { tag: "@app.keys" }, async ({ page, open }) => {
+    let all: { id: string; title: string }[] = []
+    await page.route((u) => u.pathname === "/v1/chats", async (r) => {
+      const one = all.find((c) => c.title)
+      if (new URL(r.request().url()).searchParams.has("before")) return r.fulfill({ json: { chats: [{ ...one, id: "chat-old", title: "Boat trip, the first", active: 1 }], next: null } })
+      const x = await (await r.fetch({ url: r.request().url() }).catch(() => undefined))?.json().catch(() => undefined) ?? undefined
+      if (!x) return r.fallback()
+      all = x.chats
+      await r.fulfill({ json: { ...x, chats: [...all, ...Array.from({ length: 12 }, (_, i) => ({ ...all.find((c) => c.title), id: `boat-${i}`, title: `Boat trip ${i + 2}` }))], next: "chat-1" } })
+    })
+    await open("bots", four)
+    await expect(box(page)).toBeVisible()
+    await page.keyboard.press("Control+k")
+    await page.getByRole("searchbox").fill("boat trip")
+    const finder = page.getByRole("dialog", { name: "Search" })
+    await expect(finder.getByRole("link")).toHaveCount(12)
+    await finder.getByRole("button", { name: "Show more" }).click()
+    await expect(finder.getByRole("link", { name: /Boat trip, the first/ })).toBeVisible()
+    await expect(finder.getByRole("button", { name: "Show more" })).toHaveCount(0)
   })
 })

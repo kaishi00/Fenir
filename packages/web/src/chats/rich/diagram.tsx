@@ -29,7 +29,7 @@ function useColors(): string {
 export function Diagram({ text }: { text: string }) {
   const m = useLoaded("mermaid", mermaid), colors = useColors(), light = useStore(look, isLight), box = useRef<HTMLElement>(null), large = useRef<HTMLDialogElement>(null)
   const [room, setRoom] = useState(0), [got, setGot] = useState<{ of: string; picture: Picture | undefined }>(), [words, setWords] = useState(false), [tries, setTries] = useState(0), [opened, setOpened] = useState(false)
-  useOver(opened, () => large.current?.close())
+  useOver(opened, () => large.current?.close(), () => { if (large.current) open() })
   // In steps, so that dragging an edge doesn't draw it again for every pixel.
   useLayoutEffect(() => {
     const e = box.current

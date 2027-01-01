@@ -41,7 +41,7 @@ function Shown({ asked: a }: { asked: Asked }) {
     addEventListener("resize", outside)
     return () => { removeEventListener("pointerdown", outside, true); removeEventListener("resize", outside) }
   })
-  useOver(true, () => close(true))
+  useOver(true, () => close(true), () => { if (a.from.isConnected) asked.set(a) })
   const label = a.kind === "place" ? say("Ways to open it") : a.kind === "tab" ? say("Open in a new tab") : say("Open beside this")
   const choose = (f: () => void) => { close(false); f(); focusPage() }
   return <div className="menu open-menu" ref={menu} role="menu" aria-label={label} onKeyDown={(e) => {

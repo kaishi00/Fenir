@@ -73,7 +73,7 @@ function Viewer({ of: first, from, onClose }: { of: Shown; from: HTMLElement; on
     box.current?.close()
     from.focus({ preventScroll: true })
   }
-  useOver(true, () => void close())
+  useOver(true, () => void close(), () => from.click())
   return <dialog className="viewer" ref={box} aria-labelledby={label} onClose={onClose} onCancel={(e) => { e.preventDefault(); void close() }}>
     <div className="viewer-top"><p className="cut" id={label}>{at.name}</p>
       {versions.length > 1 && <select className="input version" aria-label="Version" value={at.id} onChange={(e) => setAt(versions.find((v) => v.id === e.target.value)!)}>{versions.map((v, i) => <option key={v.id} value={v.id}>{`Version ${i + 1}, ${dayOf(v.created)} ${timeOf(v.created)}`}</option>).reverse()}</select>}

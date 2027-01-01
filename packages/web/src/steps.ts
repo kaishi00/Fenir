@@ -19,7 +19,9 @@ let who = "", now: Entry = { at: 0, who, side: none }
 let closed = -1
 /** When a page was opened, until the person does something else. What comes with it is the same step. */
 let opened = -Infinity
-const over: { at: number; close: () => void }[] = []
+const over: { at: number; close: () => void; again: (() => void) | undefined }[] = []
+/** How to open what Back closed, for Forward. It is only known here, so loading the page again or another person ends it. */
+const again = new Map<number, () => void>()
 /** The panel, which tells of itself here. It is asked and not imported, since it needs the places, which need this. */
 let side: { get(): Side; show(s: Side): void } = { get: () => now.side, show: () => {} }
 let going = false, quiet = false
@@ -66,11 +68,11 @@ export function noStep(f: () => void): void {
   quiet = true
   try { f() } finally { quiet = was }
 }
-/** Something lies over the page now, and Back closes it. Call what this gives once it is gone. */
-export function layOver(close: () => void): () => void {
+/** Something lies over the page now, and Back closes it. Call what this gives once it is gone. `reopen`: what Forward does after that. */
+export function layOver(close: () => void, reopen?: () => void): () => void {
   if (now.spare) put({ at: now.at, who, side: now.side, over: true })
   else push({ side: now.side, over: true })
-  const mine = { at: now.at, close }
+  const mine = { at: now.at, close, again: reopen }
   over.push(mine)
   return () => {
     const i = over.indexOf(mine)
@@ -79,10 +81,10 @@ export function layOver(close: () => void): () => void {
     if (now.at === mine.at && now.over) put({ ...now, spare: true })
   }
 }
-export function useOver(open: boolean, close: () => void): void {
-  const latest = useRef(close)
-  latest.current = close
-  useLayoutEffect(() => (open ? layOver(() => latest.current()) : undefined), [open])
+export function useOver(open: boolean, close: () => void, reopen?: () => void): void {
+  const latest = useRef({ close, reopen })
+  latest.current = { close, reopen }
+  useLayoutEffect(() => (open ? layOver(() => latest.current.close(), () => latest.current.reopen?.()) : undefined), [open])
 }
 
 /** `page`: shows what the address says, and gives whether that is another page than before. */
@@ -92,9 +94,10 @@ export function onBack(page: () => boolean): void {
     now = e
     opened = -Infinity
     going = true
+    const reopen = e.at > from && e.who === who && e.over && !e.spare ? again.get(e.at) : undefined
     let did = false
     try {
-      for (let top; (top = over.at(-1)) && top.at > e.at;) { over.pop(); top.close(); did = true }
+      for (let top; (top = over.at(-1)) && top.at > e.at;) { over.pop(); if (top.again) again.set(top.at, top.again); else again.delete(top.at); top.close(); did = true }
       if (page()) did = true
       const to = e.who !== who || e.at <= closed ? none : e.side
       if (!same(side.get(), to)) { side.show(to); did = true }
@@ -102,13 +105,17 @@ export function onBack(page: () => boolean): void {
     const is = side.get()
     if (!same(is, e.side) || (e.over && !e.spare && !over.some((o) => o.at === e.at))) put({ ...e, who, side: is, ...(e.over || (e.under && !is.open) ? { spare: true } : {}) })
     // Nothing to see there, so the press counts for the one after it.
-    if (!did && e.at !== from) history.go(e.at < from ? -1 : 1)
+    const on = () => { if (!did && e.at !== from) history.go(e.at < from ? -1 : 1) }
+    if (!reopen) return on()
+    reopen() // takes this entry, which is spare until then. What opened it can be gone.
+    setTimeout(() => { if (now.at === e.at && !over.some((o) => o.at === e.at)) on() })
   })
 }
 /** Who is here now. What the page shows is what counts, whatever was open before it was loaded again. */
 export function stepsOf(person: string): void {
   who = person
   closed = -1
+  again.clear()
   const was = inHistory(), is = side.get()
   now = was ? { ...was, who } : { at: 0, who, side: is }
   if (was && (was.who !== who || was.over || !same(was.side, is))) put({ at: was.at, who, side: is, ...(was.over || was.under ? { spare: true } : {}) })

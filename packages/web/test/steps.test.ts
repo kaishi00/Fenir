@@ -38,6 +38,51 @@ test("each step back closes one thing or leads to one page", { tags: ["app.back"
   assert.deepEqual([side.open, page], ["tasks", "/a"])
 })
 
+test("forward opens again what back closed, and not what was closed in another way", { tags: ["app.back"] }, async () => {
+  const later = () => new Promise((r) => setTimeout(r, 5))
+  let shown = false, gone = () => {}, there = true
+  const lay = () => { if (!there) return; shown = true; gone = layOver(() => { shown = false }, lay) }
+  open("/a")
+  press()
+  lay()
+  for (let i = 0; i < 2; i++) {
+    go(-1)
+    assert.equal(shown, false)
+    go(1)
+    await later()
+    assert.deepEqual([shown, at, entries.length], [true, 2, 3])
+  }
+  // Closed by its X or Escape.
+  shown = false
+  gone()
+  go(-1)
+  assert.equal(page, "/")
+  go(1)
+  go(1)
+  await later()
+  assert.deepEqual([shown, page], [false, "/a"])
+  // What opened it is gone.
+  press()
+  lay()
+  go(-1)
+  there = false
+  go(1)
+  await later()
+  assert.equal(shown, false)
+  go(-1)
+  assert.equal(page, "/")
+  // Another person.
+  there = true
+  open("/b")
+  lay()
+  go(-1)
+  stepsOf("")
+  stepsOf("ben")
+  go(1)
+  await later()
+  assert.equal(shown, false)
+})
+
 test("a panel that was closed on a later page isn't opened again by going back", { tags: ["app.back"] }, () => {
   open("/a")
   beside("profile")
