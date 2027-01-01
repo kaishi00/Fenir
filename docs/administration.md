@@ -1,6 +1,6 @@
 # Administering Fenir from a bot
 
-Fenir's owner can let a bot of theirs look after Fenir itself: find out what is wrong, read the log and change settings. It is off for every bot until the owner turns on **Allow this bot to administer Fenir** in the bot's profile. The server checks that each time, along with the owner's role, so it counts at once in both directions. Nobody else in the house can turn it on for theirs, and a bot can't turn it on for itself or another.
+Fenir's owner can let a bot of theirs look after Fenir itself: find out what is wrong, read the log and change settings. It is off for every bot until the owner turns on **Allow this bot to administer Fenir** in the bot's profile. The server checks that each time, along with the owner's role, so it counts at once in both directions. Nobody else in the house can turn it on for theirs, and a bot can't turn it on for itself or another. In work that one bot hands to another, both need it.
 
 It never asks for a yes each time. What a bot changed stands under its answer.
 

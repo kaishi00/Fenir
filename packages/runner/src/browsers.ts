@@ -11,10 +11,10 @@ import { setTimeout as pause } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
 import { joinBrowsers, type JoinedBrowsers } from "@fenir/browser/join"
-import { NoBrowser } from "@fenir/browser/place"
 import { homeLevels, openHome, openReach, openWayOut, type Fenir, type Reach, type WayOut as Filter } from "@fenir/home"
-import { integer, isId, list, object, oneOf, parsePortion, text, usualPortion, type Portion } from "@fenir/protocol"
+import { integer, list, object, oneOf, parsePortion, text, usualPortion, type Portion } from "@fenir/protocol"
 import { CantDo, type Doing } from "./asks.ts"
+import { doInBrowser } from "./browser-asks.ts"
 import { takeShare } from "./share.ts"
 
 const main = fileURLToPath(import.meta.resolve("@fenir/browser/main"))
@@ -133,35 +133,14 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
     // Whoever shares this computer stays out of the home, whatever the server says.
     const said = w.reach === undefined ? nowhere : parseFar(w.reach), far: Far = o.shared ? { ...said, home: "closed", administer: false } : said
     if (w.do === "reach") { const one = await all.get(space)?.catch(() => undefined), its = text(w.bot, "bot"); if (one?.ways.has(its)) await goes(one, its, far); return null }
-    const one = await of(space), b = one.browsers
-    const bot = () => text(w.bot, "bot"), chat = () => (isId(w.chat) ? w.chat : text(undefined, "chat"))
+    const one = await of(space), bot = w.bot === undefined ? undefined : text(w.bot, "bot")
     one.open++
     try {
-      if (w.bot !== undefined) await goes(one, bot(), far)
-      switch (w.do) {
-        // Their shapes are the server's to check. Nothing in them says whose browser it is.
-        case "act": {
-          let told = Promise.resolve()
-          const done = await b.act(bot(), chat(), w.act as never, signal, (queued) => { told = told.then(() => part({ queued })).catch(() => {}) })
-          await told
-          return done
-        }
-        case "input": return await b.input(bot(), chat(), w.input as never)
-        case "watch": return await b.watch(bot(), chat(), ({ jpeg, ...rest }) => part({ ...rest, ...(jpeg ? { jpeg: jpeg.toString("base64") } : {}) }), signal)
-        case "hold": return await b.hold(bot(), chat(), signal)
-        case "takeOver": case "handBack": case "turn": case "dropChat": return await b[w.do](bot(), chat())
-        case "take": return await b.take(bot(), chat(), text(w.id, "id"), (p) => part(p.toString("base64")), signal)
-        case "give": return await b.give(bot(), chat(), w.file as never, integer(w.from, "from"), Buffer.from(text(w.data, "data"), "base64"))
-        case "dropBot": {
-          await b.dropBot(bot())
-          one.ways.get(bot())?.filter.close()
-          one.ways.delete(bot())
-          return null
-        }
-        case "kept": return await b.kept()
-        default: throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")
-      }
-    } catch (e) { throw e instanceof NoBrowser ? new CantDo(e.message) : e } finally { one.open--; one.used = Date.now() }
+      if (bot !== undefined) await goes(one, bot, far)
+      const said = await doInBrowser(one.browsers, w, { signal, part })
+      if (w.do === "dropBot") { one.ways.get(bot!)?.filter.close(); one.ways.delete(bot!) }
+      return said
+    } finally { one.open--; one.used = Date.now() }
   }
   return {
     doing,

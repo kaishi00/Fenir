@@ -70,6 +70,14 @@ export const cases: Cases = {
   },
   "file": (h) => closed(h, "GET"),
   "file-bytes": (h) => closed(h, "PUT", "/bytes?at=0", Buffer.from("mine")),
+  "file-said": (h) => closed(h, "GET", "/heard"),
+  "file-hear": (h) => closed(h, "PUT", "/heard", { language: "en" }),
+  "hearing": async (h) => { for (const p of own(h)) assert.deepEqual((await h.ok(p.key, "GET", "/v1/hearing")).mine, []) },
+  "hearing-set": async (h) => {
+    const [one, ...rest] = own(h)
+    await h.ok(one!.key, "PUT", "/v1/hearing", { mine: ["de"] })
+    for (const p of rest) assert.deepEqual((await h.ok(p.key, "GET", "/v1/hearing")).mine, [])
+  },
   "file-content": (h) => closed(h, "GET", "/content"),
   "file-picture": async (h) => {
     const mine = new Map<string, string>(), png = Buffer.from("89504e470d0a1a0a00", "hex")

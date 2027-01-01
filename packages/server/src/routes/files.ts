@@ -1,7 +1,7 @@
 // A person's files: adding, listing, getting and deleting them.
 import fs from "node:fs"
 import { pipeline } from "node:stream"
-import { bad, id, integer, largestPiece, object, text } from "@fenir/protocol"
+import { bad, id, integer, largestPiece, list, object, text } from "@fenir/protocol"
 import { onlyToSave, route, Stream, type Context } from "../http.ts"
 import { NotFound } from "../storage.ts"
 
@@ -9,8 +9,11 @@ import { NotFound } from "../storage.ts"
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
 
 route("files", "GET", "/v1/files", (c) => c.kept.list(account(c), c.query.get("words") ?? undefined, c.query.get("before") ?? undefined))
-/** `size`: how many bytes it has. They come after this, in pieces. `smallOf`: a picture of theirs, for the copy that models get of it. */
-route("file-begin", "POST", "/v1/files", (c) => { const a = account(c), b = object(c.body, "body"); return { file: c.kept.begin(a, id(b.id), text(b.name, "name"), integer(b.size, "size"), b.smallOf === undefined ? null : id(b.smallOf, "smallOf")) } })
+/** `size`: how many bytes it has. They come after this, in pieces. `smallOf`: a picture of theirs, for the copy that models get of it. `voice`: they are speaking it into the app now. */
+route("file-begin", "POST", "/v1/files", (c) => { const a = account(c), b = object(c.body, "body"); return { file: c.kept.begin(a, id(b.id), text(b.name, "name"), integer(b.size, "size"), b.smallOf === undefined ? null : id(b.smallOf, "smallOf"), b.voice === true) } })
+/** Has a recording heard again, as `language` if the person says which. Null: they go on without it. */
+route("file-said", "GET", "/v1/files/:file/heard", (c) => ({ text: c.kept.said(account(c), c.params.file!) }))
+route("file-hear", "PUT", "/v1/files/:file/heard", (c) => { const a = account(c), { language } = object(c.body, "body"); return { file: c.kept.hearAgain(a, c.params.file!, language == null ? language as null | undefined : text(language, "language")) } })
 route("file", "GET", "/v1/files/:file", (c) => ({ file: c.kept.get(account(c), c.params.file!) }))
 /** The body is the bytes themselves. `at`: where in the file they begin. If something is missing before them, the answer says how far it is, in `has`. */
 route("file-bytes", "PUT", "/v1/files/:file/bytes", async (c) => {
@@ -71,4 +74,15 @@ route("space-limit", "PUT", "/v1/space", (c) => {
   const a = account(c), b = object(c.body, "body")
   c.kept.limit(a, id(b.person, "person"), b.limit === null ? null : integer(b.limit, "limit"))
   return { people: c.kept.space(a) }
+})
+
+/** Hearing recordings: whether it is on, which languages this person speaks, and how much memory has to be free for a further recording. */
+route("hearing", "GET", "/v1/hearing", (c) => c.hearing.state(c.person()))
+route("hearing-set", "PUT", "/v1/hearing", async (c) => {
+  const person = c.person(), b = object(c.body, "body")
+  if ([b.mine, b.on, b.keeps].filter((x) => x !== undefined).length > 1) bad("body") // each by itself, so that none is changed when the other can't be
+  if (b.mine !== undefined) c.hearing.speaks(person, list(b.mine, "mine", (l) => text(l, "language")))
+  if (b.keeps !== undefined) c.hearing.keep(person, b.keeps === null ? null : integer(b.keeps, "keeps", 1))
+  if (b.on !== undefined) await c.hearing.allow(person, typeof b.on === "boolean" ? b.on : bad("on"))
+  return c.hearing.state(person)
 })

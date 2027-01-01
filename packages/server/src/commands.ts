@@ -14,6 +14,7 @@ import { forgotIn } from "./memory/readable.ts"
 import { householdSays, householdWanted } from "./pairing.ts"
 import { showAgain } from "./chats.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
+import { mayUseWeb } from "./web/pages.ts"
 
 export type State = "queued" | "sent" | "received" | "running" | "settled"
 export type Seen = "same" | "replaced"
@@ -28,6 +29,13 @@ export type View = { id: string; state: State; outcome?: Outcome; output?: Outpu
 export type Asked = { id: string; message?: string; part?: number }
 
 export class Refused extends Told {}
+/** One that ends by itself, and when. */
+export class Later extends Refused {
+  readonly until: number
+  constructor(said: Told["said"], until: number) { super(said); this.until = until }
+}
+/** What is to be saved looks like a password or a key. Whoever asks can say that it is to be saved all the same. */
+export class HasSecret extends Refused {}
 
 const longestHoldMs = 25_000
 const withoutLocal = "Fenir was started without running commands on its own computer"
@@ -230,11 +238,14 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                 else if (!r.closing) {
                   // Asked again, since what its person may do can have changed while it waited. One that may have been sent is left to the runner.
                   const c = JSON.parse(row.command) as Command, waits = row.state === "queued" && !report, shared = before.kind === "household"
-                  const why = waits ? refusal(server, row.person, c, shared) : undefined
+                  const why = !waits ? undefined : c.web && row.chat !== null && !mayUseWeb(s, row.chat) ? "The person turned the web off for this bot meanwhile" : refusal(server, row.person, c, shared)
                   if (why) { end(s, row.id, { kind: "refused", why }); break }
                   set(report ? "received" : "sent")
                   const key = before.kind === "local" ? o.key?.(server.access(row.person, space), c, row.chat) : undefined
-                  answer.run.push(shared ? { ...c, home: o.home?.() ?? [], portion: this.portion() } : { ...c, ...(key === undefined ? {} : { key }) })
+                  // What is in the home is the owner's to know, so it goes to Fenir's own computer and to theirs.
+                  const told = shared || (c.web && db.prepare("SELECT role FROM people WHERE id = ?").get(row.person)?.role === "owner")
+                  const sent = told ? { ...c, home: o.home?.() ?? [], ...(shared ? { portion: this.portion() } : {}) } : c
+                  answer.run.push(key === undefined ? sent : { ...sent, key })
                 } else if (report) set("received")
                 break
               case "take":

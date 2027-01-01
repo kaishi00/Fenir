@@ -19,8 +19,8 @@ import type { Tool } from "../src/answers.ts"
 import { app, type Device } from "./app.ts"
 
 /** Someone's Fenir, and a bot that has the switch on unless `on` is false. `real`: a runner runs its commands. */
-async function home(t: TestContext, o: { log?: Log; role?: Role; on?: boolean; real?: boolean; commands?: Bot["commands"] } = {}) {
-  const { role = "owner", on = true, commands = "trusted" } = o, a = await app(t, { memory: true, ...(o.log ? { log: o.log } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
+async function home(t: TestContext, o: { log?: Log; small?: number; role?: Role; on?: boolean; real?: boolean; commands?: Bot["commands"] } = {}) {
+  const { role = "owner", on = true, commands = "trusted" } = o, a = await app(t, { memory: true, ...(o.log ? { log: o.log } : {}), ...(o.small ? { small: o.small } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
   const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind), { runner } = pairing.local(ana.person, "home", process.platform, kind)
   a.db(ana).prepare("UPDATE bots SET commands = ?, administers = ?").run(commands, Number(on))
   if (o.real) {
@@ -123,7 +123,8 @@ describe("a bot that may administer Fenir", () => {
   })
 
   test("a bot gets as much of a long log as fits in its answer, hears how to go on, and a command gets all", { tags: ["admin.do"] }, async (t) => {
-    const log = openLog(folder(t)), h = await home(t, { log })
+    const log = openLog(folder(t)), h = await home(t, { log, small: 60_000 })
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${h.chat}`, { model: { account: "stand-in", model: "stand-in-small" } })
     for (let i = 0; i < 9000; i++) log.add(`line ${i} ${"x".repeat(60)}`)
     const read = async (input: object) => JSON.parse((await h.fenir({ do: "logs", ...input })).split("\n")[1]!) as { lines: string[]; older: string }
     const nr = (l: string | undefined) => Number(l!.split(" ")[2])
@@ -141,6 +142,26 @@ describe("a bot that may administer Fenir", () => {
     assert.match(await h.fenir({ do: "problems", days: 30, most: 3000 }), /with days or most, or run this.*admin-cli\.ts" problems "days=30" "most=3000"/)
     const { key } = await h.sent()
     assert.equal((await h.admin(key!, { do: "logs", lines: 100_000 })).body.answer.lines.length, 9001)
+  })
+
+  test("in work that another bot handed over, both need it, at each use", { tags: ["admin.allow"] }, async (t) => {
+    const h = await home(t, { on: false }), nova = await h.a.bot(h.ana, "Nova")
+    h.db.prepare("UPDATE bots SET commands = 'trusted', administers = 1 WHERE id = ?").run(nova.id)
+    h.a.ai.next.push({ name: "start_task", input: { title: "Look", goal: "See how Fenir is", bot: "Nova" } })
+    await h.a.send(h.ana, h.chat, "Hand that over")
+    let task: string | undefined
+    await until("the task", () => (task = h.db.prepare("SELECT chat FROM tasks WHERE giver = ? AND state = 'done'").get(h.bot.id)?.chat as string | undefined) !== undefined)
+    const look = async () => { await h.a.send(h.ana, task!, 'use fenir 1 {"do":"status"}'); return (await h.a.answered(h.ana, task!)).text }
+    assert.doesNotMatch(await look(), /running_since/)
+    assert.equal(h.offered(), false)
+    await h.allow(true)
+    assert.match(await look(), /running_since/)
+    await h.a.send(h.ana, task!, 'use run 1 {"command":"echo x"}')
+    let key: string | undefined
+    await until("the command", async () => (key = (await h.sync()).run.at(-1)?.key) !== undefined)
+    assert.equal((await h.admin(key!, { do: "status" })).status, 200)
+    await h.allow(false)
+    assert.equal((await h.admin(key!, { do: "status" })).status, 401)
   })
 
   test("nothing is saved for who was gone, or lost the switch, while it was tried", { tags: ["admin.allow"] }, async (t) => {

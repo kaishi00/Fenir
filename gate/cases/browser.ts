@@ -30,6 +30,17 @@ export const cases: Cases = {
   "browser-seen": theirs("POST", "/seen", { view: "made-up", n: 1 }),
   "browser-turn": theirs("PUT", "/turn", { turn: "person" }, { turn: "bot" }),
   "browser-input": theirs("POST", "/input", { inputs: [{ do: "text", text: "x" }] }, { inputs: [] }),
+  // packages/server/test/app-browser.test.ts has who is asked over it, and who can answer.
+  "app-asks": (h) => closed(h, "GET", "/v1/app/asks"),
+  "app-answers": async (h) => {
+    const answer = { asks: h.madeUp, n: 1, result: null }
+    await closed(h, "POST", "/v1/app/answers", answer)
+    for (const p of Object.values(h.people)) assert.equal((await h.call(p.key, "POST", "/v1/app/answers", answer)).status, 404)
+  },
+  "browser-here": async (h) => {
+    await others(h, (me, them) => h.same(me.key, "PUT", `/v1/bots/${them.bot}/browser/here`, `/v1/bots/${h.madeUp}/browser/here`))
+    await closed(h, "PUT", `/v1/bots/${h.people.ana.bot}/browser/here`)
+  },
   "approval": async (h) => {
     const state = async () => JSON.stringify(await Promise.all(Object.values(h.people).map((p) => h.ok(p.key, "GET", `/v1/chats/${p.botChat}/messages`)))), before = await state()
     for (const answer of ["chat", "always", "declined"]) {

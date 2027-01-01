@@ -16,7 +16,7 @@ import { tooLong, usualPortion } from "@fenir/protocol"
 import { askToStop } from "../src/holder.ts"
 import { checkContainment, ownFolders, permissionTurn, windowsPorts } from "../src/containment.ts"
 import { computer } from "./contained.ts"
-import { fixture, folder, lines, pausedHolder, received, until, windows } from "./helpers.ts"
+import { fixture, folder, homeFolder, lines, pausedHolder, received, until, windows } from "./helpers.ts"
 
 const linux = process.platform === "linux"
 const quote = (s: string) => `${windows ? "& " : ""}'${process.execPath}' ${s}`
@@ -111,19 +111,29 @@ describe("escapes", { concurrency: 3, tags: ["work.contain"] }, () => {
     assert.deepEqual([await ask(1), (await ask(2))?.kind, (await ask(null))?.kind], [{ kind: "refused", why: tooLong(1) }, "ended", "ended"])
   })
 
-  test("an address in the home that the owner named is reached, and no other one", { skip: !lan() && "no network" }, async (t) => {
+  test("with the web a command still reaches nothing of this computer or the home, whoever it is for", { tags: ["work.home-closed", "work.household"] }, async (t) => {
+    const c = computer(t), s = await site(t), own = lan(), at = (host: string) => `curl${windows ? ".exe" : ""} -sS -m 10 http://${host}/`
+    const inside = [`127.0.0.1:${s.port}`, `localhost:${s.port}`, `127.1:${s.port}`, `2130706433:${s.port}`, `[::1]:${s.port}`, `[::ffff:127.0.0.1]:${s.port}`, `x.localhost:${s.port}`, ...(own ? [`${own}:${s.port}`] : []), "169.254.169.254"]
+    for (const all of [false, true]) {
+      if (all) fs.writeFileSync(path.join(c.runner, "identity.json"), JSON.stringify({ containedOnly: true }))
+      const { printed } = await c.end(c.start([...inside.map(at), at("nothing.invalid"), ...(windows ? [] : [`curl -sS -m 10 --noproxy '*' http://127.0.0.1:${s.port}/`, `curl -sS -m 10 --noproxy '*' http://${own ?? "127.0.0.1"}:${s.port}/`])].join("; "), { web: true }))
+      assert.match(printed, /Fenir doesn't open/, "a public name gets as far as the filter")
+      assert.deepEqual([s.reached(), printed.includes("reached")], [0, false], printed)
+    }
+  })
+  test("an address in the home that the owner named is reached, and with the web no other one", { skip: !lan() && "no network" }, async (t) => {
     const c = computer(t), s = await site(t), other = await site(t), named = `${lan()}:${s.port}`
-    const { printed } = await c.end(c.start([named, `${lan()}:${other.port}`].map((h) => `curl${windows ? ".exe" : ""} -s -m 10 http://${h}/`).join("; "), { hosts: [named] }))
+    const { printed } = await c.end(c.start([named, `${lan()}:${other.port}`].map((h) => `curl${windows ? ".exe" : ""} -s -m 10 http://${h}/`).join("; "), { web: true, hosts: [named] }))
     assert.deepEqual([s.reached(), other.reached()], [1, 0], printed)
   })
 
-  test("a name in the home that the owner named is reached, and by nobody else", { skip: !lan() && "no network" }, async (t) => {
+  test("a name in the home that the owner named is reached, with the web and without, and by nobody else", { skip: !lan() && "no network" }, async (t) => {
     const c = computer(t), s = await site(t), names = [os.hostname(), ...(process.platform === "darwin" ? [`${execFileSync("scutil", ["--get", "LocalHostName"], { encoding: "utf8" }).trim()}.local`] : [])]
     const known = await Promise.all(names.map((n) => !hasPublicName(n) && dns.lookup(n).then(() => true, () => false))), name = names[known.indexOf(true)]
     if (name === undefined) return t.skip("nobody here knows this computer's name")
     const ask = async (o: object) => (await c.end(c.start(`curl${windows ? ".exe" : ""} -s -m 10 http://${name}:${s.port}/`, o))).printed
-    assert.match(await ask({ hosts: [name] }), /reached/)
-    assert.doesNotMatch(await ask({}), /reached/)
+    for (const web of [{}, { web: true }]) assert.match(await ask({ ...web, hosts: [name] }), /reached/)
+    assert.doesNotMatch(await ask({ web: true }), /reached/)
   })
 
   test("reading what another person's command left", async (t) => {
@@ -141,7 +151,7 @@ describe("escapes", { concurrency: 3, tags: ["work.contain"] }, () => {
     const name = `fenir-test-${randomBytes(6).toString("hex")}`
     const targets = {
       home: path.join(os.homedir(), name), runner: path.join(c.runner, name), beside: path.join(c.dir, name),
-      other: path.join(c.work("j2"), name), temporary: path.join(os.tmpdir(), name), shared: path.join("/tmp/claude", name), system: path.join(windows ? "C:\\Users\\Public" : "/usr/local", name),
+      other: path.join(c.work("j2"), name), temporary: path.join(path.dirname(homeFolder(t)), name), shared: path.join("/tmp/claude", name), system: path.join(windows ? "C:\\Users\\Public" : "/usr/local", name),
     }
     const results = await probe(c, {
       inside: ["write", "allowed"],
@@ -305,6 +315,11 @@ test("on a Mac, a job has its own place in the folders Apple's programs share", 
   assert.deepEqual(shared.flatMap((at) => fs.readdirSync(at)).filter((f) => f === ben || printed.includes(`name: ${f}\n`)), [])
 })
 
+test("on a Mac, git says nothing of its own about a home that is new to it", { skip: process.platform !== "darwin" }, async (t) => {
+  const c = computer(t), { printed } = await c.end(c.start("git init -q . && git status --short && git --version"))
+  assert.match(printed, /^git version [^\n]+\n$/)
+})
+
 test("a refused site is named in the output", async (t) => {
   const c = computer(t)
   const work = c.work("j1")
@@ -314,7 +329,7 @@ test("a refused site is named in the output", async (t) => {
 })
 
 test("a job folder with spaces and accents works", async (t) => {
-  const dir = path.join(folder(t), "Zoë's projects")
+  const dir = path.join(homeFolder(t), "Zoë's projects")
   fs.mkdirSync(dir)
   const c = computer(t, dir)
   const { outcome, printed } = await c.end(c.start(windows ? "Set-Content out.txt 'é'; Get-Content out.txt; (Get-Location).ProviderPath" : "echo é > out.txt; cat out.txt; pwd"))
@@ -324,7 +339,7 @@ test("a job folder with spaces and accents works", async (t) => {
 })
 
 test("on Windows, a command that can't open its job's folder doesn't run elsewhere", { skip: !windows }, (t) => {
-  const dir = folder(t), closed = path.join(dir, "closed"), work = path.join(closed, "work")
+  const dir = homeFolder(t), closed = path.join(dir, "closed"), work = path.join(closed, "work")
   fs.mkdirSync(work, { recursive: true })
   execFileSync("icacls", [closed, "/deny", "*S-1-1-0:(OI)(CI)F"])
   try {

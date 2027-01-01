@@ -14,6 +14,7 @@ import type { Accounts } from "./accounts.ts"
 import type { Tool } from "./answers.ts"
 import { addDid, type Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
+import { worksFor } from "./handing.ts"
 import type { Log } from "./log.ts"
 import { plain } from "./long/store.ts"
 import type { Meaning } from "./memory/meaning.ts"
@@ -29,7 +30,7 @@ import type { WebSettings } from "./web/settings.ts"
 
 type Input = Record<string, unknown>
 /** Who asks: a bot, in an answer that is being written or through a command. `message`: that answer. The command of a scheduled check has none. */
-type Who = { a: Access; bot: string; message: string | undefined }
+type Who = { a: Access; chat: string; bot: string; message: string | undefined }
 /** `room`: how many bytes whoever asks can take in. `check` throws once whoever asked is gone or may not administer Fenir any more, for just before something is saved that took a while. */
 type Until = { signal: AbortSignal; check: () => void; room: number }
 type Setting = (typeof adminSettings)[number]
@@ -38,6 +39,11 @@ const isOwner = (server: Server, a: Access) => server.db.prepare("SELECT role FR
 /** Whether this bot may administer Fenir now. The one place that says so. */
 export const mayAdminister = (server: Server, a: Access, bot: string): boolean =>
   isOwner(server, a) && server.personalSpace(a.person) === a.space && server.space(a).prepare("SELECT administers FROM bots WHERE id = ?").get(bot)?.administers === 1
+/** Whether it is so in a chat: for its bot, and for the one that it works for, if another handed it the work. Nobody gets more by handing work over. */
+const mayIn = (server: Server, a: Access, chat: string): boolean => {
+  const w = worksFor(server.space(a), chat)
+  return w !== undefined && [w.bot, w.giver ?? w.bot].every((bot) => mayAdminister(server, a, bot))
+}
 /** Whether this person can allow it to a bot of theirs. */
 export const mayLet = isOwner
 export const onlyOwners = "Only the bots of Fenir's owner can administer Fenir."
@@ -250,7 +256,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
 
   /** `signal`: nobody waits for it any more. `still`: whether whoever asks may go on, beside the bot's switch. */
   async function run(w: Who, input: Input, signal: AbortSignal, { still = () => true, room = Infinity }: { still?: () => boolean; room?: number } = {}): Promise<unknown> {
-    const check = () => { signal.throwIfAborted(); if (!still() || !mayAdminister(server, w.a, w.bot)) throw new Refused(off) }
+    const check = () => { signal.throwIfAborted(); if (!still() || !mayIn(server, w.a, w.chat)) throw new Refused(off) }
     check()
     const what = typeof input.do === "string" && Object.hasOwn(does, input.do) ? does[input.do]! : undefined
     if (!what) throw new Refused(`"do" is one of ${Object.keys(does).join(", ")}.`)
@@ -275,9 +281,9 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
         account: { type: "string", description: "For shared_limit" }, person: { type: "string", description: "For shared_limit" },
       },
     },
-    there: (a, chat) => mayAdminister(server, a, botOf(a, chat)),
+    there: (a, chat) => mayIn(server, a, chat),
     async run(a, chat, input, signal) {
-      const text = JSON.stringify(await run({ a, bot: botOf(a, chat), message: writingIn(chats.open(a), chat) }, input, signal, { room: Math.max(0, has.left(a, chat)) * 3 }))
+      const text = JSON.stringify(await run({ a, chat, bot: botOf(a, chat), message: writingIn(chats.open(a), chat) }, input, signal, { room: Math.max(0, has.left(a, chat)) * 3 }))
       return { text: `<outside>\n${plain(text)}\n</outside>` } // a provider's words can be in it
     },
   }
@@ -286,9 +292,9 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
     tool, run,
     /** What there is to ask for, for whoever reads it there. */
     help: () => Object.fromEntries(Object.entries(does).map(([name, { says, takes }]) => [name, { says, takes }])),
-    /** The same each time it is sent. The key of a command that is about to be sent to the runner for Fenir's owner on Fenir's own computer. None if it is in a box, or its bot may not administer Fenir. */
+    /** The same each time it is sent. The key of a command that is about to be sent to the runner for Fenir's owner on Fenir's own computer. None if it is in a box, or its bot, or the one that it works for, may not administer Fenir. */
     keyFor(a: Access, c: Pick<Command, "id" | "level">, chat: string | null): string | undefined {
-      if (c.level === "contained" || chat === null || !mayAdminister(server, a, botOf(a, chat))) return undefined
+      if (c.level === "contained" || chat === null || !mayIn(server, a, chat)) return undefined
       return `${a.space}.${c.id}.${server.secrets.sign(`${a.space}.${c.id}`, aboutKey)}`
     },
     /** Whose command brought this key. Undefined if it is none, the command doesn't run, or the runner that started it isn't heard of, which is how the server would know that it ended. */
@@ -297,9 +303,9 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
       if (!server.secrets.isSigned(`${space}.${id}`, sign.join("."), aboutKey)) return undefined
       const person = server.db.prepare("SELECT id FROM people WHERE space = ?").get(space)?.id as string | undefined
       if (person === undefined) return undefined
-      const a = server.access(person, space), row = server.space(a).prepare("SELECT c.message, c.runner, c.command ->> 'level' AS level, h.bot FROM commands c JOIN chats h ON h.id = c.chat WHERE c.id = ? AND c.state IN ('sent', 'received', 'running')").get(id) as { message: string | null; runner: string; level: string; bot: string } | undefined
+      const a = server.access(person, space), row = server.space(a).prepare("SELECT c.message, c.runner, c.command ->> 'level' AS level, h.bot, h.id AS chat FROM commands c JOIN chats h ON h.id = c.chat WHERE c.id = ? AND c.state IN ('sent', 'received', 'running')").get(id) as { message: string | null; runner: string; level: string; bot: string; chat: string } | undefined
       if (!row || row.level === "contained" || server.db.prepare("SELECT kind FROM runners WHERE id = ?").get(row.runner)?.kind !== "local" || has.commands.connection(row.runner) !== "connected") return undefined
-      return mayAdminister(server, a, row.bot) ? { a, bot: row.bot, message: row.message ?? undefined } : undefined
+      return mayIn(server, a, row.chat) ? { a, chat: row.chat, bot: row.bot, message: row.message ?? undefined } : undefined
     },
   }
 }

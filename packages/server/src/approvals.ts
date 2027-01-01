@@ -5,8 +5,9 @@
 // question back. Whoever carries it out checks for itself what was allowed. One that says
 // what is done after a yes stays open when the server stops, and can be answered later.
 import { randomUUID } from "node:crypto"
-import type { Did } from "@fenir/protocol"
+import type { Bot, Did } from "@fenir/protocol"
 import { addDid, nextN, showAgain, titleFor, touch, type Chats } from "./chats.ts"
+import { whoseRights, worksFor } from "./handing.ts"
 import { unread } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 import type { Tasks } from "./tasks.ts"
@@ -14,8 +15,8 @@ import type { Tasks } from "./tasks.ts"
 type Shown = Extract<Did, { kind: "approval" }>
 /** `value`: exactly what it is for, never a pattern. Several sites have a space between them, and each is allowed by itself. `title`: what the person reads. `may`: which kinds of yes there are, besides no. */
 export type Question = { of: Shown["of"]; value: string; title: string; may: Shown["may"]; later?: Later }
-/** `part`: the call in the answer that asked. `what`: all that is needed to do it without that answer. `command`: what the person is shown of it. */
-export type Later = { part: number; what: object; command: string }
+/** `part`: the call in the answer that asked. `what`: all that is needed to do it without that answer. `command`: what the person is shown of it, and `boxed`: whether it can change nothing but its own folder. */
+export type Later = { part: number; what: object; command: string; boxed?: true }
 export type Said = Shown["may"][number] | "declined" | "withdrawn"
 /** Why everything ends when the server does. What waits for the person then isn't taken back. */
 export const closing = new Error("The server stops")
@@ -32,7 +33,14 @@ export const askPerson = (approvals: Approvals, tasks: Pick<Tasks, "holds" | "pl
   return said
 }
 
-export function openApprovals(chats: Chats, now: () => number = Date.now) {
+/** Once a question is answered, what was forgotten goes from it, also from what it says: a site, or a file's name. */
+export const emptyAnswered = (db: Db, id: string): void => {
+  db.prepare(`UPDATE approvals SET value = '', later = NULL, title = CASE WHEN of IN ('command', 'site', 'file') AND instr(title, ' wants to ') THEN substr(title, 1, instr(title, ' wants to ') - 1) || iif(of = 'file', ' wants to give a site a file.', ' wants to run a command.') ELSE title END
+    WHERE id = ? AND goes = 1 AND answer IS NOT NULL`).run(id)
+}
+
+/** `level`: how far commands really go here, of what is saved for a bot. */
+export function openApprovals(chats: Chats, now: () => number = Date.now, level: (a: Access, saved: Bot["commands"]) => Bot["commands"] = (_, saved) => saved) {
   /** By space and ID. One that is open and isn't here waited when the server stopped. */
   const waiting = new Map<string, { end: (said: Said) => void }>()
   const key = (a: Access, id: string) => `${a.space}/${id}`
@@ -42,10 +50,14 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
   const isOpen = (a: Access, r: Row) => r.answer === null && (r.later !== null || waiting.has(key(a, r.id)))
   /** A task's name is looked up, since it can change or be forgotten. */
   const titled = (db: Db, r: Row) => { const t = r.of === "resume" && db.prepare("SELECT title FROM chats WHERE id = ?").get(r.value); return t ? `“${titleFor(db, r.value, t.title as string)}” was stopped. Let it go on?` : r.title }
+  const whatOf = (r: Row, { command, boxed, what }: Later): { command?: string; boxed?: true; web?: true } => ({ ...(r.of !== "command" ? { command } : boxed ? { command, boxed } : {}), ...((r.of === "site" || r.of === "command") && (what as { web?: true }).web ? { web: true } : {}) })
   const shown = (a: Access, r: Row): Shown => ({
     kind: "approval", id: r.id, of: r.of, value: r.value, title: titled(chats.open(a), r), may: JSON.parse(r.may) as Shown["may"],
-    ...(r.later !== null && r.of !== "command" ? { command: (JSON.parse(r.later) as Later).command } : {}), answer: r.answer ?? (isOpen(a, r) ? "open" : "withdrawn"),
+    ...giverOf(chats.open(a), r),
+    ...(r.later === null ? {} : whatOf(r, JSON.parse(r.later) as Later)), answer: r.answer ?? (isOpen(a, r) ? "open" : "withdrawn"),
   })
+  /** The bot that the work is for, if that is another one: a yes for good is then for these two alone. */
+  const giverOf = (db: Db, r: Row): { giver?: string } => { const giver = r.of === "resume" || r.of === "doubt" ? null : worksFor(db, r.chat)?.giver; return giver ? { giver } : {} }
   const each = (of: Shown["of"], value: string) => (of === "site" ? value.split(" ") : [value])
   chats.showsDid("approval", (a, id) => { const r = find(chats.open(a), id); return r && shown(a, r) })
 
@@ -55,8 +67,13 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
     return rest.reduce((all, x) => (all && x ? (x === "chat" ? x : all) : undefined), first)
   }
   function one(a: Access, chat: string, of: Shown["of"], value: string): "chat" | "always" | undefined {
-    const row = chats.open(a).prepare(`SELECT g.chat FROM allowed g JOIN chats c ON c.bot = g.bot WHERE c.id = ?1 AND g.of = ?2 AND g.value = ?3 AND (g.chat = ?1 OR g.chat IS NULL) ORDER BY g.chat IS NULL DESC LIMIT 1`).get(chat, of, value)
-    return row && (row.chat === null ? "always" : "chat")
+    const db = chats.open(a), has = db.prepare("SELECT 1 FROM allowed WHERE bot = ? AND of = ? AND value = ? AND chat IS ? AND giver IS ?"), { bot: own, giver = null } = worksFor(db, chat) ?? {}
+    if (own && giver && has.get(own, of, value, null, giver)) return "always"
+    if (of === "browser") return own && whoseRights(db, chat, of).length === 1 ? "always" : undefined
+    // For work that another bot handed over, each of the two that would have to ask needs its own, unless the person said it for both.
+    const needs = whoseRights(db, chat, "commands").filter((bot) => { const now = level(a, chats.bot(a, bot).commands); return of === "command" ? now === "ask" : of === "site" ? now === "contained" : bot === own })
+    if (own && (needs.length ? needs : [own]).every((bot) => has.get(bot, of, value, null, null))) return "always"
+    return own && has.get(own, of, value, chat, null) ? "chat" : undefined
   }
 
   /** What it may do is part of what the apps show of a bot. */
@@ -69,14 +86,15 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
     const said: Said = r.goes && (answered === "chat" || answered === "always") ? "once" : answered
     db.prepare("UPDATE approvals SET answer = ?, at = ? WHERE id = ?").run(said, now(), id)
     if (said === "chat" || said === "always") {
-      for (const v of each(r.of, r.value)) db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, title, at) VALUES (?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, v, r.title, now())
+      const giver = said === "always" ? giverOf(db, r).giver ?? null : null
+      for (const v of each(r.of, r.value)) db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, title, at, giver) VALUES (?, ?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, v, r.title, now(), giver)
       news(db, r.bot)
     }
     unread(db, r.message, false, now())
     showAgain(db, id)
     const does = w ? undefined : late.get(r.of), after = does?.(a, db, r, said)
     if (does && !after) db.prepare("UPDATE approvals SET answer = 'withdrawn' WHERE id = ?").run(id)
-    db.prepare("UPDATE approvals SET value = '', later = NULL WHERE id = ? AND goes = 1").run(id)
+    emptyAnswered(db, id)
     return () => {
       waiting.delete(key(a, id))
       chats.saved(a.space)
@@ -150,22 +168,30 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
       const db = chats.open(a), done = open(db).filter((r) => r.chat === chat && !waiting.has(key(a, r.id))).map((r) => settling(a, db, r.id, "withdrawn"))
       return () => { for (const f of done) f?.() }
     },
-    /** What a bot asked about something that the person just decided anew. */
+    /** What a bot asked about something that the person just decided anew, and what another one asked for its work. */
     withdrawOf(a: Access, bot: string, kinds: Shown["of"][]): void {
-      for (const r of open(chats.open(a))) if (r.bot === bot && kinds.includes(r.of)) settle(a, r.id, "withdrawn")
+      const db = chats.open(a)
+      for (const r of open(db)) if (kinds.includes(r.of) && (r.bot === bot || worksFor(db, r.chat)?.giver === bot)) settle(a, r.id, "withdrawn")
+    },
+    /** An exception was made between two bots, so nobody waits for a yes to the same. */
+    allowedNow(a: Access): void {
+      for (const r of open(chats.open(a))) if (r.of === "browser" && allowed(a, r.chat, r.of, r.value)) settle(a, r.id, "once")
     },
     /** What they said last of something, if they did. */
     said: (a: Access, of: Shown["of"], value: string): Said | undefined => chats.open(a).prepare("SELECT answer FROM approvals WHERE of = ? AND value = ? AND answer IS NOT NULL AND answer <> 'withdrawn' ORDER BY at DESC, rowid DESC LIMIT 1").get(of, value)?.answer as Said | undefined,
-    /** What a bot may do without asking. `chat`: only in some of its chats. */
-    always: (a: Access, bot: string): { of: Shown["of"]; value: string; title: string; chat: boolean }[] => {
+    /** What a bot may do without asking. `chat`: only in some of its chats. `giver`: only in what that bot hands over. */
+    always: (a: Access, bot: string): { of: Shown["of"]; value: string; title: string; chat: boolean; giver?: string }[] => {
       chats.bot(a, bot)
-      return chats.open(a).prepare("SELECT of, value, title, min(chat IS NOT NULL) AS chat FROM allowed WHERE bot = ? GROUP BY of, value ORDER BY of, value").all(bot).map((r) => ({ ...r, chat: r.chat === 1 })) as never
+      return chats.open(a).prepare("SELECT of, value, title, min(chat IS NOT NULL) AS chat, giver FROM allowed WHERE bot = ? GROUP BY of, value, giver ORDER BY of, value, giver").all(bot).map(({ giver, ...r }) => ({ ...r, chat: r.chat === 1, ...(giver === null ? {} : { giver }) })) as never
     },
     /** Also where it was said for one chat only. */
-    takeBack(a: Access, bot: string, of: string, value: string): void {
+    takeBack(a: Access, bot: string, of: string, value: string, giver: string | null = null): void {
       chats.bot(a, bot)
       const db = chats.open(a)
-      transaction(db, () => { if (db.prepare("DELETE FROM allowed WHERE bot = ? AND of = ? AND value = ?").run(bot, of, value).changes) news(db, bot) })
+      transaction(db, () => {
+        const gone = db.prepare("DELETE FROM allowed WHERE bot = ? AND of = ? AND value = ? AND giver IS ?").run(bot, of, value, giver)
+        if (gone.changes) news(db, bot)
+      })
       chats.saved(a.space)
     },
   }

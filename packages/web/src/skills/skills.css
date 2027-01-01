@@ -1,0 +1,56 @@
+/* The page for skills, one skill, and skills in a chat. */
+.skills, .one-skill, .skill-form { display: grid; gap: 22px; padding: 6px 0 28px; }
+.skills > .muted, .skill-form > .muted, .one-skill header p { max-width: 62ch; overflow-wrap: anywhere; }
+.one-skill, .skill-form { gap: 28px; }
+.one-skill > *, .skill-form > *, .skills > * { min-width: 0; }
+.one-skill section:not(.turn), .skill-form section, .one-skill header, .skill-form header { display: grid; gap: 10px; min-width: 0; }
+.one-skill .lead, .skill-form .lead { padding: 0; overflow-wrap: anywhere; }
+.skill-sort { position: relative; flex: none; max-width: 50%; }
+.skill-list { display: grid; gap: 4px; margin: 0 -10px; }
+.skill-list li { content-visibility: auto; contain-intrinsic-size: auto 92px; }
+.skill-list .skill { display: grid; gap: 3px; padding: 11px 10px; }
+.skill-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; overflow-wrap: anywhere; color: var(--ink); }
+.skill-name .state { margin: 0; font-size: 0.875rem; }
+.skill-what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--ink); font-weight: 400; }
+.skill-list .small { font-weight: 400; overflow-wrap: anywhere; }
+.skill-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.skill-needs { padding: 10px 14px; border-radius: calc(10px * var(--k)); background: var(--raised); max-width: 62ch; }
+.skill-text { padding: 16px 18px; border-radius: calc(12px * var(--k)); background: var(--raised); min-width: 0; }
+.skill-raw { margin: 6px 0; padding: 12px 14px; max-height: 24rem; overflow: auto; border-radius: calc(10px * var(--k)); background: var(--raised); font: 0.8125rem/1.6 ui-monospace, "Cascadia Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.skill-bots { display: grid; gap: 2px; }
+.skill-bots li { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+.skill-bots li > span:not(.face) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.skill-bots .switch[aria-disabled="true"] { opacity: 0.5; }
+.skill-files { display: grid; gap: 2px; margin: 0 -10px; }
+.skill-files .slide { padding: 0 10px; }
+.skill-files .buttons { padding: 6px 0 12px; }
+.skill-files .words { flex: 1; min-width: 0; text-align: start; overflow-wrap: anywhere; }
+.skill-files .pick .icon { transition: rotate 0.2s; rotate: calc(-90deg * var(--way)); }
+.skill-files .pick[aria-expanded="true"] .icon { rotate: none; }
+.skill-paths li { display: flex; justify-content: space-between; gap: 16px; }
+.skill-paths span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.skill-paths span:last-child { flex: none; }
+.skill-form .short { min-height: 0; }
+.skill-look:focus { outline: 0; }
+.skill-ask { display: grid; gap: 12px; max-width: 62ch; }
+.skill-drop { display: grid; justify-items: center; gap: 14px; padding: 34px 18px; border: 1.5px dashed var(--edge); border-radius: calc(16px * var(--k)); text-align: center; transition: background-color 0.14s, border-color 0.14s; }
+.skill-drop .buttons { justify-content: center; }
+.skill-drop > .icon { color: var(--muted); }
+.skill-drop[data-over] { background: var(--raised); border-color: var(--turn-text); }
+
+/* In the message box, and with a message. */
+.slash { position: absolute; z-index: 20; inset-inline: -1.5px; bottom: calc(100% + 8px); max-height: 280px; overflow: auto; padding: 6px; border-radius: calc(12px * var(--k)); background: var(--menu); box-shadow: var(--shadow); isolation: isolate; transform-origin: 40px 100%; }
+.slash .pick { display: grid; gap: 1px; padding: 8px 10px; color: var(--ink); cursor: pointer; }
+.slash .pick:hover, .slash [data-chosen]::before { background: var(--menu-pick); }
+.slash .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 400; }
+.slash > p { padding: 8px 10px; }
+.picked { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px 0; }
+.picked li, .with-skill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 0 10px; border-radius: calc(8px * var(--k)); background: var(--raised-more); font-size: 0.875rem; font-weight: 500; }
+.picked li { padding-inline-end: 2px; }
+.picked li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picked button { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: inherit; color: var(--muted); }
+.picked button:hover { color: var(--ink); }
+.with-skills { justify-self: end; max-width: 84%; padding-top: 6px; overflow-wrap: anywhere; }
+.skill-card-text { max-height: 16rem; overflow: auto; }
+@media (max-width: 760px) { .picked li { min-height: 44px; } .picked button { width: 44px; height: 44px; } }
+@media (forced-colors: active) { .slash, .picked li, .skill-text, .skill-raw, .skill-needs { border: 1px solid ButtonBorder; } }

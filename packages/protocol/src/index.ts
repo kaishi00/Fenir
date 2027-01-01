@@ -6,6 +6,7 @@ import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
 export * from "./app.ts"
 export * from "./asks.ts"
 export * from "./browser.ts"
+export * from "./code.ts"
 export { charts, nameDrawings, readChart, type Chart } from "./chart.ts"
 export * from "./media.ts"
 export * from "./schedules.ts"
@@ -31,6 +32,8 @@ export type Command = {
   id: string; space: string; job: string
   command: string; shell: "bash" | "powershell"
   level: Level; hosts: string[]; timeoutMs: number
+  /** Contained, it reaches every site outside the home too, and not only `hosts`. */
+  web?: true
   /** Networks that are home besides those the runner sees for itself, as Fenir's owner says. */
   home?: string[]
   /** Opens Fenir's administration while the command runs, for one whose bot may administer Fenir. Only ever on its way to a runner. */
@@ -83,6 +86,7 @@ export function parseCommand(x: unknown): Command {
     level: oneOf(c.level, "level", ["contained", "ask", "trusted"]),
     hosts: list(c.hosts, "hosts", (h) => text(h, "host")),
     timeoutMs: integer(c.timeoutMs, "timeoutMs", 1, 2 ** 31 - 1), // the longest a timer can wait, 24 days
+    ...(c.web === true ? { web: true as const } : {}),
     ...(c.home === undefined ? {} : { home: list(c.home, "home", (n) => text(n, "network")) }),
     ...(c.key === undefined ? {} : { key: text(c.key, "key") }),
     ...(c.portion === undefined ? {} : { portion: parsePortion(c.portion) }),

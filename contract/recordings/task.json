@@ -1164,6 +1164,430 @@
      }
     }
    ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-3/messages",
+    "body": {
+     "id": "message-6",
+     "text": "/learn"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-6",
+     "chat": "chat-3",
+     "n": 28,
+     "created": 1767604380000,
+     "text": "/learn",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-24",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-3",
+       "n": 28,
+       "created": 1767604380000,
+       "text": "/learn",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-25",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 30,
+       "title": "Compare boilers",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604020000,
+       "active": 1767604380000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604020001,
+       "answered": 1767604020001,
+       "task": {
+        "from": "chat-2",
+        "goal": "slow The first one is cheaper to run.",
+        "state": "queued",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 28,
+        "ended": null,
+        "last": "The first one is cheaper to run.",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-26",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 31,
+       "title": "Compare boilers",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604020000,
+       "active": 1767604380000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604020001,
+       "answered": 1767604020001,
+       "task": {
+        "from": "chat-2",
+        "goal": "slow The first one is cheaper to run.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 28,
+        "ended": null,
+        "last": "The first one is cheaper to run.",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-27",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 32,
+       "title": "Compare boilers",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604020000,
+       "active": 1767604380000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767604020001,
+       "answered": 1767604020001,
+       "task": {
+        "from": "chat-2",
+        "goal": "slow The first one is cheaper to run.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 155,
+        "ended": null,
+        "last": "The first one is cheaper to run.",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-28",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-7",
+       "chat": "chat-3",
+       "n": 33,
+       "created": 1767604380001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-29",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 34,
+       "title": "Compare boilers",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604020000,
+       "active": 1767604380000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767604020001,
+       "answered": 1767604020001,
+       "task": {
+        "from": "chat-2",
+        "goal": "slow The first one is cheaper to run.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 155,
+        "ended": null,
+        "last": "The first one is cheaper to run.",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-7",
+      "at": 0,
+      "text": "/lear"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-7",
+      "at": 5,
+      "text": "n"
+     }
+    },
+    {
+     "place": "place-30",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-7",
+       "chat": "chat-3",
+       "n": 35,
+       "created": 1767604380001,
+       "text": "/learn",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "said": [
+        0,
+        8
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-31",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 36,
+       "title": "Compare boilers",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604020000,
+       "active": 1767604380000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767604020001,
+       "answered": 1767604020001,
+       "task": {
+        "from": "chat-2",
+        "goal": "slow The first one is cheaper to run.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 50,
+        "ended": null,
+        "last": "/learn",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    },
+    {
+     "place": "place-32",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-7",
+       "chat": "chat-3",
+       "n": 37,
+       "created": 1767604380001,
+       "text": "/learn",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "end_task",
+         "of": null,
+         "started": 1767604380000
+        }
+       },
+       "said": [
+        0,
+        8
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-33",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-7",
+       "chat": "chat-3",
+       "n": 38,
+       "created": 1767604380001,
+       "text": "/learn",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        8
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-34",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-7",
+       "chat": "chat-3",
+       "n": 40,
+       "created": 1767604380001,
+       "text": "/learn",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 2,
+         "cached": 0
+        }
+       },
+       "work": {
+        "tools": [
+         {
+          "tool": "end_task",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        8
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-35",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 41,
+       "title": "Compare boilers",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604020000,
+       "active": 1767604380000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604020001,
+       "answered": 1767604380001,
+       "task": {
+        "from": "chat-2",
+        "goal": "slow The first one is cheaper to run.",
+        "state": "done",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 50,
+        "ended": 1767604380000,
+        "last": "/learn",
+        "group": null,
+        "waits": []
+       }
+      }
+     }
+    }
+   ]
   }
  ]
 }

@@ -7,7 +7,7 @@ import type { Choice, ModelRef } from "@fenir/protocol"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { added, contextOf, total, type For, type Parts } from "../context.ts"
-import { forgotIn, readable } from "../memory/readable.ts"
+import { changesIn, forgotIn, readable } from "../memory/readable.ts"
 import { withoutSecrets } from "../memory/secrets.ts"
 import type { Boundary as Memory } from "../memory/boundary.ts"
 import type { Models } from "../models.ts"
@@ -217,7 +217,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
 
   /** Makes one summary, in as many requests as it takes. Whether it was made. */
   async function summarize(a: Access, chat: string, job: Job, signal: AbortSignal): Promise<boolean> {
-    const { db, ref, l } = job, end = job.cover[0]!.upto, forgot = forgotIn(db, chat), { bot } = chats.get(a, chat)
+    const { db, ref, l } = job, end = job.cover[0]!.upto, forgot = forgotIn(db, chat), changes = changesIn(db, chat), { bot } = chats.get(a, chat)
     const picked = readerOr(a, ref), reads = limitsOf(db, picked, models.known(a, picked)).room < leastRoom ? ref : picked
     /** Whether all that was read so far was also read for what is worth remembering. After a gap the rest isn't, so that it is all read later. */
     let whole = true
@@ -227,10 +227,10 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
       if (!found || !save({ memory, talk }, a, db, bot, { shown: beside!.shown, given: found, last: new Map([[chat, last]]), forgot }, now())) { whole = !beside; return }
       read(db, new Map([[chat, upto]]))
     }
-    /** Saves it, if all that it was made from is still there, and nothing was forgotten since. */
+    /** Saves it, if all that it was made from is still there, and since then nothing was forgotten and no skill in it changed. */
     const keep = (got: Got, beside: ReturnType<typeof besideOf>, from: Summary | undefined, tooMany: Draft["places"], before: Draft | undefined, read: { from: number; to: number }, covers: number | undefined, upto: number) => {
       const kept = transaction(chats.open(a), () => {
-        if (forgotIn(db, chat) !== forgot) { got.end("done"); return undefined }
+        if (changesIn(db, chat) !== changes) { got.end("done"); return undefined }
         const given = parse(got.text), draft = given && draftOf(db, chat, before, given, tooMany, read, l.most)
         const good = draft && (covers === undefined || add(db, chat, { id: got.id, upto: covers, ...draft }, from, now()))
         if (good) noticed(got.text, beside, read.to, upto)

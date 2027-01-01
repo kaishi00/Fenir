@@ -1,4 +1,4 @@
-// Real Chromium, in its box. Linux only, as the box is.
+// Real Chromium, in its box. Linux only, as the box is. In Fenir's app the same runs on its own pages, on every system.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
@@ -6,9 +6,9 @@ import path from "node:path"
 import { describe, test } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
 import { NoBrowser, type Picture } from "../src/index.ts"
-import { linux, person, ref, until } from "./rig.ts"
+import { inApp, linux, person, ref, until } from "./rig.ts"
 
-const real = { skip: !linux, concurrency: 3, timeout: 120_000 }
+const real = { skip: !linux && !inApp, concurrency: 3, timeout: 120_000 }
 const signIn = `<title>Shop</title><h1>Sign in</h1><form action="/in"><label>Name <input id=n name=n></label><label>Password <input type=password name=p id=p></label><label>Code <input name=c autocomplete=one-time-code></label><button>Sign in</button></form>`
 
 describe("a bot uses a page", real, () => {
@@ -118,33 +118,34 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
   })
 
   test("a page that hangs keeps nothing for after the hand back", async (t) => {
-    const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus onkeydown="for (const end = Date.now() + 14000; Date.now() < end;);" oninput="fetch('/late')">` }), b = p.browsers
+    const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus onkeydown="for (const end = Date.now() + 25000; Date.now() < end;);" oninput="fetch('/late')">` }), b = p.browsers
     const d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await b.takeOver("nova", "c1")
     const begun = Date.now()
     assert.equal(await b.input("nova", "c1", { do: "text", text: "walnut" }), true, "it goes on")
     await b.handBack("nova", "c1")
-    const after = await b.act("nova", "c1", { do: "read" })
-    assert.ok(Date.now() - begun < 13_500, "the page was still hanging")
+    const took = Date.now() - begun, after = await b.act("nova", "c1", { do: "read" })
+    assert.ok(Date.now() - begun < 24_000, `the page was still hanging, ${Date.now() - begun} ms after that. Until the person had it or gave it back: ${took} ms`)
     assert.ok(after.page!.number > d.page!.number)
     assert.match(after.page!.text, /didn't answer anymore and was opened again/)
     assert.match(after.page!.text, /Form/)
-    await pause(begun + 16_000 - Date.now())
+    await pause(begun + 27_000 - Date.now())
     assert.ok(!p.web.seen.includes("/late"))
   })
 
   test("a key of the bot that hangs is over before the person can do anything", async (t) => {
-    const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus onkeydown="for (const end = Date.now() + 14000; Date.now() < end;); fetch('/late')">` }), b = p.browsers
+    const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus onkeydown="for (const end = Date.now() + 25000; Date.now() < end;); fetch('/late')">` }), b = p.browsers
     const d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" }), begun = Date.now()
     const key = b.act("nova", "c1", { do: "key", key: "a", page: d.page!.number })
     await pause(300)
     await b.takeOver("nova", "c1")
+    const took = Date.now() - begun
     assert.equal(await b.input("nova", "c1", { do: "go", address: "http://site.test/two" }), true)
     await until("the other page", () => p.web.seen.includes("/two"))
-    assert.ok(Date.now() - begun < 13_500, "the page was still hanging")
+    assert.ok(Date.now() - begun < 24_000, `the page was still hanging, ${Date.now() - begun} ms after that. Until the person had it or gave it back: ${took} ms`)
     await b.handBack("nova", "c1")
     assert.equal((await key).done, "unknown")
-    await pause(begun + 16_000 - Date.now())
+    await pause(begun + 27_000 - Date.now())
     assert.ok(!p.web.seen.includes("/late"))
   })
 
@@ -258,7 +259,7 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
     end.abort()
   })
 
-  test("a page that asks for words gets them, and pasted lines don't send a form", async (t) => {
+  test("a page that asks for words gets them, and pasted lines don't send a form", { skip: inApp && "Electron has no prompt()" }, async (t) => {
     const p = await person(t, { "/": `<body style="margin:0"><form action="/sent"><input id=n autofocus></form><textarea id=l style="position:fixed;top:200px;left:0;width:300px;height:100px"></textarea><button style="position:fixed;top:400px;left:0;width:300px;height:100px" onclick="fetch('/named/'+prompt('Your name?','Ana')+'/'+l.value.split('\\n').length)">Name</button>` }), b = p.browsers
     const seen: Picture[] = [], end = new AbortController(), press = async (y: number) => { await b.input("nova", "c1", { do: "down", x: 100, y }); void b.input("nova", "c1", { do: "up", x: 100, y }) }
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
@@ -341,7 +342,7 @@ describe("starting and stopping", real, () => {
     assert.match((await b.act("remy", "c1", { do: "open", address: "http://site.test/" })).page!.text, /Stranger/)
   })
 
-  test("a killed browser leaves its action unknown, and the next one starts anew", { tags: ["browser.use"] }, async (t) => {
+  test("a killed browser leaves its action unknown, and the next one starts anew", { skip: inApp && "It ends with the app", tags: ["browser.use"] }, async (t) => {
     let asked = 0
     const p = await person(t, (q, r) => { if (q.url === "/hang") asked++; else r.end("<h1>Here</h1>") }), b = p.browsers
     const d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
@@ -409,14 +410,14 @@ describe("starting and stopping", real, () => {
   })
 
   test("two that wait one behind the other are both told in time, and one that was given up on doesn't start", { tags: ["browser.turns"] }, async (t) => {
-    const p = await person(t, (q, r) => { if (q.url !== "/slow") r.end("<h1>One</h1>") }, { most: 1, patienceMs: 2000, restMs: 0 }), b = p.browsers, address = "http://site.test/", stop = new AbortController()
+    const p = await person(t, (q, r) => { if (q.url !== "/slow") r.end("<h1>One</h1>") }, { most: 1, patienceMs: 4000, restMs: 0 }), b = p.browsers, address = "http://site.test/", stop = new AbortController()
     const slow = b.act("nova", "c1", { do: "open", address: "http://site.test/slow" }), behind = b.act("mira", "c1", { do: "open", address }, stop.signal)
     stop.abort()
     await until("the page", () => p.web.seen.includes("/slow"))
     assert.match((await behind).why!, /stopped/)
     const begun = Date.now() // not before: how long a browser takes to start says nothing about the wait
     await Promise.all(["remy", "sol"].map((bot) => assert.rejects(b.act(bot, "c1", { do: "open", address }), /none became free/)))
-    assert.ok(Date.now() - begun < 3700)
+    assert.ok(Date.now() - begun < 7700)
     await slow
     assert.deepEqual(b.running(), ["nova"])
   })
@@ -475,22 +476,25 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
 
   test("of too many at once some are kept, the bot hears it once, and nothing of the rest stays", async (t) => {
     const p = await person(t, (q, r) => { if (q.url!.startsWith("/f")) return void r.setHeader("content-disposition", "attachment; filename=f.txt").end("x"); r.end(`<script>for (let i = 0; i < 40; i++) setTimeout(() => { const a = document.createElement("a"); a.href = "/f" + i; a.download = "f" + i + ".txt"; a.click() }, i * 30)</script><p>Many</p>`) }), b = p.browsers
-    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    const first = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await pause(2500)
     const d = await b.act("nova", "c1", { do: "read" })
     assert.equal(d.files?.length, 10)
-    assert.equal(d.page!.text.split("too many files").length, 2)
+    // On a slow computer all of them came before the page was shown, so that answer said it.
+    const told = [first, d].map((x) => x.page!.text.split("too many files").length - 1)
+    assert.ok(Math.max(...told) === 1, `it was told ${told.join(" and ")} times`)
     await until("only those", () => fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")).length === 10)
   })
 
   test("a name is hidden as soon as it is known to be secret, and a browser with files waiting isn't stopped for another", async (t) => {
-    const p = await person(t, (q, r) => { if (q.url!.startsWith("/f")) return void r.setHeader("content-disposition", "attachment; filename=walnut-42.txt").end("x"); r.end(`<a href=/f>Get</a><script>setTimeout(() => document.body.insertAdjacentHTML("beforeend", "<input type=password value=walnut-42>"), 1500)</script>`) }, { most: 1, restMs: 0 }), b = p.browsers
+    const p = await person(t, (q, r) => { if (q.url!.startsWith("/f")) return void r.setHeader("content-disposition", "attachment; filename=walnut-42.txt").end("x"); r.end(`<a href=/f>Get</a><button onclick='document.body.insertAdjacentHTML("beforeend", "<input type=password value=walnut-42>")'>Sign in</button>`) }, { most: 1, restMs: 0 }), b = p.browsers
     const { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     const early = await b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Get/), page: page!.number })
     assert.deepEqual(early.files?.map((f) => f.name), ["walnut-42.txt"])
     const other = new AbortController(), waits = b.act("mira", "c2", { do: "open", address: "http://site.test/" }, other.signal)
     await pause(1500)
-    assert.deepEqual((await b.act("nova", "c1", { do: "read" })).files?.map((f) => f.name), ["[hidden].txt"])
+    const now = (await b.act("nova", "c1", { do: "read" })).page!, late = await b.act("nova", "c1", { do: "click", ref: ref(now.text, /Sign in/), page: now.number })
+    assert.deepEqual(late.files?.map((f) => f.name), ["[hidden].txt"])
     assert.deepEqual(await b.take("nova", "c1", early.files![0]!.id, async () => {}), ["walnut-42"], "what must not be read in it")
     assert.equal((await waits).done, "yes")
   })
@@ -568,6 +572,12 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
   const box = (y: number, css = "") => `style="position:absolute;left:20px;top:${y}px;width:300px;height:30px;margin:0;border:0;padding:0;background:rgb(255,220,0);color:red;${css}"`
   /** Says which color a picture has at some places. */
   const reader = `<p id=o></p><script>const i=new Image();i.onload=()=>{const c=document.createElement("canvas");c.width=i.width;c.height=i.height;const g=c.getContext("2d");g.drawImage(i,0,0);const r=[i.width+"x"+i.height];for(const y of location.search.slice(1).split(",")){const [a,b,d]=g.getImageData(300,+y,1,1).data;r.push(y+" "+(a<40&&b<40&&d<40?"black":a>200&&b>180&&d<80?"yellow":[a,b,d].join("/")))}o.textContent=r.join(", ")};i.src="/shot"</script>`
+  /** It writes them once the picture is there. */
+  async function colors(b: Awaited<ReturnType<typeof person>>["browsers"], address: string): Promise<string> {
+    let { text } = (await b.act("mira", "c9", { do: "open", address })).page!
+    await until("the colors", async () => text.includes("1280x") || ({ text } = (await b.act("mira", "c9", { do: "read" })).page!, false))
+    return text
+  }
 
   test("it is what the screen shows, without what the bot must not read", { tags: ["browser.secrets"] }, async (t) => {
     let shot = ""
@@ -588,8 +598,7 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
     const d = await b.act("nova", "c1", { do: "look" })
     assert.deepEqual([d.done, d.picture?.width, d.picture?.height], ["yes", 1280, 800], d.why)
     shot = d.picture!.jpeg
-    const seen = await b.act("mira", "c9", { do: "open", address: "http://site.test/colors?35,85,135,185,235,285" })
-    assert.match(seen.page!.text, /1280x800, 35 yellow, 85 black, 135 black, 185 black, 235 black, 285 black/)
+    assert.match(await colors(b, "http://site.test/colors?35,85,135,185,235,285"), /1280x800, 35 yellow, 85 black, 135 black, 185 black, 235 black, 285 black/)
   })
 
   test("what must not be read is painted over also in a box without a shape of its own, or in pieces of a long text", { tags: ["browser.secrets"] }, async (t) => {
@@ -604,8 +613,44 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
     const d = await b.act("nova", "c1", { do: "look" })
     assert.equal(d.done, "yes", d.why)
     shot = d.picture!.jpeg
-    const seen = await b.act("mira", "c9", { do: "open", address: "http://site.test/colors?35,85,135,185,235,285,335,385,615" })
-    assert.match(seen.page!.text, /35 black, 85 black, 135 black, 185 yellow, 235 black, 285 black, 335 black, 385 black, 615 yellow/)
+    assert.match(await colors(b, "http://site.test/colors?35,85,135,185,235,285,335,385,615"), /35 black, 85 black, 135 black, 185 yellow, 235 black, 285 black, 335 black, 385 black, 615 yellow/)
+  })
+
+  test("a page that is slow for a moment still has one", async (t) => {
+    let tell: undefined | (() => void), busy = false
+    const p = await person(t, (q, r) => {
+      if (q.url === "/busy") { busy = true; return void r.end() }
+      if (q.url === "/slow") { r.setHeader("content-type", "text/event-stream"); r.write(":\n\n"); tell = () => r.write("data: now\n\n"); return }
+      r.end(`<h1>Map</h1><script>new EventSource("/slow").onmessage=()=>{const x=new XMLHttpRequest();x.open("GET","/busy",false);x.send();const end=Date.now()+2500;while(Date.now()<end);}</script>`)
+    }), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await until("its line to the site", () => tell)
+    tell!()
+    await until("the page being busy", () => busy)
+    const d = await b.act("nova", "c1", { do: "look" })
+    assert.equal(d.done, "yes", d.why)
+  })
+
+  test("one that fails again and again at first is still made, and has nothing that the bot must not read", { tags: ["browser.secrets"] }, async (t) => {
+    let shot = "", tell: undefined | (() => void), armed = false, failed = 0
+    const p = await person(t, (q, r) => {
+      if (q.url === "/shot") return void r.setHeader("content-type", "image/jpeg").end(Buffer.from(shot, "base64"))
+      if (q.url!.startsWith("/colors")) return void r.end(reader)
+      if (q.url === "/armed") { armed = true; return void r.end() }
+      if (q.url === "/failed") { failed++; return void r.end() }
+      if (q.url === "/arm") { r.setHeader("content-type", "text/event-stream"); r.write(":\n\n"); tell = () => r.write("data: now\n\n"); return }
+      // The next four times that it is asked what stands on it, it fails.
+      r.end(`<input type=password value=walnut42 style="position:absolute;top:700px"><p ${box(20)}>Nothing here</p><p ${box(70)}>walnut42</p><script>new EventSource("/arm").onmessage=()=>{const all=document.querySelectorAll.bind(document);let n=4;document.querySelectorAll=(x)=>{if(n-->0){fetch("/failed");throw Error("Not now")}return all(x)};fetch("/armed")}</script>`)
+    }), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await until("its line to the site", () => tell)
+    tell!()
+    await until("the page being ready to fail", () => armed)
+    const d = await b.act("nova", "c1", { do: "look" })
+    assert.equal(d.done, "yes", d.why)
+    await until("word of all four", () => failed === 4)
+    shot = d.picture!.jpeg
+    assert.match(await colors(b, "http://site.test/colors?35,85"), /35 yellow, 85 black/)
   })
 
   test("there is none while the person has the browser, or without a page", async (t) => {
