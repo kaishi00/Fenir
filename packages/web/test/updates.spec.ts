@@ -13,7 +13,31 @@ test.describe("updates", { tag: "@update.choose" }, () => {
     await expect(page.getByText("Fenir 1.4.0 waits")).toBeVisible()
     await page.getByRole("button", { name: "Don’t install it yet" }).click()
     await expect(page.getByText("Fenir 1.4.0 is ready")).toBeVisible()
-    expect(asked).toEqual([{ update: "idle" }, { update: "not" }])
+    expect(asked).toEqual([{ update: "idle", version: "1.4.0" }, { update: "not" }])
+  })
+  test("after one that failed or couldn’t be downloaded, it says that and not that it is on its way", async ({ page, open }) => {
+    await newer(page, { failed: "back" })
+    await open("sign-in", at)
+    await expect(page.getByText("It was tried and didn’t start")).toBeVisible()
+    await expect(page.getByRole("button", { name: "Update", exact: true })).toBeVisible()
+    await newer(page, { asked: true, problem: "answered 500" })
+    await page.reload()
+    await expect(page.getByText("It couldn’t be downloaded. Fenir tries again.")).toBeVisible()
+  })
+  test("hours that were chosen elsewhere stay as they are until other ones are chosen here", async ({ page, open }) => {
+    const hours = { alone: true, from: "03:00", to: "05:00", zone: "Asia/Tokyo", soon: 15, copies: 7, aside: 30 }, asked = await newer(page, { hours })
+    await open("sign-in", at)
+    await expect(page.getByText("as the clocks are in Asia/Tokyo")).toBeVisible()
+    const change = async (label: string, value: string) => {
+      await page.getByRole("button", { name: "Change the hours and how long copies stay" }).click()
+      await page.getByLabel(label).fill(value)
+      await page.getByRole("button", { name: "Save", exact: true }).click()
+      await expect(page.getByText("Saved")).toBeVisible()
+    }
+    await change("Days to keep the copy from before an update", "3")
+    await change("It may begin from", "02:00")
+    const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
+    expect(asked).toEqual([{ hours: { ...hours, copies: 3 } }, { hours: { ...hours, copies: 3, from: "02:00", zone } }])
   })
   test("it updates by itself only after that was turned on, within hours of this place", async ({ page, open }) => {
     const asked = await newer(page)

@@ -20,9 +20,10 @@ export const cases: Cases = {
   "newer-change": async (h) => {
     const { ana, ben, gia } = h.people, { owner: { hours } } = await h.ok(ana.key, "GET", at)
     for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "PUT", at, { update: "now" })).status, 401)
-    for (const p of [ben, gia]) for (const body of [{ update: "now" }, { update: "idle" }, { hours: { ...hours, alone: true } }, {}]) assert.equal((await h.call(p.key, "PUT", at, body)).status, 409)
+    for (const p of [ben, gia]) for (const body of [{ update: "now" }, { update: "idle", version: "0.2.0" }, { hours: { ...hours, alone: true } }, {}]) assert.equal((await h.call(p.key, "PUT", at, body)).status, 409)
     for (const body of [{ update: "soon" }, { hours: { ...hours, zone: "Nowhere" } }, { hours: { ...hours, from: "3" } }, { hours: { ...hours, copies: 0 } }]) assert.equal((await h.call(ana.key, "PUT", at, body)).status, 400)
     assert.deepEqual((await h.ok(ana.key, "GET", at)).owner.hours, hours)
+    assert.equal((await h.call(ana.key, "PUT", at, { update: "now", version: "9.9.9" })).status, 409) // another one than they saw
     assert.equal((await h.ok(ana.key, "PUT", at, { hours: { ...hours, alone: true, copies: null } })).owner.hours.copies, null)
     await h.ok(ana.key, "PUT", at, { hours })
   },

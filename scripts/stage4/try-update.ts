@@ -38,7 +38,7 @@ if (what === "key") {
     const at = execFileSync("powershell.exe", ["-NoProfile", "-Command", "(Get-ScheduledTask -TaskPath '\\Fenir\\' -TaskName Server).Actions[0].WorkingDirectory"], { encoding: "utf8" }).trim()
     return (JSON.parse(fs.readFileSync(path.join(at, "release.json"), "utf8")) as { version: string }).version
   }
-  async function update(version: string, breaks: boolean, by = key): Promise<string> {
+  async function update(version: string, breaks: boolean, by = key, now = true): Promise<string> {
     const files = path.join(scratch!, `files-${version}`), name = `fenir-${version}-${system}`, folder = path.join(scratch!, name)
     fs.mkdirSync(files, { recursive: true })
     fs.cpSync(release!, folder, { recursive: true, verbatimSymlinks: true })
@@ -50,7 +50,7 @@ if (what === "key") {
     fs.rmSync(folder, { recursive: true, force: true })
     await list(version, "abc", files)
     const of = fs.readFileSync(path.join(files, "fenir.json"), "utf8"), before = said()?.at, wanted = path.join(files, "wanted.json")
-    fs.writeFileSync(wanted, JSON.stringify({ version, file, now: true, of, signature: signed(of, by) })) // what `ask` in apply.ts writes
+    fs.writeFileSync(wanted, JSON.stringify({ version, file, now, of, signature: signed(of, by) })) // what `ask` in apply.ts writes
     put(path.join(files, file), file)
     put(wanted, "wanted.json")
     for (const end = Date.now() + 360_000; ;) {
@@ -63,6 +63,8 @@ if (what === "key") {
   const was = installed()
   try {
     assert.equal(await update("0.0.2", false, generateKeyPairSync("ed25519").privateKey), "failed") // someone else's signature
+    assert.equal(installed(), was)
+    assert.equal(await update("0.0.2", false, key, false), "work") // nobody asked for it in this server, and by itself is off
     assert.equal(installed(), was)
     assert.equal(await update("0.0.3", true), "back")
     assert.deepEqual([installed(), (await house()).setUp], [was, true])

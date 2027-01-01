@@ -67,8 +67,8 @@ function copyData(from: string, to: string): void {
   sync(path.join(to, "spaces"))
   sync(to)
 }
-function roomFor(data: string, dir: string): void {
-  const needs = databases(data).reduce((n, [f]) => n + fs.statSync(path.join(data, f)).size, 0), { bavail, bsize } = fs.statfsSync(dir)
+function roomFor(data: string, dir: string, times = 1): void {
+  const needs = times * databases(data).reduce((n, [f]) => n + fs.statSync(path.join(data, f)).size, 0), { bavail, bsize } = fs.statfsSync(dir)
   if (bavail * bsize < needs * 1.1 + 2 ** 26) throw new Error(`There isn't enough room on the disk for a copy of everyone's data. It needs ${Math.ceil((needs * 1.1 + 2 ** 26) / 1e6)} MB.`)
 }
 
@@ -76,7 +76,7 @@ function roomFor(data: string, dir: string): void {
 export function makeCopy(dir: string, version: string, now = Date.now()): Copy {
   const copy: Copy = { id: randomUUID(), version, at: now, steps: stepsHere }, at = folderOf(dir, copy.id)
   for (const [f] of databases(dir)) settle(path.join(dir, f))
-  roomFor(dir, dir)
+  roomFor(dir, dir, 2) // the way back needs as much once more, and has to work then
   fs.mkdirSync(at, { recursive: true, mode: 0o700 })
   try {
     copyData(dir, path.join(at, "data"))
@@ -123,7 +123,18 @@ function stayAway(data: string, newer: string): void {
   } finally { db.close() }
 }
 
-/** By this the clock of reminders knows what came already, though the copy says that it is still to come. */
+/** What came since the copy doesn't come again, and what never did still does. False if the newer data can't say. */
+function cameSince(space: string, newer: string): boolean {
+  if (!exists(newer)) return false
+  const db = open(space, [])
+  try {
+    db.prepare("ATTACH ? AS newer").run(newer)
+    db.exec("INSERT INTO main.comings (schedule, due, state, more, at) SELECT schedule, due, 'skipped', more, at FROM newer.comings WHERE schedule IN (SELECT id FROM main.schedules) ON CONFLICT DO NOTHING; PRAGMA main.wal_checkpoint(TRUNCATE)")
+    return true
+  } catch { return false } finally { db.close() }
+}
+
+/** Where the newer data couldn't say what came, all until then counts as if it had. Nothing is done twice. */
 export const wentBack = "went-back"
 
 /**
@@ -140,8 +151,9 @@ export function goBack(dir: string, id: string, o: { ran: boolean; now?: number 
     for (const [f] of databases(dir)) { try { settle(path.join(dir, f)) } catch { /* a damaged one is set aside as it is */ } }
     if (o.ran) {
       stayAway(next, path.join(dir, "server.db"))
-      const db = open(path.join(next, "server.db"), [])
-      try { db.prepare("INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value").run(wentBack, String(now)) } finally { db.close() }
+      const unsure = spacesOf(next).filter((s) => !cameSince(path.join(next, "spaces", s, "space.db"), path.join(dir, "spaces", s, "space.db"))).length > 0, db = open(path.join(next, "server.db"), [])
+      if (unsure) try { db.prepare("INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value").run(wentBack, String(now)) } catch (e) { db.close(); throw e }
+      db.close()
     }
   } catch (e) { fs.rmSync(path.dirname(next), { recursive: true, force: true }); throw e }
   write(path.join(dir, "going-back.json"), { aside, keep: o.ran, at: now })

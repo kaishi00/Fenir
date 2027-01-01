@@ -1,7 +1,8 @@
 // When Fenir may update itself: only if the owner turned that on, within the hours they chose, and never into running work.
 import { bad, integer, object, text } from "@fenir/protocol"
 import { clockIn } from "../schedules/times.ts"
-import { isIdle, type Work } from "./work.ts"
+import type { Db } from "../storage.ts"
+import { isIdle, workIn, type Work } from "./work.ts"
 
 /**
  * What the owner chose. `from`, `to`: as a clock in `zone` shows it. `to` can be on the next day, and if both are the same, it is all day.
@@ -22,6 +23,10 @@ export function inHours({ from, to, zone }: Pick<Hours, "from" | "to" | "zone">,
   return from < to ? from <= at && at < to : at >= from || at < to
 }
 
+/** What is kept of it with the server's settings, as JSON. */
+export const kept = <T>(db: Db, name: string, first: T): T => { const v = db.prepare("SELECT value FROM settings WHERE name = ?").get(name)?.value as string | undefined; return v === undefined ? first : JSON.parse(v) as T }
+export const hoursOf = (db: Db): Hours => ({ ...atFirst, ...kept<Partial<Hours>>(db, "update-hours", {}) })
+
 /** "go", or what it waits for. */
 export type May = "go" | "off" | "hours" | "work" | "soon"
 /** `asked`: the owner pressed Update, so only the work counts. */
@@ -31,4 +36,9 @@ export function mayStart(work: Work, now: number, hours: Hours, asked = false): 
   if (!isIdle(work)) return "work"
   // Something that comes so soon would be late, or be cut off.
   return work.next !== null && work.next < now + hours.soon * 60_000 ? "soon" : "go"
+}
+/** The same for the one that was handed over, by what is in the server's folder. `db`: the server's own database there. */
+export function mayIn(db: Db, dir: string, now = Date.now()): May {
+  const asked = kept<string | null>(db, "update-asked", null), handed = kept<{ version: string } | null>(db, "update-handed", null)
+  return mayStart(workIn(dir, now), now, hoursOf(db), asked !== null && asked === handed?.version)
 }

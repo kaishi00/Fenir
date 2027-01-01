@@ -27,8 +27,31 @@ function Stop-Fenir {
     Start-Sleep 1
   }
 }
-# The version before an update: its folder, its tasks and the copy of everyone's data that it made.
+# The version before an update: its folder, its tasks and the copy of everyone's data that it made. Also in a file until the new one runs, for when that is cut off.
 $before = $null
+$trying = Join-Path $programs 'trying.json'
+function Test-Answers($seconds) {
+  for ($i = 0; $i -lt $seconds; $i++) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "$at/v1/house" | Out-Null; return $true } catch { Start-Sleep 1 } }
+  $false
+}
+function Restore-Before {
+  Stop-Fenir
+  & (Join-Path $before.app 'node.exe') $before.change back $data $before.copy | Out-Null
+  if ($LASTEXITCODE) { throw "$why`nEveryone's data couldn't be put back. The copy is in $data\copies\$($before.copy), and the version before in $($before.app)." }
+  foreach ($task in $before.tasks) { Register-ScheduledTask -TaskPath '\Fenir\' -TaskName $task.name -Force -Xml $task.xml | Out-Null }
+  if (Test-Path (Join-Path $data 'household.json')) { & (Join-Path $before.app 'node.exe') (Join-Path $before.app 'packages\server\src\vm-make.ts') $data plan | Out-Null }
+  Remove-Item -Force $trying -ErrorAction SilentlyContinue
+}
+# An update that was cut off, as by a power cut, before it was seen that the new version runs. If it doesn't, there is the one before again.
+function Repair-CutOff {
+  if (-not (Test-Path $trying)) { return }
+  Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Enable-ScheduledTask | Start-ScheduledTask -ErrorAction SilentlyContinue
+  if (Test-Answers 60) { Remove-Item -Force $trying; return }
+  $why = "An update was cut off and its version doesn't start."
+  $script:before = Get-Content -Raw $trying | ConvertFrom-Json
+  Restore-Before
+  $script:before = $null
+}
 $busy = $false
 $wentBack = $false
 
@@ -66,17 +89,23 @@ function Install-Fenir {
   }
   Assert-NoLinks
 
+  Repair-CutOff
   $tasks = @(Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | ForEach-Object { @{ name = $_.TaskName; xml = (Export-ScheduledTask -TaskPath '\Fenir\' -TaskName $_.TaskName) } })
   $old = "$((Get-ScheduledTask -TaskPath '\Fenir\' -TaskName Server -ErrorAction SilentlyContinue).Actions.WorkingDirectory)"
-  Stop-Fenir
-
   # The installed version copies everyone's data, since it knows its shape. An update that doesn't start goes back to both.
   $change = if ($old) { Join-Path $old 'packages\server\src\newer\change.ts' }
+  # Before anything is ended, and below once more.
+  if ($Idle -and $change -and (Test-Path $change) -and (Test-Path (Join-Path $data 'server.db'))) {
+    & (Join-Path $old 'node.exe') $change may $data
+    if ($LASTEXITCODE) { Remove-Item -Recurse -Force $app; $script:busy = $true; throw "Something is at work or comes soon, or the hours for it are over, so Fenir wasn't updated." }
+  }
+  Stop-Fenir
   if ($change -and (Test-Path $change) -and (Test-Path (Join-Path $data 'server.db'))) {
     $copy = & (Join-Path $old 'node.exe') $change before $data @(if ($Idle) { 'idle' })
-    if ($LASTEXITCODE -eq 3) { $script:busy = $true; throw "Something is at work, so Fenir wasn't updated." }
+    if ($LASTEXITCODE -eq 3) { Remove-Item -Recurse -Force $app; $script:busy = $true; throw "Something has begun, so Fenir wasn't updated." }
     if ($LASTEXITCODE -or -not $copy) { throw "Everyone's data couldn't be copied, so Fenir wasn't updated." }
     $script:before = @{ app = $old; change = $change; copy = "$copy"; tasks = $tasks }
+    [IO.File]::WriteAllText($trying, (ConvertTo-Json -Compress -Depth 4 $before))
   }
 
   # The old secret counts until there is a new one, so it is tried first whether that can be written.
@@ -144,12 +173,8 @@ function Install-Fenir {
   Add-Task 'Update' '<UserId>S-1-5-18</UserId>' '<BootTrigger />' "$system\cmd.exe" `
     "/d /s /c `"if exist `"$data\update\wanted.json`" `"$run`" `"$app\packages\server\src\newer\apply.ts`" `"$data`" $Owner`"" $app
 
-  for ($i = 0; ; $i++) {
-    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "$at/v1/house" | Out-Null; break } catch {
-      if ($i -ge 60) { throw "Fenir didn't start.`n$((Get-Content $log -Tail 20 -ErrorAction SilentlyContinue) -join "`n")" }
-      Start-Sleep 1
-    }
-  }
+  if (-not (Test-Answers 60)) { throw "Fenir didn't start.`n$((Get-Content $log -Tail 20 -ErrorAction SilentlyContinue) -join "`n")" }
+  Remove-Item -Force $trying -ErrorAction SilentlyContinue
   $used = Get-Ours | ForEach-Object { Split-Path $_.ExecutablePath }
   Get-ChildItem $programs -Directory | Where-Object { $_.Name -ne 'update' -and $_.FullName -ne $app -and $_.FullName -notin $used -and $_.FullName -ne $before.app } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
   "Fenir runs at $at"
@@ -161,13 +186,7 @@ function Install-Fenir {
 function Install-OrGoBack {
   try { Install-Fenir } catch {
     $why = $_
-    if ($before) {
-      Stop-Fenir
-      & (Join-Path $before.app 'node.exe') $before.change back $data $before.copy
-      if ($LASTEXITCODE) { throw "$why`nEveryone's data couldn't be put back. The copy is in $data\copies\$($before.copy), and the version before in $($before.app)." }
-      foreach ($task in $before.tasks) { Register-ScheduledTask -TaskPath '\Fenir\' -TaskName $task.name -Force -Xml $task.xml | Out-Null }
-      if (Test-Path (Join-Path $data 'household.json')) { & (Join-Path $before.app 'node.exe') (Join-Path $before.app 'packages\server\src\vm-make.ts') $data plan | Out-Null }
-    }
+    if ($before) { Restore-Before }
     Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Enable-ScheduledTask | Start-ScheduledTask -ErrorAction SilentlyContinue
     if ($before) { $script:wentBack = $true; throw "$why`nThe version before is back, with everyone's data as it was." }
     throw

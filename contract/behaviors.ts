@@ -407,7 +407,7 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "update.choose": {
-    promise: "Fenir never updates itself unless its owner presses Update or turned that on, and then only within hours they chose and while nothing of anyone's is at work. Ending what runs is always the owner's own choice.",
+    promise: "Fenir never updates itself unless its owner presses Update or turned that on, and then only within hours they chose and while nothing of anyone's is at work. Interrupting what runs is always the owner's own choice.",
   },
   "update.back": {
     promise: "If a new version doesn't start, the one before comes back with everyone's chats and files as they were, and it isn't tried again until the owner says so.",

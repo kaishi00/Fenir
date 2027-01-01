@@ -154,7 +154,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     return true
   }
 
-  /** Until when all came already, though an older copy of the data, which was put back, says that it is still to come. */
+  /** After an older copy of the data was put back and nobody could say what came since: until when all counts as if it had. */
   const cameBefore = Number(server.db.prepare("SELECT value FROM settings WHERE name = ?").get(wentBack)?.value ?? 0)
   /** One that is due comes, or is left out because Fenir was off. In the caller's transaction. */
   function come(a: Access, db: Db, r: Row, at: number): void {

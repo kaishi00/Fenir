@@ -24,7 +24,8 @@ cd / # the other accounts may not open the folder that this was started in
 [ -d "$from/node_modules" ] || fail "Run pnpm install first."
 if [ "$system" = Linux ]; then
   [ -d /run/systemd/system ] || fail "This needs systemd, which starts Fenir with the computer."
-  sh "$from/scripts/setup/linux.sh" # with what Node itself needs, so before it is used
+  # With what Node itself needs, so before it is used. On the way back it is there already, and the way back needs no connection.
+  [ -n "${FENIR_BACK:-}" ] || sh "$from/scripts/setup/linux.sh"
 fi
 "$node" -e 'const [a, b, c] = process.versions.node.split(".").map(Number); process.exit(a > 26 || (a === 26 && (b > 15 || (b === 15 && c >= 1))) ? 0 : 1)' || fail "Fenir needs Node 26.15.1 or later."
 
@@ -69,7 +70,9 @@ chmod -R u=rwX,go=rX "$app.new"
 
 # The browser of bots, for everyone here. Chats and commands work without it, so an installation doesn't fail for it.
 browsers=/opt/fenir-browsers
-if [ "$system" = Linux ]; then
+if [ "$system" = Linux ] && [ -n "${FENIR_BACK:-}" ]; then
+  if [ -f "$from/browser-ready" ]; then touch "$app.new/browser-ready"; fi
+elif [ "$system" = Linux ]; then
   echo "Getting the browser that bots use, which can take a minute."
   # get <the program's folder> [more]
   get() { in=$1; shift; PLAYWRIGHT_BROWSERS_PATH=$browsers "$in/node" "$(ls -d "$in/packages/browser/node_modules/playwright-core/cli.js" "$in/node_modules/playwright-core/cli.js" 2>/dev/null | head -n 1)" install --no-shell "$@" chromium >/dev/null; }
@@ -98,19 +101,48 @@ start_again() {
   else for name in server runner; do launchctl bootstrap system "/Library/LaunchDaemons/dev.fenir.$name.plist"; done
   fi
 }
+# Whether it answers within a minute.
+answers() {
+  "$app/node" --input-type=module -e 'const at = process.argv[1], end = Date.now() + 60_000
+while (!await fetch(`${at}/v1/house`).then((r) => r.ok, () => false)) { if (Date.now() > end) process.exit(1); await new Promise((r) => setTimeout(r, 500)) }' "$at"
+}
+change=packages/server/src/newer/change.ts copy=
+# put_back <the copy>
+put_back() {
+  stop
+  sudo -H -u "$account" "$app.before/node" "$app.before/$change" back "$data" "$1" || fail "Everyone's data couldn't be put back. The copy is in $data/copies/$1, and the version before in $app.before."
+}
+# An update that was cut off, as by a power cut, before it was seen that the new version runs. If it doesn't, there is the one before again.
+if [ -z "${FENIR_BACK:-}" ] && [ -f "$app.before/trying" ]; then
+  start_again || true
+  if answers; then rm -f "$app.before/trying"
+  else
+    echo "An update was cut off and its version doesn't start, so the one before is put back first, with everyone's data as it was." >&2
+    put_back "$(cat "$app.before/trying")"
+    rm "$app.before/trying"
+    rm -rf "$app"
+    mv "$app.before" "$app"
+    start_again || true # it may have to wait with the update
+  fi
+fi
+# Before anything is ended, and below once more.
+if [ -n "${FENIR_IDLE:-}" ] && [ -f "$app/$change" ] && [ -f "$data/server.db" ] && ! sudo -H -u "$account" "$app/node" "$app/$change" may "$data"; then
+  rm -rf "$app.new"
+  echo "Something is at work or comes soon, or the hours for it are over, so Fenir wasn't updated." >&2
+  exit 3
+fi
 stop
 "$app.new/node" -e 'require("node:net").connect(8420, "127.0.0.1").on("connect", () => process.exit(1)).on("error", () => process.exit(0))' || fail "Another program already answers at $at. End it, then run this again."
 
 # An update that doesn't start goes back to the version before, with everyone's data as that one left it. FENIR_BACK is for that way back.
-# It ends with 4 then. With FENIR_IDLE it ends with 3, and nothing changed, if something is at work.
-change=packages/server/src/newer/change.ts copy=
+# It ends with 4 then. With FENIR_IDLE it ends with 3, and nothing changed, if it may not start now.
 if [ -z "${FENIR_BACK:-}" ] && [ -f "$app/$change" ] && [ -f "$data/server.db" ]; then
   code=0
   copy=$(sudo -H -u "$account" "$app/node" "$app/$change" before "$data" ${FENIR_IDLE:+idle}) || code=$?
   if [ "$code" -ne 0 ]; then
     rm -rf "$app.new"
     start_again
-    if [ "$code" -eq 3 ]; then echo "Something is at work, so Fenir wasn't updated." >&2; exit 3; fi
+    if [ "$code" -eq 3 ]; then echo "Something has begun, so Fenir wasn't updated." >&2; exit 3; fi
     fail "Everyone's data couldn't be copied, so Fenir wasn't updated."
   fi
 fi
@@ -118,14 +150,14 @@ go_back() {
   trap - EXIT
   trap '' HUP INT TERM
   echo "The new version didn't start, so the one before comes back, with everyone's data as it was." >&2
-  stop
-  sudo -H -u "$account" "$app.before/node" "$app.before/$change" back "$data" "$copy" || fail "Everyone's data couldn't be put back. The copy is in $data/copies/$copy, and the version before in $app.before."
+  put_back "$copy"
   FENIR_BACK=1 sh "$app.before/scripts/setup/server.sh" "$app.before/node" >&2 || fail "The version before didn't start either. It is in $app.before."
   rm -rf "$app.before"
   exit 4
 }
 if [ -n "$copy" ]; then
   rm -rf "$app.before"
+  echo "$copy" > "$app/trying"
   mv "$app" "$app.before"
   trap go_back EXIT
   trap 'exit 1' HUP INT TERM # as when the connection to this computer ends
@@ -296,9 +328,9 @@ PLIST
   log() { cat "$said"; }
 fi
 
-"$app/node" --input-type=module -e 'const at = process.argv[1], end = Date.now() + 60_000
-while (!await fetch(`${at}/v1/house`).then((r) => r.ok, () => false)) { if (Date.now() > end) process.exit(1); await new Promise((r) => setTimeout(r, 500)) }' "$at" || { log | tail -n 20 >&2; fail "Fenir didn't start."; }
+answers || { log | tail -n 20 >&2; fail "Fenir didn't start."; }
 trap - EXIT HUP INT TERM
+rm -f "$app.before/trying"
 if [ -n "${got:-}" ]; then
   unset PLAYWRIGHT_SKIP_BROWSER_GC
   get "$app" || true # it is there, so this only takes the older ones away

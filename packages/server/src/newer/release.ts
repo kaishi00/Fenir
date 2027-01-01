@@ -1,5 +1,6 @@
 // What a release says about its files, signed with Fenir's own key. Only a text that one of the keys signed is believed.
-import { list, integer, object, text } from "@fenir/protocol"
+// By its file, since a release is signed where no package is installed.
+import { integer, list, object, text } from "../../../protocol/src/parse.ts"
 import { createHash, createPublicKey, sign, verify, type KeyObject } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"

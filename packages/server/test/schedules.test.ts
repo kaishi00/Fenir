@@ -379,10 +379,11 @@ test("it goes to the Bot Chat once its chat is gone, and away with its bot", asy
   assert.equal(s.bot, bot.id)
 })
 
-test("after going back to an older copy, what came since doesn't come again, and an app that saw more starts over", { tags: ["remind.on-time"] }, async (t) => {
+test("after going back to an older copy, what came since doesn't come again, what never came still does, and an app that saw more starts over", { tags: ["remind.on-time"] }, async (t) => {
   const { a, ana, chat, clock, list, came, to } = await setup(t), bot = (await a.bots(ana))[0]!.id
   const set = (words: string, at: string) => a.ok(ana, "POST", "/v1/schedules", { id: randomUUID(), words, at, zone: ny, bot, chat })
   await set("came", "2027-01-04T11:00")
+  await set("in between", "2027-01-04T11:10")
   await set("still to come", "2027-01-04T12:00")
   await a.stop()
   const copy = makeCopy(a.dir, "0.1.0", clock.now)
@@ -396,13 +397,13 @@ test("after going back to an older copy, what came since doesn't come again, and
   const { place } = phone
   await phone.cut()
   await a.stop()
-  goBack(a.dir, copy.id, { ran: true, now: clock.now })
+  goBack(a.dir, copy.id, { ran: true, now: clock.now + 20 * 60_000 }) // nothing ran for the last of them
   await a.start()
   const again = a.follow(ana, { ...(place === undefined ? {} : { after: place }) })
   await again.has("start-over")
   await to("2027-01-04T16:30:00Z")
-  assert.deepEqual([(await came()).map((m) => m.text), (await list()).schedules.map((s) => s.words)], [[], ["still to come"]])
+  assert.deepEqual([(await came()).map((m) => m.text), (await list()).schedules.map((s) => s.words)], [["in between"], ["still to come"]])
   await to("2027-01-04T17:00:00Z")
-  await until("the second", async () => (await came()).length === 1)
-  assert.equal((await came())[0]!.text, "still to come")
+  await until("the second", async () => (await came()).length === 2)
+  assert.deepEqual((await came()).map((m) => m.text), ["in between", "still to come"])
 })

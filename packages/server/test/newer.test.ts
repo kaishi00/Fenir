@@ -131,8 +131,57 @@ test("it waits through nights with work, says so after some, and goes in the fir
   assert.deepEqual(put, ["0.2.0"])
 })
 
+test("with all day to go in, each day without a quiet moment counts too", { tags: ["update.choose"] }, async (t) => {
+  const h = household(t), p = await place(t)
+  let now = at("12:00")
+  const k = openKeeper(h.server, { ...p, than, folder: folder(t), now: () => now, everyMs: 1 << 30, install: () => assert.fail("it waits") })
+  t.after(() => k.close())
+  k.setHours({ ...night, from: "03:00", to: "03:00" })
+  h.say("Ben", "so far", "writing")
+  await k.start()
+  for (let hours = 0; hours < mostMissed * 24; hours++) { now += 3600_000; await k.start() }
+  assert.deepEqual([k.status().missed, k.status().noQuiet], [mostMissed, true])
+})
+
+test("it is handed over once, until it is known what came of it, and a download that fails isn't tried all the time", async (t) => {
+  const h = household(t), p = await place(t), put: string[] = [], to = folder(t), file = p.files.get("fenir-0.2.0-linux-x64.tar.xz")!
+  let now = at("23:30"), came: { version: string; outcome: "work" | "failed"; at: number } | undefined, gets = 0
+  const open = () => openKeeper(h.server, { ...p, than, folder: to, now: () => now, everyMs: 1 << 30, said: () => came, install: (n) => { put.push(n.version); fs.writeFileSync(path.join(to, "wanted.json"), "{}") } })
+  let k = open()
+  t.after(() => k.close())
+  k.setHours(night)
+  const get = p.files.get.bind(p.files)
+  p.files.get = (name) => { if (name.endsWith(".xz")) gets++; return get(name) }
+  p.files.set("fenir-0.2.0-linux-x64.tar.xz", Buffer.from("Fenir 0.2.x"))
+  for (let n = 0; n < 60; n++) { await k.start(); now += 60_000 }
+  assert.ok(gets > 2 && gets < 8, `${gets} times in an hour`)
+  assert.match(k.status().problem!, /isn't the file/)
+  p.files.set("fenir-0.2.0-linux-x64.tar.xz", file)
+  await k.update("idle") // pressing it doesn't wait
+  assert.deepEqual([put.length, k.status().busy, k.status().problem], [1, true, null])
+  for (let n = 0; n < 5; n++) { now += 60_000; await k.start() }
+  // The server was ended and started, and what installs it hasn't said anything yet.
+  k.close(); k = open()
+  await k.start()
+  assert.deepEqual([put.length, k.status().busy], [1, true])
+  assert.ok(fs.existsSync(path.join(to, "wanted.json")))
+  // An error that doesn't say of which version holds back that one, and not the next.
+  came = { version: "", outcome: "failed", at: now }
+  await k.start()
+  assert.deepEqual([put.length, k.status().failed, k.status().asked], [1, "failed", false])
+  p.publish("0.3.0")
+  now += 60_000
+  await k.look()
+  await k.start()
+  assert.deepEqual([put, k.status().failed], [["0.2.0", "0.3.0"], null])
+  // Taken back before it was looked at.
+  await k.update("not")
+  assert.deepEqual([fs.existsSync(path.join(to, "wanted.json")), k.status().busy], [false, false])
+})
+
 test("the owner can have it wait for what runs, take that back, or not wait", { tags: ["update.choose"] }, async (t) => {
-  const h = household(t), p = await place(t), put: string[] = [], k = openKeeper(h.server, { ...p, than, folder: folder(t), everyMs: 1 << 30, install: (n) => { put.push(n.version) } })
+  const h = household(t), p = await place(t), put: string[] = [], k = openKeeper(h.server, { ...p, than, folder: folder(t), everyMs: 1 << 30, said: () => came, install: (n) => { put.push(n.version) } })
+  let came: { version: string; outcome: "work"; at: number } | undefined
   t.after(() => k.close())
   await k.start()
   h.say("Ben", "so far", "writing")
@@ -144,6 +193,7 @@ test("the owner can have it wait for what runs, take that back, or not wait", { 
   assert.deepEqual(put, [])
   await k.update("idle")
   assert.deepEqual(put, ["0.2.0"])
+  came = { version: "0.2.0", outcome: "work", at: Date.now() }
   h.say("Ben", "more", "writing")
   await k.update("now")
   assert.deepEqual(put, ["0.2.0", "0.2.0"])
@@ -272,10 +322,20 @@ test("the program that an installation calls copies, leaves alone what is at wor
   const db = new DatabaseSync(path.join(h.dir, "spaces", fs.readdirSync(path.join(h.dir, "spaces"))[0]!, "space.db")), last = db.prepare("SELECT id, state FROM messages ORDER BY created DESC LIMIT 1").get()!
   const state = (s: unknown) => db.prepare("UPDATE messages SET state = ? WHERE id = ?").run(s as string, last.id as string)
   state("writing")
+  const house = new DatabaseSync(path.join(h.dir, "server.db")), set = (name: string, value: unknown) => house.prepare("INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value").run(name, JSON.stringify(value))
+  set("update-handed", { version: "0.2.0", at: 1 }); set("update-asked", "0.2.0")
   const busy = run("before", h.dir, "idle")
-  assert.deepEqual([busy.status, busy.stdout, copies(h.dir)], [3, "", []], busy.stderr)
+  assert.deepEqual([busy.status, busy.stdout, copies(h.dir), run("may", h.dir).status], [3, "", [], 3], busy.stderr)
   state(last.state)
   db.close()
+  assert.equal(run("may", h.dir).status, 0)
+  // Their hours are over by now, or they changed their mind.
+  const clock = (ms: number) => new Date(Date.now() + ms).toISOString().slice(11, 16)
+  set("update-asked", null); set("update-hours", { ...atFirst, alone: true, from: clock(-7200_000), to: clock(-3600_000) })
+  assert.equal(run("may", h.dir).status, 3)
+  set("update-hours", { ...atFirst, alone: true, from: clock(-3600_000), to: clock(3600_000) })
+  assert.equal(run("may", h.dir).status, 0)
+  house.close()
   const made = run("before", h.dir, "idle"), id = made.stdout.trim()
   assert.equal(made.status, 0, made.stderr)
   assert.deepEqual(copies(h.dir).map((c) => c.id), [id])
@@ -324,4 +384,11 @@ test("what installs an update believes nothing that the server's folder holds", 
   assert.throws(() => take(data, into(), than, p.by), /Not a file/)
   fs.renameSync(wanted, other); fs.symlinkSync(other, wanted)
   assert.throws(() => take(data, into(), than, p.by), /Not a file/)
+})
+
+test("a release is signed where no package is installed", (t) => {
+  const root = path.join(import.meta.dirname, "..", "..", ".."), to = folder(t)
+  for (const x of ["scripts/release", "packages/server/src/newer", "packages/protocol/src"]) fs.cpSync(path.join(root, x), path.join(to, x), { recursive: true })
+  fs.writeFileSync(path.join(to, "package.json"), '{"type":"module"}')
+  assert.match(spawnSync(process.execPath, [path.join(to, "scripts", "release", "sign.ts")], { encoding: "utf8" }).stderr, /Usage: FENIR_RELEASE_KEY/)
 })

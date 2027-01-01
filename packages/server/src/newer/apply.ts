@@ -77,9 +77,11 @@ function install(folder: string, now: boolean, owner: string | undefined, log: n
 }
 
 function main(data: string, owner?: string): void {
+  process.umask(0o022) // a job on a Mac has another one, and the server has to read what came of it
   const wanted = path.join(folderIn(data), "wanted.json"), than = installed(here), place = placeOf(here)
   if (!fs.existsSync(wanted)) return
-  fs.mkdirSync(place, { recursive: true, mode: 0o755 })
+  fs.mkdirSync(place, { recursive: true })
+  fs.chmodSync(place, 0o755)
   for (const old of fs.readdirSync(place)) if (old.startsWith("new-")) fs.rmSync(path.join(place, old), { recursive: true, force: true }) // of one that was cut off
   const into = fs.mkdtempSync(path.join(place, "new-")), log = fs.openSync(path.join(place, "log.txt"), "w", 0o600)
   let version = "", outcome: Outcome = "failed"
@@ -99,6 +101,7 @@ function main(data: string, owner?: string): void {
   // Only what came of it. What the scripts said can hold more than everyone here may read, so that stays in log.txt.
   const file = path.join(place, "said.json")
   fs.writeFileSync(`${file}.new`, JSON.stringify({ version, outcome, at: Date.now() } satisfies Said), { mode: 0o644 })
+  fs.chmodSync(`${file}.new`, 0o644)
   fs.renameSync(`${file}.new`, file)
   console.log(`${version || "Nothing"}: ${outcome}`)
 }
