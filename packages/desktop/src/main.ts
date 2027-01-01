@@ -2,7 +2,7 @@
 // Fenir to build, and adds what a browser tab can't do: it goes on when its window is closed.
 import fs from "node:fs"
 import path from "node:path"
-import { app, BrowserWindow, ipcMain, dialog, Menu, nativeImage, net, Notification, screen, session, shell, Tray, webContents, type MenuItemConstructorOptions, type WebContents } from "electron"
+import { app, BrowserWindow, ipcMain, dialog, Menu, nativeImage, nativeTheme, net, Notification, screen, session, shell, Tray, webContents, type MenuItemConstructorOptions, type WebContents } from "electron"
 import { find, leads, startOf, Untrusted } from "./address.ts"
 import { openBotBrowser, type BotBrowser } from "./browser.ts"
 import { openKept } from "./kept.ts"
@@ -54,10 +54,17 @@ function enter(to = kept.get().at): void {
   void window?.loadURL(to).catch(() => {}) // did-fail-load tells of it
 }
 
+/** The window's own buttons, over whatever the page has there. A Mac draws its own. */
+const buttons = (dark: boolean) => (mac ? true : { color: "#00000000", symbolColor: dark ? "#080b14" : "#eef2ff" })
+function mark(dark: boolean): void { const how = buttons(dark); if (typeof how === "object") window?.setTitleBarOverlay(how) }
+nativeTheme.on("updated", () => { if (isFirst(window?.webContents)) mark(!nativeTheme.shouldUseDarkColors) })
+
 function open(): void {
   const { window: was } = kept.get(), on = was?.x !== undefined && was.y !== undefined && screen.getAllDisplays().some(({ workArea: a }) => was.x! < a.x + a.width - 80 && was.x! + was.width > a.x + 80 && was.y! >= a.y - 20 && was.y! < a.y + a.height - 80)
   const w = window = new BrowserWindow({
     width: was?.width ?? 1280, height: was?.height ?? 820, ...(on ? { x: was!.x!, y: was!.y! } : {}), minWidth: 360, minHeight: 480, show: false, backgroundColor: "#080b14", title: "Fenir", icon, autoHideMenuBar: true,
+    // The page goes up to the top edge, and the system's buttons lie over it (title-bar.css in packages/web).
+    titleBarStyle: "hidden", titleBarOverlay: buttons(!nativeTheme.shouldUseDarkColors),
     webPreferences: { partition: "persist:fenir", preload: path.join(here, "preload.cjs"), sandbox: true, contextIsolation: true },
   })
   let own = false
@@ -81,6 +88,7 @@ function open(): void {
     // Back never leads to the app's own page, or to a Fenir from before.
     const leaves = own
     own = to.startsWith("file:")
+    if (own) mark(!nativeTheme.shouldUseDarkColors) // Fenir's page says it itself
     if (leaves && !own) w.webContents.navigationHistory.clear()
   })
   w.webContents.on("did-fail-load", (_, code, _why, _url, isMain) => { if (isMain && code !== -3) ask(true) }) // -3: another page came instead
@@ -119,6 +127,9 @@ ipcMain.handle("connect", async (e, typed: unknown): Promise<boolean | "untruste
   } finally { if (mine === turn && waits) wait() } // it came to nothing, and the page still says that it opens by itself
 })
 
+ipcMain.on("marks", (e, dark: unknown) => {
+  if (window && e.sender === window.webContents && e.senderFrame === e.sender.mainFrame && !isFirst(e.sender)) mark(dark === true)
+})
 /** What Fenir's page says about a bot's browser. */
 ipcMain.handle("browser", (e, x: unknown) => {
   if (!window || e.sender !== window.webContents || e.senderFrame !== e.sender.mainFrame || leads(e.senderFrame?.url ?? "", kept.get().at) !== "fenir") return

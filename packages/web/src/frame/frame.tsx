@@ -15,6 +15,7 @@ import { Icon } from "../icon.tsx"
 import { Mark, Word } from "../mark/mark.tsx"
 import type { Me } from "../me.ts"
 import { move, onPhone, useGlide, usePhone } from "../motion.ts"
+import { Old } from "../old.tsx"
 import { linkTo, placeOf, places, type Place } from "../places.ts"
 import { useStore } from "../store.ts"
 import { forward, rich, say } from "../words.ts"
@@ -27,6 +28,7 @@ import { botOf, Pane } from "./pane.tsx"
 import { beside, follow, opener, panels, type Panels, resize, strip, turnList, useAboutWidth, useLies, useListWidth } from "./panels.ts"
 import { placeIn, work } from "./tabs.ts"
 import { ChangesBeside, TaskBeside } from "./task.tsx"
+import { followTop } from "./title-bar.ts"
 
 export function Frame({ me }: { me: Me }) {
   const { panes, on } = useStore(work), now = placeIn(panes[on]!), { open, task } = useStore(panels), width = useListWidth(), aboutWidth = useAboutWidth(), over = useLies(), phone = usePhone(), collapsed = width === strip
@@ -45,6 +47,7 @@ export function Frame({ me }: { me: Me }) {
     if (before.now !== now && open && ((phone && before.open === open /* not what opened with the page */) || (open === "task" && !about))) follow({ open: "" })
     if (before.collapsed !== collapsed) move(frame.current, [{ "--list": `${before.width}px` } as Keyframe, { "--list": `${width}px` } as Keyframe], 280)
   })
+  useEffect(followTop) // whatever draws this anew can bring another color to the top edge
   // Pages that don't fit go sideways. What was just opened or shown is brought into view, and what was clicked stays under the pointer.
   useEffect(() => { if (panes.length > 2) all.current!.querySelector(".page[data-on]")?.scrollIntoView({ block: "nearest", inline: "nearest" }) }, [panes])
   useEffect(() => {
@@ -54,7 +57,7 @@ export function Frame({ me }: { me: Me }) {
   // Nobody who comes after may read it, so it goes with the page.
   useEffect(() => { document.title = chat ? `${titleOf(chat, bot)}, Fenir` : "Fenir"; return () => { document.title = "Fenir" } }, [chat, bot])
 
-  const inColorOf = useInColorOf(), covered = phone && about, told = <><Told /><Left /></>, { zone, ...drag } = useDrag(all)
+  const inColorOf = useInColorOf(), covered = phone && about, told = <><Told /><Old /><Left /></>, { zone, ...drag } = useDrag(all)
   return <div className={`app${collapsed ? " collapsed" : ""}${about ? ` with-about${own ? " own-side" : ""}${over ? " over" : ""}` : ""}${tabbed ? " tabbed" : ""}`} ref={frame} style={{ "--list": `${width}px`, "--about": about ? `${aboutWidth}px` : "0px", ...(its ? inColorOf(its) : {}) }} {...drag}
     onContextMenu={(e) => { const row = phone || e.shiftKey ? null : (e.target as Element).closest<HTMLAnchorElement>(".list-in a"); if (row) { e.preventDefault(); openMenu({ kind: "place", from: row, place: placeOf(row.pathname) }) } }}>
     <List me={me} now={now} />

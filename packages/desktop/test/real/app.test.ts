@@ -89,6 +89,25 @@ test("it finds the person's Fenir, shows their chats, and goes on without its wi
   await expect(page.getByRole("link", { name: "Home" }).first()).toBeVisible()
 })
 
+test("its page goes up to the window's top edge, with nothing to press under the system's buttons", { tags: ["desktop.open"] }, async (t) => {
+  const f = await fenir(t), { app, page } = await start(t, folder(t))
+  await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]!, all: unknown[] = (globalThis as any).marks = [], set = w.setTitleBarOverlay.bind(w); w.setTitleBarOverlay = (o) => { all.push(o.symbolColor); set(o) } })
+  await connect(page, f.at)
+  await signIn(page)
+  await page.getByRole("link", { name: /^New session|^Fenir/ }).first().click()
+  const top = page.locator(".top.its")
+  await expect(top).toBeVisible()
+  const at = await page.evaluate(() => { const e = document.body.appendChild(document.createElement("div")); e.style.height = "env(titlebar-area-height, 0px)"; const over = e.offsetHeight; e.remove(); return { over, top: document.querySelector(".top.its")!.getBoundingClientRect().top, under: [...document.querySelectorAll("a, button, input, textarea")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.bottom > 0 && r.top < over - 1 }).map((e) => e.textContent) } })
+  assert.ok(at.over > 0, "the system's buttons lie in a title bar of their own")
+  assert.equal(at.top, 0)
+  assert.deepEqual(at.under, [])
+  // Dark signs on a bot's pale color, and light ones on the dark page.
+  if (process.platform === "darwin") return
+  await expect.poll(() => app.evaluate(() => (globalThis as any).marks.at(-1))).toBe("#080b14")
+  await page.getByRole("link", { name: "Files" }).first().click()
+  await expect.poll(() => app.evaluate(() => (globalThis as any).marks.at(-1)), { timeout: 15_000 }).toBe(await page.evaluate(() => document.documentElement.dataset.brightness) === "light" ? "#080b14" : "#eef2ff")
+})
+
 for (const keeps of [false, true]) test(`when Fenir doesn't answer it says so, and opens by itself once it does${keeps ? ", also where the web app keeps itself" : ""}`, { tags: ["desktop.open"] }, async (t) => {
   const f = await fenir(t), kept = folder(t), one = await start(t, kept)
   await connect(one.page, f.at)
