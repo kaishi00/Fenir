@@ -11,7 +11,7 @@ import { readable } from "../memory/readable.ts"
 import { vouches } from "../memory/tools.ts"
 import { askedBefore, askedByPerson, markOf } from "../outside.ts"
 import type { Access, Db } from "../storage.ts"
-import { hereZone, isHidden, isPlan, ownZone, type Change, type Schedules } from "./store.ts"
+import { hereZone, isHidden, ownZone, type Change, type Schedules } from "./store.ts"
 import { clockIn, momentInWords, repeatInWords } from "./times.ts"
 
 const listed = 40
@@ -102,7 +102,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
       // What came of a scheduled task woke it, or one could lead to the next for ever.
       if (what !== "list" && db.prepare("SELECT card ->> 'kind' AS kind FROM messages WHERE chat = ? AND created < ? AND (sender = 'person' OR wakes = 1) ORDER BY created DESC LIMIT 1").get(chat, answer.created)?.kind === "result") throw new Refused("Not in an answer to a scheduled task's result. Tell the person what you would set or change, and do it if they ask.")
       if (what === "set") {
-        const c = given(db, input), uses: Choice | null = c.job ? schedules.usual(a, bot, chat) : null, plan = uses !== null && isPlan(uses.account)
+        const c = given(db, input), uses: Choice | null = c.job ? schedules.usual(a, bot, chat) : null, plan = uses !== null && schedules.needsPick(a, bot, uses)
         if (c.job && plan) c.job = { ...c.job, model: uses } // the person picks it by agreeing to the card, which names it
         if (c.words === undefined) throw new Refused('Say in "text" what it is about.')
         if (c.at === undefined) throw new Refused('Say in "at" or "in_minutes" when.')
