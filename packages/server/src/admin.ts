@@ -28,8 +28,10 @@ import { writingIn } from "./web/pages.ts"
 import type { WebSettings } from "./web/settings.ts"
 
 type Input = Record<string, unknown>
-/** Who asks: a bot, in an answer that is being written or through a command that came from one. */
-type Who = { a: Access; bot: string; message: string }
+/** Who asks: a bot, in an answer that is being written or through a command. `message`: that answer. The command of a scheduled check has none. */
+type Who = { a: Access; bot: string; message: string | undefined }
+/** `room`: how many bytes whoever asks can take in. `check` throws once whoever asked is gone or may not administer Fenir any more, for just before something is saved that took a while. */
+type Until = { signal: AbortSignal; check: () => void; room: number }
 type Setting = (typeof adminSettings)[number]
 
 const isOwner = (server: Server, a: Access) => server.db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role === "owner"
@@ -43,13 +45,15 @@ export const onlyOwners = "Only the bots of Fenir's owner can administer Fenir."
 const off = "This bot may not administer Fenir. Fenir's owner can change that in the bot's settings."
 const aboutKey = "command-key", day = 86_400_000
 
-const number = (x: unknown, what: string, usual: number, most = Number.MAX_SAFE_INTEGER): number => {
+const number = (x: unknown, what: string, usual: number, most = Number.MAX_SAFE_INTEGER, least = 1): number => {
   if (x === undefined || x === null || x === "") return usual
   const n = Number(x)
-  if (!Number.isSafeInteger(n) || n < 1 || n > most) throw new Refused(`"${what}" is a whole number from 1${most === Number.MAX_SAFE_INTEGER ? "" : ` to ${most}`}.`)
+  if (!Number.isSafeInteger(n) || n < least || n > most) throw new Refused(`"${what}" is a whole number from ${least}${most === Number.MAX_SAFE_INTEGER ? "" : ` to ${most}`}.`)
   return n
 }
 const word = (x: unknown, what: string): string => { if (typeof x !== "string" || !x.trim() || x.length > 500) throw new Refused(`"${what}" is missing.`); return x.trim() }
+/** What `set` is to set. A number is fine as one, too. */
+const valueOf = (input: Input) => word(typeof input.value === "number" ? String(input.value) : input.value, "value")
 const maybe = (x: unknown, what: string) => (x === undefined || x === null || x === "" ? undefined : word(x, what))
 /** `none`: there is no limit. */
 const orNone = (x: unknown, least = 1): number | null => { if (x === "none") return null; const n = number(x, "value", 0); if (n < least) throw new Refused(`"value" is none, or a whole number from ${least}.`); return n }
@@ -58,10 +62,9 @@ const yes = (x: unknown, what: string): boolean => (x === true || x === "true" ?
 /** That of a release. One that runs from its source has none. */
 const version = (): string => { try { return String(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "..", "..", "release.json"), "utf8")).version) } catch { return "from its source" } }
 
-export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Commands, "connection" | "preparing">; accounts: Pick<Accounts, "list">; models: Models; reader: () => Pick<Reader, "model" | "choose">; pins: () => Pick<Pins, "used">; web: () => WebSettings; meaning: Meaning; updates: Updates; tasks: Pick<Tasks, "list" | "allow" | "budget">; shares: Pick<Shares, "of" | "set"> }, o: { log?: Pick<Log, "read"> | undefined; now?: (() => number) | undefined } = {}) {
+export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Commands, "connection" | "preparing">; accounts: Pick<Accounts, "list">; models: Models; reader: () => Pick<Reader, "model" | "choose">; pins: () => Pick<Pins, "used">; web: () => WebSettings; meaning: Meaning; updates: Updates; tasks: Pick<Tasks, "list" | "allow" | "budget">; shares: Pick<Shares, "of" | "set">; left: (a: Access, chat: string) => number }, o: { log?: Pick<Log, "read"> | undefined; now?: (() => number) | undefined } = {}) {
   const now = o.now ?? Date.now, began = now(), iso = (at: unknown) => new Date(Number(at)).toISOString()
   const nameOf = (a: Access, c: Choice | { account: string; model: string } | null) => c === null ? "none" : `${c.account}/${c.model}${"effort" in c && c.effort ? `, effort ${c.effort}` : ""}${"fast" in c && c.fast ? ", fast" : ""}`
-  const signal = () => AbortSignal.timeout(60_000)
 
   function botCalled(a: Access, name: string) {
     const all = chats.bots(a), found = all.filter((b) => b.id === name || b.name.toLowerCase() === name.toLowerCase())
@@ -87,7 +90,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
   })
 
   /** What can be changed. `of`: it is one of a bot's. `long`: too long to show beside an answer. `is`: as it is now. `to`: changes it. */
-  const settings: Record<Setting, { says: string; of?: "bot"; long?: true; is(a: Access, bot: string): string; to(a: Access, bot: string, input: Input): Promise<void> | void }> = {
+  const settings: Record<Setting, { says: string; of?: "bot"; long?: true; is(a: Access, bot: string): string; to(a: Access, bot: string, input: Input, until: Until): Promise<void> | void }> = {
     model: {
       of: "bot", says: "The default model of a bot, this one unless `bot` names another. As `models` lists it. `effort` and `fast` belong to it",
       is: (a, bot) => nameOf(a, chats.bot(a, bot).model),
@@ -106,27 +109,29 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
     search: {
       says: "Whether everyone's bots can search the web, each only if its person allows it: true or false. Turning it on tries it first",
       is: (a) => String(has.web().state(a.person).on),
-      to: (a, _, input) => has.web().change(a.person, { on: yes(input.value, "value") }, signal()),
+      to: (a, _, input, { signal, check }) => has.web().change(a.person, { on: yes(input.value, "value") }, signal, check),
     },
     searches_a_day: {
       says: "How often each person's bots may search a day, or none for no limit",
       is: (a) => say(has.web().state(a.person).limit),
-      to: (a, _, input) => has.web().change(a.person, { limit: orNone(word(input.value, "value")) }, signal()),
+      to: (a, _, input, { signal, check }) => has.web().change(a.person, { limit: orNone(valueOf(input)) }, signal, check),
     },
-    tasks_at_once: { says: "How many of the person's tasks run at once, up to 1000", is: (a) => String(tasksOf(a).atOnce), to: (a, _, input) => has.tasks.allow(a, number(word(input.value, "value"), "value", 1, 1000)) },
-    task_tokens: { says: "How many tokens a task may use, or none for no limit", is: (a) => say(tasksOf(a).one), to: (a, _, input) => has.tasks.budget(a, { one: orNone(word(input.value, "value"), 1000) }) },
-    task_tokens_together: { says: "The same for tasks that belong together", is: (a) => say(tasksOf(a).together), to: (a, _, input) => has.tasks.budget(a, { together: orNone(word(input.value, "value"), 1000) }) },
+    tasks_at_once: { says: "How many of the person's tasks run at once, up to 1000", is: (a) => String(tasksOf(a).atOnce), to: (a, _, input) => has.tasks.allow(a, number(valueOf(input), "value", 1, 1000)) },
+    task_tokens: { says: "How many tokens a task may use, or none for no limit", is: (a) => say(tasksOf(a).one), to: (a, _, input) => has.tasks.budget(a, { one: orNone(valueOf(input), 1000) }) },
+    task_tokens_together: { says: "The same for tasks that belong together", is: (a) => say(tasksOf(a).together), to: (a, _, input) => has.tasks.budget(a, { together: orNone(valueOf(input), 1000) }) },
     shared_limit: {
       says: "How many tokens `person` may use of `account`, a model account that is shared, in `days` days (30 if left out), or none for no limit",
       is: sharedLimits,
       to(a, _, input) {
-        const named = word(input.account, "account"), name = word(input.person, "person"), tokens = orNone(word(input.value, "value")), days = number(input.days, "days", 30, 366)
+        const named = word(input.account, "account"), name = word(input.person, "person"), tokens = orNone(valueOf(input)), days = number(input.days, "days", 30, 366)
         const accounts = has.accounts.list(a).filter((x) => x.id === named || x.name === named), person = server.db.prepare("SELECT id FROM people WHERE lower(name) = lower(?) AND id <> ?").all(name, a.person)
         if (accounts.length !== 1) throw new Refused(`There is no one account called ${named}. \`status\` lists them, with their IDs.`)
         if (person.length !== 1) throw new Refused(`There is no one else called ${name} here.`)
         const account = accounts[0]!.id, is = has.shares.of(a, account), id = person[0]!.id as string
         if (!is) throw new Refused(`${named} isn't shared with anyone.`)
-        has.shares.set(a, account, undefined, { limits: [...is.limits.filter((l) => l.person !== id), ...(tokens === null ? [] : [{ person: id, tokens, days }])] })
+        const limit = { person: id, tokens: tokens ?? 0, days }, at = is.limits.findIndex((l) => l.person === id)
+        const limits = tokens === null ? is.limits.filter((l) => l.person !== id) : at < 0 ? [...is.limits, limit] : is.limits.with(at, limit) // in its place, so that the same again is no change
+        has.shares.set(a, account, undefined, { limits })
         has.updates.tell("models")
       },
     },
@@ -136,10 +141,10 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
     search_service: {
       says: `What everyone's bots search the web with: ${webServices.join(" or ")}. It is tried first`,
       is: (a) => has.web().state(a.person).service,
-      async to(a, _, input) {
+      async to(a, _, input, { signal, check }) {
         const service = webServices.find((s) => s === input.value)
         if (!service) throw new Refused(`"value" is ${webServices.join(" or ")}.`)
-        await has.web().change(a.person, { service }, signal())
+        await has.web().change(a.person, { service }, signal, check)
       },
     },
     search_by_meaning: {
@@ -149,7 +154,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
     },
   }
 
-  const does: Record<string, { says: string; takes: Record<string, string>; run(w: Who, input: Input): unknown }> = {
+  const does: Record<string, { says: string; takes: Record<string, string>; run(w: Who, input: Input, until: Until): unknown }> = {
     status: {
       says: "How Fenir is: its version, computers, models, web search, room on the disk and work that is going on", takes: {},
       run({ a }) {
@@ -169,24 +174,29 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
         const db = server.space(a), since = now() - number(input.days, "days", 7) * day, most = number(input.most, "most", 30)
         return {
           answers: db.prepare("SELECT b.name AS bot, m.chat, m.created, m.state, m.problem, m.account, m.model FROM messages m JOIN chats c ON c.id = m.chat JOIN bots b ON b.id = c.bot WHERE m.sender = 'model' AND m.problem IS NOT NULL AND m.created > ? ORDER BY m.created DESC LIMIT ?").all(since, most).map((r) => ({ ...r, created: iso(r.created) })),
-          commands: db.prepare("SELECT b.name AS bot, m.chat, m.created, m.outcome FROM commands m JOIN chats c ON c.id = m.chat JOIN bots b ON b.id = c.bot WHERE m.outcome ->> 'kind' IN ('unknown', 'refused') AND m.created > ? ORDER BY m.created DESC LIMIT ?").all(since, most).map((r) => ({ ...r, created: iso(r.created), outcome: JSON.parse(r.outcome as string) })),
-          schedules: db.prepare("SELECT b.name AS bot, s.id, s.state, s.fails AS failed_in_a_row FROM schedules s JOIN bots b ON b.id = s.bot WHERE s.fails > 0 LIMIT ?").all(most),
+          commands: db.prepare("SELECT b.name AS bot, m.chat, m.created, m.outcome FROM commands m JOIN chats c ON c.id = m.chat JOIN bots b ON b.id = c.bot WHERE (m.outcome ->> 'kind' IN ('unknown', 'refused') OR m.outcome ->> 'exitCode' <> 0 OR m.outcome ->> 'by' IN ('timeout', 'disk')) AND m.created > ? ORDER BY m.created DESC LIMIT ?").all(since, most).map((r) => ({ ...r, created: iso(r.created), outcome: JSON.parse(r.outcome as string) })),
+          schedules: db.prepare("SELECT b.name AS bot, s.id, s.state, count(*) AS failed, max(c.delivered) AS last FROM comings c JOIN schedules s ON s.id = c.schedule JOIN bots b ON b.id = s.bot WHERE c.how = 'failed' AND c.delivered > ? GROUP BY s.id ORDER BY last DESC LIMIT ?").all(since, most).map((r) => ({ ...r, last: iso(r.last) })), // one that failed too often is paused
         }
       },
     },
     logs: {
-      says: "The last lines of Fenir's own log", takes: { lines: "How many, 50 if left out. A command can take the whole log", words: "Only lines that have this in them" },
-      run(_, input) {
-        const lines = number(input.lines, "lines", 50), words = maybe(input.words, "words")
+      says: "The last lines of Fenir's own log", takes: { lines: "How many, 50 if left out. A command can take the whole log", words: "Only lines that have this in them", skip: "How many of the last ones to leave out, to read on further back" },
+      run(_, input, { room }) {
+        const lines = number(input.lines, "lines", 50), words = maybe(input.words, "words"), skip = number(input.skip, "skip", 0, undefined, 0)
         if (!o.log) throw new Refused("This Fenir keeps no log.")
-        return { lines: o.log.read({ lines, words }) }
+        const all = o.log.read({ words }), end = Math.max(0, all.length - skip), least = Math.max(0, end - lines)
+        let from = end
+        for (let size = 0; from > least && (size += Buffer.byteLength(JSON.stringify(all[from - 1])) + 1) <= room; from--);
+        const some = all.slice(from, end)
+        if (!some.length && end > least) some.push(`${all[--from]!.slice(0, Math.floor(room / 6))}…`) // one line that is longer than all there is room for
+        return { lines: some, ...(from ? { older: `There are ${from} older lines. For those, ask with skip ${all.length - from}.` } : {}) }
       },
     },
     models: {
-      says: "The models there are, and accounts whose list couldn't be read", takes: {},
-      async run({ a }) {
-        const { models, problems, loading } = await has.models.list(a)
-        return { models: models.map((m) => ({ model: nameOf(a, m.ref), name: m.name, from: m.accountName, ...(m.efforts.length ? { efforts: m.efforts } : {}), ...(m.fast ? { fast: true } : {}) })), problems, loading }
+      says: "The models there are, and accounts whose list couldn't be read", takes: { words: "Only models that have this in their name" },
+      async run({ a }, input) {
+        const words = maybe(input.words, "words")?.toLowerCase() ?? "", { models, problems, loading } = await has.models.list(a)
+        return { models: models.filter((m) => `${nameOf(a, m.ref)} ${m.name}`.toLowerCase().includes(words)).map((m) => ({ model: nameOf(a, m.ref), name: m.name, from: m.accountName, ...(m.efforts.length ? { efforts: m.efforts } : {}), ...(m.fast ? { fast: true } : {}) })), problems, loading }
       },
     },
     settings: {
@@ -203,12 +213,13 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
     },
     set: {
       says: "Changes a setting. It counts at once, and the person sees it under the answer", takes: { name: `One of ${adminSettings.join(", ")}`, value: "What it is to be", bot: "For model and bot_…: another bot, by its name", person: "For shared_limit", account: "For shared_limit", days: "For shared_limit", effort: "For model and task_model", fast: "For model and task_model: true or false" },
-      async run({ a, bot: own, message }, input) {
+      async run({ a, bot: own, message }, input, until) {
         const name = adminSettings.find((n) => n === input.name), other = maybe(input.bot, "bot")
+        if (message === undefined) throw new Refused("A scheduled check only looks. The person sees each change under an answer, so its bot makes it there, once the check wakes it.")
         if (!name) throw new Refused(`"name" is one of ${adminSettings.join(", ")}. Everything else is the person's to change, in the app.`)
         if (other !== undefined && !settings[name].of) throw new Refused('"bot" is only for model, task_model and what begins with bot_.')
         const bot = other === undefined ? own : botCalled(a, other).id, was = settings[name].is(a, bot)
-        await settings[name].to(a, bot, input)
+        await settings[name].to(a, bot, input, until)
         const is = settings[name].is(a, bot)
         if (is !== was) {
           const db = chats.open(a), id = randomUUID()
@@ -227,13 +238,17 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
     return r && { kind: "administered", id, name: r.name, was: r.was, now: r.became, ...(r.called === null ? {} : { bot: r.called }) }
   })
 
-  async function run(w: Who, input: Input): Promise<unknown> {
-    if (!mayAdminister(server, w.a, w.bot)) throw new Refused(off)
+  /** `signal`: nobody waits for it any more. `still`: whether whoever asks may go on, beside the bot's switch. */
+  async function run(w: Who, input: Input, signal: AbortSignal, { still = () => true, room = Infinity }: { still?: () => boolean; room?: number } = {}): Promise<unknown> {
+    const check = () => { signal.throwIfAborted(); if (!still() || !mayAdminister(server, w.a, w.bot)) throw new Refused(off) }
+    check()
     const what = typeof input.do === "string" && Object.hasOwn(does, input.do) ? does[input.do]! : undefined
     if (!what) throw new Refused(`"do" is one of ${Object.keys(does).join(", ")}.`)
     const unknown = Object.keys(input).filter((k) => k !== "do" && !Object.hasOwn(what.takes, k) && input[k] !== null && input[k] !== "")
     if (unknown.length) throw new Refused(`\`${input.do as string}\` doesn't take ${unknown.map((k) => `"${k}"`).join(", ")}.`)
-    return await what.run(w, input)
+    const said = await what.run(w, input, { signal, check, room })
+    if (input.do !== "set" && Buffer.byteLength(JSON.stringify(said)) > room + 300) throw new Refused("That is more than there is room for in this answer. Ask for less of it, as with words, days or most.")
+    return said
   }
   const botOf = (a: Access, chat: string) => chats.get(a, chat).bot
 
@@ -246,13 +261,13 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
         do: { type: "string", enum: Object.keys(does), description: "`settings` and `models` say what `set` can change" },
         name: { type: "string", enum: [...adminSettings], description: "For set" }, value: { type: "string", description: "For set" }, bot: { type: "string", description: "For set: another bot's name" },
         effort: { type: "string", description: "For set model" }, fast: { type: "boolean", description: "For set model" },
-        lines: { type: "integer", description: "For logs" }, words: { type: "string", description: "For logs: only lines with this" }, days: { type: "integer", description: "For problems and shared_limit" }, most: { type: "integer", description: "For problems" },
+        lines: { type: "integer", description: "For logs" }, words: { type: "string", description: "For logs and models: only those with this" }, skip: { type: "integer", description: "For logs: how many of the last to leave out" }, days: { type: "integer", description: "For problems and shared_limit" }, most: { type: "integer", description: "For problems" },
         account: { type: "string", description: "For shared_limit" }, person: { type: "string", description: "For shared_limit" },
       },
     },
     there: (a, chat) => mayAdminister(server, a, botOf(a, chat)),
-    async run(a, chat, input) {
-      const text = JSON.stringify(await run({ a, bot: botOf(a, chat), message: writingIn(chats.open(a), chat) }, input))
+    async run(a, chat, input, signal) {
+      const text = JSON.stringify(await run({ a, bot: botOf(a, chat), message: writingIn(chats.open(a), chat) }, input, signal, { room: Math.max(0, has.left(a, chat)) * 3 }))
       return { text: `<outside>\n${plain(text)}\n</outside>` } // a provider's words can be in it
     },
   }
@@ -261,20 +276,20 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
     tool, run,
     /** What there is to ask for, for whoever reads it there. */
     help: () => Object.fromEntries(Object.entries(does).map(([name, { says, takes }]) => [name, { says, takes }])),
-    /** The key of a command that is about to be sent to the runner for Fenir's owner on Fenir's own computer. None if it is in a box, or its bot may not administer Fenir. */
+    /** The same each time it is sent. The key of a command that is about to be sent to the runner for Fenir's owner on Fenir's own computer. None if it is in a box, or its bot may not administer Fenir. */
     keyFor(a: Access, c: Pick<Command, "id" | "level">, chat: string | null): string | undefined {
       if (c.level === "contained" || chat === null || !mayAdminister(server, a, botOf(a, chat))) return undefined
-      return server.secrets.seal(JSON.stringify({ space: a.space, id: c.id }), aboutKey)
+      return `${a.space}.${c.id}.${server.secrets.sign(`${a.space}.${c.id}`, aboutKey)}`
     },
-    /** Whose command brought this key. Undefined if it is none, or the command has ended. */
+    /** Whose command brought this key. Undefined if it is none, the command doesn't run, or the runner that started it isn't heard of, which is how the server would know that it ended. */
     holder(key: string): Who | undefined {
-      let of: { space: string; id: string }
-      try { of = JSON.parse(server.secrets.unseal(key, aboutKey)) } catch { return undefined }
-      const person = server.db.prepare("SELECT id FROM people WHERE space = ?").get(of.space)?.id as string | undefined
+      const [space = "", id = "", ...sign] = key.split(".")
+      if (!server.secrets.isSigned(`${space}.${id}`, sign.join("."), aboutKey)) return undefined
+      const person = server.db.prepare("SELECT id FROM people WHERE space = ?").get(space)?.id as string | undefined
       if (person === undefined) return undefined
-      const a = server.access(person, of.space), row = server.space(a).prepare("SELECT c.message, c.runner, c.command ->> 'level' AS level, h.bot FROM commands c JOIN chats h ON h.id = c.chat WHERE c.id = ? AND c.state <> 'settled' AND c.message IS NOT NULL").get(of.id) as { message: string; runner: string; level: string; bot: string } | undefined
-      if (!row || row.level === "contained" || server.db.prepare("SELECT kind FROM runners WHERE id = ?").get(row.runner)?.kind !== "local") return undefined
-      return mayAdminister(server, a, row.bot) ? { a, bot: row.bot, message: row.message } : undefined
+      const a = server.access(person, space), row = server.space(a).prepare("SELECT c.message, c.runner, c.command ->> 'level' AS level, h.bot FROM commands c JOIN chats h ON h.id = c.chat WHERE c.id = ? AND c.state IN ('sent', 'received', 'running')").get(id) as { message: string | null; runner: string; level: string; bot: string } | undefined
+      if (!row || row.level === "contained" || server.db.prepare("SELECT kind FROM runners WHERE id = ?").get(row.runner)?.kind !== "local" || has.commands.connection(row.runner) !== "connected") return undefined
+      return mayAdminister(server, a, row.bot) ? { a, bot: row.bot, message: row.message ?? undefined } : undefined
     },
   }
 }

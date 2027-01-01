@@ -9,9 +9,9 @@ It never asks for a yes each time. What a bot changed stands under its answer.
 | `do` | What | Takes |
 | --- | --- | --- |
 | `status` | Version, computers, model accounts, web search, disk, memory and work that is going on | |
-| `problems` | Answers, commands and schedules of the owner's bots that went wrong, without what was said | `days`, `most` |
-| `logs` | The last lines of Fenir's own log | `lines`, `words` |
-| `models` | The models there are, and accounts whose list couldn't be read | |
+| `problems` | Answers and commands of the owner's bots that went wrong, and schedules whose runs failed, without what was said. A command that ended with an exit code other than 0 is one | `days`, `most` |
+| `logs` | The last lines of Fenir's own log | `lines`, `words`, `skip` (how many of the last ones to leave out) |
+| `models` | The models there are, and accounts whose list couldn't be read | `words` |
 | `settings` | What `set` can change, as it is now, and what only the person can | |
 | `set` | Changes a setting | `name`, `value`, and what the setting needs |
 
@@ -42,6 +42,10 @@ It never asks for a yes each time. What a bot changed stands under its answer.
       fenir admin set name=model value=chatgpt/gpt-6 effort=high
 
 - **Over HTTP**, from such a command: `GET /v1/admin` says what there is, and `POST /v1/admin` takes `{"do": "logs", "lines": 500}` and gives `{"answer": …}`. The address is in `FENIR_ADDRESS`, and the key for `Authorization: Bearer` in `FENIR_KEY`.
+
+In a chat, a bot gets as much of the log as there is room for in its answer, the newest first, and hears how to read on. A command gets all it asks for.
+
+A scheduled check (a command that runs without an answer) can look, for example with `fenir admin problems`, but not change anything: each change is shown under an answer, so the bot makes it once the check wakes it.
 
 The key belongs to that one command. It opens `/v1/admin` and nothing else, and ends with the command, or when the switch is turned off. It is never the owner's session. Fenir doesn't hide it in what a command prints, because that is kept only once the command has ended, when the key opens nothing.
 

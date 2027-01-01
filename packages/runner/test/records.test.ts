@@ -38,16 +38,12 @@ test("a command that comes back is the same one when other networks are home by 
   assert.equal(records.receive(command("command-1")), "known")
 })
 
-test("a command that comes back with another key is the same one, and has the new key only if it hasn't begun", (t) => {
-  const dir = folder(t), records = openRecords(dir)
+test("a command that comes back with another key or none is the same one, and keeps what it came with", (t) => {
+  const records = openRecords(folder(t))
   records.receive({ ...command("command-1"), key: "one" })
   assert.equal(records.receive({ ...command("command-1"), key: "two" }), "known")
-  assert.equal(records.command("command-1").key, "two")
   assert.equal(records.receive(command("command-1")), "known")
-  assert.equal(records.command("command-1").key, undefined)
-  fs.writeFileSync(path.join(dir, "command-1", "claim.json"), "{}")
-  assert.equal(records.receive({ ...command("command-1"), key: "three" }), "known")
-  assert.equal(records.command("command-1").key, undefined)
+  assert.equal(records.command("command-1").key, "one")
 })
 
 test("an id that comes back with another command is refused", (t) => {

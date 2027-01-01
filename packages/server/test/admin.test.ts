@@ -2,6 +2,8 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
+import http from "node:http"
+import type { AddressInfo } from "node:net"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { adminSettings, type Bot, type Did, type SyncResponse } from "@fenir/protocol"
@@ -11,12 +13,13 @@ import { openRecords } from "../../runner/src/records.ts"
 import { provider } from "../../../e2e/provider.ts"
 import { folder, until, windows } from "../../runner/test/helpers.ts"
 import { openPairing } from "../src/pairing.ts"
+import { openLog, type Log } from "../src/log.ts"
 import type { Role } from "../src/storage.ts"
 import { app, type Device } from "./app.ts"
 
 /** Someone's Fenir, and a bot that has the switch on unless `on` is false. `real`: a runner runs its commands. */
-async function home(t: TestContext, o: { role?: Role; on?: boolean; real?: boolean; commands?: Bot["commands"] } = {}) {
-  const { role = "owner", on = true, commands = "trusted" } = o, a = await app(t, { memory: true }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
+async function home(t: TestContext, o: { log?: Log; role?: Role; on?: boolean; real?: boolean; commands?: Bot["commands"] } = {}) {
+  const { role = "owner", on = true, commands = "trusted" } = o, a = await app(t, { memory: true, ...(o.log ? { log: o.log } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
   const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind), { runner } = pairing.local(ana.person, "home", process.platform, kind)
   a.db(ana).prepare("UPDATE bots SET commands = ?, administers = ?").run(commands, Number(on))
   if (o.real) {
@@ -94,6 +97,54 @@ describe("a bot that may administer Fenir", () => {
     assert.match(await h.fenir({ do: "toString" }), /"do" is one of/)
   })
 
+  test("what went wrong has commands that failed, and schedules also once they are paused, each only as far back as asked", { tags: ["admin.do"] }, async (t) => {
+    const h = await home(t), db = h.db, now = Date.now(), old = now - 9 * 86_400_000, read = async (input: object = {}) => JSON.parse((await h.fenir({ do: "problems", ...input })).split("\n")[1]!)
+    const message = (db.prepare("SELECT id FROM messages LIMIT 1").get()?.id ?? null) as string | null
+    for (const [id, outcome, at] of [["ok", { kind: "ended", exitCode: 0 }, now], ["bad", { kind: "ended", exitCode: 3 }, now], ["long", { kind: "stopped", by: "timeout" }, now], ["full", { kind: "stopped", by: "disk" }, now], ["mine", { kind: "stopped", by: "person" }, now], ["lost", { kind: "unknown", why: "holder-lost" }, now], ["old", { kind: "ended", exitCode: 1 }, old]] as const) {
+      db.prepare("INSERT INTO commands (id, runner, person, created, state, command, outcome, chat, message) VALUES (?, ?, ?, ?, 'settled', '{}', ?, ?, ?)").run(id, h.runner, h.ana.person, at, JSON.stringify(outcome), h.chat, message)
+    }
+    for (const [id, state, at] of [["paused", "paused", now], ["before", "on", old]] as const) {
+      db.prepare("INSERT INTO schedules (id, bot, words, at, missed, state, created) VALUES (?, ?, 'secret words', '{}', 'once', ?, ?)").run(id, h.bot.id, state, old)
+      for (const n of [1, 2]) db.prepare("INSERT INTO comings (schedule, due, state, more, at, how, delivered) VALUES (?, ?, 'came', 0, ?, 'failed', ?)").run(id, at - n, at, at - n)
+    }
+    const { commands, schedules } = await read()
+    assert.deepEqual(commands.map((c: any) => c.outcome.exitCode ?? c.outcome.by ?? c.outcome.why).sort(), [3, "disk", "holder-lost", "timeout"])
+    assert.deepEqual(schedules, [{ bot: h.bot.name, id: "paused", state: "paused", failed: 2, last: new Date(now - 1).toISOString() }])
+    const more = await read({ days: 10 })
+    assert.deepEqual([more.commands.length, more.schedules.length, JSON.stringify(more).includes("secret words")], [5, 2, false])
+  })
+
+  test("a bot gets as much of a long log as fits in its answer, hears how to go on, and a command gets all", { tags: ["admin.do"] }, async (t) => {
+    const log = openLog(folder(t)), h = await home(t, { log })
+    for (let i = 0; i < 9000; i++) log.add(`line ${i} ${"x".repeat(60)}`)
+    const read = async (input: object) => JSON.parse((await h.fenir({ do: "logs", ...input })).split("\n")[1]!) as { lines: string[]; older: string }
+    const nr = (l: string | undefined) => Number(l!.split(" ")[2])
+    const first = await read({ lines: 100_000 }), skip = Number(/skip (\d+)/.exec(first.older)![1])
+    assert.equal(nr(first.lines.at(-1)), 8999)
+    assert.ok(first.lines.length > 10 && first.lines.length < 9000)
+    assert.equal(skip, first.lines.length)
+    assert.equal(nr((await read({ lines: 5, skip })).lines.at(-1)), nr(first.lines[0]) - 1)
+    assert.equal(nr((await read({ lines: 5, skip: 0 })).lines.at(-1)), 8999)
+    const { key } = await h.sent()
+    assert.equal((await h.admin(key!, { do: "logs", lines: 100_000 })).body.answer.lines.length, 9000)
+  })
+
+  test("nothing is saved for who was gone, or lost the switch, while it was tried", { tags: ["admin.allow"] }, async (t) => {
+    const h = await home(t), at = Promise.withResolvers<void>(), go = Promise.withResolvers<void>()
+    const searxng = http.createServer(async (_, res) => { at.resolve(); await go.promise; res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ results: [{ url: "https://example.com/", title: "x", content: "x" }] })) })
+    t.after(() => { searxng.closeAllConnections(); searxng.close() })
+    await new Promise<void>((done) => searxng.listen(0, "127.0.0.1", done))
+    h.a.server.changeSetting("web", JSON.stringify({ searxng: `http://127.0.0.1:${(searxng.address() as AddressInfo).port}`, service: "searxng" }))
+    const { key } = await h.sent(), asked = h.admin(key!, { do: "set", name: "search", value: true })
+    await at.promise
+    await h.allow(false)
+    go.resolve()
+    assert.equal((await asked).status, 409)
+    assert.equal((await h.a.ok(h.ana, "GET", "/v1/web")).on, false)
+    await h.allow(true)
+    assert.equal((await h.admin(key!, { do: "set", name: "search", value: true })).status, 200)
+  })
+
   test("a change counts at once, without a question, and the person sees it", { tags: ["admin.do"] }, async (t) => {
     const h = await home(t), fern = h.a.bot(h.ana, "Fern")
     await h.fenir({ do: "set", name: "model", value: "stand-in/stand-in-small", bot: "fern" })
@@ -131,6 +182,13 @@ describe("a bot that may administer Fenir", () => {
     assert.match(await set("shared_limit", "5000", { person: "Gia", account: "Family" }), /isn't shared/)
     await h.a.ok(h.ana, "PUT", `/v1/accounts/${account}/share`, { on: true })
     assert.match(await set("shared_limit", "5000", { person: "gia", account: "Family", days: 7 }), /Gia: 5000 tokens in 7 days of Family/)
+    // Set to the same again, the first of two stays the first, and that is no change.
+    h.a.person("Ned", "guest")
+    await set("shared_limit", "9", { person: "Ned", account: "Family" })
+    const changes = (await h.did()).length
+    await set("shared_limit", "5000", { person: "Gia", account: "Family", days: 7 })
+    assert.equal((await h.did()).length, changes)
+    await set("shared_limit", "none", { person: "Ned", account: "Family" })
     assert.match(await set("shared_limit", "none", { person: "Gia", account: "Family" }), /"now":"none"/)
   })
 
@@ -158,6 +216,15 @@ test("a bot's browser opens Fenir only with the switch on, and never that of som
     told.length = 0
     await h.allow(false)
     await until("the browser to hear that it ended", () => told.some((x) => x.do === "reach" && x.reach.administer === false))
+    // It was away when that changed, so it hears of it when it is back.
+    await h.allow(true)
+    h.db.prepare("UPDATE bots SET browsed = 1 WHERE id = ?").run(h.bot.id)
+    await asks.close()
+    await h.allow(false)
+    told.length = 0
+    const again = openAsks({ address: h.a.base, secret: h.secret, can: { browser: async (_, what: any) => { told.push(what); return {} } } })
+    t.after(() => again.close())
+    await until("the browser to hear of it once it is back", () => told.some((x) => x.do === "reach" && x.bot === h.bot.id && x.reach.administer === false))
   }
 })
 
@@ -169,6 +236,8 @@ describe("the key of a command", { tags: ["admin.allow"] }, () => {
     assert.deepEqual(Object.keys((await h.admin(key)).body.does), ["status", "problems", "logs", "models", "settings", "set"])
     assert.equal((await h.admin(key, { do: "status" })).status, 200)
     assert.equal((await h.admin(key, { do: "set", name: "commands", value: "trusted" })).status, 409)
+    assert.equal((await h.admin(key, { do: "set", name: "tasks_at_once", value: 7 })).body.answer.now, "7")
+    assert.equal((await h.admin(key, { do: "set", name: "tasks_at_once" })).status, 409)
     for (const at of ["/v1/bots", "/v1/chats", "/v1/updates", "/v1/accounts"]) assert.equal((await h.a.call({ secret: key } as Device, "GET", at)).status, 401, at)
     for (const no of ["", "x", key.slice(1), h.ana.secret]) assert.equal((await h.admin(no, { do: "status" })).status, 401)
     // The switch counts at once, and back.
@@ -176,8 +245,26 @@ describe("the key of a command", { tags: ["admin.allow"] }, () => {
     assert.equal((await h.admin(key, { do: "status" })).status, 401)
     await h.allow(true)
     assert.equal((await h.admin(key, { do: "status" })).status, 200)
+    // While its runner isn't heard of, nobody knows whether it still runs.
+    h.a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now() - 120_000)
+    assert.equal((await h.admin(key, { do: "status" })).status, 401)
+    await h.sync()
+    assert.equal((await h.admin(key, { do: "status" })).status, 200)
     await h.sync([{ id: c.id, space: h.ana.space, state: "settled", outcome: { kind: "ended", exitCode: 0 } }])
     assert.equal((await h.admin(key, { do: "status" })).status, 401)
+  })
+
+  test("it is the same each time the command is sent, and a scheduled check can look with it but change nothing", async (t) => {
+    const h = await home(t), c = await h.sent(), again = { id: c.id, level: "trusted" as const }
+    assert.equal((await h.sync([])).run.find((x) => x.id === c.id)!.key, c.key)
+    h.db.prepare("UPDATE commands SET message = NULL WHERE id = ?").run(again.id)
+    assert.equal((await h.admin(c.key!, { do: "problems" })).status, 200)
+    const no = await h.admin(c.key!, { do: "set", name: "tasks_at_once", value: 7 })
+    assert.deepEqual([no.status, /only looks/.test(no.body.error)], [409, true])
+    assert.notEqual((await h.a.ok(h.ana, "GET", "/v1/tasks")).atOnce, 7)
+    // Another command's ID with this one's sign opens nothing.
+    const [space, , sign] = c.key!.split(".")
+    assert.equal((await h.admin(`${space}.${randomUUID()}.${sign}`, { do: "status" })).status, 401)
   })
 
   test("a command in a box gets none, nor one of a bot without the switch, of a member's bot, or on a paired computer", async (t) => {

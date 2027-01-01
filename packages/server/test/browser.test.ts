@@ -39,7 +39,7 @@ async function home(t: TestContext, page: (q: IncomingMessage, r: ServerResponse
   server.db.prepare("UPDATE runners SET seen = ?").run(Date.now()) // as its sync does
   const asks = openAsks({ address, secret: made.secret!, can: { browser: browsing.doing } })
   const commands = { ready: (a: { person: string }) => { if (a.person !== ana) throw new Refused("No browser for Ben"); return made.runner }, preparing: () => undefined }
-  const browser = openBrowser(chats, commands, runnerAsks, () => ["198.51.100.0/24"], openReaches(server, { saved: (_, bot) => set.get(bot) ?? { home: "closed", administer: false }, port: () => (web.address() as AddressInfo).port, doors: () => ["fenir.test"] }))
+  const browser = openBrowser(server, chats, commands, runnerAsks, () => ["198.51.100.0/24"], openReaches(server, { saved: (_, bot) => set.get(bot) ?? { home: "closed", administer: false }, port: () => (web.address() as AddressInfo).port, doors: () => ["fenir.test"] }))
   t.after(async () => {
     await asks.close(); await browsing.close()
     const closed = once(web, "close")

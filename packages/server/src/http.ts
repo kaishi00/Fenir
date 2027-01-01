@@ -153,7 +153,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const long = openLong(server, chats, (a, chat) => answers.left(a, chat), o.now, (...of) => pages.open(...of))
   const names = openNames(server), pages: Pages = openPages(chats, long.save, openOutside(openHome({ networks: onWeb.home }), { names: names.all, also: o.openAt }), o.now, onWeb.draws)
   const jobs = openJobs(server, chats, commands, runnerAsks, o)
-  const browser = openBrowser(chats, commands, runnerAsks, onWeb.home, openReaches(server, {
+  const browser = openBrowser(server, chats, commands, runnerAsks, onWeb.home, openReaches(server, {
     saved: (a, bot) => ({ home: "closed", administer: mayAdminister(server, a, bot) }), // nobody can open the home yet
     port: () => (web.address() as AddressInfo | null)?.port, doors: names.doors,
   })), approvals = openApprovals(chats, o.now), views = openViews({
@@ -165,7 +165,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const schedules = openSchedules(server, chats, tasks, { ...o, tell: (person) => updates.tell("schedules", person), came: notices.now })
   const follows = openFollows(chats, o)
   const forTasks = taskTools(chats, tasks, approvals, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true))) // a task without tools could do nothing that an answer can't
-  const admin = openAdmin(server, chats, { commands, accounts, models, reader: () => reader, pins: () => pins, web: () => onWeb, meaning, updates, tasks, shares }, o)
+  const admin = openAdmin(server, chats, { commands, accounts, models, reader: () => reader, pins: () => pins, web: () => onWeb, meaning, updates, tasks, shares, left: (a, chat) => answers.left(a, chat) }, o)
   const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, o.now), ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, commands, () => kept, askPerson(approvals, tasks)), commandTool(server, chats, commands, pairing, approvals, tasks, () => long, o), makeTool(() => kept), admin.tool], tools: Tool[] = [...(o.tools?.(own, long, approvals) ?? own), endTask(chats, tasks)]
   const skills = openSkills(chats, () => new Set(tools.map((t) => t.name).filter((n) => n !== "search_web" || onWeb.on())), (person) => updates.tell("skills", person), o.now)
   const reader = openReader(server, chats, models, memory, {

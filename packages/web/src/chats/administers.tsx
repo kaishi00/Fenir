@@ -18,9 +18,11 @@ export function Administers({ bot, unboxed }: { bot: Bot; unboxed: boolean }) {
 }
 
 type Changed = Extract<Did, { kind: "administered" }>
+/** In these, "none" is no limit. In others it can be a name. */
+const ofLimits: ReadonlySet<Changed["name"]> = new Set(["searches_a_day", "task_tokens", "task_tokens_together", "shared_limit"])
 /** What it changed, as a sentence. */
 export function administered(d: Changed): string {
-  const shown = (x: string) => (x === "none" ? say("no limit") : x === "chat" ? say("that of each chat") : x), to = { was: shown(d.was), now: shown(d.now), bot: d.bot ?? "" }, on = d.now === "true"
+  const shown = (x: string) => (x === "none" && ofLimits.has(d.name) ? say("no limit") : x === "none" && d.name === "model" ? say("none", "a bot without a model") : x === "chat" && (d.name === "task_model" || d.name === "reader_model") ? say("that of each chat") : x), to = { was: shown(d.was), now: shown(d.now), bot: d.bot ?? "" }, on = d.now === "true"
   switch (d.name) {
     case "model": return d.bot === undefined ? say("Changed a bot’s default model from {was} to {now}.", to) : say("Changed the default model of {bot} from {was} to {now}.", to)
     case "task_model": return d.bot === undefined ? say("Changed the model of a bot’s tasks from {was} to {now}.", to) : say("Changed the model of {bot}’s tasks from {was} to {now}.", to)

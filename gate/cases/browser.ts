@@ -15,6 +15,7 @@ const theirs = (method: string, end: string, ...bodies: unknown[]) => async (h: 
     try {
       for (const body of bodies) for (const chat of [them.chat, them.botChat]) await h.same(me.key, method, `/v1/chats/${chat}/browser${end}`, `/v1/chats/${h.madeUp}/browser${end}`, body)
       assert.deepEqual(heard.heard(), [])
+      for (const r of heard.reaches()) assert.ok(them === h.people.ana && r.space === them.space)
       // It would have been heard here.
       const own = h.call(them.key, "PUT", `/v1/chats/${them.chat}/browser/turn`, { turn: "person" })
       assert.equal((await heard.asked())[0].space, them.space)

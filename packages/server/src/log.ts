@@ -3,7 +3,7 @@
 import fs from "node:fs"
 import path from "node:path"
 
-/** When one file has this much it becomes the older one, and the one before that goes. */
+/** No file gets larger than this. Before it would, it becomes the older one, and the one before that goes. */
 const mostBytes = 1_000_000
 
 export function openLog(dir: string, o: { now?: () => number; most?: number } = {}) {
@@ -11,8 +11,10 @@ export function openLog(dir: string, o: { now?: () => number; most?: number } = 
   function add(text: string): void {
     // A full disk stops nobody's work.
     try {
-      if ((fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) >= most) fs.renameSync(file, older)
-      fs.appendFileSync(file, text.split("\n").map((l) => `${new Date(now()).toISOString()} ${l}\n`).join(""), { mode: 0o600 })
+      const all = Buffer.from(text.split("\n").map((l) => `${new Date(now()).toISOString()} ${l}\n`).join("")), said = all.length > most ? Buffer.concat([all.subarray(0, most - 1), Buffer.from("\n")]) : all
+      const has = fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0
+      if (has && has + said.length > most) fs.renameSync(file, older)
+      fs.appendFileSync(file, said, { mode: 0o600 })
     } catch {}
   }
   return {
@@ -26,10 +28,10 @@ export function openLog(dir: string, o: { now?: () => number; most?: number } = 
       // Its message can hold what someone wrote, so only its name and the places in the code.
       process.on("uncaughtExceptionMonitor", (e) => add(`Fenir crashed: ${e?.name} ${(e as NodeJS.ErrnoException)?.code ?? ""}\n${String(e?.stack).split("\n").filter((l) => /^\s+at /.test(l)).join("\n")}`))
     },
-    /** The last lines, the oldest first. `words`: only those that have them. */
-    read({ lines, words }: { lines: number; words?: string | undefined }): string[] {
+    /** All lines, or the last ones, the oldest first. `words`: only those that have them. */
+    read({ lines, words }: { lines?: number; words?: string | undefined }): string[] {
       const all = [older, file].flatMap((f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8").split("\n") : [])).filter((l) => l && (!words || l.toLowerCase().includes(words.toLowerCase())))
-      return all.slice(-lines)
+      return lines === undefined ? all : all.slice(-lines)
     },
   }
 }
