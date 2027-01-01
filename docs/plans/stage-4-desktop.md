@@ -32,5 +32,28 @@ it or after it: a browser's push doesn't reach an Electron app.
 - It asks for the address once, and takes only what answers as a Fenir. Without `http://` it tries the encrypted address first.
 - Closing the window hides it, so the same page is there at once. It is quit from its icon beside the clock or in the menu bar.
 - Only the person's own Fenir is shown. Other links open in the computer's browser.
-- Every page runs in Chromium's sandbox, and Fenir's pages get nothing from the app.
+- Every page runs in Chromium's sandbox. Fenir's own page can only say where a bot's browser goes and what the person does with it.
 - If Fenir doesn't answer, the app says so and opens by itself once it does.
+
+## The bots' browser in the app (part 2)
+
+- **Its pages are the app's own,** each bot's in a profile of its own, and `packages/browser` drives them as it drives
+  Chromium on the server: the same tool, tabs, secrets, downloads and questions. It talks to them inside the app, so no
+  port is open that another program could use, and a bot never sees another bot's pages.
+- **The page lies over its frame** in the web app, which draws the tabs, the address and whose turn it is. Nothing can be
+  drawn over a native page, so it goes away while a menu or a question covers its frame.
+- **Without a window it rests** in one that nobody sees, and goes on: outside the screens on Windows and Linux, hidden on a Mac.
+- **The server asks, the app answers,** over a connection that it holds as the person's signed-in device (`/v1/app`). It
+  is asked only about the browsers of that person's bots, and the connection ends with the sign-in.
+- **A click, a key or the wheel takes the browser at once.** What the app sends for a bot is told apart from the person's
+  own hand. If the bot waits, it goes on 30 seconds after the last thing they did. The last 20 are shown. Pause has no end, and neither has signing in: from
+  a page that asks for a name, a password or a code on, it goes on only when they say so.
+- **It comes to the app** when the person opens it there. If the bot used it in the last minute it stays where it is
+  until the bot is done, and is seen as pictures till then. If the app is gone, the server's own goes on.
+- **On a server with Windows or a Mac,** which has no browser of its own, the app's is used whenever the app runs.
+- **The network:** every page goes through the same filter as on the server, so for now none reaches the home. Part 4
+  opens it for the owner's bots. On a person's own computer it guards against pages and bots, not against the person.
+
+Until part 3 a bot's browser in the app and the one on the server have sign-ins of their own, and a move takes nothing
+along: no tabs, no page numbers and not whose turn it is. Part 3 moves all of that, lets an app that lost its connection
+come back before anything goes on elsewhere, and keeps an old browser from opening again beside the new one.

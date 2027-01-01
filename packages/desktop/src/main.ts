@@ -1,17 +1,19 @@
 // Fenir as an app for a computer. It shows the same pages that the server gives every browser, so there is one
 // Fenir to build, and adds what a browser tab can't do: it goes on when its window is closed.
+import fs from "node:fs"
 import path from "node:path"
-import { app, BrowserWindow, ipcMain, dialog, Menu, nativeImage, net, Notification, screen, session, shell, Tray, type MenuItemConstructorOptions, type WebContents } from "electron"
+import { app, BrowserWindow, ipcMain, dialog, Menu, nativeImage, net, Notification, screen, session, shell, Tray, webContents, type MenuItemConstructorOptions, type WebContents } from "electron"
 import { find, leads, startOf, Untrusted } from "./address.ts"
+import { openBotBrowser, type BotBrowser } from "./browser.ts"
 import { openKept } from "./kept.ts"
 
 const here = import.meta.dirname, icon = path.join(here, "icon.png"), letter = path.join(here, "letter.png"), first = path.join(here, "first.html"), mac = process.platform === "darwin"
 // Every page runs in Chromium's sandbox, whatever it is.
 app.enableSandbox()
 // For tests and for trying two at once.
-if (process.env.FENIR_APP_FOLDER) app.setPath("userData", process.env.FENIR_APP_FOLDER)
+if (process.env.FENIR_APP_FOLDER) { fs.mkdirSync(process.env.FENIR_APP_FOLDER, { recursive: true }); app.setPath("userData", process.env.FENIR_APP_FOLDER) }
 
-let window: BrowserWindow | undefined, tray: Tray | undefined, ending = false, again: NodeJS.Timeout | undefined
+let window: BrowserWindow | undefined, browser: BotBrowser | undefined, tray: Tray | undefined, ending = false, again: NodeJS.Timeout | undefined
 const kept = openKept(app.getPath("userData"))
 /** Goes up whenever the window gets something else to show, so that a search from before changes nothing anymore. */
 let turn = 0
@@ -69,14 +71,18 @@ function open(): void {
     if (!kept.get().told && Notification.isSupported()) { try { kept.set({ told: true }) } catch { /* then it is said again */ } new Notification({ title: "Fenir is still running", body: mac ? "You find it in the menu bar, and quit it there." : "You find it beside the clock, and quit it there." }).show() }
   })
   w.on("closed", () => { window = undefined })
+  for (const e of ["show", "hide", "minimize", "restore"] as const) w.on(e as "show", () => browser?.lay())
+  w.webContents.on("did-start-navigation", (e) => { if (e.isMainFrame && !e.isSameDocument) browser?.hide() })
+  w.webContents.on("did-finish-load", () => { if (!isFirst(w.webContents)) browser?.connect() })
   // A server that is starting or a proxy in front of it can answer with a page of an error.
   w.webContents.on("did-navigate", (_, _to, code) => { if (code >= 400) ask(true) })
   w.webContents.on("did-fail-load", (_, code, _why, _url, isMain) => { if (isMain && code !== -3) ask(true) }) // -3: another page came instead
   enter()
 }
 
-/** Only Fenir's pages are shown here. Everything else is for the computer's own browser. */
+/** Only Fenir's pages are shown here. Everything else is for the computer's own browser. The bots' pages go by rules of their own, in pages.ts. */
 app.on("web-contents-created", (_, c) => {
+  if (c.session !== session.fromPartition("persist:fenir")) return
   const out = (to: string) => { if (leads(to, kept.get().at) === "outside") shell.openExternal(new URL(to).href).catch(() => { dialog.showMessageBox({ type: "info", message: "This link can’t be opened", detail: `No program on this computer opens it: ${to.slice(0, 300)}` }).catch(() => {}) }) }
   const stay = (e: { preventDefault(): void; url: string; isMainFrame?: boolean }) => { if (e.isMainFrame !== false && leads(e.url, kept.get().at) !== "fenir") { e.preventDefault(); out(e.url) } }
   c.on("will-navigate", stay)
@@ -106,11 +112,19 @@ ipcMain.handle("connect", async (e, typed: unknown): Promise<boolean | "untruste
   } finally { if (mine === turn && waits) wait() } // it came to nothing, and the page still says that it opens by itself
 })
 
+/** What Fenir's page says about a bot's browser. */
+ipcMain.handle("browser", (e, x: unknown) => {
+  if (!window || e.sender !== window.webContents || e.senderFrame !== e.sender.mainFrame || leads(e.senderFrame?.url ?? "", kept.get().at) !== "fenir") return
+  return browser?.asked(e, x)
+})
+
 function menus(): void {
   const other: MenuItemConstructorOptions = { label: "Use another Fenir", click: () => { show(); ask() } }, quit: MenuItemConstructorOptions = { label: "Quit Fenir", accelerator: "CommandOrControl+Q", click: () => app.quit() }
+  // By its keys, a page hears of it itself.
+  const paste: MenuItemConstructorOptions = { label: "Paste", accelerator: "CommandOrControl+V", registerAccelerator: false, click: (_, _w, e) => { if (e?.triggeredByAccelerator || !browser?.paste()) webContents.getFocusedWebContents()?.paste() } }
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     mac ? { label: "Fenir", submenu: [{ role: "about" }, other, { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { type: "separator" }, quit] } : { label: "Fenir", submenu: [other, { type: "separator" }, quit] },
-    { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" },
+    { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, paste, { role: "selectAll" }] }, { role: "viewMenu" }, { role: "windowMenu" },
   ]))
   // The app's own picture is too fine to be seen this small.
   const small = nativeImage.createFromPath(letter).resize({ width: mac ? 18 : 24, height: mac ? 18 : 24 })
@@ -125,7 +139,15 @@ if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on("second-instance", show)
   app.on("activate", show)
-  app.on("before-quit", () => { ending = true })
+  app.on("before-quit", (e) => {
+    ending = true
+    if (!browser) return
+    // Its pages are kept first, so that they are there again the next time.
+    e.preventDefault()
+    const closing = browser
+    browser = undefined
+    void Promise.race([closing.close(), new Promise((r) => setTimeout(r, 5000))]).finally(() => app.quit())
+  })
   app.on("window-all-closed", () => {}) // it goes on without one
   // Not awaited: Electron is only ready once this file has run to its end.
   void app.whenReady().then(begin)
@@ -136,6 +158,7 @@ function begin(): void {
   // As in a browser, but nobody is asked: it is their own Fenir, which asks by itself where that matters.
   own.setPermissionRequestHandler((_, _what, answer, { requestingUrl }) => answer(may(requestingUrl)))
   own.setPermissionCheckHandler((_, _what, from) => may(from))
+  browser = openBotBrowser({ folder: app.getPath("userData"), own, fenir: () => kept.get().at, window: () => window })
   menus()
   open()
 }

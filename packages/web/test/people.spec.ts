@@ -128,3 +128,57 @@ test("a list that changes while it is on its way is there at once, and is asked 
   await expect(page.getByRole("listitem").filter({ hasText: "Ana's PC" })).toBeVisible({ timeout: 900 })
   await expect.poll(() => server.asked.filter((a) => a === "GET /v1/devices").length).toBe(2)
 })
+
+test("the owner sees what others' commands may take, changes it, and takes a limit away", async ({ page, open }) => {
+  const server = await open("invite-and-join", { signedIn: true, path: "/settings/people" })
+  await page.route("**/v1/people", (r) => r.fulfill({ json: { people: [{ id: "person-1", name: "Ana", role: "owner" }, { id: "person-2", name: "Ben", role: "member" }] } }))
+  await page.reload()
+  const sent: unknown[] = []
+  await page.route("**/v1/portion", (r) => r.request().method() === "PUT" ? (sent.push(r.request().postDataJSON()), r.fulfill({ json: r.request().postDataJSON() })) : r.fallback())
+  await expect(page.getByText("Files of commands: at most 10 GB")).toBeVisible()
+  await button(page, "Change these limits").click()
+  const memory = page.getByLabel("Memory, in % of what all of them may use")
+  await expect(memory).toBeFocused()
+  await memory.fill("200")
+  await button(page, "Save these limits").click()
+  await expect(problem(page)).toHaveText("These are whole numbers from 1 on, and memory goes up to 100%.")
+  await memory.fill("25")
+  await page.getByLabel("GB for files of commands").fill("")
+  // Changed in another window meanwhile. What wasn't typed here is saved as it is now.
+  const other = { memory: 40, processes: 300, disk: 10, hours: 5 }
+  await page.route("**/v1/portion", (r) => r.request().method() === "GET" ? r.fulfill({ json: other }) : r.fallback())
+  server.tell({ kind: "changed", what: "people" })
+  await expect(page.getByLabel("Programs at once")).toHaveValue("300")
+  await button(page, "Save these limits").click()
+  await expect(page.getByText("Files of commands: no limit")).toBeVisible()
+  await expect(button(page, "Change these limits")).toBeFocused()
+  expect(sent).toEqual([{ memory: 25, processes: 300, disk: null, hours: 5 }])
+})
+
+test("the owner changes how large skills can be, and importing one says it", { tag: "@skill.library" }, async ({ page, open }) => {
+  const server = await open("skills", { signedIn: true })
+  await page.route("**/v1/invites", (r) => r.fulfill({ json: { invites: [] } }))
+  let now = { files: 200, mb: 5, versions: 5 } as Record<string, number | null>
+  await page.route("**/v1/skill-limits", (r) => { if (r.request().method() === "PUT") now = r.request().postDataJSON(); return r.fulfill({ json: now }) })
+  await page.goto(`${server.url}/settings/people`) // only now, so that it asks nothing before there are answers
+  await expect(page.getByText("Versions of a skill: the last 5 are kept")).toBeVisible()
+  await button(page, "Change the limits for skills").click()
+  await expect(page.getByLabel("Files in a skill")).toBeFocused()
+  await page.getByLabel("MB for a skill").fill("51")
+  await button(page, "Save these limits").click()
+  await expect(problem(page)).toHaveText("These are whole numbers: files from 1 on, MB from 1 to 50, and versions from 2 on.")
+  await page.getByLabel("MB for a skill").fill("12")
+  await page.getByLabel("Versions of a skill that are kept").fill("")
+  await button(page, "Save these limits").click()
+  await expect(page.getByText("Versions of a skill: all are kept")).toBeVisible()
+  await expect(button(page, "Change the limits for skills")).toBeFocused()
+  expect(now).toEqual({ files: 200, mb: 12, versions: null })
+  await page.goto(`${server.url}/skills/import`)
+  await expect(page.getByText("up to 12 MB")).toBeVisible()
+  // Changed by the owner while someone is about to import one.
+  now = { files: 1, mb: 1, versions: null }
+  server.tell({ kind: "changed", what: "skills" })
+  await expect(page.getByText("up to 1 MB")).toBeVisible()
+  await page.locator("input[type=file]").first().setInputFiles({ name: "large.zip", mimeType: "application/zip", buffer: Buffer.alloc(2 ** 20 + 1) })
+  await expect(problem(page)).toHaveText("A skill has at most 1 MB. This is larger.")
+})

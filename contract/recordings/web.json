@@ -65,8 +65,9 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
-      "commands": "contained"
+      "browser": true,
+      "commands": "contained",
+      "administers": false
      }
     ]
    }
@@ -192,6 +193,7 @@
      "searxng": null,
      "firecrawl": null,
      "home": [],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -223,6 +225,7 @@
      "searxng": null,
      "firecrawl": null,
      "home": [],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -239,6 +242,12 @@
      "update": {
       "kind": "changed",
       "what": "web"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
      }
     }
    ]
@@ -264,6 +273,7 @@
      "searxng": null,
      "firecrawl": null,
      "home": [],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -280,6 +290,12 @@
      "update": {
       "kind": "changed",
       "what": "web"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
      }
     }
    ]
@@ -305,6 +321,7 @@
      "searxng": null,
      "firecrawl": null,
      "home": [],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -321,6 +338,12 @@
      "update": {
       "kind": "changed",
       "what": "web"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
      }
     }
    ]
@@ -347,6 +370,7 @@
      "searxng": "http://garden.example/searx",
      "firecrawl": null,
      "home": [],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -363,6 +387,12 @@
      "update": {
       "kind": "changed",
       "what": "web"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
      }
     }
    ]
@@ -403,6 +433,7 @@
      "searxng": "http://garden.example/searx",
      "firecrawl": "http://garden.example/draw",
      "home": [],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -419,6 +450,12 @@
      "update": {
       "kind": "changed",
       "what": "web"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
      }
     }
    ]
@@ -449,6 +486,7 @@
      "home": [
       "203.0.113.0/24"
      ],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -465,6 +503,12 @@
      "update": {
       "kind": "changed",
       "what": "web"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
      }
     }
    ]
@@ -511,6 +555,7 @@
      "home": [
       "203.0.113.0/24"
      ],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -527,6 +572,12 @@
      "update": {
       "kind": "changed",
       "what": "web"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
      }
     }
    ]
@@ -556,8 +607,9 @@
      },
      "notices": true,
      "web": false,
-     "browser": false,
-     "commands": "contained"
+     "browser": true,
+     "commands": "contained",
+     "administers": false
     }
    }
   },
@@ -582,8 +634,9 @@
        },
        "notices": true,
        "web": false,
-       "browser": false,
-       "commands": "contained"
+       "browser": true,
+       "commands": "contained",
+       "administers": false
       }
      }
     }
@@ -614,8 +667,9 @@
      },
      "notices": true,
      "web": true,
-     "browser": false,
-     "commands": "contained"
+     "browser": true,
+     "commands": "contained",
+     "administers": false
     }
    }
   },
@@ -640,8 +694,9 @@
        },
        "notices": true,
        "web": true,
-       "browser": false,
-       "commands": "contained"
+       "browser": true,
+       "commands": "contained",
+       "administers": false
       }
      }
     }
@@ -2000,6 +2055,7 @@
      "home": [
       "203.0.113.0/24"
      ],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",

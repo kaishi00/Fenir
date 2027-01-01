@@ -22,7 +22,7 @@ For whoever builds a part of stage 2. The [plan](https://claude.ai/artifact/5hK8
 - **Merge main into your branch before every pull request,** and again when another part has merged.
 - **Every pull request brings its own evidence:** the behavior ids it adds, tests that carry them, and a gate case for each new route. New recordings are part of the pull request that changes the server.
 - **Recordings and the stand-in never prove that the whole works.** A behavior that needs several parts has `joined: true` in `contract/behaviors.ts`, and stays incomplete until a test in `e2e/` has passed. See "Joined tests".
-- **No model request is ever sent again by itself,** and a token count that never arrived is never zero. See A3 and B4.
+- **No model request is ever sent again by itself,** except a task's, which asks later when its model was busy or the connection broke (Eric, 2027-01-01), and a token count that never arrived is never zero. See A3 and B4.
 - **Stage 1's rules hold.** Tools, pinned versions, one importer each for Pi, the sandbox and `node:sqlite`, no build step except in `packages/web`, no AI attribution in commits. See `docs/plans/stage-1.md`.
 - **No new runtime dependency on the server.** The web app may use React and React DOM. Anything more needs a reason in the pull request.
 - **Nobody waits for what they don't need** (Eric, 2026-12-29). In Conduit the biggest problem was how responsive the app felt, then slow connections, then things people expected at once waiting behind work that mattered less. The bar is Claude's and ChatGPT's apps: a click shows something at once, if only a saved copy that is updated right after. On the server, a request for something saved never waits for a provider, and nothing long runs on the main thread.
@@ -358,7 +358,7 @@ A quarter of the model's room, at most 8,192 tokens, stays free for the answer. 
 
 ## B4: Token counts
 
-`GET /v1/chats/:chat/requests`, the last one first and a page at a time, and `GET /v1/tokens?since=&zone=`, a person's own totals by day in their time zone, account and purpose. Without `since` it is the last 30 days. A request that is still running is in no total yet, and a deleted chat's requests stay in them:
+`GET /v1/chats/:chat/requests`, the last one first and a page at a time, and `GET /v1/tokens?since=&zone=`, a person's own totals by day in their time zone, account and purpose. Without `since` it is the last 30 days, and with `by=month` whole months, for a look back to the first request. A request that is still running is in no total yet, and a deleted chat's requests stay in them:
 
 ```typescript
 export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: number; input: number } }

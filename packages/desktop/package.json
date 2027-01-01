@@ -8,5 +8,6 @@
   "scripts": {
     "start": "electron ."
   },
+  "dependencies": { "@fenir/browser": "workspace:*", "@fenir/home": "workspace:*", "@fenir/protocol": "workspace:*" },
   "devDependencies": { "@fenir/web": "workspace:*", "electron": "44.13.4" }
 }

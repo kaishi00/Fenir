@@ -8,6 +8,7 @@ import { fenirSays, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { codeOf as taskCode } from "../context.ts"
 import { zoneNow } from "../days.ts"
+import { whatFailed } from "../log.ts"
 import type { Meaning } from "../memory/meaning.ts"
 import type { Models } from "../models.ts"
 import { askedBefore, gotOutside, markOf } from "../outside.ts"
@@ -147,7 +148,7 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
       if (w.state !== "open") return true
       if (isStale(db, w)) { drop(db, w); return true }
       if (end.state === "stopped" && end.pause !== "steer") { stopped(db, w); tasks.settle(db, chat, "stopped"); return true }
-      const failed = (): true => { lose(db, w, end.wait ? { until: end.until } : undefined); tasks.settle(db, chat, "failed"); return true }, input = finishedIn(db, message)
+      const failed = (): true => { lose(db, w, end.wait ? { until: end.until } : end.passes); tasks.settle(db, chat, "failed"); return true }, input = finishedIn(db, message)
       if (input && end.state === "done") {
         // Between the last step and now the person can have said something too.
         const news = newsFor(db, w)
@@ -256,7 +257,7 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
         void begin(a, id).catch((e) => {
           if (closed || e instanceof NotFound) return
           later.set(key(a, id), now() + againMs)
-          console.error(`A bot couldn't look at what is due: ${(e as Error).name}`)
+          console.error(`A bot couldn't look at what is due: ${whatFailed(e)}`)
         }).finally(() => { if (!closed) then() })
     },
     /** Something changed for a person: ends what can't count any more. False if none of their bots follows up on anything, so that this costs nothing then. */

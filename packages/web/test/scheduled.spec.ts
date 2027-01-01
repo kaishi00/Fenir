@@ -1,6 +1,7 @@
 // Scheduled tasks and Inbox on screen, against what a real server was recorded saying.
 import type { Page } from "@playwright/test"
 import { button, chat, expect, test } from "./app.ts"
+import { checks, command } from "./checking.ts"
 
 /** Monday, January 5, 2026, after both of them ran. */
 const on = (page: Page) => page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12, 30))
@@ -224,7 +225,7 @@ test("the form says that a schedule uses a plan, also where that is its bot's mo
 test("one can be tried at once, and its page says how each time came out and what it took", { tag: ["@schedule.run", "@schedule.quiet"] }, async ({ page, open }) => {
   await on(page)
   let tried = 0, schedule: unknown
-  const run = (more: object) => ({ task: null, to: "inbox", inbox: false, delivered: 1, acted: null, how: "done", used: 0, old: false, tried: false, ...more })
+  const run = (more: object) => ({ task: null, to: "inbox", inbox: false, delivered: 1, acted: null, how: "done", used: 0, old: false, tried: false, checking: false, ...more })
   await page.route("**/v1/schedules/schedule-1", async (r) => {
     const x = await (await r.fetch()).json(), one = x.comings[0]
     x.schedule.job.tell = "news"
@@ -263,4 +264,90 @@ test("after how many failures one is paused can be chosen, also never, and shows
   await choice.selectOption("After a failure")
   await expect.poll(() => asked).toEqual([null, 1])
   await expect(choice).toHaveValue("1")
+})
+
+test("a check is set with its command, asks no model unless the person wants that, and leaves out what isn't on the form any more", { tag: "@schedule.check" }, async ({ page, open }) => {
+  await on(page)
+  const sent: any[] = []
+  await page.route("**/v1/schedules", async (r) => {
+    if (r.request().method() === "GET") { const x = await (await r.fetch()).json(); return r.fulfill({ json: { ...x, checks: x.schedules.map((s: { bot: string }) => s.bot) } }) }
+    const b = r.request().postDataJSON()
+    sent.push(b)
+    await r.fulfill({ json: { schedule: { ...b, chat: b.bot, own: b.zone === null, zone: b.zone ?? "America/New_York", state: "on", version: 1, next: Date.UTC(2026, 0, 9, 15), undo: false, wants: null, last: null } } })
+  })
+  await open("scheduled", { ...ran, path: "/coming-up" })
+  const add = button(page, "Add a check"), set = button(page, "Set it")
+  await add.click()
+  await expect(page.getByLabel("How often")).toHaveValue("day")
+  await page.getByLabel("Name").fill("Disk")
+  await set.click()
+  await expect(page.getByText("Write which command to run.")).toBeVisible()
+  await page.getByLabel("Command to run").fill(command)
+  await page.getByLabel("First time").fill("2026-01-09T15:00")
+  await page.getByLabel("How often").selectOption("Every hour")
+  await expect(page.getByText("You are only told what it found. No model is asked.")).toBeVisible()
+  await expect(page.getByText("Model", { exact: true })).toHaveCount(0)
+  await page.getByLabel("Minutes it may take").fill("0")
+  await set.click()
+  await expect(page.getByText("Choose from 1 to 34,560 minutes.")).toBeVisible()
+  await page.getByLabel("Minutes it may take").fill("5")
+  await set.click()
+  await expect(page.getByText("Set: Disk")).toBeVisible()
+  await expect(add).toBeFocused()
+
+  await add.click()
+  await page.getByLabel("Name").fill("Disk 2")
+  await page.getByLabel("Command to run").fill(command)
+  await page.getByLabel("First time").fill("2026-01-09T15:00")
+  await expect(page.getByText("It can reach any public site, as long as Fenir may use the web.", { exact: true })).toBeVisible()
+  await page.getByLabel("Sites it may reach").fill("example.org, example.com")
+  await page.getByLabel("Let Fenir look into").check()
+  await set.click()
+  await expect(page.getByText("Write what Fenir should do then.")).toBeVisible()
+  await page.getByLabel("What Fenir should do then").fill("Say what takes the room")
+  await set.click()
+  await expect(page.getByText("Set: Disk 2")).toBeVisible()
+  expect(sent.map(({ words, missed, job }) => ({ words, missed, check: job.check, tell: job.tell, act: job.act }))).toEqual([
+    { words: "", missed: "skip", check: { command, sites: [], minutes: 5 }, tell: "news", act: null },
+    { words: "Say what takes the room", missed: "once", check: { command, sites: ["example.org", "example.com"], minutes: 10 }, tell: "news", act: null },
+  ])
+})
+
+test("a check isn't offered where no bot can run commands, and another change keeps what a bot does with what it finds", { tag: "@schedule.check" }, async ({ page, open }) => {
+  await on(page)
+  const sent: any[] = []
+  await page.route("**/v1/schedules", async (r) => {
+    const x = await (await r.fetch()).json(), one = x.schedules.find((s: { id: string }) => s.id === "schedule-1")
+    Object.assign(one, { words: "", job: { ...one.job, act: "Free some room", tell: "news", check: { command, sites: [], minutes: 10 } } })
+    await r.fulfill({ json: { ...x, checks: [] } })
+  })
+  await page.route("**/v1/schedules/schedule-1", async (r) => { sent.push(r.request().postDataJSON()); await r.fulfill({ status: 409, json: { error: "Not now" } }) })
+  await open("scheduled", { ...ran, path: "/coming-up" })
+  await expect(button(page, "Add a scheduled task")).toBeVisible()
+  await expect(button(page, "Add a check")).toHaveCount(0)
+  await page.getByRole("button", { name: "Change: Morning weather" }).click()
+  await expect(page.getByLabel("Let Fenir act")).toBeChecked()
+  await page.getByLabel("Name").fill("Disk")
+  await button(page, "Save").click()
+  await expect(page.getByText("Not now")).toBeVisible()
+  expect(sent.map(({ words, job }) => [words, job.title, job.act])).toEqual([["", "Disk", "Free some room"]])
+})
+
+test("a check's page shows its command and how each time went, and what it found is text, not something the bot said", { tag: "@schedule.check" }, async ({ page, open }) => {
+  await on(page)
+  await checks(page)
+  const server = await open("scheduled", { ...ran, path: "/coming-up/schedule-1" }), all = page.locator(".runs li")
+  await expect(page.locator("main")).toContainText(command)
+  await expect(page.locator("main")).toContainText("In its box it reaches example.org and example.com. It can reach any public site, as long as Fenir may use the web.")
+  await expect(all.nth(0)).toContainText("Its check still runs, or waits for the computer.")
+  await expect(all.nth(1)).toContainText("It found the same as the last time.")
+  await expect(all.nth(2)).toContainText("There was nothing to tell.")
+  await expect(all.nth(2)).not.toContainText("deleted")
+  await expect(all.nth(4)).toContainText("It didn’t get to the end. It was deleted.")
+  await page.goto(`${server.url}/chat/chat-3`)
+  await expect(chat(page)).toContainText("What the check found")
+  await expect(chat(page)).toContainText("The disk is 93% full")
+  await chat(page).getByText("The command", { exact: true }).click()
+  await expect(chat(page)).toContainText("It ended with 2.")
+  await expect(button(page, "Ask again")).toHaveCount(0)
 })

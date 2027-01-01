@@ -1,6 +1,6 @@
 // The copy of a person's chats on this device. It opens the app, whatever the connection is like.
 // It belongs to one person, and goes when they sign out.
-import type { AppState, Choice, Message, Models } from "@fenir/protocol"
+import type { AppState, Choice, HeardState, Message, Models } from "@fenir/protocol"
 import type { Way } from "./ways.ts"
 
 /** A message that the server may not have yet. `make`: the session it starts, which the server may not have either. */
@@ -9,6 +9,8 @@ export type Unsent = {
   /** What goes with it. The server may not have all of it yet either. */
   files?: Attached[]
   make?: { bot: string; model?: Choice }
+  /** Those that the person picked for it. */
+  skills?: { id: string; name: string }[]
   /** What it does if the bot is working. It steers without this. */
   way?: Way
   /** "waiting": not on its way. "unsure": it went, and no answer came. "refused": the server said no. */
@@ -21,10 +23,10 @@ export type Attached = { id: string; name: string; size: number }
  * `copy`: of a picture, the small one that goes along as a file of its own. Null: it is no picture. Undefined: nobody looked yet.
  * `picture`: it is one, which is known before the copy is made.
  * `elsewhere`: its bytes aren't here, and another device may still be sending them.
- * `plays`: it is sound or video.
+ * `plays`: it is sound or video, and `film`: video. `voice`: the person spoke it here, and with `write` they want its words in the box instead of it.
  * "there": the server has all of it. "read": and it can be read too.
  */
-export type Upload = Attached & { where: string | null; created: number; has: number; copy?: { id: string; size: number; has: number } | null | undefined; picture?: boolean; plays?: true; elsewhere?: true; state: "going" | "there" | "read" | "refused"; why?: string }
+export type Upload = Attached & { where: string | null; created: number; has: number; copy?: { id: string; size: number; has: number } | null | undefined; picture?: boolean; plays?: true; film?: true; voice?: true; write?: true; heard?: HeardState; elsewhere?: true; state: "going" | "there" | "read" | "refused"; why?: string }
 /** An answer that was read, by its `created`, and that the server may not know of yet. */
 export type Read = { message: string; created: number }
 /** `place`: what the lists and messages are up to date with. The two are only ever saved together. */

@@ -1,15 +1,18 @@
 // What holds on every screen: it fits, it works without a mouse, and a screen reader can use it.
 import path from "node:path"
+import { checks } from "./checking.ts"
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
+import { coding, kitchen } from "./coding.ts"
 import * as drawn from "./drawn.ts"
 import { browser } from "./notify-browser.ts"
 import { painted } from "../../../e2e/paint.ts"
 import * as recordings from "./recordings.ts"
-import { blind, button, expect, invite, password, secret, settings, signIn, taken, test, tab, signOut } from "./app.ts"
+import { blind, box, button, chooseReport, expect, invite, password, secret, settings, signIn, taken, test, tab, signOut } from "./app.ts"
 import { newer } from "./updates.ts"
 import { switched, watched, type Open } from "./browsing.ts"
 
+const skills = { signedIn: true, after: "POST /v1/chats/chat-3/messages #4" }
 const inside = { after: "PUT /v1/me/password", signedIn: true }
 const ran = { signedIn: true, after: "POST /v1/chats/chat-2/messages" }
 const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
@@ -67,6 +70,13 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a made table, open": async (page, open) => { await open("made-files", { signedIn: true, after: "GET /v1/files/file-2/text", path: "/chat/chat-2" }); await button(page, "Open Costs.xlsx").click(); await page.getByRole("cell", { name: "€30.30" }).waitFor() },
   "deleting a session with files": async (page, open) => { await open("files", { signedIn: true, after: "DELETE /v1/files/file-3", path: "/chat/chat-2" }); await button(page, "Profile").click(); await button(page, "Delete this session").click(); await page.getByText(/goes with it\.$/).waitFor() },
   "room for files": async (page, open) => { await open("files", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/settings/people" }); await button(page, "Set a limit for Ana").click() },
+  "all skills": (_, open) => open("skills", { ...skills, path: "/skills" }),
+  "one skill": async (page, open) => { await open("skills", { ...skills, path: "/skills/skill-1" }); await button(page, "Older versions").click(); await page.getByRole("button", { name: /by you$/ }).click(); await page.getByRole("region", { name: /^Version of/ }).waitFor(); await button(page, "Delete").click() },
+  "a skill with files": async (page, open) => { await open("skills", { ...skills, path: "/skills/skill-2" }); await page.getByRole("button", { name: /^references/ }).click(); await page.getByRole("region", { name: /^references/ }).waitFor() },
+  "a skill to change": async (page, open) => { await open("skills", { ...skills, path: "/skills/skill-1" }); await button(page, "Edit").click() },
+  "a new skill": (_, open) => open("skills", { ...skills, path: "/skills/new" }),
+  "a skill to import": async (page, open) => { await open("skills", { signedIn: true, after: "POST /v1/skills", path: "/skills/import" }); await expect(button(page, "Choose a file")).toBeVisible(); await chooseReport(page); await page.getByRole("heading", { name: "weekly-report" }).waitFor(); await button(page, "Read what it says").click() },
+  "skills in a chat, with one that a bot would save": async (page, open) => { await open("skills", { ...skills, path: "/chat/chat-3" }); await button(page, "Read what it says").click(); await box(page).fill("Go on /"); await page.getByRole("option").first().waitFor() },
   "a new session": async (page, open) => { await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/new" }); await page.getByRole("button", { name: /model$/ }).click() },
   "a model whose efforts nobody knows": async (page, open) => {
     await page.route("**/v1/models", async (r) => { const answer = await r.fetch(), all = await answer.json(); await r.fulfill({ response: answer, json: { ...all, models: all.models.map((m: object) => ({ ...m, efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], guessed: true })) } }) })
@@ -87,6 +97,11 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   },
   "a task beside its chat": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-2" }); await page.getByRole("link", { name: "Open the task" }).first().click(); await expect(page.getByText("Done", { exact: true }).last()).toBeVisible() },
   "a task beside Home": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }); await page.getByRole("link", { name: /Find a plumber/ }).click(); await expect(page.getByText("Needs you", { exact: true }).last()).toBeVisible() },
+  "what a task changed": async (page, open) => { const s = await coding(page, open); await button(page, "Changes").click(); await s.panel.getByRole("button", { name: /^tea\.ts/ }).click(); await s.panel.getByRole("region", { name: /tea\.ts/ }).waitFor() },
+  "what a task beside its chat changed": async (page, open) => { const s = await coding(page, open, { path: "/chat/chat-2" }); await page.getByRole("link", { name: "Open the task" }).first().click(); await button(page, "Changes").click(); await s.panel.getByRole("button", { name: /^tea\.ts/ }).waitFor() },
+  "a task that asks before it pushes": async (page, open) => { const s = await coding(page, open); await s.did([{ kind: "edited", files: ["src/tea.ts"] }, { kind: "approval", id: "approval-1", of: "push", value: kitchen.remote!, title: "Fenir wants to push its changes to kitchen.", command: "Offer more tea", may: ["once", "always"], answer: "open" }], true); await button(page, "Push it").waitFor() },
+  "a new task in a repository": async (page, open) => { await coding(page, open, { path: "/chat/chat-2" }); await page.getByRole("button", { name: /^Tasks/ }).click(); await button(page, "New task").click(); await button(page, "No repository, change").click() },
+  "Repositories": async (page, open) => { await coding(page, open, { path: "/settings/repositories" }); await button(page, "Change kitchen").click(); await button(page, "Remove it from Fenir").click(); await button(page, "Add a repository").click() },
   "two chats beside each other": async (page, open) => {
     await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" })
     if (page.viewportSize()!.width <= 760) return // there is one thing at a time
@@ -104,6 +119,13 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
     await expect(page.getByRole("menuitem", { name: "Interrupt" })).toBeVisible()
   },
   "all chats": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chats" }),
+  "recordings and what is said in them": async (page, open) => {
+    const server = await open("files", { signedIn: true, after: "POST /v1/chats", path: "/chat/chat-2" })
+    await recordings.say(page, server, [{ state: "waits", through: 40 }, { state: "done", language: "en" }, { state: "failed", problem: "Its sound couldn't be opened, so your bot can't know what is said in it." }])
+    await page.route("**/heard", (r) => r.fulfill({ json: { text: "[0:03] Please call me back.\n[1:05] It is about the boat." } }))
+    await page.getByText("What is said in it", { exact: true }).click()
+    await page.getByText("It is about the boat").waitFor()
+  },
   "Account": (_, open) => open("sign-in", { ...inside, path: "/settings/account" }),
   "Account with a new password": async (page, open) => { await open("sign-in", { signedIn: true, after: "POST /v1/sign-in #7", path: "/settings/account" }); await button(page, "Change your password").click() },
   "notifications that are on": async (page, open) => { await browser(page); await open("sign-in", { ...inside, path: "/settings/notify" }); await page.getByRole("switch", { name: "Tell me on this device" }).click(); await expect(button(page, "Send a test")).toBeVisible() },
@@ -121,13 +143,14 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   },
   "what can be added": (_, open) => open("sign-in", { ...inside, path: "/settings/models" }),
   "an address to add": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/models" }); await page.getByRole("button", { name: "An address of your own" }).click() },
-  "Web": async (page, open) => { await open("web", { signedIn: true, after: "PUT /v1/web #7", path: "/settings/web" }); await button(page, "Change Firecrawl").click(); await button(page, "Change the limit").click(); await button(page, "Add a network").click() },
+  "Web": async (page, open) => { await open("web", { signedIn: true, after: "PUT /v1/web #7", path: "/settings/web" }); await button(page, "Change Firecrawl").click(); await button(page, "Change the limit").click(); await button(page, "Change how many run").click(); await button(page, "Add a network").click() },
   "what was looked up for an answer": async (page, open) => { await open("web", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }); await button(page, "Searched once, read one page").click() },
   "a bot that asks before it changes what it remembers": async (page, open) => { await open("web", { signedIn: true, after: "POST /v1/chats/chat-2/messages #3", path: "/chat/chat-2" }); await page.getByRole("group", { name: /asks to change/ }).waitFor() },
   "Updates": async (page, open) => { await newer(page, { asked: true, waits: "work", work: { tasks: 8, answers: 1, commands: 0, browsers: 0 } }); await open("sign-in", { ...inside, path: "/settings/updates" }); await button(page, "Change the hours and how long copies stay").click() },
   "an update that went back": async (page, open) => { await newer(page, { failed: "back" }); await open("sign-in", { ...inside, path: "/settings/updates" }); await expect(page.getByText("didn’t start")).toBeVisible() },
   "Tokens": async (page, open) => { await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12)); await open("tokens", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/settings/tokens" }); await page.getByRole("slider").press("ArrowLeft") },
   "People": async (page, open) => { await open("invite-and-join", { signedIn: true, path: "/settings/people" }); await invite(page, "Ben"); await button(page, "Invite someone").click() },
+  "limits for others": async (page, open) => { await page.route("**/v1/people", (r) => r.fulfill({ json: { people: [{ id: "person-1", name: "Ana", role: "owner" }, { id: "person-2", name: "Ben", role: "member" }] } })); await open("invite-and-join", { signedIn: true, path: "/settings/people" }); await button(page, "Change these limits").click() },
   "Home with what is coming up": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/schedules/schedule-2/answer" }),
   "a reminder that a bot would like to set": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/chat/chat-2" }),
   "a reminder that came": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/schedules", path: "/chat/chat-1" }),
@@ -136,6 +159,9 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "Inbox": (_, open) => open("scheduled", { ...ran, path: "/inbox" }),
   "a scheduled task and what came of it": (_, open) => open("scheduled", { ...ran, path: "/coming-up/schedule-1" }),
   "a scheduled task being set": async (page, open) => { await open("scheduled", { ...ran, path: "/coming-up" }); await button(page, "Add a scheduled task").click(); await page.getByLabel("Let Fenir act").check() },
+  "a check being set": async (page, open) => { await checks(page); await open("scheduled", { ...ran, path: "/coming-up" }); await button(page, "Add a check").click(); await page.getByLabel("Let Fenir look into").check() },
+  "a check and how it went": async (page, open) => { await checks(page); await open("scheduled", { ...ran, path: "/coming-up/schedule-1" }) },
+  "what a check found": async (page, open) => { await checks(page); await open("scheduled", { ...ran, path: "/chat/chat-3" }) },
   "what a bot does with what came of one": (_, open) => open("scheduled", { ...ran, path: "/chat/chat-1" }),
   "Look": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/look" }); await page.getByRole("radio", { name: "Your own" }).click(); await page.getByText("Share this theme").click() },
 }

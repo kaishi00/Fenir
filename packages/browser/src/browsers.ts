@@ -5,8 +5,8 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
-import { startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page } from "./box.ts"
-import { openKept, type Kept as KeptTabs } from "./kept.ts"
+import { cannot, placesOf, startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page, type Request, type Response } from "./box.ts"
+import { openKept, type Kept as KeptTabs, type Moved } from "./kept.ts"
 import { NoBrowser, type Place } from "./place.ts"
 import { openSecrets, valuesIn, wordsIn, type Secrets } from "./secrets.ts"
 import { changed, found, linesOf, piece, type Part } from "./text.ts"
@@ -46,26 +46,42 @@ export type Input =
   | { do: "key"; key: string }
   | { do: "go"; address: string }
   | { do: "back" }
+  | { do: "forward" }
+  | { do: "reload" }
   | { do: "tab"; tab: number }
+  /** Only from Fenir's app, which has buttons for them. */
+  | { do: "new" }
+  | { do: "close"; tab: number }
   | { do: "answer"; yes: boolean; text?: string }
 /** `queued`: no page yet, because as many browsers run already as may. `jpeg` is missing when only the rest changed. `asks`: the page waits for an answer to this. `words`: in words, and it suggests these. */
 export type Picture = { jpeg?: Buffer; width: number; height: number; address: string; title: string; tab: number; tabs: number; turn: "bot" | "person"; asks?: string; words?: string; queued?: true }
 
+/** What the app draws around a real page. `target`: the page in front, as Chromium names it. `goesOn`: the bot waits, and goes on in so many ms unless the person does something. `paused`: it waits until they say so. */
+export type Stand = Omit<Picture, "jpeg" | "width" | "height"> & { target?: string; all: { title: string; address: string }[]; waits: boolean; goesOn?: number; paused: boolean }
+/** What the person did in a real page: words that went into it, a key, or anything else. */
+export type Touch = { text: string } | { key: string } | { press: true }
+
+type Stander = { send(s: Stand): void; busy: boolean; late: boolean }
 type Watcher = { send(p: Picture): Promise<void> | void; busy: boolean; late: boolean }
 /** `wants`: what it is about to open again. `at`: the screen it is on, which a page can change without another document. */
-type Tab = { page: Page; cdp: CDPSession | undefined; dialog: Dialog | undefined; wants: string | undefined; at: string }
+type Tab = { /** Someone closed it, whatever Chromium makes of that. */ shut?: true; page: Page; target: string | undefined; cdp: CDPSession | undefined; dialog: Dialog | undefined; wants: string | undefined; at: string; /** A page opened it by itself. */ byPage: boolean }
 type Chat = {
   id: string; tabs: Tab[]; at: number; page: number; turn: "bot" | "person"
   /** Goes up at every takeover, so that whatever waited knows of it, also if the browser was given back since. */
-  taken: number; back: PromiseWithResolvers<void>
+  taken: number; back: PromiseWithResolvers<void>; moved: Moved | undefined
   /** What the bot is doing to the page now, and what gives up on it. */
   acting: Promise<unknown> | undefined; stop: AbortController | undefined; queue: Promise<unknown>
   /** What the person typed without a break, for a page that keeps it somewhere else than in a field. */
   typed: string
+  /** They only touched the page, so the bot goes on by itself once they have done nothing for a while. Otherwise they said that it should wait. */
+  light: boolean; touchedAt: number; waiting: number
+  standers: Set<Stander>
   watchers: Set<Watcher>; last: { page: Page; jpeg: Buffer; width: number; height: number } | undefined; casting: { page: Page; ready: Promise<unknown> } | undefined
   notes: string[]
   /** Something was typed into the field that has the cursor. */
   touched: boolean
+  /** Settled when whether or when the bot goes on may have changed. */
+  felt: PromiseWithResolvers<true>
   /** Its tabs are those of the browser that runs now. */
   open: Promise<void> | undefined; opening: boolean
   /** The page as the bot last read it, to tell it later only what changed. */
@@ -73,15 +89,19 @@ type Chat = {
   /** How many calls use it now. Waiting for the person isn't one. */
   using: number
   /** What the person did that hasn't ended yet, and in which page. */
-  under: Map<Promise<unknown>, Page>
+  under: Map<Promise<unknown>, { page: Page; since: number }>
   /** What the page offered, by ID: here, and on its way. */
   files: Map<string, Omit<Got, "id"> & { download: Download }>; coming: Map<Download, { name: string; done: Promise<void> }>
+  /** Addresses that the person went to. A file from there is theirs, also if it comes after they gave the browser back. */
+  theirs: Set<string>
   /** What was brought to give to a page, the last one only. */
   given: (Given & { parts: Buffer[]; has: number }) | undefined; choosing: boolean
   gone: boolean
 }
 type Browser = { bot: string; own: string; context: Promise<BrowserContext> | undefined; kept: KeptTabs; chats: Map<string, Chat>; used: number; ending: Promise<unknown>; gone: boolean; /** Chromium is there, not only asked for. */ live: boolean }
 
+/** What an act waits for: until fewer browsers run, or until the person gives this one back. */
+export type Waits = "turn" | "person"
 export type Kept = { bot: string; chats: string[] }
 
 /** Whose page a frame shows, with http:// before it if others on the way can read along. One that the page around it wrote itself belongs to that. For any other without a site in its address, such as one that holds all it shows, nobody knows who wrote it. */
@@ -96,10 +116,15 @@ async function siteOf(frame: Frame | null): Promise<string | undefined> {
 }
 
 const botId = /^[\w-]{1,64}$/
-const mostTabs = 8
-/** How many files that nobody took yet a chat has at most, so that a page can't fill the computer. */
-const mostWaiting = 10
-const tooMany = `The page offered too many files at once. Only ${mostWaiting} are kept at a time, and the others weren't saved.`
+/** How many tabs that pages opened by themselves a chat has at most. A page can open any number. The bot and the person open as many as they want. */
+const mostByPages = 8
+/** How much of a text is typed in one go. */
+const inPieces = /[^]{1,2000}/gu
+/** How many tabs load at once when a browser starts again. */
+const loadsAtOnce = 4
+/** How many files wait at most until the bot's step ends and they are fetched, and what stays free on the disk. A page can offer any number. */
+const mostWaiting = 100, leastFree = 1 << 30
+const tooMany = `The page offered too many files at once. Only ${mostWaiting} are kept at a time, and the others weren't saved.`, noRoom = "The computer that the browser runs on has almost no room left on its disk, so what the page offered wasn't saved."
 /** How many notes the bot gets with a page. A page can cause any number of them. */
 const mostNotes = 20
 /** How long the bot waits for a download before it goes on without it. */
@@ -113,11 +138,13 @@ const keys = /^((Control|Shift|Alt)\+)*(Enter|Tab|Backspace|Delete|Escape|Space|
 const longestSplit = 200
 /** How long a person can do nothing and still count as there. */
 const awayMs = 2 * 60_000
-/** For how long one waits until fewer run. */
-const patienceMs = 10 * 60_000
+/** How long after the person last did something in a page that they only touched a waiting bot goes on. They see it coming, and can stop it. */
+const quietMs = 30_000
 /** How long nobody may have used one before it is stopped for another: longer than a bot thinks between two steps. */
 export const restMs = 60_000
 const taken = "The person took over the browser."
+/** What only the person has, or what they begin with to sign in. */
+const signInFields = ["input[type=password]", ...["username", "current-password", "new-password", "one-time-code", "webauthn", "cc-number", "cc-csc"].map((of) => `input[autocomplete~="${of}"]`)].join()
 
 /** An address that a page may be opened at. Chromium's own pages and files are none. */
 function webAddress(address: string): string | undefined {
@@ -154,9 +181,9 @@ function wentWrong(e: unknown, acted: boolean): { done: "no" | "unknown"; why: s
   return { done: "no", why: /intercepts pointer events/.test(said) ? "Something on the page covers this." : /not enabled/.test(said) ? "This can't be used now: it is switched off." : /not (visible|stable)/.test(said) ? "This can't be used now: it isn't in view." : "This isn't on the page anymore, or can't be used that way." }
 }
 
-/** `mostFile`: how many bytes a download can have. `most`: how many run at once. `idleMs`: how long one runs that nobody uses. `waitMs`: how long a bot waits for the person to hand the browser back. */
-export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; waitMs?: number; mostFile?: number; patienceMs?: number; restMs?: number; holdMs?: number; program?: string } = {}) {
-  const { mostFile = 25 << 20, most = 2, idleMs = 10 * 60_000, waitMs = 30 * 60_000, patienceMs: patience = patienceMs, restMs: rest = restMs, holdMs = 10 * 60_000 } = o
+/** `mostFile`: how many bytes a download can have. `most`: how many run at once. `idleMs`: how long one runs that nobody uses. `start`: what starts a bot's browser, if not Chromium in a box. */
+export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; mostFile?: number; restMs?: number; holdMs?: number; quietMs?: number; program?: string; start?: (bot: string, own: string) => Promise<BrowserContext> } = {}) {
+  const { mostFile = 25 << 20, most = Infinity, idleMs = 10 * 60_000, restMs: rest = restMs, holdMs = 10 * 60_000, quietMs: calm = quietMs } = o
   const browsers = new Map<string, Browser>(), secrets = new Map<string, Secrets>()
   const over = new AbortController()
   let starting: Promise<unknown> = Promise.resolve()
@@ -181,11 +208,11 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   function chatOf(b: Browser, id: string): Chat {
     return b.chats.getOrInsertComputed(id, () => {
       const k = b.kept.get(id)
-      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", watchers: new Set(), files: new Map(), coming: new Map(), given: undefined, choosing: false, last: undefined, casting: undefined, notes: [], touched: false, open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
+      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), moved: k?.moved, acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", light: false, touchedAt: 0, waiting: 0, standers: new Set(), watchers: new Set(), files: new Map(), coming: new Map(), theirs: new Set(), given: undefined, choosing: false, last: undefined, casting: undefined, notes: [], touched: false, felt: Promise.withResolvers(), open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
     })
   }
   /** What a page offered counts for a while too, since it is lost when the browser stops. */
-  const inUse = (b: Browser) => [...b.chats.values()].some((c) => c.using || c.watchers.size || ((c.turn === "person" || c.files.size > 0 || c.coming.size > 0) && Date.now() - b.used < awayMs))
+  const inUse = (b: Browser) => [...b.chats.values()].some((c) => c.using || c.watchers.size || c.standers.size || ((c.turn === "person" || c.files.size > 0 || c.coming.size > 0) && Date.now() - b.used < awayMs))
   /** Counts as used until it ends. */
   async function using<T>(b: Browser, c: Chat, run: () => Promise<T>): Promise<T> {
     c.using++
@@ -200,20 +227,20 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const now = c.open && !c.opening && b.context, old = b.kept.get(c.id), s = secretsOf(b.bot)
     // One that carries a secret isn't written down, only its site.
     const address = (t: Tab) => { const at = t.wants ?? t.page.url(); return s.hideIn(at) === at ? at : URL.parse(at)?.origin ?? "about:blank" }
-    b.kept.set(c.id, { page: c.page, turn: c.turn, ...(now ? { at: c.at, open: c.tabs.map(address) } : { at: old?.at ?? 0, open: old?.open ?? [] }) })
+    b.kept.set(c.id, { page: c.page, turn: c.turn, ...(c.moved ? { moved: c.moved } : {}), ...(now ? { at: c.at, open: c.tabs.map(address) } : { at: old?.at ?? 0, open: old?.open ?? [] }) })
   }
   /** Nothing that the bot read before counts now. Saved before anyone hears the new number. */
-  function next(b: Browser, c: Chat): void { c.page++; keep(b, c) }
+  function next(b: Browser, c: Chat): void { c.page++; keep(b, c); wake(c) /* what is in front decides whether the bot goes on by itself */ }
 
   // Tabs
 
-  async function adopt(b: Browser, c: Chat, page: Page, inFront = true, wants?: string): Promise<void> {
+  async function adopt(b: Browser, c: Chat, page: Page, inFront = true, wants?: string, byPage = false): Promise<void> {
     if (c.gone) { await page.close().catch(() => {}); return }
     if (c.tabs.some((t) => t.page === page)) return
-    if (c.tabs.length >= mostTabs) { c.notes.push(`A page wanted to open another tab, but ${mostTabs} are open already.`); await page.close().catch(() => {}); return }
-    const tab: Tab = { page, cdp: undefined, dialog: undefined, wants, at: screen(page.url()) }
+    if (byPage && c.tabs.filter((t) => t.byPage).length >= mostByPages) { const why = `Pages opened ${mostByPages} tabs by themselves, and want to open more. Close some of those, or open the address yourself.`; if (!c.notes.includes(why)) c.notes.push(why); await page.close().catch(() => {}); return }
+    const tab: Tab = { page, target: undefined, cdp: undefined, dialog: undefined, wants, at: screen(page.url()), byPage }
     c.tabs.push(tab)
-    page.on("popup", (p) => void adopt(b, c, p))
+    page.on("popup", (p) => void (tab.shut ? p.close().catch(() => {}) : adopt(b, c, p, true, undefined, true)))
     // When the whole browser ends, its tabs close first. Those are opened again, so this waits to see which it is.
     page.on("close", () => { setTimeout(() => lose(b, c, tab), 50) })
     page.on("framenavigated", (f) => {
@@ -225,10 +252,13 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       tab.at = at
       show(c)
     })
-    page.on("filechooser", () => { if (c.turn === "bot" && !c.choosing) c.notes.push("The page asks for a file. `attach` gives it one, with the reference of what you pressed.") })
-    page.on("download", (d) => load(b, c, d))
+    page.on("domcontentloaded", () => show(c))
+    page.on("filechooser", () => { if (!tab.shut && c.turn === "bot" && !c.choosing) c.notes.push("The page asks for a file. `attach` gives it one, with the reference of what you pressed.") })
+    page.on("request", (r) => { if (r.isNavigationRequest()) c.theirs[c.turn === "person" ? "add" : "delete"](r.url()) })
+    page.on("download", (d) => tab.shut ? void discard(d) : load(b, c, d))
     page.on("dialog", (d) => {
       if (d.type() === "beforeunload") return void d.accept().catch(() => {})
+      if (tab.shut) return void d.dismiss().catch(() => {})
       if (c.turn === "person") { tab.dialog = d; return show(c) }
       c.notes.push(`The page asked: ${JSON.stringify(d.message())}. ${d.type() === "alert" ? "It was closed." : "It was answered with no."}`)
       void (d.type() === "alert" ? d.accept() : d.dismiss()).catch(() => {})
@@ -238,6 +268,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const cdp = await page.context().newCDPSession(page).catch(() => undefined)
     if (!cdp) return
     tab.cdp = cdp
+    if (c.standers.size || o.start) tab.target = await cdp.send("Target.getTargetInfo").then(({ targetInfo }) => targetInfo.targetId, () => undefined)
+    show(c)
     cdp.on("Page.frameNavigated", ({ frame }) => { if (!frame.parentId && front(c) === tab && b.context) next(b, c) })
     await cdp.send("Page.enable").catch(() => {})
     if (inFront) await cast(c)
@@ -246,24 +278,32 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   // Files
 
   const downloads = (b: Browser) => path.join(b.own, "downloads")
+  /** Not wanted, or not anymore. It can be here already, which cancel doesn't change. On Windows, a program that looks through new files can hold it for a moment. */
+  async function discard(d: Download): Promise<void> {
+    await d.cancel().catch(() => {})
+    const at = await d.path().catch(() => undefined)
+    await d.delete().catch(() => {})
+    if (at) await fs.promises.rm(at, { force: true, maxRetries: 10 }).catch(() => {})
+  }
   /** Something that a page offers. Taken in as it comes, and only what was offered to the bot. */
   function load(b: Browser, c: Chat, download: Download): void {
     const name = secretsOf(b.bot).hide(download.suggestedFilename()).slice(0, 300), say = (why: string) => { c.notes.push(`${JSON.stringify(name)} ${why}`) }, no = () => void download.cancel().catch(() => {})
-    /** Not wanted at all. It can be here already, which cancel doesn't change. */
-    const never = () => void download.cancel().catch(() => {}).then(() => download.delete()).catch(() => {})
-    if (c.gone || c.turn === "person") return never()
-    if (c.files.size + c.coming.size >= mostWaiting) { if (!c.notes.includes(tooMany)) c.notes.push(tooMany); return never() }
-    let large = false, several = false
+    if (c.gone || c.turn === "person" || c.theirs.has(download.url())) return void discard(download)
+    if (c.files.size + c.coming.size >= mostWaiting) { if (!c.notes.includes(tooMany)) c.notes.push(tooMany); return void discard(download) }
+    const isFull = () => { const { bavail, bsize } = fs.statfsSync(b.own); return bavail * bsize < leastFree }, full = () => { if (!c.notes.includes(noRoom)) c.notes.push(noRoom) }
+    if (isFull()) { full(); return void discard(download) }
+    let large = false, several = false, filled = false
     // Chromium doesn't say how much there is of which. More than one at a time is rare, and then all of them end.
     const watching = setInterval(() => {
-      try { large ||= fs.readdirSync(downloads(b)).some((f) => (fs.lstatSync(path.join(downloads(b), f), { throwIfNoEntry: false })?.size ?? 0) > mostFile) } catch { return }
+      try { if (filled ||= isFull()) return no(); large ||= fs.readdirSync(downloads(b)).some((f) => (fs.lstatSync(path.join(downloads(b), f), { throwIfNoEntry: false })?.size ?? 0) > mostFile) } catch { return }
       if (large) { several ||= [...b.chats.values()].reduce((n, x) => n + x.coming.size, 0) > 1; no() }
     }, 100)
     const done = (async () => {
       const failed = await download.failure().catch(() => "gone").finally(() => clearInterval(watching)), at = failed ? undefined : await download.path().catch(() => undefined), is = at === undefined ? undefined : fs.lstatSync(at, { throwIfNoEntry: false })
-      if (is?.isFile() && is.size <= mostFile && !c.gone) c.files.set(randomUUID(), { name, size: is.size, download })
+      if (!filled && is?.isFile() && is.size <= mostFile && !c.gone) c.files.set(randomUUID(), { name, size: is.size, download })
       else {
-        await download.delete().catch(() => {})
+        await discard(download)
+        if (filled) return full()
         const size = `larger than ${Math.floor(mostFile / 2 ** 20)} MB`
         say((large && !several) || (is && is.size > mostFile) ? `is ${size}, so it wasn't saved.` : large ? `wasn't saved, because it or another file that came at the same time is ${size}. Get them one after the other.` : "couldn't be downloaded.")
       }
@@ -280,7 +320,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const all = [...c.coming.keys(), ...[...c.files.values()].map((f) => f.download)]
     c.files.clear()
     c.given = undefined
-    for (const d of all) { await Promise.race([d.cancel().catch(() => {}), pause(1000)]); await Promise.race([d.delete().catch(() => {}), pause(1000)]) }
+    for (const d of all) await Promise.race([discard(d), pause(2000)])
   }
   /** Gives what the bot must not read, which can be in there too. */
   async function take(bot: string, chat: string, id: string, piece: (p: Buffer) => Promise<void>): Promise<string[]> {
@@ -298,7 +338,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         }
       } finally { await from.close() }
       c.files.delete(id)
-      await f.download.delete().catch(() => {})
+      await discard(f.download)
       return secretsOf(bot).all()
     })
   }
@@ -325,6 +365,14 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     show(c)
   }
 
+  /** Closes one. Nobody waits for it, since Chromium can take long over a page that is just loading, and whatever comes next would wait too. What its page does until then is nobody's (`adopt`), and if it stays, it is emptied. */
+  function shut(b: Browser, c: Chat, tab: Tab): void {
+    const { page } = tab
+    tab.shut = true
+    lose(b, c, tab)
+    void Promise.race([page.close().then(() => true), pause(actMs, false)]).then(async (ended) => { if (!ended) { await page.goto("about:blank", { timeout: loadMs }); await page.close() } }).catch(() => {})
+  }
+
   async function stop(b: Browser): Promise<void> {
     const { context } = b
     if (!context) return b.ending as Promise<void>
@@ -339,20 +387,25 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   }
 
   /** Waits for what still goes on in these pages. A page that doesn't answer is closed and opened again, so that nothing of it comes later. */
-  async function quiet(b: Browser, c: Chat, going: Promise<unknown>, pages: () => Iterable<Page>): Promise<void> {
-    const ended = () => Promise.race([going.then(() => true), pause(actMs, false)])
-    if (await ended()) return
+  async function quiet(b: Browser, c: Chat, going: Promise<unknown>, pages: () => Iterable<Page>, ms = actMs): Promise<void> {
+    const ended = (ms = actMs) => Promise.race([going.then(() => true), pause(ms, false)])
+    if (await ended(ms)) return
     for (const page of new Set(pages())) {
       const tab = c.tabs.find((x) => x.page === page), { context } = b, inFront = front(c) === tab
       if (!tab || !context) continue
-      const address = webAddress(tab.wants ?? page.url()), again = await context.then((x) => x.newPage()).catch(() => undefined)
-      if (!again) continue
+      const address = webAddress(tab.wants ?? page.url()), coming = context.then((x) => x.newPage()).catch(() => undefined)
+      // On a Mac one that hangs can hold up those that are new, until it is closed.
+      if (!await Promise.race([coming, pause(1000, "late" as const)])) continue
+      const held = [...pages()].includes(page)
+      if (held) tab.shut = true // what it still does is nobody's
+      const closing = held ? page.close().catch(() => {}) : undefined, again = await coming
+      if (!again) { if (held) lose(b, c, tab); continue }
       // It can have answered meanwhile.
-      if (![...pages()].includes(page)) { await again.close().catch(() => {}); continue }
+      if (!held) { await again.close().catch(() => {}); continue }
       lose(b, c, tab)
       c.notes.push("A page didn't answer anymore and was opened again. What was typed but not sent is gone.")
       await adopt(b, c, again, inFront, address)
-      await Promise.race([page.close().catch(() => {}), pause(actMs)])
+      await Promise.race([closing, pause(actMs)])
       if (address) void again.goto(address, { waitUntil: "commit", timeout: loadMs }).catch(() => {})
     }
     if (await ended()) return
@@ -362,17 +415,13 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
 
   /** The one that nobody has used for longest, of those that aren't in use. */
   const idleOf = (all: Browser[], ms: number) => all.filter((x) => x.live && !inUse(x) && Date.now() - x.used >= ms).sort((x, y) => x.used - y.used)[0]
-  /** First among this person's, then on the whole computer. Two at once would each see room for one, so one after the other. What it gives back is called when this one has ended. `end`: when it has waited for long enough, also for those before it. */
-  async function room(b: Browser, end: number): Promise<() => void> {
+  /** First among this person's, then on the whole computer. Two at once would each see room for one, so one after the other. What it gives back is called when this one has ended.  It waits for as long as that takes. */
+  async function room(b: Browser): Promise<() => void> {
     const done = new AbortController()
     const queued = () => { if (!full && !done.signal.aborted) { full = true; tell() } }
-    const wanted = () => {
+    const still = () => {
       if (over.signal.aborted || b.gone) throw new NoBrowser("Fenir is closing.")
       if (!inUse(b)) throw new NoBrowser("Nobody waits for this browser anymore.")
-    }
-    const still = () => {
-      wanted()
-      if (Date.now() > end) throw new NoBrowser("As many browsers are in use here already as can run at once, and none became free. Nothing was done. Try again later, or go on without a browser.")
     }
     try {
       for (;;) {
@@ -383,10 +432,10 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         else { queued(); await pause(200) }
         still()
       }
-      wanted()
+      still()
       const turn = place.turn?.(queued, done.signal).then(() => true)
       while (turn && !await Promise.race([turn, pause(200, false)])) still()
-      wanted() // the turn can have come just after they gave up
+      still() // the turn can have come just after they gave up
       return () => done.abort()
     } catch (e) { done.abort(); throw e } finally {
       // Whoever is next in line still waits.
@@ -397,12 +446,12 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     b.used = Date.now()
     if (over.signal.aborted || b.gone) return Promise.reject(new NoBrowser(b.gone ? "There is no such bot." : "Fenir is closing."))
     if (b.context) return b.context
-    const end = Date.now() + patience, start = starting.then(async () => {
+    const start = starting.then(async () => {
       await b.ending
-      const left = await room(b, end)
+      const left = await room(b)
       const context = await (async () => {
         if (over.signal.aborted || b.gone) throw new NoBrowser("Fenir is closing.")
-        return startChromium({ ...place, wayOut: typeof place.wayOut === "string" ? place.wayOut : place.wayOut(b.bot) }, b.own, o.program)
+        return o.start ? o.start(b.bot, b.own) : startChromium({ ...place, wayOut: typeof place.wayOut === "string" ? place.wayOut : place.wayOut(b.bot) }, b.own, o.program)
       })().catch((e) => { left(); throw e }), [first] = context.pages()
       // It was stopped before it was there. Whoever did that waits for it, and closes it.
       if (b.context === start) b.live = true
@@ -417,23 +466,22 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     return start
   }
 
+  /** Opens what a tab is to show again, unless it does already. */
+  const wanted = async (t: Tab): Promise<void> => { const { wants } = t; if (wants && !t.page.isClosed()) await t.page.goto(wants, { timeout: loadMs, waitUntil: "domcontentloaded" }).catch(() => {}) }
   /** The chat's tabs, open again if the browser was stopped since. */
   async function ready(b: Browser, c: Chat): Promise<BrowserContext> {
     const context = await contextOf(b)
     if (c.gone) throw new NoBrowser("This chat is gone.")
     c.open ??= (async () => {
-      const k = b.kept.get(c.id), open = k?.open.slice(0, mostTabs) ?? []
+      const k = b.kept.get(c.id), open = k?.open ?? []
       if (!open.length) return
       c.opening = true
       try {
-        const loads: Promise<unknown>[] = []
-        for (const address of open) {
-          const page = await context.newPage(), web = webAddress(address)
-          await adopt(b, c, page, false, web)
-          loads.push(web ? page.goto(web, { timeout: loadMs, waitUntil: "domcontentloaded" }).catch(() => {}) : Promise.resolve())
-        }
+        for (const address of open) await adopt(b, c, await context.newPage(), false, webAddress(address))
         c.at = Math.min(k!.at, c.tabs.length - 1)
-        await loads[c.at]
+        const first = c.tabs[c.at]!, rest = c.tabs.filter((t) => t !== first)
+        await wanted(first)
+        for (let i = 0; i < loadsAtOnce; i++) void (async () => { for (let t; (t = rest.shift());) await wanted(t) })()
         c.notes.push("The browser was closed since, and its pages were opened again. What was typed but not sent is gone.")
       } finally { c.opening = false }
       next(b, c)
@@ -452,8 +500,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   // What the bot reads
 
   /** What the page's fields hold that nobody may read. False if a part of the page didn't answer. */
-  async function gather(b: Browser, page: Page, focused = false): Promise<boolean> {
-    const all = await Promise.all(page.frames().map((f) => Promise.race([f.evaluate(valuesIn, focused).catch(() => f.isDetached() ? [] : undefined), pause(1500)])))
+  async function gather(b: Browser, page: Page, focused = false, ms = actMs): Promise<boolean> {
+    const all = await Promise.all(page.frames().map((f) => Promise.race([f.evaluate(valuesIn, focused).catch(() => f.isDetached() ? [] : undefined), pause(ms)])))
     for (const values of all) if (values) secretsOf(b.bot).add(...values)
     return all.every((v) => v !== undefined)
   }
@@ -463,22 +511,23 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const tab = front(c)
       if (!tab) return
       const number = c.page, { page } = tab
-      let lines: string[], title = ""
+      let lines: string[], title = "", before = true
       try {
         // Before and after, since a field can be filled in between.
-        const before = await gather(b, page), parts = await page.ariaSnapshotJSON({ mode: "ai", timeout: actMs }) as Part[]
+        before = await gather(b, page)
+        const parts = await page.ariaSnapshotJSON({ mode: "ai", timeout: actMs }) as Part[]
         title = await Promise.race([page.title(), pause(1500, "")])
         const after = await gather(b, page)
         lines = linesOf(parts, s, !before || !after)
       } catch (e) {
-        if (tries < 3 && c.turn === "bot") { await pause(200); continue }
+        if (tries < (before ? 3 : 1) && c.turn === "bot") { await pause(200); continue }
         lines = ["(This page can't be read now.)"]
       }
       if (c.turn !== "bot") return
       if (c.page !== number && tries < 3) continue // it became another page meanwhile
       const last = c.read && { ...c.read, lines: c.read.lines.map((l) => s.hide(l)) }, same = how.after && last?.number === number ? changed(last.lines, lines) : undefined
       c.read = { number, lines }
-      const all = c.notes.splice(0), notes = all.slice(0, mostNotes).map((n) => s.hide(n).slice(0, 600)), several = c.tabs.length > 1 ? [`Tabs: ${c.tabs.map((t, i) => `${i + 1} ${s.hideIn(t.page.url()).slice(0, 80)}${i === c.at ? " (in front)" : ""}`).join(", ")}`] : []
+      const all = c.notes.splice(0), notes = all.slice(0, mostNotes).map((n) => s.hide(n).slice(0, 600)), several = c.tabs.length > 1 ? [`Tabs: ${c.tabs.map((t, i) => `${i + 1} ${s.hideIn(t.page.url()).slice(0, c.tabs.length > 10 ? 40 : 80)}${i === c.at ? " (in front)" : ""}`).join(", ")}`] : []
       // If it still changes, this has the number of what was read. Acting on it is refused then.
       return { number, text: [
         `Page ${number}: ${s.hide(title).slice(0, 200)}`, s.hideIn(page.url()).slice(0, 500), ...several, ...notes, ...(all.length > mostNotes ? [`${all.length - mostNotes} more things like these happened.`] : []), "",
@@ -487,14 +536,14 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     }
   }
 
-  /** What stands on the page that nobody may read, to be painted over. `same`: whether that is so a moment later too. Undefined if a part of the page didn't answer. */
+  /** What stands on the page that nobody may read, to be painted over. `same`: whether that is so a moment later too. Undefined if a part of the page didn't answer. On a busy computer that takes seconds for what is done at once otherwise. */
   async function covers(b: Browser, page: Page): Promise<{ over: Locator[]; same: string } | undefined> {
     const s = secretsOf(b.bot)
     if (!await gather(b, page)) return
-    const over: Locator[] = [], same: unknown[] = []
+    const over: Locator[] = [], same: unknown[] = [], finds = placesOf(page.context())
     for (const f of page.frames()) {
       // The page tells what it has, and never hears what is looked for.
-      const found = await Promise.race([f.locator("fenir-at=all").evaluateAll(wordsIn).catch(() => f.isDetached() ? [] : undefined), pause(1500)])
+      const found = await Promise.race([f.locator(`${finds}=all`).evaluateAll(wordsIn).catch(() => f.isDetached() ? [] : undefined), pause(actMs)])
       if (!found) return
       const hides = (text: string) => text !== "" && s.hide(text) !== text, has = found.map(([text]) => hides(text)), also: number[] = []
       // In a long text, one can stand in several elements next to each other.
@@ -521,7 +570,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const shaped = (i: number): number => (i >= 0 && found[i]![3] ? shaped(found[i]![1]) : i)
       const outer = new Set(found.flatMap(([, parent], i) => (has[i] && parent >= 0 ? [parent] : []))), at = [...new Set([...[...has.keys()].filter((i) => has[i] && (!outer.has(i) || hides(found[i]![2]))), ...also].map(shaped))].filter((i) => i >= 0)
       // All of a frame at once: what is painted over the first ones stands in the page too, and would move the places of the others.
-      if (at.length) over.push(f.locator(`fenir-at=${at.join()}`))
+      if (at.length) over.push(f.locator(`${finds}=${at.join()}`))
       same.push(at.map((i) => [i, found[i]![0]]))
     }
     return { over, same: JSON.stringify(same) }
@@ -533,7 +582,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (!page || !before || c.turn !== "bot") return
       const jpeg = await page.screenshot({ type: "jpeg", quality: 70, scale: "css", mask: before.over, maskColor: "#000000", timeout: actMs }).catch(() => undefined), after = jpeg && await covers(b, page)
       if (!after || c.turn !== "bot") return
-      const size = page.viewportSize()
+      const size = page.viewportSize() ?? await page.evaluate(() => { const w = globalThis as unknown as { innerWidth: number; innerHeight: number }; return { width: w.innerWidth, height: w.innerHeight } }).catch(() => undefined)
       if (size && c.page === number && after.same === before.same) return { jpeg: jpeg.toString("base64"), ...size }
     }
     return
@@ -541,39 +590,60 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
 
   // What the bot does
 
-  /** Waits for what an action set off: another page, or what the page fetches for it. */
-  async function settle(page: Page, run: () => Promise<unknown>, signal: AbortSignal): Promise<void> {
-    const open = new Set<object>()
-    let last = Date.now()
-    const begin = (r: { resourceType(): string }) => { if (/document|xhr|fetch|script/.test(r.resourceType())) { open.add(r); last = Date.now() } }
-    const end = (r: object) => { if (open.delete(r)) last = Date.now() }
-    page.on("request", begin); page.on("requestfinished", end); page.on("requestfailed", end)
+  /** Waits for what an action set off: another page, what the page fetches for it, a tab it opens, or a file. */
+  async function settle(c: Chat, { page, cdp }: Tab, run: () => Promise<unknown>, signal: AbortSignal): Promise<void> {
+    const open = new Set<Request>(), opened = new Set<Page>(), context = page.context()
+    /** `opens`: how many tabs are on their way. One is there only once its site has answered. `ended`: when it last stopped going to another page without getting there, and in which frame. That is how a file begins, which is announced after that, on a busy computer seconds after. `file`: the site had answered by then, so it is one. */
+    let last = Date.now(), opens = 0, ended = 0, file: Frame | undefined
+    const answered = new WeakSet<Request>(), answer = (r: Response) => { if (r.status() !== 204 && r.status() !== 205) answered.add(r.request()) }
+    const offers = () => Date.now() - ended < (file && !file.isDetached() ? arrivesMs : 2000)
+    /** Of a tab that is just opening, what it asks for can come before itself, and doesn't say whose it is. */
+    const ours = (r: Request) => { try { const p = r.frame().page(); return p === page || opened.has(p) } catch { return opens > 0 } }
+    const begin = (r: Request) => { if (/document|xhr|fetch|script/.test(r.resourceType()) && ours(r)) { open.add(r); last = Date.now() } }
+    const end = (r: Request) => { if (open.delete(r)) last = Date.now() }
+    const failed = (r: Request) => { const mine = open.has(r); end(r); if (mine && r.isNavigationRequest() && r.failure()?.errorText === "net::ERR_ABORTED") { ended = Date.now(); try { file = answered.has(r) ? r.frame() : undefined } catch { file = undefined } } }
+    const another = () => { opens++ }, came = (p: Page) => { opens--; opened.add(p); p.on("download", there); last = Date.now() }, there = () => { ended = 0 }, went = (f: Frame) => { if (f === page.mainFrame() || f === file) ended = 0 }
+    context.on("request", begin); context.on("response", answer); context.on("requestfinished", end); context.on("requestfailed", failed); page.on("popup", came); page.on("download", there); page.on("framenavigated", went)
+    cdp?.on("Page.windowOpen", another)
     try {
       await run()
-      for (const until = Date.now() + 4000; Date.now() < until && !signal.aborted && !page.isClosed() && (open.size > 0 || Date.now() - last < 250);) await pause(50)
-      await page.waitForLoadState("domcontentloaded", { timeout: loadMs, signal }).catch(() => {})
-    } finally { page.off("request", begin); page.off("requestfinished", end); page.off("requestfailed", end) }
+      for (const until = Date.now() + 4000; !signal.aborted && !page.isClosed() && ((file && offers()) || (Date.now() < until && (open.size > 0 || opens > 0 || Date.now() - last < 250 || offers())));) await pause(50)
+      // What the page itself still opens is waited for below. Another tab shows nothing until its site answers.
+      const late = opens > 0 || [...open].some((r) => { try { return r.isNavigationRequest() && opened.has(r.frame().page()) && !r.frame().parentFrame() } catch { return true } })
+      if (late && !signal.aborted) c.notes.push("This opens another tab, whose site hasn't answered yet. Read again later to see it.")
+      await Promise.all([page, ...late ? [] : opened].map((p) => p.waitForLoadState("domcontentloaded", { timeout: loadMs, signal }).catch(() => {})))
+    } finally {
+      context.off("request", begin); context.off("response", answer); context.off("requestfinished", end); context.off("requestfailed", failed); for (const p of opened) p.off("download", there); page.off("popup", came); page.off("download", there); page.off("framenavigated", went)
+      cdp?.off("Page.windowOpen", another)
+    }
   }
 
   async function perform(b: Browser, c: Chat, context: BrowserContext, a: Act, signal: AbortSignal): Promise<Pick<Done, "done" | "why" | "site">> {
     const no = (why: string) => ({ done: "no" as const, why }), yes = { done: "yes" as const }
     if (signal.aborted) return no("This was stopped.")
     if (a.do === "open") {
-      if (a.tab === "new" && c.tabs.length >= mostTabs) return no(`${mostTabs} tabs are open already. Close one first.`)
-      if (a.tab === "new" || !front(c)) await adopt(b, c, await context.newPage())
+      if (a.tab === "new" || !front(c)) await unless(signal, context.newPage().then((p) => signal.aborted ? undefined : adopt(b, c, p))) // one that comes after they stopped it is nobody's
       const tab = front(c)
       if (!tab) return no("No page is open.")
       const { page } = tab
       if (signal.aborted) return no("This was stopped.")
-      const offered = Promise.withResolvers<void>(), heard = () => offered.resolve()
+      const offered = Promise.withResolvers<void>(), heard = () => offered.resolve(), answer = (r: Response) => { answered ||= r.request().isNavigationRequest() } // not what the page before still loads
+      let answered = false
       page.once("download", heard)
-      try { await settle(page, () => page.goto(webAddress(a.address)!, { waitUntil: "domcontentloaded", timeout: loadMs, signal }), signal) } catch (e) {
+      page.on("response", answer)
+      try { await settle(c, tab, async () => {
+        for (let end = Date.now() + loadMs, next = 250; ; next *= 2) try { return await page.goto(webAddress(a.address)!, { waitUntil: "domcontentloaded", timeout: loadMs, signal }) } catch (e) {
+          // The filter is away for a moment. While no site has answered, nothing has left this computer, so asking again repeats nothing.
+          if (answered || Date.now() + next > end || signal.aborted || !/ERR_PROXY_CONNECTION_FAILED/.test((e as Error).message)) throw e
+          await pause(next, undefined, { signal })
+        }
+      }, signal) } catch (e) {
         // The address is a file, and no page. The file itself is announced a moment after this.
-        if (/Download is starting/.test((e as Error).message)) { await Promise.race([offered.promise, pause(2000)]); return yes }
+        if (/Download is starting/.test((e as Error).message)) { await Promise.race([offered.promise, pause(arrivesMs)]); return yes }
         // So that it doesn't come later, into whatever the person does then.
-        if (signal.aborted) await front(c)?.cdp?.send("Page.stopLoading").catch(() => {})
+        if (signal.aborted) await Promise.race([front(c)?.cdp?.send("Page.stopLoading").catch(() => {}), pause(500)])
         return wentWrong(e, true)
-      } finally { page.off("download", heard) }
+      } finally { page.off("download", heard); page.off("response", answer) }
       return yes
     }
     const tab = front(c)
@@ -582,12 +652,12 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     if (a.do === "tab" || a.do === "close") {
       const other = c.tabs[a.tab - 1]
       if (!other) return no("There is no such tab.")
-      if (a.do === "close") { await other.page.close(); lose(b, c, other) }
-      else { c.at = a.tab - 1; next(b, c); await cast(c) }
+      if (a.do === "close") shut(b, c, other)
+      else { c.at = a.tab - 1; next(b, c); await wanted(other); await cast(c) }
       return yes
     }
     const options = { timeout: actMs, signal }
-    let acted = false, elsewhere = false
+    let acted = false, elsewhere = false, fits: number | undefined
     try {
       // The model made it up. Waiting for it to turn up helps nobody.
       if ("ref" in a && !await page.locator(`aria-ref=${a.ref}`).count()) return no("There is nothing called that on this page.")
@@ -599,12 +669,21 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         if (site !== a.site) return no("This was not done, because another site is there now.")
         if (c.given?.id !== a.file || c.given.has !== c.given.size) return no("This was not done, because the file didn't arrive.")
       }
-      await settle(page, async () => {
+      await settle(c, tab, async () => {
         switch (a.do) {
           case "click": return page.locator(`aria-ref=${a.ref}`).click(options)
           case "type": {
             const field = page.locator(`aria-ref=${a.ref}`)
-            await field.fill(a.text, options)
+            // Cut between characters, never inside one.
+            const first = a.text.match(inPieces)?.[0] ?? "", rest = a.text.slice(first.length)
+            await field.fill(first, options)
+            if (rest) { acted = true; await typeRest(page, field, rest, signal) }
+            fits = await field.evaluate((e, text) => {
+              if (!(e instanceof HTMLTextAreaElement || e instanceof HTMLInputElement) || e.maxLength < 0) return undefined
+              const n = e.value.length
+              return n >= e.maxLength - 1 && n < text.replace(/\r\n?/g, "\n").length ? n : undefined
+            }, a.text, options)
+            if (fits !== undefined) return
             if (a.enter) { acted = true; await field.press("Enter", options) }
             return
           }
@@ -631,33 +710,77 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
           case "back": acted = true; return page.goBack({ waitUntil: "domcontentloaded", ...options })
         }
       }, signal)
+      if (fits !== undefined && a.do === "type") return no(`This field takes no more, so only the first ${fits} of ${a.text.length} characters are in it.${a.enter ? " Enter wasn't pressed." : ""}`)
       return elsewhere ? no("The page got no file, because what asked for it belongs to another site. It was pressed, though.") : yes
     } catch (e) { return wentWrong(e, acted) }
   }
 
-  /** Whether the person handed it back in time. */
-  async function handedBack(c: Chat, signal: AbortSignal | undefined): Promise<boolean> {
-    const done = new AbortController(), end = AbortSignal.any([done.signal, over.signal, ...(signal ? [signal] : [])])
-    try {
-      const late = pause(waitMs, undefined, { signal: end, ref: false }).then(() => {}, () => {})
-      while (c.turn === "person" && !end.aborted) if (await Promise.race([c.back.promise.then(() => true), late.then(() => false)]) === false) break
-      return c.turn === "bot"
-    } finally { done.abort() }
+  /** The rest of a long text. A field takes it at once, since Chromium needs longer for each line that is there already. An editor gets it in pieces. */
+  async function typeRest(page: Page, field: Locator, rest: string, signal: AbortSignal): Promise<void> {
+    const taken = await field.evaluate((e, more) => {
+      if (!(e instanceof HTMLTextAreaElement || e instanceof HTMLInputElement) || e.selectionEnd === null) return false
+      const room = e.maxLength < 0 ? more.length : Math.max(0, e.maxLength - e.value.length), some = more.slice(0, room).replace(room < more.length ? /[\ud800-\udbff]$/ : "", "") // never half a character
+      e.setRangeText(some, e.value.length, e.value.length, "end")
+      e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: some }))
+      return true
+    }, rest, { timeout: actMs, signal })
+    if (taken) return
+    for (const piece of rest.match(inPieces)!) {
+      signal.throwIfAborted()
+      if (!await field.evaluate((e) => { const at = (e.getRootNode() as Document | ShadowRoot).activeElement; return !!at && (e.contains(at) || at.contains(e)) }, undefined, { timeout: actMs, signal })) throw new Error("The page took the cursor away in the middle of the text.")
+      await page.keyboard.insertText(piece)
+    }
   }
 
-  /** `queued`: told when this waits because as many browsers run already as may, and when it doesn't anymore. */
-  async function act(bot: string, chat: string, a: Act, signal?: AbortSignal, queued: (is: boolean) => void = () => {}): Promise<Done> {
+  /** Whether the page in front asks the person to sign in, or for something like it. A page that doesn't answer may. */
+  async function signsIn(c: Chat): Promise<boolean> {
+    const tab = front(c)
+    if (!tab || tab.dialog) return false
+    const asks = tab.page.frames().map((f) => f.locator(signInFields).filter({ visible: true }).count().then((n) => n > 0, () => false))
+    return Promise.race([Promise.all(asks).then((all) => all.includes(true)), pause(1000, true)])
+  }
+  /** Someone who signs in is not done when they stop typing: a code can take a while to come. From then on only they say when the bot goes on. */
+  async function staysIfSigningIn(c: Chat): Promise<boolean> {
+    if (!c.light || c.turn === "bot" || !await signsIn(c) || !c.light || (c.turn as Chat["turn"]) === "bot") return false
+    c.light = false
+    show(c)
+    return true
+  }
+
+  /** When the bot goes on by itself if the person does nothing more. What a page asks them is theirs to answer, however long they think about it. */
+  const calmIn = (c: Chat): number | undefined => c.light && !front(c)?.dialog ? Math.max(0, c.touchedAt + calm - Date.now()) : undefined
+  /** Whether the person handed it back. It waits for as long as they have it. */
+  async function handedBack(b: Browser, c: Chat, signal: AbortSignal | undefined, waits: (on: Waits | null) => void): Promise<boolean> {
+    const done = new AbortController(), end = AbortSignal.any([done.signal, over.signal, ...(signal ? [signal] : [])])
+    try {
+      const given = new Promise<void>((r) => { if (end.aborted) r(); else end.addEventListener("abort", () => r(), { once: true }) })
+      c.waiting++
+      if (c.turn === "person") waits("person")
+      show(c)
+      while (c.turn === "person" && !end.aborted) {
+        const left = calmIn(c)
+        // A sign-in is theirs to end too.
+        if (left === 0) { if (!await staysIfSigningIn(c)) await handBack(b.bot, c.id, { still: () => calmIn(c) === 0 }); continue }
+        const soon = left === undefined ? [] : [pause(left, true, { signal: end }).catch(() => true)]
+        if (await Promise.race([c.back.promise.then(() => true), given.then(() => false), c.felt.promise, ...soon]) === false) break
+      }
+      return c.turn === "bot"
+    } finally { c.waiting--; done.abort(); waits(null); show(c) }
+  }
+
+  /** `waits`: told when this waits for its turn, because as many browsers run already as may, or for the person who has this one, and when it doesn't anymore. */
+  async function act(bot: string, chat: string, a: Act, signal?: AbortSignal, waits: (on: Waits | null) => void = () => {}): Promise<Done> {
     const b = browserOf(bot), c = chatOf(b, chat), before = c.taken, had = c.turn, brought = c.given
     /** The browser, and word of it if that takes a turn. */
     const got = async (): Promise<BrowserContext> => {
-      const mine = { b, said: false, say: queued }, context = unless(signal, ready(b, c))
+      const mine = { b, said: false, say: (is: boolean) => waits(is ? "turn" : null) }, context = unless(signal, ready(b, c))
       asking.add(mine)
       tell()
-      try { return await context } finally { asking.delete(mine); if (mine.said) queued(false) }
+      try { return await context } finally { asking.delete(mine); if (mine.said) waits(null) }
     }
     /** What was asked before the person had the browser is never done after it. */
     const afterPerson = async (first: Pick<Done, "done" | "why">): Promise<Done> => {
-      const back = await handedBack(c, signal)
+      const back = await handedBack(b, c, signal, waits)
       if (c.gone) return { ...first, why: "This chat is gone." }
       if (!back) return { ...first, waits: true, why: `${first.why} They still have it.` }
       return { ...first, why: `${first.why} They have given it back, and the page may be another one now. Decide again from what it shows.`, ...await looked() }
@@ -666,7 +789,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (!has(b, c)) return {}
       const page = await using(b, c, async () => { await got(); return see(b, c, how) })
       if (page) return { page }
-      return c.turn === "person" && await handedBack(c, signal) ? look() : {}
+      return c.turn === "person" && await handedBack(b, c, signal, waits) ? look() : {}
     }
     /** How it went is said also when there is nothing to look at anymore. */
     const looked = (how?: Parameters<typeof see>[2]) => look(how).catch((e) => { if (e instanceof NoBrowser) return {}; throw e })
@@ -733,13 +856,51 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
 
   // The person
 
-  /** Takes it at once: nothing new starts and nothing is read. Gives back when what the bot was doing has ended too. */
-  async function takeOver(bot: string, chat: string): Promise<void> {
+  /** Whoever waits for the person looks again at how things are. */
+  function wake(c: Chat): void {
+    c.felt.resolve(true)
+    c.felt = Promise.withResolvers()
+  }
+  /** They are there: what the bot waits for starts anew. */
+  function feel(c: Chat): void {
+    c.touchedAt = Date.now()
+    wake(c)
+    if (c.waiting) show(c)
+  }
+  /** The person did this in a real page. That takes it over, and what they typed is never read. */
+  async function touch(bot: string, chat: string, how: Touch): Promise<void> {
+    const b = browserOf(bot), c = chatOf(b, chat), took = takeOver(bot, chat, { light: true })
+    const before = c.typed
+    if ("text" in how) { c.typed += how.text; c.touched = true; secretsOf(bot).now(chat, c.typed) }
+    else if ("key" in how && how.key === "Backspace") { c.typed = [...c.typed].slice(0, -1).join(""); c.touched = true }
+    else if ("key" in how && /^(Process|Dead|Unidentified)$/.test(how.key)) c.touched = true // it goes into the field in another way
+    else if (before || c.touched) { secretsOf(bot).add(before); void inputs(c, () => remember(b, c)).catch(() => {}) }
+    await took
+    await staysIfSigningIn(c)
+  }
+
+  /** They do something here themselves, so they don't only still have it. */
+  function acts(b: Browser, c: Chat): void {
+    if (!c.moved?.still) return
+    c.moved = { ...c.moved, still: false }
+    keep(b, c)
+  }
+
+  /** Takes it at once: nothing new starts and nothing is read. Gives back when what the bot was doing has ended too. `move`: they did nothing for it, and only still have the browser after this move. Said again, that changes nothing. */
+  async function takeOver(bot: string, chat: string, { light = false, move }: { light?: boolean; move?: string | undefined } = {}): Promise<void> {
     const b = browserOf(bot), c = chatOf(b, chat)
+    if (move === undefined) acts(b, c)
+    else if (c.moved?.move === move) return
+    else { c.moved = { move, still: true }; if (c.turn === "person") keep(b, c) /* or it is written down with whose turn it is, not before */ }
+    const before = c.light
+    if (c.turn === "bot" || !light) c.light = light
+    feel(c)
+    if (c.light !== before) show(c)
     if (c.turn === "bot") {
       c.turn = "person"
       c.taken++
       c.typed = ""
+      c.theirs.clear()
       c.back = Promise.withResolvers()
       next(b, c)
       show(c)
@@ -759,16 +920,22 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     c.touched = false
     secretsOf(b.bot).add(typed)
     secretsOf(b.bot).now(c.id, "")
-    if (tab && !tab.dialog && touched) await gather(b, tab.page, true)
+    if (tab && !tab.dialog && touched) await gather(b, tab.page, true, 1500)
   }
 
-  async function handBack(bot: string, chat: string): Promise<void> {
+  /** `still`: whether that is so when it comes to it, since the person can do something until then. `move`: only if they did nothing here since that move. */
+  async function handBack(bot: string, chat: string, { move, still = () => true }: { move?: string | undefined; still?: () => boolean } = {}): Promise<void> {
     const b = browserOf(bot), c = chatOf(b, chat)
+    if (move !== undefined) still = () => c.moved?.move === move && c.moved.still
     if (c.turn === "bot") return
     await inputs(c, async () => {
+      if (!still()) return
       for (const t of c.tabs) { const d = t.dialog; t.dialog = undefined; await d?.dismiss().catch(() => {}) }
-      await quiet(b, c, Promise.all(c.under.keys()), () => c.under.values())
+      const all = () => [...c.under.values()]
+      // Each had its time from when it began.
+      await quiet(b, c, Promise.all(c.under.keys()), () => all().map((x) => x.page), Math.max(0, ...all().map((x) => x.since + actMs - Date.now())))
       await remember(b, c)
+      if (!still()) return
       c.turn = "bot"
       next(b, c)
       c.back.resolve()
@@ -779,7 +946,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   /** False if the page refused it. One that takes too long goes on, and handing back waits for it. */
   function under(c: Chat, page: Page, run: Promise<unknown>): Promise<boolean> {
     const mine = run.then(() => true, () => false)
-    c.under.set(mine, page)
+    c.under.set(mine, { page, since: Date.now() })
     void mine.then(() => c.under.delete(mine))
     return Promise.race([mine, pause(actMs, true)])
   }
@@ -802,17 +969,20 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (!d) return false
       if (i.text) secretsOf(bot).add(i.text)
       asked.dialog = undefined
+      acts(b, c)
+      feel(c)
       await (i.yes ? d.accept(i.text) : d.dismiss()).catch(() => {})
       show(c)
       return true
     }
     const address = i.do === "go" ? webAddress(i.address) : undefined
-    if (i.do === "go" ? !address : i.do === "key" ? !keys.test(i.key) : !has(b, c)) return false
+    if (i.do === "go" ? !address : i.do === "new" ? false : i.do === "key" ? !keys.test(i.key) : !has(b, c)) return false
+    if (i.do !== "tab" && i.do !== "close") acts(b, c) // those two can name one that is gone
     return inputs(c, () => using(b, c, async () => {
       await c.acting // which the takeover ends
       const context = await ready(b, c)
       if (c.turn !== "person") return false
-      if (i.do === "go" && !front(c)) await adopt(b, c, await context.newPage())
+      if ((i.do === "go" || i.do === "new") && !front(c)) { await adopt(b, c, await context.newPage()); if (i.do === "new") return true }
       const tab = front(c)
       if (!tab) return false
       const { page } = tab
@@ -835,12 +1005,18 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (i.do !== "move" && i.do !== "wheel" && i.do !== "up") await remember(b, c)
       if (i.do === "tab") {
         if (!c.tabs[i.tab - 1]) return false
+        acts(b, c)
         c.at = i.tab - 1
         next(b, c)
         await cast(c)
+        show(c)
       } else if (i.do === "go") {
         void page.goto(address!, { waitUntil: "commit", timeout: loadMs }).catch(() => {})
-      } else if (i.do === "back") void page.goBack({ waitUntil: "commit", timeout: loadMs }).catch(() => {})
+      } else if (i.do === "new") await adopt(b, c, await context.newPage())
+      else if (i.do === "close") { const other = c.tabs[i.tab - 1]; if (!other) return false; acts(b, c); shut(b, c, other) }
+      else if (i.do === "back") void page.goBack({ waitUntil: "commit", timeout: loadMs }).catch(() => {})
+      else if (i.do === "forward") void page.goForward({ waitUntil: "commit", timeout: loadMs }).catch(() => {})
+      else if (i.do === "reload") void page.reload({ waitUntil: "commit", timeout: loadMs }).catch(() => {})
       else {
         // A page that asks something stops here until it is answered.
         const run = async () => {
@@ -857,8 +1033,40 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
 
   // Live pictures
 
+  /** What the app draws around the page in front. The newest is always the last that it gets. */
+  function stands(c: Chat, s: Stander): void {
+    if (s.busy) { s.late = true; return }
+    s.busy = true
+    void (async () => {
+      do {
+        s.late = false
+        const all = await Promise.all(c.tabs.map(async (t) => ({ tab: t, title: t.dialog ? "" : await Promise.race([t.page.title().catch(() => ""), pause(500, "")]), address: t.page.url() })))
+        if (!c.standers.has(s)) return
+        const tab = front(c), d = tab?.dialog, at = all.findIndex((t) => t.tab === tab), waits = c.turn === "person" && c.waiting > 0, goesOn = waits ? calmIn(c) : undefined
+        const now: Stand = {
+          address: all[at]?.address ?? "", title: all[at]?.title ?? "", tab: at + 1, tabs: all.length, all: all.map(({ title, address }) => ({ title, address })), turn: c.turn, waits, paused: c.turn === "person" && !c.light,
+          ...(tab?.target ? { target: tab.target } : {}), ...(goesOn === undefined ? {} : { goesOn }),
+          ...(d ? { asks: d.message().slice(0, 1000), ...(d.type() === "prompt" ? { words: d.defaultValue().slice(0, 1000) } : {}) } : {}),
+        }
+        try { s.send(now) } catch { c.standers.delete(s) } // its window is gone
+      } while (s.late && c.standers.has(s))
+      s.busy = false
+    })()
+  }
+  /** Tells how a chat's real pages stand until `signal`, for the app that shows them. Opens again what was open. */
+  async function stand(bot: string, chat: string, send: (s: Stand) => void, signal: AbortSignal): Promise<void> {
+    const b = browserOf(bot), c = chatOf(b, chat), s: Stander = { send, busy: false, late: false }
+    signal.throwIfAborted()
+    c.standers.add(s)
+    signal.addEventListener("abort", () => { c.standers.delete(s); b.used = Date.now() }, { once: true })
+    show(c)
+    if (b.context || b.kept.get(chat)?.open.length) await ready(b, c)
+    show(c)
+  }
+
   /** To everyone who watches. One that is slow gets the newest when it is ready for it, not all that came between. */
   function show(c: Chat, pictured = false): void {
+    if (!pictured) for (const s of c.standers) stands(c, s)
     for (const w of c.watchers) {
       if (w.busy) { w.late = true; continue }
       w.busy = true
@@ -872,7 +1080,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
           // Never one of another tab: a tap would land somewhere else.
           const last = c.last?.page === tab?.page ? c.last : undefined
           const p: Picture = { width: last?.width ?? 1280, height: last?.height ?? 800, ...(jpeg && last ? { jpeg: last.jpeg } : {}), address: tab?.page.url() ?? "", title, tab: c.at + 1, tabs: c.tabs.length, turn: c.turn, ...(tab?.dialog ? { asks: tab.dialog.message().slice(0, 1000), ...(tab.dialog.type() === "prompt" ? { words: tab.dialog.defaultValue().slice(0, 1000) } : {}) } : {}), ...([...browsers.values()].some((b) => isQueued(b) && b.chats.get(c.id) === c) ? { queued: true } : {}) }
-          try { await w.send(p) } catch { c.watchers.delete(w) }
+          try { await w.send(p) } catch { c.watchers.delete(w); if (!c.watchers.size) void cast(c) }
           jpeg = true
         } while (w.late && c.watchers.has(w))
         w.busy = false
@@ -926,7 +1134,9 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   idle.unref()
 
   return {
-    act, takeOver, handBack, input, watch, hold, take, give,
+    /** Why none can run here, if none can. */
+    cannot: async (): Promise<string | undefined> => (o.start ? undefined : cannot(place, o.program)),
+    act, takeOver, handBack, input, touch, stand, watch, hold, take, give,
     /** Who has the browser in a chat, also when it isn't running. */
     turn: (bot: string, chat: string) => chatOf(browserOf(bot), chat).turn,
     /** The bots that have a profile here, each with the chats that had pages open. */
@@ -949,6 +1159,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         c.taken++
         c.turn = "bot"
         c.watchers.clear()
+        c.standers.clear()
         await cast(c)
         c.stop?.abort()
         c.back.resolve()
@@ -958,6 +1169,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       }
       b.kept.drop(chat)
     },
+    /** Stops a bot's browser. Its pages are there again when it is next used. */
+    rest: async (bot: string): Promise<void> => { const b = browsers.get(bot); if (b) await stop(b) },
     /** Deletes a bot's profile with all its sign-ins. */
     async dropBot(bot: string): Promise<void> {
       const b = browserOf(bot)

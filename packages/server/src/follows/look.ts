@@ -82,7 +82,7 @@ export function outcomeOf(db: Db, w: Wake, input: Record<string, unknown>, now: 
   if (missing.length) throw new Refused(`Say in "items" what becomes of ${missing.map((i) => codeOf(i.f.id)).join(", ")} too.`)
   if (!left.length) return { message: "", items } // nothing of what it could be about is wanted any more
   if (message && !items.some((c) => c.told)) throw new Refused('Say in "told", at each thing that your message is about, what it tells them of it.')
-  if (!message && db.prepare("SELECT 1 FROM wake_set w JOIN schedules s ON s.id = w.schedule AND s.version = w.version WHERE w.wake = ? AND s.wants IS NOT NULL").get(w.chat)) throw new Refused("The person has to agree to what you would like to change. They see the card for it with your message, so say there what and why.")
+  if (!message && db.prepare("SELECT 1 FROM wake_set w JOIN schedules s ON s.id = w.schedule AND s.version = w.version WHERE w.wake = ? AND (s.wants IS NOT NULL OR s.state = 'proposed')").get(w.chat)) throw new Refused("The person has to agree to what you would like to change or set. They see the card for it with your message, so say there what and why.")
   if (!message && db.prepare("SELECT 1 FROM helps WHERE wake = ?").get(w.chat)) throw new Refused("You started a task, so say in your message what you started and for what, in one line.")
   return { message, items }
 }

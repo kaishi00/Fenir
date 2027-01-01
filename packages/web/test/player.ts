@@ -111,7 +111,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (/^\/v1\/tasks(\?|$)/.test(where)) {
       const q = new URL(where, "http://x").searchParams, words = (q.get("words") ?? "").toLowerCase(), { chats, messages } = now()
       const said = (id: string) => [chats[id]!.title, ...(messages[id] ?? []).map((m) => m.text)].join(" ").toLowerCase()
-      const some = Object.values(chats).filter((c) => c.kind === "task" && (!q.get("bot") || c.bot === q.get("bot")) && said(c.id).includes(words)).sort((x, y) => y.active - x.active || (x.id < y.id ? 1 : -1))
+      const some = Object.values(chats).filter((c) => c.kind === "task" && (!q.get("bot") || [c.bot, c.task?.giver].includes(q.get("bot")!)) && said(c.id).includes(words)).sort((x, y) => y.active - x.active || (x.id < y.id ? 1 : -1))
       const i = q.get("before") ? some.findIndex((c) => c.id === q.get("before")) + 1 : 0, page = some.slice(i, i + most)
       return { tasks: page, next: i + most < some.length ? page.at(-1)!.id : null, atOnce: (steps.slice(0, until0()).filter(isAsked).findLast((s) => what(s) === "PUT /v1/tasks/at-once")?.answer as { n: number } | undefined)?.n ?? 8, budget: { one: 2_000_000, together: 4_000_000 } }
     }
@@ -133,6 +133,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
       return { accounts: have }
     }
     if (where === "/v1/chatgpt") return { allowed: true, signedIn: false, others: false, note: "Each person signs in to their own ChatGPT plan. OpenAI could end a person's access: https://openai.com/policies/sign-in-with-chatgpt-terms/" }
+    if (where === "/v1/hearing") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { on: true, languages: ["yue", "zh-Hans", "zh-Hant", "en", "es", "fr", "de"], mine: ["en"] }
     if (where === "/v1/meaning") return { on: false, ready: false, size: 173_325_567, got: 0 }
     if (where === "/v1/newer") return { version: null, owner: null }
     if (where === "/v1/claude") return { on: false, signedIn: false, note: "Fenir runs Claude Code, Anthropic's own program. Its Commercial Terms: https://www.anthropic.com/legal/commercial-terms. The rules: https://code.claude.com/docs/en/legal-and-compliance" }
@@ -141,11 +142,14 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (where.startsWith("/v1/tokens")) return steps.slice(0, until).filter(isAsked).findLast((s) => s.ask.path.startsWith("/v1/tokens"))?.answer ?? { days: [] }
     if (where === "/v1/schedules") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where && s.ask.method === "GET")?.answer ?? { schedules: [], zone: { own: null, here: null } }
     if (where === "/v1/inbox") return steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/inbox")?.answer ?? { runs: [], next: null }
+    if (where === "/v1/repositories") return { repositories: [] }
     if (where === "/v1/reader") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { model: null }
     if (where === "/v1/people" && !all.some((s) => what(s) === "GET /v1/people")) { const me = steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/me" && s.status === 200)?.answer as { person: string; name: string; role: string } | undefined; return { people: me ? [{ id: me.person, name: me.name, role: me.role }] : [] } }
-    if (where === "/v1/web") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { on: false, service: "parallel", limit: null, today: 0, month: 0, note: "Parallel gets what a bot searches for.", owner: { key: null, searxng: null, firecrawl: null, home: [], people: [] } }
+    if (where === "/v1/web") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { on: false, service: "parallel", limit: null, today: 0, month: 0, note: "Parallel gets what a bot searches for.", owner: { key: null, searxng: null, firecrawl: null, home: [], browsers: "auto", people: [] } }
     if (where === "/v1/largest") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { bytes: 500_000_000 }
     if (where === "/v1/space") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { people: [] }
+    if (where === "/v1/skill-limits") return { files: 200, mb: 5, versions: 5 }
+    if (where === "/v1/portion") return { memory: 50, processes: 1024, disk: 10, hours: null }
     if (where === "/v1/files") return steps.slice(0, told).filter(isAsked).findLast((s) => what(s) === "GET /v1/files")?.answer ?? { files: [], next: null }
     if (where === "/v1/models") return (steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/models") ?? all.find((s) => what(s) === "GET /v1/models") ?? (recording("first-chat").steps.filter(isAsked).find((s) => what(s) === "GET /v1/models")!)).answer
     return undefined

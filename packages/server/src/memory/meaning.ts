@@ -7,17 +7,15 @@ import path from "node:path"
 import { Worker } from "node:worker_threads"
 import type { MeaningState } from "@fenir/protocol"
 import { Refused } from "../commands.ts"
+import { fetchInto, type File } from "../fetched.ts"
 import type { Server } from "../storage.ts"
-import { files, model, type File } from "./model.ts"
+import { files, model } from "./model.ts"
 
 export type Asked = { nr: number; text: string }
 export type Answered = { nr: number; vector: Float32Array } | { nr: number; failed: string }
 
 /** More of a text says little more about what it means, and takes longer. */
 const longest = 2000
-/** How long a download may stand still. */
-const stillMs = 30_000
-
 /** How long after a download that failed it tries again, then after the next. The last one goes on. */
 const againMs = [60_000, 600_000, 3_600_000]
 
@@ -27,6 +25,7 @@ export type Options = { first?: boolean; files?: File[]; worker?: URL; againMs?:
 export function openMeaning(server: Server, o: Options = {}, changed: () => void = () => {}) {
   const needed = o.files ?? files, size = needed.reduce((n, f) => n + f.size, 0), all = path.join(server.dir, "meaning"), dir = path.join(all, createHash("sha256").update(model).digest("hex").slice(0, 16))
   const on = () => server.setting("meaning", () => (o.first ? "on" : "off")) === "on"
+  const asked = new Map<string, Promise<Float32Array>>()
   const waiting = new Map<number, PromiseWithResolvers<Float32Array>>(), whenReady: (() => void)[] = []
   let worker: Worker | undefined, ready = false, last = 0, got = 0, problem: string | undefined, loading: AbortController | undefined, closed = false, ending: Promise<unknown> = Promise.resolve(), downloading: Promise<void> = Promise.resolve(), turning: Promise<void> = Promise.resolve(), failed = 0, again: NodeJS.Timeout | undefined
 
@@ -60,29 +59,6 @@ export function openMeaning(server: Server, o: Options = {}, changed: () => void
     w.on("exit", over)
   }
 
-  /** One file, under its own name only once all of it is there and is what it should be. */
-  async function fetchOne(f: File, signal: AbortSignal): Promise<void> {
-    const to = path.join(dir, f.name), part = `${to}.part`, hash = createHash("sha256"), still = new AbortController()
-    if (fs.existsSync(to)) { got += f.size; return }
-    const out = await fs.promises.open(part, "w"), timer = setTimeout(() => still.abort(), stillMs)
-    let n = 0
-    try {
-      const res = await fetch(f.from, { signal: AbortSignal.any([signal, still.signal]) })
-      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
-      for await (const piece of res.body) {
-        timer.refresh()
-        if ((n += piece.length) > f.size) throw new Error("too long")
-        hash.update(piece)
-        await out.writeFile(piece) // all of it, where write can stop halfway
-        got += piece.length
-      }
-      await out.sync()
-      if (n !== f.size || hash.digest("hex") !== f.sha256) throw new Error("not the right file")
-      signal.throwIfAborted()
-    } catch (e) { await out.close().catch(() => {}); fs.rmSync(part, { force: true }); throw e } finally { clearTimeout(timer) }
-    await out.close()
-    fs.renameSync(part, to)
-  }
   async function load(): Promise<void> {
     if (loading || worker || closed) return
     const mine = loading = new AbortController()
@@ -92,7 +68,7 @@ export function openMeaning(server: Server, o: Options = {}, changed: () => void
     try {
       fs.mkdirSync(dir, { recursive: true })
       for (const old of fs.readdirSync(all)) if (old !== path.basename(dir)) fs.rmSync(path.join(all, old), { recursive: true, force: true }) // what another model needed
-      for (const f of needed) await fetchOne(f, mine.signal)
+      for (const f of needed) await fetchInto(dir, f, mine.signal, (n) => { got += n })
       if (!mine.signal.aborted) { failed = 0; start() }
     } catch (e) {
       if (mine.signal.aborted) return
@@ -130,10 +106,14 @@ export function openMeaning(server: Server, o: Options = {}, changed: () => void
     /** It doesn't answer any more. */
     stuck: (): void => { if (worker) broke() },
     onReady(f: () => void): void { whenReady.push(f) },
-    /** What a text means, as numbers. */
+    /** What a text means, as numbers. Who asks for the same while that is worked out gets the same. */
     of(text: string, signal?: AbortSignal): Promise<Float32Array> {
       if (!worker || !ready) return Promise.reject(new Error("It isn't there"))
-      const p = Promise.withResolvers<Float32Array>(), nr = ++last
+      const same = asked.get(text)
+      if (same) return same
+      const p = Promise.withResolvers<Float32Array>(), nr = ++last, done = () => { asked.delete(text) }
+      asked.set(text, p.promise)
+      p.promise.then(done, done)
       waiting.set(nr, p)
       signal?.addEventListener("abort", () => { waiting.delete(nr); p.reject(signal.reason) }, { once: true })
       worker.postMessage({ nr, text: text.slice(0, longest) } satisfies Asked)

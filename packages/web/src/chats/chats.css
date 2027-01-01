@@ -46,6 +46,15 @@
 .takes-over:empty { display: none; }
 .earlier { justify-self: center; }
 .said { justify-self: end; max-width: 84%; padding: 9px 15px; background: var(--c); color: var(--on-c); border-radius: var(--bubble); overflow-wrap: anywhere; white-space: pre-wrap; }
+/* Color means that Fenir has it. Until then it is only an outline. */
+.said[data-kept] { background: none; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--c); }
+.said.copy { position: absolute; inset: 0; max-width: none; z-index: 0; }
+.said.copy::before { content: attr(data-words); }
+.said.copy[data-plain] { background: none; color: var(--ink); }
+.mine-in { position: relative; }
+.mine-in > .copy { inset: auto; }
+.flight { position: fixed; z-index: 12; inset: 0 auto auto 0; pointer-events: none; }
+.flight > .copy:first-child { position: relative; }
 .way { justify-self: end; padding-top: 6px; }
 .not-sent { justify-self: end; display: grid; justify-items: end; gap: 12px; padding-top: 8px; text-align: right; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -61,10 +70,16 @@
 .empty > .lead { padding-bottom: 0; }
 .empty > section { width: 100%; padding-top: 16px; }
 
-.reply { display: grid; gap: 10px; justify-items: start; }
+.reply { position: relative; display: grid; gap: 10px; justify-items: start; }
 .reply > * { max-width: 100%; }
 .reply-name { display: flex; align-items: center; gap: 9px; }
 .now { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+/* The face under the words, as high as the line that takes its place. */
+.walker { display: flex; align-items: center; gap: 13px; min-height: 64px; }
+.walker .face { width: 64px; height: 64px; font-size: 1.75rem; }
+.walker[data-writes] { min-height: 34px; }
+.walker[data-writes] .face { width: 34px; height: 34px; font-size: 1rem; }
+.walker[data-writes] .now[data-s="writing"] { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
 .ended { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
 .ended .sign { margin-top: 4px; }
 .ended > div:first-child { grid-column: 1 / -1; }
@@ -162,7 +177,11 @@
 .written table { border-collapse: collapse; }
 .written :is(th, td) { padding: 7px 18px 7px 0; text-align: left; vertical-align: top; font-variant-numeric: tabular-nums; }
 .written th { font-weight: 600; font-size: 0.875rem; color: var(--muted); }
-.word-in { animation: word 0.32s cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+/* New words come in in the bot's color, and settle into the text. */
+:root { --lit: #fff 18%; }
+:root[data-brightness="light"] { --lit: #0b1121 42%; }
+.word-in { animation: word 0.24s both, glow 0.9s both; }
+@keyframes glow { from { color: color-mix(in oklab, var(--c), var(--lit)); } }
 @keyframes word { from { opacity: 0; } }
 
 /* The message box. Its edge carries a moving light while an answer is written. */
@@ -266,7 +285,17 @@
 .plays { display: grid; gap: 4px; width: 300px; max-width: 100%; text-align: start; }
 .plays video { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: calc(14px * var(--k)); background: var(--raised-more); }
 .plays audio { width: 100%; }
+.plays .lost { display: grid; align-items: center; min-height: 54px; }
+.plays .lost[data-video] { min-height: auto; aspect-ratio: 16 / 9; padding: 12px; border-radius: calc(14px * var(--k)); background: var(--raised-more); }
+.plays .lost .text-button { margin: -8px 0; }
 .plays a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.under { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.heard-as { flex: none; max-width: 45%; min-height: 32px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; field-sizing: content; }
+.words summary { padding: 6px 0; cursor: pointer; }
+.words .lines { max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.speaking { display: flex; align-items: center; gap: 8px; padding: 4px 8px 8px; }
+.speaking .time { font-variant-numeric: tabular-nums; }
+.hears { --loud: 0; flex: none; width: 10px; height: 10px; margin: 0 6px; border-radius: 50%; background: var(--turn); box-shadow: 0 0 0 calc(var(--loud) * 9px) color-mix(in srgb, var(--turn) 28%, transparent); }
 .blind { padding: 6px 14px 0; }
 .blind:empty { display: none; }
 /* Pictures in an answer. Those that follow each other stand side by side. */
@@ -383,13 +412,13 @@
 /* What a bot remembers: under a message, and on its page. */
 .mine { display: flex; justify-content: end; align-items: center; gap: 4px; }
 .row:has([aria-expanded="true"]) { content-visibility: visible; } /* or it would cut off the menu */
-.by { display: flex; align-items: center; gap: 4px; min-height: 28px; }
+.by { display: flex; align-items: center; gap: 4px; min-height: 34px; }
 .message-menu { flex: none; transition: opacity 0.14s; }
 .message-menu .menu-from, .memory .menu-from { position: relative; display: block; }
 .message-menu .quiet, .memory .quiet { min-width: 36px; justify-content: center; }
 .by .quiet { min-height: 28px; }
 .quiet .icon:has([d^="M6 12h.01"]) { stroke-width: 3; }
-@media (hover: hover) { .row:not(:hover, :focus-within) .message-menu { opacity: 0; } }
+@media (hover: hover) { .on-hover { transition: opacity 0.14s; } .row:not(:hover, :focus-within) :is(.message-menu, .on-hover) { opacity: 0; } }
 .menu.little { min-width: min(220px, 100cqi - 16px); }
 .remembered { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; overflow-wrap: anywhere; }
 .remembered span { min-width: 0; flex: 0 1 auto; max-width: calc(100% - 24px); }
@@ -486,6 +515,23 @@
 }
 @media (forced-colors: active) { .screen { border: 2px solid ButtonBorder; } .screen[data-turn="person"] { border-color: Highlight; } }
 
+/* In Fenir's app the page itself is laid over the frame, so it gets all the room there is. */
+.browser.real { grid-template-rows: auto auto 1fr auto; height: 100%; align-content: stretch; }
+.browser.real:not(:has(> .page-tabs)) { grid-template-rows: auto 1fr auto; }
+.real .screen { min-height: 120px; }
+.real-page { display: grid; min-width: 0; border-radius: calc(11px * var(--k)); background: var(--raised); }
+.real-page p { display: grid; place-items: center; padding: 24px; text-align: center; text-wrap: balance; }
+.page-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.page-tabs > .tool { flex: none; }
+.page-tab { flex: 0 1 200px; display: flex; align-items: center; min-width: 52px; height: 36px; padding-inline-start: 12px; border-radius: calc(10px * var(--k)); color: var(--muted); transition: background-color 0.18s, color 0.18s; }
+.page-tab[data-on] { background: var(--raised); color: var(--ink); }
+.page-tab > .cut { flex: 1; min-width: 0; height: 100%; text-align: start; font-size: 0.9375rem; }
+.page-tab > .tool { flex: none; scale: 0.8; }
+.turn-said { flex: 1 1 15rem; display: grid; gap: 4px; }
+.turn-said p { flex: none; }
+.time-left { height: 3px; border-radius: 2px; background: var(--turn); transform-origin: calc(50% - 50% * var(--way)) 0; transition: transform 0.25s linear; }
+@media (forced-colors: active) { .page-tab[data-on] { outline: 1px solid Highlight; } .time-left { background: Highlight; } }
+
 /* The commands of an answer, and the one that is asked about. */
 .rans { display: grid; justify-items: start; gap: 2px; width: 100%; min-width: 0; }
 .ran { width: 100%; min-width: 0; }
@@ -525,6 +571,9 @@
 
 /* Scheduled tasks and Inbox. */
 .does-what { white-space: pre-wrap; overflow-wrap: anywhere; }
+.found { margin: 0; max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.found:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.found, textarea.command { font: 0.8125rem/1.7 ui-monospace, "Cascadia Mono", Menlo, monospace; }
 .reminder summary, .suggested summary { cursor: pointer; color: var(--muted); width: max-content; }
 .as-label { font-size: 0.875rem; font-weight: 600; color: var(--muted); }
 .buttons a.text-button, .label-row a.text-button { display: inline-flex; align-items: center; text-decoration: none; }
@@ -535,3 +584,20 @@
 .rows.inbox .unread b { font-weight: 700; }
 .runs { display: grid; gap: 10px; }
 .runs li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+
+/* What a task changed in a repository. */
+.branch { font-size: 0.875rem; overflow-wrap: anywhere; }
+.changes-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.changed .added, .changed .removed { white-space: nowrap; }
+.changed-files { display: grid; gap: 2px; margin: 0 -10px; }
+.changed-files > li { min-width: 0; }
+.changed-files > li > .pick { width: 100%; gap: 8px; color: var(--ink); }
+.changed-files > li > .pick .words { flex: 1; min-width: 0; font-weight: 400; text-align: left; }
+.changed-files b { font-weight: 600; }
+.changed-files > li .pick .end-of { opacity: 1; }
+.changed-files .words .small { color: var(--muted); }
+.changed-files .code { margin: 2px 10px 10px; }
+.changed-files .code pre { max-height: 70vh; }
+.file-how { padding: 0 14px 8px 34px; overflow-wrap: anywhere; }
+.code > .file-how { padding: 12px 14px; }
+.in-repository { position: relative; display: flex; align-items: center; gap: 4px 10px; }

@@ -77,6 +77,8 @@ CREATE UNIQUE INDEX people_owner ON people (role) WHERE role = 'owner';
   { name: "runners-household", sql: `
 CREATE UNIQUE INDEX runners_household ON runners (kind) WHERE kind = 'household';
 ` },
+  // The languages that a person speaks in recordings, as a list of codes.
+  { name: "speaks", sql: "CREATE TABLE speaks (person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE, languages TEXT NOT NULL) STRICT;" },
 ]
 
 /** Each space.db */
@@ -852,6 +854,125 @@ CREATE INDEX schedules_parent ON schedules (parent) WHERE parent IS NOT NULL;
 ` },
   // After how many failures in a row the person wants a scheduled task paused. 0: never.
   { name: "schedule-fails", sql: "ALTER TABLE clock ADD COLUMN fails INTEGER NOT NULL DEFAULT 3;" },
+  // `heard`: what is said in a recording. 'waits': it is still being written out, `through` of 100. 'done': bots read it like any file's text.
+  // 'said': it was the person speaking, and `words` are in their message. 'none': nobody speaks. 'failed': `unheard` says why. Null: nobody listens.
+  // While it is heard once more, `was` is what it was before, which holds again if that fails. `wants`: the language that the person said it is in.
+  // `words` of a message's file: those that its text has, also once the file is gone. `text` of `waiting` is only what was typed.
+  { name: "heard", sql: `
+ALTER TABLE files ADD COLUMN voice INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE files ADD COLUMN heard TEXT CHECK (heard IN ('waits', 'done', 'said', 'none', 'failed'));
+ALTER TABLE files ADD COLUMN through INTEGER;
+ALTER TABLE files ADD COLUMN language TEXT;
+ALTER TABLE files ADD COLUMN words TEXT;
+ALTER TABLE files ADD COLUMN unheard TEXT;
+ALTER TABLE files ADD COLUMN was TEXT;
+ALTER TABLE files ADD COLUMN wants TEXT;
+ALTER TABLE message_files ADD COLUMN words TEXT;
+ALTER TABLE waiting_files ADD COLUMN words TEXT;
+` },
+  // Pictures out of a video, for models. `at`: the moment, in seconds. They stand one after the other in a file beside it, from byte `start` on.
+  { name: "stills", sql: `
+CREATE TABLE stills (file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, at REAL NOT NULL, wide INTEGER NOT NULL, high INTEGER NOT NULL, start INTEGER NOT NULL, size INTEGER NOT NULL, PRIMARY KEY (file, at)) STRICT;
+` },
+  // The older steps of an answer in short, see shorter.ts. `request`: the last one before that. It goes when a step is taken out or changed, since it can have what was in that.
+  // `began` in `messages`: how often its bot had forgotten something when an answer began, while that waits to ask its model again.
+  // `read_before`: under which codes a bot read a file that it was taken back from, or that was heard once more since, so what it read goes when the file is deleted.
+  { name: "shorter", sql: `
+ALTER TABLE messages ADD COLUMN began INTEGER;
+CREATE TABLE shorter (message TEXT PRIMARY KEY REFERENCES messages ON DELETE CASCADE, upto INTEGER NOT NULL, text TEXT NOT NULL, request TEXT) STRICT;
+CREATE TRIGGER shorter_gone AFTER DELETE ON parts BEGIN DELETE FROM shorter WHERE message = OLD.message; END;
+CREATE TRIGGER shorter_changed AFTER UPDATE OF result ON parts WHEN OLD.result IS NOT NULL BEGIN DELETE FROM shorter WHERE message = OLD.message; END;
+CREATE TABLE read_before (id TEXT PRIMARY KEY, file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE) STRICT;
+CREATE INDEX read_before_file ON read_before (file);
+CREATE INDEX read_before_bot ON read_before (bot);
+CREATE TRIGGER read_before_kept AFTER DELETE ON long WHEN OLD.file IS NOT NULL AND EXISTS (SELECT 1 FROM files WHERE id = OLD.file) AND EXISTS (SELECT 1 FROM bots WHERE id = OLD.bot)
+  BEGIN INSERT OR IGNORE INTO read_before (id, file, bot) VALUES (OLD.id, OLD.file, OLD.bot); END;
+` },
+  // Repositories, and for each task that works in one its copy. `keeps`: for how many days a copy stays that nobody uses, null for as long as its task.
+  // `handing`: what the person allowed for exactly one state of the changes.
+  { name: "code", sql: `
+CREATE TABLE repositories (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, folder TEXT, address TEXT, base TEXT NOT NULL, remote TEXT,
+  setup TEXT NOT NULL, sites TEXT NOT NULL, files TEXT NOT NULL, keeps INTEGER, created INTEGER NOT NULL, CHECK ((folder IS NULL) <> (address IS NULL))
+) STRICT;
+CREATE TABLE copies (
+  chat TEXT PRIMARY KEY REFERENCES chats ON DELETE CASCADE, repository TEXT REFERENCES repositories ON DELETE SET NULL, name TEXT NOT NULL, branch TEXT NOT NULL,
+  nr INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT 'new' CHECK (state IN ('new', 'there')), saved INTEGER NOT NULL DEFAULT 0,
+  setup TEXT, told INTEGER NOT NULL DEFAULT 0, url TEXT, now TEXT, ended TEXT CHECK (ended IN ('brought', 'merged'))
+) STRICT;
+CREATE INDEX copies_repository ON copies (repository);
+CREATE TABLE handing (chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, what TEXT NOT NULL, now TEXT NOT NULL, PRIMARY KEY (chat, what, now)) STRICT, WITHOUT ROWID;
+` },
+  // `giver`: the bot that a task works for, if that isn't its own. It goes with the chat it belongs to. `exceptions`: what the person let one bot do for
+  // another, which may not do that itself, and `back`: when they took that back. `handed`: what a chat may read although it is another bot's, and `handed_files`: the files of it, also those that nobody can read.
+  // `giver` in `allowed`: only in what that bot hands over.
+  { name: "handing", sql: `
+ALTER TABLE tasks ADD COLUMN giver TEXT REFERENCES bots ON DELETE SET NULL;
+CREATE TABLE exceptions (
+  id TEXT PRIMARY KEY, giver TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, doer TEXT NOT NULL REFERENCES bots ON DELETE CASCADE,
+  of TEXT NOT NULL CHECK (of IN ('web', 'browser', 'commands')), at INTEGER NOT NULL, back INTEGER
+) STRICT;
+CREATE UNIQUE INDEX exceptions_open ON exceptions (giver, doer, of) WHERE back IS NULL;
+CREATE TABLE exceptions_used (chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, exception TEXT NOT NULL REFERENCES exceptions ON DELETE CASCADE, PRIMARY KEY (chat, exception)) STRICT;
+ALTER TABLE allowed ADD COLUMN giver TEXT REFERENCES bots ON DELETE CASCADE;
+DROP INDEX allowed_once;
+CREATE UNIQUE INDEX allowed_once ON allowed (bot, of, value, coalesce(chat, ''), coalesce(giver, ''));
+CREATE TABLE handed (chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, long TEXT NOT NULL REFERENCES long ON DELETE CASCADE, PRIMARY KEY (chat, long)) STRICT;
+CREATE INDEX handed_long ON handed (long);
+CREATE TABLE handed_files (chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, PRIMARY KEY (chat, file)) STRICT;
+CREATE INDEX handed_files_file ON handed_files (file);
+` },
+  // From here on a command can have `web`, and then its `hosts` are only what it may reach besides every public site. An older Fenir would show that it reached none.
+  { name: "commands-web", sql: "" },
+  // Which skills went where in a chat, never their text: that is read when a request is made. `skill` of a part: what a tool gave
+  // of them, as JSON. A picked one that isn't available any more is null. `per`: how long its beginning was that the last request had of it, in tokens, or null if that had no room for it. 0: with it the answer couldn't have gone on, so it stays only named. `skill_lists`: those that a chat's requests name since its last
+  // summary, as JSON. `chats.skills` goes up whenever one that the chat has read changes. `skill_meanings`: as `meanings`. `waiting.skills`: those that
+  // the person picked for it, as JSON.
+  { name: "skills-in-chats", sql: `
+ALTER TABLE waiting ADD COLUMN skills TEXT;
+ALTER TABLE parts ADD COLUMN skill TEXT;
+CREATE INDEX parts_skill ON parts (message) WHERE skill IS NOT NULL;
+ALTER TABLE chats ADD COLUMN skills INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE skill_picks (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL, skill TEXT, per INTEGER, PRIMARY KEY (message, nr)
+) STRICT;
+CREATE INDEX skill_picks_skill ON skill_picks (skill) WHERE skill IS NOT NULL;
+CREATE TABLE skill_hints (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL, skill TEXT NOT NULL REFERENCES skills ON DELETE CASCADE, PRIMARY KEY (message, nr)
+) STRICT;
+CREATE INDEX skill_hints_skill ON skill_hints (skill);
+CREATE TABLE skill_lists (chat TEXT PRIMARY KEY REFERENCES chats ON DELETE CASCADE, summary TEXT, skills TEXT NOT NULL) STRICT;
+CREATE TABLE skill_meanings (
+  skill TEXT PRIMARY KEY REFERENCES skills ON DELETE CASCADE, version INTEGER NOT NULL, model TEXT NOT NULL, vector BLOB NOT NULL
+) STRICT;
+` },
+  // What a bot saved in an answer, or wants to and has a card for. `version`: the one it made, null until then. `wanted`: what the
+  // card would save, as JSON, which goes once it is answered. A skill that a card is for may not be there yet.
+  { name: "skills-saved", sql: `
+CREATE TABLE skill_saves (
+  id TEXT PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, skill TEXT NOT NULL, made INTEGER NOT NULL, version INTEGER,
+  wanted TEXT, answer TEXT CHECK (answer IN ('done', 'declined')), undone INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE INDEX skill_saves_skill ON skill_saves (skill);
+CREATE INDEX skill_saves_message ON skill_saves (message);
+` },
+  // In `bots`: whether it may administer Fenir. `admin_changes`: what one changed of Fenir's settings, in which answer. `bot`: whose setting, if it is a bot's. `was` and `became`: as they read.
+  { name: "administers", sql: `
+ALTER TABLE bots ADD COLUMN administers INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE admin_changes (
+  id TEXT PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, name TEXT NOT NULL, bot TEXT, was TEXT NOT NULL, became TEXT NOT NULL, created INTEGER NOT NULL
+) STRICT;
+CREATE INDEX admin_changes_message ON admin_changes (message);
+` },
+  // Nothing new to keep, but from here on a task can wait for its person at the browser (`why` is 'browser'), and a bot whose person never said has a browser (`browser` is null).
+  // An older Fenir would leave such a task where it is for good.
+  { name: "waits-at-browser", sql: "" },
+  // Checks without a model. `yes`: the person said yes to the command as it is, "contained" in a box, "ask" also without one. `checking`: it runs now, or has to be looked for. `found`: only to compare with the next, "" for nothing.
+  { name: "schedule-checks", sql: `
+ALTER TABLE schedules ADD COLUMN yes TEXT;
+ALTER TABLE comings ADD COLUMN checking INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE comings ADD COLUMN found TEXT;
+` },
   // A bot that begins to follow up on things does so with what is said from then on. If it notices things too, its chats are read up to there already
   { name: "follows from now", sql: `
 CREATE TRIGGER bots_follows AFTER UPDATE OF follows ON bots WHEN NEW.follows = 1 AND OLD.follows IS NOT 1 AND NEW.notices = 0 BEGIN

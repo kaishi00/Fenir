@@ -4,24 +4,15 @@
 // It works on a copy of that folder, which has to belong to no server that runs
 // and to hold an account with a key. The copy is deleted at the end.
 import { randomUUID } from "node:crypto"
-import { once } from "node:events"
 import fs from "node:fs"
-import type http from "node:http"
-import type { AddressInfo } from "node:net"
-import os from "node:os"
-import path from "node:path"
 import { parseArgs } from "node:util"
-import type { Did, ModelRef } from "@fenir/protocol"
+import type { ModelRef } from "@fenir/protocol"
 import type { Asker } from "../../packages/engine/src/types.ts"
-import { openChats } from "../../packages/server/src/chats.ts"
 import { openMeaning, type Options as MeaningOptions } from "../../packages/server/src/memory/meaning.ts"
 import { near, unmeant } from "../../packages/server/src/memory/near.ts"
 import { ranked } from "../../packages/server/src/memory/rank.ts"
-import { openPeople } from "../../packages/server/src/people.ts"
-import { serve } from "../../packages/server/src/routes.ts"
-import { openServer, type Server } from "../../packages/server/src/storage.ts"
-import { signedIn } from "../../packages/server/test/session.ts"
 import { alsoTold, byWords, cases, has, kinds, type Case, type Kind } from "./cases.ts"
+import { onCopy, openTrial, spent, type Person, type Said, type Used } from "./trial.ts"
 
 /** With `search_memory` or with only what goes along with the question, as a model without tools gets it. */
 export type Way = "found for it" | "with tools"
@@ -29,7 +20,7 @@ export type Way = "found for it" | "with tools"
 export type Asking = Way | `${Way}, by meaning too`
 export type Lost = "not saved" | "saved wrong" | "not found" | "no room" | "not used"
 export type Result = { case: string; kind: Kind; way: Asking; ask: string; answer: string; /** What went with it, and what its searches gave. */ given: string; verdict: "right" | "wrong"; judged: boolean; lost?: Lost }
-export type Measured = { results: Result[]; /** The cases that something went wrong in. */ failed: string[]; tokens: { input: number; output: number; /** Null if the provider didn't say it for all. */ cached: number | null }; stopped: boolean; /** How often a model looked for something worth remembering, and how often it said that as it was asked to. */ noticed?: { asked: number; done: number } }
+export type Measured = { results: Result[]; /** The cases that something went wrong in. */ failed: string[]; tokens: Used; stopped: boolean; /** How often a model looked for something worth remembering, and how often it said that as it was asked to. */ noticed?: { asked: number; done: number } }
 export type Options = {
   dir: string
   /** Whose account it is that all of this uses. */
@@ -47,10 +38,6 @@ export type Options = {
   /** Their account has to be shared with the second person. */
   tell?(line: string): void
 }
-class Enough extends Error {}
-/** How long it waits, in milliseconds, before it asks again after a provider said that this was too often. */
-const waits = [10_000, 20_000, 40_000, 60_000, 90_000]
-
 const asking = (say: string) => `${say} Please remember that.`
 /** What a bot remembers besides what the case tells: always a little, or as much as after a year. */
 const besides = (c: Case, many?: boolean): string[] => [...new Set([...alsoTold, ...(many ? cases.filter((x) => x.id !== c.id && !x.forget).flatMap((x) => { const gone = new Set(x.told.flatMap((t) => t.replaces ?? [])); return x.told.filter((t, i) => t.keep && !gone.has(i) && !t.to).map((t) => t.keep!) }) : [])])].filter((t) => !c.told.some((x) => x.keep === t))
@@ -66,84 +53,19 @@ The answer: """${answer}"""
 Is the answer right by that? Its style and length don't matter, unless the right answer is about them. If it should say that it doesn't know, saying so is enough: it may also ask, offer to remember it, name something related, or say that nothing related is known. If it should take something into account, it is wrong when what it suggests goes against that. Reply with one word: right or wrong.`
 
 export async function measure(o: Options): Promise<Measured> {
-  const all = o.some ?? cases, results: Result[] = [], tell = o.tell ?? (() => {}), ways = o.ways ?? ["found for it", "with tools"]
-  let server!: Server, web!: http.Server, base = "", stopped = false
-  async function start(tools: boolean): Promise<void> {
-    server = openServer(o.dir)
-    web = serve(server, { people: openPeople(server), ...(o.standin ? { standin: o.standin } : {}), tools: (own) => (tools ? own : []), ...(o.meaning && o.meaning !== true ? { meaning: o.meaning } : {}) })
-    web.listen(0, "127.0.0.1")
-    await once(web, "listening")
-    base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
+  const all = o.some ?? cases, results: Result[] = [], ways = o.ways ?? ["found for it", "with tools"]
+  let me!: Person, other!: Person
+  const trial = openTrial(o, () => [me, other]), { api, db, each, failed, tell, used } = trial
+  const start = (tools: boolean) => trial.start({ tools: (own) => (tools ? own : []), ...(o.meaning && o.meaning !== true ? { meaning: o.meaning } : {}) })
+  /** An answer with what the model was given for it. */
+  async function say(p: Person, bot: string, text: string): Promise<Said & { given: string }> {
+    const said = await trial.say(p, bot, text)
+    return { ...said, given: [...db(p).prepare("SELECT text FROM given WHERE message = ?").all(said.message).map((r) => r.text), ...db(p).prepare("SELECT result FROM parts WHERE message = ? AND name = 'search_memory'").all(said.last).map((r) => r.result ?? "")].join("\n") }
   }
-  async function stop(): Promise<void> {
-    const closed = once(web, "close")
-    web.close()
-    web.closeAllConnections()
-    await closed
-    server.close()
-  }
-
-  type Person = { id: string; secret: string }
-  type Used = Measured["tokens"]
-  async function api(p: Person, method: string, at: string, body?: unknown): Promise<any> {
-    const r = await fetch(base + at, { method, headers: { connection: "close", authorization: `Bearer ${p.secret}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
-    const said = await r.json() as any
-    if (!r.ok) throw new Error(`${method} ${at.replace(/[\w-]{36}/g, "…")}: ${said.error ?? r.status}`)
-    return said
-  }
-  const db = (p: Person) => server.space(server.access(p.id, server.personalSpace(p.id)))
-  const enter = (id: string): Person => ({ id, secret: signedIn(server, id).secret })
-  const used = () => [me, other].map((p) => db(p).prepare("SELECT total(coalesce(input, estimate)) AS input, total(output) AS output, CASE WHEN count(*) = count(cached) THEN total(cached) END AS cached FROM requests").get() as Used)
-    .reduce((x, y) => ({ input: x.input + y.input, output: x.output + y.output, cached: x.cached === null || y.cached === null ? null : x.cached + y.cached }))
-
-  /** Says something in a session of its own, and gives the answer and what the model was given for it. */
-  async function say(p: Person, bot: string, text: string, chat: string = randomUUID()): Promise<{ chat: string; text: string; given: string; did: Did[] }> {
-    const spent = used()
-    if (spent.input - before.input + spent.output - before.output >= o.most) { stopped = true; throw new Enough() }
-    const message = randomUUID()
-    if (!db(p).prepare("SELECT 1 FROM chats WHERE id = ?").get(chat)) await api(p, "POST", "/v1/chats", { id: chat, bot })
-    await api(p, "POST", `/v1/chats/${chat}/messages`, { id: message, text })
-    let tries = 0
-    const did: Did[] = [] // an answer that ended early can have done something too
-    for (const end = Date.now() + 600_000; ;) {
-      const last = (await api(p, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1)
-      if (last.from === "model" && last.state !== "writing") {
-        if (last.state !== "done" && /\b429\b|rate limit/i.test(last.problem ?? "") && tries < waits.length && Date.now() + waits[tries]! < end) { // nothing was answered, so asking again repeats nothing
-          did.push(...last.did ?? [])
-          await new Promise((go) => setTimeout(go, (o.standin ? 0.001 : 1) * waits[tries++]!))
-          await api(p, "POST", `/v1/chats/${chat}/again`, { message: last.id })
-          continue
-        }
-        if (last.state !== "done") throw new Error(`An answer ended as ${last.state}: ${last.problem ?? ""}`)
-        const given = [...db(p).prepare("SELECT text FROM given WHERE message = ?").all(message).map((r) => r.text), ...db(p).prepare("SELECT result FROM parts WHERE message = ? AND name = 'search_memory'").all(last.id).map((r) => r.result ?? "")].join("\n")
-        return { chat, text: last.text, given, did: [...did, ...last.did ?? []] }
-      }
-      if (Date.now() > end) throw new Error("An answer took more than ten minutes")
-      await new Promise((go) => setTimeout(go, o.standin ? 5 : 250))
-    }
-  }
-
-  /** Does something with each, a few at a time. One that fails is said, and counts as an error of its own. */
-  async function each<T>(list: T[], name: (x: T) => string, f: (x: T) => Promise<void>): Promise<void> {
-    const left = [...list]
-    await Promise.all(Array.from({ length: o.together ?? 4 }, async () => {
-      for (let x; !stopped && (x = left.shift()) !== undefined;) {
-        try { await f(x) } catch (e) { if (!(e instanceof Enough)) { failed.push(name(x)); tell(`${name(x)} couldn't be tried: ${(e as Error).message}`) } }
-      }
-    }))
-  }
-  const failed: string[] = []
-  let before: Used = { input: 0, output: 0, cached: 0 }
-
-  // In the copy, no old chat gets read for a summary, and no device gets a notification.
-  server = openServer(o.dir)
-  for (const p of openPeople(server).all()) openChats(server).open(server.access(p.id, server.personalSpace(p.id))).exec("DELETE FROM chats")
-  server.db.exec("DELETE FROM targets")
-  server.changeSetting("meaning", "off") // it is asked by words alone first
-  server.close()
 
   await start(true)
-  let me = enter(o.owner), other = enter(server.addPerson("Measure", "member"))
+  me = trial.enter(o.owner)
+  other = trial.enter(trial.server.addPerson("Measure", "member"))
   try {
     // An address or a key of the owner's works for the other person once it is shared.
     if (o.model.account !== "stand-in") await api(me, "PUT", `/v1/accounts/${o.model.account}/share`, { on: true, limits: [] })
@@ -159,13 +81,10 @@ export async function measure(o: Options): Promise<Measured> {
       if (waits.get(bot)) await api(p, "POST", "/v1/chats", { id: randomUUID(), bot })
       // One that came back without what it was asked for is asked again a day later.
       const unusable = db(p).prepare("SELECT 1 FROM requests WHERE bot = ? AND purpose = 'notice' AND state NOT IN ('sent', 'done') AND counted <> 'none'")
-      for (const end = Date.now() + 600_000; waits.get(bot) && !unusable.get(bot);) {
-        if (Date.now() > end) throw new Error("Noticing took more than ten minutes")
-        await new Promise((go) => setTimeout(go, o.standin ? 5 : 250))
-      }
+      await trial.until("Noticing", () => !waits.get(bot) || unusable.get(bot) !== undefined)
       await api(p, "PATCH", `/v1/bots/${bot}`, { notices: false })
     }
-    before = used()
+    trial.begin()
     const began = Date.now()
     const judge = await makeBot(me)
 
@@ -188,33 +107,27 @@ export async function measure(o: Options): Promise<Measured> {
     /** Until every memory can be found by what it means. */
     const meant = async () => {
       await api(me, "GET", "/v1/bots") // which opens this person's memories
-      for (const end = Date.now() + 600_000; ;) {
-        const s = await api(me, "GET", "/v1/meaning")
-        if (s.problem || Date.now() > end) throw new Error(`Search by meaning didn't start: ${s.problem ?? "it took more than ten minutes"}`)
-        if (s.ready && !unmeant(db(me))) return
-        await new Promise((go) => setTimeout(go, o.standin ? 5 : 250))
-      }
+      await trial.meant(me, () => !unmeant(db(me)))
     }
     for (const [way, tools, by] of [...ways.map((w) => [w, w === "with tools", false] as const), ...(o.meaning ? ways.map((w) => [`${w}, by meaning too`, w === "with tools", true] as const) : [])]) {
-      if (stopped) break
-      await stop() // what was forgotten has to stay so, and what was remembered too
+      if (trial.stopped) break
+      await trial.stop() // what was forgotten has to stay so, and what was remembered too
       await start(tools)
       let means: ReturnType<typeof openMeaning> | undefined
       if (by) {
-        await api(me, "PUT", "/v1/meaning", { on: true })
         await meant()
-        means = openMeaning(server, o.meaning === true ? {} : o.meaning) // one of our own, to see why something was missed
+        means = openMeaning(trial.server, o.meaning === true ? {} : o.meaning) // one of our own, to see why something was missed
         for (const end = Date.now() + 60_000; !means.ready() && Date.now() < end;) await new Promise((go) => setTimeout(go, 20))
       }
       await each(all.filter((c) => bots.has(c.id)), (c) => c.id, async (c) => { for (const q of c.asked) { // one after the other, or they could find each other's questions
         const b = bots.get(c.id)!, got = await say(me, b.bot, q.ask)
         // The next one that asks finds what was told, and nothing of this.
-        await undone(b.bot, got)
+        await trial.undone(me, b.bot, got)
         let verdict = byWords(q, got.text, c.kind)
         const judged = verdict === "judge"
         if (verdict === "judge") {
           const said = await say(me, judge, judging(c, q, got.text, o.many)), { text } = said
-          await undone(judge, said)
+          await trial.undone(me, judge, said)
           verdict = /\bwrong\b/i.test(text) || !/\bright\b/i.test(text) ? "wrong" : "right"
         }
         const lost = verdict === "wrong" && q.needs.length ? lostAt(c, q, b, got.given, means && await means.of(q.ask, AbortSignal.timeout(10_000)).catch(() => undefined)) : undefined
@@ -224,14 +137,6 @@ export async function measure(o: Options): Promise<Measured> {
       tell(`${way}: ${results.filter((r) => r.way === way && r.verdict === "right").length} of ${results.filter((r) => r.way === way).length} right`)
     }
 
-    /** Takes back what an answer saved and forgot, and deletes its chat. */
-    async function undone(bot: string, { chat, did }: { chat: string; did: Did[] }): Promise<void> {
-      for (const d of did.toReversed()) {
-        if (d.kind === "remembered") await api(me, "POST", `/v1/bots/${bot}/memory/${d.memory}/undo`)
-        if (d.kind === "forgot") await api(me, "POST", `/v1/bots/${bot}/forgets/${d.forget}/undo`)
-      }
-      await api(me, "DELETE", `/v1/chats/${chat}`)
-    }
     /** The first place where something that the answer needs went missing. */
     function lostAt(c: Case, q: Case["asked"][number], b: { bot: string; told: string[] }, given: string, vector?: Float32Array): Lost {
       if (q.right.length && q.right.every((some) => some.some((w) => has(given, w)))) return "not used" // an old message can have it too
@@ -250,9 +155,9 @@ export async function measure(o: Options): Promise<Measured> {
       const nrs = vector ? near(db(me), bot, vector) : []
       return ranked(db(me), bot, ask).some((m) => ids.includes(m.id)) || ids.some((id) => nrs.includes(db(me).prepare("SELECT nr FROM memories WHERE id = ?").get(id)!.nr as number))
     }
-    const end = used(), looked = [me, other].map((p) => db(p).prepare("SELECT count(*) AS asked, total(state = 'done') AS done FROM requests WHERE purpose = 'notice' AND started >= ?").get(began) as { asked: number; done: number }).reduce((x, y) => ({ asked: x.asked + y.asked, done: x.done + y.done }))
-    return { results, failed, ...(o.noticed ? { noticed: looked } : {}), tokens: { input: end.input - before.input, output: end.output - before.output, cached: end.cached === null || before.cached === null ? null : end.cached - before.cached }, stopped }
-  } finally { await stop() }
+    const looked = [me, other].map((p) => db(p).prepare("SELECT count(*) AS asked, total(state = 'done') AS done FROM requests WHERE purpose = 'notice' AND started >= ?").get(began) as { asked: number; done: number }).reduce((x, y) => ({ asked: x.asked + y.asked, done: x.done + y.done }))
+    return { results, failed, ...(o.noticed ? { noticed: looked } : {}), tokens: used(), stopped: trial.stopped }
+  } finally { await trial.stop() }
 }
 
 /** The numbers by kind, then every miss with its answer, so that a person can read them. */
@@ -263,7 +168,7 @@ export function report(m: Measured, about: string): string {
   const line = (t: string) => t.replace(/\s+/g, " ").slice(0, 400)
   const read = m.results.filter((r) => r.judged && r.verdict === "right").slice(0, 20)
   return [
-    `# Real answers from memory\n\n${about}. ${Math.round(m.tokens.input + m.tokens.output).toLocaleString("en")} tokens, ${m.tokens.cached === null ? "how many of them were cached isn't known" : `${Math.round(m.tokens.cached).toLocaleString("en")} of them cached`}.${m.stopped ? " **It stopped early, since that was as much as it could use.**" : ""}${m.failed.length ? ` Not tried to the end, because something went wrong: ${m.failed.join(", ")}.` : ""}${m.noticed ? ` It looked ${m.noticed.asked} times for something to remember, and gave what it was asked for ${m.noticed.done} times.` : ""}`,
+    `# Real answers from memory\n\n${about}. ${spent(m.tokens)}${m.stopped ? " **It stopped early, since that was as much as it could use.**" : ""}${m.failed.length ? ` Not tried to the end, because something went wrong: ${m.failed.join(", ")}.` : ""}${m.noticed ? ` It looked ${m.noticed.asked} times for something to remember, and gave what it was asked for ${m.noticed.done} times.` : ""}`,
     `| Kind | ${ways.join(" | ")} |\n| --- |${ways.map(() => " --- |").join("")}\n${rows.join("\n")}\n| All | ${ways.map((w) => of(m.results.filter((r) => r.way === w))).join(" | ")} |`,
     `## Misses by cause\n\n${[...causes].map(([cause, all]) => `- ${cause}: ${all.length}`).join("\n") || "None."}`,
     ...(missed.length ? [`## Every miss\n\n${missed.map((r) => `- **${r.case}**, ${r.way}, ${r.lost ?? "wrong"}${r.judged ? ", judged by a model" : ""}\n  - ${line(r.ask)}\n  - ${line(r.answer)}`).join("\n")}`] : []),
@@ -278,26 +183,11 @@ if (import.meta.main) {
   } })
   if (!v.dir || !v.account) throw new Error('Usage: measure.ts --dir <data folder> --account <a part of its name> [--model <a part of its name>] [--kinds same,other] [--each <cases of each kind>] [--noticed] [--meaning] [--many] [--together <cases at once>] [--most <tokens>] [--out <file without its end>]')
   const only = v.kinds?.split(","), n = Number(v.each ?? Infinity), some = Object.keys(kinds).filter((k) => !only || only.includes(k)).flatMap((k) => cases.filter((c) => c.kind === k).slice(0, n))
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-measure-"))
-  try {
-    fs.cpSync(v.dir, dir, { recursive: true })
-    const server = openServer(dir), people = openPeople(server).all(), like = (name: string, part: string) => name.toLowerCase().includes(part.toLowerCase())
-    let owner: string, model: ModelRef, name: string
-    try {
-      const found = people.flatMap((p) => {
-        const a = server.access(p.id, server.personalSpace(p.id))
-        return (openChats(server).open(a).prepare("SELECT a.id, a.name, l.models FROM accounts a JOIN lists l ON l.account = a.id").all() as { id: string; name: string; models: string }[]).filter((x) => like(x.name, v.account!)).map((x) => ({ p, a: x }))
-      })
-      const [one] = found
-      if (!one) throw new Error(`No account here is called ${v.account}`)
-      const all = JSON.parse(one.a.models) as { id: string; name: string }[], m = all.find((m) => !v.model || like(`${m.name} ${m.id}`, v.model))
-      if (!m) throw new Error(`${one.a.name} has no model called ${v.model}. It has: ${all.map((m) => m.name).join(", ")}`)
-      ;[owner, model, name] = [one.p.id, { account: one.a.id, model: m.id }, `${m.name} at ${one.a.name}`]
-    } finally { server.close() }
+  await onCopy(v.dir, v.account, v.model, async (dir, owner, model, name) => {
     console.log(`Asking ${name}, ${some.length} cases`)
     const m = await measure({ dir, owner, model, some, most: Number(v.most), together: Number(v.together), noticed: v.noticed, ...(v.meaning ? { meaning: true } : {}), many: v.many, tell: console.log })
     fs.writeFileSync(`${v.out}.json`, JSON.stringify(m, null, 1))
     fs.writeFileSync(`${v.out}.md`, report(m, `${name}, ${new Date().toISOString().slice(0, 10)}, ${v.noticed ? "nothing asked to be remembered" : "each thing asked to be remembered"}, ${v.many ? "about 190" : "40"} other memories, 300 tokens`))
     console.log(`${v.out}.md`)
-  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
 }

@@ -641,6 +641,22 @@ describe("setting a scheduled task", { tags: ["schedule.run", "remind.consent"] 
     assert.ok(!JSON.stringify((await one(other)).schedule).includes("olonoscopy"))
   })
 
+  test("what a result was to be used for is forgotten with it, also after the scheduled task was changed", async (t) => {
+    const { a, ana, clock, home, set, run, one } = await setup(t), id = await set("say 🦊 Done", { act: "say Prepare the colonoscopy" })
+    clock.now = first
+    await run(id)
+    await until("the bot to act", async () => (await a.messages(ana, home)).at(-1)!.text === "Prepare the colonoscopy")
+    const { job, bot } = (await one(id)).schedule, told = async () => { await a.send(ana, home, "say Hello"); await a.answered(ana, home); return JSON.stringify(a.ai.asked.at(-1)!.messages) }
+    await a.ok(ana, "PATCH", `/v1/schedules/${id}`, { job: { ...job, title: " Morning report ", act: " say Good morning " } })
+    assert.deepEqual((await one(id)).schedule.job, { ...job, title: "Morning report", act: "say Good morning" })
+    assert.match(await told(), /colonoscopy/)
+    const { memory } = await a.ok(ana, "POST", `/v1/bots/${bot}/memory`, { id: randomUUID(), text: "Colonoscopy" })
+    await a.ok(ana, "DELETE", `/v1/bots/${bot}/memory/${memory.id}`)
+    const after = await told()
+    assert.ok(!/colonoscopy|Done|🦊/.test(after), after)
+    assert.match(after, /do this with it: \[removed by the person, so do nothing\]/)
+  })
+
   test("what was forgotten starts no task any more", async (t) => {
     const { a, ana, clock, set, one } = await setup(t), id = await set("say The boiler is at Rua Nova")
     a.db(ana).prepare("INSERT INTO forgets (id, bot, at) SELECT 'f', bot, 0 FROM schedules").run()

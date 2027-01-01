@@ -65,8 +65,9 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
-      "commands": "contained"
+      "browser": true,
+      "commands": "contained",
+      "administers": false
      },
      {
       "id": "bot-2",
@@ -80,8 +81,9 @@
       "face": null,
       "notices": true,
       "web": true,
-      "browser": false,
-      "commands": "contained"
+      "browser": true,
+      "commands": "contained",
+      "administers": false
      }
     ]
    }

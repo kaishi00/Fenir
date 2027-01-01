@@ -6,6 +6,8 @@ import { go, place } from "../places.ts"
 import { Icon } from "../icon.tsx"
 import { move, onPhone, rise } from "../motion.ts"
 import { useStore } from "../store.ts"
+import { say } from "../words.ts"
+import { askMine, Over } from "./state.ts"
 import { taken, turn, useWatching } from "./watching.ts"
 
 /** Beside this chat. Where that is a task in the panel, the browser takes its place there, and the task becomes the page. */
@@ -44,7 +46,7 @@ export function BotBrowser({ chat, bot }: { chat: string; bot: Bot }) {
 }
 
 /** A question of the page's own, which nothing goes on without. */
-function Asks({ what, words, act }: { what: string; words: string | undefined; act: (i: BrowserInput) => void }) {
+export function Asks({ what, words, act }: { what: string; words: string | undefined; act: (i: Extract<BrowserInput, { do: "answer" }>) => void }) {
   const [text, setText] = useState(words ?? "")
   return <form className="page-asks" role="group" aria-label="The page asks" onSubmit={(e) => { e.preventDefault(); act({ do: "answer", yes: true, ...(words === undefined ? {} : { text }) }) }}><p>{what || "The page wants to know whether to go on."}</p>
     {words !== undefined && <input className="input" aria-label="Your answer" autoComplete="off" autoFocus maxLength={10_000} value={text} onChange={(e) => setText(e.target.value)} />}
@@ -183,6 +185,21 @@ function Page({ of: p, mine, act, seen, input, name }: { of: BrowserPicture; min
     {mine && <textarea ref={(e) => { input.current = e; if (e && !e.value) clear(e) }} className="typing" aria-label={`Type into ${name}’s page`} autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} onKeyDown={key}
       onInput={(e) => { if (!(e.nativeEvent as InputEvent).isComposing) written(e.currentTarget, /^insertFrom/.test((e.nativeEvent as InputEvent).inputType)) }} onCompositionEnd={(e) => written(e.currentTarget)} />}
   </div>
+}
+
+/** In an answer that waits until the person gives the browser back, which has no end. */
+export function Yours({ chat, bot }: { chat: string; bot: Bot }) {
+  const [saying, setSaying] = useState(false), [problem, setProblem] = useState("")
+  async function without() {
+    if (saying) return
+    setSaying(true)
+    setProblem("")
+    try { await askMine("POST", `/v1/chats/${chat}/browser/without`, {}) } catch (e) { if (!(e instanceof Over)) setProblem((e as Error).message) } finally { setSaying(false) }
+  }
+  return <div className="suggested" role="group" aria-label={say("{name} waits for its browser", { name: bot.name })}>
+    <p><b>{say("You have {name}’s browser.", { name: bot.name })}</b> <span className="muted">{say("{name} waits for as long as you need it, and goes on once you give it back.", { name: bot.name })}</span></p>
+    <div className="buttons"><button type="button" className="button" onClick={() => openBrowser(chat)}>{say("Open the browser")}</button><button type="button" className="button" aria-disabled={saying} onClick={() => void without()}>{say("Go on without it")}</button></div>
+    <p className="problem small" role="alert">{problem}</p></div>
 }
 
 /** Above the message box, for whoever closed the panel and still has the browser: the bot waits for it. */

@@ -65,8 +65,9 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
-      "commands": "contained"
+      "browser": true,
+      "commands": "contained",
+      "administers": false
      }
     ]
    }
@@ -309,8 +310,9 @@
      },
      "notices": true,
      "web": true,
-     "browser": false,
-     "commands": "contained"
+     "browser": true,
+     "commands": "contained",
+     "administers": false
     }
    }
   },
@@ -338,8 +340,9 @@
        },
        "notices": true,
        "web": true,
-       "browser": false,
-       "commands": "contained"
+       "browser": true,
+       "commands": "contained",
+       "administers": false
       }
      }
     }
@@ -460,8 +463,9 @@
      },
      "notices": true,
      "web": true,
-     "browser": false,
-     "commands": "contained"
+     "browser": true,
+     "commands": "contained",
+     "administers": false
     }
    }
   },
@@ -490,8 +494,9 @@
        },
        "notices": true,
        "web": true,
-       "browser": false,
-       "commands": "contained"
+       "browser": true,
+       "commands": "contained",
+       "administers": false
       }
      }
     },
@@ -548,8 +553,9 @@
      },
      "notices": true,
      "web": true,
-     "browser": false,
-     "commands": "contained"
+     "browser": true,
+     "commands": "contained",
+     "administers": false
     }
    }
   },
@@ -579,8 +585,9 @@
        },
        "notices": true,
        "web": true,
-       "browser": false,
-       "commands": "contained"
+       "browser": true,
+       "commands": "contained",
+       "administers": false
       }
      }
     },

@@ -11,6 +11,7 @@ import { ask, NoAnswer, Refused } from "../server.ts"
 import { useStore } from "../store.ts"
 import { AddressForm, Adder, offer, unfolds, unknown } from "./adder.tsx"
 import { put, refresh, useList } from "./lists.ts"
+import { Hearing } from "./hearing.tsx"
 import { Meaning } from "./meaning.tsx"
 import { Beside } from "./reader.tsx"
 import { Said } from "./settings.tsx"
@@ -73,6 +74,7 @@ export function ModelsPage({ me }: { me: Me }) {
       {claude && <Allow name="People here may use their own Claude plan" note={claude.note} on={claude.on} path="/v1/claude/plans" onLost={() => refresh("claude")} onDone={(on) => put("claude", (c) => ({ ...c, on }))} />}
     </section>}
     {owner && <Meaning />}
+    {owner && <Hearing />}
   </>
 }
 

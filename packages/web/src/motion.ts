@@ -1,19 +1,20 @@
 // How things move. They come from where they were touched, and leave faster than they arrive.
 // A press takes 140 ms, menus and selections 200 to 260, panels and pages 260 to 340.
 import { useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from "react"
+import { media } from "./store.ts"
 import { forward } from "./words.ts"
 
 export const out = "cubic-bezier(.2,.9,.25,1)", away = "cubic-bezier(.5,0,.8,.4)", spring = "cubic-bezier(.25,1.25,.4,1)"
 
-const still = matchMedia("(prefers-reduced-motion: reduce)")
+const still = media("(prefers-reduced-motion: reduce)")
 export const calm = () => still.matches
 /** The same, for what has to change when the person turns it on or off. */
-export const useCalm = () => useSyncExternalStore((f) => { still.addEventListener("change", f); return () => still.removeEventListener("change", f) }, calm)
-const phone = matchMedia("(max-width: 760px)")
+export const useCalm = () => useSyncExternalStore(still.on, calm)
+const phone = media("(max-width: 760px)")
 /** Writing is done on the screen there, where Enter begins a line. */
 export const touch = matchMedia("(pointer: coarse)")
 export const onPhone = () => phone.matches
-export const usePhone = () => useSyncExternalStore((f) => { phone.addEventListener("change", f); return () => phone.removeEventListener("change", f) }, onPhone)
+export const usePhone = () => useSyncExternalStore(phone.on, onPhone)
 
 /** Undefined if this person's system asks for no motion. */
 export function move(e: Element | null | undefined, frames: Keyframe[], ms = 220, o: KeyframeAnimationOptions = {}): Animation | undefined {

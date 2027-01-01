@@ -13,6 +13,7 @@ import { store, useStore } from "../store.ts"
 import { OwnPicture } from "../faces/chooser.tsx"
 import { useHasPicture } from "../faces/pictures.ts"
 import { say } from "../words.ts"
+import { Administers } from "./administers.tsx"
 import { Colors, Face, Faces } from "./bot.tsx"
 import { choose, faceAs, faceIn, modelAs, modelIn, save, type, useEdit } from "./edits.ts"
 import { Rows } from "./lists.tsx"
@@ -70,7 +71,7 @@ function Texts({ bot }: { bot: Bot }) {
 /** Whether it may look on the web. Searching also needs the owner to have it on, for everyone. */
 function Web({ bot }: { bot: Bot }) {
   const web = useEdit(`${bot.id} web`), all = useList("web"), on = (web.edit?.why ? web.saved : web.value) === "true", id = useId()
-  return <section className="turn"><div><b id={id}>Use the web</b><p className="small muted" id={`${id}more`}>{bot.name} may search the web and open pages. {all?.on === false && <>Searching is turned off for everyone here, so for now it only opens pages. </>}<a className="text-button" {...linkTo({ id: "settings", tab: "web" })}>What is sent</a></p>
+  return <section className="turn"><div><b id={id}>Use the web</b><p className="small muted" id={`${id}more`}>{bot.name} may search the web and open pages, and its commands may reach any public site. {all?.on === false && <>Searching is turned off for everyone here, so for now it only opens pages. </>}<a className="text-button" {...linkTo({ id: "settings", tab: "web" })}>What is sent</a></p>
     {web.edit?.why && <p className="problem small" role="alert">{web.edit.why} It stays as it was.</p>}
     {web.edit?.how === "waits" && <p className="small muted" role="status">Not saved yet. Until the connection is back, it stays as it was.</p>}</div>
     <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby={id} aria-describedby={`${id}more`} onClick={() => choose(`${bot.id} web`, String(!on))} /></section>
@@ -111,12 +112,14 @@ function Remove({ bot }: { bot: Bot }) {
 /** What each says about a bot with this name. The first two are all that anyone but the owner has. */
 const levels: Record<Bot["commands"], { name: string; more: (bot: string) => string }> = {
   off: { name: "Off", more: (b) => `${b} runs no commands.` },
-  contained: { name: "In a box", more: (b) => `${b} runs them without asking. They change nothing but the folder of their chat, and reach only the sites that you allowed.` },
+  contained: { name: "In a box", more: (b) => `${b} runs them without asking. They change nothing but the folder of their chat, and reach any public site while ${b} may use the web. Any other needs your yes first.` },
   ask: { name: "Ask first", more: (b) => `They can do all that your own account on that computer can. ${b} shows you each one before it runs.` },
   trusted: { name: "Never ask", more: (b) => `They can do all that your own account on that computer can, and ${b} runs them without asking.` },
 }
+const keyOf = (s: Allowed["sites"][number]) => `${s.of} ${s.giver ?? ""} ${s.value}`
 /** What it does without asking, in words. A file's value is its site, its ID and its name. */
 const called = (s: { of: string; value: string }, all: { of: string; value: string }[]) => {
+  if (s.of === "browser") return "Use its own browser"
   if (s.of !== "file") return s.value
   const parts = (value: string) => { const [site, id, ...name] = value.split(" "); return { site, id, name: name.join(" ") } }, { site, id, name } = parts(s.value)
   // Two of the same name are told apart by the code that the bot knows them by too.
@@ -125,20 +128,21 @@ const called = (s: { of: string; value: string }, all: { of: string; value: stri
 /** Whether it has a browser of its own, what it may do with commands, and what it does without asking. */
 function Browses({ bot }: { bot: Bot }) {
   const id = useId(), { value, edit } = useEdit(`${bot.id} browser`), on = value === "true", runs = useEdit(`${bot.id} commands`), [has, setHas] = useState<Allowed>(), [problem, setProblem] = useState(""), [lost, setLost] = useState<string>(), [asking, setAsking] = useState(false), [taking, setTaking] = useState<string>()
+  const bots = useStore(app, (a) => a.data.bots), from = (s: Allowed["sites"][number]) => bots[s.giver!]?.name ?? "another bot"
   /** Which question is the last. What comes to an older one says how it was before. */
   const asked = useRef(0)
-  const look = () => { const n = ++asked.current; setAsking(true); return askMine("GET", `/v1/bots/${bot.id}/allowed`).then((x) => { if (n !== asked.current) return; setLost(undefined); const a = object(x, "answer"); setHas({ here: a.browser === true, levels: commandLevels.filter((l) => Array.isArray(a.commands) && a.commands.includes(l)), boxed: typeof a.boxed === "string" ? a.boxed : undefined, sites: list(a.allowed, "allowed", (o) => { const w = object(o, "allowed"); return { of: text(w.of, "of"), value: text(w.value, "value"), chat: w.chat === true } }) }) }).catch((e) => { if (n === asked.current && !(e instanceof Over)) setLost((e as Error).message) }).finally(() => { if (n === asked.current) setAsking(false) }) }
+  const look = () => { const n = ++asked.current; setAsking(true); return askMine("GET", `/v1/bots/${bot.id}/allowed`).then((x) => { if (n !== asked.current) return; setLost(undefined); const a = object(x, "answer"); setHas({ here: a.browser === true, administer: a.administer === true, levels: commandLevels.filter((l) => Array.isArray(a.commands) && a.commands.includes(l)), boxed: typeof a.boxed === "string" ? a.boxed : undefined, sites: list(a.allowed, "allowed", (o) => { const w = object(o, "allowed"); return { of: text(w.of, "of"), value: text(w.value, "value"), chat: w.chat === true, giver: typeof w.giver === "string" ? w.giver : undefined } }) }) }).catch((e) => { if (n === asked.current && !(e instanceof Over)) setLost((e as Error).message) }).finally(() => { if (n === asked.current) setAsking(false) }) }
   useEffect(() => { void look() }, [bot.id, bot.n])
   async function back(s: Allowed["sites"][number]) {
     if (taking) return
-    setTaking(s.value)
+    setTaking(keyOf(s))
     setProblem("")
-    try { await askMine("DELETE", `/v1/bots/${bot.id}/allowed`, { of: s.of, value: s.value }); setHas((h) => h && { ...h, sites: h.sites.filter((x) => x !== s) }) } catch (e) { if (!(e instanceof Over)) setProblem(`${(e as Error).message} ${bot.name} may still do it without asking.`) } finally { setTaking(undefined) }
+    try { await askMine("DELETE", `/v1/bots/${bot.id}/allowed`, { of: s.of, value: s.value, ...(s.giver === undefined ? {} : { giver: s.giver }) }); setHas((h) => h && { ...h, sites: h.sites.filter((x) => x !== s) }) } catch (e) { if (!(e instanceof Over)) setProblem(`${(e as Error).message} ${bot.name} may still do it without asking.`) } finally { setTaking(undefined) }
   }
   const failed = lost !== undefined && <section><p className="small" role="alert">What {bot.name} may do with a browser and with commands didn’t load{has && ", so what is here can be old"}. <span className="muted">{lost}</span></p><div><button type="button" className="button" aria-disabled={asking} onClick={() => { if (!asking) void look() }}>{asking ? "Loading" : "Try again"}</button></div></section>
   if (!has) return failed || null
   const wanted = (runs.value ?? bot.commands) as Bot["commands"], level = has.levels.includes(wanted) ? wanted : "contained"
-  return <>{failed}{(has.here || on) && <section><div className="turn"><div><b id={id}>Its own browser</b><p className="small muted" id={`${id}more`}>{has.here ? `${bot.name} can open pages, click and type. It keeps its sign-ins, and does things where it is signed in without asking.` : `${bot.name} can’t use it now, because Fenir can’t keep a browser apart on this computer.`}</p></div>
+  return <>{failed}{(has.here || on) && <section><div className="turn"><div><b id={id}>Its own browser</b><p className="small muted" id={`${id}more`}>{has.here ? `${bot.name} can open pages, click and type. It keeps its sign-ins, and does things where it is signed in without asking.` : `There is none that ${bot.name} can use now. Fenir’s app brings one on Windows and on a Mac, as long as it’s open.`}</p></div>
     <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby={id} aria-describedby={`${id}more`} onClick={() => choose(`${bot.id} browser`, String(!on))} /></div>
     {edit?.why && <p className="problem small" role="alert">{edit.why}</p>}
   </section>}
@@ -148,7 +152,8 @@ function Browses({ bot }: { bot: Bot }) {
     {has.boxed !== undefined && <p className="small muted">{has.boxed}</p>}
     {runs.edit?.why && <p className="problem small" role="alert">{runs.edit.why}</p>}
   </section>}
-  {has.sites.length > 0 && <section><h2 className="label">Does without asking</h2><ul className="allowed">{has.sites.map((s) => <li key={`${s.of} ${s.value}`}><span className="cut">{s.of === "command" ? <code>{s.value}</code> : called(s, has.sites)}{s.chat && <span className="muted"> in some chats</span>}</span><button type="button" className="text-button" aria-label={`Ask again before ${called(s, has.sites)}`} aria-disabled={!!taking} onClick={() => void back(s)}>{taking === s.value ? "Saving" : "Ask again"}</button></li>)}</ul>
+  {has.administer && <Administers bot={bot} unboxed={level === "ask" || level === "trusted"} />}
+  {has.sites.length > 0 && <section><h2 className="label">Does without asking</h2><ul className="allowed">{has.sites.map((s) => <li key={keyOf(s)}><span className="cut">{s.of === "command" ? <code>{s.value}</code> : called(s, has.sites)}{s.giver !== undefined && <span className="muted"> for work from {from(s)}</span>}{s.chat && <span className="muted"> in some chats</span>}</span><button type="button" className="text-button" aria-label={`Ask again before ${called(s, has.sites)}${s.giver === undefined ? "" : ` for work from ${from(s)}`}`} aria-disabled={!!taking} onClick={() => void back(s)}>{taking === keyOf(s) ? "Saving" : "Ask again"}</button></li>)}</ul>
     <p className="problem small" role="alert">{problem}</p>
   </section>}</>
 }
@@ -173,13 +178,13 @@ function Left({ chat, bot }: { chat: Chat; bot: Bot }) {
   if (!has) return null
   return <section><h2 className="label">Files of commands</h2>
     <p className="small muted" role="status">{it?.cleared === chat.n ? "They are cleared." : `What ${bot.name}’s commands made in this ${isTask(chat) ? "task" : "chat"} is on the computer they ran on.`}</p>
-    {sure ? <form className="sure" ref={unfolds} onSubmit={(e) => { e.preventDefault(); void clean(chat.id).then(back) }} onKeyDown={(e) => { if (e.key === "Escape" && !now) { e.stopPropagation(); back() } }}><p><b>Clear them?</b> <span className="muted">All that is in the folder of this {isTask(chat) ? "task" : "chat"}’s commands goes, and can’t be brought back. {isTask(chat) ? "The task and what is under Files stay." : "The chat, what is under Files and what its tasks’ commands made stay."}</span></p>
+    {sure ? <form className="sure" ref={unfolds} onSubmit={(e) => { e.preventDefault(); void clean(chat.id).then(back) }} onKeyDown={(e) => { if (e.key === "Escape" && !now) { e.stopPropagation(); back() } }}><p><b>Clear them?</b> <span className="muted">All that is in the folder of this {isTask(chat) ? "task" : "chat"}’s commands goes, and can’t be brought back. {chat.task?.code ? "The task, its changes to the repository and what is under Files stay." : isTask(chat) ? "The task and what is under Files stay." : "The chat, what is under Files and what its tasks’ commands made stay."}</span></p>
       <div className="buttons"><button type="button" className="button" onClick={() => { if (!now) back() }}>Keep them</button><button className="button first" aria-disabled={now}>{now ? "Clearing" : "Clear the files"}</button></div></form>
       : <div><button type="button" className="text-button" ref={opener} onClick={() => { cleaning.set({ ...cleaning.get(), [chat.id]: {} }); setSure(true) }}>Clear the files</button></div>}
     <p className="problem small" role="alert">{it?.problem}</p>
   </section>
 }
-type Allowed = { here: boolean; levels: Bot["commands"][]; boxed: string | undefined; sites: { of: string; value: string; chat: boolean }[] }
+type Allowed = { here: boolean; administer: boolean; levels: Bot["commands"][]; boxed: string | undefined; sites: { of: string; value: string; chat: boolean; giver: string | undefined }[] }
 function Default({ bot }: { bot: Bot }) {
   const [problem, setProblem] = useState("")
   return <section><h2 className="label">Default model</h2>

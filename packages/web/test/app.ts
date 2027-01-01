@@ -1,5 +1,5 @@
 // What the web app's tests start from: a browser, and a player for each recording that is asked for.
-import { test as base, expect, type Page, type Request } from "@playwright/test"
+import { test as base, expect, type Locator, type Page, type Request } from "@playwright/test"
 import type { Recording } from "../../../contract/recording.ts"
 import { play, recording, type Player } from "./player.ts"
 
@@ -25,7 +25,7 @@ export const test = base.extend<{ open: (recording: string | Recording, o?: Para
 })
 
 export const password = "Ana's own password"
-export const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true })
+export const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true })
 export const problem = (page: Page) => page.getByRole("alert").filter({ visible: true })
 /** Writes into a password, whatever it is called on that screen. */
 export const secret = (page: Page, label = "Password") => page.getByLabel(label, { exact: true })
@@ -118,3 +118,13 @@ export const taken = async (page: Page, see: (q: Request) => void = () => {}): P
 }
 /** No model can see. */
 export const blind = (page: Page): Promise<unknown> => page.route("**/v1/models", async (r) => { const a = await r.fetch(), body = await a.json(); await r.fulfill({ response: a, json: { ...body, models: body.models.map((m: object) => ({ ...m, sees: false })) } }) }).then(() => page.reload())
+/** Chooses the folder of a skill that the recording "skills" knows. */
+export async function chooseReport(page: Page): Promise<void> {
+  const ask = recording("skills").steps.find((s) => "ask" in s && s.ask.path === "/v1/skills/look") as { ask: { body: { files: { path: string; data: string }[] } } }
+  await page.getByLabel("A skill’s folder").evaluate((input: HTMLInputElement, files) => {
+    // Files that a script makes don't know which folder they are from, so that is written on them.
+    const all = files.map(({ path, data }) => Object.defineProperty(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], path.split("/").at(-1)!), "webkitRelativePath", { value: path }))
+    Object.defineProperty(input, "files", { value: all, configurable: true })
+    input.dispatchEvent(new Event("change", { bubbles: true }))
+  }, ask.ask.body.files)
+}

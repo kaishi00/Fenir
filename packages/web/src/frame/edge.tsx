@@ -82,7 +82,8 @@ function Edge({ name, className, start, width, least, most, says, grows, to, dro
     else return
     e.preventDefault()
   }
+  // Without onMouseDown the browser can begin to drag a link that lies under the edge.
   return <div className={className} style={start === undefined ? undefined : { insetInlineStart: start - 4 }} role="separator" aria-orientation="vertical" tabIndex={0} aria-label={name} title={say("Drag to resize, double-click to reset")}
     aria-valuemin={least} aria-valuemax={most} aria-valuenow={width} aria-valuetext={says}
-    onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key} onDoubleClick={reset}><i /></div>
+    onMouseDown={(e) => e.preventDefault()} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key} onDoubleClick={reset}><i /></div>
 }

@@ -477,6 +477,16 @@ describe("while it looks", () => {
     assert.deepEqual([await h.told(), h.a.ai.looked.length, h.wakes()[0]!.state, (await h.one(id))!.next], [[], 2, "failed", at("2027-01-05T10:00")])
   })
 
+  test("where the model is only busy, it looks again once that is over", async (t) => {
+    const over = at("2027-01-05T15:20"), h = await setup(t, { looks: (r, n) => { if (n === 1) throw new EngineError("refused", "Not now.", 429, { passes: true, until: over }); return finish(r, "It is out.", { now: "closed" }) } }), id = await h.promise(h.home, "say Look at three", { what: "The page", at: "2027-01-05T15:00" })
+    h.clock.now = at("2027-01-05T15:00")
+    await h.ended()
+    assert.equal((await h.one(id))!.next, over)
+    h.clock.now = over
+    await h.ended(2)
+    assert.deepEqual(await h.told(), ["It is out."])
+  })
+
   test("a set time that couldn't be looked at is tried again an hour later, and then less often", async (t) => {
     const h = await setup(t, { looks: (r, n) => { if (n <= 2) throw new EngineError("failed", "No."); return finish(r, "It is out.", { now: "closed" }) } }), id = await h.promise(h.home, "say Look at three", { what: "The page", at: "2027-01-05T15:00" })
     h.clock.now = at("2027-01-05T15:00")
@@ -744,6 +754,35 @@ describe("a bot that plans further while it looks", () => {
     assert.deepEqual((await h.list()).map((s) => [s.id, s.at, s.state]), [[mine, "2027-01-09T09:00", "on"]])
     await h.a.ok(h.ana, "POST", `/v1/schedules/${mine}/answer`, { answer: "done" })
     assert.equal((await h.list())[0]!.at, "2027-01-11T15:00")
+  })
+
+  for (const ends of ["told", "failed"] as const) test(`a check whose command needs the person's yes waits for that, and goes if the look comes to nothing: ${ends}`, async (t) => {
+    const h = await plans(t, [async (x) => { x.a.db(x.ana).prepare("UPDATE bots SET commands = 'ask'").run(); return set({ task: { ...check, check: { command: "cat harbor" } } }) }, (x) => finish(x.a.ai.looked.at(-1)!), (x) => {
+      if (ends === "failed") throw new EngineError("failed", "No.")
+      return finish(x.a.ai.looked.at(-1)!, "Shall I check for Harbor 4.2 on Friday?")
+    }])
+    openPairing(h.a.server).handOver("local") // so that commands run without a box
+    openPairing(h.a.server).local(h.ana.person, "home", process.platform, "local")
+    await h.look()
+    assert.match(h.says[1]!, /The person has to agree/)
+    assert.deepEqual((await h.list()).map((s) => s.state), ends === "told" ? ["proposed"] : [])
+    const told = (await h.a.messages(h.ana, h.home)).filter((m): m is Fenir => m.from === "fenir" && m.card?.kind === "followed")
+    assert.deepEqual(told.map((m) => m.did!.map((d) => d.kind === "schedule" && d.schedule.state)), ends === "told" ? [["proposed"]] : [])
+  })
+
+  test("off: what a check of its own finds asks no model", async (t) => {
+    const h = await plans(t, [set({ task: { ...check, check: { command: "cat harbor" } } })])
+    openPairing(h.a.server).local(h.ana.person, "home", process.platform, "local")
+    h.a.db(h.ana).prepare("UPDATE bots SET commands = 'trusted'").run()
+    await h.look()
+    const [one] = await h.list(), asked = h.a.ai.asked.length, come = () => h.a.db(h.ana).prepare("SELECT task, checking, state FROM comings WHERE schedule = ?").get(one!.id)
+    h.clock.now = at(friday)
+    await until("its command to be asked for", () => come()?.checking === 1)
+    await h.a.ok(h.ana, "PUT", `/v1/bots/${h.bot}/follows`, { on: false })
+    runs(t, { ...h, list: async () => [] })
+    await until("the check to end", () => come()?.checking === 0)
+    await h.quiet()
+    assert.deepEqual([come()!.task, h.a.ai.asked.length], [null, asked])
   })
 
   test("what it couldn't tell with its message it doesn't ask for either", async (t) => {
