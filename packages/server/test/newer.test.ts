@@ -12,7 +12,7 @@ import { test, type TestContext } from "node:test"
 import { folder } from "../../runner/test/helpers.ts"
 import { openRecords } from "../../runner/src/records.ts"
 import { ask, take } from "../src/newer/apply.ts"
-import { copies, endGoingBack, goBack, makeCopy, needsCopy, tidyCopies } from "../src/newer/copies.ts"
+import { copies, endGoingBack, goBack, itRuns, makeCopy, needsCopy, tidyCopies } from "../src/newer/copies.ts"
 import { mostMissed, openKeeper } from "../src/newer/keeper.ts"
 import { get, isNewer, look, signed } from "../src/newer/release.ts"
 import { atFirst, inHours, mayStart, type Hours } from "../src/newer/when.ts"
@@ -301,6 +301,8 @@ test("a new version that never ran leaves nothing aside, and copies don't stay f
   assert.deepEqual(fs.readdirSync(path.join(h.dir, "aside")), [])
   tidyCopies(h.dir, atFirst, 3 * day)
   assert.deepEqual(copies(h.dir).map((c) => c.id), [second.id])
+  itRuns(h.dir) // what the scripts look for
+  assert.ok(fs.existsSync(path.join(h.dir, "copies", second.id, "ran")))
   goBack(h.dir, second.id, { ran: true, now: 3 * day })
   tidyCopies(h.dir, { copies: null, aside: null }, 1000 * day)
   assert.equal(copies(h.dir).length, 1)

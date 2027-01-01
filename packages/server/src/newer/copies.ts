@@ -1,6 +1,7 @@
 // A copy of everyone's data from before an update, and the way back to it. The server is stopped for both.
 //
 //   copies/<id>/copy.json     which version it belongs to and the steps that one knows; written last, so without it the copy isn't whole
+//   copies/<id>/ran           the version that came after it has started, so nothing goes back to it by itself anymore
 //   copies/<id>/data/         server.db and spaces/<id>/ with space.db and files/
 //   aside/<id>/               what was there when Fenir went back, never put back by itself
 //   going-back.json           a way back that was begun. The next start ends it
@@ -94,6 +95,9 @@ export function copies(dir: string): Copy[] {
     return { id, version: text(c.version, "version"), at: integer(c.at, "at"), steps: list(c.steps, "steps", (s) => text(s, "step")) }
   }).sort((a, b) => b.at - a.at)
 }
+
+/** This version runs. So an installation that was cut off isn't taken for one that failed, weeks later. */
+export function itRuns(dir: string): void { const c = copies(dir)[0]; if (c) fs.writeFileSync(path.join(folderOf(dir, c.id), "ran"), "", { mode: 0o600 }) }
 
 /** Whether going back to that version needs the copy too, since a database has a shape by now that it doesn't know. */
 export function needsCopy(dir: string, copy: Copy): boolean {

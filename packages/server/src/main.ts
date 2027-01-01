@@ -12,6 +12,7 @@ import { EngineError, providerIds } from "@fenir/engine"
 import { claudeNote, openClaude } from "./claude.ts"
 import { openCommands } from "./commands.ts"
 import { ask, said } from "./newer/apply.ts"
+import { itRuns } from "./newer/copies.ts"
 import { openKeeper } from "./newer/keeper.ts"
 import { installed, keys } from "./newer/release.ts"
 import { openLocal } from "./local.ts"
@@ -121,6 +122,7 @@ if (action === "reset-password") {
     console.log(`Listening on http://${values.host}:${(web.address() as AddressInfo).port}`)
     const owner = people.all().find((p) => p.role === "owner")
     if (owner && !code) startLocal(owner.id)
+    try { itRuns(values.dir) } catch (e) { console.error(`What an update has to know couldn't be saved: ${(e as Error).message}`) }
     void keeper?.start()
   })
   // Ends what it started, such as Claude Code while it waits for someone to sign in, and tidies up after it. The process ends by itself then, or soon.

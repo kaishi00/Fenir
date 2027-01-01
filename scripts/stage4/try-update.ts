@@ -66,7 +66,11 @@ if (what === "key") {
     assert.equal(installed(), was)
     assert.equal(await update("0.0.2", false, key, false), "work") // nobody asked for it in this server, and by itself is off
     assert.equal(installed(), was)
-    assert.equal(await update("0.0.3", true), "back")
+    // By itself and at any hour, as the owner would have chosen it on the page.
+    const hours = `new (require("node:sqlite").DatabaseSync)(process.argv[1]).prepare("INSERT INTO settings (name, value) VALUES ('update-hours', ?) ON CONFLICT DO UPDATE SET value = excluded.value").run(JSON.stringify({ alone: true, from: "00:00", to: "00:00" }))`, db = path.join(data, "server.db")
+    if (windows) execFileSync(process.execPath, ["-e", hours, db])
+    else execFileSync("sudo", ["-u", account, "/opt/fenir/node", "-e", hours, db], { cwd: "/" })
+    assert.equal(await update("0.0.3", true, key, false), "back")
     assert.deepEqual([installed(), (await house()).setUp], [was, true])
     assert.equal(await update("0.0.4", false), "installed")
     assert.deepEqual([installed(), (await house()).setUp], ["0.0.4", true])

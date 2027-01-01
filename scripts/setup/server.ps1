@@ -46,9 +46,12 @@ function Restore-Before {
 function Repair-CutOff {
   if (-not (Test-Path $trying)) { return }
   Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Enable-ScheduledTask | Start-ScheduledTask -ErrorAction SilentlyContinue
-  if (Test-Answers 60) { Remove-Item -Force $trying; return }
+  $was = Get-Content -Raw $trying | ConvertFrom-Json
+  $tried = Join-Path $data "copies\$($was.copy)"
+  # `ran`: it started since, so nothing that came then is taken back. Without the copy there is no way back.
+  if ((Test-Path (Join-Path $tried 'ran')) -or -not (Test-Path (Join-Path $tried 'copy.json')) -or (Test-Answers 60)) { Remove-Item -Force $trying; return }
   $why = "An update was cut off and its version doesn't start."
-  $script:before = Get-Content -Raw $trying | ConvertFrom-Json
+  $script:before = $was
   Restore-Before
   $script:before = $null
 }

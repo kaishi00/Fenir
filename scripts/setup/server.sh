@@ -114,8 +114,10 @@ put_back() {
 }
 # An update that was cut off, as by a power cut, before it was seen that the new version runs. If it doesn't, there is the one before again.
 if [ -z "${FENIR_BACK:-}" ] && [ -f "$app.before/trying" ]; then
+  tried=$data/copies/$(cat "$app.before/trying")
   start_again || true
-  if answers; then rm -f "$app.before/trying"
+  # `ran`: it started since, so nothing that came then is taken back. Without the copy there is no way back.
+  if [ -f "$tried/ran" ] || [ ! -f "$tried/copy.json" ] || answers; then rm -f "$app.before/trying"
   else
     echo "An update was cut off and its version doesn't start, so the one before is put back first, with everyone's data as it was." >&2
     put_back "$(cat "$app.before/trying")"
@@ -126,7 +128,7 @@ if [ -z "${FENIR_BACK:-}" ] && [ -f "$app.before/trying" ]; then
   fi
 fi
 # Before anything is ended, and below once more.
-if [ -n "${FENIR_IDLE:-}" ] && [ -f "$app/$change" ] && [ -f "$data/server.db" ] && ! sudo -H -u "$account" "$app/node" "$app/$change" may "$data"; then
+if [ -n "${FENIR_IDLE:-}" ] && [ -z "${FENIR_BACK:-}" ] && [ -f "$app/$change" ] && [ -f "$data/server.db" ] && ! sudo -H -u "$account" "$app/node" "$app/$change" may "$data"; then
   rm -rf "$app.new"
   echo "Something is at work or comes soon, or the hours for it are over, so Fenir wasn't updated." >&2
   exit 3
