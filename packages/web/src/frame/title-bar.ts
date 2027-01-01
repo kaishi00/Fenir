@@ -10,12 +10,11 @@ const app = (globalThis as { fenirApp?: { marks?(dark: boolean): void } }).fenir
 const installed = media("(display-mode: standalone), (display-mode: window-controls-overlay)")
 const clear = "rgba(0, 0, 0, 0)"
 
-/** Nothing where only the veil of something open lies: then it stays as it was. */
-function there(): string | undefined {
+function there(): string {
   if (!overlay?.visible) return getComputedStyle(document.body).backgroundColor
   const left = overlay.getTitlebarAreaRect().x > 0, x = left ? 1 : innerWidth - 2, y = 2
   for (let e = document.elementFromPoint(x, y); e; e = e.parentElement) {
-    if (e instanceof HTMLDialogElement) { const r = e.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top) return undefined }
+    if (e instanceof HTMLDialogElement) { const r = e.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top) break /* its veil, which is nearly the color of the page */ }
     const { backgroundColor } = getComputedStyle(e)
     if (backgroundColor !== clear) return backgroundColor
   }
@@ -30,7 +29,7 @@ export function isPale(color: string): boolean {
 let last = "", until = 0, runs = false
 function step(): void {
   const color = there()
-  if (color && color !== last) {
+  if (color !== last) {
     last = color
     let meta = document.querySelector<HTMLMetaElement>("meta[name=theme-color]")
     if (!meta) { meta = document.createElement("meta"); meta.name = "theme-color"; document.head.append(meta) }

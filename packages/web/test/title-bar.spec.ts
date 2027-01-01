@@ -56,6 +56,19 @@ test("with tabs the strip is over them, and the page's own color lies there", as
   await shows(page, "tabs")
 })
 
+test("what scrolls in the settings stays under the strip, where it can be pressed", async ({ page, open }, info) => {
+  await open("first-chat", { ...inChat, path: "/settings/look" })
+  for (const [path, of] of [["/settings", ".set-list"], ["/settings/look", ".scroll"]] as const) {
+    await page.goto(new URL(path, page.url()).href)
+    await page.setViewportSize({ width: info.project.name === "phone" ? 390 : 1100, height: 420 })
+    await expect(page.getByRole("heading").first()).toBeVisible()
+    const e = page.locator(info.project.name === "phone" ? ".scroll" : of)
+    await e.evaluate((e) => { e.scrollTop = 200 })
+    expect(await e.evaluate((e) => e.scrollTop)).toBeGreaterThan(50)
+    expect((await e.boundingBox())!.y).toBeGreaterThanOrEqual(high) // what is scrolled away is cut off there
+  }
+})
+
 test("getting in leaves the strip free too", async ({ page, open }, info) => {
   await open("set-up")
   await expect(page.getByRole("heading", { name: "This Fenir is new" })).toBeVisible()

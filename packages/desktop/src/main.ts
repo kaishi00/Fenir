@@ -57,6 +57,14 @@ function enter(to = kept.get().at): void {
 /** The window's own buttons, over whatever the page has there. A Mac draws its own. */
 const buttons = (dark: boolean) => (mac ? true : { color: "#00000000", symbolColor: dark ? "#080b14" : "#eef2ff" })
 function mark(dark: boolean): void { const how = buttons(dark); if (typeof how === "object") window?.setTitleBarOverlay(how) }
+/** A Fenir from before it knew of this strip has its own buttons up there. Its page then begins under it. */
+async function makeRoom(c: WebContents): Promise<void> {
+  if (isFirst(c) || await c.executeJavaScript('!!document.querySelector("meta[name=fenir-top]")')) return
+  const dark = nativeTheme.shouldUseDarkColors
+  mark(!dark)
+  await c.insertCSS(`html { box-sizing: border-box; height: 100%; padding-top: env(titlebar-area-height, 0px) !important; overflow: hidden; background: ${dark ? "#080b14" : "#f3f5fc"} !important; } body { transform: translate(0); }
+    html::before { content: ""; position: fixed; inset: env(titlebar-area-y, 0px) auto auto env(titlebar-area-x, 0px); width: env(titlebar-area-width, 100%); height: env(titlebar-area-height, 0px); -webkit-app-region: drag; }`)
+}
 nativeTheme.on("updated", () => { if (isFirst(window?.webContents)) mark(!nativeTheme.shouldUseDarkColors) })
 
 function open(): void {
@@ -81,6 +89,7 @@ function open(): void {
   w.on("closed", () => { window = undefined })
   for (const e of ["show", "hide", "minimize", "restore"] as const) w.on(e as "show", () => browser?.lay())
   w.webContents.on("did-start-navigation", (e) => { if (e.isMainFrame && !e.isSameDocument) browser?.hide() })
+  w.webContents.on("dom-ready", () => void makeRoom(w.webContents).catch(() => {})) // it can be gone by then
   w.webContents.on("did-finish-load", () => { if (!isFirst(w.webContents)) browser?.connect() })
   // A server that is starting or a proxy in front of it can answer with a page of an error.
   w.webContents.on("did-navigate", (_, to, code) => {

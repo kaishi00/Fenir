@@ -3,8 +3,8 @@
    pressed starts right under them, so the whole strip beside them moves the window. title-bar.ts tells the system the color there. */
 :root { --over: env(titlebar-area-height, 0px); --down: max(0px, var(--over) - 14px); /* a header has that much room over its buttons */ --tabs-down: max(0px, var(--over) - 6px); }
 body::before { content: ""; position: fixed; z-index: 1; inset: env(titlebar-area-y, 0px) auto auto env(titlebar-area-x, 0px); width: env(titlebar-area-width, 100%); height: var(--over); pointer-events: none; -webkit-app-region: drag; app-region: drag; }
-/* What opens over the page can reach into the strip, and is pressed there too. */
-dialog, [role="menu"], [role="dialog"] { -webkit-app-region: no-drag; app-region: no-drag; }
+/* What opens over the page can reach into the strip, and is pressed there too. What fills the window leaves it free, as the page does. */
+dialog:not(.viewer, .unfolded), [role="menu"], [role="dialog"] { -webkit-app-region: no-drag; app-region: no-drag; }
 
 .list { padding-top: var(--down); }
 .fold { top: calc(18px + var(--down)); }
@@ -13,13 +13,16 @@ dialog, [role="menu"], [role="dialog"] { -webkit-app-region: no-drag; app-region
 .side { padding-top: calc(72px + var(--down)); }
 .side.own { padding-top: 0; }
 .side.own :is(.task-top, .side-top) { min-height: calc(72px + var(--down)); padding-top: var(--down); }
-.page[data-page="settings"] .myself { padding-top: calc(30px + var(--down)); }
-.set-page { margin-top: var(--down); }
-@container page (max-width: 640px) { .set-page { margin-top: min(var(--down) * 2, var(--down) + 4px); } } /* it has less room over it then */
+/* What scrolls there has no header over it, so it begins under the strip. The color of who it is about goes on up to the edge. */
+.page[data-page="settings"] { --free: var(--over); padding-top: var(--free); }
+.page[data-page="settings"]::before { content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 0; width: clamp(290px, 34%, 350px); height: var(--free); background: var(--raised); }
+.set-list { max-height: calc(100dvh - var(--free, 0px)); }
+@container page (max-width: 640px) { .set-list { max-height: none; } }
 
 /* The tabs take the strip, so what they stand on needs no room for it. */
 .tabs { height: calc(42px + var(--tabs-down)); padding-top: calc(6px + var(--tabs-down)); }
 .tabbed .pages, .tabbed .side { --down: 0px; }
+.tabbed .page[data-page="settings"] { --free: 0px; }
 .tabbed .side { padding-top: calc(114px + var(--tabs-down)); }
 .tabbed .side.own { padding-top: calc(42px + var(--tabs-down)); }
 @media (max-width: 760px) {

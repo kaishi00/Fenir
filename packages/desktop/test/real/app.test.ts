@@ -108,6 +108,14 @@ test("its page goes up to the window's top edge, with nothing to press under the
   await expect.poll(() => app.evaluate(() => (globalThis as any).marks.at(-1)), { timeout: 15_000 }).toBe(await page.evaluate(() => document.documentElement.dataset.brightness) === "light" ? "#080b14" : "#eef2ff")
 })
 
+test("a Fenir from before that begins under the system's buttons, and its window still moves", { tags: ["desktop.open"] }, async (t) => {
+  const f = await fenir(t), { page } = await start(t, folder(t)), old = `http://${f.at}/`
+  await page.route(old, async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, body: (await a.text()).replace(/<meta name="fenir-top"[^>]*>/, "<style>:root { --over: 0px !important; }</style>") }) })
+  await connect(page, f.at)
+  await expect(page.getByLabel("Name")).toBeVisible()
+  await expect.poll(() => page.evaluate(() => { const e = document.body.appendChild(document.createElement("div")); e.style.height = "env(titlebar-area-height, 0px)"; const over = e.offsetHeight; e.remove(); return over > 0 && document.body.getBoundingClientRect().top === over && getComputedStyle(document.documentElement, "::before").getPropertyValue("app-region") === "drag" })).toBe(true)
+})
+
 for (const keeps of [false, true]) test(`when Fenir doesn't answer it says so, and opens by itself once it does${keeps ? ", also where the web app keeps itself" : ""}`, { tags: ["desktop.open"] }, async (t) => {
   const f = await fenir(t), kept = folder(t), one = await start(t, kept)
   await connect(one.page, f.at)
