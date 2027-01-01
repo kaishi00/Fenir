@@ -14,8 +14,8 @@ import { askedBefore, gotOutside, markOf } from "../outside.ts"
 import { takeBack } from "../schedules/store.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import type { Tasks, Wakes } from "../tasks.ts"
-import { asksThere, comesAt, fail, finishedIn, isExact, isStale, newsFor, outcomeOf, rest, settle, spaced, tried, wakeOf, type Wake } from "./look.ts"
-import { finishTool, isWake, mayUse } from "./is.ts"
+import { asksNoMore, asksThere, comesAt, fail, finishedIn, isExact, isStale, newsFor, outcomeOf, rest, settle, spaced, tried, wakeOf, type Wake } from "./look.ts"
+import { finishTool, isPlan, isWake, mayUse } from "./is.ts"
 import { isUnsure, newestSaid, packOf, sinceOf } from "./pack.ts"
 import { codeOf, followsUp, openIn, rowOf, type FollowRow } from "./store.ts"
 import { dayMs } from "./when.ts"
@@ -98,6 +98,7 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
   function undo(db: Db, w: Wake): void {
     db.prepare("UPDATE wakes SET state = 'dropped', ended = ? WHERE chat = ?").run(now(), w.chat)
     takeBack(db, w.chat)
+    asksNoMore(db, w)
   }
   function drop(db: Db, w: Wake): void {
     undo(db, w)
@@ -145,7 +146,7 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
       const w = wakeOf(db, chat)!, at = now()
       if (w.state !== "open") return true
       if (isStale(db, w)) { drop(db, w); return true }
-      if (end.state === "stopped") { stopped(db, w); tasks.settle(db, chat, "stopped"); return true }
+      if (end.state === "stopped" && end.pause !== "steer") { stopped(db, w); tasks.settle(db, chat, "stopped"); return true }
       const failed = (): true => { lose(db, w, end.wait ? { until: end.until } : undefined); tasks.settle(db, chat, "failed"); return true }, input = finishedIn(db, message)
       if (input && end.state === "done") {
         // Between the last step and now the person can have said something too.
@@ -271,8 +272,11 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
         findBot(db, bot)
         if (c.model !== undefined) db.prepare("UPDATE bots SET follow_model = ? WHERE id = ?").run(c.model && JSON.stringify(c.model), bot)
         if (c.plan !== undefined) db.prepare("UPDATE bots SET follow_plan = ? WHERE id = ?").run(Number(c.plan), bot)
+        // What waited for that goes on. What waits for a model that is at its limit has a time, and keeps it.
+        if (c.plan) for (const { chat, account } of db.prepare("SELECT t.chat, c.account FROM tasks t JOIN chats c ON c.id = t.chat WHERE c.bot = ? AND t.state = 'waiting' AND t.why = 'model' AND t.until IS NULL AND EXISTS (SELECT 1 FROM helps WHERE task IN (t.chat, c.parent))").all(bot) as { chat: string; account: string | null }[]) if (account !== null && isPlan(account)) tasks.freed(db, chat)
       })
       chats.saved(a.space)
+      if (c.plan) tasks.next(a)
     },
     close(): void { closed = true },
   }

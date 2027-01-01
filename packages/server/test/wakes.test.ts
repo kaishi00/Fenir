@@ -295,6 +295,19 @@ describe("off", () => {
     await until("its answer", () => Number(db.prepare("SELECT count(*) AS n FROM messages WHERE chat = ? AND sender = 'model'").get(task)!.n) > 0, 5000)
   })
 
+  test("with the yes again it goes on by itself", async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>
+    h = await setup(t, { looks: (r, n) => (n === 1 ? { name: "start_help", input: { code: dueIn(r)[0], title: "Compare", goal: "say They work" } } : finish(r, "I compare them.")) })
+    await h.promise(h.home, "say Look tomorrow", { what: "The drivers", at: "2027-01-05" })
+    const db = h.a.db(h.ana)
+    db.exec("CREATE TRIGGER on_a_plan AFTER INSERT ON helps BEGIN UPDATE chats SET account = 'chatgpt' WHERE id = new.task; END")
+    h.clock.now = at("2027-01-05T09:00")
+    await until("it to wait", () => db.prepare("SELECT 1 FROM tasks t JOIN helps h ON h.task = t.chat WHERE t.why = 'model'").get() !== undefined, 5000)
+    const task = db.prepare("SELECT task FROM helps").get()!.task as string
+    await h.a.ok(h.ana, "PUT", `/v1/bots/${h.bot}/follows`, { plan: true })
+    await until("its answer", () => db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'model'").get(task) !== undefined, 5000)
+  })
+
   test("a plan is only used after a yes for that bot", async (t) => {
     const h = await setup(t), id = await h.promise(h.home, "say Look tomorrow", { what: "The page", at: "2027-01-05" })
     h.a.db(h.ana).prepare("UPDATE bots SET follow_model = ?").run(JSON.stringify({ account: "chatgpt", model: "gpt-5.4" }))
@@ -478,6 +491,23 @@ describe("while it looks", () => {
     h.clock.now = at("2027-01-05T02:00")
     await until("the question", async () => (await h.a.messages(h.ana, h.home)).some((m) => m.from === "fenir" && m.card?.kind === "task"))
     assert.equal(h.a.db(h.ana).prepare("SELECT created FROM notices WHERE chat = ?").get(h.wakes()[0]!.chat)!.created, at("2027-01-05T09:00"))
+  })
+
+  test("a message in the Bot Chat leaves its question open, and one that is thrown away asks no more", async (t) => {
+    const h = await setup(t, { looks: (r, n) => (n === 1 ? { name: "run", input: { command: "echo bought" } } : finish(r)) })
+    await runs(t, h)
+    await h.promise(h.home, "say Look tomorrow", { what: "The shop", at: "2027-01-05" })
+    h.clock.now = at("2027-01-05T09:00")
+    const card = async () => (await h.a.messages(h.ana, h.home)).find((m): m is Fenir => m.from === "fenir" && m.card?.kind === "task"), answer = async () => { const d = (await card())?.did?.[0]; return d?.kind === "approval" ? d.answer : undefined }
+    await until("the question", async () => await answer() === "open")
+    await h.a.send(h.ana, h.home, "say Something else")
+    await h.a.answered(h.ana, h.home)
+    assert.equal(await answer(), "open")
+    await h.a.ok(h.ana, "PUT", `/v1/bots/${h.bot}/follows`, { on: false })
+    await until("its end", () => h.wakes().length === 0)
+    const { text, card: c } = (await card())!
+    assert.ok(c?.kind === "task")
+    assert.deepEqual([text, c.state, c.why, await answer()], ["", "stopped", null, undefined])
   })
 
   test("a chat that is deleted while it looks doesn't keep it from ending", async (t) => {

@@ -1,6 +1,6 @@
 // How a bot's look at what is due comes out: what it says of each thing, checked and saved in one step with its message and the notice of it.
 // The functions here run in the caller's transaction.
-import { addDid, fenirSays } from "../chats.ts"
+import { addDid, fenirSays, nextN, touch } from "../chats.ts"
 import { zoneNow } from "../days.ts"
 import { Refused } from "../commands.ts"
 import { note } from "../notices/store.ts"
@@ -159,6 +159,14 @@ export function asksThere(db: Db, w: Wake, message: string, now: number): void {
   const { id } = fenirSays(db, parent, { kind: "task", task: w.chat, title, state: "waiting", why: "approval" }, { now, text: "It is looking at something that it meant to come back to. For that it needs your answer." })
   addDid(db, id, { kind: "approval", id: asked })
   db.prepare("UPDATE notices SET created = ? WHERE message = ?").run(tellsAt(itemsOf(db, w.chat).map((i) => i.f), zoneNow(db), now), message)
+}
+/** What a look that is thrown away had asked there is for nobody any more. */
+export function asksNoMore(db: Db, w: Wake): void {
+  const { parent } = db.prepare("SELECT parent FROM chats WHERE id = ?").get(w.chat) as { parent: string }
+  for (const { id } of db.prepare("SELECT id FROM messages WHERE chat = ? AND sender = 'fenir' AND card ->> 'task' = ? AND card ->> 'state' = 'waiting'").all(parent, w.chat)) {
+    db.prepare("UPDATE messages SET text = '', card = json_set(card, '$.state', 'stopped', '$.why', NULL), n = ? WHERE id = ?").run(nextN(db), id!)
+    touch(db, parent)
+  }
 }
 /** Of the looks before this one, which is still open. */
 const failedInARow = (db: Db, follow: string): number => {

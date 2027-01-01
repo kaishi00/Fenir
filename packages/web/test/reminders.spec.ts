@@ -56,7 +56,7 @@ test("what a bot asks while it looks by itself stands in the Bot Chat with the a
   await page.route("**/v1/approvals/approval-1", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { approval: { ...question, answer: "once" } } }) })
   await open("reminders", asked)
   await expect(page.getByText("It asked you something first.")).toBeVisible()
-  await expect(page.getByRole("group", { name: "Fenir asks first" })).toContainText("echo one")
+  await expect(page.getByRole("group", { name: "Fenir asks first" })).toContainText(/echo one.*Only a button here answers it/s)
   await button(page, "Run once").click()
   await expect(page.getByText("You allowed it once.")).toBeVisible()
   expect(sent).toEqual([{ answer: "once" }])

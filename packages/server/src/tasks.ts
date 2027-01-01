@@ -463,6 +463,14 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       if (t) put(db, chat, "queued")
     },
 
+    /** What kept it from its model is over. In a transaction. The caller then calls `next`. */
+    freed(db: Db, chat: string): void {
+      const t = rowOf(db, chat)
+      if (t?.state !== "waiting" || t.why !== "model") return
+      if (!owed(db, chat)) goOn(db, chat)
+      as("person", () => put(db, chat, "queued"))
+    },
+
     /** The person wrote to it, or its bot did. In that transaction. The caller then calls `next`. */
     said(db: Db, chat: string, created: number): void { const t = rowOf(db, chat); if (t) as("person", () => takeUp(db, t, created)) },
     /**
