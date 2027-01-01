@@ -15,7 +15,7 @@ import type { Tool } from "./answers.ts"
 import { addDid, type Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
 import { worksFor } from "./handing.ts"
-import type { Log } from "./log.ts"
+import { logMb, setLogMb, type Log } from "./log.ts"
 import { plain } from "./long/store.ts"
 import type { Meaning } from "./memory/meaning.ts"
 import type { Models } from "./models.ts"
@@ -50,8 +50,10 @@ export const onlyOwners = "Only the bots of Fenir's owner can administer Fenir."
 
 const off = "This bot may not administer Fenir. Fenir's owner can change that in the bot's settings."
 const onlyBots = '"bot" is only for model, task_model and what begins with bot_.'
+/** For the shell that runs a bot's commands, which then reads nothing in it: PowerShell on Windows, Bash elsewhere. */
+export const quoted = (x: string, windows = process.platform === "win32") => `'${x.replaceAll("'", windows ? "''" : "'\\''")}'`
 /** The same as a command, by its full path, since not every computer has `fenir`. */
-const asCommand = (input: Input) => [process.platform === "win32" ? "&" : "", JSON.stringify(process.execPath), JSON.stringify(path.join(import.meta.dirname, "admin-cli.ts")), String(input.do), ...Object.entries(input).filter(([k, x]) => k !== "do" && x !== null && x !== "").map(([k, x]) => JSON.stringify(`${k}=${String(x)}`))].filter(Boolean).join(" ")
+const asCommand = (input: Input) => [process.platform === "win32" ? "&" : "", quoted(process.execPath), quoted(path.join(import.meta.dirname, "admin-cli.ts")), String(input.do), ...Object.entries(input).filter(([k, x]) => k !== "do" && x !== null && x !== "").map(([k, x]) => quoted(`${k}=${String(x)}`))].filter(Boolean).join(" ")
 const aboutKey = "command-key", day = 86_400_000
 
 const number = (x: unknown, what: string, usual: number, most = Number.MAX_SAFE_INTEGER, least = 1): number => {
@@ -128,6 +130,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
     tasks_at_once: { says: "How many of the person's tasks run at once, up to 1000", is: (a) => String(tasksOf(a).atOnce), to: (a, _, input) => has.tasks.allow(a, number(valueOf(input), "value", 1, 1000)) },
     task_tokens: { says: "How many tokens a task may use, or none for no limit", is: (a) => say(tasksOf(a).one), to: (a, _, input) => has.tasks.budget(a, { one: orNone(valueOf(input), 1000) }) },
     task_tokens_together: { says: "The same for tasks that belong together", is: (a) => say(tasksOf(a).together), to: (a, _, input) => has.tasks.budget(a, { together: orNone(valueOf(input), 1000) }) },
+    log_mb: { says: "How many MB Fenir's log may take, from 2, or none for no limit. What is older goes", is: () => say(logMb(server)), to: (_, __, input) => setLogMb(server, orNone(valueOf(input), 2)) },
     shared_limit: {
       says: "How many tokens `person` may use of `account`, a model account that is shared, in `days` days (30 if left out), or none for no limit",
       is: sharedLimits,

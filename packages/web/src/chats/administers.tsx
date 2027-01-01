@@ -18,7 +18,7 @@ export function Administers({ bot, unboxed }: { bot: Bot; unboxed: boolean }) {
 
 type Changed = Extract<Did, { kind: "administered" }>
 /** In these, "none" is no limit. In others it can be a name. */
-const ofLimits: ReadonlySet<Changed["name"]> = new Set(["searches_a_day", "task_tokens", "task_tokens_together", "shared_limit"])
+const ofLimits: ReadonlySet<Changed["name"]> = new Set(["searches_a_day", "task_tokens", "task_tokens_together", "shared_limit", "log_mb"])
 /** What it changed, as a sentence. */
 export function administered(d: Changed): string {
   const shown = (x: string) => (x === "none" && ofLimits.has(d.name) ? say("no limit") : x === "none" && d.name === "model" ? say("none", "a bot without a model") : x === "chat" && (d.name === "task_model" || d.name === "reader_model") ? say("that of each chat") : x), to = { was: shown(d.was), now: shown(d.now), bot: d.bot ?? "" }, on = d.now === "true"
@@ -34,6 +34,7 @@ export function administered(d: Changed): string {
     case "task_tokens": return say("Changed how many tokens a task may use from {was} to {now}.", to)
     case "task_tokens_together": return say("Changed how many tokens tasks that belong together may use from {was} to {now}.", to)
     case "shared_limit": return say("Changed what others may use of your shared models. Before: {was}. Now: {now}.", to)
+    case "log_mb": return say("Changed how many MB Fenir’s log may take from {was} to {now}.", to)
     case "bot_name": return say("Renamed the bot {was} to {now}.", to)
     case "bot_personality": return d.bot === undefined ? say("Changed a bot’s personality.") : say("Changed the personality of {bot}. The text before is in its profile.", to)
     case "bot_instructions": return d.bot === undefined ? say("Changed a bot’s instructions.") : say("Changed the instructions of {bot}. The text before is in its profile.", to)

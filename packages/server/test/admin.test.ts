@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
+import { execFileSync } from "node:child_process"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { adminSettings, type Bot, type Did, type SyncResponse } from "@fenir/protocol"
@@ -11,10 +12,13 @@ import { runLoop } from "../../runner/src/loop.ts"
 import { openAsks } from "../../runner/src/asks.ts"
 import { openRecords } from "../../runner/src/records.ts"
 import { provider } from "../../../e2e/provider.ts"
+import { pushService } from "../../../e2e/push.ts"
 import { folder, until, windows } from "../../runner/test/helpers.ts"
 import { openPairing } from "../src/pairing.ts"
 import { openLog, type Log } from "../src/log.ts"
+import { openWebPush } from "../src/notices/webpush.ts"
 import type { Role } from "../src/storage.ts"
+import { quoted } from "../src/admin.ts"
 import type { Tool } from "../src/answers.ts"
 import { app, type Device } from "./app.ts"
 
@@ -139,7 +143,7 @@ describe("a bot that may administer Fenir", () => {
     assert.ok(big.lines.length === 1 && big.lines[0]!.endsWith("y…") && /gives all of it/.test(big.cut!))
     // What doesn't fit is refused, with the same as a command.
     for (let i = 0; i < 3000; i++) h.db.prepare("INSERT INTO commands (id, runner, person, created, state, command, outcome, chat) VALUES (?, ?, ?, ?, 'settled', '{}', ?, ?)").run(`c${i}`, h.runner, h.ana.person, Date.now(), JSON.stringify({ kind: "ended", exitCode: 1 }), h.chat)
-    assert.match(await h.fenir({ do: "problems", days: 30, most: 3000 }), /with days or most, or run this.*admin-cli\.ts" problems "days=30" "most=3000"/)
+    assert.match(await h.fenir({ do: "problems", days: 30, most: 3000 }), /with days or most, or run this.*admin-cli\.ts' problems 'days=30' 'most=3000'/)
     const { key } = await h.sent()
     assert.equal((await h.admin(key!, { do: "logs", lines: 100_000 })).body.answer.lines.length, 9001)
   })
@@ -162,6 +166,17 @@ describe("a bot that may administer Fenir", () => {
     assert.equal((await h.admin(key!, { do: "status" })).status, 200)
     await h.allow(false)
     assert.equal((await h.admin(key!, { do: "status" })).status, 401)
+  })
+
+  test("the log doesn't tell it which service another person's notifications go to", { tags: ["admin.do"] }, async (t) => {
+    const log = openLog(folder(t)), h = await home(t, { log }), service = await pushService(), ben = h.a.person("Ben", "member"), push = openWebPush(h.a.server, { pushAt: [`${service.origin}/`] })
+    t.after(() => service.close())
+    service.how = { status: 403 }
+    t.mock.method(console, "error", (...all: unknown[]) => log.add(all.join(" ")))
+    assert.equal(await push.send({ id: ben.session, address: push.check(service.subscriber().subscription) }, { id: "n", slot: null, chat: "c", at: 1, bot: "Fenir", why: "answered", preview: "Tea" }, Date.now() + 1e6, AbortSignal.timeout(5000)), "refused")
+    const said = await h.fenir({ do: "logs" })
+    assert.match(said, /refused a notification with 403/)
+    assert.ok(!said.includes(new URL(service.origin).hostname))
   })
 
   test("nothing is saved for who was gone, or lost the switch, while it was tried", { tags: ["admin.allow"] }, async (t) => {
@@ -202,7 +217,7 @@ describe("a bot that may administer Fenir", () => {
     const service = await provider(), account = randomUUID()
     t.after(() => service.close())
     h.a.person("Gia", "guest")
-    for (const [name, value] of [["tasks_at_once", "7"], ["task_tokens", "50000"], ["task_tokens_together", "90000"], ["searches_a_day", "12"]] as const) assert.match(await set(name, value), new RegExp(`"now":"${value}"`))
+    for (const [name, value] of [["tasks_at_once", "7"], ["task_tokens", "50000"], ["task_tokens_together", "90000"], ["searches_a_day", "12"], ["log_mb", "50"], ["log_mb", "none"]] as const) assert.match(await set(name, value), new RegExp(`"now":"${value}"`))
     const { atOnce, budget } = await h.a.ok(h.ana, "GET", "/v1/tasks")
     assert.deepEqual([atOnce, budget, (await h.a.ok(h.ana, "GET", "/v1/web")).limit], [7, { one: 50000, together: 90000 }, 12])
     assert.match(await set("task_tokens", "none"), /"was":"50000","now":"none"/)
@@ -243,6 +258,12 @@ test("a bot's browser doesn't open Fenir, also with the switch on", { tags: ["ad
   await h.a.call(h.ana, "PUT", `/v1/chats/${h.chat}/browser/turn`, { turn: "person" })
   await until("the browser", () => told.some((x) => x.reach))
   assert.deepEqual([...new Set(told.filter((x) => x.reach).map((x) => x.reach.administer))], [false])
+})
+
+test("a command that it is offered means exactly what it asked for", () => {
+  const all = [`words=$HOME`, `words=a "b" 'c'`, "words=`date` \\"]
+  assert.equal(quoted("it's $x", true), "'it''s $x'")
+  if (!windows) for (const x of all) assert.equal(execFileSync("bash", ["-c", `printf %s ${quoted(x, false)}`], { encoding: "utf8" }), x)
 })
 
 test("whoever may only look, can't set anything", { tags: ["admin.allow"] }, async (t) => {

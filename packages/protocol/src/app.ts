@@ -227,7 +227,7 @@ export type Space = { person: string; name: string; used: number; limit: number 
  */
 const approvable = ["command", "site", "doubt", "resume", "file", "push", "merge", "repository", "browser"] as const, commandStates = ["waiting", "running", "ended", "stopped", "refused", "unknown"] as const
 /** What a bot that may administer Fenir can change. Nothing that gives a bot more than it has is among them. */
-export const adminSettings = ["model", "task_model", "reader_model", "search", "search_service", "searches_a_day", "search_by_meaning", "tasks_at_once", "task_tokens", "task_tokens_together", "shared_limit", "bot_name", "bot_personality", "bot_instructions"] as const
+export const adminSettings = ["model", "task_model", "reader_model", "search", "search_service", "searches_a_day", "search_by_meaning", "tasks_at_once", "task_tokens", "task_tokens_together", "shared_limit", "log_mb", "bot_name", "bot_personality", "bot_instructions"] as const
 /** The kinds of yes. The last two are answers about a command that nobody knows the end of: it did what it was to do, or it didn't and may run once more. */
 export const yeses = ["once", "chat", "always", "happened", "again"] as const
 export type Did =

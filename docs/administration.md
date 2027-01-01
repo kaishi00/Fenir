@@ -29,6 +29,7 @@ It never asks for a yes each time. What a bot changed stands under its answer.
 | `tasks_at_once` | 1 to 1000, as in the app |
 | `task_tokens`, `task_tokens_together` | A number from 1000, or `none` |
 | `shared_limit` | A number of tokens, or `none`. Also `account`, `person`, `days` |
+| `log_mb` | A number of MB from 2, or `none` |
 | `bot_name`, `bot_personality`, `bot_instructions` | The whole text. Also `bot`, for another bot |
 
 ## Three ways in
@@ -65,4 +66,6 @@ The bot's own browser can't open Fenir, also with the switch on. If the owner we
 
 ## The log
 
-`said.log` in the server's folder, and `said-before.log` with what came before it. Each has up to 1 MB. By the rule for every line in them, they name what went wrong and never what someone wrote.
+`said.log` in the server's folder, and `said-1.log`, `said-2.log` and so on with what came before it, 1 MB each. Together they take up to 2 MB, so that they can't fill the disk. `log_mb` changes that, and then the oldest go only once there is more than that, or never.
+
+It has lines about everyone in the house. By the rule for every line, they name what went wrong, and never who it was about, what someone wrote or which services they use.

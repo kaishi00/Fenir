@@ -16,7 +16,7 @@ import { itRuns } from "./newer/copies.ts"
 import { openKeeper } from "./newer/keeper.ts"
 import { installed, keys } from "./newer/release.ts"
 import { openLocal } from "./local.ts"
-import { openLog } from "./log.ts"
+import { logMb, openLog } from "./log.ts"
 import { openVm } from "./vm.ts"
 import { openNames } from "./web/names.ts"
 import { openOwn, type Found } from "./web/own.ts"
@@ -105,7 +105,7 @@ if (action === "reset-password") {
   for (const [id, address] of at) if (!providerIds.some((p) => p === id) || !URL.canParse(address)) throw new Error(`--provider-at takes one of ${providerIds.join(", ")}, = and an address`)
   if (!values["push-at"].every((x) => URL.canParse(x))) throw new Error("--push-at takes an address")
   if (!values["relay-at"].every((x) => URL.canParse(x))) throw new Error("--relay-at takes an address")
-  const server = openServer(values.dir), people = openPeople(server), log = openLog(values.dir)
+  const server = openServer(values.dir), people = openPeople(server), log = openLog(values.dir, { mb: () => logMb(server) })
   log.follow()
   const pairing = openPairing(server), local = openLocal(server, pairing), own = openOwn({ names: () => openNames(server).doors(), saved: { get: () => JSON.parse(server.setting("own-address", () => "{}")) as Found, set: (all) => server.changeSetting("own-address", JSON.stringify(all)) } }), vm = openVm(server, pairing, { own })
   // Only a release can be replaced by a newer one, and only one that Fenir signed.
