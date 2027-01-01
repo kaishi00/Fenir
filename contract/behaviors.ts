@@ -446,7 +446,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Only a newer version that Fenir signed is ever installed by an update.",
   },
   "computer.awake": {
-    promise: "On a Mac or Windows computer that is plugged in, Fenir keeps the computer it is installed on from going to sleep by itself while it runs, and its owner can turn that off.",
+    promise: "On a Mac or Windows computer that is plugged in, a Fenir that was installed from a release keeps it from going to sleep by itself while it runs, and its owner can turn that off.",
     real: ["Mac", "Windows"],
     open: "Not seen on a real computer yet.",
   },

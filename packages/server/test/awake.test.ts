@@ -49,6 +49,15 @@ test("where Fenir can't, it says so and starts nothing", { tags: ["computer.awak
   assert.equal(a.on(), null)
 })
 
+test("what can't hold it awake is tried later each time", { tags: ["computer.awake"] }, async (t) => {
+  const { server } = standIn(t), says = t.mock.method(console, "error", () => {}), waits = () => says.mock.calls.map((c) => Number(/in ([\d.]+) s$/.exec(String(c.arguments[0]))![1]))
+  const a = openAwake(server, { does: { file: process.execPath, args: ["-e", "process.exit(1)"] }, againMs: 10 })
+  t.after(() => a.close())
+  a.start()
+  await until("four tries", () => waits().length >= 4)
+  assert.deepEqual(waits().slice(0, 4), [0.01, 0.02, 0.04, 0.08])
+})
+
 test("the system's own way starts and ends with the server", { skip: !holds(process.platform, 1), tags: ["computer.awake"] }, async (t) => {
   const { server } = standIn(t), { spawn } = await import("node:child_process"), its = holds(process.platform, process.pid)!
   const p = spawn(its.file, its.args, { stdio: ["ignore", "ignore", "pipe"] })
