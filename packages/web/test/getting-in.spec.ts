@@ -41,6 +41,38 @@ test("a new server is set up with its code, and then its owner is in", { tag: "@
   await expect(page.getByRole("link", { name: /^Invite someone/ })).toBeVisible()
 })
 
+test("loading the page again during the set-up goes on at the same step, with what was typed", { tag: "@account.sign-in" }, async ({ page, open }) => {
+  const server = await open("set-up")
+  await page.getByLabel("Set-up code").fill("WRONG-CODE")
+  await button(page, "Continue").click()
+  await page.getByLabel("Name").fill("Ana")
+  await page.reload()
+  await expect(page.getByLabel("Name")).toHaveValue("Ana")
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click() // the code came along, or it couldn't be refused
+  await expect(problem(page)).toContainText("This code is wrong or was used")
+  await page.reload()
+  await expect(page.getByLabel("Set-up code")).toHaveValue("WRONG-CODE")
+  await page.getByLabel("Set-up code").fill("code-1")
+  await button(page, "Continue").click()
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click()
+  await expect(page.getByRole("heading", { name: "What should answer?" })).toBeVisible()
+  await expect(page.getByText("Do you have a Claude plan?")).toBeVisible()
+  expect(await page.evaluate(() => sessionStorage.getItem("fenir.set-up"))).toBeNull()
+  await page.reload()
+  await expect(page.getByRole("heading", { name: "What should answer?" })).toBeVisible()
+  await button(page, "Later").click()
+  await expect(page.getByRole("heading", { name: "May bots search the web?" })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole("heading", { name: "May bots search the web?" })).toBeVisible()
+  await button(page, "Later").click()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  expect(server.asked.filter((a) => a === "POST /v1/set-up")).toHaveLength(2)
+})
+
 test("a server that can’t say who gets the words doesn’t hold up the last step", { tag: "@web.search" }, async ({ page, open }) => {
   let asked = 0
   await page.route("**/v1/web", (r) => { asked++; return r.fulfill({ status: 404, json: { error: "There is nothing here." } }) })

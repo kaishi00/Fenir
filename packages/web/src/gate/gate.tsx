@@ -5,8 +5,10 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
 import { Mark, Word } from "../mark/mark.tsx"
-import { come, enter, look, me, names, signOut, type Getting, type Me, waiting } from "../me.ts"
+import { come, enter, firstStep, look, me, names, signOut, type Getting, type Me, waiting } from "../me.ts"
 import { arrive, onPhone } from "../motion.ts"
+import { moveOn } from "../newer.ts"
+import { Old } from "../old.tsx"
 import { go } from "../places.ts"
 import { wordFor } from "../copy.ts"
 import { ask, Refused } from "../server.ts"
@@ -40,14 +42,23 @@ async function lookAt(code: string): Promise<Invited> {
 /** The code in a link such as /join#abc. It stays behind the #, so the server's logs never hold it. */
 export const codeInLink = () => (location.pathname === "/join" ? location.hash.slice(1) : "")
 
+/** What was typed on the steps before the server is set up, for as long as this tab is open. Never the password. */
+const typed = {
+  get(): { code: string; name: string; on: boolean } {
+    try { const x = object(JSON.parse(sessionStorage.getItem("fenir.set-up")!), "set-up"); return { code: text(x.code, "code"), name: text(x.name, "name"), on: x.on === true } } catch { return { code: "", name: "", on: false } }
+  },
+  set(x: { code: string; name: string; on: boolean }) { try { sessionStorage.setItem("fenir.set-up", JSON.stringify(x)) } catch { /* not allowed */ } },
+  drop() { try { sessionStorage.removeItem("fenir.set-up") } catch { /* not allowed */ } },
+}
+
 const first = (now: Getting): Screen =>
-  codeInLink() ? { at: "waiting" } : now.at !== "out" ? { at: "waiting" } : !now.setUp ? { at: "new" } : names().length ? { at: "who" } : { at: "password", name: undefined }
+  codeInLink() ? { at: "waiting" } : now.at === "begins" ? { at: now.step, me: now.me } : now.at !== "out" ? { at: "waiting" } : !now.setUp ? { at: typed.get().on ? "yourself" : "new" } : names().length ? { at: "who" } : { at: "password", name: undefined }
 
 export function Gate({ now }: { now: Getting }) {
   const gate = useRef<HTMLElement>(null), form = useRef<HTMLDivElement>(null), back = useRef(false)
   const [screen, setScreen] = useState(() => first(now)), [busy, setBusy] = useState<string>(), [problem, setProblem] = useState(""), [lost, setLost] = useState(false)
   // What is typed on one step of the set-up is still there on the other.
-  const [setUp, setSetUp] = useState({ code: "", name: "" })
+  const [setUp, setSetUp] = useState(typed.get)
   const show = (to: Screen, o: { back?: boolean; problem?: string } = {}) => { back.current = !!o.back; setProblem(o.problem ?? ""); setScreen(to) }
 
   // The server said meanwhile who is here, or that nobody has set it up.
@@ -65,6 +76,15 @@ export function Gate({ now }: { now: Getting }) {
     void open()
     return () => { over = true; clearTimeout(again) }
   }, [])
+  useEffect(() => {
+    if (screen.at === "new" || screen.at === "yourself") typed.set({ ...setUp, on: screen.at === "yourself" })
+    else if (screen.at !== "waiting") typed.drop()
+  }, [screen, setUp])
+  // Between two steps nothing is half written, so a new version of the app can come in. What was wrong has to stay to be read.
+  useEffect(() => {
+    if (screen.at === "first" || screen.at === "web") firstStep.set(screen.me, screen.at)
+    if (screen.at === "yourself" || screen.at === "first" || screen.at === "web") moveOn()
+  }, [screen])
   const waits = now.at === "looking" && now.lost
   useEffect(() => {
     if (!waits) return
@@ -105,6 +125,7 @@ export function Gate({ now }: { now: Getting }) {
       enter(m)
     })
     land()
+    moveOn()
   }
   // Nobody goes to another screen while the server lets someone in: that would be the wrong one's.
   const shared: Shared = { busy, problem, check, show: (to, o) => { if (!busy) show(to, o) } }
@@ -127,6 +148,7 @@ export function Gate({ now }: { now: Getting }) {
           : <Yourself {...shared} code={setUp.code} name={setUp.name} onName={(name) => setSetUp({ ...setUp, name })} />}
       </div></div>
     </div>
+    <div className="gate-old"><Old /></div>
     <p className="gate-foot" role="status">{waits || lost ? rich("<b>No connection to Fenir.</b> This goes on when it’s back.", { b: (x: ReactNode) => <b>{x}</b> }) : ""}</p>
   </main>
 }
@@ -245,7 +267,7 @@ function NewServer({ busy, problem, show, code, onCode }: Shared & { code: strin
   return <form onSubmit={submit(() => (code.trim() ? show({ at: "yourself" }) : input.current?.focus()))}>
     <Title>{say("This Fenir is new")}</Title>
     <p className="muted">{say("The server shows a code in its window. Type it here, so only someone at the server can take it over.")}</p>
-    <Field label={say("Set-up code")} ref={input} value={code} onChange={onCode} autoComplete="off" autoCapitalize="characters" spellCheck={false} />
+    <Field data-kept label={say("Set-up code")} ref={input} value={code} onChange={onCode} autoComplete="off" autoCapitalize="characters" spellCheck={false} />
     <Problem>{problem}</Problem>
     <Submit busy={busy} beside={<Step n={1} />}>{say("Continue", "a button that leads to the next page")}</Submit>
   </form>
@@ -266,7 +288,7 @@ function Yourself({ busy, problem, check, show, code, name, onName }: Shared & {
   return <form onSubmit={submit(send)}>
     <Title>{say("Who are you?")}</Title>
     <p className="muted">{say("You look after this Fenir: you add its models and invite people.")}</p>
-    <Field label={say("Name", "of the person who signs in")} ref={nameInput} value={name} onChange={onName} autoComplete="username" autoCapitalize="words" spellCheck={false} maxLength={100} />
+    <Field label={say("Name", "of the person who signs in")} ref={nameInput} value={name} onChange={onName} data-kept autoComplete="username" autoCapitalize="words" spellCheck={false} maxLength={100} />
     <Password label={say("Choose a password")} ref={input} value={password} onChange={setPassword} fresh />
     <Problem>{missing || problem}</Problem>
     <Submit busy={busy} beside={<Step n={2} />}>{say("Continue", "a button that leads to the next page")}</Submit>
@@ -281,6 +303,7 @@ function First({ onDone }: Shared & { onDone: () => void }) {
     <Title>{say("What should answer?")}</Title>
     <p className="muted">{say("Fenir needs a model. Add the first one now, or later in the settings.")}</p>
     {waits ? <p role="status">{waits}</p> : <Adder owner plans={{ chatgpt: "free", claude: "off" }} onAdded={(a) => { if (!here.current) return; if (typeof a !== "string" && a.pending) setWaits(say("{name} can’t be reached right now. Your key is saved, and Fenir keeps trying it. You can go on already.", { name: a.name })); else onDone() }} />}
+    {!waits && <p className="small muted">{say("Do you have a Claude plan? You can turn that on later, in Settings under Model accounts.")}</p>}
     <div className="submit"><button type="button" className={waits ? "button first" : "button"} onClick={onDone}>{waits ? say("Go on") : say("Later", "a button that leaves this for another time")}</button><Step n={3} /></div>
   </div>
 }

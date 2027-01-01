@@ -4,6 +4,7 @@ import { line } from "./chats/connection.ts"
 import { app, unkept } from "./chats/state.ts"
 import { work } from "./frame/tabs.ts"
 import { place } from "./places.ts"
+import { store } from "./store.ts"
 
 /** For so long away, nobody is in the middle of something there, such as taking a photo for a message. */
 const awayMs = 600_000
@@ -12,7 +13,13 @@ let is = false, touched = false, left = 0
 const wrote = new Set<Element>()
 /** Whether any of them is still there. */
 const writes = () => { for (const e of wrote) if (!e.isConnected) wrote.delete(e); return wrote.size > 0 }
-const load = () => { if (is && !unkept.get() && !app.get().unsent.some((u) => u.how === "sending")) location.reload() }
+/** Whether a new one is here and the page is still the old one, because someone is busy on it (old.tsx says so). */
+export const behind = store(false)
+/** Whether loading the page again would lose something that is only on it. */
+export const wouldLose = () => writes() || unkept.get()
+const load = () => { if (is && !unkept.get() && !app.get().unsent.some((u) => u.how === "sending")) location.reload(); else behind.set(is) }
+/** Someone is done with one thing and begins the next, without going to another place: a step of the set-up, or coming in. */
+export const moveOn = () => { if (is && !writes()) load() }
 
 /** Fetches the newest version now, and opens it. After 20 seconds the page loads again either way, with what there is. */
 export async function getNew(): Promise<void> {
@@ -26,11 +33,11 @@ export async function getNew(): Promise<void> {
 export function keepNew(): void {
   const all = navigator.serviceWorker
   if (!all) return
-  for (const e of ["pointerdown", "keydown", "wheel"]) addEventListener(e, () => { touched = true }, { passive: true, capture: true, once: true })
+  for (const e of ["pointerdown", "keydown", "wheel", "input"]) addEventListener(e, () => { touched = true }, { passive: true, capture: true, once: true })
   let had = !!all.controller // the first one ever is no newer than this page
-  all.addEventListener("controllerchange", () => { if (!had) { had = true; return } is = true; if (!touched) load() })
+  all.addEventListener("controllerchange", () => { if (!had) { had = true; return } is = true; if (touched) behind.set(true); else load() })
   // What is written in a message box is kept on the device. Anything else, such as half a reminder, is only on the page.
-  addEventListener("input", (e) => { if (e.target instanceof Element && !e.target.closest(".composer")) wrote.add(e.target) }, { passive: true, capture: true })
+  addEventListener("input", (e) => { if (e.target instanceof Element && !e.target.closest(".composer, [data-kept]")) wrote.add(e.target) }, { passive: true, capture: true })
   // Someone who goes elsewhere is done with what was here. With several pages, another one still has it.
   place.on(() => { if (is && work.get().panes.length === 1) setTimeout(() => { if (!writes()) load() }) }) // once a message that goes with it is on its way
   document.addEventListener("visibilitychange", () => {
