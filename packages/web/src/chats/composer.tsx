@@ -8,6 +8,7 @@ import { move, onPhone, spring, touch } from "../motion.ts"
 import { go, pathOf, type Place } from "../places.ts"
 import { Choice } from "../settings/settings.tsx"
 import { useStore } from "../store.ts"
+import { say } from "../words.ts"
 import { Face } from "./bot.tsx"
 import { line } from "./connection.ts"
 import { bringBack } from "./back.ts"
@@ -54,6 +55,7 @@ export function Composer({ place, beside }: { place: Extract<Place, { id: "home"
 
   // Said before it is sent, so that one can choose another model.
   const pictures = useStore(app, (a) => a.uploads.filter((u) => u.where === where && (u.copy || u.picture)).length), blind = pictures > 0 && !!model && models?.models.find((m) => same(m.ref, model))?.sees === false
+  const played = useStore(app, (a) => a.uploads.filter((u) => u.where === where && u.plays).length)
 
   // Its size follows its text, where the browser doesn't do that by itself.
   const fit = () => { const t = text.current!; if (!CSS.supports("field-sizing", "content")) { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px` } }
@@ -162,7 +164,7 @@ export function Composer({ place, beside }: { place: Extract<Place, { id: "home"
       <textarea id={field} data-where={where} ref={text} rows={1} placeholder={ask} enterKeyHint={touch.matches ? "enter" : "send"} onInput={(e) => { keep(where, e.currentTarget.value); fit() }} onPaste={paste}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch.matches) submit(e) }} />
       <InBox where={where} onEmpty={() => text.current!.focus()} />
-      <p className="blind small" role="status">{blind && `${nameOf(models, model)} can’t see pictures, so it only gets the ${pictures === 1 ? "name of this one" : "names of these"}. Choose another model to have ${pictures === 1 ? "it" : "them"} looked at.`}</p>
+      <p className="blind small" role="status">{played > 0 && `${bot ? say("{bot} can’t hear or watch recordings yet, so it only gets the {n, plural, one {name of this one} other {names of these}}.", { bot: bot.name, n: played }) : say("Your bot can’t hear or watch recordings yet, so it only gets the {n, plural, one {name of this one} other {names of these}}.", { n: played })} `}{blind && `${nameOf(models, model)} can’t see pictures, so it only gets the ${pictures === 1 ? "name of this one" : "names of these"}. Choose another model to have ${pictures === 1 ? "it" : "them"} looked at.`}</p>
       <div className="composer-end">
         <input type="file" multiple hidden ref={pickFiles} onChange={(e) => { attach([...e.currentTarget.files!]); e.currentTarget.value = "" }} />
         <button type="button" className="tool" aria-label="Add files" title="Add files" onClick={() => pickFiles.current!.click()}><Icon name="plus" /></button>

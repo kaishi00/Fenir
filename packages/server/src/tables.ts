@@ -831,6 +831,8 @@ CREATE TABLE notices_shown (device TEXT NOT NULL, place TEXT NOT NULL, notice TE
 CREATE TABLE bot_pictures (bot TEXT PRIMARY KEY REFERENCES bots ON DELETE CASCADE, id TEXT NOT NULL, still BLOB NOT NULL, moving BLOB) STRICT;
 CREATE TABLE bot_picture_changes (bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, id TEXT NOT NULL, PRIMARY KEY (bot, id)) STRICT, WITHOUT ROWID;
 ` },
+  // From here on the `type` of a file can be of sound or video, which has no text. An older Fenir would look for one.
+  { name: "sound-and-video", sql: "" },
   // What a bot set while it acted on the result of another one, `parent`. Null once the person changes it, since it is theirs then.
   // `agreed`: what the person had agreed to, as JSON, where a bot changed it since on a result. `ended`: they paused or canceled it, not a result.
   { name: "schedule-parents", sql: `
