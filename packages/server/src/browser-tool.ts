@@ -69,7 +69,8 @@ async function askPair(chats: Chats, ask: AskPerson, a: Access, chat: string, si
   const db = chats.open(a), [own, giver] = whoseRights(db, chat, "browser")
   if (!own || !giver) return true
   const { name } = chats.bot(a, own), other = chats.bot(a, giver).name
-  return await ask(a, chat, writingIn(db, chat), { of: "browser", value: giver, title: `${name} wants to use its own browser for work that ${other} gave it. ${name} may be signed in to sites there that ${other} isn’t.`, may: ["always"] }, signal) === "always"
+  const may = async () => ["always", "once"].includes(await ask(a, chat, writingIn(db, chat), { of: "browser", value: giver, title: `${name} wants to use its own browser for work that ${other} gave it. ${name} may be signed in to sites there that ${other} isn’t.`, may: ["always"] }, signal))
+  return await may() && await may() // it can have waited for its turn since, and the person can have taken their yes back
 }
 
 /** `kept`: comes later, since that needs what needs the tools. */

@@ -219,10 +219,10 @@ export function openChats(server: Server, now: () => number = Date.now) {
       saved(a.space)
       return this.bot(a, bot)
     },
-    /** Whether it used a browser once. */
     /** Whether there is a message with this ID. */
     has: (a: Access, message: string): boolean => open(a).prepare("SELECT 1 FROM messages WHERE id = ?").get(message) !== undefined,
-    browsed: (a: Access, bot: string): boolean => findBot(open(a), bot).browsed === 1,
+    /** Whether it used a browser once, or another one may have for what it handed over. */
+    browsed: (a: Access, bot: string): boolean => findBot(open(a), bot).browsed === 1 || open(a).prepare("SELECT 1 FROM tasks t JOIN chats c ON c.id = t.chat JOIN bots b ON b.id = c.bot WHERE t.giver = ? AND b.browsed = 1 LIMIT 1").get(bot) !== undefined,
     /** With all that is its own. Gives the chats there were, whose answers have to be ended. */
     mayRemoveBot(a: Access, bot: string, name: string): void { mayDelete(open(a), bot, name) },
     removeBot(a: Access, bot: string, name: string): string[] {
@@ -231,7 +231,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
       const chats = transaction(db, () => { mayDelete(db, bot, name); after = goers.map((f) => f(db, a, { bot }, false)); 
         const tasks = db.prepare("SELECT id FROM chats WHERE bot = ?1 AND kind = 'task' UNION SELECT chat FROM tasks WHERE giver = ?1").all({ 1: bot }).map((t) => t.id as string)
         for (const t of tasks) for (const w of settle(db, t, "deleted", now())) touch(db, w.chat) // another bot's can wait for one of them
-        for (const m of db.prepare("SELECT card ->> 'task' AS task FROM messages WHERE sender = 'fenir' AND card ->> 'task' IN (SELECT value FROM json_each(?))").all(JSON.stringify(tasks))) showTask(db, m.task as string)
+        for (const t of tasks) showTask(db, t)
         const others = db.prepare("SELECT t.chat FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.giver = ?1 AND c.bot <> ?1").all({ 1: bot }).map((t) => t.chat as string)
         for (const t of others) { after.push(...goers.map((f) => f(db, a, { chat: t }, false))); db.prepare("INSERT INTO gone (chat, n) VALUES (?, ?)").run(t, nextN(db)) }
         return [...others, ...deleteBot(db, bot, name)]

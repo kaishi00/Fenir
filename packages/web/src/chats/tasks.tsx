@@ -13,7 +13,7 @@ import { line } from "./connection.ts"
 import { limitAll, moreTasks, tasks as load, taskPages, type Limits } from "./load.ts"
 import { plain } from "./split.ts"
 import { fits, Menu } from "./menu.tsx"
-import { app, askMine, messagesIn, Over, putChat, waitsFor } from "./state.ts"
+import { app, askMine, isTaskOf, messagesIn, Over, putChat, waitsFor } from "./state.ts"
 import { dayOf, timeOf } from "./when.ts"
 
 type Has = Chat & { task: Task }
@@ -28,7 +28,7 @@ export function useTasks(bot?: string): Has[] {
   const chats = useStore(app, (a) => a.data.chats)
   return useMemo(() => {
     const rank = (c: Has) => (!isOpen(c) ? 2 : needsYou(c.task) ? 0 : 1)
-    return Object.values(chats).filter(isOne).filter((c) => bot === undefined || c.bot === bot)
+    return Object.values(chats).filter(isOne).filter((c) => bot === undefined || isTaskOf(c, bot))
       .sort((x, y) => rank(x) - rank(y) || (isOpen(x) ? x.created - y.created : y.active - x.active) || (x.id < y.id ? 1 : -1))
   }, [chats, bot])
 }
@@ -62,13 +62,13 @@ export function OpenTasks() {
   return all.length ? <section><h2 className="label">Tasks</h2><ul className="rows tasks">{all.map((c) => <TaskRow key={c.id} chat={c} bot={bots[c.bot]} named />)}</ul></section> : null
 }
 
-/** Beside a chat: all of its bot's, whichever chat they came from. */
+/** Beside a chat: all of its bot's, whichever chat they came from, also what another bot does for it. */
 export function Tasks({ chat, bot }: { chat: Chat; bot: Bot }) {
-  const all = useTasks(bot.id), page = useStore(taskPages, (p) => p[bot.id]), told = useStore(line, (l) => l.told), [words, setWords] = useState(""), [adds, setAdds] = useState(false), [getting, setGetting] = useState(false), adder = useRef<HTMLButtonElement>(null)
+  const all = useTasks(bot.id), bots = useStore(app, (a) => a.data.bots), page = useStore(taskPages, (p) => p[bot.id]), told = useStore(line, (l) => l.told), [words, setWords] = useState(""), [adds, setAdds] = useState(false), [getting, setGetting] = useState(false), adder = useRef<HTMLButtonElement>(null)
   useEffect(() => { if (!page) void load(bot.id) }, [bot.id, !page])
   const find = words.trim(), found = useFound(bot.id, find), here = all.filter((c) => fits(find, `${c.title} ${c.task.goal} ${c.task.last ?? ""}`)).map((c) => c.id)
   const shown = find ? all.filter((c) => found?.all.includes(c.id) || here.includes(c.id)) : all, open = shown.filter(isOpen), ended = shown.filter((c) => !isOpen(c))
-  const rows = (some: Has[]) => <ul className="rows tasks">{some.map((c) => <TaskRow key={c.id} chat={c} bot={bot} here={c.id === chat.id} />)}</ul>
+  const rows = (some: Has[]) => <ul className="rows tasks">{some.map((c) => <TaskRow key={c.id} chat={c} bot={bots[c.bot]} named={c.bot !== bot.id} here={c.id === chat.id} />)}</ul>
   const shut = () => { flushSync(() => setAdds(false)); requestAnimationFrame(() => adder.current?.focus()) }
   return <div className="about">
     <div className="known-top">

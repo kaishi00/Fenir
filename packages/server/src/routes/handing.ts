@@ -9,6 +9,8 @@ route("handing", "GET", "/v1/handing", (c) => ({ handing: c.handing.list(account
 /** `giver` hands the work over, and `doer` does it. Only a person can make one: no tool leads here. */
 route("handing-allow", "POST", "/v1/handing", (c) => {
   const a = account(c), b = object(c.body, "body"), of = handedRights.find((r) => r === b.of) ?? bad("of")
-  return { handing: c.handing.allow(a, id(b.giver, "giver"), id(b.doer, "doer"), of) }
+  const handing = c.handing.allow(a, id(b.giver, "giver"), id(b.doer, "doer"), of)
+  c.approvals.allowedNow(a)
+  return { handing }
 })
 route("handing-remove", "DELETE", "/v1/handing/:handing", (c) => { c.handing.takeBack(account(c), c.params.handing!) })

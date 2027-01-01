@@ -306,8 +306,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   function filesOf(db: Db, bot: string, what: string, chat: string | null = null): Row[] {
     const start = idOf(what), low = (x: string) => short(x, 1000).toLowerCase()
     const all = db.prepare(`SELECT * FROM files WHERE small_of IS NULL AND (id IN (SELECT file FROM file_bots WHERE bot = ?1 AND given = 1) OR id IN (SELECT l.file FROM handed h JOIN long l ON l.id = h.long WHERE h.chat = ?2 UNION SELECT file FROM handed_files WHERE chat = ?2)
-      OR id IN (SELECT x.file FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat = ?2 AND m.card ->> 'kind' = 'goal')) ORDER BY rowid DESC`).all({ 1: bot, 2: chat }) as Row[], codes = new Map(db.prepare("SELECT id, file FROM long WHERE kind = 'file' AND (bot = ?1 OR id IN (SELECT long FROM handed WHERE chat = ?2))").all({ 1: bot, 2: chat }).map((l) => [l.file, l.id as string]))
-    return all.filter((f) => (start === undefined ? low(f.name) === low(what) : f.id.startsWith(start) || codes.get(f.id)?.startsWith(start)))
+      OR id IN (SELECT x.file FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat = ?2 AND m.card ->> 'kind' = 'goal')) ORDER BY rowid DESC`).all({ 1: bot, 2: chat }) as Row[], codes = Map.groupBy(db.prepare("SELECT id, file FROM long WHERE kind = 'file' AND (bot = ?1 OR id IN (SELECT long FROM handed WHERE chat = ?2))").all({ 1: bot, 2: chat }), (l) => l.file)
+    return all.filter((f) => (start === undefined ? low(f.name) === low(what) : f.id.startsWith(start) || codes.get(f.id)?.some((l) => (l.id as string).startsWith(start))))
   }
   /** The newest version of a file that this bot made. */
   function madeBy(db: Db, bot: string, what: string): Row & { first: string } {
@@ -485,9 +485,9 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const only = new Set(filesOf(db, bot, f.name, chat).map((x) => x.first ?? x.id)).size === 1
       if (f.state === "failed" || f.state === "arriving") throw new Refused("This file isn't here.")
       const theirs = db.prepare("SELECT id, text FROM messages WHERE sender = 'person' AND (chat = ?1 OR id IN (SELECT value FROM tasks, json_each(tasks.asked) WHERE tasks.chat = ?1))").all(chat) as { id: string; text: string }[]
-      const sent = db.prepare("SELECT 1 FROM message_files WHERE message = ? AND file = ?"), long = db.prepare("SELECT id FROM long WHERE file = ?1 AND (bot = ?2 OR id IN (SELECT long FROM handed WHERE chat = ?3))").get({ 1: f.id, 2: bot, 3: chat })?.id as string | undefined
+      const sent = db.prepare("SELECT 1 FROM message_files WHERE message = ? AND file = ?"), texts = db.prepare("SELECT id FROM long WHERE file = ?1 AND (bot = ?2 OR id IN (SELECT long FROM handed WHERE chat = ?3))").all({ 1: f.id, 2: bot, 3: chat }).map((l) => codeOf(l.id as string))
       return {
-        id: f.id, name: f.name, type: f.type ?? "application/octet-stream", named: theirs.some((m) => sent.get(m.id, f.id) || names(read(m.id, m.text), only ? f.name : "", [codeOf(f.id), ...(long ? [codeOf(long)] : [])])),
+        id: f.id, name: f.name, type: f.type ?? "application/octet-stream", named: theirs.some((m) => sent.get(m.id, f.id) || names(read(m.id, m.text), only ? f.name : "", [codeOf(f.id), ...texts])),
         data: () => fs.promises.readFile(at(a, f.disk)),
       }
     },

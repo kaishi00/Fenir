@@ -15,6 +15,7 @@ import { openAsks } from "../../runner/src/asks.ts"
 import { parseBrowserView, parseFile, type BrowserView, type Did } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { app, model } from "./app.ts"
+import { unreadable } from "../src/long/store.ts"
 import type { Model } from "@fenir/engine"
 
 const no = () => assert.fail("no file here")
@@ -434,6 +435,39 @@ describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
     const attach = (of: string) => use("browser", { do: "attach", ref: "e1", page: 3, text: "map.png" }, of)
     assert.match((await attach(chat)).text, /Page 3/)
     assert.match((await attach(await a.chat(ana))).text, /You have no file/, "no other chat of that bot has it")
+  })
+
+  test("a picture goes with the work that names its code, and only with that", { tags: ["bot.hand-over", "browser.attach"] }, async (t) => {
+    const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), { a, chat, use, ana } = await shop(t, { "map.png": png }), own = (await a.bots(ana))[0]!, { file } = (await use("browser", { do: "read" })).made[0]!, code = `f-${file.slice(0, 8)}`
+    const { bot: nova } = await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })
+    await a.ok(ana, "PATCH", `/v1/bots/${nova.id}`, { browser: true })
+    await a.ok(ana, "POST", "/v1/handing", { giver: own.id, doer: nova.id, of: "browser" })
+    const hand = async (title: string, says: string) => {
+      a.ai.next.push({ name: "start_task", input: { title, goal: `say Done ${says}`, bot: "Nova" } })
+      await a.send(ana, chat, "Hand it over")
+      let task: any
+      await until("its end", async () => (task = (await a.ok(ana, "GET", "/v1/tasks")).tasks.find((c: any) => c.title === title))?.task.ended)
+      return task.id as string
+    }
+    const named = await hand("With it", `with ${code}`), not = await hand("Without", "without it"), attach = (of: string) => use("browser", { do: "attach", ref: "e1", page: 3, text: code }, of).then((r) => r.text, (e: Error) => e.message)
+    assert.match(await attach(named), /Page 3/)
+    assert.match(await attach(not), /You have no file/)
+    assert.deepEqual([unreadable(a.db(ana), chat, code), unreadable(a.db(ana), not, code)], [undefined, code], "a task can name it to others")
+  })
+
+  test("a file that both bots have a text of goes by either code", { tags: ["bot.hand-over", "browser.attach"] }, async (t) => {
+    const { a, chat, use, ana } = await shop(t, { "list.txt": Buffer.from("Milk") }), own = (await a.bots(ana))[0]!, db = a.db(ana), { file } = (await use("browser", { do: "read" })).made[0]!
+    const { bot: nova } = await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model }), [hers, first] = [randomUUID(), randomUUID()]
+    await a.ok(ana, "PATCH", `/v1/bots/${nova.id}`, { browser: true })
+    await a.ok(ana, "POST", "/v1/handing", { giver: own.id, doer: nova.id, of: "browser" })
+    db.prepare("DELETE FROM long WHERE file = ?").run(file)
+    for (const [id, bot] of [[first, own.id], [hers, nova.id]]) db.prepare("INSERT INTO long (id, kind, bot, file, name, created, whole, tokens) VALUES (?, 'file', ?, ?, 'list.txt', 1, 1, 1)").run(id!, bot!, file)
+    for (const [n, id] of [first, hers].entries()) {
+      a.ai.next.push({ name: "start_task", input: { title: `List ${n}`, goal: `use browser 1 {"do":"attach","ref":"e1","page":3,"text":"f-${id.slice(0, 8)}"} // say Done with f-${first.slice(0, 8)}`, bot: "Nova" } })
+      await a.send(ana, chat, "Hand it over")
+      await until("its end", async () => (await a.ok(ana, "GET", "/v1/tasks")).tasks.find((c: any) => c.title === `List ${n}`)?.task.ended)
+    }
+    assert.doesNotMatch(JSON.stringify(a.ai.asked.map((r) => r.messages)), /You have no file/)
   })
 
   test("a picture from a page that has no copy for models isn't said to be seen", async (t) => {

@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto"
 import { notKept, type Gap } from "@fenir/protocol"
 import type { Tool } from "../answers.ts"
-import { handText } from "../handing.ts"
+import { handFiles, handText } from "../handing.ts"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { forgotIn } from "../memory/readable.ts"
@@ -44,15 +44,20 @@ export const codeOf = (id: string): string => `f-${id.slice(0, 8)}`
 const nothing = "There is nothing here with this code or name. A web page needs its whole address, with https:// at its beginning."
 /** What a chat may read of all that is saved: files of its bot, texts of the chats around it, and what another bot's chat named to it. */
 export const mayRead = `((l.bot = (SELECT bot FROM chats WHERE id = :chat) AND (l.kind = 'file' OR l.chat IN (SELECT value FROM json_each(:near)))) OR l.id IN (SELECT long FROM handed WHERE chat = :chat)) AND l.whole = 1 AND ${given}`
-/** What the codes in a text stand for, for a chat that may read them. `id`: undefined if it can't, or there is nothing. */
-function coded(db: Db, chat: string, text: string): { code: string; id: string | undefined }[] {
+/** What the codes in a text stand for, for a chat that may read them. `id`: undefined if it can't, or there is nothing. `file`: one that it can use, also if nobody can read it, such as a picture. */
+function coded(db: Db, chat: string, text: string): { code: string; id: string | undefined; file: string | undefined }[] {
   const all = [...text.matchAll(/(?<![\w-])f-([0-9a-f]{8})(?![\w-])/g)], around = all.length ? JSON.stringify(near(db, chat)) : ""
-  return all.map(([code, start]) => ({ code, id: db.prepare(`SELECT l.id FROM long l WHERE l.id >= :start AND l.id < :start || '~' AND ${mayRead}`).get({ start: start!, chat, near: around })?.id as string | undefined }))
+  const file = db.prepare(`SELECT id FROM files WHERE id >= ?1 AND id < ?1 || '~' AND small_of IS NULL AND (id IN (SELECT file FROM file_bots WHERE given = 1 AND bot = (SELECT bot FROM chats WHERE id = ?2)) OR id IN (SELECT file FROM handed_files WHERE chat = ?2))`)
+  return all.map(([code, start]) => ({ code, file: file.get(start!, chat)?.id as string | undefined, id: db.prepare(`SELECT l.id FROM long l WHERE l.id >= :start AND l.id < :start || '~' AND ${mayRead}`).get({ start: start!, chat, near: around })?.id as string | undefined }))
 }
 /** The first code in what a task says to another that it can't read itself. */
-export const unreadable = (db: Db, chat: string, text: string): string | undefined => coded(db, chat, text).find((c) => c.id === undefined)?.code
+export const unreadable = (db: Db, chat: string, text: string): string | undefined => coded(db, chat, text).find((c) => !c.id && !c.file)?.code
 /** What one chat names in a text to one of another bot, that one may read from then on: only that, and only there. */
-export const nameTo = (db: Db, from: string, to: string, text: string): void => handText(db, to, coded(db, from, text).flatMap((c) => c.id ?? []))
+export function nameTo(db: Db, from: string, to: string, text: string): void {
+  const named = coded(db, from, text)
+  handText(db, to, named.flatMap((c) => c.id ?? []))
+  handFiles(db, to, named.flatMap((c) => c.file ?? []))
+}
 export const idOf = (code: string): string | undefined => /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(code.trim())?.[1]
 
 /** Without the tags that say where it begins and ends, or that Fenir's own words are in. Never longer than before. */

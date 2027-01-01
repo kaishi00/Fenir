@@ -365,6 +365,13 @@ describe("commands in work that another bot handed over", { tags: ["bot.hand-ove
     assert.equal(h.count(), 1)
   })
 
+  test("one that runs in a box but has to be asked about says so, with its sites apart from the command", { tags: ["commands.ask", "commands.box"] }, async (t) => {
+    const h = await handed(t, "ask", "contained", false, { sites: ["two.test", "one.test"] }), q = await h.open(h.id)
+    assert.deepEqual([q.of, q.command, q.boxed, q.title], ["command", tally(h.tally), true, "For Fenir, Nova wants to run a command on Fenir’s computer that reaches one.test, two.test."])
+    const other = await handed(t, "ask", "trusted", false)
+    assert.equal((await other.open(other.id)).boxed, undefined)
+  })
+
   test("a yes to a site is none to a command that the first bot has to ask about by then", { tags: ["commands.ask"] }, async (t) => {
     for (const change of ["level", "exception"] as const) {
       const h = await handed(t, change === "level" ? "trusted" : "ask", "contained", change === "exception", { sites: ["one.test"] }), q = await h.open(h.id)

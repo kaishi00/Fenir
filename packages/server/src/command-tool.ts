@@ -209,10 +209,10 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
         const x: Order = { id: randomUUID(), level, command, hosts: wants, minutes: Number(minutes ?? usual) }, never = commands.refuses(a, sent(a, chat, x))
         if (level === "off") throw new Refused("This bot may not run commands.")
         if (never) throw new Refused(never)
-        const later: Later = { part, what: x, command }, open = wants.filter((h) => !approvals.allowed(a, chat, "site", h))
+        const later: Later = { part, what: x, command, ...(boxed ? { boxed } : {}) }, open = wants.filter((h) => !approvals.allowed(a, chat, "site", h))
         x.asked = open
         const may: Question["may"] = ["once", "chat", "always"], giver = worksFor(db, chat)?.giver, whose = giver ? `For ${chats.bot(a, giver).name}, ${bot.name}` : bot.name // "always" is for these two then
-        const q: Question | undefined = mustAsk(a, chat) ? { of: "command", value: wants.length ? `${command}\n\nIt reaches ${wants.join(", ")}.` : command, title: `${whose} wants to run a command on Fenir’s computer.`, may, later }
+        const q: Question | undefined = mustAsk(a, chat) ? { of: "command", value: wants.length ? `${command}\n\nIt reaches ${wants.join(", ")}.` : command, title: `${whose} wants to run a command on Fenir’s computer${wants.length ? ` that reaches ${wants.join(", ")}` : ""}.`, may, later }
           : open.length ? { of: "site", value: open.join(" "), title: `${whose} wants to run a command that reaches ${open.length === 1 ? open[0] : `${open.length} sites`}.`, may, later } : undefined
         id = x.id
         const begin = (said: Said) => { if (yes(said)) { start(a, chat, message, part, x, q?.of === "command"); chats.saved(a.space) } }

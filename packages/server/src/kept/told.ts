@@ -1,6 +1,7 @@
 // What a model gets of the files that come with a message: the name and the code
 // of each, always, and as much of the text as there is room for. It is saved with
 // the message and stays the same, so that a provider can reuse what it has read.
+import { handText } from "../handing.ts"
 import { codeOf, mostInResult, plain, short } from "../long/store.ts"
 import { roomUnknown } from "../tokens.ts"
 import { fits } from "../long/pieces.ts"
@@ -57,6 +58,7 @@ export function tell(db: Db, chat: string, { reads, room }: { reads: boolean; ro
         db.prepare("UPDATE message_files SET seen = 1 WHERE message = ? AND nr = ?").run(r.message, r.nr)
         continue
       }
+      if (r.long !== null) handText(db, chat, [r.long]) // that of another bot can have come only now
       if (r.long === null) {
         put(`${name}: ${r.file === null ? "the person deleted it before you got it." : r.state === "failed" ? `you didn't get it. ${r.problem}` : "it hadn't arrived when they wanted an answer."}`)
         continue

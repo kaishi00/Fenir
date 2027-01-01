@@ -5,10 +5,11 @@ import { describe, test, type TestContext } from "node:test"
 import { parseHanding, type Bot, type Handing } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
-import { askPerson } from "../src/approvals.ts"
+import { askPerson, openApprovals } from "../src/approvals.ts"
 import { browserTool } from "../src/browser-tool.ts"
-import type { Chats } from "../src/chats.ts"
+import { openChats, type Chats } from "../src/chats.ts"
 import { bothMay } from "../src/handing.ts"
+import { tell } from "../src/kept/told.ts"
 import { unreadable } from "../src/long/store.ts"
 import { writingIn } from "../src/web/pages.ts"
 import { setup as group } from "./group.ts"
@@ -105,7 +106,7 @@ describe("a bot hands work to another one", handing, () => {
 
   test("the person is asked once for two bots before one works in the other's browser, and never again after a yes", { tags: ["bot.hand-over", "commands.ask"] }, async (t) => {
     const acts: string[] = []
-    const { a, ana, hand, own, nova, may, come, db, get } = await setup(t, { tools: (_, approvals, __, tasks): Tool[] => {
+    const { a, ana, hand, own, nova, may, come, db, get, allow } = await setup(t, { tools: (_, approvals, __, tasks): Tool[] => {
       const late = { open: (x) => a.server.space(x), showsDid: () => {}, saved: () => {}, bot: (_, id) => a.db(ana).prepare("SELECT * FROM bots WHERE id = ?").get(id) as unknown as Bot } as Pick<Chats, "open" | "bot" | "showsDid" | "saved"> as Chats
       return [browserTool(late, { act: async (_, chat) => { acts.push(chat); return { done: "yes", page: { number: 1, text: "Page 1" } } }, take: () => assert.fail("no file here"), give: () => assert.fail("no file here"), hold: () => assert.fail("no file here") }, { platform: () => "linux" }, () => assert.fail("no file here"), askPerson(approvals, tasks))]
     } })
@@ -139,6 +140,11 @@ describe("a bot hands work to another one", handing, () => {
     assert.deepEqual(await list(), [])
     const fourth = await hand("Fourth", goal("Fourth"))
     assert.equal((await asked(fourth)).answer, "open")
+    // An exception says more than the yes that it waits for, so it goes on.
+    const { id } = await allow(own.id, nova.id, "browser")
+    await come(fourth)
+    assert.equal(acts.at(-1), fourth)
+    await a.ok(ana, "DELETE", `/v1/handing/${id}`)
     // One who may not browse is no way around that, and nobody is asked.
     may(own.id, "browser", false)
     assert.equal(bothMay(db, fourth, "browser"), false)
@@ -169,6 +175,57 @@ describe("a bot hands work to another one", handing, () => {
     assert.deepEqual((await a.ok(ana, "GET", `/v1/bots/${nova.id}/allowed`)).allowed.map((x: any) => [x.value, x.chat, x.giver]), [["deploy", false, own.id]])
     await a.ok(ana, "DELETE", `/v1/bots/${nova.id}/allowed`, { of: "command", value: "deploy", giver: own.id })
     await asked(await hand("Third", "use try 1 {} // say Third"))
+  })
+
+  test("a yes that is taken back while the work waits for its turn is asked for again", async (t) => {
+    const { a, ana, hand, own, nova, may } = await setup(t), task = await hand("Trip", "use note 1 trip"), answers = ["always", "declined"], chats = openChats(a.server)
+    may(own.id, "browser", true); may(nova.id, "browser", true)
+    await until("its step", async () => (await a.messages(ana, task)).some((m) => m.from === "model" && m.state === "writing"))
+    const no = () => assert.fail("not this"), tool = browserTool(chats, { act: no, take: no, give: no, hold: no }, { platform: () => "linux" }, no, async () => answers.shift() as "always")
+    assert.equal((await tool.run(a.server.access(ana.person, ana.space), task, { do: "read" }, new AbortController().signal)).failed, true)
+    assert.deepEqual(answers, [])
+  })
+
+  test("a site that one of two bots was allowed isn't for both, also where all commands are in a box", { tags: ["bot.hand-over", "commands.box"] }, async (t) => {
+    const { a, ana, hand, own, nova, db } = await setup(t), task = await hand("Trip", "use note 1 trip"), of = a.server.access(ana.person, ana.space), boxed = openApprovals(openChats(a.server), Date.now, () => "contained")
+    db.prepare("UPDATE bots SET commands = 'ask'").run()
+    const allow = (bot: string) => db.prepare("INSERT INTO allowed (bot, chat, of, value, title, at) VALUES (?, NULL, 'site', 'one.test', 'x', 1)").run(bot)
+    allow(nova.id)
+    assert.equal(boxed.allowed(of, task, "site", "one.test"), undefined)
+    allow(own.id)
+    assert.equal(boxed.allowed(of, task, "site", "one.test"), "always")
+  })
+
+  test("the chat that handed it over shows that it is gone, also before it said anything", async (t) => {
+    const { a, ana, nova, chat, hand } = await setup(t), task = await hand("Trip", "use note 1 trip")
+    await a.answered(ana, chat)
+    const all = await a.messages(ana, chat), { id, n } = all.find((m) => m.from === "model" && m.did?.some((d) => d.kind === "task" && d.task === task))!
+    await a.ok(ana, "DELETE", `/v1/bots/${nova.id}`, { name: "Nova" })
+    assert.ok((await a.messages(ana, chat)).find((m) => m.id === id)!.n > n)
+  })
+
+  test("deleting a bot tidies the browser that another one used for it", async (t) => {
+    const { a, ana, hand, own, nova, db } = await setup(t), browsed = () => openChats(a.server).browsed(a.server.access(ana.person, ana.space), own.id)
+    db.prepare("UPDATE bots SET browsed = 1 WHERE id = ?").run(nova.id)
+    assert.equal(browsed(), false)
+    await hand("Trip", "use note 1 trip")
+    assert.equal(browsed(), true)
+  })
+
+  test("it reads what only the person's own words name, and a file whose text came after it was handed over", async (t) => {
+    const { a, ana, own, chat, db, text, all } = await setup(t), named = text(own.id, chat), can = (of: string, code: string) => unreadable(db, of, code) === undefined
+    a.ai.next.push({ name: "start_task", input: { title: "Trip", goal: "use note 1 trip", bot: "Nova" } })
+    await a.send(ana, chat, `Have Nova look at ${named}`)
+    await until("the task", async () => (await all()).has("Trip"))
+    const task = (await all()).get("Trip")!, file = randomUUID(), goal = db.prepare("SELECT id FROM messages WHERE chat = ? ORDER BY created LIMIT 1").get(task)!.id as string
+    assert.equal(can(task, named), true)
+    db.prepare("INSERT INTO files (id, disk, name, type, size, last, created, state) VALUES (?1, ?1, 'list.txt', 'text/plain', 1, 1, 1, 'ready')").run({ 1: file })
+    db.prepare("INSERT INTO message_files (message, nr, file, name) VALUES (?, 9, ?, 'list.txt')").run(goal, file)
+    const late = text(own.id, null, "file")
+    db.prepare("UPDATE long SET file = ? WHERE id LIKE ?").run(file, `${late.slice(2)}%`)
+    assert.equal(can(task, late), false)
+    tell(db, task, { reads: true, room: null })
+    assert.equal(can(task, late), true)
   })
 
   test("a question is taken back once the first bot may no longer do that", { tags: ["bot.hand-over", "commands.ask"] }, async (t) => {
@@ -208,8 +265,12 @@ describe("a bot hands work to another one", handing, () => {
     const titled = await begin("Dinner for someone allergic to walnuts", "say Three of them"), said = await begin("Dinner", "use note 1 {} // say Ana is allergic to walnuts")
     await over(titled)
     await until("its step", async () => (await a.messages(ana, said)).some((m) => m.from === "model" && m.state === "writing"))
+    const db = a.db(ana), always = () => db.prepare("SELECT value FROM allowed WHERE bot = ? ORDER BY rowid").all(nova.id).map((r) => r.value), shown = () => db.prepare("SELECT n FROM bots WHERE id = ?").get(nova.id)!.n as number, n = shown()
+    for (const [value, giver] of [["order --for allergic to walnuts", own.id], ["order --for allergic to walnuts", null], ["order", own.id]]) db.prepare("INSERT INTO allowed (bot, of, value, title, at, giver) VALUES (?, 'command', ?, '', 1, ?)").run(nova.id, value!, giver!)
     await a.ok(ana, "POST", at, { id: memory, text: "Allergic to walnuts" })
     await a.ok(ana, "DELETE", `${at}/${memory}`)
+    assert.deepEqual(always(), ["order --for allergic to walnuts", "order"], "what the other bot may do for itself stays")
+    assert.ok(shown() > n)
     const before = a.ai.asked.length
     go()
     await over(said)
@@ -217,7 +278,6 @@ describe("a bot hands work to another one", handing, () => {
     const hers = JSON.stringify(a.ai.asked.slice(before).map((r) => r.messages))
     assert.match(hers, /Three of them/)
     assert.doesNotMatch(hers, /walnut/i)
-    void nova
   })
 
   test("nothing that is written makes an exception, wherever it stands", async (t) => {

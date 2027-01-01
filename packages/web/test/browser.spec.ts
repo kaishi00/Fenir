@@ -279,6 +279,10 @@ test("a question in work from another bot says that a yes for good is for these 
   s.did([{ ...question, id: "approval-2", giver }], true)
   await expect(card.getByRole("button", { name: /^(For|Always|Don)/ })).toHaveText(["For this chat", "Always run exactly this for the other bot", "Don’t run"])
   await expect(card).toContainText("whenever Kiki works for the other bot")
+  await expect(card).toContainText("all that your own account")
+  s.did([{ ...question, id: "approval-3", giver, command: "npm install", boxed: true }], true)
+  await expect(card).toContainText("It changes only its own folder")
+  await expect(card).not.toContainText("your own account")
 })
 
 test("a stopped task goes on with a button that says what is passed on to it", { tag: "@task.steer" }, async ({ page, open }) => {

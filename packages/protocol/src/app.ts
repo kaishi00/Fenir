@@ -217,7 +217,7 @@ export type Did =
   /** It used its browser. `queued`: it waits for one, because as many run already as may. */
   | { kind: "browsed"; queued?: true }
   /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. A "site" is what a contained command wants to reach, several with a space between them. A "file" goes to a page: `value` has the site, the file's ID and its name. "doubt": nobody knows how a command ended. `command`: the one that those two are about. "resume": it wants a task that was stopped to go on. `value`: that task, `command`: what it passes on to it. */
-  | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; command?: string; giver?: string; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
+  | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; command?: string; boxed?: true; giver?: string; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
   /** It ran a command on Fenir's computer, or wants to. As that is now. `text`: exactly what, null once it was forgotten. `boxed`: it could only change its chat's own folder, and reach the `sites`. `code`: how it ended, once it did. `why`: why it was refused, or what it waits for. `output`: of a long one the beginning and the end, `tail`. `rest`: whether all of it can be had, or nobody can read more than that. */
   | { kind: "command"; id: string; text: string | null; boxed: boolean; sites: string[]; state: (typeof commandStates)[number]; code: number | null; why: string | null; output: { head: string; tail: string; bytes: number } | null; rest?: "saved" | "lost" }
   /** It started one. As it is now. */
@@ -379,6 +379,7 @@ export function parseDid(x: unknown): Did | undefined {
     case "approval": return !approvable.some((of) => of === text(d.of, "of")) ? undefined : {
       kind: d.kind, id: id(d.id), of: oneOf(d.of, "of", approvable), value: text(d.value, "value"), title: text(d.title, "title"), may: list(d.may, "may", (x) => oneOf(x, "may", yeses)),
       ...(d.command === undefined ? {} : { command: text(d.command, "command") }),
+      ...(d.boxed === true ? { boxed: true } : {}),
       ...(d.giver === undefined ? {} : { giver: id(d.giver, "giver") }),
       answer: oneOf(d.answer, "answer", ["open", ...yeses, "declined", "withdrawn"]),
     }

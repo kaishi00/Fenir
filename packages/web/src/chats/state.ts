@@ -194,11 +194,13 @@ export function putChats(chats: Chat[], next: string | null, first: boolean): vo
     return { ...a, data, next, listed: first ? true : a.listed }
   })
 }
+/** A task that a bot does, or that it handed to another one. */
+export const isTaskOf = (c: Chat, bot: string): boolean => c.kind === "task" && (c.bot === bot || c.task?.giver === bot)
 /** A page of a bot's tasks, after the one with `below`. `known`: those that were here when it was asked for. What it should have and hasn't is gone. */
 export function putTasks(bot: string, tasks: Chat[], next: string | null, below: number, known: ReadonlySet<string>): void {
   const has = new Set(tasks.map((c) => c.id)), least = next === null ? 0 : Math.min(...tasks.map((c) => c.active))
   change((a) => {
-    const kept = Object.values(a.data.chats).filter((c) => !(c.kind === "task" && c.bot === bot && known.has(c.id) && !has.has(c.id) && c.id !== shown.chat && c.active > least && c.active < below))
+    const kept = Object.values(a.data.chats).filter((c) => !(isTaskOf(c, bot) && known.has(c.id) && !has.has(c.id) && c.id !== shown.chat && c.active > least && c.active < below))
     const chats = Object.fromEntries(kept.map((c) => [c.id, c]))
     for (const c of tasks) if (!a.data.gone.includes(c.id) && !((chats[c.id]?.n ?? -1) >= c.n)) chats[c.id] = c
     return { ...a, data: { ...a.data, chats } }

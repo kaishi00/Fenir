@@ -216,10 +216,12 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   // And what was asked about it, once it is answered.
   const questions = could<Said>(db, `SELECT x.id, coalesce(x.later ->> 'command', x.value) AS text FROM approvals x JOIN messages m ON m.id = x.message JOIN chats h ON h.id = m.chat WHERE ${ofBot("h")}`, "(x.value || coalesce(x.later, ''))", facts, bot), asks = about(db, facts, questions.map((q) => q.text)), settled = questions.filter((_, i) => asks[i])
   for (const q of settled) db.prepare("UPDATE approvals SET goes = 1, value = iif(answer IS NULL, value, ''), later = iif(answer IS NULL, later, NULL) WHERE id = ?").run(q.id)
-  // And what it was always allowed that has it.
-  const always = could<Said>(db, "SELECT g.rowid AS id, g.value AS text FROM allowed g WHERE g.bot = ?", "g.value", facts, bot), allows = about(db, facts, always.map((g) => g.text))
-  for (const [i, g] of always.entries()) if (allows[i]) db.prepare("DELETE FROM allowed WHERE rowid = ?").run(g.id)
-  if (allows.some(Boolean)) db.prepare("UPDATE bots SET n = ? WHERE id = ?").run(nextN(db), bot) // apps show what it may do
+  // And what it was always allowed that has it, also what another one was for its work.
+  const always = could<Said & { bot: string }>(db, "SELECT g.rowid AS id, g.bot, g.value AS text FROM allowed g WHERE ? IN (g.bot, g.giver)", "g.value", facts, bot), allows = about(db, facts, always.map((g) => g.text))
+  for (const [i, g] of always.entries()) if (allows[i]) {
+    db.prepare("DELETE FROM allowed WHERE rowid = ?").run(g.id)
+    db.prepare("UPDATE bots SET n = ? WHERE id = ?").run(nextN(db), g.bot) // apps show what it may do
+  }
   drop(db, id, memories)
   for (const m of elsewhere) db.prepare("INSERT INTO forgotten (id, forget) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET forget = excluded.forget, undone = 0").run(m.id, id) // so that it isn't used, even if the other memory still has it
   db.prepare("UPDATE bots SET forgot = forgot + 1 WHERE id = ?").run(bot)

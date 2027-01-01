@@ -397,7 +397,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     if (o.next) db.prepare("INSERT INTO together (id, chat, next, most) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET next = CASE WHEN instr(next, ?3) THEN next ELSE next || char(10) || ?3 END").run({ 1: o.next.together, 2: o.from, 3: o.next.what, 4: limits.together })
     const after = [...new Set(o.next?.after ?? [])]
     db.prepare("INSERT INTO tasks (chat, asked, state, why, most, own, began, together, hurry, giver) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, JSON.stringify(o.asked ?? [said]), after.length ? "waiting" : "queued", after.length ? "others" : null, most, Number(o.most !== undefined), created, o.next?.together ?? (lead ? db.prepare("SELECT together FROM tasks WHERE chat = ?").get(o.from)!.together! : null), Number(o.next?.hurry ?? false), giver)
-    nameTo(db, o.from, o.id, goal)
+    nameTo(db, o.from, o.id, [goal, ...db.prepare("SELECT text FROM messages WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify(o.asked ?? [])).map((m) => m.text as string)].join("\n")) // it gets their words too
     // The files with what the person said last, and what a helper's task was given itself.
     handText(db, o.id, db.prepare("SELECT l.id FROM message_files x JOIN long l ON l.file = x.file AND l.bot = ?1 AND l.whole = 1 WHERE x.message IN (SELECT value FROM json_each(?2)) UNION SELECT long FROM handed WHERE chat = ?3").all({ 1: from.bot, 2: JSON.stringify(o.asked ?? []), 3: lead ? o.from : null }).map((r) => r.id as string))
     if (lead) handFiles(db, o.id, db.prepare("SELECT file FROM handed_files WHERE chat = ?").all(o.from).map((r) => r.file as string))

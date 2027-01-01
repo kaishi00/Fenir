@@ -15,7 +15,7 @@ import { browserTool } from "./browser-tool.ts"
 import { openChats, type Chats } from "./chats.ts"
 import { openChatGPT, type ChatGPT } from "./chatgpt.ts"
 import { openClaude, type Claude } from "./claude.ts"
-import { commandTool } from "./command-tool.ts"
+import { commandTool, levelFor } from "./command-tool.ts"
 import { openCommands, Refused, type Commands } from "./commands.ts"
 import { smaller } from "./compress.ts"
 import { files } from "./files.ts"
@@ -154,7 +154,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const browser = openBrowser(chats, commands, runnerAsks, onWeb.home, openReaches(server, {
     saved: () => ({ home: "closed", administer: false }), // nobody can set it yet
     port: () => (web.address() as AddressInfo | null)?.port, doors: names.doors,
-  })), approvals = openApprovals(chats, o.now), handing = openHanding(chats, o.now), views = openViews({
+  })), approvals = openApprovals(chats, o.now, (a, saved) => levelFor(server, pairing, a, saved)), handing = openHanding(chats, o.now), views = openViews({
     // A picture can say that the browser was given back when the answer to that was lost.
     watch: (a, chat, send, signal) => browser.watch(a, chat, (p) => { if (p.turn === "bot") tasks.gaveBack(a, chat); return send(p) }, signal),
   }, o)

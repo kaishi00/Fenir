@@ -45,11 +45,11 @@ export function searchTool(chats: Chats, long: Long, web: WebSettings, now: () =
       const db = chats.open(a), { bot } = chats.get(a, chat), message = writingIn(db, chat)
       if (!mayUseWeb(db, chat)) throw new Refused("This bot may not use the web. The person can change that in the bot's settings.")
       long.room(a, chat)
-      useOf(db, chat, "web")
       let nr: number | undefined
       try {
         const { hits } = await web.search({ person: a.person, chat: `${a.space}/${chat}` }, { goal, words }, signal, (sent) => {
           transaction(db, () => {
+            useOf(db, chat, "web")
             nr = Number(db.prepare("INSERT INTO web (message, kind, text, at) VALUES (?, 'search', ?, ?) RETURNING nr").get(message, sent, now())!.nr)
             addDid(db, message, { kind: "web", id: message }) // shown from now on, also if the answer is stopped
           })
