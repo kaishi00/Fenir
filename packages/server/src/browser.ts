@@ -145,6 +145,8 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
   type Row = { epoch: number; holder: string; state: string | null }
   /** What the person typed there, which their bot must not read where it goes on. Never written down. */
   const typed = new Map<string, string[]>()
+  /** By bot: the last app was gone when its browser went on elsewhere, so the person may have given it back there without this knowing. And the chats in which they did something with it since. */
+  const unheard = new Map<string, Set<string>>(), touched = (a: Access, chat: string) => { unheard.get(keyOf(a, botOf(a, chat)))?.add(chat) }
   /** The places that were asked since they connected whether they have the newest. */
   const sure = new Map<string, string>(), moves = new Map<string, Promise<void>>(), follows = new Map<string, { at: string; stop: AbortController }>()
   const about = (a: Access, bot: string, epoch: number) => `browser of ${bot} in ${a.space}, ${epoch}`
@@ -175,7 +177,9 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     let state = stateOf(a, bot, row)
     follows.get(key)?.stop.abort()
     follows.delete(key)
-    if (holder === here ? isHere(a) : appAsks?.connected(holder)) {
+    const there = holder === here ? isHere(a) : appAsks?.connected(holder)
+    if (holder !== here) if (there) unheard.delete(key); else unheard.set(key, new Set())
+    if (there) {
       const pieces: Buffer[] = []
       let size = 0
       try {
@@ -237,7 +241,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     tidied.delete(a.space)
     for (const [key, f] of follows) {
       const [space, bot] = key.split(" ") as [string, string]
-      if (space === a.space && !chats.open(a).prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) { f.stop.abort(); follows.delete(key); typed.delete(key); sure.delete(key) }
+      if (space === a.space && !chats.open(a).prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) { f.stop.abort(); follows.delete(key); typed.delete(key); sure.delete(key); unheard.delete(key) }
     }
     for (const app of appAsks?.of(a.space) ?? []) cleanApp(a, app).catch(() => {}) // one that isn't is cleaned when it is next used
     void (async () => {
@@ -333,12 +337,21 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
       ask(a, { do: "hold", bot, chat }, { signal }).catch(() => {}).finally(() => { d.now--; d.last = now() })
     },
     /** The person has it from now on, and nothing of the bot's goes on. */
-    takeOver: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "takeOver", bot: uses(a, chat), chat }) },
+    takeOver: async (a: Access, chat: string): Promise<void> => { touched(a, chat); await ask(a, { do: "takeOver", bot: uses(a, chat), chat }) },
     handBack: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "handBack", bot: botOf(a, chat), chat }) },
     /** Who has it. */
     turn: async (a: Access, chat: string): Promise<"bot" | "person"> => oneOf(await ask(a, { do: "turn", bot: botOf(a, chat), chat }), "turn", ["bot", "person"]),
+    /** They gave it back in the app, which only tells it here, maybe late. It can have moved since, and then they didn't keep it there either. Who has it now. */
+    async given(a: Access, chat: string): Promise<"bot" | "person"> {
+      const bot = botOf(a, chat), who = async () => oneOf(await ask(a, { do: "turn", bot, chat }), "turn", ["bot", "person"]), now = await who() // it moves with that, if it has to
+      const since = unheard.get(keyOf(a, bot))
+      if (now === "bot" || !since || since.has(chat)) return now
+      await ask(a, { do: "handBack", bot, chat })
+      since.add(chat)
+      return who()
+    },
     /** False if it didn't count, because the person doesn't have the browser. */
-    input: async (a: Access, chat: string, input: Input): Promise<boolean> => await ask(a, { do: "input", bot: botOf(a, chat), chat, input }) === true,
+    input: async (a: Access, chat: string, input: Input): Promise<boolean> => { touched(a, chat); return await ask(a, { do: "input", bot: botOf(a, chat), chat, input }) === true },
     /** Until `signal`. The next picture comes when `send` is done with one. */
     watch: async (a: Access, chat: string, send: (p: Picture) => Promise<void> | void, signal: AbortSignal): Promise<void> => {
       const bot = botOf(a, chat), all = watched.getOrInsertComputed(keyOf(a, bot), () => new Set())
