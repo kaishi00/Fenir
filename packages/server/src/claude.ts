@@ -11,7 +11,7 @@ import path from "node:path"
 import { createInterface } from "node:readline"
 import { setTimeout as pause } from "node:timers/promises"
 import { stripVTControlCharacters } from "node:util"
-import { EngineError, efforts, keptAs, picturesOf, saidIn, type Answer, type AskRequest, type Message, type Model, type Tokens, type ToolCall } from "@fenir/engine"
+import { EngineError, efforts, keptAs, passing, picturesOf, saidIn, type Answer, type AskRequest, type Message, type Model, type Tokens, type ToolCall } from "@fenir/engine"
 import { Refused } from "./commands.ts"
 import type { Access, Server } from "./storage.ts"
 
@@ -435,7 +435,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
       if (signedOut && !started) throw notSignedIn()
       if (status === 404) throw new EngineError("unknown-model", `Your Claude plan doesn't offer ${r.model}. Choose another model.`)
       if (stopped !== "max_tokens" && !asked && (again || !stopped || !last || last.is_error))
-        throw new EngineError(status >= 400 && status < 500 ? "refused" : "failed", again || !why ? "Claude Code ended before the answer was finished." : `Claude Code answered with an error: ${why}`, undefined, { passes: status < 400 || status >= 500 })
+        throw new EngineError(status >= 400 && status < 500 ? "refused" : "failed", again || !why ? "Claude Code ended before the answer was finished." : `Claude Code answered with an error: ${why}`, undefined, { passes: status < 400 || passing(status) })
       const tokens = heard.input === undefined || heard.output === undefined ? null : { input: heard.input, output: heard.output, cached: heard.cached ?? null }
       const cut = stopped === "max_tokens", calls = cut ? [] : [...parts.values()].map(callOf) // one that was cut off can be anything
       return { text, calls, tokens, cut, kept: keptAs(r.model, text, tokens, calls) }

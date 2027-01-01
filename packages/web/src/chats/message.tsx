@@ -82,7 +82,7 @@ const now = { doing: { doing: "thinking", words: "thinking" }, writes: { doing: 
 function Now({ lost, asks, wrote, model, site, queued, problem, until }: { problem: string | undefined; until: number | undefined; lost: boolean; asks: boolean; queued: boolean; wrote: boolean; model: string; site: string | null | undefined }) {
   const web = useMemo((): State | undefined => (queued ? { doing: "working", words: "Waiting for a browser to be free. As many are in use here as can run at once" } : site === undefined ? undefined : { doing: "working", words: site === null ? "Searching the web" : `Reading ${site}` }), [site, queued])
   const waits = problem !== undefined && !lost, s = useSteady(lost ? now.lost : asks ? now.asks : web ?? (wrote ? now.writes : now.doing))
-  if (waits) return <p className="now small muted" role="status"><Sign of="attention" /><span>{problem} {until === undefined || until < Date.now() + 60_000 ? say("It tries again in a moment.") : say("It tries again at {time}.", { time: timeOf(until) })}</span></p>
+  if (waits) return <p className="now small muted" role="status"><Sign of="attention" /><span>{problem} {until === undefined || until < Date.now() + 60_000 ? say("It tries again in a moment.") : sameDay(until, Date.now()) ? say("It tries again at {time}.", { time: timeOf(until) }) : say("It tries again on {day} at {time}.", { day: dateOf(until), time: timeOf(until) })}</span></p>
   return <p className="now small muted"><Sign of={s.doing} />{lost ? "No connection. The answer goes on, and you’ll see it when it’s back." : s.doing === "working" ? s.words : `${model} is ${s.words}`}</p>
 }
 
@@ -140,7 +140,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task }: { o
   }, [])
   const card = useRef<HTMLDivElement>(null), { menu, below } = useMessageMenu({ bot: bot?.id, chat: m.chat, message: m.id, text: m.text, whose: "this answer" })
   useLayoutEffect(() => { if (came.current && end) rise(card.current) }, [end])
-  return <article className="reply" ref={all} aria-busy={writing}>
+  return <article className="reply" ref={all} aria-busy={writing && m.problem === undefined /* or nobody hears why it waits */}>
     <p className="reply-name"><Face bot={bot} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     {m.text && <Markdown text={m.text} live={writing} />}
     {writing && <Now asks={!!m.did?.some((d) => d.kind === "approval" && d.of !== "resume" /* nothing waits for that */ && d.answer === "open")} lost={told} wrote={m.text !== ""} model={model} problem={m.problem} until={m.until} site={web?.now?.site} queued={!!m.did?.some((d) => d.kind === "browsed" && d.queued)} />}

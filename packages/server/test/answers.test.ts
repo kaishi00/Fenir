@@ -123,6 +123,28 @@ describe("a model that can't be asked for a moment", { tags: ["chat.retry"] }, (
     await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { ...model, model: "stand-in-2" } })
     const m = await a.answered(ana, chat)
     assert.deepEqual([m.state, ran(), m.text === "Let me see.\n\nnoted 1", m.model.model], ["done", 1, true, "stand-in-2"])
+    const kept = a.ai.asked.at(-1)!.messages.flatMap((x) => ("kept" in x ? [x.kept] : []))
+    assert.ok(kept.length && kept.every((k) => typeof k === "string"), "a real provider's adapter reads what the other model said")
+  })
+  test("nor if something was forgotten meanwhile, and then none of its steps stay", async (t) => {
+    const { a, ana, chat, ran } = await afterTool(t)
+    a.db(ana).prepare("UPDATE bots SET forgot = forgot + 1").run()
+    await until("it to wait again", async () => requests(a, ana).length > 1)
+    await a.stop()
+    await a.start()
+    const m = await a.answered(ana, chat)
+    assert.deepEqual([m.state, ran(), a.db(ana).prepare("SELECT count(*) AS n FROM parts").get()!.n], ["done", 1, 0])
+  })
+  test("a model that is chosen while a tool runs doesn't cut that short", async (t) => {
+    const go = Promise.withResolvers<void>(), ran = Promise.withResolvers<void>(), heard: boolean[] = []
+    const tool: Tool = { name: "note", description: "Notes something", input: { type: "object", properties: {} }, run: async (_, __, ___, ____, news) => { ran.resolve(); await go.promise; heard.push(news!.aborted); return { text: "noted" } } }
+    const a = await app(t, { tools: [tool] }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+    await a.send(ana, chat, "use note 1 it")
+    await ran.promise
+    await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { ...model, model: "stand-in-2" } })
+    go.resolve()
+    await a.answered(ana, chat)
+    assert.deepEqual(heard, [false])
   })
 
   test("one that broke off in the middle of its words isn't written anew", async (t) => {
@@ -163,6 +185,34 @@ describe("a model that can't be asked for a moment", { tags: ["chat.retry"] }, (
     assert.deepEqual([done.id, done.model.model, done.text, Date.now() - before < 2000], [m.id, "stand-in-2", "Here it is", true])
   })
 
+  /** One whose provider says that it can be asked again in two hours. */
+  async function inTwoHours(t: TestContext) {
+    const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana), real = a.ai.ask, at = Date.now() + 7200_000
+    let n = 0
+    a.ai.ask = async (r) => { if (!n++) throw new EngineError("refused", "Not now.", 429, { passes: true, until: at }); return real.call(a.ai, r) }
+    await a.send(ana, chat, "say Here it is")
+    await waiting(a, ana, chat)
+    return { a, ana, chat, at, asked: () => n }
+  }
+  test("a wait that the provider asks for is kept however long it is, and the person hears of it", async (t) => {
+    const { a, ana, chat, at, asked } = await inTwoHours(t), m = await last(a, ana, chat)
+    assert.deepEqual([m.state, m.problem, m.until, asked()], ["writing", "Not now.", at, 1])
+    assert.deepEqual(a.db(ana).prepare("SELECT message, why FROM notices").all().map((r) => ({ ...r })), [{ message: m.id, why: "needs-you" }])
+  })
+  test("another model that it gets in any other way, as from its bot, is found too", async (t) => {
+    const { a, ana, chat } = await inTwoHours(t)
+    a.db(ana).prepare("UPDATE chats SET model = 'stand-in-2' WHERE id = ?").run(chat)
+    const m = await a.answered(ana, chat)
+    assert.deepEqual([m.text, m.model.model], ["Here it is", "stand-in-2"])
+  })
+  test("what comes to the chat but isn't for this answer doesn't make it ask sooner", async (t) => {
+    const { a, ana, chat, asked } = await inTwoHours(t), db = a.db(ana)
+    db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, card, wakes) VALUES ('card', ?, 9999, ?, 'x', 'fenir', '{\"kind\":\"back\"}', 1)").run(chat, Date.now() + 60_000)
+    await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { title: "Another" })
+    await new Promise((r) => setTimeout(r, 500))
+    assert.equal(asked(), 1)
+  })
+
   test("it goes on after the server started anew", async (t) => {
     const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
     await a.send(ana, chat, "busy 2 say Here it is")
@@ -186,8 +236,9 @@ describe("a model that can't be asked for a moment", { tags: ["chat.retry"] }, (
     }
   })
 
-  test("it waits longer each time, and gives up only on what may have cost something each time", () => {
-    assert.deepEqual([1, 2, 3, 4, 5, 6, 20].map((n) => againIn(n) / 1000), [2, 8, 32, 128, 512, 900, 900])
+  test("it waits longer each time, and at most once an hour for what may have cost something", () => {
+    assert.deepEqual([1, 2, 3, 4, 5, 6, 20].map((n) => againIn(n, true) / 1000), [2, 8, 32, 128, 512, 900, 900])
+    assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 20].map((n) => againIn(n, false) / 1000), [2, 8, 32, 128, 512, 2048, 3600, 3600])
   })
 })
 

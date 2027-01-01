@@ -12,6 +12,7 @@ import type { Tool } from "../src/answers.ts"
 import { openChats } from "../src/chats.ts"
 import { openClaude } from "../src/claude.ts"
 import { contextOf } from "../src/context.ts"
+import { plainly } from "../src/shorter.ts"
 import { app, model, type App, type Device } from "./app.ts"
 
 type Answer = Extract<Message, { from: "model" }>
@@ -131,7 +132,43 @@ describe("an answer with tools", { tags: ["chat.reply"] }, () => {
       await a.send(ana, chat, "use note 1 page %n x")
       const m = await a.answered(ana, chat)
       assert.equal(m.state, "done")
-      assert.match(inShort(a.ai.asked.at(-1)!)!, /It was too much to read at once\. If you need more of something, get it again in smaller parts\./)
+      assert.match(inShort(a.ai.asked.at(-1)!)!, /It was too much to read at once\. If you need more of something that you read, get it again in smaller parts\./)
+    })
+
+    test("still says which steps did something, or may have, when nothing else of them fits", async (t) => {
+      const { a, ana, chat } = await setup(t)
+      await a.send(ana, chat, "use note 9 page %n x")
+      const m = await a.answered(ana, chat), db = a.db(ana)
+      db.prepare("UPDATE parts SET result = NULL WHERE message = ? AND nr = 2").run(m.id)
+      const text = plainly(db, m.id, 18, 60)
+      assert.match(text, /- Before these, without what they gave: note, \d times\./)
+      assert.match(text, /- note \{"text":"page 1 x"\}: nobody knows whether it took effect/)
+    })
+
+    test("a model that can't use tools isn't asked for steps that it doesn't get", async (t) => {
+      const { a, ana, calls, chat } = await setup(t, pages()), real = a.ai.ask
+      let n = -2
+      a.ai.ask = async (r) => { if (r.model === "stand-in-2" && r.tools.length) throw new EngineError("refused", "The stand-in answered with an error (400): This model does not support tools", 400); if (++n === 4) throw new EngineError("refused", "Not now.", 429, { passes: true, until: Date.now() + 7200_000 }); return real.call(a.ai, r) }
+      const other = await a.chat(ana), plain = { ...model, model: "stand-in-2" }
+      await a.ok(ana, "PATCH", `/v1/chats/${other}`, { model: plain })
+      await a.send(ana, other, "say Hi") // from here on it is known that it takes none
+      await a.answered(ana, other)
+      n = 0
+      await a.send(ana, chat, "use note 20 page %n x")
+      await until("it to wait", async () => (await last(a, ana, chat)).until)
+      await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: plain })
+      await a.answered(ana, chat)
+      assert.deepEqual([a.ai.asked.some(asks), calls.length], [false, 3])
+    })
+
+    test("has nothing of a fact or a file in short once that is forgotten or deleted", async (t) => {
+      const { a, ana, chat } = await setup(t, undefined, { memory: true }), db = a.db(ana), [bot] = await a.bots(ana), n = () => db.prepare("SELECT count(*) AS n FROM shorter").get()!.n
+      await a.send(ana, chat, "use note 2 page %n x")
+      const m = await a.answered(ana, chat)
+      db.prepare("INSERT INTO shorter (message, upto, text) VALUES (?, 2, 'Walnuts are what they can''t have')").run(m.id)
+      const { memory } = await a.ok(ana, "POST", `/v1/bots/${bot!.id}/memory`, { id: randomUUID(), text: "Can't have walnuts" })
+      await a.ok(ana, "DELETE", `/v1/bots/${bot!.id}/memory/${memory.id}`)
+      assert.equal(n(), 0)
     })
 
     test("has nothing of a step in short once that is taken out", async (t) => {

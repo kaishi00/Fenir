@@ -32,12 +32,11 @@ const longestGoal = 8000, page = 50
 /** Tokens that the steps of one answer come to before it ends and another goes on. Only what is before the last answer can be put in a summary. */
 const longestAnswer = 8000
 /** How long it waits at least until it asks a model again that was at its limit, and at most until it looks at the time again. */
-const minute = 60_000, longestWait = 3600_000
+export const longestWait = 3600_000
+const minute = 60_000
 /** After a failure that can pass it asks again, later each time. The person hears of it once that takes longer than a moment. */
 const againIn = (failed: number) => Math.min(longestWait, 15_000 * 4 ** (failed - 1))
 export const quietly = 3
-/** So many in a row that a model may have read, and been paid for, with nothing done in between, and it ends. One that reached no model goes on trying. The same for an answer in a chat. */
-export const failsMost = 6
 
 type Row = { chat: string; state: Task["state"]; why: Task["why"]; was: string | null; until: number | null; most: number; began: number; ended: number | null; held: number }
 /** Whether something came to a chat that this answer of it hasn't read. */
@@ -49,7 +48,7 @@ export type Pause = "steer" | "end" | "part" | "limit"
 export type Said = { how: "done" | "partly" | "person" | "nothing"; left: string | null }
 export const endTool = "end_task"
 /** How an answer ended. `wait`: its model can't be used now. `said`: how the task came out, and `canSay`: its model has the tool for that. */
-export type End = { state: State; text: string; problem?: string | undefined; until?: number | undefined; wait?: true; pause?: Pause | undefined; said?: Said | undefined; canSay?: boolean; /** It wanted a tool instead of its last words. */ stray?: true; /** What went wrong can go by itself. `free`: no model read anything. `until`: when it does, if anybody said. */ passes?: { free: boolean; until: number | undefined } }
+export type End = { state: State; text: string; problem?: string | undefined; until?: number | undefined; wait?: true; pause?: Pause | undefined; said?: Said | undefined; canSay?: boolean; /** It wanted a tool instead of its last words. */ stray?: true; /** What went wrong can go by itself. `until`: when it does, if anybody said. */ passes?: { until: number | undefined } }
 export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; next?: Next | undefined; by?: Step["by"]; model?: Choice | null }
 /** What came of a run of a scheduled task, or what it waits for. `message`: its last words, if it is that which says so. */
 export type Outcome = { title: string; state: Task["state"]; why: Task["why"]; text: string; outside: boolean; message?: string | undefined }
@@ -409,13 +408,11 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         waits(db, chat, "model", { until: Math.max(end.until ?? now() + longestWait, now() + minute), problem: end.problem }) // an hour if nobody says how long
         return true
       }
-      if (end.passes && !asBefore(db, t)) {
-        const n = failedInRow(db, chat), { free, until } = end.passes, soon = now() + againIn(n)
-        if (free || n < failsMost) {
-          if (!owed(db, chat)) goOn(db, chat)
-          waits(db, chat, "model", { until: until === undefined ? soon : n === 1 ? until : Math.max(until, soon), problem: end.problem, quiet: n <= quietly && (until ?? 0) <= now() + longestWait })
-          return true
-        }
+      if (end.passes) {
+        const n = failedInRow(db, chat), { until } = end.passes, soon = now() + againIn(n)
+        if (!owed(db, chat)) goOn(db, chat)
+        waits(db, chat, "model", { until: until === undefined ? soon : n === 1 ? until : Math.max(until, soon), problem: end.problem, quiet: n <= quietly && (until ?? 0) <= now() + longestWait })
+        return true
       }
       if (owed(db, chat)) return true
       const lost = end.stray && stuck(db, chat), good = lost || end.state === "done" || end.state === "too-long"

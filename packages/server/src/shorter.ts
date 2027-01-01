@@ -46,6 +46,8 @@ export function plainly(db: Db, message: string, upto: number, most: number): st
     left -= line.length
     lines.unshift(line)
   }
-  const gone = steps.length - lines.length
-  return [before, `What you called${before ? " after that" : ""}, and how what it gave begins. It was too much to read at once. If you need more of something, get it again in smaller parts.`, ...(gone ? [`- ${gone} earlier ones aren't listed here.`] : []), ...lines].filter((x) => x).join("\n")
+  // What it only looked at can be looked at again. That it did something, or may have, always stays.
+  const gone = steps.slice(lines.length).toReversed(), times = new Map<string, number>(), open: string[] = []
+  for (const s of gone) if (s.result === null) open.push(`- ${s.name} ${cut(s.input, 80)}: nobody knows whether it took effect`); else times.set(s.name, (times.get(s.name) ?? 0) + 1)
+  return [before, `What you called${before ? " after that" : ""}, and how what it gave begins. It was too much to read at once. If you need more of something that you read, get it again in smaller parts. Don't repeat what changed something.`, ...(times.size ? [`- Before these, without what they gave: ${[...times].map(([name, n]) => `${name}, ${n} times`).join("; ")}.`] : []), ...open, ...lines].filter((x) => x).join("\n")
 }

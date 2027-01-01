@@ -824,7 +824,9 @@ CREATE TABLE thoughts (
 CREATE TABLE notices_shown (device TEXT NOT NULL, place TEXT NOT NULL, notice TEXT NOT NULL, chat TEXT NOT NULL, at INTEGER NOT NULL, asks TEXT, PRIMARY KEY (device, notice)) STRICT;
 ` },
   // The older steps of an answer in short, see shorter.ts. `request`: the last one before that. It goes when a step is taken out or changed, since it can have what was in that.
+  // `began` in `messages`: how often its bot had forgotten something when an answer began, while that waits to ask its model again.
   { name: "shorter", sql: `
+ALTER TABLE messages ADD COLUMN began INTEGER;
 CREATE TABLE shorter (message TEXT PRIMARY KEY REFERENCES messages ON DELETE CASCADE, upto INTEGER NOT NULL, text TEXT NOT NULL, request TEXT) STRICT;
 CREATE TRIGGER shorter_gone AFTER DELETE ON parts BEGIN DELETE FROM shorter WHERE message = OLD.message; END;
 CREATE TRIGGER shorter_changed AFTER UPDATE OF result ON parts WHEN OLD.result IS NOT NULL BEGIN DELETE FROM shorter WHERE message = OLD.message; END;
