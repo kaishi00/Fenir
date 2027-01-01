@@ -62,6 +62,20 @@ describe("the app's pages", { timeout: 60_000 }, () => {
     assert.match((await d).page!.text, /One/)
   })
 
+  test("a bot that is stopped while the filter is away stops at once", async (t) => {
+    const gone = http.createServer().listen(0, "127.0.0.1")
+    await once(gone, "listening")
+    const p = openPages({ folder: folder(t), wayOut: `127.0.0.1:${(gone.address() as AddressInfo).port}` }), stop = new AbortController()
+    gone.close()
+    t.after(() => p.close())
+    const d = p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" }, stop.signal)
+    await pause(5000) // the fifth wait, of four seconds, began about a second ago
+    const from = Date.now()
+    stop.abort()
+    assert.notEqual((await d).done, "yes")
+    assert.ok(Date.now() - from < 1500, `it took ${Date.now() - from} ms`)
+  })
+
   test("a site that answered isn't asked again when the filter goes away after that", async (t) => {
     let asked = 0
     const way = http.createServer((q, r) => { if (!q.url!.endsWith("/once")) return void r.end("Two"); asked++; way.close(); r.writeHead(302, { location: "http://two.test/", connection: "close" }).end() }).on("connect", (_, c) => c.destroy())

@@ -594,7 +594,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         for (let end = Date.now() + loadMs, next = 250; ; next *= 2) try { return await page.goto(webAddress(a.address)!, { waitUntil: "domcontentloaded", timeout: loadMs, signal }) } catch (e) {
           // The filter is away for a moment. While no site has answered, nothing has left this computer, so asking again repeats nothing.
           if (answered || Date.now() + next > end || signal.aborted || !/ERR_PROXY_CONNECTION_FAILED/.test((e as Error).message)) throw e
-          await pause(next)
+          await pause(next, undefined, { signal })
         }
       }, signal) } catch (e) {
         // The address is a file, and no page. The file itself is announced a moment after this.
