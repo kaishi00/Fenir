@@ -1,7 +1,7 @@
 // The app around every page: the list on the left, the page or two of them, and what stands beside. On a phone, a bar at the bottom.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { About } from "../chats/about.tsx"
-import { inColorOf } from "../chats/bot.tsx"
+import { useInColorOf } from "../chats/bot.tsx"
 import { BotBrowser } from "../chats/browser.tsx"
 import { line } from "../chats/connection.ts"
 import { useUnread } from "../chats/inbox.tsx"
@@ -53,7 +53,7 @@ export function Frame({ me }: { me: Me }) {
   // Nobody who comes after may read it, so it goes with the page.
   useEffect(() => { document.title = chat ? `${titleOf(chat, bot)}, Fenir` : "Fenir"; return () => { document.title = "Fenir" } }, [chat, bot])
 
-  const covered = phone && about, told = <><Told /><Left /></>, { zone, ...drag } = useDrag(all)
+  const inColorOf = useInColorOf(), covered = phone && about, told = <><Told /><Left /></>, { zone, ...drag } = useDrag(all)
   return <div className={`app${collapsed ? " collapsed" : ""}${about ? ` with-about${own ? " own-side" : ""}${over ? " over" : ""}` : ""}${tabbed ? " tabbed" : ""}`} ref={frame} style={{ "--list": `${width}px`, "--about": about ? `${aboutWidth}px` : "0px", ...(its ? inColorOf(its) : {}) }} {...drag}
     onContextMenu={(e) => { const row = phone || e.shiftKey ? null : (e.target as Element).closest<HTMLAnchorElement>(".list-in a"); if (row) { e.preventDefault(); openMenu({ kind: "place", from: row, place: placeOf(row.pathname) }) } }}>
     <List me={me} now={now} />
@@ -64,7 +64,7 @@ export function Frame({ me }: { me: Me }) {
     </main>
     {/* Of several pages none is where it belongs, so it stands under them all. */}
     {two && <div className="told-row">{told}</div>}
-    <Side open={about ? open : ""} width={aboutWidth} browser={bot ? say("{bot}’s browser", { bot: bot.name }) : ""} edge={<AboutEdge />}>{(view) => view === "task" ? task !== undefined && <TaskBeside key={task} id={task} beside={chatId} /> : chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && <BotBrowser key={chat.id} chat={chat.id} bot={bot} /> : <About key={chat.id} chat={chat} bot={bot} />)}</Side>
+    <Side open={about ? open : ""} own={own} over={over} width={aboutWidth} browser={bot ? say("{bot}’s browser", { bot: bot.name }) : ""} edge={<AboutEdge />}>{(view) => view === "task" ? task !== undefined && <TaskBeside key={task} id={task} beside={chatId} /> : chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && <BotBrowser key={chat.id} chat={chat.id} bot={bot} /> : <About key={chat.id} chat={chat} bot={bot} />)}</Side>
     <Bar now={now} covered={covered} />
     {zone && <div className={zone.line ? "drop-line" : "drop-zone"} style={zone.at} />}
     <OpenMenu />
@@ -92,9 +92,9 @@ function Left() {
 }
 
 /** The panel at the right. It slides in from the edge while the page makes room, and slides out the same way. */
-function Side({ open: view, width, browser, edge, children }: { open: Panels["open"]; width: number; browser: string; edge: React.ReactNode; children: (view: Panels["open"]) => React.ReactNode }) {
-  const open = !!view, side: RefObject<HTMLElement | null> = useRef(null), was = useRef(open), [there, setThere] = useState(open), last = useRef(view), full = useRef(width)
-  if (view) { last.current = view; full.current = width } // it still shows that while it slides out
+function Side({ open: view, own, over, width, browser, edge, children }: { open: Panels["open"]; own: boolean; over: boolean; width: number; browser: string; edge: React.ReactNode; children: (view: Panels["open"]) => React.ReactNode }) {
+  const open = !!view, side: RefObject<HTMLElement | null> = useRef(null), was = useRef(open), [there, setThere] = useState(open), last = useRef(view), full = useRef(width), as = useRef("")
+  if (view) { last.current = view; full.current = width; as.current = `side${own ? " own" : ""}${over ? " over" : ""}` } // it still shows that while it slides out
   const shows = last.current, name = shows === "tasks" ? say("Tasks", "of a bot") : shows === "browser" ? browser : shows === "task" ? say("Task", "over the one that is open") : say("Profile", "what there is to know about a chat and its bot"), showed = useRef({ shows, wide: 0 })
   useLayoutEffect(() => {
     if (open === was.current) return
@@ -117,7 +117,7 @@ function Side({ open: view, width, browser, edge, children }: { open: Panels["op
     showed.current = { shows, wide: open ? parseFloat(e?.parentElement?.style.getPropertyValue("--about") ?? "") || 0 : 0 }
   })
   if (!open && !there) return null
-  return <>{open && edge}<aside className="side" ref={side} aria-label={shows === "tasks" ? say("Its tasks") : shows === "browser" || shows === "task" ? name : say("About this chat")} data-shows={shows} inert={!open}>
+  return <>{open && edge}<aside className={as.current} ref={side} aria-label={shows === "tasks" ? say("Its tasks") : shows === "browser" || shows === "task" ? name : say("About this chat")} data-shows={shows} inert={!open}>
     {shows === "task" ? <div className="side-whole" style={{ "--wide": `${full.current}px` }}>{children(shows)}</div> : <><div className="side-top"><h2 className="cut">{name}</h2><button className="tool" title={say("Close", "a button")} onClick={() => resize({ open: "" }, false)}><Icon name="close" /><span className="unseen">{shows === "browser" ? say("Close {what}", { what: name }) : shows === "tasks" ? say("Close the tasks") : say("Close the profile")}</span></button></div>
     <div className="side-in" key={shows} style={{ "--wide": `${full.current}px` }}>{children(shows)}</div></>}</aside></>
 }

@@ -25,7 +25,7 @@ async function keeps(page: Page) {
     else {
       const body = q.postDataBuffer()!, n = Number(url.searchParams.get("still"))
       s.given.push(s.last = { still: body.subarray(0, n), moving: body.subarray(n) })
-      s.bot.picture = { id: url.searchParams.get("id"), moves: body.length > n }
+      s.bot.picture = { id: url.searchParams.get("id"), moves: body.length > n, color: url.searchParams.get("color") }
     }
     await r.fulfill({ json: { bot: s.bot } })
   })
@@ -62,9 +62,9 @@ test("a photo is cut as one wants it, and shows at once wherever the bot does", 
   expect([wide, s.given[0]!.moving.length]).toEqual([256, 0])
   expect(red! > green! && red! > blue!).toBe(true) // the sky, where it isn't as green as the bean
   if (project.name === "computer") for (const place of [page.locator("header").filter({ has: page.getByRole("heading", { level: 1 }) }), page.getByRole("navigation", { name: "Main" }), page.getByRole("article").last()]) await expect(place.locator(".own-picture img").first()).toBeVisible()
-  await expect(page.getByRole("radiogroup", { name: "Shape" })).toHaveCount(0)
+  await expect(page.getByRole("radiogroup", { name: "Face" })).toHaveCount(0)
   await button(page, "Go back to a drawn face").click()
-  await expect(page.getByRole("radiogroup", { name: "Shape" })).toBeVisible()
+  await expect(page.getByRole("radiogroup", { name: "Face" })).toBeVisible()
   await expect(page.locator(".own-picture")).toHaveCount(0)
   await expect.poll(() => s.removed).toBe(1)
 })
@@ -80,8 +80,8 @@ test("dragging moves the picture along, and never past its end", { tag: "@bot.pi
   expect(Math.round((await img.boundingBox())!.x - was.x)).toBe(-40)
   await page.mouse.move(box.x - 900, box.y + 100, { steps: 4 })
   await page.mouse.up()
-  const now = (await img.boundingBox())!
-  expect(Math.abs(Math.round(now.x + now.width - box.x - box.width))).toBe(0)
+  const now = (await img.boundingBox())!, end = (await stage.boundingBox())! // the page may still have been arriving before
+  expect(Math.abs(Math.round(now.x + now.width - end.x - end.width))).toBe(0)
 })
 
 test("a GIF goes on moving, as long and as often as it did", { tag: "@bot.picture" }, async ({ page, open }) => {
@@ -147,8 +147,7 @@ test("a new bot waits for the picture that is still being made, and keeps what w
   await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-1", path: "/bot/new" })
   const s = await keeps(page), field = (name: string) => page.getByRole("textbox", { name, exact: true })
   await field("Name").fill("Ki")
-  await page.getByRole("radio", { name: "Fox" }).click()
-  await page.getByRole("radio", { name: "Amber" }).click()
+  await page.getByRole("radio", { name: "Frog" }).click()
   await pick(page, at("long.webm"))
   await button(page, "Use it").click()
   await field("Name").fill("Kiko")
@@ -159,6 +158,20 @@ test("a new bot waits for the picture that is still being made, and keeps what w
   await expect(page).toHaveURL(/\/chat\//, { timeout: 20_000 })
   await expect(page.getByRole("heading", { level: 1, name: "Kiko" })).toBeVisible()
   await expect.poll(() => s.given.length).toBe(1)
+})
+
+test("what belongs to a bot takes its picture's color, until one picks another", { tag: ["@bot.picture", "@bot.make"] }, async ({ page, open }) => {
+  await open("own-bots", kiko)
+  const s = await start(page), own = profile(page).getByRole("radio", { name: "Its own" }), before = await own.locator("i").evaluate((e) => getComputedStyle(e).color)
+  await pick(page, photo())
+  await button(page, "Use it").click()
+  await expect.poll(() => s.bot?.picture?.color).toMatch(/^#[0-9a-f]{6}$/)
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(s.bot.picture.color.slice(i, i + 2), 16))
+  await expect(own.locator("i")).toHaveCSS("color", `rgb(${r}, ${g}, ${b})`)
+  expect(before).not.toBe(`rgb(${r}, ${g}, ${b})`)
+  await expect(own).toBeChecked()
+  await expect(profile(page).getByRole("radiogroup", { name: "Face" })).toHaveCount(0)
+  await expect(profile(page).getByRole("radio", { name: "Mint" })).toBeVisible()
 })
 
 test("a video can be used to its very end, also when that is between two steps", { tag: "@bot.picture" }, async ({ page, open }) => {
@@ -244,13 +257,16 @@ test("what can’t be opened says so, and one can leave without choosing", { tag
 test("without a connection it shows, survives a reload, and goes out by itself", { tag: "@bot.picture" }, async ({ page, open }) => {
   await open("own-bots", kiko)
   await page.waitForTimeout(1500) // until the page's own copy is saved
-  const s = await start(page)
+  const s = await start(page), colorOf = () => page.locator(".app").evaluate((e: HTMLElement) => e.style.getPropertyValue("--c")) /* not on its way there */, before = await colorOf()
   s.fail = true
   await pick(page, photo())
   await button(page, "Use it").click()
   await expect(profile(page).getByText("Not saved yet.")).toBeVisible()
+  const its = await colorOf()
+  expect(its).not.toBe(before) // the chat has the picture's color already
   await page.reload()
   await expect(page.locator(".own-picture img").filter({ visible: true }).first()).toBeVisible()
+  expect(await colorOf()).toBe(its)
   s.fail = false
   await expect.poll(() => s.given.length, { timeout: 15_000 }).toBe(1)
 })
@@ -291,7 +307,7 @@ test("a refusal says why, and is over after a reload", { tag: "@bot.picture" }, 
   await page.reload()
   if (!await profile(page).isVisible()) await button(page, "Profile").click()
   await face(page).click()
-  await expect(page.getByRole("radiogroup", { name: "Shape" })).toBeVisible()
+  await expect(page.getByRole("radiogroup", { name: "Face" })).toBeVisible()
   await expect(page.getByText("It stays as it was.")).toHaveCount(0)
 })
 

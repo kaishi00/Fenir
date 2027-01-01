@@ -1,5 +1,5 @@
 // What a chat shows of a task it had done, and the task itself, against what a real server was recorded saying.
-import type { Page } from "@playwright/test"
+import type { Locator, Page } from "@playwright/test"
 import { button, expect, problem, recording, settings, signOut, test, write } from "./app.ts"
 
 test("what came of a task stands in the chat it came from, and leads to the task and what it was asked", { tag: "@task.run" }, async ({ page, open }) => {
@@ -383,6 +383,38 @@ test("a task goes back beside its chat in its own place, and comes back after lo
   await expect(side.getByRole("region", { name: "Task: Find a plumber" })).toBeVisible()
 })
 
+test("a task beside another bot's place keeps its own bot's color and its place, also while it slides out", { tag: "@task.steer" }, async ({ page, open }) => {
+  test.skip(onPhone(page), "a phone shows it as a page")
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  const server = await open("tasks", { ...beside, path: "/login" })
+  // The recording has one bot.
+  await page.route("**/v1/bots", async (r) => {
+    const { bots, ...rest } = await (await fetch(`${server.url}/v1/bots`, { headers: await r.request().allHeaders() })).json()
+    await r.fulfill({ json: { ...rest, bots: [...bots, { ...bots[0], id: "bot-2", name: "Kiko", chat: "chat-of-kiko", face: { shape: "frog", color: null } }] } })
+  })
+  await page.goto(`${server.url}/chat/chat-2`)
+  await theTasks(page).click()
+  await panel(page).getByRole("link", { name: /Compare boilers/ }).click()
+  const head = page.locator(".side .task-top"), color = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor), chat = page.locator(".page[data-on] .top")
+  await expect(head).toBeVisible()
+  const its = await color(chat)
+  await page.getByRole("link", { name: "New session", exact: true }).click()
+  await page.getByRole("radio", { name: "Kiko" }).click()
+  await expect.poll(() => color(chat)).not.toBe(its)
+  await expect.poll(() => color(head)).toBe(its)
+  const { y } = (await head.boundingBox())!
+  const closing = await page.evaluate(() => {
+    document.querySelector<HTMLElement>(".side .task-top > button:last-child")!.click()
+    return new Promise<[number, string]>((done) => requestAnimationFrame(() => {
+      for (const a of document.getAnimations()) a.pause()
+      const e = document.querySelector(".side .task-top")!
+      done([e.getBoundingClientRect().y, getComputedStyle(e).backgroundColor])
+      for (const a of document.getAnimations()) a.play()
+    }))
+  })
+  expect(closing).toEqual([y, its])
+  await expect(page.locator(".side")).toHaveCount(0)
+})
 test("the keyboard goes on where it was in the panel, and a task that is gone takes nothing more", { tag: "@task.steer" }, async ({ page, open }) => {
   test.skip(onPhone(page), "a phone shows it as a page")
   const server = await open("tasks", beside), side = page.getByRole("complementary", { name: "Task" })

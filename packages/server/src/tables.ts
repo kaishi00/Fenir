@@ -833,4 +833,13 @@ CREATE TABLE bot_picture_changes (bot TEXT NOT NULL REFERENCES bots ON DELETE CA
 ` },
   // From here on the `type` of a file can be of sound or video, which has no text. An older Fenir would look for one.
   { name: "sound-and-video", sql: "" },
+  // The drawn faces took the place of the flat shapes. Each brings its own color, so what there was becomes the nearest one without.
+  { name: "drawn-faces", sql: `
+UPDATE bots SET color = NULL, shape = CASE shape WHEN 'fox' THEN 'cat' WHEN 'owl' THEN 'ghost' WHEN 'bear' THEN 'cabin' WHEN 'hare' THEN 'frog' WHEN 'fish' THEN 'octopus'
+  WHEN 'leaf' THEN 'cactus' WHEN 'flame' THEN 'volcano' WHEN 'peak' THEN 'lighthouse' ELSE shape END WHERE shape <> 'letter';
+UPDATE bots SET n = (SELECT n FROM counter) + (SELECT count(*) FROM bots b WHERE b.shape <> 'letter' AND b.rowid <= bots.rowid) WHERE shape <> 'letter';
+UPDATE counter SET n = n + (SELECT count(*) FROM bots WHERE shape <> 'letter');
+` },
+  // The strongest color of a bot's own picture. Null: an app that doesn't say gave it.
+  { name: "picture-colors", sql: "ALTER TABLE bot_pictures ADD COLUMN color TEXT" },
 ]

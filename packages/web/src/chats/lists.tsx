@@ -7,7 +7,7 @@ import { linkTo, placeOf, type Place } from "../places.ts"
 import { useDoing, Sign, Status } from "../status.tsx"
 import { useStore } from "../store.ts"
 import { say } from "../words.ts"
-import { BusyFace, Face, inColorOf } from "./bot.tsx"
+import { BusyFace, Face, useInColorOf } from "./bot.tsx"
 import { moreChats } from "./load.ts"
 import { plain } from "./split.ts"
 import { app, inOrder, messagesIn, sessions } from "./state.ts"
@@ -51,11 +51,11 @@ export const titleOf = (c: Chat, bot: Bot | undefined): string => (c.kind === "b
 
 /** In the list beside every page. */
 export function Beside({ now }: { now: Place }) {
-  const bots = useBots(), all = useSessions(), { part, more } = usePart(all), listed = useStore(app, (a) => a.listed)
+  const bots = useBots(), inColorOf = useInColorOf(), all = useSessions(), { part, more } = usePart(all), listed = useStore(app, (a) => a.listed)
   const chosen = (chat: string) => (now.id === "chat" && now.chat === chat ? { "aria-current": "page" as const, "data-chosen": "" } : {})
   return <>
     <h2 className="label words">{say("Bots", "over the list of them")}</h2>
-    <ul>{bots.map((b) => <li key={b.id} data-glide={b.id}><a className="pick bot its" style={inColorOf(b)} title={b.name} {...linkTo({ id: "chat", chat: b.chat })} {...chosen(b.chat)}><BusyFace bot={b} chat={b.chat} moves /><b className="words">{b.name}</b><Status chat={b.chat} /></a><More name={b.name} /></li>)}
+    <ul>{bots.map((b) => <li key={b.id} data-glide={b.id}><a className="pick bot its" style={inColorOf(b)} title={b.name} {...linkTo({ id: "chat", chat: b.chat })} {...chosen(b.chat)}><BusyFace bot={b} chat={b.chat} here={now.id === "chat" && now.chat === b.chat} moves /><b className="words">{b.name}</b><Status chat={b.chat} /></a><More name={b.name} /></li>)}
       <li data-glide="new"><a className="pick" title={say("New bot")} {...linkTo({ id: "bot" })} {...(now.id === "bot" ? { "aria-current": "page" as const, "data-chosen": "" } : {})}><span className="face none-yet"><Icon name="plus" size={16} /></span><span className="words">{say("New bot")}</span></a></li></ul>
     <div className="label-row"><h2 className="label words">{say("Sessions", "over the list of them")}</h2><a className="tool" title={say("New session")} {...linkTo({ id: "new" })}><Icon name="plus" size={17} /><span className="unseen">{say("New session")}</span></a></div>
     <ul className="sessions">{part.map((c) => <Session key={c.id} chat={c} bot={bots.find((b) => b.id === c.bot)} chosen={chosen(c.id)} />)}
@@ -66,7 +66,7 @@ export function Beside({ now }: { now: Place }) {
 /** The ways to open it, which a right click on it shows too. */
 const More = ({ name }: { name: string }) => <button type="button" className="tool row-more" title={say("Ways to open it")} aria-haspopup="menu" onClick={(e) => { const row = e.currentTarget.previousElementSibling as HTMLAnchorElement; openMenu({ kind: "place", from: e.currentTarget, place: placeOf(row.pathname) }) }}><Icon name="more" /><span className="unseen">{say("Ways to open {title}", { title: name })}</span></button>
 function Session({ chat, bot, chosen }: { chat: Chat; bot: Bot | undefined; chosen: object }) {
-  const unread = useDoing(chat.id).doing === "unread"
+  const unread = useDoing(chat.id).doing === "unread", inColorOf = useInColorOf()
   return <li data-glide={chat.id}><a className={`pick its${unread ? " unread" : ""}`} style={inColorOf(bot)} title={say("{session}, with {bot}", { session: titleOf(chat, bot), bot: bot?.name ?? "Fenir" })} {...linkTo({ id: "chat", chat: chat.id })} {...chosen}><Face bot={bot} size="small" /><span className="unseen">{say("With {bot}:", { bot: bot?.name ?? "Fenir" })} </span><span className="words">{titleOf(chat, bot)}</span><Status chat={chat.id} words="unseen" /></a><More name={titleOf(chat, bot)} /></li>
 }
 

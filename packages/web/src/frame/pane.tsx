@@ -1,6 +1,6 @@
 // One page: its tabs once there is more than one, its header, what it shows, and its message box. There can be several beside each other.
 import { useLayoutEffect, useRef, type ReactNode } from "react"
-import { inColorOf } from "../chats/bot.tsx"
+import { useInColorOf } from "../chats/bot.tsx"
 import { Taken } from "../chats/browser.tsx"
 import { Chat, useGone } from "../chats/chat.tsx"
 import { Composer } from "../chats/composer.tsx"
@@ -33,7 +33,7 @@ export const botOf = (a: App, p: Place) => (p.id === "chat" ? a.data.bots[chatIn
 
 /** `nr`: which one from the left. `on`: whether it is the one used last. `told`: what stands above its message box. */
 export function Pane({ of, nr, on, two, tabbed, me, panel, told }: { of: Open; nr: number; on: boolean; two: boolean; tabbed: boolean; me: Me; panel: Panels["open"]; told: ReactNode }) {
-  const now = placeIn(of), chatId = now.id === "chat" ? now.chat : undefined
+  const inColorOf = useInColorOf(), now = placeIn(of), chatId = now.id === "chat" ? now.chat : undefined
   const chat = useStore(app, (a) => (chatId ? chatIn(a, chatId) : undefined)), bot = useStore(app, (a) => (chat ? a.data.bots[chat.bot] : undefined)), its = useStore(app, (a) => botOf(a, now))
   const all = useRef<HTMLDivElement>(null), page = useRef<HTMLDivElement>(null), was = useRef<{ now: Place; of: Open }>(undefined)
   useLayoutEffect(() => {

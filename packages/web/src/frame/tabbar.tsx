@@ -1,6 +1,6 @@
 // The tabs of a page. They stand on its header, and the open one is a piece of it.
 import { useLayoutEffect, useRef } from "react"
-import { inColorOf } from "../chats/bot.tsx"
+import { useInColorOf } from "../chats/bot.tsx"
 import { app } from "../chats/state.ts"
 import { Icon } from "../icon.tsx"
 import { move } from "../motion.ts"
@@ -32,7 +32,7 @@ export function Tabs({ of, nr }: { of: Pane; nr: number }) {
   </div>
 }
 function Tab({ of: p, on, onShow, onClose }: { of: Place; on: boolean; onShow: () => void; onClose: () => void }) {
-  const name = useName(p), bot = useStore(app, (a) => botOf(a, p)), one = useRef<HTMLDivElement>(null)
+  const name = useName(p), bot = useStore(app, (a) => botOf(a, p)), one = useRef<HTMLDivElement>(null), inColorOf = useInColorOf()
   useLayoutEffect(() => { move(one.current, [{ transform: "translateY(14px)" }, { transform: "none" }], 220) }, [])
   return <div className={bot ? "tab its" : "tab"} role="presentation" ref={one} data-shows={on ? "" : undefined} data-place={pathOf(p)} draggable style={bot ? inColorOf(bot) : undefined}
     onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) onClose() }}>
