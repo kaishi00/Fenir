@@ -630,11 +630,13 @@ export function parseMeaning(x: unknown): MeaningState {
   const m = object(x, "meaning")
   return { on: m.on === true, ready: m.ready === true, size: integer(m.size, "size"), got: integer(m.got, "got"), ...(m.problem === undefined ? {} : { problem: text(m.problem, "problem") }) }
 }
-/** Hearing recordings on Fenir's computer. `languages`: codes of all that it knows. `mine`: what this person speaks, none until they said so. `fetching`: how far its download is, in bytes. */
-export type HearingState = { on: boolean; languages: string[]; mine: string[]; fetching?: { size: number; got: number }; problem?: string }
+/** One recording takes about 400 MB, and Fenir needs some too. */
+export const usualKeeps = 1000
+/** Hearing recordings on Fenir's computer. `languages`: codes of all that it knows. `mine`: what this person speaks, none until they said so. `fetching`: how far its download is, in bytes. `keeps`: how many MB of memory have to be free before a person's further recording begins, null for no limit. */
+export type HearingState = { on: boolean; languages: string[]; mine: string[]; keeps: number | null; fetching?: { size: number; got: number }; problem?: string }
 export function parseHearing(x: unknown): HearingState {
   const h = object(x, "hearing"), f = h.fetching === undefined ? undefined : object(h.fetching, "fetching"), codes = (y: unknown, name: string) => list(y, name, (c) => text(c, "language"))
-  return { on: h.on === true, languages: codes(h.languages, "languages"), mine: codes(h.mine, "mine"), ...(f ? { fetching: { size: integer(f.size, "size"), got: integer(f.got, "got") } } : {}), ...(h.problem === undefined ? {} : { problem: text(h.problem, "problem") }) }
+  return { on: h.on === true, languages: codes(h.languages, "languages"), mine: codes(h.mine, "mine"), keeps: h.keeps === undefined ? usualKeeps : h.keeps === null ? null : integer(h.keeps, "keeps", 1), ...(f ? { fetching: { size: integer(f.size, "size"), got: integer(f.got, "got") } } : {}), ...(h.problem === undefined ? {} : { problem: text(h.problem, "problem") }) }
 }
 /** Which Fenir is installed, null if it runs from its source. `owner`: what only the owner gets, and only of a release. */
 export type NewerState = { version: string | null; owner: null | {

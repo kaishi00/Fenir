@@ -8,7 +8,7 @@ import * as recordings from "./recordings.ts"
 
 test.use({ launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] }, permissions: ["microphone"] })
 const inChat = { signedIn: true, after: "POST /v1/chats", path: "/chat/chat-2" }
-const known: HearingState = { on: true, languages: ["yue", "zh-Hans", "en", "es", "de"], mine: ["en", "yue"] }
+const known: HearingState = { on: true, languages: ["yue", "zh-Hans", "en", "es", "de"], mine: ["en", "yue"], keeps: 1000 }
 const added = (page: Page) => page.getByRole("list", { name: "Files that go with it" })
 
 /** For a second. */
@@ -205,6 +205,23 @@ test("the owner turns writing out recordings off and on, and sees what is downlo
   await expect(page.getByText("Downloading, 20 of 80 MB.")).toBeVisible()
   await page.getByRole("switch", { name: "Write out what is said in recordings" }).click()
   await expect.poll(() => h.asked).toEqual([{ on: false }])
+})
+
+test("the owner says how much memory has to be free for more recordings at once, and takes that limit away", { tag: "@file.heard" }, async ({ page, open }) => {
+  const h = await hears(page, await open("files", { signedIn: true, after: "POST /v1/chats", path: "/settings/models" }))
+  await expect(page.getByText("More at once for one person: while 1,000 MB of memory are free")).toBeVisible()
+  await button(page, "Change this limit").click()
+  const field = page.getByLabel("MB that must be free for one more")
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue("1000")
+  await field.fill("0.5")
+  await button(page, "Save this limit").click()
+  await expect(problem(page)).toHaveText("This is a whole number from 1 on, or empty for no limit.")
+  await field.fill("")
+  await button(page, "Save this limit").click()
+  await expect(page.getByText("More at once for one person: no limit")).toBeVisible()
+  await expect(button(page, "Change this limit")).toBeFocused()
+  expect(h.asked).toEqual([{ keeps: null }])
 })
 
 test("with ten files in the box nothing is recorded, and it says why", { tag: "@chat.voice" }, async ({ page, open }) => {

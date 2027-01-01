@@ -24,7 +24,7 @@ function git(args: string[], env: Record<string, string> = {}, ok: number[] = [0
 }
 /** On Windows, "git" is a small program that starts the real one, which would go on when only the small one is ended. */
 let real: Promise<string> | undefined
-const program = (): Promise<string> => real ??= process.platform !== "win32" ? Promise.resolve("git") : git(["--exec-path"]).then((at) => path.join(at.trim(), "git.exe")).then((at) => (fs.existsSync(at) ? at : "git"))
+const program = (): Promise<string> => real ??= process.platform !== "win32" ? Promise.resolve("git") : git(["--exec-path"]).then((at) => path.join(at.trim(), "git.exe")).then((at) => (fs.existsSync(at) ? at : "git")).catch((e) => { real = undefined; throw e })
 /** What ends a search that goes on, by the request's number. */
 const ends = new Map<number, () => void>()
 /** Each line, or whatever `end` ends, as it comes. There can be any number of them, each of any length. */
