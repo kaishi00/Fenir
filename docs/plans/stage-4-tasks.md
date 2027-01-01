@@ -212,7 +212,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - **Fenir's own computer can be one of them** (Eric, 2027-01-01), for bots that may run commands outside the box there, which is the same setting as without SSH. It can be another account, such as root, so the page says what that means. A bot that stays in the box has no use of it, also where "always" was given before, and where Fenir and its commands have one account it can't be added. It is known by its SSH key, looked at when it is added and when another identity is confirmed.
 - **A command goes on there by itself** in `~/.fenir/commands/<its ID>`. Every connection tries to start it, and the folder `run` in there, which can be made only once, lets one start count. Its time limit is kept there too.
 - **Nothing is started again on a guess.** `sent.json` is written before anything goes there, with which start of the machine it was. If `run` is gone after that, though it was seen there or the machine started anew meanwhile, how it ended is unknown, and the person is asked. `run` is on the disk there before the command begins.
-- **A machine that is away ends nothing.** Fenir tries again, later each time. What wasn't sent begins once the machine is back, if the person still allows it. What was sent is picked up whenever that is. Only another identity ends it, or the person.
+- **A machine that is away ends nothing.** Fenir tries again, later each time. What wasn't sent begins once the machine is back, if the person still allows it: the runner asks the server again at that moment. What was sent is picked up whenever that is. Only another identity ends it, or the person.
 - **A stop stays** until the machine says that it is over there, also after Fenir started anew. The card says that it isn't confirmed. The person can stop waiting for it: then how it ended is unknown, and Fenir still goes on trying.
 - **A folder there goes only once its result is saved here.** If the connection is lost just then, the next command there removes it.
 - **A runner that comes back** gives such a command a new holder, which follows it. One that wasn't seen there yet could still start, so the server is asked first.
@@ -221,7 +221,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 
 ### Values
 
-Between two tries 1, 2, 4 seconds and so on, at most a minute, without an end. A connection on which the machine says nothing for a minute is made anew.
+Between two tries 1, 2, 4 seconds and so on, at most a minute, without an end. There the machine says something at least every ten seconds, and a connection that is silent for a minute is made anew. What the server allowed counts for the first five seconds, and after that it is asked again before anything begins.
 
 ### Left open
 

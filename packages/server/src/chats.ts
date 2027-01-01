@@ -32,7 +32,7 @@ type MessageRow = {
   account: string | null; model: string | null; state: string | null; problem: string | null; until: number | null; since: string | null; count: string | null; kept: string | null; did: string | null; card: string | null; said: string | null; written: number | null
 }
 /** Something that a tool did, as it is saved: without its text, so that nothing forgotten stays here. */
-export type DidId = { kind: Did["kind"]; id?: string; /** A file that a page gave, and not one that the bot wrote. */ page?: true }
+export type DidId = { kind: Did["kind"]; id?: string; /** A file that a page gave, and not one that the bot wrote. */ page?: true; /** One from the folder of its commands. */ folder?: true }
 
 export const nextN = (db: Db): number => db.prepare("UPDATE counter SET n = n + 1 RETURNING n").get()!.n as number
 /** What a chat does changed, so apps get it again. */

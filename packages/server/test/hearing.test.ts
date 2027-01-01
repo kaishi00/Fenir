@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
+import path from "node:path"
 import { createServer } from "node:http"
 import { once } from "node:events"
 import type { AddressInfo } from "node:net"
@@ -22,16 +23,16 @@ import { app, type Device } from "./app.ts"
 type Hearing = { languages: string[]; done: (part: number) => void; end: PromiseWithResolvers<Said>; signal: AbortSignal }
 /** Hears nothing by itself. Each recording waits in `all` until the test says what is in it. */
 function ears() {
-  const all: Hearing[] = [], opened: string[] = [], state = { silent: false, stills: [] as { at: number; wide: number; high: number; size: number }[] }
+  const all: Hearing[] = [], opened: string[] = [], state = { silent: false, asked: [] as number[][], stills: [] as { at: number; wide: number; high: number; size: number }[] }
   const hears: Hears = {
     languages: ["yue", "en", "de"], needs: () => [],
     hear(_, sound, languages, signal, done) { assert.ok(fs.existsSync(sound)); const end = Promise.withResolvers<Said>(); signal.addEventListener("abort", () => end.reject(signal.reason)); all.push({ languages, done, end, signal }); return end.promise },
   }
-  const o: Options = { first: true, free: () => 0, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent }, async look(_, from, to) { fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
+  const o: Options = { first: true, free: () => 0, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent }, async look(_, from, to, __, at) { if (at) state.asked.push(at); fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
   return { o, all, opened, state }
 }
 async function home(t: TestContext, more: Options = {}) {
-  const e = ears(), a = await app(t, { memory: true, hearing: { ...e.o, ...more } }), ana = a.person("Ana", "owner"), bot = a.bot(ana, "Fern")
+  const e = ears(), a = await app(t, { memory: true, hearing: { ...e.o, ...more }, more: [{ id: "seeing", name: "Seeing", sees: true, efforts: [] }] }), ana = a.person("Ana", "owner"), bot = a.bot(ana, "Fern")
   const get = async (id: string, d: Device = ana): Promise<KeptFile> => parseFile((await a.ok(d, "GET", `/v1/files/${id}`)).file)
   async function add(name: Parameters<typeof media>[0], voice = false, d: Device = ana): Promise<string> {
     const id = randomUUID(), bytes = media(name)
@@ -323,6 +324,47 @@ describe("a video that is sent", { tags: ["file.seen"] }, () => {
     await until("the words", async () => (await h.get(id)).heard?.state === "done")
     assert.equal(h.e.all.length, 1)
   })
+  test("a model that can see asks for more of it, one moment or several, for that answer only", async (t) => {
+    const h = await home(t), chat = await h.open(), other = await h.open(), has = () => h.a.ai.asked.at(-1)!.tools!.some((x) => x.name === "see_video")
+    const see = async (input: object, of = chat): Promise<string> => { h.a.ai.next.push({ name: "see_video", input }); await h.send(of, "Look closer", []); return (await h.a.answered(h.ana, of)).text }
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "seeing" } })
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${other}`, { model: { account: "stand-in", model: "seeing" } })
+    const id = await h.add("clip.webm")
+    await h.send(chat, "What happens?", [id])
+    ;(await h.nth(1)).end.resolve({ lines: [] })
+    await h.a.answered(h.ana, chat)
+    assert.ok(has())
+    h.e.state.stills = [{ at: 65, wide: 1280, high: 720, size: 4 }]
+    assert.match(await see({ name: "Clip.webm", from: "1:05" }), /The picture shows the video at 1:05\./)
+    assert.deepEqual([h.e.state.asked, h.a.ai.pictures.at(-1)!.map((p) => p.split(" ").slice(1))], [[[65]], [["image/jpeg", Buffer.from("xxxx").toString("base64")]]])
+    h.e.state.stills = [10, 12, 14].map((at, i) => ({ at, wide: 1544, high: 580, size: i ? 0 : 5 }))
+    assert.match(await see({ name: "clip.webm", from: 10, to: "0:20" }), /at 0:10, 0:12, 0:14, row by row/)
+    assert.deepEqual(h.e.state.asked[1], [10, 12, 14, 16, 18, 20])
+    h.e.state.stills = [0.999, 1.96, 2.5].map((at, i) => ({ at, wide: 1544, high: 580, size: i ? 0 : 5 }))
+    assert.match(await see({ name: "clip.webm", from: 0, to: 5 }), /at 0:01\.0, 0:02\.0, 0:02\.5, row by row/)
+    h.e.state.stills = []
+    assert.match(await see({ name: "clip.webm", from: "9:00" }), /no picture at that moment/)
+    assert.match(await see({ name: "other.webm", from: "0:01" }), /There is "clip\.webm"/)
+    assert.match(await see({ name: "clip.webm", from: "soon" }), /such as 1:05/)
+    const { disk } = h.db().prepare("SELECT disk FROM files WHERE id = ?").get(id)!
+    assert.deepEqual(fs.readdirSync(path.dirname(h.e.opened[0]!)).filter((f) => f.startsWith(disk as string) && f.endsWith(".glance")), [])
+    // It isn't offered where there is no video, nor to a model that may not see.
+    await h.send(other, "Hello", [])
+    await h.a.answered(h.ana, other)
+    assert.ok(!has())
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "stand-in" } })
+    await h.send(chat, "Hello", [])
+    await h.a.answered(h.ana, chat)
+    assert.ok(!has())
+    // One that was handed to a chat with its work is there too.
+    const third = await h.open()
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${third}`, { model: { account: "stand-in", model: "seeing" } })
+    h.db().prepare("INSERT INTO handed_files (chat, file) VALUES (?, ?)").run(third, id)
+    h.e.state.stills = [{ at: 65, wide: 1280, high: 720, size: 4 }]
+    assert.match(await see({ name: "clip.webm", from: "1:05" }, third), /The picture shows the video at 1:05\./)
+    assert.ok(has())
+  })
+
   test("one where nobody speaks is seen all the same, and heard in another language it isn't looked at again", async (t) => {
     const h = await home(t), chat = await h.open()
     h.e.state.stills = [{ at: 0.5, wide: 100, high: 100, size: 3 }]

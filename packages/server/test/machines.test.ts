@@ -214,7 +214,7 @@ describe("other machines", { skip }, () => {
     await h.add("Étage")
     for (const machine of ["", " ", 5]) assert.match(await h.run({ command: tally(h.tally), machine }), /"machine" is the name of one/)
     assert.equal(h.count(), 0)
-    assert.match(await h.run({ command: tally(h.tally), machine: "étage" }), /^exit 0/)
+    assert.match(await h.run({ command: tally(h.tally), machine: "étage", give: ["x"] }), /^exit 0[^]*No file was given\. This ran on Étage/)
     await assert.rejects(h.add("E\u0301TAGE"), /already/)
   })
 

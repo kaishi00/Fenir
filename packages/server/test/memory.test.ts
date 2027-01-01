@@ -340,9 +340,9 @@ test("a chat and a bot are deleted while their messages are being indexed", asyn
   h.chats.remove(a, chat)
   assert.ok((await search).passages.every((p) => p.chat === second.chat)) // it was looking when they went
   assert.ok((await h.memory.search(a, second.id, "persimmons")).passages.every((p) => p.chat === second.chat))
-  const count = (of: string) => Number(db.prepare(`SELECT count(*) AS n FROM ${of}`).get()!.n), leaving = () => count("to_unindex"), there = count("indexed")
+  const count = (of: string) => Number(db.prepare(`SELECT count(*) AS n FROM ${of}`).get()!.n), leaving = () => count("to_unindex"), there = count("indexed"), before = leaving()
   h.chats.removeBot(a, second.id, "Second")
-  assert.ok(there > 0 && leaving() >= there, "the delete doesn't wait for the index")
+  assert.ok(there > 0 && leaving() === before + there, "the delete doesn't wait for the index")
   h.say(a, first.chat, "Something about medlars") // it gets a place that none of the old words are in
   assert.equal((await h.memory.search(a, first.id, "medlars")).passages.length, 1)
   await until("the rest", () => !waiting() && !leaving())
