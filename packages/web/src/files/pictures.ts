@@ -10,7 +10,7 @@ import { store, useStore } from "../store.ts"
 /** A picture that is on this device, and how large it is. */
 export type Seen = { url: string; wide: number; high: number }
 type Made = { blob: Blob; wide: number; high: number }
-/** By the ID of the file. Null: it isn't here, and couldn't be had. */
+/** By the ID of the file, or where else in `/v1/` it is. Null: it isn't here, and couldn't be had. */
 const here = store<Record<string, Seen | null>>({})
 let whose = ""
 app.on(() => {
@@ -91,7 +91,7 @@ async function next(): Promise<void> {
   try {
     let made: Made | undefined = await saves.pictureOf(id).catch(() => undefined)
     if (!made) {
-      const r = await fetch(`/v1/files/${id}/picture`, { priority: "low", signal: AbortSignal.timeout(120_000) } as RequestInit)
+      const r = await fetch(id.includes("/") ? `/v1/${id}` : `/v1/files/${id}/picture`, { priority: "low", signal: AbortSignal.timeout(120_000) } as RequestInit)
       if (!r.ok) { again = r.status >= 500; throw new Error() }
       const blob = await r.blob(), size = await createImageBitmap(blob)
       made = { blob, wide: size.width, high: size.height }
@@ -108,6 +108,11 @@ async function next(): Promise<void> {
 let on = line.get().on
 line.on(() => { const was = on; on = line.get().on; if (on && !was && Object.values(here.get()).includes(null)) here.set(Object.fromEntries(Object.entries(here.get()).filter(([, s]) => s))) })
 
+/** Tries again to get one that couldn't be had. */
+export function again(id: string): void {
+  const { [id]: was, ...rest } = here.get()
+  if (was === null) here.set(rest)
+}
 /** Undefined until it is there. `near`: whether it is worth having now. */
 export function usePicture(id: string | null, near: boolean): Seen | null | undefined {
   const s = useStore(here, (h) => (id === null ? undefined : h[id]))

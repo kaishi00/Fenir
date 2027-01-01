@@ -25,4 +25,5 @@ export function forgetMade(db: Db, message: string): void {
   const { model } = db.prepare("SELECT model FROM messages WHERE id = ?").get(message)!
   for (const t of turns) if (t.changed) db.prepare("UPDATE parts SET kept = ? WHERE message = ? AND nr = ?").run(keptAs(String(model), t.text, null, t.calls), message, t.nr)
   db.prepare("UPDATE messages SET kept = NULL WHERE id = ?").run(message)
+  db.prepare("DELETE FROM thoughts WHERE message = ?").run(message)
 }
