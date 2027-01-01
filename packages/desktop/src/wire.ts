@@ -1,5 +1,6 @@
 // How one bot's pages in the app are driven: as if they were a browser of their own, over Electron's own way into a
 // page. So no port is open that another program could use, and who drives one bot's pages can't see another's.
+import { setTimeout as pause } from "node:timers/promises"
 import type { Session, WebContents } from "electron"
 
 type Message = { id?: number; method?: string; params?: Record<string, unknown>; sessionId?: string; result?: unknown; error?: { message: string } }
@@ -13,12 +14,16 @@ export function openWire(own: Session, create: () => Promise<WebContents>) {
   const say = (m: Message) => { if (!closed) over.onmessage?.(m) }
   const attached = (p: One, sessionId: string, opener?: One) => say({ method: "Target.attachedToTarget", params: { sessionId, targetInfo: info(p, opener), waitingForDebugger: false } })
 
+  /** What draws for the pages can take seconds to start on a busy computer. Until then they lose every key, and nothing can be clicked. If it never does, they can still be read. */
+  const drawn = (c: WebContents) => Promise.race([c.executeJavaScript("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(0))))").catch(() => {}), pause(30_000, undefined, { ref: false })])
+
   async function add(contents: WebContents, opener?: WebContents): Promise<One> {
     const d = contents.debugger
     d.attach("1.3")
     const { targetInfo } = await d.sendCommand("Target.getTargetInfo") as { targetInfo: { targetId: string } }, { frameTree } = await d.sendCommand("Page.getFrameTree") as { frameTree: { frame: { id: string } } }
     // A bot types and clicks also while the person is in another window or page.
     await d.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true })
+    if (!opener) await drawn(contents) // what another page opened, draws as that one does
     const p: One = { contents, target: targetInfo.targetId, frame: frameTree.frame.id, sessions: [`page-${++n}`], children: new Set() }
     pages.set(contents, p)
     d.on("message", (_, method, params, sessionId) => {
