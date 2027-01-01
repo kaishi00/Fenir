@@ -1,10 +1,10 @@
 // The look each person picked. It stays on this device, and nobody else sees it.
-import { kept, store } from "../store.ts"
+import { kept, media, store } from "../store.ts"
 import { colorsOf, firstLook, paint, readLook, type Look } from "./schemes.ts"
 
 export const look = store<Look>(firstLook)
 
-const light = matchMedia("(prefers-color-scheme: light)")
+const light = media("(prefers-color-scheme: light)")
 export const isLight = (l: Look) => l.brightness === "light" || (l.brightness === "auto" && light.matches)
 /** The two colors that the moving mark is drawn in, and undefined for Fenir's own. */
 export function inkOf(l: Look): { turn: string; work: string } | undefined {
@@ -41,4 +41,4 @@ function put(): void {
   if (owner) kept.set("fenir.paint", JSON.stringify({ brightness: l.brightness, corners: l.corners, ...colors }))
   else kept.drop("fenir.paint")
 }
-light.addEventListener("change", () => { look.set({ ...look.get() }); put() }) // the pictures of the schemes and the mark follow too
+light.on(() => { look.set({ ...look.get() }); put() }) // the pictures of the schemes and the mark follow too
