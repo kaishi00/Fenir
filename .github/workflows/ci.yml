@@ -46,9 +46,13 @@ jobs:
       - id: changed
         if: github.event_name == 'push' || github.event_name == 'pull_request' && github.base_ref == 'main'
         continue-on-error: true
+        env:
+          # What main was before this push, which can bring several commits. A PR is compared with main.
+          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
+          if [ -n "$BEFORE" ]; then git fetch --quiet --no-tags --depth=1 origin "$BEFORE"; fi
+          changed=$(git diff --no-renames --name-only "${BEFORE:-HEAD^1}" HEAD)
           other=$(grep -vE '^(README|CONTRIBUTING|CLAUDE|SECURITY)\.md$|^docs/.+\.md$|^opencode\.json$|^\.github/(pull_request_template\.md|workflows/(ci-rerun|contributor-label|opencode-review)\.yml)$' <<<"$changed" || true)
           if [ -n "$changed" ] && [ -z "$other" ]; then
             echo "tests=no" >> "$GITHUB_OUTPUT"
