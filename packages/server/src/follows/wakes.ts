@@ -13,17 +13,18 @@ import type { Meaning } from "../memory/meaning.ts"
 import type { Models } from "../models.ts"
 import { askedBefore, gotOutside, markOf } from "../outside.ts"
 import { takeBack } from "../schedules/store.ts"
+import { clockIn } from "../schedules/times.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import type { Tasks, Wakes } from "../tasks.ts"
 import { asksNoMore, asksThere, comesAt, fail, finishedIn, isExact, isStale, newsFor, outcomeOf, rest, settle, spaced, tried, wakeOf, type Wake } from "./look.ts"
 import { finishTool, isPlan, isWake, mayUse } from "./is.ts"
 import { isUnsure, newestSaid, packOf, sinceOf } from "./pack.ts"
 import { codeOf, followsUp, openIn, rowOf, type FollowRow } from "./store.ts"
-import { dayMs } from "./when.ts"
+import { dayMs, hourMs } from "./when.ts"
 
-// No number of looks or of tasks ends this work. What does: the same once more, looks that bring nothing new (see `spaced`), tasks that fail again and again, a person's
+// No number of looks or of tasks ends this work. What does: the same once more, looks that bring nothing new (see `spaced`), a person's
 // Stop, and the tokens that the person lets any of their tasks use, which they can change or leave open.
-/** Tasks for one thing that failed in a row. */
+/** Once so many tasks for one thing failed in a row, the next waits an hour, then 2, 4 and so on, up to a day. */
 const failsInARow = 2
 /** After something went wrong on the server. */
 const againMs = 10 * 60_000
@@ -218,14 +219,16 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
         const id = transaction(db, () => {
           const follow = db.prepare("SELECT follow FROM wake_items WHERE wake = ?").all(chat).map((i) => i.follow as string).find((f) => codeOf(f) === code)
           if (!follow) throw new Refused(`There is no "${code}" here.`)
-          const f = rowOf(db, follow), before = db.prepare(`SELECT h.at, ${opened} AS open, t.state, (SELECT by FROM task_states WHERE chat = t.chat ORDER BY nr DESC LIMIT 1) AS by FROM helps h JOIN tasks t ON t.chat = h.task WHERE h.follow = ? AND h.wake <> '' ORDER BY h.at DESC`).all(follow) as { at: number; open: number; state: string; by: string }[]
+          const f = rowOf(db, follow), before = db.prepare(`SELECT h.at, ${opened} AS open, t.state, t.ended, (SELECT by FROM task_states WHERE chat = t.chat ORDER BY nr DESC LIMIT 1) AS by FROM helps h JOIN tasks t ON t.chat = h.task WHERE h.follow = ? AND h.wake <> '' ORDER BY h.at DESC`).all(follow) as { at: number; open: number; state: string; ended: number | null; by: string }[]
           if (f.state !== "open" && f.state !== "told") throw new Refused("This is closed, so nothing is wanted for it.")
           if (db.prepare("SELECT version FROM wake_items WHERE wake = ? AND follow = ?").get(chat, follow)!.version !== f.version) return newsFor(db, w, false)!
           const id = idOf(chat, follow, before.length)
           if (before.some((h) => h.open)) throw new Refused("A task for this is under way already.")
           const theirs = before.length ? db.prepare("SELECT 1 FROM follow_sources s JOIN messages m ON m.id = s.message WHERE s.follow = ?1 AND m.sender = 'person' AND m.created > ?2 UNION SELECT 1 FROM wake_items i, json_each(i.since) s JOIN messages m ON m.id = s.value WHERE i.wake = ?3 AND i.follow = ?1 AND m.created > ?2").get({ 1: follow, 2: before[0]!.at, 3: chat }) !== undefined : true
           if (!theirs && before[0]!.state === "stopped" && before[0]!.by === "person") throw new Refused("The person stopped the task for this, so start another only once they want that.")
-          if (!theirs && before.length >= failsInARow && before.slice(0, failsInARow).every((h) => h.state === "failed")) throw new Refused(`The last ${failsInARow} tasks for this failed. Tell the person what is in the way instead.`)
+          const worked = before.findIndex((h) => h.state !== "failed"), failed = worked < 0 ? before.length : worked
+          const from = failed < failsInARow ? 0 : (before[0]!.ended ?? before[0]!.at) + Math.min(dayMs, hourMs * 2 ** (failed - failsInARow))
+          if (!theirs && from > now()) throw new Refused(`The last ${failed} tasks for this failed, so another can begin from ${clockIn(from, zoneNow(db))} on. Look again then, and tell the person what is in the way if it helps them.`)
           if (!theirs && !(typeof input.new === "string" && input.new.trim())) throw new Refused('You started a task for this before. Say in "new" what is new since then, or leave it.')
           const { model: usual, parent } = { model: tasks.modelFor(a, w.bot) ?? choiceOf(findBot(db, w.bot)), parent: db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat)!.parent as string }
           const allowed = usual && mayUse(db, w.bot, usual.account) ? usual : chats.modelOf(a, chat)
