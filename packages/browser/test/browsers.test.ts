@@ -487,13 +487,14 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
   })
 
   test("a name is hidden as soon as it is known to be secret, and a browser with files waiting isn't stopped for another", async (t) => {
-    const p = await person(t, (q, r) => { if (q.url!.startsWith("/f")) return void r.setHeader("content-disposition", "attachment; filename=walnut-42.txt").end("x"); r.end(`<a href=/f>Get</a><script>setTimeout(() => document.body.insertAdjacentHTML("beforeend", "<input type=password value=walnut-42>"), 1500)</script>`) }, { most: 1, restMs: 0 }), b = p.browsers
+    const p = await person(t, (q, r) => { if (q.url!.startsWith("/f")) return void r.setHeader("content-disposition", "attachment; filename=walnut-42.txt").end("x"); r.end(`<a href=/f>Get</a><button onclick='document.body.insertAdjacentHTML("beforeend", "<input type=password value=walnut-42>")'>Sign in</button>`) }, { most: 1, restMs: 0 }), b = p.browsers
     const { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     const early = await b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Get/), page: page!.number })
     assert.deepEqual(early.files?.map((f) => f.name), ["walnut-42.txt"])
     const other = new AbortController(), waits = b.act("mira", "c2", { do: "open", address: "http://site.test/" }, other.signal)
     await pause(1500)
-    assert.deepEqual((await b.act("nova", "c1", { do: "read" })).files?.map((f) => f.name), ["[hidden].txt"])
+    const now = (await b.act("nova", "c1", { do: "read" })).page!, late = await b.act("nova", "c1", { do: "click", ref: ref(now.text, /Sign in/), page: now.number })
+    assert.deepEqual(late.files?.map((f) => f.name), ["[hidden].txt"])
     assert.deepEqual(await b.take("nova", "c1", early.files![0]!.id, async () => {}), ["walnut-42"], "what must not be read in it")
     assert.equal((await waits).done, "yes")
   })
