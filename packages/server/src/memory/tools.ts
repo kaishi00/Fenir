@@ -51,7 +51,8 @@ const described = {
   },
 }
 
-function given(input: Record<string, unknown>, name: string): string | undefined {
+/** A text that a tool was given, if it was. */
+export function given(input: Record<string, unknown>, name: string): string | undefined {
   const v = input[name]
   if (v === undefined || v === null || v === "") return undefined
   if (typeof v !== "string") throw new Refused(`"${name}" has to be a text.`)
@@ -89,7 +90,7 @@ export function answersOne(db: Db, chat: string, is: (message: string) => boolea
 const saidAt = (db: Db, message: string) => db.prepare("SELECT created FROM messages WHERE id = ?").get(message)?.created as number | undefined
 
 /** The last message of the person in this chat that has these words. Words from longer ago than 500 of them count as noticed. */
-function saidIn(db: Db, chat: string, words: string | undefined, is = quoted): string | undefined {
+export function saidIn(db: Db, chat: string, words: string | undefined, is = quoted): string | undefined {
   if (words === undefined) return undefined
   const read = readable(db)
   for (const m of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 500").iterate(chat)) if (is(read(m.id as string, m.text as string), words)) return m.id as string
@@ -154,7 +155,7 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
 
   return [
     {
-      ...described.search_memory,
+      ...described.search_memory, work: "learning", reads: true,
       async run(a, chat, input, signal) {
         const { bot } = chats.get(a, chat), code = given(input, "around"), words = given(input, "words")
         if (code === undefined && words === undefined) throw new Refused("Say which words to look for.")
@@ -162,7 +163,7 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
       },
     },
     {
-      ...described.remember,
+      ...described.remember, work: "learning", reads: false,
       as: (a, chat) => (notices(chats.open(a), chats.get(a, chat).bot) ? {} : whenAsked),
       async run(a, chat, input, signal) {
         const { bot } = chats.get(a, chat), db = chats.open(a), now = writing(db, chat)

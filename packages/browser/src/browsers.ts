@@ -491,8 +491,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   // What the bot reads
 
   /** What the page's fields hold that nobody may read. False if a part of the page didn't answer. */
-  async function gather(b: Browser, page: Page, focused = false): Promise<boolean> {
-    const all = await Promise.all(page.frames().map((f) => Promise.race([f.evaluate(valuesIn, focused).catch(() => f.isDetached() ? [] : undefined), pause(1500)])))
+  async function gather(b: Browser, page: Page, focused = false, ms = 1500): Promise<boolean> {
+    const all = await Promise.all(page.frames().map((f) => Promise.race([f.evaluate(valuesIn, focused).catch(() => f.isDetached() ? [] : undefined), pause(ms)])))
     for (const values of all) if (values) secretsOf(b.bot).add(...values)
     return all.every((v) => v !== undefined)
   }
@@ -526,14 +526,14 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     }
   }
 
-  /** What stands on the page that nobody may read, to be painted over. `same`: whether that is so a moment later too. Undefined if a part of the page didn't answer. */
+  /** What stands on the page that nobody may read, to be painted over. `same`: whether that is so a moment later too. Undefined if a part of the page didn't answer. On a busy computer that takes seconds for what is done at once otherwise. */
   async function covers(b: Browser, page: Page): Promise<{ over: Locator[]; same: string } | undefined> {
     const s = secretsOf(b.bot)
-    if (!await gather(b, page)) return
+    if (!await gather(b, page, false, actMs)) return
     const over: Locator[] = [], same: unknown[] = [], finds = placesOf(page.context())
     for (const f of page.frames()) {
       // The page tells what it has, and never hears what is looked for.
-      const found = await Promise.race([f.locator(`${finds}=all`).evaluateAll(wordsIn).catch(() => f.isDetached() ? [] : undefined), pause(1500)])
+      const found = await Promise.race([f.locator(`${finds}=all`).evaluateAll(wordsIn).catch(() => f.isDetached() ? [] : undefined), pause(actMs)])
       if (!found) return
       const hides = (text: string) => text !== "" && s.hide(text) !== text, has = found.map(([text]) => hides(text)), also: number[] = []
       // In a long text, one can stand in several elements next to each other.

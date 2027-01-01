@@ -3,7 +3,7 @@
 const word = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.subarray(from, to))
 /** Such as "audio/mpeg", or undefined for anything else. Some kinds hold sound or video alike, and only a look at the rest tells which: those are said to be video, and Ogg to be sound. */
 export function mediaOf(b: Uint8Array): string | undefined {
-  if (word(b, 4, 8) === "ftyp") {
+  if (b[0] === 0 && b[1] === 0 && word(b, 4, 8) === "ftyp") { // its size is before it, which no text begins with
     const brand = word(b, 8, 12)
     if (/^(?:hei[cxms]|hev[cxms]|mif1|msf1|avi[fs])$/.test(brand)) return undefined // a picture
     return brand === "qt  " ? "video/quicktime" : /^M4[AB] $/.test(brand) ? "audio/mp4" : "video/mp4"

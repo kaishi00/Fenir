@@ -2,6 +2,7 @@
 // they happen: the server's folder gets what the server puts there, and what may replace programs does the rest by itself.
 //   node scripts/stage4/try-update.ts key <folder>               gives an unpacked release a key of its own, before it is packed
 //   node scripts/stage4/try-update.ts go <folder> <scratch>      with that release installed: one that doesn't start, one that does, and three that were cut off
+// A change that has nothing to do with updates only tries one that works. CI does all of it every day, and before a release.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createPrivateKey, generateKeyPairSync } from "node:crypto"
@@ -39,17 +40,34 @@ if (what === "key") {
     const at = execFileSync("powershell.exe", ["-NoProfile", "-Command", "(Get-ScheduledTask -TaskPath '\\Fenir\\' -TaskName Server).Actions[0].WorkingDirectory"], { encoding: "utf8" }).trim()
     return (JSON.parse(fs.readFileSync(path.join(at, "release.json"), "utf8")) as { version: string }).version
   }
-  async function update(version: string, breaks: boolean, by = key, now = true): Promise<string> {
-    const files = path.join(scratch!, `files-${version}`), name = `fenir-${version}-${system}`, folder = path.join(scratch!, name)
-    fs.mkdirSync(files, { recursive: true })
-    fs.cpSync(release!, folder, { recursive: true, verbatimSymlinks: true })
-    fs.rmSync(path.join(folder, "node_modules", "@fenir"), { recursive: true, force: true }) // made by installing it on Windows
+  const packed = new Set<string>()
+  let folder = "" // one copy of the release, which becomes each version in turn
+  /** The same release as another version, packed once. Packs little, since that took longer than all the rest. */
+  async function pack(version: string, breaks: boolean, files: string, file: string): Promise<void> {
+    const to = path.join(scratch!, `fenir-${version}-${system}`), main = "packages/server/src/main.ts", from = performance.now()
+    if (folder) for (let tries = 0; ; tries++) {
+      try { fs.renameSync(folder, to); break } catch (e) {
+        if (!windows || tries === 30) throw e // what looks for viruses there still has a file open
+        await new Promise((r) => setTimeout(r, 1000))
+      }
+    } else {
+      fs.cpSync(release!, to, { recursive: true, verbatimSymlinks: true })
+      fs.rmSync(path.join(to, "node_modules", "@fenir"), { recursive: true, force: true }) // made by installing it on Windows
+    }
+    folder = to
     fs.writeFileSync(path.join(folder, "release.json"), fs.readFileSync(path.join(release!, "release.json"), "utf8").replace(/"version":\s*"[^"]*"/, `"version":"${version}"`))
-    if (breaks) fs.appendFileSync(path.join(folder, "packages/server/src/main.ts"), '\nif (process.argv.includes("serve")) throw new Error("broken on purpose")\n')
-    const file = `${name}.${windows ? "zip" : "tar.xz"}`
-    execFileSync(windows ? path.join(process.env.SystemRoot!, "System32", "tar.exe") : "tar", [windows ? "-acf" : "-cJf", path.join(files, file), "-C", scratch!, name], { env: { ...process.env, XZ_OPT: "-0" } })
-    fs.rmSync(folder, { recursive: true, force: true })
+    fs.writeFileSync(path.join(folder, main), fs.readFileSync(path.join(release!, main), "utf8") + (breaks ? '\nif (process.argv.includes("serve")) throw new Error("broken on purpose")\n' : ""))
+    fs.mkdirSync(files, { recursive: true })
+    // Only Linux' tar hears XZ_OPT.
+    const how = windows ? ["--options", "zip:compression-level=1", "-acf"] : process.platform === "darwin" ? ["--options", "xz:compression-level=0", "-cJf"] : ["-cJf"]
+    execFileSync(windows ? path.join(process.env.SystemRoot!, "System32", "tar.exe") : "tar", [...how, path.join(files, file), "-C", scratch!, path.basename(folder)], { env: { ...process.env, XZ_OPT: "-0 -T0" } })
     await list(version, "abc", files)
+    packed.add(version)
+    console.log(`${version}: packed in ${((performance.now() - from) / 1000).toFixed()} s`)
+  }
+  async function update(version: string, breaks: boolean, by = key, now = true): Promise<string> {
+    const files = path.join(scratch!, `files-${version}`), file = `fenir-${version}-${system}.${windows ? "zip" : "tar.xz"}`
+    if (!packed.has(version)) await pack(version, breaks, files, file)
     const of = fs.readFileSync(path.join(files, "fenir.json"), "utf8"), before = said()?.at, wanted = path.join(files, "wanted.json")
     fs.writeFileSync(wanted, JSON.stringify({ version, file, now, of, signature: signed(of, by) })) // what `ask` in apply.ts writes
     put(path.join(files, file), file)
@@ -104,8 +122,20 @@ if (what === "key") {
   }
   /** What was saved before the first of them is there after each. */
   const stays = () => change(`if (!open("server.db").prepare("SELECT 1 FROM settings WHERE name = 'update-hours'").get()) throw new Error("What was saved is gone")`)
+  /** Whether what GitHub tests here could break more about an update than whether it works at all. If that can't be told, it could. */
+  function matters(): boolean {
+    if (!["pull_request", "push"].includes(process.env.GITHUB_EVENT_NAME ?? "")) return true
+    try {
+      return /^(packages\/server\/src\/(newer\/|storage\.ts)|scripts\/(setup|release|stage4)\/|\.github\/workflows\/ci\.yml)/m.test(execFileSync("git", ["diff", "--name-only", "HEAD^1", "HEAD"], { encoding: "utf8" }))
+    } catch { return true }
+  }
   const was = installed(), people = (await house()).setUp
-  try {
+  async function one(): Promise<void> {
+    assert.equal(await update("0.0.7", false), "installed")
+    assert.deepEqual([installed(), (await house()).setUp], ["0.0.7", people])
+    console.log("Only one update was tried, since nothing about updates changed. CI tries all of them every day.")
+  }
+  async function all(): Promise<void> {
     assert.equal(await update("0.0.2", false, generateKeyPairSync("ed25519").privateKey), "failed") // someone else's signature
     assert.equal(installed(), was)
     assert.equal(await update("0.0.2", false, key, false), "work") // nobody asked for it in this server, and by itself is off
@@ -138,8 +168,9 @@ if (what === "key") {
     assert.equal(await update("0.0.7", false), "installed")
     assert.deepEqual([installed(), (await house()).setUp, inside("aside").length], ["0.0.7", people, aside + 1])
     stays()
-  } catch (e) {
+  }
+  try { await (matters() ? all() : one()) } catch (e) {
     try { console.log(windows ? fs.readFileSync(path.join(place, "log.txt"), "utf8") : execFileSync("sudo", ["cat", path.join(place, "log.txt")], { encoding: "utf8" })) } catch { /* there is none */ }
     throw e
-  }
+  } finally { if (folder) fs.rmSync(folder, { recursive: true, force: true }) }
 }

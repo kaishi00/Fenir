@@ -17,6 +17,8 @@ import type { Me } from "../me.ts"
 import { arrive, move } from "../motion.ts"
 import { pathOf, places, type Place } from "../places.ts"
 import { Settings } from "../settings/settings.tsx"
+import { SkillPage } from "../skills/one.tsx"
+import { Skills } from "../skills/page.tsx"
 import { useStore } from "../store.ts"
 import { forward, say } from "../words.ts"
 import { Home } from "./home.tsx"
@@ -27,7 +29,7 @@ import { keepSpot, keyOf, placeIn, spotOf, use, type Pane as Open } from "./tabs
 import { Top } from "./top.tsx"
 
 /** How deep a page lies: what opens from another comes in from the right, and going back leads left. */
-const depth = (p: Place) => (p.id === "home" ? 0 : p.id === "inbox" ? 1 : p.id === "chats" ? 2 : p.id === "files" ? 3 : p.id === "settings" ? 10 + places.find((x) => x.id === "settings")!.tabs.findIndex((t) => t.id === p.tab) : p.id === "memory" || (p.id === "soon" && p.schedule) ? 6 : 5)
+const depth = (p: Place) => (p.id === "home" ? 0 : p.id === "inbox" ? 1 : p.id === "chats" ? 2 : p.id === "files" ? 3 : p.id === "settings" ? 10 + places.find((x) => x.id === "settings")!.tabs.findIndex((t) => t.id === p.tab) : p.id === "memory" || (p.id === "soon" && p.schedule) ? 6 : p.id === "skills" ? 7 : p.id === "skill" ? 8 : 5)
 /** The bot whose place it is: a chat, a new session and what a bot remembers are in its color. */
 export const botOf = (a: App, p: Place) => (p.id === "chat" ? a.data.bots[chatIn(a, p.chat)?.bot ?? ""] : p.id === "memory" ? a.data.bots[p.bot] : p.id === "new" ? (p.bot && a.data.bots[p.bot]) || inOrder(a.data.bots)[0] : undefined)
 
@@ -56,7 +58,7 @@ export function Pane({ of, nr, on, two, tabbed, me, panel, told }: { of: Open; n
     {tabbed && <Tabs of={of} nr={nr} />}
     {now.id !== "settings" && <header className={its ? "top its" : "top"}><div className={wide}><Top now={now} chat={chat} bot={bot} open={panel} tabbed={tabbed} /></div></header>}
     <div className="scroll" ref={page} onScroll={small} tabIndex={now.id === "chat" ? 0 : undefined} {...(now.id === "chat" ? { role: "region", "aria-label": two ? say("Chat: {title}", { title: name }) : say("Chat", "the messages of one") } : {})}><div className={wide} key={pathOf(now).replace(/^\/(new|settings).*/, "$1")}>
-      {now.id === "home" ? <Home me={me} /> : now.id === "settings" ? <Settings tab={now.tab} me={me} /> : now.id === "chat" ? <Chat id={now.chat} /> : now.id === "new" ? <New bot={now.bot} /> : now.id === "bot" ? <Make /> : now.id === "files" ? <Files me={me} /> : now.id === "memory" ? <WhatItRemembers id={now.bot} /> : now.id === "soon" ? now.schedule ? <OneSchedule id={now.schedule} /> : <ComingUp /> : now.id === "inbox" ? <Inbox /> : <div className="as-page"><Beside now={now} /></div>}
+      {now.id === "home" ? <Home me={me} /> : now.id === "settings" ? <Settings tab={now.tab} me={me} /> : now.id === "chat" ? <Chat id={now.chat} /> : now.id === "new" ? <New bot={now.bot} /> : now.id === "bot" ? <Make /> : now.id === "files" ? <Files me={me} /> : now.id === "memory" ? <WhatItRemembers id={now.bot} /> : now.id === "skills" ? <Skills /> : now.id === "skill" ? <SkillPage at={now.skill} /> : now.id === "soon" ? now.schedule ? <OneSchedule id={now.schedule} /> : <ComingUp /> : now.id === "inbox" ? <Inbox /> : <div className="as-page"><Beside now={now} /></div>}
     </div></div>
     <div className="dock"><div className={wide}><div className="home-main">{told}{chat && bot && <Taken chat={chat.id} bot={bot} />}{writes && <Composer place={now} nr={nr} {...(two ? { to: name } : {})} />}</div></div></div>
   </div>

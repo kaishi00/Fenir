@@ -2,14 +2,15 @@
 // function takes an Access, and what is done for a bot names it too, so no bot
 // finds what only another one has. Fenir never turns off, merges or deletes a
 // skill by itself.
-import type { Skill, SkillFile, SkillLook, SkillVersion, SkillWhole } from "@fenir/protocol"
+import { saying, type Skill, type SkillFile, type SkillLook, type SkillVersion, type SkillWhole } from "@fenir/protocol"
 import { findBot } from "../bots.ts"
 import type { Chats } from "../chats.ts"
-import { Refused } from "../commands.ts"
+import { HasSecret, Refused } from "../commands.ts"
 import { looksSecret } from "../memory/secrets.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
-import { headerOf, written, type Header } from "./header.ts"
+import { changedIn } from "./changed.ts"
+import { headerOf, rewritten, written, type Header } from "./header.ts"
 import { fitsNow, needsOf, type Needs } from "./needs.ts"
 import { BadZip, clash, safePath, samePath, unzip, zipped, type File, type Most } from "../zip.ts"
 
@@ -49,11 +50,11 @@ function tidy(all: File[]): File[] {
   const around = files.some((f) => f.path === main) ? undefined : files[0]?.path.split("/", 1)[0]
   if (around !== undefined && files.every((f) => f.path.startsWith(`${around}/`))) files = files.map((f) => ({ ...f, path: f.path.slice(around.length + 1) }))
   if (!files.some((f) => f.path === main)) throw new Refused("There is no SKILL.md at the top of this. Each skill is a folder with a file of that name.")
-  if (files.length > most.files) throw new Refused(`A skill has at most ${most.files} files. This has ${files.length}.`)
-  if (files.reduce((n, f) => n + f.data.length, 0) > most.bytes) throw new Refused(`A skill has at most ${most.bytes / 2 ** 20} MB.`)
+  if (files.length > most.files) throw new Refused(saying("A skill has at most {most} files. This has {n}.", { most: most.files, n: files.length }))
+  if (files.reduce((n, f) => n + f.data.length, 0) > most.bytes) throw new Refused(saying("A skill has at most {most} MB.", { most: most.bytes / 2 ** 20 }))
   const long = files.find((f) => f.path.length > longestPath), twice = clash(files.map((f) => f.path))
-  if (long) throw new Refused(`A path in a skill has at most ${longestPath} characters. This is longer: ${JSON.stringify(long.path.slice(0, 80))}.`)
-  if (twice !== undefined) throw new Refused(`This holds ${JSON.stringify(twice.slice(0, 80))} twice.`)
+  if (long) throw new Refused(saying("A path in a skill has at most {most} characters. This is longer: {path}.", { most: longestPath, path: JSON.stringify(long.path.slice(0, 80)) }))
+  if (twice !== undefined) throw new Refused(saying("This holds {path} twice.", { path: JSON.stringify(twice.slice(0, 80)) }))
   return files.sort((a, b) => (a.path === main ? -1 : b.path === main ? 1 : a.path < b.path ? -1 : 1))
 }
 
@@ -63,9 +64,9 @@ function read(files: File[]): Read {
   if (!h) throw new Refused("The SKILL.md has no header. It begins with a line of three dashes, then the name and the description, then three dashes again.")
   const name = h.name?.normalize("NFC") ?? "", description = h.description?.normalize("NFC") ?? ""
   if (!name) throw new Refused("The SKILL.md doesn't say a name.")
-  if (name.length > most.name || /[\p{Cc}\u2028\u2029]/u.test(name)) throw new Refused(`A skill's name is one line of at most ${most.name} characters.`)
+  if (name.length > most.name || /[\p{Cc}\u2028\u2029]/u.test(name)) throw new Refused(saying("A skill's name is one line of at most {most} characters.", { most: most.name }))
   if (!description) throw new Refused("The SKILL.md has no description. Without one, no bot would know when to use it.")
-  if (description.length > most.description) throw new Refused(`A skill's description has at most ${most.description.toLocaleString("en-US")} characters. This has ${description.length.toLocaleString("en-US")}.`)
+  if (description.length > most.description) throw new Refused(saying("A skill's description has at most {most, number} characters. This has {n, number}.", { most: most.description, n: description.length }))
   return { name, description, compatibility: h.compatibility ?? null, also: h.also, needs: needsOf(h, h.body, files.map((f) => f.path)), tokens: estimate(h.body), body: h.body }
 }
 
@@ -98,15 +99,15 @@ function find(db: Db, skill: string): Row {
 /** The bots of these that have another one of this name. A name that differs only in its case is the same to a person. */
 const taken = (db: Db, name: string, bots: string[], but: string | null): string[] => {
   const has = db.prepare("SELECT s.name FROM skills s JOIN skill_bots b ON b.skill = s.id WHERE b.bot = ? AND s.id IS NOT ?")
-  return bots.filter((bot) => has.all(bot, but).some((r) => samePath(r.name as string) === samePath(name)))
+  return bots.filter((bot) => has.all(bot, but).some((r) => sameName(r.name as string, name)))
 }
 function free(db: Db, name: string, bots: string[], but: string | null): void {
   const [bot] = taken(db, name, bots, but)
-  if (bot !== undefined) throw new Refused(`${findBot(db, bot).name} already has a skill called ${name}. Change that one, or give this another name.`)
+  if (bot !== undefined) throw new Refused(saying("{bot} already has a skill called {name}. Change that one, or give this another name.", { bot: findBot(db, bot).name, name }))
 }
 
-/** `by`: who did it. `anyway`: also with something that looks like a password. */
-export type Change = { by: SkillVersion["by"]; anyway?: boolean | undefined }
+/** `by`: who did it. `anyway`: also with something that looks like a password. `also`: what else is saved with it, if it changes anything. */
+export type Change = { by: SkillVersion["by"]; anyway?: boolean | undefined; also?: ((saved: Skill) => void) | undefined }
 
 /** Saves its files as the next version, and what they say. Only what changed is saved again. */
 function save(db: Db, skill: string, files: File[], r: Read, by: Change["by"], now: number): void {
@@ -126,13 +127,15 @@ function save(db: Db, skill: string, files: File[], r: Read, by: Change["by"], n
   db.prepare("DELETE FROM skill_versions WHERE skill = ?1 AND version <= ?2 AND NOT (version = 1 AND ?3)").run({ 1: skill, 2: version - mostVersions, 3: Number(origin === "imported") })
   db.prepare("DELETE FROM skill_files AS f WHERE skill = ? AND NOT EXISTS (SELECT 1 FROM skill_versions v WHERE v.skill = f.skill AND v.version >= f.since AND (f.until IS NULL OR v.version < f.until))").run(skill)
 }
+/** Whether two names are one to a person. */
+export const sameName = (a: string, b: string): boolean => samePath(a) === samePath(b)
 const same = (a: File[], b: File[]) => { const by = new Map(b.map((f) => [f.path, f.data])); return a.length === b.length && a.every((f) => by.get(f.path)?.equals(f.data)) }
 
 /** One that is written in Fenir has a name as the standard wants it. An imported one keeps its own. */
-const named = (name: string): void => { if (name !== slug(name)) throw new Refused(`A skill's name has small letters, digits and single hyphens. This could be ${slug(name) || "my-skill"}.`) }
+const named = (name: string): void => { if (name !== slug(name)) throw new Refused(saying("A skill's name has small letters, digits and single hyphens. This could be {name}.", { name: slug(name) || "my-skill" })) }
 
 /** `has`: the tools that Fenir has now, by name. `changed`: called after a person's skills have changed. */
-export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed: (person: string) => void = () => {}, now: () => number = Date.now) {
+export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed: (a: Access) => void = () => {}, now: () => number = Date.now) {
   const shown = (db: Db, rows: Row[]): Skill[] => {
     const bots = db.prepare("SELECT bot FROM skill_bots x JOIN bots b ON b.id = x.bot WHERE skill = ? ORDER BY b.created, b.rowid"), uses = db.prepare("SELECT bot, count(*) AS times, max(at) AS last FROM skill_uses WHERE skill = ? GROUP BY bot ORDER BY times DESC, bot"), tools = has()
     return rows.map((r) => {
@@ -147,13 +150,14 @@ export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed
   const one = (db: Db, skill: string): Skill => shown(db, [find(db, skill)])[0]!
   function checked(given: File[], { anyway }: Pick<Change, "anyway">): { files: File[]; r: Read } {
     const files = tidy(given), r = read(files), [first] = anyway ? [] : secretsIn(files)
-    if (first) throw new Refused(`Line ${first.line} of ${first.path} looks like a password, a key or a card number. It would go to a model whenever the skill is used. Take it out, or save it anyway.`)
+    if (first) throw new HasSecret(saying("Line {line} of {file} looks like a password, a key or a card number. It would go to a model whenever the skill is used. Take it out, or save it anyway.", { line: first.line, file: first.path }))
     return { files, r }
   }
   /** What `f` does is one change, of which the apps hear once it is saved. */
   function change<T>(a: Access, f: (db: Db) => T): T {
     const db = chats.open(a), result = transaction(db, () => f(db))
-    changed(a.person)
+    changed(a)
+    chats.saved(a.space) // what a message says of a skill can be another now
     return result
   }
 
@@ -196,7 +200,9 @@ export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed
         db.prepare("INSERT INTO skills (id, name, description, origin, bot, version, created, changed, needs, tokens) VALUES (?, '', '', ?, ?, 0, ?, ?, '', 0)").run(id, o.origin, o.made ?? null, now(), now())
         save(db, id, files, { ...r, needs: says }, o.by, now())
         for (const bot of bots) db.prepare("INSERT INTO skill_bots (skill, bot) VALUES (?, ?)").run(id, bot)
-        return one(db, id)
+        const saved = one(db, id)
+        o.also?.(saved)
+        return saved
       })
     },
     /** A new version. `was`: the one it was made from. If there is a newer one, nothing is overwritten. `given` takes the place of all files, or with `only` of those with these paths. */
@@ -210,8 +216,18 @@ export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed
         if (current.version !== o.was || current.version !== row.version) throw new Refused("This skill was changed somewhere else meanwhile. Nothing is overwritten.")
         free(db, r.name, db.prepare("SELECT bot FROM skill_bots WHERE skill = ?").all(skill).map((b) => b.bot as string), skill)
         save(db, skill, files, { ...r, needs: current.origin === "imported" ? r.needs : { ...r.needs, said: true } }, o.by, now())
-        return one(db, skill)
+        changedIn(db, skill, { gone: false })
+        const saved = one(db, skill)
+        o.also?.(saved)
+        return saved
       })
+    },
+    /** Its SKILL.md with what the person wrote in Fenir. All else that its header says stays. */
+    rewrite(a: Access, skill: string, o: { name: string; description: string; instructions: string }): File[] {
+      const db = chats.open(a), row = find(db, skill), [fresh] = filesOf(o.name, o.description, o.instructions)
+      if (row.origin !== "imported") return [fresh!]
+      const text = textOf(filesIn(db, skill, row.version)[0]!.data)!
+      return [{ path: main, data: Buffer.from(rewritten(text, { name: o.name === row.name ? undefined : o.name, description: o.description.replace(/\s+/g, " ").trim() }, o.instructions)) }]
     },
     /** Makes an older version the newest. `was`: the one that was the newest then, so that asking again undoes nothing that came after. */
     back(a: Access, skill: string, version: number, was: number, by: Change["by"] = "person"): Skill {
@@ -220,6 +236,12 @@ export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed
       if (!db.prepare("SELECT 1 FROM skill_versions WHERE skill = ? AND version = ?").get(skill, version)) throw new NotFound()
       return this.update(a, skill, filesIn(db, skill, version), { by, was, anyway: true })
     },
+    /** Back to what it was before this version, which is its last. That is as it was then, also in who wrote it. */
+    takeBack(a: Access, skill: string, version: number, also: () => void): Skill {
+      const db = chats.open(a), old = db.prepare("SELECT version, by FROM skill_versions WHERE skill = ? AND version < ? ORDER BY version DESC LIMIT 1").get(skill, version) as Pick<SkillVersion, "version" | "by"> | undefined
+      if (!old) throw new NotFound()
+      return this.update(a, skill, filesIn(db, skill, old.version), { by: find(db, skill).origin === "bot" ? "bot" : old.by, was: version, anyway: true, also })
+    },
     /** `bots`: all that are to have it. */
     set(a: Access, skill: string, o: { bots?: string[]; off?: boolean; pinned?: boolean }): Skill {
       return change(a, (db) => {
@@ -227,15 +249,18 @@ export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed
         if (o.bots) {
           for (const bot of o.bots) findBot(db, bot)
           free(db, row.name, o.bots, skill)
+          const lose = db.prepare("SELECT bot FROM skill_bots WHERE skill = ? AND bot NOT IN (SELECT value FROM json_each(?))").all(skill, JSON.stringify(o.bots)).map((r) => r.bot as string)
+          if (lose.length) changedIn(db, skill, { gone: true, bots: lose })
           db.prepare("DELETE FROM skill_bots WHERE skill = ? AND bot NOT IN (SELECT value FROM json_each(?))").run(skill, JSON.stringify(o.bots))
           for (const bot of o.bots) db.prepare("INSERT INTO skill_bots (skill, bot) VALUES (?, ?) ON CONFLICT DO NOTHING").run(skill, bot)
         }
+        if (o.off && !row.off) changedIn(db, skill, { gone: true })
         db.prepare("UPDATE skills SET off = ?, pinned = ? WHERE id = ?").run(Number(o.off ?? row.off === 1), Number(o.pinned ?? row.pinned === 1), skill)
         return one(db, skill)
       })
     },
-    remove(a: Access, skill: string): void {
-      change(a, (db) => { find(db, skill); db.prepare("DELETE FROM skills WHERE id = ?").run(skill) })
+    remove(a: Access, skill: string, also?: () => void): void {
+      change(a, (db) => { find(db, skill); changedIn(db, skill, { gone: true }); db.prepare("DELETE FROM skills WHERE id = ?").run(skill); also?.() })
       emptyLog(chats.open(a))
     },
     /** As a folder in a zip file, with each file as it came. */

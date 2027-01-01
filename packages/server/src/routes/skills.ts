@@ -1,5 +1,5 @@
 // A person's skills: the page, importing and exporting, and which bots have them.
-import { bad, id, integer, list, object, text, type Fields } from "@fenir/protocol"
+import { bad, id, integer, list, object, oneOf, text, type Fields } from "@fenir/protocol"
 import { route, type Context } from "../http.ts"
 import { filesOf, most, unpacked } from "../skills/store.ts"
 import type { File } from "../zip.ts"
@@ -7,7 +7,7 @@ import type { File } from "../zip.ts"
 /** All of it is the asking person's own. */
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
 const yes = (x: unknown, what: string): boolean => (typeof x === "boolean" ? x : bad(what))
-const bytes = (x: unknown, what: string): Buffer => { const t = text(x, what); return t.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(t) ? Buffer.from(t, "base64") : bad(what) }
+const bytes = (x: unknown, what: string): Buffer => { const t = text(x, what).replace(/\s+/g, ""); return t.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(t) ? Buffer.from(t, "base64") : bad(what) }
 /** What a skill with all its files takes as JSON. */
 const largest = Math.ceil(most.bytes / 3) * 4 + (1 << 20)
 
@@ -37,7 +37,8 @@ route("skill-add", "POST", "/v1/skills", (c) => {
 }, largest)
 /** `was`: the version that the person had before them. */
 route("skill-change", "PUT", "/v1/skills/:skill", (c) => {
-  const a = account(c), b = object(c.body, "body"), { files, only } = filesIn(b)
+  const a = account(c), b = object(c.body, "body"), wrote = b.instructions !== undefined
+  const { files, only } = wrote ? { files: c.skills.rewrite(a, c.params.skill!, { name: text(b.name, "name"), description: text(b.description, "description"), instructions: text(b.instructions, "instructions") }), only: true } : filesIn(b)
   return { skill: c.skills.update(a, c.params.skill!, files, { by: "person", was: integer(b.was, "was", 1), only, anyway: anyway(b) }) }
 }, largest)
 route("skill-set", "PATCH", "/v1/skills/:skill", (c) => {
@@ -47,5 +48,9 @@ route("skill-set", "PATCH", "/v1/skills/:skill", (c) => {
 /** `was`: as above. */
 route("skill-back", "POST", "/v1/skills/:skill/back", (c) => { const b = object(c.body, "body"); return { skill: c.skills.back(account(c), c.params.skill!, integer(b.version, "version", 1), integer(b.was, "was", 1)) } })
 route("skill-remove", "DELETE", "/v1/skills/:skill", (c) => { c.skills.remove(account(c), c.params.skill!) })
+/** Takes back what a bot saved as this version. `skill`: null if it is gone with that. */
+route("skill-undo", "POST", "/v1/skills/:skill/undo", (c) => ({ skill: c.saves.undo(account(c), c.params.skill!, integer(object(c.body, "body").version, "version", 1)) }))
+/** The person's answer to what a bot may not save by itself. */
+route("skill-card", "POST", "/v1/skill-cards/:card", (c) => ({ card: c.saves.answer(account(c), c.params.card!, oneOf(object(c.body, "body").answer, "answer", ["done", "declined"])) }))
 /** `zip`: in base64. */
 route("skill-export", "GET", "/v1/skills/:skill/export", (c) => { const { name, zip } = c.skills.export(account(c), c.params.skill!); return { name, zip: zip.toString("base64") } })
