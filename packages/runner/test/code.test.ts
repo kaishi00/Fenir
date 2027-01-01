@@ -226,6 +226,13 @@ describe("what a task made", () => {
     await h.file("t1", { do: "write", path: "one.txt", text: "2\n" })
     assert.equal((await bring()).into, branch, "what Fenir put there is replaced")
     assert.equal(g(h.at, "show", `${branch}:one.txt`), "2")
+    // One that couldn't be brought in, because the branch is open elsewhere, can be later.
+    g(h.at, "worktree", "add", "-q", path.join(h.at, "..", "beside"), branch)
+    await h.file("t1", { do: "write", path: "one.txt", text: "2b\n" })
+    await refuses(bring(), /./)
+    g(h.at, "worktree", "remove", path.join(h.at, "..", "beside"))
+    await h.file("t1", { do: "write", path: "one.txt", text: "2c\n" })
+    assert.equal((await bring()).into, branch)
     g(h.at, "checkout", "-q", branch)
     g(h.at, "commit", "-q", "--allow-empty", "-m", "Mine")
     g(h.at, "checkout", "-q", "main")

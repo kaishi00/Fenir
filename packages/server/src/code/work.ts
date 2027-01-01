@@ -244,8 +244,8 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     /** Something that is done with the files of its copy. */
     async file(a: Access, chat: string, file: object, signal: AbortSignal): Promise<Record<string, unknown>> { const { r } = mine(a, chat); return object(await ask(a, { do: "file", ...about(r), chat, file }, { signal }), "file") },
     save,
-    /** Where a push from here would go now. The folder that it is from can have been changed since it was added. */
-    async where(a: Access, chat: string, signal: AbortSignal): Promise<string | undefined> { const { r } = mine(a, chat), { to } = object(await ask(a, { do: "where", ...about(r) }, { signal }), "where"); return to === null ? undefined : text(to, "to") },
+    /** Where a push from here would go now. The folder that it is from can have been changed since it was added, so that is saved anew. */
+    async where(a: Access, chat: string, signal: AbortSignal): Promise<string | undefined> { const { r } = mine(a, chat), { to } = object(await ask(a, { do: "where", ...about(r) }, { signal }), "where"), now = to === null ? null : text(to, "to"); if (now !== r.remote) { chats.open(a).prepare("UPDATE repositories SET remote = ? WHERE id = ?").run(now, r.id); o.changed(a.person) } return now ?? undefined },
     async update(a: Access, chat: string, signal: AbortSignal): Promise<number> { const { r } = mine(a, chat); return Number(object(await ask(a, { do: "update", ...about(r), chat }, { signal }), "update").behind) },
     async patch(a: Access, chat: string, x: { now: string; path: string; was?: string | undefined }, signal?: AbortSignal): Promise<{ patch: string; cut: boolean }> {
       const { r } = mine(a, chat)

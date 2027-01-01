@@ -270,8 +270,10 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
       const tip = await maybe(near(folder, ["rev-parse", "-q", "--verify", `refs/heads/${branch}^{commit}`], how)), last = await has(at, out, how)
       if (tip && tip !== last && !(await has(at, tip, how) && await inside(at, tip, now, how))) throw new CantDo(`The branch ${branch} in your folder has commits that the task doesn't have. Give it another name there first`)
       // A program of theirs would run on what the task wrote, before they looked at it there.
-      await git(["-C", at, "update-ref", out, now], how)
-      await fetch(`+${out}:refs/heads/${branch}`).catch((e) => { throw e instanceof Failed ? new CantDo(e.message) : e })
+      const going = `refs/going/${branch}`
+      await git(["-C", at, "update-ref", going, now], how)
+      await fetch(`+${going}:refs/heads/${branch}`).catch((e) => { throw e instanceof Failed ? new CantDo(e.message) : e })
+      await git(["-C", at, "update-ref", out, now], how) // only now is it what was put there
       return { into: branch, why: "This repository runs programs of its own on files that Git writes, so only the branch is there. Merge it yourself." }
     }
     const { to, done } = await joined(at, r, now, text(w.title, "title"), how)

@@ -19,9 +19,10 @@ type How = { to?: (bytes: Buffer) => Promise<void>; cut?: number; cwd?: string; 
 function start(file: string, args: string[], o: How): Promise<string> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_") || name === "GIT_SSL_CAINFO")) as Record<string, string>
   return new Promise((done, fail) => {
-    const signal = AbortSignal.any([o.signal, AbortSignal.timeout(o.ms ?? 30 * 60_000)])
+    // Without `ms` it takes as long as it takes, such as what goes over a slow connection. Half an hour in which nothing at all comes ends it.
+    const signal = o.ms === undefined ? o.signal : AbortSignal.any([o.signal, AbortSignal.timeout(o.ms)])
     if (signal.aborted) return fail(signal.reason)
-    const child = spawn(file, args, { ...(o.cwd ? { cwd: o.cwd } : {}), env: { ...env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "", GCM_INTERACTIVE: "never", GH_PROMPT_DISABLED: "1", LC_ALL: "C", ...o.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, signal, killSignal: "SIGKILL" })
+    const child = spawn(file, args, { ...(o.cwd ? { cwd: o.cwd } : {}), env: { ...env, GIT_HTTP_LOW_SPEED_LIMIT: "1", GIT_HTTP_LOW_SPEED_TIME: "1800", GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "", GCM_INTERACTIVE: "never", GH_PROMPT_DISABLED: "1", LC_ALL: "C", ...o.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, signal, killSignal: "SIGKILL" })
     const out: Buffer[] = [], most = o.cut ?? o.most ?? 16 << 20
     let size = 0, err = "", passed: Promise<unknown> = Promise.resolve()
     child.stdin.on("error", () => {})

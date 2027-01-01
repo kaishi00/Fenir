@@ -16,7 +16,7 @@ export function openAsks(o: { address: string; secret: string; can: Record<strin
   async function say(a: AskAnswer, signal: AbortSignal): Promise<void> {
     for (let tries = 0; ; tries++) {
       const r = await fetch(new URL("/v1/runner/answers", base), {
-        method: "POST", redirect: "error", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(a), signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+        method: "POST", redirect: "error", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(a), signal: "part" in a ? signal : AbortSignal.any([signal, AbortSignal.timeout(30_000)]), // a part waits until whoever gets it has room
       }).catch((e) => { if (tries >= 3 || signal.aborted || "part" in a) throw e })
       if (r) {
         await r.body?.cancel()

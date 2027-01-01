@@ -305,8 +305,8 @@ describe("a bot that wants to bring its changes in", { skip }, () => {
 
   test("says where a push really goes, and a yes to one thing isn't one to another", { tags: ["code.ask", "code.push"] }, async (t) => {
     const h = await home(t), to = "https://localhost:1/theirs", push = { name: "repository", input: { do: "push" } }
-    g(h.dir, "remote", "add", "origin", "https://localhost:1/mine")
     await h.add()
+    g(h.dir, "remote", "add", "origin", "https://localhost:1/mine") // it had none when it was added
     g(h.dir, "remote", "set-url", "--push", "origin", to)
     const task = await h.task(write("a.txt", "a\n"), push, { name: "repository", input: { do: "pull_request", title: "Tea" } }), q = await h.open(task)
     assert.deepEqual([q.of, q.value], ["push", to])

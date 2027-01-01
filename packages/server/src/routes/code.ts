@@ -27,7 +27,7 @@ route("task-changes", "GET", "/v1/tasks/:task/changes", async (c) => ({ changes:
 route("task-patch", "GET", "/v1/tasks/:task/patch", async (c) => {
   const a = account(c), task = c.params.task!, now = commit(c.query.get("now")), path = c.query.get("path")
   if (path !== null) return c.work.patch(a, task, { now, path, was: c.query.get("was") ?? undefined }, c.gone)
-  const all = new PassThrough({ highWaterMark: 1 << 20 }), left = new AbortController(), begun = Promise.withResolvers<void>()
+  const all = new PassThrough({ highWaterMark: 1 << 18 }), left = new AbortController(), begun = Promise.withResolvers<void>()
   all.on("error", () => {}).on("close", () => left.abort())
   c.work.download(a, task, now, async (bytes) => {
     left.signal.throwIfAborted()
