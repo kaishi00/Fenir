@@ -1,8 +1,10 @@
 // Work that one bot hands to another one of the same person.
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
-import { parseHanding, type Bot, type Handing } from "@fenir/protocol"
+import { parseException, type Bot, type Exception } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
 import { askPerson, openApprovals } from "../src/approvals.ts"
@@ -22,7 +24,7 @@ async function setup(t: TestContext, o: Parameters<typeof group>[1] = {}) {
   return {
     ...g, own, nova, db,
     /** The bot starts these, some of them for Nova, and gives their codes by title. */
-    allow: async (giver: string, doer: string, of: string): Promise<Handing> => parseHanding((await a.ok(ana, "POST", "/v1/handing", { giver, doer, of })).handing),
+    allow: async (giver: string, doer: string, of: string): Promise<Exception> => parseException((await a.ok(ana, "POST", "/v1/handing", { giver, doer, of })).handing),
     may: (bot: string, of: "web" | "browser", yes: boolean) => { db.prepare(`UPDATE bots SET ${of} = ? WHERE id = ?`).run(Number(yes), bot) },
     async hand(title: string, goal: string, more: object = {}): Promise<string> {
       a.ai.next.push({ name: "start_task", input: { title, goal, bot: "nova", ...more } })
@@ -99,7 +101,7 @@ describe("a bot hands work to another one", handing, () => {
     assert.equal(browser(), false)
     await a.ok(ana, "DELETE", `/v1/handing/${id}`)
     assert.equal(sees(false, true), false)
-    assert.deepEqual((await a.ok(ana, "GET", "/v1/handing")).handing.map((h: Handing) => h.of), ["browser"])
+    assert.deepEqual((await a.ok(ana, "GET", "/v1/handing")).handing.map((h: Exception) => h.of), ["browser"])
     // Her own chats are as they were.
     assert.equal(bothMay(db, nova.chat, "web"), true)
   })
@@ -108,7 +110,7 @@ describe("a bot hands work to another one", handing, () => {
     const acts: string[] = []
     const { a, ana, hand, own, nova, may, come, db, get, allow } = await setup(t, { tools: (_, approvals, __, tasks): Tool[] => {
       const late = { open: (x) => a.server.space(x), showsDid: () => {}, saved: () => {}, bot: (_, id) => a.db(ana).prepare("SELECT * FROM bots WHERE id = ?").get(id) as unknown as Bot } as Pick<Chats, "open" | "bot" | "showsDid" | "saved"> as Chats
-      return [browserTool(late, { act: async (_, chat) => { acts.push(chat); return { done: "yes", page: { number: 1, text: "Page 1" } } }, take: () => assert.fail("no file here"), give: () => assert.fail("no file here"), hold: () => assert.fail("no file here") }, { platform: () => "linux" }, () => assert.fail("no file here"), askPerson(approvals, tasks))]
+      return [browserTool(late, { act: async (_, chat) => { acts.push(chat); return { done: "yes", page: { number: 1, text: "Page 1" } } }, take: () => assert.fail("no file here"), give: () => assert.fail("no file here"), hold: () => assert.fail("no file here"), there: () => true }, () => assert.fail("no file here"), askPerson(approvals, tasks))]
     } })
     may(own.id, "browser", true); may(nova.id, "browser", true)
     const goal = (x: string) => `use browser 1 {"do":"read"} // say ${x}`, questions = async (task: string) => (await a.messages(ana, task)).flatMap((m) => (m.from === "model" ? m.did ?? [] : [])).filter((d) => d.kind === "approval")
@@ -181,7 +183,7 @@ describe("a bot hands work to another one", handing, () => {
     const { a, ana, hand, own, nova, may } = await setup(t), task = await hand("Trip", "use note 1 trip"), answers = ["always", "declined"], chats = openChats(a.server)
     may(own.id, "browser", true); may(nova.id, "browser", true)
     await until("its step", async () => (await a.messages(ana, task)).some((m) => m.from === "model" && m.state === "writing"))
-    const no = () => assert.fail("not this"), tool = browserTool(chats, { act: no, take: no, give: no, hold: no }, { platform: () => "linux" }, no, async () => answers.shift() as "always")
+    const no = () => assert.fail("not this"), tool = browserTool(chats, { act: no, take: no, give: no, hold: no, there: () => true }, no, async () => answers.shift() as "always")
     assert.equal((await tool.run(a.server.access(ana.person, ana.space), task, { do: "read" }, new AbortController().signal)).failed, true)
     assert.deepEqual(answers, [])
   })
@@ -224,7 +226,7 @@ describe("a bot hands work to another one", handing, () => {
     const late = text(own.id, null, "file")
     db.prepare("UPDATE long SET file = ? WHERE id LIKE ?").run(file, `${late.slice(2)}%`)
     assert.equal(can(task, late), false)
-    tell(db, task, { reads: true, room: null })
+    tell(db, task, { before: db.prepare("SELECT id FROM messages WHERE chat = ? ORDER BY created DESC").get(task)!.id as string, reads: true, room: null })
     assert.equal(can(task, late), true)
   })
 
@@ -280,6 +282,37 @@ describe("a bot hands work to another one", handing, () => {
     assert.doesNotMatch(hers, /walnut/i)
   })
 
+  test("a file that had what was forgotten stays without its text when it is passed on later", { tags: ["bot.hand-over", "memory.forget"] }, async (t) => {
+    const note: Tool = { name: "note", description: "Notes.", work: true, input: { type: "object", properties: {} }, run: async () => ({ text: "noted" }) }
+    const a = await app(t, { tools: [note], tasks: true }), ana = a.person("Ana", "owner"), own = (await a.bots(ana))[0]!
+    await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })
+    const chat = await a.chat(ana), at = `/v1/bots/${own.id}/memory`, db = a.db(ana), file = randomUUID(), long = randomUUID()
+    a.ai.next.push({ name: "start_task", input: { title: "Dinner", goal: "say Done", bot: "Nova" } })
+    await a.send(ana, chat, "Hand it over")
+    const task = () => db.prepare("SELECT chat FROM tasks WHERE ended IS NOT NULL").get()?.chat as string | undefined
+    await until("its end", task)
+    const id = task()!
+    db.prepare("INSERT INTO files (id, disk, name, type, size, has, last, sent, created, state) VALUES (?, 'x', 'guests.txt', 'text/plain', 1, 1, 1, 1, 1, 'ready')").run(file)
+    db.prepare("INSERT INTO file_bots (file, bot, given) VALUES (?, ?, 1)").run(file, own.id)
+    db.prepare("INSERT INTO long (id, kind, bot, file, name, created, whole, tokens) VALUES (?, 'file', ?, ?, 'guests.txt', 1, 1, 9)").run(long, own.id, file)
+    db.prepare("INSERT INTO pieces (long, at, text) VALUES (?, 1, 'Ana is allergic to walnuts')").run(long)
+    const sent = randomUUID(), { memory } = await a.ok(ana, "POST", at, { id: randomUUID(), text: "Allergic to walnuts" })
+    const { ask } = a.ai
+    const tell = { name: "tasks", input: { code: `t-${id.slice(0, 8)}`, do: "tell", text: "say Heard" } }
+    let once: Promise<unknown> | undefined
+    a.ai.ask = async (r) => {
+      // It is forgotten between what the person sent and what their bot does with it.
+      if (!once && JSON.stringify(r.messages).includes("Pass it on")) await (once = a.ok(ana, "DELETE", `${at}/${memory.id}`).then(() => { a.ai.next.push(tell, tell) })) // that asks the model anew
+      return ask(r)
+    }
+    await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: sent, text: "Pass it on", files: [file] })
+    await until("what came of it", async () => (await a.messages(ana, id)).some((m) => m.from === "model" && m.text === "Heard"))
+    const told = db.prepare("SELECT x.told FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat = ?").all(id).map((x) => x.told as string)
+    assert.equal(told.length, 1)
+    assert.match(told[0]!, /guests\.txt/)
+    assert.doesNotMatch(told[0]!, /walnuts/)
+  })
+
   test("nothing that is written makes an exception, wherever it stands", async (t) => {
     const { a, ana, hand, come, own, may, db } = await setup(t)
     may(own.id, "web", false)
@@ -305,6 +338,34 @@ describe("a bot hands work to another one", handing, () => {
     const seen = async (of: string, code: string) => (await fetch(`${a.base}/v1/chats/${of}/pictures/${code}/1`, { headers: { authorization: `Bearer ${ana.secret}` } })).status
     assert.deepEqual([await seen(task, named), await seen(task, other), await seen(nova.chat, named)], [200, 404, 404])
     assert.deepEqual([await seen(chat, code), await seen(chat, secret), await seen(own.chat, code)], [200, 404, 404])
+  })
+
+  test("a file that went with the work is read there by its one code, as a picture too, and after it was read anew, until the person takes it back from the bot that had it", { tags: ["bot.hand-over", "file.read"] }, async (t) => {
+    const { a, ana, nova, own, hand, come, db } = await setup(t, { memory: true, tools: (_, __, own) => [...own, { name: "note", description: "Notes.", work: true, input: { type: "object", properties: {} }, run: async () => ({ text: "noted" }) }] }), [words, picture, copy] = [randomUUID(), randomUUID(), randomUUID()], code = (id: string) => `f-${id.slice(0, 8)}`
+    const at = path.join(path.dirname(a.server.fileOf(a.server.access(ana.person, ana.space))), "files"), made = (id: string, bot: string) => { const text = randomUUID(); db.prepare("INSERT INTO long (id, kind, bot, file, name, created, whole, tokens) VALUES (?, 'file', ?, ?, 'guests.txt', 1, 1, 9)").run(text, bot, id); db.prepare("INSERT INTO pieces (long, at, text) VALUES (?, 1, 'Ana, Ben and Cleo')").run(text) }
+    fs.mkdirSync(at, { recursive: true })
+    for (const [id, name, type, small] of [[words, "guests.txt", "text/plain", null], [picture, "map.png", "image/png", null], [copy, "map.png", "image/jpeg", picture]] as const) {
+      db.prepare("INSERT INTO files (id, disk, name, type, size, has, last, sent, created, state, small_of, wide, high) VALUES (?, ?, ?, ?, 1, 1, 1, 1, 1, 'ready', ?, 1, 1)").run(id, id, name, type, small)
+      fs.writeFileSync(path.join(at, id), "x")
+      if (!small) db.prepare("INSERT INTO file_bots (file, bot) VALUES (?, ?)").run(id, own.id)
+    }
+    made(words, own.id)
+    const task = await hand("Guests", `say Look at ${code(words)} and ${code(picture)}`)
+    await come(task)
+    // The person names none of them, since that gives a bot the file itself.
+    const read = async (what: string) => { a.ai.plans.set("Read", [{ name: "read", input: { what } }, "say Read it"]); await a.send(ana, task, "follow Read"); await a.answered(ana, task); return JSON.stringify(a.ai.asked.findLast((r) => r.messages.at(-1)?.from === "tool" && !JSON.stringify(r.messages.at(-1)).includes("last words"))!.messages.at(-1)) }
+    assert.match(await read(code(words)), /Ana, Ben and Cleo/)
+    assert.match(await read(code(picture)), /you can't see pictures|This is a picture/)
+    // A recording that is heard once more has its text under another code.
+    db.prepare("DELETE FROM long WHERE file = ?").run(words)
+    made(words, own.id)
+    assert.match(await read(code(words)), /Ana, Ben and Cleo/)
+    // The other bot has the same file by itself too. One code still means one file.
+    db.prepare("INSERT INTO file_bots (file, bot) VALUES (?, ?)").run(words, nova.id)
+    made(words, nova.id)
+    assert.match(await read(code(words)), /Ana, Ben and Cleo/)
+    for (const [file, bot] of [[words, nova.id], [words, own.id], [picture, own.id]]) await a.ok(ana, "DELETE", `/v1/files/${file}/bots/${bot}`)
+    for (const id of [words, picture]) assert.doesNotMatch(await read(code(id)), /Ana, Ben|picture/)
   })
 
   test("neither bot's memories, personality or chats are in what the other gets, and a task has nothing to look for them with", async (t) => {
@@ -342,9 +403,15 @@ describe("a bot hands work to another one", handing, () => {
   })
 
   test("a bot that is deleted takes along what it had handed over", async (t) => {
-    const { a, ana, nova, chat, hand, own, db } = await setup(t), task = await hand("Trip", "use note 1 trip")
-    void chat
+    const { a, ana, nova, starts, own, db, calls } = await setup(t)
+    db.exec("INSERT INTO tasks_at_once (n) VALUES (1)")
+    const all = await starts({ title: "Trip", goal: "use note 1 trip", bot: "Nova" } as never, { title: "Waits", goal: "use note 1 waits", bot: "Nova" } as never), task = all.get("Trip")!
+    await until("its step", () => calls.includes("trip"))
+    assert.deepEqual(db.prepare("SELECT state FROM tasks ORDER BY nr").all().map((x) => x.state), ["running", "queued"])
     await a.ok(ana, "DELETE", `/v1/bots/${own.id}`, { name: own.name })
+    assert.deepEqual(db.prepare("SELECT chat FROM tasks UNION ALL SELECT chat FROM handed_files").all(), [], "nothing of it is left that could go on as the other bot's own")
+    await new Promise((r) => setTimeout(r, 100))
+    assert.ok(!calls.includes("waits"))
     assert.equal((await a.call(ana, "GET", `/v1/chats/${task}`)).status, 404)
     assert.ok(db.prepare("SELECT 1 FROM gone WHERE chat = ?").get(task), "an app with a copy hears of it")
     assert.equal((await a.bots(ana)).map((b) => b.id).join(), nova.id)

@@ -57,6 +57,16 @@ const letters = "\\p{Script=Latin}\\p{Script=Cyrillic}\\p{Script=Greek}\\p{N}_",
 /** Whether a text says no, and not only an address in it, such as vg.no. */
 const saysNo = (text: string) => not.test(loose(text).replace(inAddress, " ").replace(/\bwhy not\b|\b(?:no|not a) (?:problem|worries)\b/g, " "))
 
+/** "Recipes? No." is one of them: a short no behind a question answers it. "No more cake." isn't about the question. */
+function sentencesOf(text: string): string[] {
+  const all: string[] = []
+  for (const s of text.split(/(?<=[.!?;])\s+|(?<=[。！？；])|\n/)) {
+    const first = s.split(/[,，]/)[0]!.trim()
+    if (/[?？]$/.test(all.at(-1) ?? "") && first.length <= 16 && first.split(/\s+/).length <= 2 && saysNo(first)) all.push(`${all.pop()} ${s}`); else all.push(s)
+  }
+  return all
+}
+
 const held = (site: string) => `Not opened: this address would give something from your memories or the person's files to ${site}`
 /** The name that a site goes by, such as "wikipedia" of en.wikipedia.org. */
 function nameOf(site: string): string | undefined {
@@ -76,7 +86,7 @@ export function whyHeld(db: Db, chat: string, address: string): string | undefin
   let theirs = "", last = { at: -1, yes: false } // the last time that they named it
   for (const m of (all.flatMap((c) => db.prepare(`SELECT id, text, created FROM messages WHERE chat = ? AND ${fromPerson}`).all(c)) as { id: string; text: string; created: number }[]).sort((x, y) => x.created - y.created)) {
     const text = read(m.id, m.text), answers = told !== null && m.created > told
-    for (const sentence of text.split(/(?<=[.!?;])\s+|(?<=[。！？；])|\n/)) for (const part of sentence.split(/(?<=,)\s+|(?<=，)/)) {
+    for (const sentence of sentencesOf(text)) for (const part of sentence.split(/(?<=[,?])\s+|(?<=[，？])/)) {
       const whole = addressesIn(part).some((said) => { const named = new URL(said).hostname.replace(/^www\./, ""); return site === named || site.endsWith(`.${named}`) })
       if (!whole && !(answers && called && called.test(low(part)))) continue
       // Once they were asked, a no anywhere in what they say counts. After a yes, the bare name can be a word like any other again.

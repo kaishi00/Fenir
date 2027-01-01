@@ -1,11 +1,12 @@
 // The tool with which a bot uses its browser. It reads a page as text, acts on
 // what it read by references, and each time gets what changed.
+import { largestFile } from "@fenir/protocol"
 import type { Act, BrowserOf, Done } from "./browser.ts"
 import type { Tool } from "./answers.ts"
 import type { AskPerson } from "./approvals.ts"
 import { addDid, type Chats } from "./chats.ts"
 import type { Kept } from "./kept/store.ts"
-import { Refused, type Commands } from "./commands.ts"
+import { Refused } from "./commands.ts"
 import { bothMay, useOf, whoseRights } from "./handing.ts"
 import { codeOf, short } from "./long/store.ts"
 import { OutcomeUnknown } from "./runner-asks.ts"
@@ -74,8 +75,7 @@ async function askPair(chats: Chats, ask: AskPerson, a: Access, chat: string, si
 }
 
 /** `kept`: comes later, since that needs what needs the tools. */
-export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take" | "give" | "hold">, commands: Pick<Commands, "platform">, kept: () => Pick<Kept, "got" | "forPage">, ask: AskPerson): Tool {
-  const can = (a: Access) => commands.platform(a) === "linux"
+export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take" | "give" | "hold" | "there">, kept: () => Pick<Kept, "got" | "forPage">, ask: AskPerson): Tool {
   /** The answers that wait for a browser, because as many run already as may. */
   const queued = new Set<string>()
   chats.showsDid("browsed", (_, message) => ({ kind: "browsed", ...(queued.has(message) ? { queued: true } : {}) }))
@@ -92,7 +92,10 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
   }
   /** Has the file where the browser is, or says why not. A file that the person didn't send or name themselves goes only with their yes, whatever a page or the bot says. */
   async function bring(a: Access, chat: string, message: string, act: Extract<Act, { do: "attach" }>, signal: AbortSignal, waits: (is: boolean) => void): Promise<Done | undefined> {
-    const { file: what, ...where } = act, f = kept().forPage(a, chat, what!), first = await browser.act(a, chat, where, signal, waits), { site } = first
+    const { file: what, ...where } = act, f = kept().forPage(a, chat, what!)
+    // The browser holds it in memory, and its program takes at most 50 MB that way. So nobody is asked for what can't be done.
+    if (f.size > largestFile) return { done: "no", why: `This file has ${Math.round(f.size / 1e6)} MB, and a page can get one of up to ${largestFile / 2 ** 20} MB from you. The person can give it to the page themselves.` }
+    const first = await browser.act(a, chat, where, signal, waits), { site } = first
     if (!site) return first
     /** Whether they let it have the file, or why not. */
     const may = async (): Promise<Done | "once" | "chat"> => {
@@ -138,11 +141,11 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
       const { description, input } = this as Tool & { input: { properties: { do: object } } }
       return { description: `${description} \`look\` gives you a picture of what is on the screen. Use it only where the text isn't enough, such as for a map or a drawing.`, input: { ...input, properties: { ...input.properties, do: { type: "string", enum: [...does] } } } }
     },
-    there: (a, chat) => mayBrowse(chats.open(a), chat) && can(a),
+    there: (a, chat) => mayBrowse(chats.open(a), chat) && browser.there(a),
     async run(a, chat, input, signal, _news, sees) {
       const db = chats.open(a)
       if (!mayBrowse(db, chat)) throw new Refused(off)
-      if (!can(a)) throw new Refused("There is no browser for this person here.")
+      if (!browser.there(a)) throw new Refused("There is no browser for this person here now. On a computer with Windows or a Mac, Fenir uses the one in its app, which has to be open.")
       const act = actOf(input)
       if (act.do === "look" && !sees) throw new Refused("You can't see pictures. `read` gives you the page's text.")
       const may = await askPair(chats, ask, a, chat, signal)

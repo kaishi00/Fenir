@@ -3,7 +3,7 @@
 // change takes the next number there, `n`, in the same transaction. Nothing else
 // says what an app has missed, so nothing may change any of it without that.
 import { randomUUID } from "node:crypto"
-import type { AnswerStep, Bot, Card, Chat, Choice, Did, Handing, Message, Task, Update, Version } from "@fenir/protocol"
+import type { AnswerStep, Bot, Card, Chat, Choice, Did, Exception, Message, Task, Update, Version } from "@fenir/protocol"
 import { allBots, alterBot, botOf, cells, choiceOf, chosen, deleteBot, dropPicture, mayDelete, findBot, first, insertBot, pictureOf, putPicture, versionsOf, type About, type Chosen, type Was } from "./bots.ts"
 import { Refused } from "./commands.ts"
 import { zoneNow } from "./days.ts"
@@ -98,7 +98,7 @@ export function goalOf(db: Db, chat: string): string {
 
 export function openChats(server: Server, now: () => number = Date.now) {
   /** Answers being written now, whole. `thinking`: since when their model shows that it thinks. They are saved only every second, so this is ahead of the database. */
-  const live = new Map<string, { space: string; chat: string; text: string; thinking?: number; /** It saw a file that is deleted now, so what it thinks isn't saved. */ private?: true }>()
+  const live = new Map<string, { space: string; chat: string; text: string; thinking?: number; /** It saw a file that is deleted now, so what it thinks isn't saved. */ private?: true; /** How many were deleted. */ gone?: number }>()
   const opened = new Set<string>()
   const shown = new Map<Did["kind"], (a: Access, id: string, did: DidId) => Did | undefined>([["searched", () => ({ kind: "searched" })], ["browsed", () => ({ kind: "browsed" })]])
   /** A card can change after it was sent, as when what it is about gets another name. */
@@ -145,15 +145,16 @@ export function openChats(server: Server, now: () => number = Date.now) {
   /** Only for one that another bot handed over. */
   function handedBy(db: Db, chat: string): Pick<Task, "giver" | "allowed"> {
     const giver = worksFor(db, chat)?.giver
-    return giver ? { giver, allowed: db.prepare("SELECT DISTINCT h.of FROM handing_used u JOIN handing h ON h.id = u.handing WHERE u.chat = ? ORDER BY h.of").all(chat).map((r) => r.of as Handing["of"]) } : {}
+    return giver ? { giver, allowed: db.prepare("SELECT DISTINCT h.of FROM exceptions_used u JOIN exceptions h ON h.id = u.exception WHERE u.chat = ? ORDER BY h.of").all(chat).map((r) => r.of as Exception["of"]) } : {}
   }
   /** Its goal is what models may read of it. */
   function taskOf(db: Db, chat: string, from: string): Task {
-    const t = db.prepare("SELECT state, why, until, most, ended, together AS \"group\" FROM tasks WHERE chat = ?").get(chat) as unknown as Omit<Task, "from" | "goal" | "used" | "last" | "waits">
+    const t = db.prepare("SELECT state, why, until, most, ended, together AS \"group\" FROM tasks WHERE chat = ?").get(chat) as unknown as Omit<Task, "from" | "goal" | "used" | "last" | "waits" | "code">
     const run = db.prepare("SELECT schedule FROM comings WHERE task = ?").get(chat) as { schedule: string } | undefined
     const m = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat)
     const last = m ? lastWords(db, m.id as string, m.text as string).trim() : ""
-    return { from, goal: goalOf(db, chat), ...t, most: t.most || null, used: usedByTask(db, chat), last: [...last.slice(0, 400)].slice(0, 200).join(""), waits: db.prepare("SELECT of FROM waits WHERE chat = ? AND over IS NULL ORDER BY nr").all(chat).map((w) => w.of as string), ...(t.why === "others" && begun(db, chat) ? { begun: true } : {}), ...run, ...handedBy(db, chat) }
+    const code = db.prepare("SELECT c.repository, coalesce(r.name, c.name) AS name, c.branch FROM copies c LEFT JOIN repositories r ON r.id = c.repository WHERE c.chat = ?").get(chat) as unknown as Task["code"]
+    return { from, goal: goalOf(db, chat), ...t, most: t.most || null, used: usedByTask(db, chat), last: [...last.slice(0, 400)].slice(0, 200).join(""), waits: db.prepare("SELECT of FROM waits WHERE chat = ? AND over IS NULL ORDER BY nr").all(chat).map((w) => w.of as string), ...(t.why === "others" && begun(db, chat) ? { begun: true } : {}), ...run, ...handedBy(db, chat), ...(code ? { code } : {}) }
   }
   const clock = now // `now` in there is what it does now
   const chatOf = (a: Access, r: ChatRow, answered = answers(open(a)), summary = summaries(open(a))): Chat => { const now = doing(a, r.id), last = answered(r.id), waiting = waitingIn(open(a), r.id, clock); return {
@@ -224,7 +225,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
     /** Whether it used a browser once, or another one may have for what it handed over. */
     browsed: (a: Access, bot: string): boolean => findBot(open(a), bot).browsed === 1 || open(a).prepare("SELECT 1 FROM tasks t JOIN chats c ON c.id = t.chat JOIN bots b ON b.id = c.bot WHERE t.giver = ? AND b.browsed = 1 LIMIT 1").get(bot) !== undefined,
     /** Without `picture`, it has its face again. Its bytes come in one piece, since both are small. */
-    pictureBot(a: Access, bot: string, id: string, picture?: { still: Buffer; moving: Buffer | null }): Bot {
+    pictureBot(a: Access, bot: string, id: string, picture?: { still: Buffer; moving: Buffer | null; color: string | null }): Bot {
       const db = open(a)
       if (transaction(db, () => (picture ? putPicture(db, bot, { id, ...picture }) : dropPicture(db, bot, id)))) { emptyLog(db); saved(a.space) }
       return this.bot(a, bot)
@@ -266,6 +267,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
       const answered = answers(db), summary = summaries(db)
       return { chats: [...first, ...some].map((r) => chatOf(a, r, answered, summary)), next: rows.length > sessionsPage ? `${last!.active}_${last!.row}` : null }
     },
+    there: (a: Access, chat: string): boolean => open(a).prepare("SELECT 1 FROM chats WHERE id = ?").get(chat) !== undefined,
     get: (a: Access, chat: string): Chat => chatOf(a, find(open(a), chat)),
     /** The first of its bot's last words, for the person's own lists and never for a model. */
     saidIn: (a: Access, chat: string): string => (open(a).prepare("SELECT substr(text, 1, 300) AS said FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat)?.said ?? "") as string,

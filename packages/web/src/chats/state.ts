@@ -28,8 +28,15 @@ export type App = {
 export type Press = { model: Choice; on: boolean }
 const nothing: App = { person: "", data: emptyState, place: undefined, listed: false, next: null, older: {}, models: undefined, unsent: [], uploads: [], reads: {}, presses: [] }
 export const app = store<App>(nothing)
-/** The chat on the screen. */
-export const shown = { chat: undefined as string | undefined }
+/** The chats on the screen: the page's and a task in the panel. */
+export const shown = new Set<string>()
+const times = new Map<string, number>()
+/** It is on the screen until what this returns is called. One can be there twice, while it goes from the panel to the page. */
+export function onScreen(chat: string): () => void {
+  times.set(chat, (times.get(chat) ?? 0) + 1)
+  shown.add(chat)
+  return () => { const left = times.get(chat)! - 1; if (left) times.set(chat, left); else { times.delete(chat); shown.delete(chat) } }
+}
 
 /** Someone else is here by now, and the answer isn't theirs. */
 export class Over extends Error {}
@@ -183,7 +190,7 @@ export function putChats(chats: Chat[], next: string | null, first: boolean): vo
     if (first && !a.listed) {
       const oldest = next === null ? 0 : Math.min(...chats.filter((c) => c.kind === "session").map((c) => c.active)), has = new Set(chats.map((c) => c.id))
       // The first page has all open tasks, and none that has ended. So one that was open here has ended or is gone, and is asked for by itself.
-      const stay = (c: Chat) => c.kind === "task" || has.has(c.id) || c.id === shown.chat || (next !== null && c.active >= oldest) || a.unsent.some((u) => u.chat === c.id)
+      const stay = (c: Chat) => c.kind === "task" || has.has(c.id) || shown.has(c.id) || (next !== null && c.active >= oldest) || a.unsent.some((u) => u.chat === c.id)
       const kept = Object.values(data.chats).filter(stay)
       if (kept.length !== Object.keys(data.chats).length) data = { ...data, chats: Object.fromEntries(kept.map((c) => [c.id, c])) }
     }
@@ -200,7 +207,7 @@ export const isTaskOf = (c: Chat, bot: string): boolean => c.kind === "task" && 
 export function putTasks(bot: string, tasks: Chat[], next: string | null, below: number, known: ReadonlySet<string>): void {
   const has = new Set(tasks.map((c) => c.id)), least = next === null ? 0 : Math.min(...tasks.map((c) => c.active))
   change((a) => {
-    const kept = Object.values(a.data.chats).filter((c) => !(isTaskOf(c, bot) && known.has(c.id) && !has.has(c.id) && c.id !== shown.chat && c.active > least && c.active < below))
+    const kept = Object.values(a.data.chats).filter((c) => !(isTaskOf(c, bot) && known.has(c.id) && !has.has(c.id) && !shown.has(c.id) && c.active > least && c.active < below))
     const chats = Object.fromEntries(kept.map((c) => [c.id, c]))
     for (const c of tasks) if (!a.data.gone.includes(c.id) && !((chats[c.id]?.n ?? -1) >= c.n)) chats[c.id] = c
     return { ...a, data: { ...a.data, chats } }

@@ -15,15 +15,16 @@ import { codeOf, plain, type Long } from "./long/store.ts"
 import type { Pairing } from "./pairing.ts"
 import { transaction, type Access, type Db, type Server } from "./storage.ts"
 import type { Tasks } from "./tasks.ts"
+import type { Work } from "./code/work.ts"
 import { writingIn } from "./web/pages.ts"
 
-type Level = Bot["commands"]
+export type Level = Bot["commands"]
 /** What is sent once it may run. `id`: the command's own from the beginning, so that it is never started twice. `asked`: those of its sites that the person is asked about. */
 type Order = { id: string; level: Level; command: string; hosts: string[]; asked?: string[]; minutes: number }
 /** A command that nobody knows the end of, and what it would be once more. */
 type Doubt = { of: string; again: Order }
 
-const minute = 60_000, longestCommand = 10_000, mostSites = 20
+const minute = 60_000, longestCommand = 10_000
 /** How long it may run if the bot doesn't say, and how long a bot waits for one before it hears that it still runs, at first and when it looks again. */
 const usual = 60, atFirst = 1, again = 10
 /** A long output comes a little after the result. */
@@ -67,13 +68,14 @@ export function siteOf(x: unknown): string {
   return name
 }
 
-export function commandTool(server: Server, chats: Chats, commands: Commands, own: Own, approvals: Approvals, tasks: Tasks, long: () => Pick<Long, "shortened">, o: { atFirstMs?: number } = {}): Tool {
-  const levels = (a: Access, chat: string): Level[] => whoseRights(chats.open(a), chat, "commands").map((bot) => levelFor(server, own, a, chats.bot(a, bot).commands))
-  /** What its person allows a chat's bot now, and for work that another one handed over only what both may. This is the one place that says so. */
-  function levelOf(a: Access, chat: string): Level {
-    const all = levels(a, chat)
-    return (["off", "contained", "ask", "trusted"] as const).find((l) => all.includes(l)) ?? "off"
-  }
+/** What its person allows the bots whose rights count in a chat now, see `whoseRights`. `doer`: in work that this chat's bot hands to that one. This is the one place that says so. */
+export const levelsIn = (server: Server, chats: Chats, own: Own) => (a: Access, chat: string, doer?: string): Level[] => whoseRights(chats.open(a), chat, "commands", doer).map((bot) => levelFor(server, own, a, chats.bot(a, bot).commands))
+/** What all of them may. */
+export const narrowest = (all: Level[]): Level => (["off", "contained", "ask", "trusted"] as const).find((l) => all.includes(l)) ?? "off"
+
+/** `work`: the repository that a task works in, whose copy has to be there first. */
+export function commandTool(server: Server, chats: Chats, commands: Commands, levels: (a: Access, chat: string) => Level[], approvals: Approvals, tasks: Tasks, long: () => Pick<Long, "shortened">, work: () => Pick<Work, "of" | "ready" | "sites">, o: { atFirstMs?: number } = {}): Tool {
+  const levelOf = (a: Access, chat: string) => narrowest(levels(a, chat))
   /** Whether each command needs a yes. Also in the box, if that is what one of two bots may use and the other one has to ask. */
   const mustAsk = (a: Access, chat: string): boolean => levels(a, chat).includes("ask")
   const sent = (a: Access, chat: string, x: Order): Omit<Command, "id" | "space"> => ({
@@ -83,7 +85,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
   /** Saves it, and shows it. Throws if the person changed their mind about the bot since it was asked for. `seen`: they said yes to the command itself, not only to its sites. */
   function start(a: Access, chat: string, message: string, part: number, x: Order, seen: boolean): void {
     if (levelOf(a, chat) !== x.level || (!seen && mustAsk(a, chat))) throw new Refused("What this bot may do with commands was changed meanwhile, so this didn't run.")
-    const db = chats.open(a), back = x.hosts.filter((h) => !x.asked?.includes(h) && !approvals.allowed(a, chat, "site", h))
+    const db = chats.open(a), own = x.hosts.length ? work().sites(a, chat) : [], back = x.hosts.filter((h) => !own.includes(h) && !x.asked?.includes(h) && !approvals.allowed(a, chat, "site", h))
     if (back.length) throw new Refused(`The person took back that it may reach ${back.join(", ")}, so this didn't run.`)
     const save = () => {
       useOf(db, chat, "commands")
@@ -178,7 +180,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
   return {
     name: "run", outside: true, work: true, reads: false, watches: () => true, // a build, a test and a site all change what the same command gives. And one that nobody knows the end of is asked about below
     description: what,
-    as: (a, chat) => ({ description: `${what} It runs in ${shellOf(a) === "bash" ? "bash" : "PowerShell"}. ${levelOf(a, chat) === "contained" ? "It can change nothing but that folder, and reaches only the sites that you name." : "It can do all that the person's own account there can, so be careful."}` }),
+    as: (a, chat) => ({ description: `${work().of(a, chat) ? "Runs a command in your copy of the repository and gives what it prints." : what} It runs in ${shellOf(a) === "bash" ? "bash" : "PowerShell"}. ${levelOf(a, chat) === "contained" ? `It can change nothing but that folder, and reaches only the sites that you name${work().of(a, chat) ? " and those of the repository, such as package registries" : ""}.` : "It can do all that the person's own account there can, so be careful."}` }),
     input: {
       type: "object",
       properties: {
@@ -193,7 +195,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
     async run(a, chat, input, signal, news) {
       const db = chats.open(a), message = writingIn(db, chat), part = partIn(db, message), minutes = input.minutes ?? undefined
       if (minutes !== undefined && (!Number.isSafeInteger(minutes) || (minutes as number) < 1 || (minutes as number) > 10_080)) throw new Refused('"minutes" is a number from 1 to 10080.')
-      let id: string, longest = o.atFirstMs ?? atFirst * minute
+      let id: string, note = "", longest = o.atFirstMs ?? atFirst * minute
       if (typeof input.code === "string" && input.code) {
         if (input.command) throw new Refused("Give a command or a code, not both.")
         const start = /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(input.code.trim())?.[1], all = start === undefined ? [] : db.prepare("SELECT id FROM commands WHERE chat = ? AND id >= ? AND id < ? || '~' LIMIT 2").all(chat, start, start)
@@ -204,12 +206,13 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
       } else {
         const command = input.command
         if (typeof command !== "string" || !command.trim() || command.length > longestCommand || command.includes("\0")) throw new Refused(`"command" is what to run, in at most ${longestCommand} characters. Put a longer script in a file first.`)
-        if (input.sites !== undefined && input.sites !== null && (!Array.isArray(input.sites) || input.sites.length > mostSites)) throw new Refused(`"sites" is a list of at most ${mostSites} names.`)
-        const level = levelOf(a, chat), bot = chats.bot(a, chats.get(a, chat).bot), boxed = level === "contained", wants = boxed ? [...new Set(((input.sites ?? []) as unknown[]).map(siteOf))].sort() : []
+        if (input.sites !== undefined && input.sites !== null && !Array.isArray(input.sites)) throw new Refused('"sites" is a list of names.')
+        const level = levelOf(a, chat), bot = chats.bot(a, chats.get(a, chat).bot), boxed = level === "contained", own = boxed ? work().sites(a, chat) : [], wants = boxed ? [...new Set([...((input.sites ?? []) as unknown[]).map(siteOf), ...own])].sort() : []
         const x: Order = { id: randomUUID(), level, command, hosts: wants, minutes: Number(minutes ?? usual) }, never = commands.refuses(a, sent(a, chat, x))
         if (level === "off") throw new Refused("This bot may not run commands.")
         if (never) throw new Refused(never)
-        const later: Later = { part, what: x, command, ...(boxed ? { boxed } : {}) }, open = wants.filter((h) => !approvals.allowed(a, chat, "site", h))
+        if (work().of(a, chat)) note = await work().ready(a, chat, signal)
+        const later: Later = { part, what: x, command, ...(boxed ? { boxed } : {}) }, open = wants.filter((h) => !own.includes(h) && !approvals.allowed(a, chat, "site", h))
         x.asked = open
         const may: Question["may"] = ["once", "chat", "always"], giver = worksFor(db, chat)?.giver, whose = giver ? `For ${chats.bot(a, giver).name}, ${bot.name}` : bot.name // "always" is for these two then
         const q: Question | undefined = mustAsk(a, chat) ? { of: "command", value: wants.length ? `${command}\n\nIt reaches ${wants.join(", ")}.` : command, title: `${whose} wants to run a command on Fenir’s computer${wants.length ? ` that reaches ${wants.join(", ")}` : ""}.`, may, later }
@@ -230,7 +233,10 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
           throw signal.reason
         }
         const { command: was } = db.prepare("SELECT command FROM commands WHERE id = ?").get(of) as { command: string }, c = JSON.parse(was) as Omit<Command, "command"> & { command: string | null } // null once it was forgotten
-        if (v.outcome?.kind !== "unknown" || c.level === "contained") return await told(a, chat, of, v, (e, ms) => commands.wait(a, of, e, ms, news ? [signal, news] : [signal]), news)
+        if (v.outcome?.kind !== "unknown" || c.level === "contained") {
+          const said = await told(a, chat, of, v, (e, ms) => commands.wait(a, of, e, ms, news ? [signal, news] : [signal]), news)
+          return note ? { ...said, text: `${note}\n\n${said.text}` } : said
+        }
         // It could have done anything. Only the person can look, or knows whether it does harm twice.
         const before = approvals.said(a, "doubt", of), newer = before === "again" ? db.prepare("SELECT id FROM commands WHERE message = ?1 AND part = ?2 AND rowid > (SELECT rowid FROM commands WHERE id = ?3) ORDER BY rowid LIMIT 1").get({ ...(db.prepare("SELECT message AS '1', part AS '2' FROM commands WHERE id = ?").get(of) as Record<string, string | number | null>), 3: of }) : undefined
         if (newer) { id = newer.id as string; continue } // it was run again, and that is what counts

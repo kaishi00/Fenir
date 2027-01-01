@@ -1,7 +1,7 @@
 // A person's files: adding, listing, getting and deleting them.
 import fs from "node:fs"
 import { pipeline } from "node:stream"
-import { bad, id, integer, largestPiece, object, text } from "@fenir/protocol"
+import { bad, id, integer, largestPiece, list, object, text } from "@fenir/protocol"
 import { onlyToSave, route, Stream, type Context } from "../http.ts"
 import { NotFound } from "../storage.ts"
 
@@ -9,26 +9,37 @@ import { NotFound } from "../storage.ts"
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
 
 route("files", "GET", "/v1/files", (c) => c.kept.list(account(c), c.query.get("words") ?? undefined, c.query.get("before") ?? undefined))
-/** `size`: how many bytes it has. They come after this, in pieces. `smallOf`: a picture of theirs, for the copy that models get of it. */
-route("file-begin", "POST", "/v1/files", (c) => { const a = account(c), b = object(c.body, "body"); return { file: c.kept.begin(a, id(b.id), text(b.name, "name"), integer(b.size, "size"), b.smallOf === undefined ? null : id(b.smallOf, "smallOf")) } })
+/** `size`: how many bytes it has. They come after this, in pieces. `smallOf`: a picture of theirs, for the copy that models get of it. `voice`: they are speaking it into the app now. */
+route("file-begin", "POST", "/v1/files", (c) => { const a = account(c), b = object(c.body, "body"); return { file: c.kept.begin(a, id(b.id), text(b.name, "name"), integer(b.size, "size"), b.smallOf === undefined ? null : id(b.smallOf, "smallOf"), b.voice === true) } })
+/** Has a recording heard again, as `language` if the person says which. Null: they go on without it. */
+route("file-said", "GET", "/v1/files/:file/heard", (c) => ({ text: c.kept.said(account(c), c.params.file!) }))
+route("file-hear", "PUT", "/v1/files/:file/heard", (c) => { const a = account(c), { language } = object(c.body, "body"); return { file: c.kept.hearAgain(a, c.params.file!, language == null ? language as null | undefined : text(language, "language")) } })
 route("file", "GET", "/v1/files/:file", (c) => ({ file: c.kept.get(account(c), c.params.file!) }))
 /** The body is the bytes themselves. `at`: where in the file they begin. If something is missing before them, the answer says how far it is, in `has`. */
 route("file-bytes", "PUT", "/v1/files/:file/bytes", async (c) => {
   const a = account(c), at = /^\d{1,12}$/.test(c.query.get("at") ?? "") ? Number(c.query.get("at")) : bad("at has to be a number")
   return { file: await c.kept.put(a, c.params.file!, at, c.body as Buffer) }
 }, largestPiece, "bytes")
+/** The part that is asked for, or undefined for all of it. Null: there is no such part. A player asks for one after the other, and for others when one jumps. */
+function partOf(asked: string | undefined, size: number): { start: number; end: number } | null | undefined {
+  const [, from, to] = /^bytes=(\d{0,15})-(\d{0,15})$/.exec(asked ?? "") ?? []
+  if (from === undefined || (!from && !to)) return undefined
+  const start = from ? Number(from) : Math.max(0, size - Number(to)), end = from && to ? Math.min(Number(to), size - 1) : size - 1
+  return start >= size || end < start ? from && to && Number(to) < start ? undefined : null : { start, end }
+}
 /** The bytes of one. `headers`: what is said of them besides that nothing in them may act here. */
-const bytesOf = async (file: string, size: number, headers: Record<string, string>) => {
-  const from = await fs.promises.open(file)
+const bytesOf = async (file: string, size: number, headers: Record<string, string>, asked?: string) => {
+  const part = partOf(asked, size), from = await fs.promises.open(file), said = { "accept-ranges": "bytes", ...onlyToSave, ...headers }
   return new Stream((res) => {
-    res.writeHead(200, { "content-length": size, ...onlyToSave, ...headers })
-    pipeline(from.createReadStream(), res, () => {}) // whoever left doesn't get the rest
+    if (part === null) { void from.close(); return void res.writeHead(416, { ...said, "content-range": `bytes */${size}` }).end() }
+    res.writeHead(part ? 206 : 200, { ...said, "content-length": part ? part.end - part.start + 1 : size, ...(part ? { "content-range": `bytes ${part.start}-${part.end}/${size}` } : {}) })
+    pipeline(from.createReadStream(part ?? {}), res, () => {}) // whoever left doesn't get the rest
   }, () => void from.close())
 }
-/** Always to save it, never to open it here: a page or a drawing in it could act as the person. */
+/** To save it, never to open it as a page here: one could act as the person. Sound and video play from it. */
 route("file-content", "GET", "/v1/files/:file/content", (c) => {
   const f = c.kept.content(account(c), c.params.file!), name = encodeURIComponent(f.name).replace(/['()*]/g, (x) => `%${x.charCodeAt(0).toString(16).toUpperCase()}`)
-  return bytesOf(f.file, f.size, { "content-type": f.type, "content-disposition": `attachment; filename*=UTF-8''${name}` })
+  return bytesOf(f.file, f.size, { "content-type": f.type, "content-disposition": `attachment; filename*=UTF-8''${name}` }, c.range)
 })
 /** A picture as it is shown: small, always a JPEG, and without where it was taken. */
 route("file-picture", "GET", "/v1/files/:file/picture", (c) => { const f = c.kept.picture(account(c), c.params.file!); return bytesOf(f.file, f.size, { "content-type": "image/jpeg", "content-disposition": "attachment" }) })
@@ -44,7 +55,18 @@ route("file-page", "GET", "/v1/files/:file/page", (c) => {
     "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
   }).end(data), () => {})
 })
+/** Lets another of the person's bots read it, or takes that back. */
+route("file-give", "PUT", "/v1/files/:file/bots/:bot", (c) => ({ file: c.kept.give(account(c), c.params.file!, c.params.bot!) }))
+route("file-take-back", "DELETE", "/v1/files/:file/bots/:bot", (c) => ({ file: c.kept.takeBack(account(c), c.params.file!, c.params.bot!) }))
 route("file-remove", "DELETE", "/v1/files/:file", (c) => { c.kept.remove(account(c), c.params.file!) })
+
+/** How large sound or a video can be. */
+route("largest", "GET", "/v1/largest", (c) => { account(c); return c.kept.largest() })
+route("largest-set", "PUT", "/v1/largest", (c) => {
+  const a = account(c), { bytes } = object(c.body, "body")
+  c.kept.allowLargest(a, bytes === null ? null : integer(bytes, "bytes"))
+  return c.kept.largest()
+})
 
 /** How much each person's files take. The owner sees everyone's, and nothing else of them. */
 route("space", "GET", "/v1/space", (c) => ({ people: c.kept.space(account(c)) }))
@@ -52,4 +74,14 @@ route("space-limit", "PUT", "/v1/space", (c) => {
   const a = account(c), b = object(c.body, "body")
   c.kept.limit(a, id(b.person, "person"), b.limit === null ? null : integer(b.limit, "limit"))
   return { people: c.kept.space(a) }
+})
+
+/** Hearing recordings: whether it is on, and which languages this person speaks. */
+route("hearing", "GET", "/v1/hearing", (c) => c.hearing.state(c.person()))
+route("hearing-set", "PUT", "/v1/hearing", async (c) => {
+  const person = c.person(), b = object(c.body, "body")
+  if (b.mine !== undefined && b.on !== undefined) bad("body") // each by itself, so that none is changed when the other can't be
+  if (b.mine !== undefined) c.hearing.speaks(person, list(b.mine, "mine", (l) => text(l, "language")))
+  if (b.on !== undefined) await c.hearing.allow(person, typeof b.on === "boolean" ? b.on : bad("on"))
+  return c.hearing.state(person)
 })

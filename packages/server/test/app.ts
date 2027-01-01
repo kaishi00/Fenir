@@ -26,7 +26,7 @@ export const model = { account: "stand-in", model: "stand-in" }
 export type Device = { person: string; space: string; session: string; secret: string }
 
 /** `memory`: its bots have all of the server's own tools, and `tasks`: only those for tasks. `noticing`: they notice things by themselves, also as soon as there is another chat. Most tests are about something else, and count what a request holds. In those, a bot that remembers something was asked to in the message it answers, whatever that says. */
-export async function app(t: TestContext, o: { small?: number; uncounted?: boolean; thinks?: NonNullable<Parameters<typeof standin>[0]>["thinks"] & {}; more?: Model[]; slowMs?: number; between?: () => Promise<void>; reads?: NonNullable<Parameters<typeof standin>[0]>["reads"] & {}; notices?: NonNullable<Parameters<typeof standin>[0]>["notices"] & {}; scopes?: NonNullable<Parameters<typeof standin>[0]>["scopes"] & {}; readEveryMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: Tool[] | ((long: Long, approvals: Approvals, own: Tool[], tasks: Tasks) => Tool[]); memory?: boolean; tasks?: boolean; noticing?: boolean; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; goneAfterMs?: number } = {}) {
+export async function app(t: TestContext, o: { small?: number; hearing?: NonNullable<Parameters<typeof serve>[1]>["hearing"] & {}; uncounted?: boolean; thinks?: NonNullable<Parameters<typeof standin>[0]>["thinks"] & {}; more?: Model[]; slowMs?: number; between?: () => Promise<void>; reads?: NonNullable<Parameters<typeof standin>[0]>["reads"] & {}; notices?: NonNullable<Parameters<typeof standin>[0]>["notices"] & {}; scopes?: NonNullable<Parameters<typeof standin>[0]>["scopes"] & {}; readEveryMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: Tool[] | ((long: Long, approvals: Approvals, own: Tool[], tasks: Tasks) => Tool[]); memory?: boolean; tasks?: boolean; noticing?: boolean; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; goneAfterMs?: number } = {}) {
   const dir = folder(t), ai = standin(o)
   let server!: Server, web!: http.Server, people!: People, base = ""
   const asked = (tools: Tool[]): Tool[] => (o.noticing ? tools : tools.map((x) => (x.name !== "remember" ? x : {
@@ -96,6 +96,13 @@ export async function app(t: TestContext, o: { small?: number; uncounted?: boole
       let last: Message | undefined
       await until("the answer", async () => { last = (await self.messages(d, chat)).at(-1); return last?.from === "model" && last.state !== "writing" })
       return last as Extract<Message, { from: "model" }>
+    },
+    /** The same for one whose model can't be asked: once it says why, it is stopped if it waits to ask again. */
+    async troubled(d: Device, chat: string): Promise<Extract<Message, { from: "model" }>> {
+      let last: Message | undefined
+      await until("the problem", async () => { last = (await self.messages(d, chat)).at(-1); return last?.from === "model" && (last.state !== "writing" || last.problem !== undefined) })
+      const m = last as Extract<Message, { from: "model" }>
+      return m.state !== "writing" ? m : { ...(await ok(d, "POST", `/v1/chats/${chat}/stop`, { message: m.id })).message, problem: m.problem }
     },
     /** All that a newly opened app shows. */
     async fresh(d: Device): Promise<AppState> {

@@ -28,12 +28,13 @@ export function subscriber(endpoint: string) {
   }
 }
 
+type How = { status: number; headers?: http.OutgoingHttpHeaders } | "cut" | "silent"
 export async function pushService() {
   const got: Pushed[] = []
   const p = {
     origin: "", got,
-    /** What it answers with. "cut": it takes the request and closes. "silent": it says nothing. */
-    how: { status: 201, headers: {} as http.OutgoingHttpHeaders } as { status: number; headers?: http.OutgoingHttpHeaders } | "cut" | "silent",
+    /** What it answers with. "cut": it takes the request and closes. "silent": it says nothing. A function: as the request is. */
+    how: { status: 201, headers: {} } as How | ((headers: http.IncomingHttpHeaders) => How),
     subscriber: () => subscriber(`${p.origin}/send/${randomBytes(24).toString("base64url")}`),
     async close(): Promise<void> { server.closeAllConnections(); const closed = once(server, "close"); server.close(); await closed },
   }
@@ -41,9 +42,10 @@ export async function pushService() {
     const parts: Buffer[] = []
     try { for await (const part of req) parts.push(part as Buffer) } catch { return } // it was closed halfway
     got.push({ to: p.origin + req.url, headers: req.headers, body: Buffer.concat(parts) })
-    if (p.how === "silent") return
-    if (p.how === "cut") return void (req.socket as Socket).destroy()
-    res.writeHead(p.how.status, p.how.headers).end()
+    const how = typeof p.how === "function" ? p.how(req.headers) : p.how
+    if (how === "silent") return
+    if (how === "cut") return void (req.socket as Socket).destroy()
+    res.writeHead(how.status, how.headers).end()
   })
   server.listen(0, "127.0.0.1")
   await once(server, "listening")

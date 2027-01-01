@@ -81,6 +81,8 @@ test("Ana is told of an answer she hasn't read, a second one takes its place, th
   // Without its words, from now on.
   await b.page.getByRole("switch", { name: "Show the beginning of the answer" }).click()
   await expect(b.page.getByRole("switch", { name: "Show the beginning of the answer" })).toHaveAttribute("aria-checked", "false")
+  // It shows the choice at once, and the server has it a moment later.
+  await expect(b.page.getByRole("switch", { name: "Show the beginning of the answer" })).toHaveAttribute("aria-disabled", "false")
   await say(ana, "say A secret recipe")
   const hidden = await next(3)
   assert.ok(!b.mine[0]!.open(hidden.body).includes("recipe"))

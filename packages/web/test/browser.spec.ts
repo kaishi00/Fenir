@@ -340,3 +340,25 @@ test("what a bot may do with commands is chosen on its page", { tag: "@commands.
   expect((await sent).postDataJSON()).toEqual({ commands: "ask" })
   await expect(page.getByText("Kiki shows you each one before it runs.", { exact: false })).toBeVisible()
 })
+
+test("in Fenir's app the page gives way to a menu that opens over any part of it", { tag: "@browser.app" }, async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "the app is for computers")
+  await page.addInitScript(() => {
+    const w = globalThis as any, hears: ((t: object) => void)[] = []
+    w.places = []
+    w.fenirApp = {
+      browser: async (a: any) => { if (a.do === "at") w.places.push(a.at); if (a.do === "show") setTimeout(() => { for (const f of hears) f({ chat: a.chat, stand: { address: "http://shop.test/", title: "Shop", tab: 1, tabs: 1, all: [{ title: "Shop", address: "http://shop.test/" }], turn: "bot", waits: false, paused: false } }) }) },
+      onBrowser: (f: (t: object) => void) => { hears.push(f); return () => {} },
+    }
+  })
+  const s = await switched(page, open), at = () => page.evaluate(() => (globalThis as any).places.at(-1))
+  s.did([{ kind: "browsed" }], true)
+  await button(page, "Watch").click()
+  await expect(page.getByText("Kiki has the browser.")).toBeVisible()
+  await expect.poll(at).toMatchObject({ width: expect.any(Number) })
+  // Between the places where something large would be noticed.
+  await page.evaluate(({ x, y, width, height }) => { const m = document.body.appendChild(document.createElement("div")); m.setAttribute("role", "menu"); m.style.cssText = `position:fixed;z-index:30;left:${x + width * 0.2}px;top:${y + height * 0.2}px;width:60px;height:40px` }, await at())
+  await expect.poll(at).toBe(null)
+  await page.evaluate(() => document.body.lastElementChild!.remove())
+  await expect.poll(at).toMatchObject({ width: expect.any(Number) })
+})

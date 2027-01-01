@@ -176,8 +176,24 @@ async function linkAppleFolders(name: string, temporary: string, links: string[]
   return fs.existsSync(tools) ? [...links, tools] : links
 }
 
+/**
+ * A Mac's own `git` only looks up the real one, for each home anew. In a box that takes most of a second and prints
+ * that it can't note what it found. So there `git` is a line that starts the real one, in the box's own folder.
+ */
+async function pathWithGit(all: string, temporary: string, made: string[]): Promise<string> {
+  const tools = await promisify(execFile)("/usr/bin/xcode-select", ["-p"]).then((r) => r.stdout.trim(), () => ""), real = path.join(tools, "usr/bin/git")
+  if (!tools || !fs.existsSync(real)) return all
+  const dir = fs.mkdtempSync(path.join(temporary, "git-"))
+  made.push(dir)
+  fs.writeFileSync(path.join(dir, "git"), `#!/bin/sh\nexec '${real.replaceAll("'", "'\\''")}' "$@"\n`, { mode: 0o755 })
+  return all.split(":").flatMap((p) => (p === "/usr/bin" ? [dir, p] : [p])).join(":") // one that the person installed themselves still comes first
+}
+
 /** On Windows, what is installed there is open to every account already, and only administrators may change who may use it. */
 const everyones = (p: string) => windows && p.toLowerCase().startsWith(`${process.env.ProgramFiles ?? "C:\\Program Files"}\\`.toLowerCase())
+
+/** The sandbox tells programs to go to private addresses directly, where nothing is open. So one that was allowed has to be asked for like any other. */
+const onlyOwn = "export NO_PROXY=localhost,127.0.0.1,::1 no_proxy=localhost,127.0.0.1,::1; "
 
 const literal = (p: string) => ({ path: p, literal: true as const })
 
@@ -209,13 +225,17 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
     process.chdir(temporary)
     process.env.CLAUDE_CODE_TMPDIR = temporary // otherwise all commands share one
   }
-  const links: string[] = [], name = `fenir-${id}`
+  const links: string[] = [], folders: string[] = [], name = `fenir-${id}`
   // The sandbox hands every connection that it allows on to this, which looks for itself where that goes. Only this computer's own names it would open directly.
-  const filter = l.homeClosed && !l.out ? openWayOut(openHome({ networks: () => l.networks })) : undefined
+  const outside = openHome({ networks: () => l.networks }), named = new Set(l.hosts.map((h) => h.toLowerCase()))
+  // What is in the home and its person named stays open to the owner's. Nothing else there does. The sandbox itself opens no name that leads there.
+  const isNamed = (name: string, port: number) => !hasPublicName(name) && [name, `${name}:${port}`].some((n) => named.has(n.toLowerCase())), atHome = [...named].some((h) => h !== "*" && !hasPublicName(h) && !net.isIP(h.replace(/:\d+$/, "")))
+  const filter = (l.homeClosed || atHome) && !l.out ? openWayOut({ has: async (ip, name, port) => !(!l.homeClosed && isNamed(name, port)) && outside.has(ip, name, port) }) : undefined
   const close = async () => {
     filter?.close()
     filter?.closeAllConnections()
     for (const link of links) fs.rmSync(link, { force: true })
+    for (const dir of folders) try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* the command closed it: it goes with the job */ }
     await SandboxManager.reset()
     if (sockets) fs.rmSync(sockets, { recursive: true, force: true })
   }
@@ -238,13 +258,13 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
       ...(windows ? {} : { credentials: { files: [{ path: "/tmp/claude", mode: "deny" }] } }),
       ...(windows ? { windows: { proxyPortRange: windowsPorts, srtWin: { path: VENDORED_SRT_WIN_EXE } } } : {}),
     }, undefined, mac).finally(() => endTurn())
-    const { argv, env } = await SandboxManager.wrapWithSandboxArgv(windows ? `${ownFolders(work, home, temporary)}\n${command}` : command, shell === "bash" ? "/bin/bash" : "powershell", undefined, undefined, work, { commandId: id })
+    const { argv, env } = await SandboxManager.wrapWithSandboxArgv(windows ? `${ownFolders(work, home, temporary)}\n${command}` : `${onlyOwn}${command}`, shell === "bash" ? "/bin/bash" : "powershell", undefined, undefined, work, { commandId: id })
     return {
       file: argv[0]!, args: argv.slice(1), cwd: work,
       // On Windows this is for the sandbox's own program. The command gets a new one from its account.
       env: windows ? env as Record<string, string> : {
         ...trusted,
-        PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, TMPDIR: temporary,
+        PATH: mac ? await pathWithGit(process.env.PATH ?? "/usr/bin:/bin", temporary, folders) : process.env.PATH ?? "/usr/bin:/bin", HOME: home, TMPDIR: temporary,
         ...(mac ? { CFFIXED_USER_HOME: home, DIRHELPER_USER_DIR_SUFFIX: name } : {}), // the same two, for Apple's libraries
         NODE_USE_ENV_PROXY: "1", // Node's own fetch ignores the proxy without it
         LANG: process.env.LANG ?? (mac ? "en_US.UTF-8" : "C.UTF-8"),

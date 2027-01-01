@@ -3,12 +3,12 @@ import { useGlide } from "../motion.ts"
 import { go } from "../places.ts"
 import { arrows } from "../settings/settings.tsx"
 import { say } from "../words.ts"
-import { Face, inColorOf } from "./bot.tsx"
+import { Face, useInColorOf } from "./bot.tsx"
 import { Rows, useBots } from "./lists.tsx"
 
 /** A session that hasn't begun. Its first message starts it. */
 export function New({ bot: id }: { bot: string | undefined }) {
-  const bots = useBots(), bot = bots.find((b) => b.id === id) ?? bots[0], group = useRef<HTMLDivElement>(null)
+  const bots = useBots(), bot = bots.find((b) => b.id === id) ?? bots[0], group = useRef<HTMLDivElement>(null), inColorOf = useInColorOf()
   useGlide(group)
   if (!bot) return <p className="muted" role="status">{say("Loading your bots")}</p>
   return <div className="empty">

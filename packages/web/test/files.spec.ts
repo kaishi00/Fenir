@@ -1,7 +1,10 @@
 // Files: into a message by button, dropping and pasting, on their way with it, and on the page that has them all.
+import type { KeptFile } from "@fenir/protocol"
 import type { Page } from "@playwright/test"
+import { clip } from "../../../e2e/clips.ts"
 import { painted } from "../../../e2e/paint.ts"
 import { answers, blind, box, button, chat, expect, problem, taken, test, write } from "./app.ts"
+import * as recordings from "./recordings.ts"
 
 const inChat = { signedIn: true, after: "POST /v1/chats", path: "/chat/chat-2" }
 const garden = { name: "garden.txt", mimeType: "text/plain", buffer: Buffer.from("Sow the beans from the middle of May.\n".repeat(40)) }
@@ -71,7 +74,7 @@ test("files are dropped and pasted, and what doesn’t fit is said", async ({ pa
   await give(page, "drop", ["empty.txt"], { size: 0 })
   await expect(problem(page).filter({ hasText: "“empty.txt” is empty." })).toBeVisible()
   await give(page, "drop", ["film.mov"], { size: 25 * 2 ** 20 + 1 })
-  await expect(problem(page).filter({ hasText: "“film.mov” is too large. A file can have up to 25 MB." })).toBeVisible()
+  await expect(added(page).getByRole("alert")).toHaveText("It is too large. Only sound and video can have more than 25 MB.")
   await give(page, "drop", Array.from({ length: 9 }, (_, i) => `more ${i}.txt`))
   await expect(added(page).getByRole("listitem")).toHaveCount(10)
   await expect(problem(page).filter({ hasText: "A message can have up to 10 files." })).toBeVisible()
@@ -190,6 +193,22 @@ test("the owner sets how much room each person has for files", async ({ page, op
   await page.keyboard.press("Enter")
   await expect(page.getByText("2 KB of at most 5 GB")).toBeVisible()
   await expect(button(page, "Change the limit for Ana")).toBeFocused()
+  // And how large one sound or video can be, with 500 MB at first.
+  await expect(page.getByText("At most 500 MB")).toBeVisible()
+  await button(page, "Change the limit for one sound or video").click()
+  await page.getByLabel("GB for one sound or video").fill("0.01")
+  await page.keyboard.press("Enter")
+  await expect(problem(page).filter({ hasText: "this can’t be less" })).toBeVisible()
+  // No less than any file can have. What was saved is what it says.
+  await page.route("**/v1/largest", (r) => (r.request().postDataJSON()?.bytes ? r.fulfill({ json: r.request().postDataJSON() }) : r.fallback()))
+  await page.getByLabel("GB for one sound or video").fill("0.025")
+  await page.keyboard.press("Enter")
+  await expect(page.getByText("At most 26 MB")).toBeVisible()
+  await expect(page.getByText("A sound or video can have up to 26 MB now.")).toBeVisible()
+  await button(page, "Change the limit for one sound or video").click()
+  await button(page, "No limit").click()
+  await expect(page.getByText("No limit. Other files can have up to 25 MB.")).toBeVisible()
+  await expect(button(page, "Set a limit for one sound or video")).toBeFocused()
 })
 
 const photo = (name = "bean.png", wide = 2400, high = 1200) => ({ name, mimeType: "", buffer: painted(wide, high) })
@@ -328,7 +347,7 @@ test("Stop while a file is on its way doesn’t stop the answer that is asked fo
 })
 
 const made = { signedIn: true, after: "GET /v1/files/file-2/text", path: "/chat/chat-2" }
-test("a file or a task that a bot links by its code is a link, if this chat has it", { tag: ["@file.make", "@task.run"] }, async ({ page, open }) => {
+test("a file or a task that a bot links by its code is a link, if this chat has it", { tag: ["@file.make", "@task.run"] }, async ({ page, open }, { project }) => {
   const server = await open("made-files", made), file = "0afa18c1-1111-4111-8111-111111111111", gone = "1afa18c1-1111-4111-8111-111111111111", task = "2afa18c1-1111-4111-8111-111111111111"
   const say = (id: string, n: number, text: string, did: object[] = []) => server.tell({ kind: "message", message: { id, chat: "chat-2", n, created: 1767704620000 + n, from: "model", model: { account: "stand-in", model: "stand-in" }, state: "done", text, did } } as never)
   say("one", 900, "Here it is.", [{ kind: "made", file, name: "Beds.docx", size: 2000, source: "text" }, { kind: "made", file: gone, name: null, size: 0, source: null }, { kind: "task", task, title: "Count the beds", state: "done" }])
@@ -340,7 +359,8 @@ test("a file or a task that a bot links by its code is a link, if this chat has 
   await expect(got).toHaveAttribute("href", `/v1/files/${file}/content`)
   await expect(got).toHaveAttribute("download", "Beds.docx")
   await last.getByRole("link", { name: "the count" }).click()
-  await expect(page).toHaveURL(new RegExp(`/chat/${task}$`))
+  if (project.name === "phone") await expect(page).toHaveURL(new RegExp(`/chat/${task}$`))
+  else await expect(page.getByRole("complementary", { name: "Task" }).getByRole("link", { name: "Open it in a tab" })).toHaveAttribute("href", new RegExp(`/chat/${task}$`))
 })
 test("what a bot made opens without being saved, with its versions, and can be saved", { tag: "@file.make" }, async ({ page, open }) => {
   await open("made-files", made)
@@ -382,4 +402,89 @@ test("the page of all files has those that a bot made, and once one is deleted i
   await expect(row).toContainText("Delete this file, all 2 versions of it?")
   await button(page, "Delete it").click()
   await expect(row).toHaveCount(0)
+})
+
+test("one tap gives a file to another bot, and takes it back", { tag: "@file.read" }, async ({ page, open }) => {
+  const server = await open("given-files", { signedIn: true, after: "POST /v1/chats/chat-3/messages", path: "/files" })
+  const row = page.getByRole("list", { name: "Your files" }).getByRole("listitem").filter({ has: page.getByText("Rent.md", { exact: true }) }).first(), bots = button(page, "Bots that can read Rent.md")
+  await bots.click()
+  const own = row.getByRole("switch", { name: "Fenir" }), moss = row.getByRole("switch", { name: "Moss" })
+  await expect(own).toBeChecked()
+  await expect(own).toHaveAttribute("aria-disabled", "true")
+  await expect(moss).not.toBeChecked()
+  await moss.click()
+  await expect(moss).toBeChecked()
+  await moss.click()
+  await expect(moss).not.toBeChecked()
+  expect(server.asked.filter((a) => a.includes("/bots/"))).toEqual([expect.stringMatching(/^PUT .*\/bots\/bot-2$/), expect.stringMatching(/^DELETE .*\/bots\/bot-2$/)])
+  // A second tap while the first is on its way counts too. In a search it is the same.
+  const kept = async () => (await page.evaluate(() => JSON.parse(localStorage.getItem("fenir.files")!)) as { files: KeptFile[] }).files.find((f) => f.name === "Rent.md")!
+  await expect.poll(async () => (await kept()).bots.length).toBe(1) // what was taken back is answered
+  const asked: string[] = [], rent = await kept()
+  let given = rent.bots
+  await page.route(/\/v1\/files(\?words=|\/[^/]+\/bots\/)/, async (r) => {
+    const how = r.request().method(), file = () => ({ ...rent, bots: given })
+    if (how === "GET") return r.fulfill({ json: { files: [file()], next: null } })
+    asked.push(how)
+    await new Promise((done) => setTimeout(done, 300))
+    given = how === "PUT" ? [...rent.bots, { id: "bot-2", given: true }] : rent.bots
+    return r.fulfill({ json: { file: file() } })
+  })
+  await page.getByRole("searchbox", { name: "Search your files by name" }).fill("Rent")
+  await expect(moss).not.toBeChecked()
+  await moss.click()
+  await expect(moss).toBeChecked()
+  await moss.click()
+  await expect(moss).not.toBeChecked()
+  await expect.poll(() => asked).toEqual(["PUT", "DELETE"])
+  await expect(moss).not.toBeChecked()
+  await bots.click()
+  await expect(moss).toBeHidden()
+})
+
+test("when a browser can’t play one, nothing below or above it moves", { tag: "@file.play" }, async ({ page, open }) => {
+  const server = await open("files", inChat), gate = Promise.withResolvers<void>(), heights = () => chat(page).locator(".plays").evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().height)))
+  await recordings.say(page, server)
+  await page.route("**/v1/files/clip-*/content", async (r) => { await gate.promise; await r.fulfill({ body: "nothing that plays" }) })
+  await expect(chat(page).locator(".plays")).toHaveCount(3)
+  const before = await heights()
+  gate.resolve()
+  await expect(chat(page).getByText("This browser couldn’t play it.")).toHaveCount(3)
+  expect(await heights()).toEqual(before)
+})
+
+test("sound and video play in the chat, one at a time, and what can’t be played says so", { tag: "@file.play" }, async ({ page, open }) => {
+  await recordings.say(page, await open("files", inChat))
+  const video = chat(page).locator("video").first(), sound = chat(page).locator("audio"), playing = () => page.evaluate(() => [...document.querySelectorAll<HTMLMediaElement>("audio, video")].map((e) => !e.paused))
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth)).toBe(192)
+  await expect(video).toHaveAccessibleName("Garden in May.webm")
+  await expect(chat(page).getByRole("link", { name: "A note.wav" })).toHaveAttribute("download", "A note.wav")
+  await video.evaluate((v: HTMLVideoElement) => { v.muted = true; v.loop = true; return v.play() })
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(.2)
+  await sound.evaluate((a: HTMLAudioElement) => { a.muted = true; a.loop = true; return a.play() })
+  await expect.poll(playing).toEqual([false, true, false])
+  await expect(chat(page).getByText("This browser couldn’t play it.")).toHaveCount(1)
+  await expect(button(page, "Try again to play Old camera.avi")).toBeVisible()
+})
+
+test("whoever adds a recording reads that the bot can’t hear it where that is off, and a photo goes ahead of a video", { tag: ["@file.play", "@app.slow-connection"] }, async ({ page, open }) => {
+  const server = await open("files", inChat)
+  const order: string[] = [], names = new Map<string, string>(), both = Promise.withResolvers<void>()
+  await page.route("**/v1/hearing", (r) => r.fulfill({ json: { on: false, languages: ["en"], mine: [] } }))
+  server.tell({ kind: "changed", what: "files" })
+  await page.route("**/v1/files", async (r) => { const b = r.request().postDataJSON(); names.set(b.id, b.name); await r.fulfill({ json: { file: { ...b, type: null, has: 0, created: 1, state: "arriving", chats: [] } } }) })
+  await page.route("**/bytes?at=*", async (r) => {
+    const id = /files\/([^/]+)/.exec(r.request().url())![1]!, at = Number(new URL(r.request().url()).searchParams.get("at")), n = r.request().postDataBuffer()!.length, name = names.get(id)!, size = name === "garden.txt" ? garden.buffer.length : film.length
+    order.push(name)
+    await both.promise
+    await r.fulfill({ json: { file: { id, name, type: null, size, has: at + n, created: 1, state: at + n === size ? "reading" : "arriving", chats: [] } } })
+  })
+  const film = Buffer.concat([clip("clip.webm"), Buffer.alloc(3 * 2 ** 20)])
+  await add(page, { name: "film.webm", mimeType: "video/webm", buffer: film })
+  await expect(page.getByText("Writing out recordings is turned off on this Fenir, so Fenir only gets the name of this one.")).toBeVisible()
+  await expect.poll(() => order).toEqual(["film.webm"])
+  await add(page, garden)
+  await expect(added(page).getByRole("listitem")).toHaveCount(2)
+  both.resolve()
+  await expect.poll(() => order.slice(0, 3)).toEqual(["film.webm", "garden.txt", "film.webm"])
 })

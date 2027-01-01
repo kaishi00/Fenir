@@ -1,9 +1,10 @@
 // Beside a chat: its bot, the bot's model, and what can be done with this session.
-import { commandLevels, integer, list, most, object, parseChat, parseFiles, text, type Bot, type Chat } from "@fenir/protocol"
+import { commandLevels, integer, list, most, object, parseChat, parseFiles, text, type Bot, type Chat, type Look } from "@fenir/protocol"
 import { useEffect, useId, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
-import { go, linkTo, place } from "../places.ts"
+import { closeGone } from "../frame/tabs.ts"
+import { linkTo } from "../places.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { unfolds } from "../settings/adder.tsx"
 import { useList } from "../settings/lists.ts"
@@ -12,7 +13,7 @@ import { store, useStore } from "../store.ts"
 import { OwnPicture } from "../faces/chooser.tsx"
 import { useHasPicture } from "../faces/pictures.ts"
 import { say } from "../words.ts"
-import { Face, Faces } from "./bot.tsx"
+import { Colors, Face, Faces } from "./bot.tsx"
 import { choose, faceAs, faceIn, modelAs, modelIn, save, type, useEdit } from "./edits.ts"
 import { Rows } from "./lists.tsx"
 import { plain } from "./split.ts"
@@ -43,12 +44,12 @@ export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
 /** Its face, which opens the others at a press, and its name, which one can write over. */
 function Who({ bot }: { bot: Bot }) {
   const name = useEdit(`${bot.id} name`), face = useEdit(`${bot.id} face`), [open, setOpen] = useState(false), input = useRef<HTMLInputElement>(null)
-  const has = useHasPicture(bot), look = faceIn(face.value ?? ""), called = name.value ?? bot.name
+  const has = useHasPicture(bot), look = faceIn(face.value ?? ""), shown = look ?? { shape: "letter" as const, color: null }, pick = (l: Look) => choose(`${bot.id} face`, faceAs(l)), called = name.value ?? bot.name
   return <section className="its-face">
     <header><button type="button" className="face-button" aria-expanded={open} aria-label={`Change ${bot.name}’s face`} title="Change the face" onClick={() => setOpen(!open)}><Face bot={{ ...bot, name: called, face: look }} size="large" moves /></button>
       <h3 className="unseen">{bot.name}</h3>
       <form onSubmit={(e) => { e.preventDefault(); if (name.edit && called.trim()) void save(`${bot.id} name`) }}><input ref={input} className="input bare" aria-label="Name" value={called} maxLength={most.name} autoComplete="off" onChange={(e) => type(`${bot.id} name`, e.target.value)} /></form></header>
-    <Slide open={open}>{() => <><OwnPicture bot={bot} />{!has && <Faces name={called} face={look ?? { shape: "letter", color: "iris" }} onChoose={(l) => choose(`${bot.id} face`, faceAs(l))} />}{face.edit?.why && <p className="problem small" role="alert">{face.edit.why}</p>}</>}</Slide>
+    <Slide open={open}>{() => <><OwnPicture bot={bot} />{!has && <Faces bot={{ id: bot.id, name: called }} face={shown} onChoose={pick} />}<Colors bot={bot} face={shown} onChoose={pick} />{face.edit?.why && <p className="problem small" role="alert">{face.edit.why}</p>}</>}</Slide>
     <Fate of={`${bot.id} name`} over={called.trim() ? 0 : 1} onSaved={() => input.current?.focus()} />
   </section>
 }
@@ -87,8 +88,7 @@ function Remove({ bot }: { bot: Bot }) {
     const { chats } = app.get().data // the news that it is gone can be here before the answer
     try {
       await askMine("DELETE", `/v1/bots/${bot.id}`, { name }).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
-      const at = place.get()
-      if (at.id === "chat" && (app.get().data.chats[at.chat] ?? chats[at.chat])?.bot === bot.id) go({ id: "home" })
+      closeGone((p) => ("bot" in p ? p.bot === bot.id : p.id === "chat" && (app.get().data.chats[p.chat] ?? chats[p.chat])?.bot === bot.id), { id: "home" })
       take([{ update: { kind: "bot-gone", bot: bot.id } }])
     } catch (e) {
       if (e instanceof Over) return
@@ -176,7 +176,7 @@ function Left({ chat, bot }: { chat: Chat; bot: Bot }) {
   if (!has) return null
   return <section><h2 className="label">Files of commands</h2>
     <p className="small muted" role="status">{it?.cleared === chat.n ? "They are cleared." : `What ${bot.name}’s commands made in this ${isTask(chat) ? "task" : "chat"} is on the computer they ran on.`}</p>
-    {sure ? <form className="sure" ref={unfolds} onSubmit={(e) => { e.preventDefault(); void clean(chat.id).then(back) }} onKeyDown={(e) => { if (e.key === "Escape" && !now) { e.stopPropagation(); back() } }}><p><b>Clear them?</b> <span className="muted">All that is in the folder of this {isTask(chat) ? "task" : "chat"}’s commands goes, and can’t be brought back. {isTask(chat) ? "The task and what is under Files stay." : "The chat, what is under Files and what its tasks’ commands made stay."}</span></p>
+    {sure ? <form className="sure" ref={unfolds} onSubmit={(e) => { e.preventDefault(); void clean(chat.id).then(back) }} onKeyDown={(e) => { if (e.key === "Escape" && !now) { e.stopPropagation(); back() } }}><p><b>Clear them?</b> <span className="muted">All that is in the folder of this {isTask(chat) ? "task" : "chat"}’s commands goes, and can’t be brought back. {chat.task?.code ? "The task, its changes to the repository and what is under Files stay." : isTask(chat) ? "The task and what is under Files stay." : "The chat, what is under Files and what its tasks’ commands made stay."}</span></p>
       <div className="buttons"><button type="button" className="button" onClick={() => { if (!now) back() }}>Keep them</button><button className="button first" aria-disabled={now}>{now ? "Clearing" : "Clear the files"}</button></div></form>
       : <div><button type="button" className="text-button" ref={opener} onClick={() => { cleaning.set({ ...cleaning.get(), [chat.id]: {} }); setSure(true) }}>Clear the files</button></div>}
     <p className="problem small" role="alert">{it?.problem}</p>
@@ -234,8 +234,7 @@ function Session({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
       const x = await askMine("DELETE", `/v1/chats/${chat.id}${also || keeps ? `?${[also && "forget=true", keeps && "files=keep"].filter(Boolean).join("&")}` : ""}`).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
       const { problem: still } = (x ?? {}) as { problem?: unknown }
       if (typeof still === "string") left.set(`The ${what} is deleted, but maybe not everything that ${name} remembers from it. ${still}`)
-      const at = place.get()
-      if (at.id === "chat" && at.chat === chat.id) go(chat.task ? { id: "chat", chat: chat.task.from } : { id: "home" })
+      closeGone((p) => p.id === "chat" && p.chat === chat.id, chat.task ? { id: "chat", chat: chat.task.from } : { id: "home" })
       take([{ update: { kind: "gone", chat: chat.id } }])
     } catch (e) { setProblem(`${(e as Error).message} The ${what} is still here.`); setSaying("") }
   }

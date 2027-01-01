@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto"
 import type { Task } from "@fenir/protocol"
 import type { Tool } from "./answers.ts"
 import type { Approvals, Later } from "./approvals.ts"
+import type { Places } from "./code/adding.ts"
 import { titleFor, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { codeOf } from "./context.ts"
@@ -70,7 +71,8 @@ function text(input: Record<string, unknown>, name: string): string {
 /** What is kept of what a bot wants to pass on to a task that was stopped. */
 type Passes = { outside: boolean; /** The person's own, word for word. */ words?: true; /** When it was stopped. A yes is for that stop alone. */ stop: number }
 /** `there`: whether a task of this chat would have something to work with. */
-export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, there: (a: Access, chat: string) => boolean): Tool[] {
+/** `places`: the repositories that its bot can work in here, and how it gets to another one. */
+export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, there: (a: Access, chat: string) => boolean, places?: Places): Tool[] {
   approvals.late("resume", (a, db, r, said) => {
     if (said !== "once") return () => {}
     const { what, command } = JSON.parse(r.later!) as Later, { outside, stop, words = false } = what as Passes
@@ -118,22 +120,28 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     if (some.length !== 1) throw new Refused(some.length ? `Several bots are called "${name}". Ask the person to give one another name.` : `There is no other bot called "${name}".${all.length ? ` There are: ${all.map((b) => b.name).join(", ")}.` : ""}`)
     return some[0]!.id
   }
-  const startInput = { type: "object", properties: { title: words("A few words"), goal: words("What to do, with all it needs to know, and how to tell that it is done"), then: words("What to do here once all have ended"), after: { type: "array", items: { type: "string" }, description: "With then: titles or codes it begins after" }, anyway: { type: "boolean", description: "Also if one of those isn't done" }, hurry: { type: "boolean", description: "With then: hear at once if it fails" } }, required: ["title", "goal"] }
+  const goal = { type: "object", properties: { title: words("A few words"), goal: words("What to do, with all it needs to know, and how to tell that it is done"), then: words("What to do here once all have ended"), after: { type: "array", items: { type: "string" }, description: "With then: titles or codes it begins after" }, anyway: { type: "boolean", description: "Also if one of those isn't done" }, hurry: { type: "boolean", description: "With then: hear at once if it fails" } }, required: ["title", "goal"] }
   return [
     {
       name: "start_task", there, acts: () => true,
       as(a, chat) {
-        const all = others(a, chat).map((b) => b.name)
-        return all.length ? { input: { ...startInput, properties: { ...startInput.properties, bot: words(`Another bot of theirs to do it, if that is better at it: ${all.join(", ")}. It may do only what both of you may`) } } } : {}
+        const bots = others(a, chat), all = places?.all(a, chat) ?? bots.map((b) => places?.all(a, chat, b.id)).find((x) => x !== undefined)
+        return all || bots.length ? { input: { ...goal, properties: {
+          ...goal.properties,
+          ...(bots.length ? { bot: words(`Another bot of theirs to do it, if that is better at it: ${bots.map((b) => b.name).join(", ")}. It may do only what both of you may`) } : {}),
+          ...(all ? { repository: words(`Only to change code: ${all.length ? `${all.map((r) => r.name).join(", ")}, or the` : "the"} folder or address of ${all.length ? "another" : "its"} Git repository`) } : {}),
+        } } } : {}
       },
       description: "Starts long work beside this chat. It runs by itself, sees nothing of this chat but the goal, the person's last words and their files, and what comes of it arrives here. Answer short questions yourself. To do something here with what comes of it, such as one list from several tasks, give each of them \"then\". Else you aren't asked to go on.",
-      input: startInput,
-      async run(a, chat, input) {
-        const db = chats.open(a), now = writing(db, chat), id = randomUUID()
+      input: goal,
+      async run(a, chat, input, signal) {
+        const db = chats.open(a), now = writing(db, chat), id = randomUUID(), name = text(input, "repository"), bot = text(input, "bot") ? botCalled(a, chat, text(input, "bot")) : undefined
         const what = text(input, "then"), { asked, group } = ledBy(db, chat, now.created), together = (asked ? undefined : group) ?? now.id
         const after = input.after === undefined ? [] : what ? namedIn(db, together, input.after) : undefined
         if (!after) throw new Refused('"after" needs "then": only tasks for one thing wait for each other.')
-        tasks.start(a, { id, by: "bot", ...(what ? { next: { together, what, repair: !asked, after, anyway: input.anyway === true, hurry: input.hurry === true } } : {}), from: chat, title: text(input, "title"), goal: text(input, "goal"), asked: askedBefore(db, chat, now.created), outside: markOf(db, now.id) > 0, ...(text(input, "bot") ? { bot: botCalled(a, chat, text(input, "bot")) } : {}) })
+        if (name && !places) throw new Refused("You can't work in repositories.")
+        const repository = name ? await places!.get(a, chat, now.id, name, signal, bot) : undefined
+        tasks.start(a, { id, by: "bot", ...(what ? { next: { together, what, repair: !asked, after, anyway: input.anyway === true, hurry: input.hurry === true } } : {}), from: chat, title: text(input, "title"), goal: text(input, "goal"), ...(repository ? { repository: repository.id } : {}), asked: askedBefore(db, chat, now.created), outside: markOf(db, now.id) > 0, ...(bot ? { bot } : {}) })
         return { text: `Started: ${codeOf(id)}. The person can open it. ${what ? `What comes of it arrives here by itself, so don't wait for it.${after.length ? " It begins when the others have ended." : ""} You are asked to go on once all of them have ended.` : "The person gets here what comes of it, so don't wait for it. You aren't asked to go on then, as it has no \"then\"."}`, did: { kind: "task", id } }
       },
     },

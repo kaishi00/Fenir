@@ -11,6 +11,7 @@ import { Refused } from "./commands.ts"
 import { cameTo, readableOf, roomIn } from "./context.ts"
 import { readable } from "./memory/readable.ts"
 import { note } from "./notices/store.ts"
+import { branchFor } from "./code/branch.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 import { aboutFinished, answer, answerRead, ask, askAgain, endedAnswer, hasToRead, leaveUnread, named, peersOf, readUnread, reportOf, tell, titled } from "./between.ts"
 import { madeIn, waitsForFiles } from "./kept/rows.ts"
@@ -28,14 +29,16 @@ import { hold as holdWaiting } from "./waiting.ts"
  * one that waits costs nothing. `one`, `together`: the tokens of a task on its own, and of all for one thing. 0: as many as they need.
  */
 type Limits = { n: number; one: number; together: number }
-/** Of the places, a schedule's runs take at most half, so that they leave room for what the person asks for. */
-const forRuns = (n: number) => Math.ceil(n / 2)
 const usual: Limits = { n: 8, one: 2_000_000, together: 4_000_000 }
 const longestGoal = 8000, page = 50
 /** Tokens that the steps of one answer come to before it ends and another goes on. Only what is before the last answer can be put in a summary. */
 const longestAnswer = 8000
 /** How long it waits at least until it asks a model again that was at its limit, and at most until it looks at the time again. */
-const minute = 60_000, longestWait = 3600_000
+export const longestWait = 3600_000
+const minute = 60_000
+/** After a failure that can pass it asks again, later each time. The person hears of it once that takes longer than a moment. */
+const againIn = (failed: number) => Math.min(longestWait, 15_000 * 4 ** (failed - 1))
+export const quietly = 3
 
 type Row = { chat: string; state: Task["state"]; why: Task["why"]; was: string | null; until: number | null; most: number; began: number; ended: number | null; held: number }
 /** Whether something came to a chat that this answer of it hasn't read. `reads`: that only answers a question, so nothing else is for it. */
@@ -49,8 +52,8 @@ export type Pause = "steer" | "end" | "asked" | "part" | "limit"
 export type Said = { how: "done" | "partly" | "person" | "nothing"; left: string | null }
 export const endTool = "end_task"
 /** How an answer ended. `wait`: its model can't be used now. `said`: how the task came out, and `canSay`: its model has the tool for that. */
-export type End = { state: State; text: string; problem?: string | undefined; until?: number | undefined; wait?: true; pause?: Pause | undefined; said?: Said | undefined; canSay?: boolean; /** It wanted a tool instead of its last words. */ stray?: true }
-export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; next?: Next | undefined; by?: Step["by"]; model?: Choice | null; helper?: true; bot?: string | undefined }
+export type End = { state: State; text: string; problem?: string | undefined; until?: number | undefined; wait?: true; pause?: Pause | undefined; said?: Said | undefined; canSay?: boolean; /** It wanted a tool instead of its last words. */ stray?: true; /** What went wrong can go by itself. `until`: when it does, if anybody said. */ passes?: { until: number | undefined } }
+export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; repository?: string | undefined; next?: Next | undefined; by?: Step["by"]; model?: Choice | null; helper?: true; bot?: string | undefined }
 /** What came of a run of a scheduled task, or what it waits for. `message`: its last words, if it is that which says so. */
 export type Outcome = { title: string; state: Task["state"]; why: Task["why"]; text: string; outside: boolean; message?: string | undefined }
 /** For a task that is one of several. `what`: what its bot does once all have ended. `repair`: the bot goes on with a group without the person. `after`: those that it begins after, `anyway` also if one of them isn't done. `hurry`: the bot wants to know at once if it fails. */
@@ -138,8 +141,16 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     if (!quiet && (state === "waiting" || (goesOn === null && !hears))) note(db, id, state === "done" ? "done" : "failed", now()) // else its bot says something once all of them have ended
   }
   const goOn = (db: Db, chat: string) => fenirSays(db, chat, { kind: "part" }, { now: now(), wakes: true })
-  function waits(db: Db, chat: string, why: keyof typeof waitsFor | "limit", o: { until?: number | null; problem?: string | undefined } = {}): void {
+  /** How many answers of it failed one after another since it last did something, or the person wrote. */
+  function failedInRow(db: Db, chat: string): number {
+    const all = db.prepare("SELECT state, EXISTS (SELECT 1 FROM parts WHERE message = m.id) AS did FROM messages m WHERE chat = ?1 AND sender = 'model' AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'person'), 0) ORDER BY created DESC").all(chat) as { state: State; did: number }[]
+    const last = all.findIndex((m) => m.did || (m.state !== "failed" && m.state !== "interrupted"))
+    return last < 0 ? all.length : all[last]!.did && (all[last]!.state === "failed" || all[last]!.state === "interrupted") ? last + 1 : last
+  }
+  /** `quiet`: nobody is told yet. */
+  function waits(db: Db, chat: string, why: keyof typeof waitsFor | "limit", o: { until?: number | null; problem?: string | undefined; quiet?: boolean } = {}): void {
     put(db, chat, "waiting", why, o.until ?? null)
+    if (o.quiet) return
     // One that asked its model again by itself, and still has to wait, says nothing new unless it got further meanwhile, or someone wrote to it.
     // What came after what it said last is told by the rows, since the two chats' times can't be compared once a clock was set back.
     const { parent } = db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat) as { parent: string }, last = db.prepare("SELECT card, rowid AS row FROM messages WHERE chat = ? AND sender = 'fenir' AND card ->> 'task' = ? ORDER BY rowid DESC LIMIT 1").get(parent, chat)
@@ -297,9 +308,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       // Each group is counted once, however many of its tasks wait for their turn.
       const full = db.prepare("SELECT DISTINCT together AS id FROM tasks WHERE state = 'queued' AND together IS NOT NULL").all().map((g) => groupRow(db, g.id as string)!).filter((g) => g.most && isUsedUp(usedInGroup(db, g), g.most)).map((g) => g.id)
       for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'queued' AND together IN (SELECT value FROM json_each(?))").all(JSON.stringify(full))) hold(db, rowOf(db, chat as string)!)
-      let runs = forRuns(limitsOf(db).n) - Number(db.prepare("SELECT count(*) AS n FROM tasks t JOIN comings c ON c.task = t.chat WHERE t.state = 'running'").get()!.n)
       // Those that had begun go first, and then the oldest. One whose file is still on its way has its turn once that is there.
-      for (const { chat } of (db.prepare("SELECT chat, EXISTS (SELECT 1 FROM comings WHERE task = t.chat) AS run FROM tasks t WHERE state = 'queued' ORDER BY EXISTS (SELECT 1 FROM task_states WHERE chat = t.chat AND state = 'running') DESC, nr").all() as { chat: string; run: number }[]).filter((t) => !waitsForFiles(db, t.chat, true) && (!t.run || runs-- > 0)).slice(0, places())) {
+      for (const { chat } of (db.prepare("SELECT chat FROM tasks t WHERE state = 'queued' ORDER BY EXISTS (SELECT 1 FROM task_states WHERE chat = t.chat AND state = 'running') DESC, nr").all() as { chat: string }[]).filter((t) => !waitsForFiles(db, t.chat, true)).slice(0, places())) {
         if (!begun(db, chat)) {
           const peers = peersOf(db, chat).map((p) => p.id)
           if (peers.length) db.prepare("UPDATE messages SET card = json_set(card, '$.with', json(?)) WHERE chat = ? AND card ->> 'kind' = 'goal'").run(JSON.stringify(peers), chat)
@@ -390,6 +400,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     const own = o.model ?? (lead ? null : modelFor(a, bot)) ?? (bot === from.bot ? choiceOf(from) : null) // a helper goes on with its task's, and another bot with its own
     if (o.model === undefined && !own && !(bot === from.bot ? chats.modelOf(a, o.from) : chats.bot(a, bot).model)) throw new Refused("Choose a model first.") // one of a schedule is there in any case, and says what it lacks
     db.prepare("INSERT INTO chats (id, bot, kind, parent, n, title, account, model, effort, fast, created, active) VALUES (?, ?, 'task', ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, bot, o.from, nextN(db), title, ...cells(own), now(), now())
+    const code = o.repository === undefined ? undefined : db.prepare("SELECT id, name FROM repositories WHERE id = ?").get(o.repository)
+    if (o.repository !== undefined && !code) throw new NotFound()
     const { id: said, created } = fenirSays(db, o.id, { kind: "goal" }, { now: now(), text: goal, wakes: true, outside: o.outside ?? false })
     if (o.next?.repair) repair(db, o.next.together)
     const limits = limitsOf(db), most = o.most === undefined ? (o.next || lead ? 0 : limits.one) : o.most ?? 0
@@ -403,6 +415,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     if (giver || lead) handFiles(db, o.id, db.prepare("SELECT file FROM message_files WHERE file IS NOT NULL AND message IN (SELECT value FROM json_each(?)) UNION SELECT file FROM handed_files WHERE chat = ?").all(JSON.stringify(o.asked ?? []), lead ? o.from : null).map((r) => r.file as string))
     as(o.by ?? "person", () => noted(db, o.id, after.length ? "waiting" : "queued", after.length ? "others" : null))
     for (const of of after) waitFor(db, { chat: o.id, of, kind: "start", anyway: o.next!.anyway ?? false }, now())
+    if (code) db.prepare("INSERT INTO copies (chat, repository, name, branch) VALUES (?, ?, ?, ?)").run(o.id, code.id!, code.name!, branchFor(title, o.id))
   }
 
   return {
@@ -508,6 +521,12 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       if (end.wait) {
         if (!owed(db, chat)) goOn(db, chat)
         waits(db, chat, "model", { until: Math.max(end.until ?? now() + longestWait, now() + minute), problem: end.problem }) // an hour if nobody says how long
+        return true
+      }
+      if (end.passes) {
+        const n = failedInRow(db, chat), { until } = end.passes, soon = now() + againIn(n)
+        if (!owed(db, chat)) goOn(db, chat)
+        waits(db, chat, "model", { until: until === undefined ? soon : n === 1 ? until : Math.max(until, soon), problem: end.problem, quiet: n <= quietly && (until ?? 0) <= now() + longestWait })
         return true
       }
       if (owed(db, chat, true) || ((end.state === "done" || end.state === "too-long") && hasToRead(db, chat))) return true
@@ -715,10 +734,10 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     },
 
     /** Goes on with what was open when the server stopped. */
-    async resume(): Promise<void> {
+    async resume(also: (a: Access) => void): Promise<void> {
       for (const p of server.db.prepare("SELECT id, space FROM people").all()) {
         if (closed) return
-        try { next(server.access(p.id as string, p.space as string)) } catch (e) { if (!closed) console.error(`Tasks couldn't go on: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`) }
+        try { const a = server.access(p.id as string, p.space as string); also(a); next(a) } catch (e) { if (!closed) console.error(`Tasks couldn't go on: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`) }
         await new Promise((r) => setImmediate(r)) // so that a person who is already there goes first
       }
     },

@@ -5,11 +5,14 @@ import fs from "node:fs"
 import http from "node:http"
 import { randomBytes } from "node:crypto"
 import { once } from "node:events"
+import dns from "node:dns/promises"
 import os from "node:os"
 import path from "node:path"
 import type { AddressInfo } from "node:net"
 import { describe, test, type TestContext } from "node:test"
 import { promisify } from "node:util"
+import { hasPublicName } from "@fenir/home"
+import { tooLong, usualPortion } from "@fenir/protocol"
 import { askToStop } from "../src/holder.ts"
 import { checkContainment, ownFolders, permissionTurn, windowsPorts } from "../src/containment.ts"
 import { computer } from "./contained.ts"
@@ -99,6 +102,28 @@ describe("escapes", { concurrency: 3, tags: ["work.contain"] }, () => {
     assert.match((await ask("nothing.invalid")).printed, /Fenir doesn't open/)
     for (const host of ["127.0.0.1", "localhost", "192.168.1.5", "nas", "*"]) assert.match(JSON.stringify((await c.end(c.start("echo x", { hosts: [host] }))).outcome), /public name/, host)
     assert.match(JSON.stringify((await c.end(c.start("echo x", { level: "trusted" }))).outcome), /have to be contained/)
+  })
+
+  test("where several share the computer, one that waited goes by the hours that its person has now", { tags: ["work.household"] }, async (t) => {
+    const c = computer(t), ask = async (hours: number | null) => (await c.end(c.start("echo x", { timeoutMs: 2 * 3600_000, portion: { ...usualPortion, hours } }))).outcome
+    assert.equal((await ask(1))?.kind, "ended", "its owner's own computer has no such limit")
+    fs.writeFileSync(path.join(c.runner, "identity.json"), JSON.stringify({ containedOnly: true }))
+    assert.deepEqual([await ask(1), (await ask(2))?.kind, (await ask(null))?.kind], [{ kind: "refused", why: tooLong(1) }, "ended", "ended"])
+  })
+
+  test("an address in the home that the owner named is reached, and no other one", { skip: !lan() && "no network" }, async (t) => {
+    const c = computer(t), s = await site(t), other = await site(t), named = `${lan()}:${s.port}`
+    const { printed } = await c.end(c.start([named, `${lan()}:${other.port}`].map((h) => `curl${windows ? ".exe" : ""} -s -m 10 http://${h}/`).join("; "), { hosts: [named] }))
+    assert.deepEqual([s.reached(), other.reached()], [1, 0], printed)
+  })
+
+  test("a name in the home that the owner named is reached, and by nobody else", { skip: !lan() && "no network" }, async (t) => {
+    const c = computer(t), s = await site(t), names = [os.hostname(), ...(process.platform === "darwin" ? [`${execFileSync("scutil", ["--get", "LocalHostName"], { encoding: "utf8" }).trim()}.local`] : [])]
+    const known = await Promise.all(names.map((n) => !hasPublicName(n) && dns.lookup(n).then(() => true, () => false))), name = names[known.indexOf(true)]
+    if (name === undefined) return t.skip("nobody here knows this computer's name")
+    const ask = async (o: object) => (await c.end(c.start(`curl${windows ? ".exe" : ""} -s -m 10 http://${name}:${s.port}/`, o))).printed
+    assert.match(await ask({ hosts: [name] }), /reached/)
+    assert.doesNotMatch(await ask({}), /reached/)
   })
 
   test("reading what another person's command left", async (t) => {
@@ -278,6 +303,11 @@ test("on a Mac, a job has its own place in the folders Apple's programs share", 
   fs.writeFileSync(path.join(path.dirname(name), "go"), "")
   await c.end(bens)
   assert.deepEqual(shared.flatMap((at) => fs.readdirSync(at)).filter((f) => f === ben || printed.includes(`name: ${f}\n`)), [])
+})
+
+test("on a Mac, git says nothing of its own about a home that is new to it", { skip: process.platform !== "darwin" }, async (t) => {
+  const c = computer(t), { printed } = await c.end(c.start("git init -q . && git status --short && git --version"))
+  assert.match(printed, /^git version [^\n]+\n$/)
 })
 
 test("a refused site is named in the output", async (t) => {

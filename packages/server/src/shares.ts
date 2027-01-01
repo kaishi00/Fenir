@@ -1,7 +1,7 @@
 // The accounts that the owner lets others use, how much each person may use, and
 // how much they did. It counts tokens and holds nothing of what anyone said.
 import type { Count, Limit, Share, Totals, Use } from "@fenir/protocol"
-import { Refused } from "./commands.ts"
+import { Later, Refused } from "./commands.ts"
 import { transaction, type Access, type Server } from "./storage.ts"
 
 export interface Shares {
@@ -20,7 +20,7 @@ export interface Shares {
   /** `since`: or the last 30 days. `zone`: whose days, such as Europe/Berlin. */
   uses(a: Access, account: string, since: number | undefined, zone: string): Use[]
 }
-/** How much of a limit goes to what nobody asked for. The rest stays for the person's own messages. */
+/** How much of a limit goes to what nobody asked for. The rest stays for chats and tasks, scheduled ones too. */
 export const forBackground = 0.8
 export type Shared = { account: string; owner: Access; from: string; fast: boolean }
 type Row = { person: string; name: string; started: number; counted: string; estimate: number; input: number | null; output: number | null; cached: number | null }
@@ -83,11 +83,11 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
           const window = limit.days * day
           const uses = db.prepare(`SELECT started, ${spent} AS tokens FROM uses WHERE space = ? AND account = ? AND person = ? AND started > ? ORDER BY started`).all(owner.space, account, person, at - window) as { started: number; tokens: number }[]
           let left = uses.reduce((n, u) => n + u.tokens, 0)
-          if (most !== undefined && left + estimate > most * limit.tokens) throw new Refused("The last fifth of the limit on this model is kept for what you write yourself, and this would have used some of it.")
+          if (most !== undefined && left + estimate > most * limit.tokens) throw new Refused("The last fifth of the limit on this model is kept for chats and tasks, and this would have used some of it.")
           if (left >= limit.tokens) {
             // It opens once enough of them are too long ago to count.
             const last = uses.find((u) => (left -= u.tokens) < limit.tokens)!
-            throw new Refused(`You have reached the limit that ${from} set for you on this model. It opens again in about ${wait(last.started + window - at)}.`)
+            throw new Later(`You have reached the limit that ${from} set for you on this model. It opens again in about ${wait(last.started + window - at)}.`, last.started + window)
           }
         }
         db.prepare("INSERT INTO uses (request, space, account, person, started, counted, estimate) VALUES (?, ?, ?, ?, ?, 'unknown', ?)").run(request, owner.space, account, person, at, Math.max(1, estimate))

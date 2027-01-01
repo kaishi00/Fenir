@@ -7,7 +7,7 @@ import { Icon } from "../icon.tsx"
 import { rise } from "../motion.ts"
 import { pathOf } from "../places.ts"
 import { useStore } from "../store.ts"
-import { bringBack, intoBox } from "./back.ts"
+import { boxOf, bringBack, intoBox } from "./back.ts"
 import { Pop, through, typesHere } from "./menu.tsx"
 import { changeWaiting, dropWaiting } from "./send.ts"
 import { app, chatIn, writingIn } from "./state.ts"
@@ -31,7 +31,7 @@ export function Waits({ chat, name, onProblem }: { chat: string; name: string; o
       else await changeWaiting(chat, id, what === "interrupt" ? (writing === undefined ? { how: "steer" } : { how: what, answer: writing }) : { how: what })
       if (what === "edit") backInto(pathOf({ id: "chat", chat }), files)
       if (what === "edit") intoBox(chat, text)
-      else if (typesHere()) document.querySelector<HTMLElement>("#message")?.focus()
+      else if (typesHere()) boxOf(pathOf({ id: "chat", chat }))?.focus()
     } catch (e) { onProblem((e as Error).message) } finally { setActs(({ [id]: _, ...rest }) => rest) }
   }
   if (!all.length) return <p className="unseen" role="status" />

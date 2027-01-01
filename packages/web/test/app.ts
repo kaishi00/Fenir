@@ -1,5 +1,5 @@
 // What the web app's tests start from: a browser, and a player for each recording that is asked for.
-import { test as base, expect, type Page, type Request } from "@playwright/test"
+import { test as base, expect, type Locator, type Page, type Request } from "@playwright/test"
 import type { Recording } from "../../../contract/recording.ts"
 import { play, recording, type Player } from "./player.ts"
 
@@ -25,7 +25,7 @@ export const test = base.extend<{ open: (recording: string | Recording, o?: Para
 })
 
 export const password = "Ana's own password"
-export const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true })
+export const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true })
 export const problem = (page: Page) => page.getByRole("alert").filter({ visible: true })
 /** Writes into a password, whatever it is called on that screen. */
 export const secret = (page: Page, label = "Password") => page.getByLabel(label, { exact: true })
@@ -54,6 +54,7 @@ export const tab = (page: Page, name: string) => page.getByRole("navigation", { 
 /** From any of them. On a phone the list is a page of its own. */
 export async function signOut(page: Page): Promise<void> {
   const back = page.getByRole("link", { name: "Back to the settings" })
+  await expect(back.or(button(page, "Sign out")).filter({ visible: true }).first()).toBeVisible()
   if (await back.isVisible()) await back.click()
   await button(page, "Sign out").click()
 }
