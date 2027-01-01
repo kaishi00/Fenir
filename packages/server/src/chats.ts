@@ -3,7 +3,7 @@
 // change takes the next number there, `n`, in the same transaction. Nothing else
 // says what an app has missed, so nothing may change any of it without that.
 import { randomUUID } from "node:crypto"
-import type { AnswerStep, Bot, Card, Chat, Choice, Did, Exception, Message, Task, Update, Version } from "@fenir/protocol"
+import type { AnswerStep, Bot, Card, Chat, Choice, Did, Exception, Message, ModelRef, Task, Update, Version } from "@fenir/protocol"
 import { allBots, alterBot, botOf, cells, choiceOf, chosen, deleteBot, dropPicture, mayDelete, findBot, first, insertBot, pictureOf, putPicture, versionsOf, type About, type Chosen, type Was } from "./bots.ts"
 import { Refused } from "./commands.ts"
 import { zoneNow } from "./days.ts"
@@ -18,6 +18,9 @@ import { waitingIn } from "./waiting.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 import { stepsOf, works } from "./steps.ts"
 import { lastWords } from "./turns.ts"
+
+/** Takes a transaction back whose answer is all that was wanted. */
+const undone = new Error("undone")
 
 /** What an answer says that was cut off by a stop of the server. */
 export const cutOff = "Fenir stopped while this was being written."
@@ -218,6 +221,15 @@ export function openChats(server: Server, now: () => number = Date.now) {
       })
       if (made) saved(a.space)
       return this.bot(a, id)
+    },
+    /** What `f` says of the chat of a bot that was just made and that nobody set anything for. Nothing of it stays. */
+    asNew<T>(a: Access, { account, model }: ModelRef, f: (chat: string) => T): T {
+      const db = open(a), id = randomUUID()
+      let said: { it: T } | undefined
+      try {
+        transaction(db, () => { addWithChat(db, id, { name: "New", model: { account, model } }); said = { it: f(botOf(findBot(db, id)).chat) }; throw undone })
+      } catch (e) { if (e !== undone) throw e }
+      return said!.it
     },
     /** For each of its conversations, from the next message on. A model only for those without one of their own. */
     changeBot(a: Access, bot: string, o: About, was?: Was): Bot {
