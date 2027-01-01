@@ -323,3 +323,30 @@ test.describe("keys", () => {
     await expect(finder.getByRole("button", { name: "Show more" })).toHaveCount(0)
   })
 })
+
+test("what a menu in the chat opens in place of the tasks goes back to them, and is no step after that", { tag: "@app.back" }, async ({ page, open }) => {
+  test.skip(onPhone(page), "a task is a page of its own there")
+  await open("task", { signedIn: true, after: "PUT /v1/chats/chat-2/read", path: "/chat/chat-2" })
+  await openTasks(page)
+  await button(page, "More for “Compare boilers”").click()
+  await page.getByRole("menuitem", { name: "Save as workflow" }).click()
+  await button(page, "All tasks").click()
+  await expect(theTasks(page)).toBeVisible()
+  await page.goBack()
+  await expect(theTasks(page)).toHaveCount(0)
+  await expect(button(page, "All tasks")).toHaveCount(0)
+})
+test("an explanation fits into the narrowest panel, and Escape closes it from its button too", { tag: "@app.back" }, async ({ page, open }) => {
+  await open("own-bots", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" })
+  await openProfile(page)
+  if (!onPhone(page)) { const edge = page.getByRole("separator", { name: "Width of the panel" }); await edge.focus(); for (let i = 0; i < 12; i++) await edge.press("ArrowRight"); await expect(profile(page)).toBeVisible() }
+  for (const name of ["Default model", "Use the web"]) {
+    const why = button(page, `More about “${name}”`), said = page.getByRole("dialog", { name })
+    await why.click()
+    await expect.poll(async () => { const s = (await said.boundingBox())!, p = (await profile(page).boundingBox())!; return s.x >= p.x && s.x + s.width <= p.x + p.width }).toBe(true)
+    await why.focus()
+    await page.keyboard.press("Escape")
+    await expect(said).toHaveCount(0)
+    await expect(profile(page)).toBeVisible()
+  }
+})

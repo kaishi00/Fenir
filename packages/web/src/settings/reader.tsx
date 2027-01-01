@@ -38,6 +38,7 @@ export function Beside() {
   return <section className="part" ref={all}><Titled name={say("Model for summaries and memory")}>When a chat gets long, a model writes its older part down in short. It also finds what your bots should remember. Each chat’s own model does that, unless you pick one for it here, such as a cheaper one. If that one is too small for long chats, it only finds what to remember.</Titled>
     <div className="all-models"><ModelMenu bot={undefined} chat={undefined} picked={model} otherwise="Each chat’s own model" goes="for the work beside your chats" side="left" onPick={(c) => { if (c) void choose({ account: c.account, model: c.model }) }} onProblem={setProblem} /></div>
     {gone && <p className="small muted">It can’t be used right now, so each chat’s own model does it.</p>}
+    {model && !gone && <p className="small muted">{say("If it is too small for long chats, it only finds what to remember.")}</p>}
     {model && <div><button type="button" className="text-button" onClick={() => { void choose(null); all.current?.querySelector<HTMLElement>(".all-models button")?.focus() }}>Use each chat’s own model again</button></div>}
     <p className="small muted" role="status">{asked ? "Saving" : ""}</p>
     <p className="problem small" role="alert">{problem}</p>

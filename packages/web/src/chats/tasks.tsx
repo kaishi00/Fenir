@@ -57,7 +57,7 @@ export function TaskRow({ chat, by, here = false }: { chat: Has; by?: string | u
   return <li><a {...linkToTask(chat.id)} {...(here ? { "aria-current": "page" as const, "data-here": "" } : {})}>
     <Sign of={s.doing} /><b>{chat.title}</b>
     {by && <span className="small muted whose">{by}</span>}
-    <span className="status" data-s={s.doing}><span className={isOpen(chat) || chat.task.state !== "done" ? "" : "unseen"}>{s.words}</span>{!isOpen(chat) && <span className="when">{dayOf(chat.active, true)}</span>}</span>
+    <span className="status" data-s={s.doing}><span className={(s.doing === "done" || s.doing === "unread") && chat.task.state === "done" ? "unseen" : ""}>{s.words}</span>{!isOpen(chat) && <span className="when">{dayOf(chat.active, true)}</span>}</span>
     <span className="last muted">{words}</span>
   </a></li>
 }

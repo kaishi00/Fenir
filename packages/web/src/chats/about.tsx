@@ -72,7 +72,7 @@ function Texts({ bot, chat }: { bot: Bot; chat: string }) {
 /** Whether it may look on the web. Searching also needs the owner to have it on, for everyone. */
 function Web({ bot }: { bot: Bot }) {
   const web = useEdit(`${bot.id} web`), all = useList("web"), on = (web.edit?.why ? web.saved : web.value) === "true", id = useId()
-  return <section className="turn"><div><div className="with-why"><b id={id}>Use the web</b><Why about="Use the web">{bot.name} may search the web and open pages, and its commands may reach any public site. <a className="text-button" {...linkTo({ id: "settings", tab: "web" })}>What is sent</a></Why></div>{all?.on === false && <p className="small muted" id={`${id}more`}>{say("It only opens pages, because searching is turned off for everyone here.")}</p>}
+  return <section className="turn"><div><div className="with-why"><b id={id}>Use the web</b><Why about="Use the web">{bot.name} may search the web and open pages. <a className="text-button" {...linkTo({ id: "settings", tab: "web" })}>What is sent</a></Why></div><p className="small muted" id={`${id}more`}>{all?.on === false ? say("Searching is turned off for everyone here, so it only opens pages. Its commands may reach any public site.") : say("Its commands may reach any public site too.")}</p>
     {web.edit?.why && <p className="problem small" role="alert">{web.edit.why} It stays as it was.</p>}
     {web.edit?.how === "waits" && <p className="small muted" role="status">Not saved yet. Until the connection is back, it stays as it was.</p>}</div>
     <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby={id} aria-describedby={`${id}more`} onClick={() => choose(`${bot.id} web`, String(!on))} /></section>
