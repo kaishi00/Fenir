@@ -8,6 +8,7 @@ import { linkTo } from "../places.ts"
 import { NoAnswer } from "../server.ts"
 import { put, refresh, useList } from "../settings/lists.ts"
 import { useStore } from "../store.ts"
+import { say } from "../words.ts"
 import { line } from "./connection.ts"
 import { useBots } from "./lists.tsx"
 import { ModelMenu } from "./model.tsx"
@@ -67,13 +68,13 @@ const would = { change: ["change", "", "Change it", "Changing"], cancel: ["cance
 /** What a bot would like to do. Nothing of it counts before the person agrees. */
 function Asks({ of: s, name, onSaid }: { of: Schedule; name: string; onSaid: (s: Schedule) => void }) {
   const { doing, problem, run } = useDoing(), w = s.wants, [verb, rest, yes, busy] = w ? would[w.what] : ["set", "", "Set it", "Setting"], does = `would ${verb} this ${thing(s)}${rest}`
-  const say = (answer: "done" | "declined") => void run(answer, async () => onSaid(await schedule("POST", `/${s.id}/answer`, { answer, version: s.version })))
+  const reply = (answer: "done" | "declined") => void run(answer, async () => onSaid(await schedule("POST", `/${s.id}/answer`, { answer, version: s.version })))
   return <div className="suggested" role="group" aria-label={`${name} ${does}: ${nameIt(s)}`}>
     <p className="small muted">{name} {does}:</p>
     {w?.set ? <><div><span className="small muted">Now</span><p>{nameIt(s)}</p><Work of={s} bot={name} /><When of={s} zone={s.zone} next={s.next} /></div><div><span className="small muted">Then</span><p><b>{nameIt(w.set)}</b></p><Work of={w.set} bot={name} /><When of={w.set} zone={w.set.zone ?? s.zone} /></div></>
       : <div><p><b>{nameIt(s)}</b></p><Work of={s} bot={name} /><When of={s} zone={s.zone} next={s.next} /></div>}
-    <div className="buttons"><button type="button" className="button first" aria-disabled={!!doing} onClick={() => say("done")}>{doing === "done" ? busy : yes}</button>
-      <button type="button" className="button" aria-disabled={!!doing} onClick={() => say("declined")}>{doing === "declined" ? "Saying no" : "No"}</button></div>
+    <div className="buttons"><button type="button" className="button first" aria-disabled={!!doing} onClick={() => reply("done")}>{doing === "done" ? busy : yes}</button>
+      <button type="button" className="button" aria-disabled={!!doing} onClick={() => reply("declined")}>{doing === "declined" ? "Saying no" : "No"}</button></div>
     <p className="problem small" role="alert">{problem}</p>
   </div>
 }
@@ -187,7 +188,9 @@ function Form({ of: s, work = !!s?.job, bots, own, onClose, onSaved }: { of?: Sc
   const [words, setWords] = useState(s?.words ?? ""), [at, setAt] = useState(s?.at ?? soon), [how, setHow] = useState(same?.id ?? "kept"), [off, setOff] = useState<Planned["missed"]>(s?.missed ?? "once"), [bot, setBot] = useState(bots[0]?.id)
   const { doing, problem, run } = useDoing(), [lacks, setLacks] = useState(""), box = useRef<HTMLFormElement>(null), first = useRef<HTMLTextAreaElement & HTMLInputElement>(null), made = useRef(crypto.randomUUID()), repeat = choices.find((r) => r.id === how)!.repeat
   const [title, setTitle] = useState(s?.job?.title ?? ""), [to, setTo] = useState<Job["to"]>(s?.job?.to ?? "inbox"), [tell, setTell] = useState<Job["tell"]>(s?.job?.tell ?? "always"), [acts, setActs] = useState(!!s?.job?.act), [act, setAct] = useState(s?.job?.act ?? ""), [model, setModel] = useState<Choice | null>(s?.job?.model ?? null), [modelProblem, setModelProblem] = useState("")
-  const all = useBots(), doer = all.find((b) => b.id === (s?.bot ?? bot))?.name ?? "Fenir", job: Job | null = work ? { title: title.trim(), to, act: acts ? act.trim() : null, tell: repeat ? tell : "always", model } : null
+  const all = useBots(), does = all.find((b) => b.id === (s?.bot ?? bot)), doer = does?.name ?? "Fenir", models = useStore(app, (a) => a.models?.models), job: Job | null = work ? { title: title.trim(), to, act: acts ? act.trim() : null, tell: repeat ? tell : "always", model } : null
+  // Without a model of its own it goes with the one for its bot's tasks, as long as that one can be used.
+  const tasked = does?.taskModel, plan = planOf[(model ?? (tasked && models?.some((m) => m.ref.account === tasked.account && m.ref.model === tasked.model) ? tasked : undefined))?.account ?? ""]
   // What happens once is meant for where the person is now. What repeats goes by their own time zone.
   const zone = s?.zone ?? (repeat ? own ?? zoneHere() : zoneHere())
   useLayoutEffect(() => { rise(box.current); first.current?.focus() }, [])
@@ -218,7 +221,7 @@ function Form({ of: s, work = !!s?.job, bots, own, onClose, onSaved }: { of?: Sc
       {work && repeat && <Field name="You hear of it">{(id) => <select id={id} className="input" value={tell} onChange={(e) => setTell(e.target.value as Job["tell"])}><option value="always">Each time</option><option value="news">Only when there is something to tell</option><option value="once">Once there is something to tell, then it ends</option></select>}</Field>}
     </div>
     {work && <><div className="field"><span className="as-label">Model</span><div className="all-models"><ModelMenu bot={undefined} chat={undefined} picked={model} otherwise={`The one ${doer} uses`} goes="for this scheduled task" side="left" onPick={(c) => { setModelProblem(""); if (c) setModel({ account: c.account, model: c.model }) }} onProblem={setModelProblem} /></div>
-        {model && planOf[model.account] && <p className="small muted">Each time uses some of what your {planOf[model.account]} plan allows.</p>}
+        {plan && <p className="small muted">{say("Each time uses some of what your {plan} plan allows.", { plan })}</p>}
         {model && <div><button type="button" className="text-button" onClick={(e) => { const field = e.currentTarget.closest(".field"); setModel(null); field?.querySelector<HTMLElement>(".all-models button")?.focus() }}>Use the one {doer} uses</button></div>}</div>
       <label className="tick"><input type="checkbox" checked={acts} onChange={(e) => setActs(e.target.checked)} /><span>Let {doer} act on what comes of it</span></label>
       {acts ? <Field name={`What ${doer} should do with it`}>{(id) => <textarea id={id} className="input" rows={2} maxLength={longestReminder} value={act} onChange={(e) => setAct(e.target.value)} />}</Field> : <p className="small muted">You only get to read it. Nothing is done with it, and no further model is asked.</p>}</>}
