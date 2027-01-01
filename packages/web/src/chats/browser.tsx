@@ -4,12 +4,18 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { panels, resize } from "../frame/panels.ts"
 import { Icon } from "../icon.tsx"
 import { move, onPhone, rise } from "../motion.ts"
+import { go, place } from "../places.ts"
 import { useStore } from "../store.ts"
 import { say } from "../words.ts"
 import { askMine, Over } from "./state.ts"
 import { taken, turn, useWatching } from "./watching.ts"
 
-export const openBrowser = (): void => resize({ open: "browser" }, false)
+/** Beside its chat, which comes up first if something else is shown. */
+export function openBrowser(chat: string): void {
+  const now = place.get()
+  if (now.id !== "chat" || now.chat !== chat) go({ id: "chat", chat })
+  resize({ open: "browser" }, false)
+}
 
 export function BotBrowser({ chat, bot }: { chat: string; bot: Bot }) {
   const { now, act, take, seen, again } = useWatching(chat), { picture: p, asked, problem, trouble, lost } = now, mine = p?.turn === "person", yours = asked ? asked === "person" : mine
@@ -190,7 +196,7 @@ export function Yours({ chat, bot }: { chat: string; bot: Bot }) {
   }
   return <div className="suggested" role="group" aria-label={say("{name} waits for its browser", { name: bot.name })}>
     <p><b>{say("You have {name}’s browser.", { name: bot.name })}</b> <span className="muted">{say("{name} waits for as long as you need it, and goes on once you give it back.", { name: bot.name })}</span></p>
-    <div className="buttons"><button type="button" className="button" onClick={openBrowser}>{say("Open the browser")}</button><button type="button" className="button" aria-disabled={saying} onClick={() => void without()}>{say("Go on without it")}</button></div>
+    <div className="buttons"><button type="button" className="button" onClick={() => openBrowser(chat)}>{say("Open the browser")}</button><button type="button" className="button" aria-disabled={saying} onClick={() => void without()}>{say("Go on without it")}</button></div>
     <p className="problem small" role="alert">{problem}</p></div>
 }
 
@@ -205,6 +211,6 @@ export function Taken({ chat, bot }: { chat: string; bot: Bot }) {
     try { await turn(chat, "bot") } catch (e) { setProblem((e as Error).message) } finally { setSaying(false) }
   }
   return <div className="taken"><p className="small" role="status"><b>You still have {bot.name}’s browser.</b> <span className="muted">{bot.name} waits until you give it back.</span></p>
-    <div className="buttons"><button type="button" className="button" onClick={openBrowser}>Open it</button><button type="button" className="button first" aria-disabled={saying} onClick={() => void back()}>{saying ? "Giving it back" : "Give it back"}</button></div>
+    <div className="buttons"><button type="button" className="button" onClick={() => openBrowser(chat)}>Open it</button><button type="button" className="button first" aria-disabled={saying} onClick={() => void back()}>{saying ? "Giving it back" : "Give it back"}</button></div>
     <p className="problem small" role="alert">{problem}</p></div>
 }

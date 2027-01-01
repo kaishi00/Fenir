@@ -212,6 +212,18 @@ test("a bot asks for what only its person can do in the browser", { tag: "@brows
   await expect(page.getByRole("button", { name: "Open the browser" })).toBeVisible()
 })
 
+test("from Home, what a bot needs in its browser opens that browser beside its chat", { tag: "@browser.waits" }, async ({ page, open }) => {
+  const s = await switched(page, open)
+  s.did([{ kind: "approval", id: "need-1", of: "browser", value: "chat-2", title: "Kiki needs you in its browser: Sign in to the shop", may: ["once"], answer: "open" }], true)
+  const chat = (await page.evaluate(async () => (await (await fetch("/v1/chats")).json()).chats as { id: string }[])).find((c) => c.id === "chat-2")!
+  s.tell({ kind: "chat", chat: { ...chat, n: 99_000, doing: "asks" } } as never)
+  await page.evaluate(() => { history.pushState(null, "", "/"); dispatchEvent(new PopStateEvent("popstate")) })
+  const card = page.getByRole("article", { name: /^Kiki needs you/ })
+  await card.getByRole("button", { name: "Open the browser" }).click()
+  await expect(page).toHaveURL(/chat-2/)
+  await expect(page.getByRole("complementary", { name: "Kiki’s browser" })).toBeVisible()
+})
+
 test("a chat says when its bot goes on because it got its browser back", { tag: "@browser.takeover" }, async ({ page, open }) => {
   const s = await switched(page, open), last = await page.evaluate(async () => (await (await fetch("/v1/chats/chat-2/messages")).json()).messages.at(-1))
   s.tell({ kind: "message", message: { id: "back-1", chat: "chat-2", n: last.n + 2000, created: last.created + 1, text: "", from: "fenir", card: { kind: "back" } } })

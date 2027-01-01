@@ -9,6 +9,7 @@ import { useStore } from "../store.ts"
 import { say } from "../words.ts"
 import { Approval } from "./approval.tsx"
 import { BusyFace, inColorOf } from "./bot.tsx"
+import { Yours } from "./browser.tsx"
 import { line } from "./connection.ts"
 import { draft, keep } from "./drafts.ts"
 import { titleOf } from "./lists.tsx"
@@ -62,7 +63,7 @@ function Need({ id }: { id: string }) {
     <a className="need-top" title={say("Open the chat")} {...linkTo({ id: "chat", chat: id })}><BusyFace bot={bot} chat={id} size="large" /><b className="cut">{name}</b>{chat.kind !== "bot-chat" && <span className="small cut">{title}</span>}<time className="small" dateTime={new Date(chat.active).toISOString()}>{whenOf(chat.active)}</time></a>
     {!task ? <Question chat={chat} bot={bot} /> : <>
       {task.task.last && <p className="need-says">{plain(task.task.last)}</p>}
-      {task.task.why !== "person" && <TaskLine chat={task} />}
+      {task.task.why === "browser" && bot ? <Yours chat={id} bot={bot} /> : task.task.why !== "person" && <TaskLine chat={task} />}
       {(task.task.why === "person" || task.task.why === "stopped-twice") && <Answer chat={id} name={name} title={title} />}
     </>}
   </article>
