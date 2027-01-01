@@ -25,6 +25,7 @@ export type Checked =
   | { kind: "refused" | "person"; why: string }
   | { kind: "unknown"; why: Extract<Outcome, { kind: "unknown" }>["why"] }
 
+/** `sendsMs`: how long nothing new of an output may come before nobody waits for it any more. While it comes, it may take as long as it needs. */
 const everyMs = 3600_000, sendMs = 2_000, sendsMs = 600_000
 
 export function openChecks(server: Server, chats: Chats, commands: Commands, own: Pick<Pairing, "handed">, approvals: Pick<Approvals, "allowed">, o: { lookMs?: number; sendsMs?: number } = {}) {
@@ -80,8 +81,8 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
     can: (a: Access, bot: string): boolean => commands.platform(a) !== undefined && levelOf(a, bot) !== "off",
     /** What its computer does meanwhile. `away`: why that can't be said now. */
     now(a: Access, id: string): { away: string | null } | undefined { if (!isThere(a, id)) return undefined; const v = commands.view(a, id); return { away: v.waiting ?? null } },
-    /** What came of it, once it has ended. `began`: it runs now. `signal`: nobody waits any more. Then it goes on, and the same call hears of its end later. Throws NotFound once its bot is deleted. */
-    async run(a: Access, c: Check, signal: AbortSignal, began: () => void = () => {}): Promise<Checked> {
+    /** What came of it, once it has ended. `says`: it runs now, or has ended, and only its output is still to come. `signal`: nobody waits any more. Then it goes on, and the same call hears of its end later. Throws NotFound once its bot is deleted. */
+    async run(a: Access, c: Check, signal: AbortSignal, says: (what: "began" | "ended") => void = () => {}): Promise<Checked> {
       signal.throwIfAborted()
       if (!isThere(a, c.id)) try {
         const why = start(a, c)
@@ -91,16 +92,17 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
         const { state } = await commands.wait(a, c.id, (v) => v.state === "running" || v.state === "settled", o.lookMs ?? everyMs, [signal])
         signal.throwIfAborted()
         runs = state === "running" || state === "settled"
-        if (state === "running") began()
+        if (state === "running") says("began")
       }
-      for (let sends = false, until = Infinity; ; ) {
+      for (let sends = false, since = 0; ; ) {
         signal.throwIfAborted()
         const { outcome: end, output, whole } = await commands.wait(a, c.id, (v) => v.state === "settled" && !(sends && v.whole === "coming"), sends ? sendMs : o.lookMs ?? everyMs, [signal])
         if (!end) continue
+        if (!sends) says("ended")
         if (end.kind === "ended" && whole === "coming") { // its computer sends the whole right after. Nobody is told when it is given up on
-          if (!sends) until = Date.now() + (o.sendsMs ?? sendsMs)
+          if (!sends) since = Date.now()
           sends = true
-          if (Date.now() < until) continue
+          if (Date.now() < Math.max(since, commands.heardAt(a, c.id)) + (o.sendsMs ?? sendsMs)) continue
         }
         if (end.kind !== "ended") return end.kind === "stopped" ? { kind: "stopped", by: end.by } : end.kind === "refused" ? { kind: "refused", why: end.why } : { kind: "unknown", why: end.why }
         const { head, tail, bytes } = output ?? { head: "", tail: "", bytes: -1 }, left = bytes - Buffer.byteLength(head + tail)

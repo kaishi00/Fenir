@@ -12,6 +12,8 @@ import { askPerson, closing, type Approvals, type Later, type Question, type Sai
 import { addDid, type Chats } from "./chats.ts"
 import { Refused, type Commands, type View } from "./commands.ts"
 import { useOf, whoseRights, worksFor } from "./handing.ts"
+import type { Jobs } from "./jobs.ts"
+import type { Kept } from "./kept/store.ts"
 import { codeOf, plain, type Long } from "./long/store.ts"
 import type { Pairing } from "./pairing.ts"
 import { transaction, type Access, type Db, type Server } from "./storage.ts"
@@ -83,7 +85,7 @@ export const levelsIn = (server: Server, chats: Chats, own: Own) => (a: Access, 
 export const narrowest = (all: Level[]): Level => (["off", "contained", "ask", "trusted"] as const).find((l) => all.includes(l)) ?? "off"
 
 /** `work`: the repository that a task works in, whose copy has to be there first. */
-export function commandTool(server: Server, chats: Chats, commands: Commands, levels: (a: Access, chat: string) => Level[], approvals: Approvals, tasks: Tasks, long: () => Pick<Long, "shortened">, work: () => Pick<Work, "of" | "ready" | "sites">, o: { atFirstMs?: number } = {}): Tool {
+export function commandTool(server: Server, chats: Chats, commands: Commands, levels: (a: Access, chat: string) => Level[], approvals: Approvals, tasks: Tasks, long: () => Pick<Long, "shortened">, work: () => Pick<Work, "of" | "ready" | "sites">, o: { atFirstMs?: number; files?: { fetch: Jobs["fetch"]; got: Kept["got"] } } = {}): Tool {
   const levelOf = (a: Access, chat: string) => narrowest(levels(a, chat))
   /** Whether each command needs a yes. Also in the box, if that is what one of two bots may use and the other one has to ask. */
   const mustAsk = (a: Access, chat: string): boolean => levels(a, chat).includes("ask")
@@ -185,6 +187,21 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
     return { text: inside(`${head}\n[… ${rest} ${v.whole === "coming" ? `aren't here yet. Read them later with the code ${code}` : "NOT KEPT. Nobody can read them"} …]\n${tail}`) }
   }
 
+  /** Puts these files of the chat's folder below the answer, and says of each what became of it. `from`: the computer that ran the command they are given with. */
+  async function giveFiles(a: Access, chat: string, files: string[], signal: AbortSignal, from?: string): Promise<{ text: string; failed?: true }> {
+    const all: string[] = []
+    let failed = 0
+    for (const file of files) try {
+      all.push(await o.files!.got(a, chat, { name: file.split(/[/\\]/).at(-1)!, from: "folder", bring: (put, size) => o.files!.fetch(a, chat, file, { size, put, signal, from }) }, signal))
+    } catch (e) {
+      if (signal.aborted) throw signal.reason
+      if (!(e instanceof Refused)) throw e
+      failed++
+      all.push(`Not given: ${JSON.stringify(file.slice(0, 200))}. ${e.message}`)
+    }
+    return { text: all.join("\n"), ...(failed === files.length ? { failed: true } : {}) }
+  }
+
   const what = "Runs a command on Fenir's own computer and gives what it prints. This chat has a folder there, where it starts and where files stay."
   const shellOf = (a: Access) => commands.platform(a) === "win32" ? "powershell" : "bash"
   return {
@@ -199,12 +216,16 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
         minutes: { type: "integer", description: `How long it may run, ${usual} if you don't say. With a code: how long to wait, ${again} if you don't say` },
         code: { type: "string", description: "In place of a command: one that you started. Waits until it ends" },
         stop: { type: "boolean", description: "With a code: stops it" },
+        give: { type: "array", items: { type: "string" }, description: "Files from there that the person gets to see, play or save. Also without a command" },
       },
     },
     there: (a, chat) => commands.platform(a) !== undefined && levelOf(a, chat) !== "off",
     async run(a, chat, input, signal, news) {
       const db = chats.open(a), message = writingIn(db, chat), part = partIn(db, message), minutes = input.minutes ?? undefined
       if (minutes !== undefined && (!Number.isSafeInteger(minutes) || (minutes as number) < 1 || (minutes as number) > 10_080)) throw new Refused('"minutes" is a number from 1 to 10080.')
+      const files = (input.give ?? []) as unknown[]
+      if (!Array.isArray(files) || files.some((f) => typeof f !== "string" || !f.trim() || f.length > 1000)) throw new Refused("`give` is a list of file names.")
+      if (files.length && !input.command && !input.code) return await giveFiles(a, chat, files as string[], signal)
       let id: string, note = "", longest = o.atFirstMs ?? atFirst * minute
       if (typeof input.code === "string" && input.code) {
         if (input.command) throw new Refused("Give a command or a code, not both.")
@@ -244,10 +265,13 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
           if (signal.reason !== closing) commands.requestStop(a, of) // the person stopped this
           throw signal.reason
         }
-        const { command: was } = db.prepare("SELECT command FROM commands WHERE id = ?").get(of) as { command: string }, c = JSON.parse(was) as Omit<Command, "command"> & { command: string | null } // null once it was forgotten
+        const { command: was, runner } = db.prepare("SELECT command, runner FROM commands WHERE id = ?").get(of) as { command: string; runner: string }, c = JSON.parse(was) as Omit<Command, "command"> & { command: string | null } // null once it was forgotten
         if (v.outcome?.kind !== "unknown" || c.level === "contained") {
           const said = await told(a, chat, of, v, (e, ms) => commands.wait(a, of, e, ms, news ? [signal, news] : [signal]), news)
-          return note ? { ...said, text: `${note}\n\n${said.text}` } : said
+          const all = note ? { ...said, text: `${note}\n\n${said.text}` } : said
+          if (!files.length) return all
+          if (v.outcome?.kind === "ended" && v.outcome.exitCode === 0) return { ...all, text: `${all.text}\n${(await giveFiles(a, chat, files as string[], signal, runner)).text}` }
+          return { ...all, text: `${all.text}\n(No file was given, since ${v.outcome ? "it didn't end well" : "it hasn't ended"}. Call this with \`give\` ${v.outcome ? "alone to give one all the same" : "again once it has"}.)` }
         }
         // It could have done anything. Only the person can look, or knows whether it does harm twice.
         const before = approvals.said(a, "doubt", of), newer = before === "again" ? db.prepare("SELECT id FROM commands WHERE message = ?1 AND part = ?2 AND rowid > (SELECT rowid FROM commands WHERE id = ?3) ORDER BY rowid LIMIT 1").get({ ...(db.prepare("SELECT message AS '1', part AS '2' FROM commands WHERE id = ?").get(of) as Record<string, string | number | null>), 3: of }) : undefined

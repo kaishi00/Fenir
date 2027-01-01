@@ -65,10 +65,12 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
   const wake = (runner: string) => waiting.get(runner)?.()
   const find = (space: Db, id: string) => space.prepare("SELECT * FROM commands WHERE id = ?").get(id) as Row | undefined
   const saving = new Map<string, Promise<void>>()
+  /** How much of an output came at most in one try, and when something new came from a runner. */
+  const got = new Map<string, number>(), heard = new Map<string, number>()
   /** What becomes of the whole of an output that came just now. */
   const wholeOf = (space: Db, row: Row, output?: Output): Whole | null =>
     row.chat === null || !output ? null : forgotIn(space, row.chat) !== row.forgot ? "lost" : Buffer.byteLength(output.head + output.tail) === output.bytes ? "shown" : "coming"
-  const become = (space: Db, id: string, whole: Whole) => { if (space.prepare("UPDATE commands SET whole = ? WHERE id = ? AND whole = 'coming'").run(whole, id).changes) showAgain(space, id) }
+  const become = (space: Db, id: string, whole: Whole) => { if (space.prepare("UPDATE commands SET whole = ? WHERE id = ? AND whole = 'coming'").run(whole, id).changes) showAgain(space, id); got.delete(id) }
   /** By a command's ID: who waits for it to change. */
   const watching = new Map<string, Set<() => void>>()
   /** After it is saved. What the chat shows was marked in the same transaction, see `settle`. */
@@ -291,6 +293,15 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       for (const [space, ids] of other) changed(space, ids)
       return answer
     },
+
+    /** Hears how much of an output is here. A try that only brings what one before it had brought is nothing new. */
+    arrives(runner: string, space: string, id: string): (size: number) => void {
+      const row = find(server.space(server.runnerAccess(runner, space)), id)
+      if (row?.runner !== runner || row.whole !== "coming") return () => {}
+      return (size) => { if (size > (got.get(id) ?? 0)) { got.set(id, size); heard.set(runner, Date.now()) } }
+    },
+    /** When something new of an output last came from the computer of this command. It sends one after the other, so another's counts too. */
+    heardAt(a: Access, id: string): number { const row = find(server.space(a), id); return (row && heard.get(row.runner)) ?? 0 },
 
     /** The whole output of a command, from the runner that ran it. Sent again, it changes nothing. `gap`: what of it is missing. */
     async keep(runner: string, space: string, id: string, text: string, gap?: Gap): Promise<void> {
