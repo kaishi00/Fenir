@@ -5,33 +5,32 @@ import type { Follow, Follows } from "@fenir/protocol"
 import { findBot } from "../bots.ts"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
+import { zoneNow } from "../days.ts"
 import { placeOf, type Place } from "../memory/places.ts"
 import { quotedWhole } from "../memory/quotes.ts"
 import { isHidden } from "../memory/readable.ts"
 import { looksSecret } from "../memory/secrets.ts"
-import { ownZone } from "../schedules/store.ts"
 import { NotFound, transaction, type Access, type Db } from "../storage.ts"
+import { followsUp } from "./is.ts"
 import { dayMs, firstLook, movedLook, nextLook, timesOf } from "./when.ts"
 
-/** So many letters each may have, and so many can be open for one bot. */
-const letters = { what: 200, why: 300, look: 300, known: 600, told: 300 }, mostOpen = 200
+/** So many letters each may have, since all of them go into requests. */
+export const letters = { what: 200, why: 300, look: 300, known: 600, told: 300 }
 /** One that came up longer ago than that while the bot had this off is too old. */
 const oldMs = 7 * dayMs
 const isOpen = "state IN ('open', 'told')"
 
 export type FollowRow = Omit<Follow, "chat" | "quote" | "exact"> & { start: number; length: number; made: string; outside: number; exact: number; looks: number; told_at: number | null; began: string | null }
 type Words = { look?: string; known?: string }
-/** `message` and `quote`: where the person asked for it, or the bot promised it. `made`: the answer or the reading that saves it. `outside`: whether that had read something that neither of them wrote. */
-export type NewFollow = Words & { id: string; what: string; why: string; at?: string; until?: string; message: string; quote: string; made: string; outside?: boolean }
+/** `message` and `quote`: where the person asked for it, or the bot promised it. Without a quote it is all of the message. `apart`: also if something else from the same words is there. `made`: the answer or the reading that saves it. `outside`: whether that had read something that neither of them wrote. */
+export type NewFollow = Words & { id: string; what: string; why: string; at?: string; until?: string; message: string; quote?: string; made: string; outside?: boolean; apart?: boolean }
 /** What is about something else now, such as another day, needs other words too. `from`: the messages that it comes from. `outside`: also something that neither the person nor the bot wrote. */
 export type Noted = Words & { what?: string; why?: string; outside?: boolean; at?: string; until?: string | null; from: string[] }
-/** What came of a look. `again`: when to look next, in ms. `told`: what the person was told. */
-export type Looked = Words & { from: string[]; outside?: boolean } & ({ came: "waits"; again?: number } | { came: "told"; told: string; again?: number } | { came: "resolved" })
+/** What came of a look. `again`: when to look next, in ms, and `exact`: whether that is a time, not before which it makes sense. `told`: what the person was told. */
+export type Looked = Words & { from: string[]; outside?: boolean } & ({ came: "waits"; again?: number; exact?: boolean } | { came: "told"; told: string; again?: number; exact?: boolean } | { came: "resolved" })
 
-/** Off until bots can wake, see the build plan. */
-export const followsUp = (db: Db, bot: string): boolean => db.prepare("SELECT follows FROM bots WHERE id = ?").get(bot)?.follows === 1
-const zoneOf = (db: Db) => ownZone(db) ?? "UTC"
-function rowOf(db: Db, id: string): FollowRow { const r = db.prepare("SELECT * FROM follows WHERE id = ?").get(id) as FollowRow | undefined; if (!r) throw new NotFound(); return r }
+export { followsUp }
+export function rowOf(db: Db, id: string): FollowRow { const r = db.prepare("SELECT * FROM follows WHERE id = ?").get(id) as FollowRow | undefined; if (!r) throw new NotFound(); return r }
 function openOf(db: Db, id: string, now: number): FollowRow { expire(db, now); const r = rowOf(db, id); if (r.state !== "open" && r.state !== "told") throw new Refused("This isn't open any more."); return r }
 function wordsOf(field: keyof typeof letters, x: string): string {
   const text = x.replace(/\s+/g, " ").trim()
@@ -40,13 +39,21 @@ function wordsOf(field: keyof typeof letters, x: string): string {
   return text
 }
 
+/** What a model calls one. */
+export const codeOf = (id: string): string => `f-${id.slice(0, 8)}`
+/** The open ones of a bot, the next one first. */
+export function openIn(db: Db, bot: string, now: number): FollowRow[] {
+  expire(db, now)
+  return db.prepare(`SELECT * FROM follows WHERE bot = ? AND ${isOpen} ORDER BY next IS NULL, next, created`).all(bot) as FollowRow[]
+}
 /** Those whose time is over are closed. */
 export function expire(db: Db, now: number): void {
   db.prepare(`UPDATE follows SET state = 'expired', closed = latest, next = NULL, version = version + 1 WHERE ${isOpen} AND latest < ?`).run(now)
 }
 
 /** Where it was said, in whole words that weren't forgotten. */
-function said(db: Db, message: string, text: string, quote: string): Place | undefined {
+function said(db: Db, message: string, text: string, quote: string | undefined): Place | undefined {
+  if (quote === undefined) { const all = { message, start: 0, length: text.length }; return text.trim() && !isHidden(db, all) ? all : undefined }
   for (let from = 0; ;) {
     const p = placeOf(message, text.slice(from), quote), place = p && { ...p, start: from + p.start }
     if (!place || (quotedWhole(text.slice(place.start, place.start + place.length), quote) && !isHidden(db, place))) return place
@@ -65,11 +72,11 @@ export function saveFollow(db: Db, bot: string, f: NewFollow, now: number): stri
   // A page can't start one: what an answer says that read one may be the page's words.
   const place = m.sender === "person" || (m.sender === "model" && !m.outside) ? said(db, f.message, m.text, f.quote) : undefined
   if (!place) throw new Refused("Nobody said that in this message.")
-  const before = db.prepare("SELECT id FROM follows WHERE bot = ? AND message = ? AND made <> ? AND start < ? AND start + length > ? ORDER BY created LIMIT 1").get(bot, f.message, f.made, place.start + place.length, place.start)
+  // What a task waits for is about the same words, but it is something else.
+  const before = f.apart ? undefined : db.prepare("SELECT id FROM follows WHERE bot = ? AND message = ? AND made <> ? AND start < ? AND start + length > ? AND id NOT IN (SELECT chat FROM tasks) ORDER BY created LIMIT 1").get(bot, f.message, f.made, place.start + place.length, place.start)
   if (before) return before.id as string
   expire(db, now)
-  if (Number(db.prepare(`SELECT count(*) AS n FROM follows WHERE bot = ? AND ${isOpen}`).get(bot)!.n) >= mostOpen) throw new Refused(`There are ${mostOpen} open already.`)
-  const what = wordsOf("what", f.what), zone = zoneOf(db), t = timesOf({ at: f.at, until: f.until }, zone, now)
+  const what = wordsOf("what", f.what), zone = zoneNow(db), t = timesOf({ at: f.at, until: f.until }, zone, now)
   if (!what) throw new Refused("Say what it is about.")
   db.prepare("INSERT INTO follows (id, bot, message, start, length, made, outside, what, why, look, known, earliest, exact, latest, next, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .run(f.id, bot, f.message, place.start, place.length, f.made, Number(f.outside ?? false), what, wordsOf("why", f.why), wordsOf("look", f.look ?? ""), wordsOf("known", f.known ?? ""), t.earliest, Number(t.exact), t.latest, firstLook(t, zone, now), now)
@@ -87,7 +94,7 @@ const newer = (f: FollowRow, w: Words) => [w.look === undefined ? f.look : words
 
 /** Something was said that changes it. A new time takes the place of the old one. */
 export function noteFollow(db: Db, id: string, n: Noted, now: number): void {
-  const f = openOf(db, id, now), zone = zoneOf(db), what = n.what === undefined ? f.what : wordsOf("what", n.what)
+  const f = openOf(db, id, now), zone = zoneNow(db), what = n.what === undefined ? f.what : wordsOf("what", n.what)
   if (!what) throw new Refused("Say what it is about.")
   let { earliest, exact, latest, next } = f
   if (n.at !== undefined || n.until !== undefined) {
@@ -101,14 +108,26 @@ export function noteFollow(db: Db, id: string, n: Noted, now: number): void {
   hangs(db, f, n.from)
   db.prepare("UPDATE follows SET what = ?, why = ?, look = ?, known = ?, outside = max(outside, ?), earliest = ?, exact = ?, latest = ?, next = ?, version = version + 1 WHERE id = ?").run(what, n.why === undefined ? f.why : wordsOf("why", n.why), ...newer(f, n), Number(n.outside ?? false), earliest, exact, latest, next, id)
 }
-/** The person settled it, or it settled itself. */
-export function resolveFollow(db: Db, id: string, now: number): void {
+/** What its bot had set for it isn't wanted any more either. What the person changed since is theirs, and stays. */
+function unset(db: Db, id: string): void {
+  db.prepare("UPDATE comings SET act = NULL, old = 1 WHERE reaches IS NOT NULL AND delivered IS NULL AND schedule IN (SELECT id FROM schedules WHERE follow = ?)").run(id)
+  db.prepare("UPDATE schedules SET state = 'canceled', next = NULL, again = NULL, was = NULL, wants = NULL, version = version + 1 WHERE follow = ? AND state IN ('proposed', 'on', 'paused')").run(id)
+}
+/** The person settled it, or it settled itself. `goesOn`: its bot closed it while it looked, so what it set for it still comes. */
+export function resolveFollow(db: Db, id: string, now: number, goesOn = false): void {
   openOf(db, id, now)
+  if (!goesOn) unset(db, id)
   db.prepare("UPDATE follows SET state = 'resolved', closed = ?, next = NULL, version = version + 1 WHERE id = ?").run(now, id)
+}
+/** The person doesn't want to hear of it. `next` stays, for a change of mind. */
+export function dismissFollow(db: Db, id: string, now: number): void {
+  openOf(db, id, now)
+  unset(db, id)
+  db.prepare("UPDATE follows SET state = 'dismissed', closed = ?, version = version + 1 WHERE id = ?").run(now, id)
 }
 /** The bot looked. What it told once comes up again at the time that it named, or once on its last day. */
 export function lookedAt(db: Db, id: string, l: Looked, now: number): void {
-  const f = openOf(db, id, now), zone = zoneOf(db), looks = f.looks + 1, told = l.came === "told" ? wordsOf("told", l.told) : f.told
+  const f = openOf(db, id, now), zone = zoneNow(db), looks = f.looks + 1, told = l.came === "told" ? wordsOf("told", l.told) : f.told
   if (l.came === "told" && !told) throw new Refused("Say what the person was told.")
   hangs(db, f, l.from)
   const wanted = l.came === "resolved" ? undefined : l.again
@@ -118,6 +137,7 @@ export function lookedAt(db: Db, id: string, l: Looked, now: number): void {
   if (began && !(l.came === "waits" && f.told_at === null && began.next !== null && began.next > now)) db.prepare("UPDATE follows SET began = ? WHERE id = ?").run(JSON.stringify({ ...began, next: after(began.latest, l.from.length ? undefined : wanted) }), id)
   db.prepare("UPDATE follows SET look = ?, known = ?, outside = max(outside, ?), told = ?, told_at = ?, state = ?, looked = ?, looks = ?, next = ?, closed = ?, version = version + 1 WHERE id = ?")
     .run(...newer(f, l), Number(l.outside ?? false), told, l.came === "told" ? now : f.told_at, l.came === "waits" ? f.state : l.came, now, looks, next, l.came === "resolved" ? now : null, id)
+  if (l.came !== "resolved" && l.exact !== undefined && next !== null && next === l.again) db.prepare("UPDATE follows SET earliest = next, exact = ? WHERE id = ?").run(Number(l.exact), id)
 }
 
 export function openFollows(chats: Chats, o: { now?: () => number } = {}) {
@@ -156,7 +176,7 @@ export function openFollows(chats: Chats, o: { now?: () => number } = {}) {
         const f = rowOf(db, id), open = f.state === "open" || f.state === "told"
         if (what === "dismiss" ? !open : open) return // asked twice
         if (version !== undefined && version !== f.version) throw new Refused("This was changed in the meantime. Look at it again.")
-        if (what === "dismiss") { db.prepare("UPDATE follows SET state = 'dismissed', closed = ?, version = version + 1 WHERE id = ?").run(now(), id); return } // `next` stays, for a change of mind
+        if (what === "dismiss") { dismissFollow(db, id, now()); return }
         if (f.state !== "dismissed") throw new Refused("This is over.")
         if (f.latest !== null && f.latest < now()) throw new Refused("The last moment at which it would help has passed.")
         db.prepare("UPDATE follows SET state = iif(told_at IS NULL, 'open', 'told'), closed = NULL, version = version + 1 WHERE id = ?").run(id)

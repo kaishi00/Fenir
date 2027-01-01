@@ -106,6 +106,7 @@ export const became = { queued: "It waits for its turn.", running: "It is workin
 /** What Fenir says itself, such as what came of a task. What is only there for the bot isn't shown. */
 export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   const { card } = m, schedule = useStore(app, (a) => (card?.kind === "goal" ? a.data.chats[m.chat]?.task?.schedule : undefined))
+  const name = useStore(app, (a) => a.data.bots[a.data.chats[m.chat]?.bot ?? ""]?.name)
   if (card?.kind === "goal" || card?.kind === "told") return <article className="reply"><p className="reply-name"><b>{card.kind === "goal" ? "The task" : "Passed on from the chat"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><Markdown text={m.text} live={false} />{schedule && <a className="text-button" {...linkTo({ id: "soon", schedule })}>Its schedule</a>}</article>
   if (card?.kind === "limit") return <article className="reply"><p className="reply-name"><b>Tasks</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><p>{m.text}</p>{(card.most !== undefined || card.now !== undefined) && <MoreTogether group={card.group} most={card.most} now={card.now} />}</article>
   if (card?.kind === "finding" || card?.kind === "question" || card?.kind === "answer") return <article className="reply">
@@ -115,6 +116,7 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   </article>
   if (card?.kind === "back") return <p className="remembered small muted"><Icon name="globe" size={16} /><span>You gave the browser back</span></p>
   if (card?.kind === "reminder") return <Came of={card} text={m.text} at={m.created} />
+  if (card?.kind === "followed") return <article className="reply"><p className="reply-name"><b>{name}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><Markdown text={m.text} live={false} /></article>
   if (card?.kind !== "task" && card?.kind !== "result") return null
   return <article className="reply">
     <p className="reply-name"><b>{card.title}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>

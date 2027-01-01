@@ -41,6 +41,8 @@ import { openReader, type Reader } from "./reader/run.ts"
 import { openJobs, type Jobs } from "./jobs.ts"
 import { openRunnerAsks, OutcomeUnknown, type RunnerAsks } from "./runner-asks.ts"
 import { openFollows, type FollowUps } from "./follows/store.ts"
+import { openWakes, type OpenWakes } from "./follows/wakes.ts"
+import { comeBackTool } from "./follows/tool.ts"
 import { openSchedules, type Schedules } from "./schedules/store.ts"
 import { reminderTool } from "./schedules/tool.ts"
 import { openShares, type Shares } from "./shares.ts"
@@ -75,7 +77,7 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; jobs: Jobs; browser: BrowserOf; views: Views; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; schedules: Schedules; follows: FollowUps; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; long: Long; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; phones: Phones; web: WebSettings; pages: Pages; newer: Keeper | undefined
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; schedules: Schedules; follows: FollowUps; wakes: Pick<OpenWakes, "choose"> & { changed(a: Access): void }; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; long: Long; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; phones: Phones; web: WebSettings; pages: Pages; newer: Keeper | undefined
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -147,7 +149,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   })
   const profile = openProfile(chats, (person) => updates.tell("profile", person), o.now)
   const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o)
-  const remembers = (person: string) => { updates.tell("memory", person); reader.remembered(server.access(person, server.personalSpace(person))) }, meaning = openMeaning(server, o.meaning, () => updates.tell("models")), memory = openBoundary(openMemory(server, chats, o.now, remembers, meaning), chats, remembers, o.now, o.otherMemory)
+  const remembers = (person: string) => { updates.tell("memory", person); const a = server.access(person, server.personalSpace(person)); reader.remembered(a); changedFor(() => a) }, meaning = openMeaning(server, o.meaning, () => updates.tell("models")), memory = openBoundary(openMemory(server, chats, o.now, remembers, meaning), chats, remembers, o.now, o.otherMemory)
   const onWeb = openWeb(server, { ...o, changed: () => updates.tell("web") })
   const contextOf = (a: Access, chat: string) => { const ref = chats.modelOf(a, chat); return (ref && models.known(a, ref).context) ?? null }
   const long = openLong(server, chats, (a, chat) => answers.left(a, chat), o.now, (...of) => pages.open(...of), () => kept)
@@ -162,10 +164,10 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   }, o)
   const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now, (person) => updates.tell("tasks", person), (a, model) => models.find(a, model) !== undefined, contextOf)
   const push = openWebPush(server, o), phones = openPhones(server, push, o), notices = openNotices(server, people, chats, { ...o, transports: [push, phones, ...o.transports ?? []] })
-  const schedules = openSchedules(server, chats, tasks, { ...o, tell: (person) => updates.tell("schedules", person), came: notices.now })
+  const wakes = openWakes(server, chats, tasks, models, meaning, { ...o, halt: (a, chat) => answers.drop(a, chat) }), schedules = openSchedules(server, chats, tasks, { ...o, also: wakes, tell: (person) => updates.tell("schedules", person), came: notices.now })
   const follows = openFollows(chats, o)
   const forTasks = taskTools(chats, tasks, approvals, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true))) // a task without tools could do nothing that an answer can't
-  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, commands, () => kept, askPerson(approvals, tasks)), commandTool(server, chats, commands, pairing, approvals, tasks, () => long, o), makeTool(() => kept)], tools: Tool[] = [...(o.tools?.(own, long, approvals) ?? own), ...workTools(chats, tasks)]
+  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), comeBackTool(chats, o.now), ...wakes.tools, ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, commands, () => kept, askPerson(chats, approvals, tasks)), commandTool(server, chats, commands, pairing, approvals, tasks, () => long, o), makeTool(() => kept)], tools: Tool[] = [...(o.tools?.(own, long, approvals) ?? own), ...workTools(chats, tasks)]
   const skills = openSkills(chats, () => new Set(tools.map((t) => t.name).filter((n) => n !== "search_web" || onWeb.on())), (person) => updates.tell("skills", person), o.now)
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
@@ -174,6 +176,19 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const answers: Answers = openAnswers(chats, models, updates, reader, tasks, o.now, tools, memory, kept)
   answers.use({ late: (a, chat) => approvals.withdrawLate(a, chat), now: (a, chat) => approvals.withdraw(a, chat) })
   const pins = openPins(server, updates.say)
+  // A change can make something due sooner, or end what a bot looks at. Many come at once.
+  const changed = new Set<string>()
+  let soon: NodeJS.Timeout | undefined
+  function changedFor(of: () => Access): void { try { const a = of(); if (wakes.changed(a)) schedules.wind(a) } catch (e) { if (!(e instanceof NotFound)) console.error(`What is due couldn't be looked at: ${(e as Error).name}`) } }
+  chats.onChange((space) => {
+    changed.add(space)
+    soon ??= setTimeout(() => {
+      soon = undefined
+      const all = [...changed]
+      changed.clear()
+      for (const space of all) changedFor(() => { const p = server.db.prepare("SELECT id FROM people WHERE space = ?").get(space); if (!p) throw new NotFound(); return server.access(p.id as string, space) })
+    }, 100).unref()
+  })
   const app = o.web === undefined ? undefined : files(o.web)
 
   /** By what a request gives up on: the session it came from. */
@@ -203,7 +218,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, runnerAsks, jobs, browser, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, schedules, follows, reader, memory, asks, approvals, kept, long, skills, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, runnerAsks, jobs, browser, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, schedules, follows, wakes: { choose: wakes.choose, changed: (a) => changedFor(() => a) }, reader, memory, asks, approvals, kept, long, skills, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined, range: req.headers.range,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),
@@ -241,6 +256,6 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   })
   const lookUps = openLookUps(server, chats, models, { ...o, counted: tasks.next })
   web.on("listening", () => { void notices.start(); void schedules.start(); void tasks.resume(); void reader.start(); void kept.start() })
-  web.on("close", () => { views.close(); runnerAsks.close(); schedules.close(); notices.close(); lookUps.close(); tasks.close(); kept.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
+  web.on("close", () => { views.close(); runnerAsks.close(); schedules.close(); wakes.close(); clearTimeout(soon); notices.close(); lookUps.close(); tasks.close(); kept.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
   return web
 }

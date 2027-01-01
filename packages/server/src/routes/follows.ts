@@ -1,5 +1,5 @@
 // What a bot follows up on by itself, and whether it does.
-import { bad, integer, object, oneOf } from "@fenir/protocol"
+import { bad, integer, object, oneOf, parseChoice } from "@fenir/protocol"
 import { route, type Context } from "../http.ts"
 
 /** All of it is the asking person's own. */
@@ -7,9 +7,19 @@ const account = (c: Context) => { const person = c.person(); return c.server.acc
 
 /** `all`: also those that are closed. */
 route("follows", "GET", "/v1/bots/:bot/follows", (c) => c.follows.list(account(c), c.params.bot!, c.query.get("all") === "true"))
-route("follows-turn", "PUT", "/v1/bots/:bot/follows", (c) => { const { on } = object(c.body, "body"); return c.follows.turn(account(c), c.params.bot!, typeof on === "boolean" ? on : bad("on")) })
+/** `model`: with which one it looks, null for its own. `plan`: whether it may use a plan for that. */
+route("follows-turn", "PUT", "/v1/bots/:bot/follows", (c) => {
+  const { on, model, plan } = object(c.body, "body"), a = account(c), bot = c.params.bot!, choice = model === undefined || model === null ? model : parseChoice(model)
+  if (choice) c.models.check(a, choice)
+  if (choice !== undefined || plan !== undefined) c.wakes.choose(a, bot, { ...(choice === undefined ? {} : { model: choice }), ...(plan === undefined ? {} : { plan: typeof plan === "boolean" ? plan : bad("plan") }) })
+  const all = on === undefined ? c.follows.list(a, bot) : c.follows.turn(a, bot, typeof on === "boolean" ? on : bad("on"))
+  c.wakes.changed(a)
+  return all
+})
 /** `version`: what it was when the person looked at it. If it is another by now, nothing changes. */
 route("follow-answer", "POST", "/v1/follows/:follow/answer", (c) => {
   const b = object(c.body, "body")
-  return { follow: c.follows.answer(account(c), c.params.follow!, oneOf(b.what, "what", ["dismiss", "reopen"]), b.version === undefined ? undefined : integer(b.version, "version")) }
+  const a = account(c), follow = c.follows.answer(a, c.params.follow!, oneOf(b.what, "what", ["dismiss", "reopen"]), b.version === undefined ? undefined : integer(b.version, "version"))
+  c.wakes.changed(a)
+  return { follow }
 })

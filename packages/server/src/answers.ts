@@ -28,6 +28,7 @@ import { momentInWords } from "./schedules/times.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 import { newsSince, type End, type Tasks } from "./tasks.ts"
 import { estimate, partOfAnswer, roomUnknown, settle, sumOf, takenIn, type How } from "./tokens.ts"
+import { isWake } from "./follows/is.ts"
 import type { Updates } from "./updates.ts"
 import { dropSteps, keepThought, type Thought } from "./steps.ts"
 import { addedTo, joined, turnsOf } from "./turns.ts"
@@ -37,8 +38,8 @@ const saveEveryMs = 1000
 /** A step that took this long, as one that waited for the person's yes, says what time it is after it. */
 const longStep = 5 * 60_000
 
-/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `acts`, `looks`, `watches` and `aside`: see `Does` in loops.ts. `there`: whether a model gets it in this chat now. Without that it always does. `work`: a task has it, and no others. A bot can start tasks as long as one of them would be there with `true`. With "too" it isn't worth one by itself, and with "only" nothing else has it. "lead": only a task that may have helpers. `reads`: it changes nothing, opens no address and asks nobody, or not with this input. Without that, a task that only answers a question can't use it, see `mayRun` in tasks.ts. `about`: what else a model is told of it in this chat. `news`: something came to the chat, so whoever only waits stops waiting, and ends nothing. `sees`: whether its model is known to see pictures. */
-export type Tool = Described & { outside?: true; as?(a: Access, chat: string, sees: boolean): Partial<Described>; there?(a: Access, chat: string): boolean; work?: true | "too" | "only" | "lead"; reads?: boolean | ((input: Record<string, unknown>) => boolean); acts?(input: Record<string, unknown>): Does["acts"]; looks?: true; watches?(input: Record<string, unknown>): boolean; aside?(input: Record<string, unknown>): string[]; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal, news?: AbortSignal, sees?: boolean | null): Promise<Given> }
+/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `acts`, `looks`, `watches` and `aside`: see `Does` in loops.ts. `there`: whether a model gets it in this chat now. Without that it always does. `work`: a task has it, and no others. A bot can start tasks as long as one of them would be there with `true`. With "too" it isn't worth one by itself, and with "only" nothing else has it. "lead": only a task that may have helpers. "wake": only a bot that looks by itself at what is due. `reads`: it changes nothing, opens no address and asks nobody, or not with this input. Without that, a task that only answers a question can't use it, see `mayRun` in tasks.ts. `about`: what else a model is told of it in this chat. `news`: something came to the chat, so whoever only waits stops waiting, and ends nothing. `sees`: whether its model is known to see pictures. */
+export type Tool = Described & { outside?: true; as?(a: Access, chat: string, sees: boolean): Partial<Described>; there?(a: Access, chat: string): boolean; work?: true | "too" | "only" | "lead" | "wake"; reads?: boolean | ((input: Record<string, unknown>) => boolean); acts?(input: Record<string, unknown>): Does["acts"]; looks?: true; watches?(input: Record<string, unknown>): boolean; aside?(input: Record<string, unknown>): string[]; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal, news?: AbortSignal, sees?: boolean | null): Promise<Given> }
 /** `picture`: for this answer only. */
 type Given = Gave & { did?: DidId; picture?: { jpeg: string; width: number; height: number } }
 const waits: Record<Wait["wait"], string> = {
@@ -63,7 +64,9 @@ type Begun = { looking?: () => Promise<Looked>; forgot: number; began: number; i
 type Where = { kind: string; helps: number }
 const whereOf = (db: Db, chat: string) => db.prepare("SELECT c.kind, p.chat IS NOT NULL AS helps FROM chats c LEFT JOIN tasks p ON p.chat = c.parent WHERE c.id = ?").get(chat) as Where
 /** Whether a chat has a tool now. Asked when a request is made and again when the tool runs, since the person can have changed it. */
-const has = (db: Db, a: Access, chat: string, { kind, helps }: Where, t: Tool): boolean => !!(kind !== "task" ? t.work === undefined || t.work === true || t.work === "too" : t.work === "lead" ? !helps : t.work || (t.name === "search_memory" && db.prepare("SELECT 1 FROM comings WHERE task = ?").get(chat) !== undefined) /* the bot itself does that */) && (t.there?.(a, chat) ?? true)
+const has = (db: Db, a: Access, chat: string, { kind, helps }: Where, t: Tool): boolean => !!(kind !== "task" ? t.work === undefined || t.work === true || t.work === "too"
+  : isWake(db, chat) ? (t.work && t.work !== "only" && t.work !== "lead") || t.name === "search_memory" || t.name === "reminder"
+  : t.work === "lead" ? !helps : (t.work && t.work !== "wake") || (t.name === "search_memory" && db.prepare("SELECT 1 FROM comings WHERE task = ?").get(chat) !== undefined) /* the bot itself does that */) && (t.there?.(a, chat) ?? true)
 
 /** Who answers in a chat, and with what. */
 export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: Access, chat: string, ref: Choice): For => {
@@ -72,7 +75,7 @@ export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: 
   const its = where.kind === "task" ? db.prepare("SELECT tell FROM comings WHERE task = ?").get(chat) : undefined, run = its !== undefined, tell = its?.tell === "news" || its?.tell === "once" ? its.tell : undefined
   const mine = tools.filter((t) => has(db, a, chat, where, t)), seen = models.sees(a, ref), able = mine.length > 0 && models.takesTools(a, ref), { name, personality, instructions } = chats.bot(a, bot), read = readable(db)
   // It gets only what it is about. The messages it came from can be gone by now.
-  const task = asked === null ? {} : { task: { ...(run ? { itself: true as const } : {}), ...(tell ? { tell: tell as "news" | "once" } : {}), goal: goalOf(db, chat), asked: (JSON.parse(asked) as string[]).flatMap((id) => { const m = db.prepare("SELECT text, created, written, zone, day FROM messages WHERE id = ? AND sender = 'person'").get(id) as { text: string } & Parameters<typeof sentOn>[0] | undefined; return m ? [{ text: [read(id, m.text), ...codesOf(db, id)].filter((x) => x).join("\n"), on: sentOn(m) }] : [] }) } }
+  const task = asked === null ? {} : where.kind === "task" && isWake(db, chat) ? { task: { itself: true as const, wake: true as const, goal: "", asked: [] } } : { task: { ...(run ? { itself: true as const } : {}), ...(tell ? { tell: tell as "news" | "once" } : {}), goal: goalOf(db, chat), asked: (JSON.parse(asked) as string[]).flatMap((id) => { const m = db.prepare("SELECT text, created, written, zone, day FROM messages WHERE id = ? AND sender = 'person'").get(id) as { text: string } & Parameters<typeof sentOn>[0] | undefined; return m ? [{ text: [read(id, m.text), ...codesOf(db, id)].filter((x) => x).join("\n"), on: sentOn(m) }] : [] }) } }
   return { bot: { name, personality, instructions, profile: profileOf(db) }, ...task, ref, context: models.known(a, ref).context, blind: seen === false, tools: able ? mine.map((t) => { const { name, description, input } = { ...t, ...t.as?.(a, chat, seen === true) }; return { name, description, input } }) : [] }
 }
 
@@ -265,7 +268,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     try {
       // Whoever stops it can go on at once, however long the provider takes to let go.
       return await Promise.race([stopped.promise, models.ask(a, b.ref, {
-        ...request, id: b.id, about: chat, signal,
+        ...request, id: b.id, about: chat, signal, beside: isWake(db, chat),
         think(text) {
           if (closed || signal.aborted) return
           const live = chats.live.get(b.message)
@@ -575,6 +578,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
      */
     send(a: Access, chat: string, id: string, text: string, zone = "UTC", files: string[] = [], how: Way = "steer", answer?: string): Message | Waiting {
       const db = chats.open(a), { kind } = chats.get(a, chat)
+      if (isWake(db, chat)) throw new Refused("The bot looks at this by itself. Write to it in its Bot Chat.")
       if (how === "interrupt" && !(answer && means(db, a, chat, answer))) how = "steer" // that answer is over
       const { said, attached, first } = transaction(db, () => bringIn(db, a, chat, { id, text, zone, files, how }))
       attached?.()

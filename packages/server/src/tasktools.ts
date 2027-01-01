@@ -88,7 +88,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
   const namedIn = (db: Db, group: string, names: unknown): string[] => named(db.prepare("SELECT c.id, c.title FROM tasks t JOIN chats c ON c.id = t.chat JOIN together g ON g.id = t.together AND g.chat = c.parent WHERE g.id = ? ORDER BY t.nr").all(group) as { id: string; title: string }[],
     names, "after", (name) => `There is no task "${name}" for this. Start the ones that it needs first, with "then" too.`).map((t) => t.id)
   function coded(db: Db, chat: string, code: string): string {
-    const start = code.replace(/^t-/, "").replace(/[\\%_]/g, "\\$&"), all = start ? db.prepare("SELECT id FROM chats WHERE kind = 'task' AND bot = (SELECT bot FROM chats WHERE id = ?) AND id LIKE ? ESCAPE '\\' LIMIT 2").all(chat, `${start}%`) : []
+    const start = code.replace(/^t-/, "").replace(/[\\%_]/g, "\\$&"), all = start ? db.prepare("SELECT id FROM chats WHERE kind = 'task' AND id NOT IN (SELECT chat FROM wakes) AND bot = (SELECT bot FROM chats WHERE id = ?) AND id LIKE ? ESCAPE '\\' LIMIT 2").all(chat, `${start}%`) : []
     if (all.length !== 1) throw new Refused("There is no such task. Use tasks without a code to see them.")
     return all[0]!.id as string
   }

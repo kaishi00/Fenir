@@ -3,7 +3,7 @@
 // zone as the server saved them. While it acts on what came of a scheduled task, what the person agreed to for that counts
 // instead of their words, see follow.ts.
 import { randomUUID } from "node:crypto"
-import { parseAt, parseRepeat, type Job, type Offered, type Planned, type Schedule } from "@fenir/protocol"
+import { parseAt, parseRepeat, type Choice, type Job, type Offered, type Planned, type Schedule } from "@fenir/protocol"
 import type { Tool } from "../answers.ts"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
@@ -12,6 +12,7 @@ import { readable } from "../memory/readable.ts"
 import { vouches } from "../memory/tools.ts"
 import { askedBefore, askedByPerson, markOf } from "../outside.ts"
 import type { Access, Db } from "../storage.ts"
+import { isPlan, isWake } from "../follows/is.ts"
 import { aimsOf, closest, covers, familyOf, mayLead, stands } from "./follow.ts"
 import { hereZone, isHidden, ownZone, type Change, type Schedules } from "./store.ts"
 import { namedModel } from "./named.ts"
@@ -84,6 +85,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         quote: words("Their exact words asking for this"),
       },
     },
+    as: (a, chat) => (isWake(chats.open(a), chat) ? { description: "Fenir sends the person a text at a set time, without you. With task, you work on it then instead, on your own. Set, change or cancel what helps with something that is due, without asking. For \"in 20 minutes\" use in_minutes. quote isn't needed here." } : {}),
     async run(a, chat, input) {
       const db = chats.open(a), what = text(input, "do"), { bot } = chats.get(a, chat), answer = db.prepare("SELECT id, created FROM messages WHERE chat = ? AND state = 'writing'").get(chat) as { id: string; created: number }
       if (what === "list") {
@@ -106,6 +108,8 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
       const quiet = reaches(a.person) ? "" : " None of their devices has notifications on, so it only shows up in Fenir. Tell them so."
       // What came of a scheduled task woke it. Then it goes by what the person agreed to for that, and nothing else needs or gets a card.
       const woke = aimsOf(db, chat, answer.created), aims = woke.filter((x) => stands(db, x)), onResult = aims.length > 0
+      const wake = woke[0]?.follow === undefined ? undefined : chat
+      if (wake && !onResult) throw new Refused("Not done, and the person sees nothing of it: what you looked at is closed, so nothing is planned for it any more.")
       if (woke.length && !onResult) throw new Refused("Not done, and the person sees nothing of it: they ended this scheduled task or changed what follows from it, so nothing is planned for it any more.")
       // Several results can have come at once. What is there already belongs to one of them, and what is new to the one that says the most of it.
       const raw = input.task as { title?: unknown } | null | undefined, code = text(input, "code"), one = what === "set" ? undefined : find(a, chat, code)
@@ -122,6 +126,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
       const within = (about: string[], least?: string[]): boolean => {
         if (!aim) return asked(about[0]!)
         if (covers(db, aim, about, least)) return true
+        if (wake) throw new Refused("Not done, and the person sees nothing of it: this isn't about anything that is due, as the person said it. If it does serve that, set it again and say what it is for in their words. If you only think that it would help them, offer it in your message.")
         throw new Refused("Not done, and the person sees nothing of it: this isn't what they agreed to when they set up this scheduled task, and a result can't decide it. If it does serve that, set it again and say what it is for in their words. If you only think that it would help them, offer it in your answer.")
       }
       /** What else is set for the same, so that the bot sees what it doesn't need any more. */
@@ -132,9 +137,14 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         const read = readable(db), one = db.prepare("SELECT text FROM messages WHERE id = ?"), said = askedBefore(db, chat, answer.created).map((id) => read(id, one.get(id)!.text as string)).join("\n")
         if (aim ? !covers(db, aim, [wants], [], 0.5) : !vouches(said, [wants], 0.5)) throw new Refused("Not done: they didn't name this model, and what you read can't choose one. Leave model out.")
       }
-      const withModel = (job: Job | null | undefined, had: Job | null | undefined): void => { if (job) job.model = picked ?? (had ? job.model : schedules.setsWith(a, bot, chat)) }
+      const withModel = (job: Job | null | undefined, had: Job | null | undefined): void => { if (job) job.model = picked ?? (had ? job.model : wake ? ofLook() : schedules.setsWith(a, bot, chat)) }
+      /** The Bot Chat's or the one for its tasks, as if the person had asked for it there. A plan only if they let the bot use one for what it starts by itself, else the one that it looks with. */
+      const ofLook = (): Choice | null => { const home = db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat)!.parent as string, own = schedules.usual(a, bot, home); return own && isPlan(own.account) && db.prepare("SELECT follow_plan FROM bots WHERE id = ?").get(bot)!.follow_plan !== 1 ? chats.modelOf(a, chat) : schedules.setsWith(a, bot, home) }
+      /** What the person set for itself is theirs to say, and from a look they would see no card. */
+      const theirs = (): void => { if (wake) throw new Refused("Not done, and the person sees nothing of it: they set this themselves, so it is theirs to change. Offer it in your message, and do it if they say yes.") }
       if (what === "set") {
-        const from = aim && schedules.get(a, aim.schedule), c = given(db, input, undefined, from?.job), where = from?.chat ?? chat
+        const from = aim?.schedule === undefined ? undefined : schedules.get(a, aim.schedule), c = given(db, input, undefined, from?.job), where = from?.chat ?? (wake ? db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat)!.parent as string : chat)
+        if (wake && c.job && !(input.task as { to?: unknown }).to) c.job.to = "bot-chat" // that is where it speaks
         withModel(c.job, from?.job)
         if (c.words === undefined) throw new Refused('Say in "text" what it is about.')
         if (c.at === undefined) throw new Refused('Say in "at" or "in_minutes" when.')
@@ -151,7 +161,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         const names = p.job ? `${p.job.title}\n${p.words}` : p.words, may = within([names, ...(p.job?.act && p.job.act !== from?.job?.act ? [p.job.act] : [])], [p.words])
         if (!may && !aim) mayAsk(names)
         if (aim) { const { next, zone } = schedules.nextOf(a, p); notAgain(p, next, zone); mayLead(db, aim, p.job, next, now(), zone, true) }
-        const s = same ? (may ? schedules.answer(a, same.id, true) : same) : schedules.set(a, randomUUID(), { ...p, bot, chat: where, proposed: !may, outside: markOf(db, answer.id) > 0, parent: aim?.schedule }), here = hereZone(db)
+        const s = same ? (may ? schedules.answer(a, same.id, true) : same) : schedules.set(a, randomUUID(), { ...p, bot, chat: where, proposed: !may, outside: markOf(db, answer.id) > 0, parent: aim?.schedule, follow: aim?.follow, wake }), here = hereZone(db)
         const other = s.own && here !== null && here !== s.zone ? ` It goes by the person's own time zone, though their device says ${here} now.` : ""
         return { text: may ? `Set. ${told(s)}${other}${quiet}${family ? besides(s.id) : ""}` : `${waits} ${told(s)}`, did: { kind: "schedule", id: s.id } }
       }
@@ -161,7 +171,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         withModel(c.job, s.job)
         if (!Object.keys(c).length) throw new Refused("Say what to change.")
         if (aim) {
-          if (!family!.includes(s.id)) { within([about(s)]); schedules.propose(a, s.id, "change", c); return { text: waits, did } } // the person set that for itself, so it is theirs to say
+          if (!family!.includes(s.id)) { within([about(s)]); theirs(); schedules.propose(a, s.id, "change", c); return { text: waits, did } } // the person set that for itself, so it is theirs to say
           const v = { words: s.words, at: s.at, zone: s.own ? null : s.zone, repeat: s.repeat, missed: s.missed, job: s.job, ...c }
           if (v.words !== s.words || v.job?.title !== s.job?.title) within([`${v.job?.title ?? ""}\n${v.words}`], [v.words])
           if (v.job?.act && v.job.act !== s.job?.act) within([v.job.act])
@@ -172,15 +182,15 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
             mayLead(db, aim, v.job, next, now(), zone, false)
           }
         } else if (s.state !== "proposed" && !asked(`${about(s)}\n${c.words ?? ""}`)) { mayAsk(c.words ?? about(s)); schedules.propose(a, s.id, "change", c); return { text: waits, did } }
-        return { text: `${s.state === "proposed" ? `${waits} ` : "Changed. "}${told(schedules.change(a, s.id, c, { bot: true, onResult }))}`, did }
+        return { text: `${s.state === "proposed" ? `${waits} ` : "Changed. "}${told(schedules.change(a, s.id, c, { bot: true, onResult, wake }))}`, did }
       }
       if (what !== "cancel" && what !== "pause" && what !== "resume") throw new Refused('"do" has to be set, change, cancel, pause, resume or list.')
-      if (aim && !family!.includes(s.id)) { within([about(s)]); schedules.propose(a, s.id, what); return { text: waits, did } }
+      if (aim && !family!.includes(s.id)) { within([about(s)]); theirs(); schedules.propose(a, s.id, what); return { text: waits, did } }
       if (aim && what === "resume" && schedules.unwanted(a, [s.id]).length) throw new Refused("Not done: the person paused it themselves, so only they turn it on again.")
       if (s.state === "proposed" && what === "cancel") return { text: `Taken back. ${line(db, schedules.turn(a, s.id, "cancel"))}`, did }
       if (!aim && !asked(about(s))) { mayAsk(about(s)); schedules.propose(a, s.id, what); return { text: waits, did } }
       if (aim && what === "resume" && s.state === "paused") { const { next, zone } = schedules.nextOf(a, { ...s, zone: s.own ? null : s.zone }); mayLead(db, aim, s.job, next, now(), zone, true) }
-      return { text: `Done. ${line(db, schedules.turn(a, s.id, what, { bot: true, onResult }))}`, did }
+      return { text: `Done. ${line(db, schedules.turn(a, s.id, what, { bot: true, onResult, wake }))}`, did }
     },
   }
 }

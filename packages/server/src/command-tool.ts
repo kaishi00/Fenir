@@ -137,7 +137,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
   approvals.late("doubt", (a, db, r, said) => afterRestart(a, db, r, said, ((JSON.parse(r.later!) as Later).what as Doubt).again, toDoubt(said)))
   tasks.onStop((a, chat) => { approvals.withdraw(a, chat); for (const id of commands.open(a, chat)) commands.requestStop(a, id) })
 
-  const asks = askPerson(approvals, tasks)
+  const asks = askPerson(chats, approvals, tasks)
   /** `id`: the command that `then` starts, if it does. */
   async function ask(a: Access, chat: string, message: string, q: Question, signal: AbortSignal, id: string, then: (said: Said) => void): Promise<Said> {
     try { return await asks(a, chat, message, q, signal, then) } catch (e) { // it runs while this waits for its place
