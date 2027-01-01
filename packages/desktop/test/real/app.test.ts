@@ -243,3 +243,25 @@ test("a bot's browser is a real page beside the chat: both use it, and the bot g
   assert.equal(d.done, "yes", d.why)
   assert.match(await shows(), /^Pressed 3/)
 })
+
+test("a browser that was given back while Fenir couldn't be reached is given back also after the app was closed", { tags: ["browser.app"] }, async (t) => {
+  const f = await fenir(t), kept = folder(t), first = await start(t, kept), person = (f.server.db.prepare("SELECT id FROM people").get() as { id: string }).id, a = f.server.access(person, f.server.personalSpace(person)), chats = openChats(f.server), db = chats.open(a)
+  const bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id, chat = chats.make(a, randomUUID(), bot).id
+  db.prepare("UPDATE bots SET browser = 1 WHERE id = ?").run(bot)
+  await connect(first.page, f.at)
+  await signIn(first.page)
+  await first.page.goto(`http://${f.at}/chat/${chat}`)
+  await first.page.getByRole("button", { name: "Nova’s browser" }).click()
+  const panel = first.page.getByRole("complementary", { name: "Nova’s browser" })
+  await panel.getByRole("button", { name: "New tab" }).click()
+  await panel.getByRole("button", { name: "Pause" }).click()
+  // Its bot had stopped to wait for that.
+  db.prepare("UPDATE chats SET waits = 1 WHERE id = ?").run(chat)
+  await f.stop()
+  await panel.getByRole("button", { name: "Let Nova go on" }).click()
+  await expect(panel.getByRole("button", { name: "Pause" })).toBeVisible()
+  await quit(first.app)
+  await f.start()
+  await start(t, kept)
+  await until("Fenir to know", () => db.prepare("SELECT waits FROM chats WHERE id = ?").get(chat)!.waits === 0, 20_000)
+})
