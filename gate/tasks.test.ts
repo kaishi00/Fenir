@@ -91,6 +91,7 @@ test("what a task did, and the files it made, reach only the tasks of its own pe
     const chat = await a.chat(x.d)
     a.ai.next.push(...[["Books", `follow ${x.mark}`], ["Waits", "say Done"]].map(([title, goal]) => ({ name: "start_task", input: { title, goal, then: "Tell them" } })))
     await a.send(x.d, chat, "Do these")
+    await a.answered(x.d, chat) // so that the next person's calls aren't taken by this chat
     await until("its turn", () => waiting.has(x.mark) && at(x, "Waits")?.state === "queued")
     await a.send(x.d, at(x, "Waits")!.id, "And now?")
   }
