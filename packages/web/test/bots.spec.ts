@@ -325,3 +325,15 @@ test("a face that was chosen without a connection and is gone since doesn’t ta
   await page.reload()
   await expect.poll(() => sent).toContainEqual({ face: { shape: "teapot", color: null } })
 })
+
+test("a new bot that was begun with a face that is gone since can still be made", { tag: "@bot.make" }, async ({ page, open }) => {
+  await open("own-bots", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" })
+  await expect(page.locator("header.top")).toBeVisible()
+  await page.evaluate(() => localStorage.setItem("fenir.edits", JSON.stringify({ person: JSON.parse(localStorage.getItem("fenir.me")!).person, edits: { new: { was: "", text: JSON.stringify({ id: "b".repeat(32), name: "Fern", face: { shape: "fox", color: "amber" }, instructions: "", start: "fenir", texts: {}, model: null }), how: "written" } } })))
+  await page.reload()
+  const more = (await lists(page)).getByRole("link", { name: "New bot" })
+  expect((await more.locator("svg").boundingBox())!.width).toBe(16) // no face, which would fill its place
+  await more.click()
+  await expect(page.getByLabel("Name")).toHaveValue("Fern")
+  await expect(page.getByRole("radiogroup", { name: "Face" }).getByRole("radio", { checked: true })).toHaveCount(1)
+})
