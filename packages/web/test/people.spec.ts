@@ -157,6 +157,7 @@ test("the owner sees what others' commands may take, changes it, and takes a lim
 
 test("the owner changes how large skills can be, and importing one says it", { tag: "@skill.library" }, async ({ page, open }) => {
   const server = await open("skills", { signedIn: true, path: "/settings/people" })
+  await page.route("**/v1/invites", (r) => r.fulfill({ json: { invites: [] } }))
   let now = { files: 200, mb: 5, versions: 20 } as Record<string, number | null>
   await page.route("**/v1/skill-limits", (r) => { if (r.request().method() === "PUT") now = r.request().postDataJSON(); return r.fulfill({ json: now }) })
   await expect(page.getByText("Versions of a skill: the last 20 are kept")).toBeVisible()
@@ -171,7 +172,7 @@ test("the owner changes how large skills can be, and importing one says it", { t
   await expect(page.getByText("Versions of a skill: all are kept")).toBeVisible()
   await expect(button(page, "Change the limits for skills")).toBeFocused()
   expect(now).toEqual({ files: 200, mb: 12, versions: null })
-  await page.goto("/skills/import")
+  await page.goto(`${server.url}/skills/import`)
   await expect(page.getByText("up to 12 MB")).toBeVisible()
   // Changed by the owner while someone is about to import one.
   now = { files: 1, mb: 1, versions: null }

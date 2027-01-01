@@ -43,6 +43,7 @@
 .slash .pick { display: grid; gap: 1px; padding: 8px 10px; color: var(--ink); cursor: pointer; }
 .slash .pick:hover, .slash [data-chosen]::before { background: var(--menu-pick); }
 .slash .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 400; }
+.slash .pick:hover .small, .slash [data-chosen] .small { color: var(--ink); } /* muted can't be read well enough on that */
 .slash > p { padding: 8px 10px; }
 .picked { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px 0; }
 .picked li, .with-skill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 0 10px; border-radius: calc(8px * var(--k)); background: var(--raised-more); font-size: 0.875rem; font-weight: 500; }

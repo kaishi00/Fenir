@@ -10,7 +10,7 @@ import { openChats } from "../src/chats.ts"
 import { waiting } from "../src/reader/summaries.ts"
 import { shorten } from "../src/shorter.ts"
 import { filesOf, openSkills } from "../src/skills/store.ts"
-import { partsOf } from "../src/skills/shown.ts"
+import { partsOf, perPart } from "../src/skills/shown.ts"
 import { ceiling } from "../src/skills/use.ts"
 import { estimate } from "../src/tokens.ts"
 import { zipped } from "../src/zip.ts"
@@ -148,13 +148,47 @@ describe("a skill in a chat", { tags: ["skill.use"] }, () => {
     assert.equal(h.a.ai.notes.at(-1)!.join().match(/<skill name/g)!.length, 5)
   })
 
-  test("a model with little room opens as many as it has room for, and hears why there are no more", async (t) => {
-    const h = await home(t, { small: 8000 }), chat = await h.open()
+  test("a model with little room reads skills in shorter parts, one after another, and nothing it did is lost", async (t) => {
+    const h = await home(t, { small: 8000 }), chat = await h.open(), text = (n: number) => Array.from({ length: 60 }, (_, i) => `Way ${n}, step ${i}: mind this step well, since the next one needs it.`).join("\n"), seen = new Set<string>()
     await h.a.ok(h.ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "stand-in-small" } })
-    for (const n of [1, 2, 3]) { await h.add(`way-${n}`, "Mind this step well. ".repeat(350)); h.a.ai.next.push({ name: "skill", input: { do: "open", name: `way-${n}` } }) }
-    const m = await h.say(chat, "All of them")
+    const parts = partsOf(text(1), perPart(6000)).length
+    assert.ok(parts > 0 && perPart(6000) === 1500)
+    for (const n of [1, 2, 3, 4, 5]) { await h.add(`way-${n}`, text(n)); for (let part = 1; part <= parts; part++) h.a.ai.next.push({ name: "skill", input: { do: "open", name: `way-${n}`, part } }) }
+    const from = h.a.ai.asked.length, m = await h.say(chat, "All of them")
     assert.equal(m.state, "done")
-    assert.match(given(last(h.a)).at(-1)!, /no room for more skills/)
+    for (const r of h.a.ai.asked.slice(from)) for (const [line] of r.messages.map((x) => ("text" in x ? x.text : "")).join("\n").matchAll(/Way \d, step \d+:/g)) seen.add(line)
+    assert.equal(seen.size, 5 * 60) // it got to read all of each
+    assert.doesNotMatch(JSON.stringify(h.a.ai.asked.slice(from)), /no room for this/)
+  })
+
+  test("what doesn't fit beside the last step waits for a later one, and can be opened then", async (t) => {
+    const h = await home(t, { small: 8000 }), chat = await h.open(), long = "Mind this step well, it matters. ".repeat(140)
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "stand-in-small" } })
+    for (const n of [1, 2, 3, 4, 5]) await h.add(`way-${n}`, long)
+    h.a.ai.next.push([1, 2, 3, 4, 5].map((n) => ({ name: "skill", input: { do: "open", name: `way-${n}` } })) as never, { name: "skill", input: { do: "open", name: "way-5" } })
+    const from = h.a.ai.asked.length, m = await h.say(chat, "All of them"), all = h.a.ai.asked.slice(from).map(given)
+    assert.equal(m.state, "done")
+    const first = all.find((r) => r.length)!
+    assert.ok(first.some((x) => x.includes("<skill")) && /There is no room for this beside what you just got/.test(first[4]!), JSON.stringify(first.map((x) => x.slice(0, 80))))
+    assert.match(all.at(-1)!.at(-1)!, /<skill name="way-5">/)
+  })
+
+  test("someone who picks more long skills than a model has room for gets an answer, and the bot hears which ones to open later", async (t) => {
+    const h = await home(t, { small: 8000 }), chat = await h.open(), all: Skill[] = []
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "stand-in-small" } })
+    for (const n of [1, 2, 3, 4, 5]) all.push(await h.add(`way-${n}`, "Mind this step well, it matters. ".repeat(140)))
+    h.a.ai.next.push({ name: "skill", input: { do: "open", name: "way-1" } }, { name: "skill", input: { do: "open", name: "way-4" } })
+    const m = await h.say(chat, "Do these", all.map((s) => s.id)), notes = h.a.ai.notes.at(-1)!.join()
+    assert.equal(m.state, "done")
+    assert.deepEqual([...notes.matchAll(/<skill name="([^"]*)"/g)].map((x) => x[1]), ["way-1", "way-2"])
+    assert.match(notes, /picked these too\. They don't fit beside it at once, so open each with the tool skill when you come to it: way-3, way-4, way-5$/m)
+    const [first, second] = given(last(h.a))
+    assert.match(first!, /open in this chat already/)
+    assert.match(second!, /<skill name="way-4">\nMind/)
+    // A model with room has all of them at once.
+    const other = await h.open()
+    await h.say(other, "Do these", all.map((s) => s.id))
+    assert.equal(h.a.ai.notes.at(-1)!.join().match(/<skill name/g)!.length, 5)
   })
 
   test("a search says when it found more, and gives those too", async (t) => {
