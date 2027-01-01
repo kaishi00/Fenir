@@ -5,10 +5,10 @@ import fs from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
 import { openCode } from "../packages/runner/src/code.ts"
-import { folder, windows } from "../packages/runner/test/helpers.ts"
+import { folder, homeFolder, windows } from "../packages/runner/test/helpers.ts"
 
 test("one person's coding task reaches nothing of another's", { skip: windows && "gate/cases/runners.ts has it", tags: ["household.isolation", "code.copy"] }, async (t) => {
-  const dir = folder(t), code = openCode({ dir }), g = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=x", "-c", "user.email=x@example.org", ...args], { cwd })
+  const dir = homeFolder(t), code = openCode({ dir }), g = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=x", "-c", "user.email=x@example.org", ...args], { cwd })
   t.after(() => code.close())
   const person = async (name: string) => {
     const from = path.join(folder(t), name)

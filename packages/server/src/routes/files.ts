@@ -76,12 +76,13 @@ route("space-limit", "PUT", "/v1/space", (c) => {
   return { people: c.kept.space(a) }
 })
 
-/** Hearing recordings: whether it is on, and which languages this person speaks. */
+/** Hearing recordings: whether it is on, which languages this person speaks, and how much memory has to be free for a further recording. */
 route("hearing", "GET", "/v1/hearing", (c) => c.hearing.state(c.person()))
 route("hearing-set", "PUT", "/v1/hearing", async (c) => {
   const person = c.person(), b = object(c.body, "body")
-  if (b.mine !== undefined && b.on !== undefined) bad("body") // each by itself, so that none is changed when the other can't be
+  if ([b.mine, b.on, b.keeps].filter((x) => x !== undefined).length > 1) bad("body") // each by itself, so that none is changed when the other can't be
   if (b.mine !== undefined) c.hearing.speaks(person, list(b.mine, "mine", (l) => text(l, "language")))
+  if (b.keeps !== undefined) c.hearing.keep(person, b.keeps === null ? null : integer(b.keeps, "keeps", 1))
   if (b.on !== undefined) await c.hearing.allow(person, typeof b.on === "boolean" ? b.on : bad("on"))
   return c.hearing.state(person)
 })
