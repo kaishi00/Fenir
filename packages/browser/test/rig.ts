@@ -10,6 +10,10 @@ import type { TestContext } from "node:test"
 import { openBrowsers, type Browsers, type Place } from "../src/index.ts"
 
 export const linux = process.platform === "linux"
+type Options = Parameters<typeof openBrowsers>[1] & object
+/** In Fenir's app these tests run on its own pages (packages/desktop/test/real/pages.ts). Otherwise in Chromium in its box. */
+const app = (globalThis as { fenirApp?: (place: Place, o: Options) => Browsers }).fenirApp
+export const inApp = !!app
 export const lan = Object.values(os.networkInterfaces()).flat().find((i) => i && !i.internal && i.family === "IPv4")?.address ?? "127.0.0.1"
 const listen = async (s: net.Server, ...at: [string] | [number, string]) => { s.listen(...at as [number, string]); await once(s, "listening"); return (s.address() as AddressInfo).port }
 
@@ -30,22 +34,23 @@ export async function filter(t: TestContext, folder: string, names: Record<strin
     q.pipe(http.request({ port, host: "127.0.0.1", method: q.method!, path: u.pathname + u.search, headers: q.headers }, (x) => { r.writeHead(x.statusCode!, x.headers); x.pipe(r) }).on("error", () => r.destroy()))
   })
   s.on("connect", (q, c) => { refused.push(q.url!); c.on("error", () => {}); c.end("HTTP/1.1 403 Forbidden\r\n\r\n") })
-  await listen(s, at)
+  const port = app ? await listen(s, 0, "127.0.0.1") : await listen(s, at)
   t.after(() => { s.closeAllConnections(); s.close() })
-  return { at, refused }
+  return { at: app ? `127.0.0.1:${port}` : at, refused }
 }
 export function folder(t: TestContext): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-b-"))
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
+  // Electron keeps the files of a profile open until it ends, and Windows deletes no such file.
+  t.after(() => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }) } catch (e) { if (!app || process.platform !== "win32") throw e } })
   return dir
 }
 /** One person's browsers, and a site they can reach at http://site.test/. */
-export async function person(t: TestContext, pages: Record<string, string> | http.RequestListener, o: Parameters<typeof openBrowsers>[1] & { names?: Record<string, number>; place?: Partial<Place> } = {}) {
+export async function person(t: TestContext, pages: Record<string, string> | http.RequestListener, o: Options & { names?: Record<string, number>; place?: Partial<Place> } = {}) {
   const dir = folder(t), web = await site(t, typeof pages === "function" ? pages : (q, r) => r.end(pages[q.url!.split("?")[0]!] ?? "<h1>Nothing here</h1>"))
   const f = await filter(t, dir, { "site.test": web.port, "other.test": web.port, "third.test": web.port, ...o.names })
   const place: Place = { folder: dir, wayOut: f.at, check: async () => undefined, ...o.place }
   const all: Browsers[] = []
-  const open = () => { const b = openBrowsers(place, o); all.push(b); return b }
+  const open = () => { const b = (app ?? openBrowsers)(place, o); all.push(b); return b }
   t.after(async () => { for (const b of all) await b.close() })
   return { dir, web, filter: f, place, open, browsers: open() }
 }

@@ -8,6 +8,7 @@ import type { Message, Skill } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { openChats } from "../src/chats.ts"
 import { waiting } from "../src/reader/summaries.ts"
+import { shorten } from "../src/shorter.ts"
 import { filesOf, openSkills } from "../src/skills/store.ts"
 import { partsOf } from "../src/skills/shown.ts"
 import { ceiling } from "../src/skills/use.ts"
@@ -287,6 +288,23 @@ describe("a skill that changes", { tags: ["skill.change"] }, () => {
       assert.equal(last(h.a).messages.at(-1)!.from, "person", "so no provider misses its own notes")
     })
   }
+
+  test("edited while an answer is written whose older steps are in short: that goes too, and its steps are read anew", async (t) => {
+    const go = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>()
+    const wait = { name: "wait", description: "Waits", input: { type: "object" }, async run() { reached.resolve(); await go.promise; return { text: "WAITED" } } }
+    const h = await home(t, { tools: [wait] }), s = await h.add("trip-plan", "OLDWAY here"), chat = await h.open()
+    h.a.ai.next.push({ name: "skill", input: { do: "open", name: "trip-plan" } }, { name: "wait", input: {} })
+    const answer = h.say(chat, "Go on")
+    await reached.promise
+    const { id, nr } = h.db.prepare("SELECT message AS id, max(nr) AS nr FROM parts WHERE call IS NULL").get() as { id: string; nr: number }
+    shorten(h.db, id, { upto: nr - 1, text: "It said OLDWAY" })
+    await h.edit(s, "NEWWAY now")
+    go.resolve()
+    await answer
+    assert.doesNotMatch(all(h.a), /OLDWAY/)
+    assert.match(all(h.a), /NEWWAY/)
+    assert.match(all(h.a), /WAITED/)
+  })
 
   /** Changes one right after the next request has gone out, before anything came back. */
   const meanwhile = (h: Awaited<ReturnType<typeof home>>, s: Skill) => {

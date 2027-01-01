@@ -1,0 +1,271 @@
+// Repositories, and the copy of one that each task in it works in. The records are here.
+// Git runs on Fenir's own computer, as the account that runs this person's commands there
+// (packages/runner/src/code.ts). A copy is made when a task first needs it, and again after
+// it was cleared. Its number is saved before that is asked for, so the same one is never made twice.
+import { randomUUID } from "node:crypto"
+import { hasPublicName } from "@fenir/home"
+import { object, parseChanges, parseHanded, parsePatch, text, type Changes, type Did, type Handed, type Handing, type Repository } from "@fenir/protocol"
+import { closing as shutting } from "../approvals.ts"
+import { addDid, touch, type Chats } from "../chats.ts"
+import type { Level } from "../command-tool.ts"
+import { Refused, type Commands } from "../commands.ts"
+import { reach, type RunnerAsks } from "../runner-asks.ts"
+import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
+import type { Tasks } from "../tasks.ts"
+import { writingIn } from "../web/pages.ts"
+
+/** Where the languages that people use most get their packages from. A repository begins with these, and its person can change them. */
+export const usualSites = ["registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org", "crates.io", "index.crates.io", "static.crates.io", "proxy.golang.org", "sum.golang.org", "rubygems.org", "index.rubygems.org", "repo.maven.apache.org"]
+const day = 24 * 3600_000, usualKeeps = 14
+
+type Row = Omit<Repository, "sites" | "files"> & { sites: string; files: string }
+/** `state`: "new" has to be made still, from what was `saved` or from the newest state. `setup`: the command that makes it ready, by its ID. `told`: 1 once the bot heard how that went, 2 if it only heard that the copy was made again. `now`: what came to where it belongs, and `ended` how. */
+type Copy = { chat: string; repository: string | null; name: string; branch: string; nr: number; state: "new" | "there"; saved: number; setup: string | null; told: number; url: string | null; now: string | null; ended: Changes["end"] }
+
+const nameOf = (x: string) => { const name = x.replace(/\s+/g, " ").trim(); if (!name || name.length > 60) throw new Refused("A repository's name has 1 to 60 characters."); return name }
+function sitesOf(all: string[]): string[] {
+  return [...new Set(all.map((x) => {
+    const host = URL.parse(x.includes("://") ? x : `https://${x}`)?.hostname.toLowerCase()
+    if (!host || !/^[a-z0-9.-]+$/.test(host)) throw new Refused(`"${x.slice(0, 100)}" isn't the name of a site.`)
+    return host
+  }))].sort()
+}
+function filesOf(all: string[]): string[] {
+  return [...new Set(all.map((x) => x.trim()).filter(Boolean).map((x) => { if (x.length > 300 || /^[/\\~]|^\w:|(^|[/\\])\.\.([/\\]|$)|\0/.test(x)) throw new Refused("Files to copy are paths in the repository, such as .env."); return x }))]
+}
+const keepsOf = (x: number | null) => { if (x !== null && (!Number.isSafeInteger(x) || x < 1)) throw new Refused("Copies stay for a day at least, or for as long as their tasks."); return x }
+const setupOf = (x: string) => { if (x.length > 2000 || x.includes("\0")) throw new Refused("The set-up command can have at most 2,000 characters."); return x.trim() }
+
+export function openWork(server: Server, chats: Chats, commands: Commands, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, tasks: Tasks, o: { levelOf(a: Access, chat: string): Level; home(): string[]; changed(person: string): void; now?: (() => number) | undefined; clearEveryMs?: number | undefined }) {
+  const now = o.now ?? Date.now, closing = new AbortController()
+  const isOwner = (a: Access) => server.db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role === "owner"
+  const shown = (r: Row): Repository => ({ ...r, sites: JSON.parse(r.sites), files: JSON.parse(r.files) })
+  function repository(a: Access, id: string): Repository {
+    const r = chats.open(a).prepare("SELECT * FROM repositories WHERE id = ?").get(id) as Row | undefined
+    if (!r) throw new NotFound()
+    return shown(r)
+  }
+  const list = (a: Access): Repository[] => (chats.open(a).prepare("SELECT * FROM repositories ORDER BY name COLLATE NOCASE, created").all() as Row[]).map(shown)
+  const copyOf = (db: Db, chat: string) => db.prepare("SELECT * FROM copies WHERE chat = ?").get(chat) as Copy | undefined
+  /** Throws if this task works in no repository. */
+  function mine(a: Access, chat: string): { db: Db; c: Copy; r: Repository } {
+    const db = chats.open(a), c = copyOf(db, chat)
+    if (!c) throw new NotFound()
+    if (c.repository === null) throw new Refused("The repository of this task was removed from Fenir.")
+    return { db, c, r: repository(a, c.repository) }
+  }
+
+  async function ask(a: Access, what: object, how: { signal?: AbortSignal | undefined; most?: number; part?: (x: unknown) => Promise<void> } = {}): Promise<unknown> {
+    const signal = how.signal ? AbortSignal.any([how.signal, closing.signal]) : closing.signal, runner = await reach(commands, runnerAsks, a, signal)
+    return runnerAsks.ask(a, runner, "code", { ...what, home: o.home(), portion: commands.portion() }, { most: 1 << 20, ...how, signal })
+  }
+  const about = (r: Repository) => ({ repository: { id: r.id, base: r.base, files: r.files, ...(r.folder ? { folder: r.folder } : { address: r.address }) } })
+  const tidying = new Map<string, Promise<unknown>>()
+  /** Removes what is left on that computer of what was deleted. If it can't be told now, the next look does it. */
+  function tidy(a: Access): void {
+    const db = chats.open(a), all = list(a).map((r) => ({ id: r.id, chats: db.prepare("SELECT chat FROM copies WHERE repository = ?").all(r.id).map((c) => c.chat) }))
+    const doing = (tidying.get(a.space) ?? Promise.resolve()).then(() => ask(a, { do: "tidy", repositories: all })).catch(() => {})
+    tidying.set(a.space, doing)
+  }
+
+  /** What there is at a folder or an address. Only the owner has folders here. */
+  async function look(a: Access, at: { folder?: string | undefined; address?: string | undefined; base?: string | undefined }): Promise<Pick<Repository, "folder" | "address" | "base" | "remote" | "name">> {
+    if (!at.folder === !at.address) throw new Refused("Give a folder on Fenir's computer or an address.")
+    if (at.folder && !isOwner(a)) throw new Refused("Only Fenir's owner can add a folder of this computer. Use the repository's address.")
+    const x = object(await ask(a, { do: "look", ...(at.folder ? { folder: at.folder } : { address: at.address }), ...(at.base ? { base: at.base } : {}) }), "repository")
+    return { folder: x.folder === undefined ? null : text(x.folder, "folder"), address: x.address === undefined ? null : text(x.address, "address"), base: text(x.base, "base"), remote: x.remote === null ? null : text(x.remote, "remote"), name: text(x.name, "name").slice(0, 60) || "Repository" }
+  }
+
+  /** Makes the copy, if it isn't there, and runs what makes it ready. Gives what the bot has to hear of that. */
+  const making = new Map<string, Promise<void>>(), turns = new Map<string, Promise<unknown>>()
+  /** A copy is made, and taken away, one after the other. */
+  function alone<T>(a: Access, chat: string, f: () => Promise<T>): Promise<T> {
+    const at = `${a.space}/${chat}`, one = (turns.get(at) ?? Promise.resolve()).catch(() => {}).then(f), done = () => { if (turns.get(at) === one) turns.delete(at) }
+    turns.set(at, one)
+    one.then(done, done)
+    return one
+  }
+  /** As long as a command of theirs may run at most. */
+  const most = (a: Access) => { const { hours } = commands.portion(); return isOwner(a) || hours === null ? 7 * day : hours * 3600_000 }
+  async function make(a: Access, chat: string): Promise<void> {
+    let { db, c, r } = mine(a, chat)
+    if (c.state === "there") {
+      // All of it came to where it belongs, so what comes next begins from the newest state. What was done here since then isn't lost.
+      if (c.ended === null || commands.open(a, chat).length) return
+      const same = (object(await ask(a, { do: "save", ...about(r), chat }), "saved").now) === c.now
+      db.prepare(same ? "UPDATE copies SET state = 'new', saved = 0, nr = nr + 1 WHERE chat = ?" : "UPDATE copies SET ended = NULL, now = NULL WHERE chat = ?").run(chat)
+      if (!same) return
+      c = copyOf(db, chat)!
+    }
+    if (commands.open(a, chat).length) throw new Refused("A command still runs in the copy from before. Wait for it, or stop it first.")
+    await ask(a, { do: "make", ...about(r), chat, nr: c.nr, branch: c.branch, begin: c.saved ? "saved" : "new" })
+    transaction(db, () => { db.prepare("UPDATE copies SET state = 'there', setup = ?, told = 0, url = CASE WHEN saved THEN url END, now = NULL, ended = NULL WHERE chat = ? AND nr = ?").run(r.setup ? randomUUID() : null, chat, c.nr); touch(db, chat) })
+  }
+  async function ready(a: Access, chat: string, signal: AbortSignal): Promise<string> {
+    const at = `${a.space}/${chat}`
+    // It goes on when the one who asked is gone: whoever asks next needs it too.
+    const one = making.getOrInsertComputed(at, () => alone(a, chat, () => make(a, chat)).finally(() => making.delete(at))), gone = Promise.withResolvers<never>(), stop = () => gone.reject(signal.reason)
+    one.catch(() => {})
+    gone.promise.catch(() => {})
+    signal.throwIfAborted()
+    signal.addEventListener("abort", stop, { once: true })
+    try { await Promise.race([one, gone.promise]) } finally { signal.removeEventListener("abort", stop) }
+    const { db, c, r } = mine(a, chat)
+    if (c.told === 1) return ""
+    const told = (is = 1) => { db.prepare("UPDATE copies SET told = ? WHERE chat = ?").run(is, chat) }
+    const again = c.nr === 1 || c.told ? "" : "Your copy was made again. Every change to the code is in it, or where it was brought. Files that Git ignores, and what was outside the repository, are gone."
+    if (tasks.mayRun(db, chat, false, {})) { if (again) told(2); return again } // one that only answers a question runs nothing
+    if (!c.setup) { told(); return again }
+    if (!db.prepare("SELECT 1 FROM commands WHERE id = ?").get(c.setup)) {
+      const message = writingIn(db, chat), boxed = o.levelOf(a, chat) !== "trusted" // it runs what is in the repository, which the bot can have changed, and nobody is asked
+      commands.queue(a, undefined, { job: chat, command: r.setup, shell: commands.platform(a) === "win32" ? "powershell" : "bash", level: boxed ? "contained" : "trusted", hosts: boxed ? r.sites : [], timeoutMs: most(a) }, chat, { id: c.setup, message, part: -1 })
+      addDid(db, message, { kind: "command", id: c.setup })
+      chats.saved(a.space)
+    }
+    const v = await commands.wait(a, c.setup, (x) => x.state === "settled", 7 * day, [signal])
+    if (signal.aborted) { if (signal.reason !== shutting) commands.requestStop(a, c.setup); throw signal.reason } // it goes on when only Fenir stops, and is there again after
+    told()
+    const end = v.outcome, tail = v.output ? `${v.output.head.slice(-600)}${v.output.tail ? `\n[…]\n${v.output.tail.slice(-1200)}` : ""}`.trim() : ""
+    if (end?.kind === "ended" && end.exitCode === 0) return [again, `The set-up command of this repository has run: ${r.setup}`].filter(Boolean).join("\n")
+    return `${again && `${again}\n`}The set-up command of this repository (${r.setup}) ${end?.kind === "ended" ? `failed with exit ${end.exitCode}` : end?.kind === "refused" ? `didn't run: ${end.why}` : end?.kind === "stopped" ? "was stopped" : "didn't come to an end that anyone knows"}, and isn't run again by itself.${tail ? ` It printed:\n<outside>\n${tail.replaceAll("</outside>", "")}\n</outside>` : ""}`
+  }
+
+  /** What the person can do with the changes. */
+  const can = (a: Access, r: Repository): Handing[] => (!isOwner(a) ? [] : [...(r.folder ? ["bring" as const] : []), ...(r.remote ? ["push" as const, "pull" as const, "merge" as const] : [])])
+  async function changes(a: Access, chat: string, signal?: AbortSignal): Promise<Changes> {
+    const { c, r } = mine(a, chat)
+    const x = parseChanges({ ...object(await ask(a, { do: "changes", ...about(r), chat }, { signal, most: 4 << 20 }), "changes"), url: c.url, end: null, can: can(a, r) })
+    return { ...x, end: c.ended !== null && (c.now === x.now || x.now === null) ? c.ended : null }
+  }
+
+  /** Carries it out, for exactly the changes that `state` names, and only while nothing else came since. `to`: where a push goes, as it was asked about. Who may is the caller's to check. Asked again, it finds what was done before. */
+  async function hand(a: Access, chat: string, how: Handing, state: string, words: { title: string; body: string; to?: string }, signal?: AbortSignal): Promise<Handed> {
+    const { db, c, r } = mine(a, chat)
+    if (!can(a, r).includes(how)) throw new Refused(isOwner(a) ? (how === "bring" ? "This repository has no folder on Fenir's computer." : "This repository has no address to push to.") : "Only Fenir's owner can bring changes in from here. Download them instead.")
+    if (await save(a, chat, signal) !== state) throw new Refused("It was changed since then, so nothing was done. Look at what is there now.")
+    const done = parseHanded(await ask(a, { do: how, ...about(r), now: state, branch: c.branch, ...words }, { signal }))
+    const end = how === "merge" ? "merged" : how === "bring" && done.into === r.base ? "brought" : null
+    transaction(db, () => {
+      if (end) db.prepare("UPDATE copies SET ended = ?, now = ? WHERE chat = ?").run(end, state, chat)
+      if (done.url) db.prepare("UPDATE copies SET url = ? WHERE chat = ?").run(done.url, chat)
+      touch(db, chat)
+    })
+    chats.saved(a.space)
+    return done
+  }
+
+  /** All of it as it is now. Undefined: there is nothing yet. */
+  async function save(a: Access, chat: string, signal?: AbortSignal): Promise<string | undefined> {
+    const { r } = mine(a, chat), x = await ask(a, { do: "save", ...about(r), chat }, { signal })
+    return x === null ? undefined : text(object(x, "saved").now, "now")
+  }
+
+  /** Copies that nobody used for as long as their person said go, after all that is in them was taken over. A message brings them back. */
+  async function clear(a: Access): Promise<void> {
+    const db = chats.open(a)
+    for (const { chat } of db.prepare("SELECT x.chat FROM copies x JOIN chats c ON c.id = x.chat JOIN tasks t ON t.chat = x.chat JOIN repositories r ON r.id = x.repository WHERE x.state = 'there' AND c.active < ? - r.keeps * ? AND t.state NOT IN ('queued', 'running', 'waiting')").all(now(), day) as { chat: string }[]) {
+      if (!commands.open(a, chat).length) await alone(a, chat, () => letGo(a, chat, ["queued", "running", "waiting"]))
+    }
+  }
+  /** All that is in a copy is taken over, and then it goes. `not`: how its task may not be. False if nothing went. */
+  async function letGo(a: Access, chat: string, not: string[]): Promise<boolean> {
+    const { db, c, r } = mine(a, chat), x = await ask(a, { do: "save", ...about(r), chat })
+    if (x === null) return false
+    // From here on it is made again before anything uses it, so nothing new gets lost.
+    if (!db.prepare("UPDATE copies SET state = 'new', saved = ?, nr = nr + 1 WHERE chat = ? AND state = 'there' AND (SELECT state FROM tasks WHERE chat = copies.chat) NOT IN (SELECT value FROM json_each(?))").run(Number(c.ended === null || object(x, "saved").now !== c.now), chat, JSON.stringify(not)).changes) return false
+    await ask(a, { do: "clear", ...about(r), chat })
+    return true
+  }
+  /** The person clears the files of this chat, which `empty` does. If it has a copy, that goes only with its changes taken over, and isn't made again before. */
+  const away = (a: Access, chat: string, empty: () => Promise<unknown>): Promise<unknown> => alone(a, chat, async () => {
+    const db = chats.open(a), c = copyOf(db, chat)
+    if (!c?.repository || c.state !== "there") return empty()
+    if (commands.open(a, chat).length) throw new Refused("A command of this chat still runs. Stop it first")
+    if (!await letGo(a, chat, ["running"]) && db.prepare("SELECT 1 FROM tasks WHERE chat = ? AND state = 'running'").get(chat)) throw new Refused("This task is working on its files. Stop it first")
+    return empty()
+  })
+  async function everyone(): Promise<void> {
+    for (const p of server.db.prepare("SELECT id, space FROM people").all()) {
+      if (closing.signal.aborted) return
+      const a = server.access(p.id as string, p.space as string)
+      if (!chats.open(a).prepare("SELECT 1 FROM repositories UNION ALL SELECT 1 FROM copies LIMIT 1").get()) continue
+      try { await clear(a); tidy(a) } catch (e) { if (!closing.signal.aborted && !(e instanceof Refused)) console.error(`Copies couldn't be looked through: ${(e as Error).name}`) }
+    }
+  }
+  const looking = setInterval(() => void everyone(), o.clearEveryMs ?? day / 4).unref()
+
+  chats.showsDid("edited", (a, message): Did | undefined => {
+    const files = chats.open(a).prepare("SELECT DISTINCT input ->> 'path' AS path FROM parts WHERE message = ? AND name IN ('edit_file', 'write_file') AND result IS NOT NULL AND failed = 0 AND input ->> 'path' IS NOT NULL ORDER BY nr").all(message).map((p) => String(p.path))
+    return files.length ? { kind: "edited", files } : undefined
+  })
+
+  return {
+    list, repository, look, ready, changes, hand, isOwner, clear, away,
+    /** For tests: after a chat or a repository is gone. */
+    tidied: (a: Access) => tidying.get(a.space),
+    /** Whether folders of Fenir's computer are theirs to name. */
+    ownsFolders: isOwner,
+    async add(a: Access, id: string, x: { folder?: string | undefined; address?: string | undefined; base?: string | undefined; name?: string | undefined; setup?: string | undefined; sites?: string[] | undefined; files?: string[] | undefined; keeps?: number | null | undefined }): Promise<Repository> {
+      const db = chats.open(a), there = db.prepare("SELECT 1 FROM repositories WHERE id = ?").get(id)
+      if (there) return repository(a, id)
+      const given = { setup: setupOf(x.setup ?? ""), sites: x.sites ? sitesOf(x.sites) : usualSites, files: filesOf(x.files ?? []), keeps: keepsOf(x.keeps === undefined ? usualKeeps : x.keeps) }
+      check(a, given.sites)
+      const at = await look(a, x), name = nameOf(x.name?.trim() || at.name)
+      if (db.prepare("SELECT 1 FROM repositories WHERE name = ? COLLATE NOCASE").get(name)) throw new Refused(`There is a repository named "${name}" already. Give this one another name.`)
+      db.prepare("INSERT OR IGNORE INTO repositories (id, name, folder, address, base, remote, setup, sites, files, keeps, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, name, at.folder, at.address, at.base, at.remote, given.setup, JSON.stringify(given.sites), JSON.stringify(given.files), given.keeps, now())
+      o.changed(a.person)
+      return repository(a, id)
+    },
+    async change(a: Access, id: string, x: { name?: string | undefined; base?: string | undefined; setup?: string | undefined; sites?: string[] | undefined; files?: string[] | undefined; keeps?: number | null | undefined }): Promise<Repository> {
+      const db = chats.open(a), r = repository(a, id), next = { name: x.name === undefined ? r.name : nameOf(x.name), setup: x.setup === undefined ? r.setup : setupOf(x.setup), sites: x.sites === undefined ? r.sites : sitesOf(x.sites), files: x.files === undefined ? r.files : filesOf(x.files), keeps: x.keeps === undefined ? r.keeps : keepsOf(x.keeps), base: r.base }
+      check(a, next.sites)
+      if (db.prepare("SELECT 1 FROM repositories WHERE name = ? COLLATE NOCASE AND id <> ?").get(next.name, id)) throw new Refused(`There is a repository named "${next.name}" already.`)
+      if (x.base !== undefined && x.base !== r.base) next.base = (await look(a, { folder: r.folder ?? undefined, address: r.address ?? undefined, base: x.base })).base
+      db.prepare("UPDATE repositories SET name = ?, setup = ?, sites = ?, files = ?, keeps = ?, base = ? WHERE id = ?").run(next.name, next.setup, JSON.stringify(next.sites), JSON.stringify(next.files), next.keeps, next.base, id)
+      o.changed(a.person)
+      return repository(a, id)
+    },
+    /** Its folder stays as it is. What tasks made in it and nobody brought in goes. */
+    remove(a: Access, id: string): void {
+      const db = chats.open(a)
+      repository(a, id)
+      transaction(db, () => {
+        if (db.prepare("SELECT 1 FROM copies c JOIN tasks t ON t.chat = c.chat WHERE c.repository = ? AND t.state IN ('queued', 'running', 'waiting') LIMIT 1").get(id)) throw new Refused("A task still works in this repository. Stop it first.")
+        for (const { chat } of db.prepare("SELECT chat FROM copies WHERE repository = ?").all(id)) touch(db, chat as string)
+        db.prepare("DELETE FROM repositories WHERE id = ?").run(id)
+      })
+      o.changed(a.person)
+      chats.saved(a.space)
+      tidy(a)
+    },
+    /** Tasks that worked in one were deleted. */
+    gone: tidy,
+
+    /** What this task works in, or undefined. */
+    of: (a: Access, chat: string): Copy | undefined => copyOf(chats.open(a), chat),
+    /** Those that commands in this chat reach without a question, since its person chose them for the repository. */
+    sites(a: Access, chat: string): string[] { const c = copyOf(chats.open(a), chat); return c?.repository ? repository(a, c.repository).sites : [] },
+    /** Something that is done with the files of its copy. */
+    async file(a: Access, chat: string, file: object, signal: AbortSignal): Promise<Record<string, unknown>> { const { r } = mine(a, chat); return object(await ask(a, { do: "file", ...about(r), chat, file }, { signal }), "file") },
+    save,
+    /** Where a push from here would go now. The folder that it is from can have been changed since it was added, so that is saved anew. */
+    async where(a: Access, chat: string, signal: AbortSignal): Promise<string | undefined> { const { r } = mine(a, chat), { to } = object(await ask(a, { do: "where", ...about(r) }, { signal }), "where"), now = to === null ? null : text(to, "to"); if (now !== r.remote) { chats.open(a).prepare("UPDATE repositories SET remote = ? WHERE id = ?").run(now, r.id); o.changed(a.person) } return now ?? undefined },
+    async update(a: Access, chat: string, signal: AbortSignal): Promise<number> { const { r } = mine(a, chat); return Number(object(await ask(a, { do: "update", ...about(r), chat }, { signal }), "update").behind) },
+    async patch(a: Access, chat: string, x: { now: string; path: string; was?: string | undefined }, signal?: AbortSignal): Promise<{ patch: string; cut: boolean }> {
+      const { r } = mine(a, chat)
+      return parsePatch(await ask(a, { do: "patch", ...about(r), chat, now: x.now, path: x.path, ...(x.was === undefined ? {} : { was: x.was }) }, { signal, most: 4 << 20 }))
+    },
+    /** All of it, to save it. `part` gets its bytes, one piece after the other. */
+    async download(a: Access, chat: string, state: string, part: (bytes: Buffer) => Promise<void>, signal: AbortSignal): Promise<void> {
+      const { r } = mine(a, chat)
+      await ask(a, { do: "patch", ...about(r), chat, now: state }, { signal, part: (x) => part(Buffer.from(text(x, "part"), "base64")) })
+    },
+    start: everyone,
+    close(): void { closing.abort(); clearInterval(looking) },
+  }
+  function check(a: Access, sites: string[]): void {
+    const closed = isOwner(a) ? undefined : sites.find((h) => !hasPublicName(h))
+    if (closed !== undefined) throw new Refused(`Only Fenir's owner can let commands reach ${closed}.`)
+  }
+}
+export type Work = ReturnType<typeof openWork>

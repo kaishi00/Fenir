@@ -28,6 +28,11 @@ export type View = { id: string; state: State; outcome?: Outcome; output?: Outpu
 export type Asked = { id: string; message?: string; part?: number }
 
 export class Refused extends Told {}
+/** One that ends by itself, and when. */
+export class Later extends Refused {
+  readonly until: number
+  constructor(said: Told["said"], until: number) { super(said); this.until = until }
+}
 /** What is to be saved looks like a password or a key. Whoever asks can say that it is to be saved all the same. */
 export class HasSecret extends Refused {}
 

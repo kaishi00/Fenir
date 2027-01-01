@@ -42,6 +42,7 @@ export function changedIn(db: Db, skill: string, { gone, bots }: { gone: boolean
     db.prepare("UPDATE parts SET kept = NULL WHERE call IS NULL AND message IN (SELECT id FROM messages WHERE chat = ? AND created >= ?)").run(chat, created)
     db.prepare("UPDATE messages SET kept = NULL WHERE chat = ? AND created >= ? AND kept IS NOT NULL").run(chat, created)
     dropSummaries(db, chat, created)
+    db.prepare("DELETE FROM shorter WHERE message IN (SELECT id FROM messages WHERE chat = ? AND created >= ?)").run(chat, created) // what a model kept of its older steps
     db.prepare("UPDATE chats SET skills = skills + 1 WHERE id = ?").run(chat)
   }
 }

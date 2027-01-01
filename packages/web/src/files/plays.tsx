@@ -5,6 +5,7 @@ import { line } from "../chats/connection.ts"
 import { useStore } from "../store.ts"
 import { rich, say } from "../words.ts"
 import { contentOf, sizeOf } from "./files.tsx"
+import { Heard, Language } from "./heard.tsx"
 import { useNear } from "./pictures.ts"
 
 /** Only what is near the screen asks for anything, and until one presses Play it is no more than how long it is. */
@@ -12,6 +13,8 @@ export function Plays({ of: f }: { of: Extract<AddedFile, { id: string }> }) {
   const [near, box] = useNear(), [lost, setLost] = useState(false), player = useRef<HTMLVideoElement>(null), on = useStore(line, (l) => l.on), video = isVideo(f.type)
   const again = () => { setLost(false); player.current?.load() }
   useEffect(() => { if (on && lost) again() }, [on])
+  /** What a browser records doesn't say how long it is, until one has looked at its end. */
+  const measure = () => { const p = player.current!; if (f.voice && p.duration === Infinity) { p.addEventListener("durationchange", () => { p.currentTime = 0 }, { once: true }); p.currentTime = 1e6 } }
   const props = {
     controls: true, hidden: lost, "aria-label": f.name, onError: () => setLost(true),
     // Two at once is only noise.
@@ -20,8 +23,9 @@ export function Plays({ of: f }: { of: Extract<AddedFile, { id: string }> }) {
     ...(near ? { preload: "metadata", src: `${contentOf(f.id)}${video ? "#t=0.001" : ""}` } : { preload: "none" }),
   }
   return <li className="plays" ref={box} data-state={lost ? "failed" : "ready"}>
-    {video ? <video ref={player} playsInline {...props} /> : <audio ref={player} {...props} />}
-    <p className="small muted cut">{rich("<file>{name}</file>, {size}", { name: f.name, size: sizeOf(f.size), file: (inside: ReactNode) => <a href={contentOf(f.id)} download={f.name} title={say("Download {name}", { name: f.name })}>{inside}</a> })}</p>
+    {video ? <video ref={player} playsInline {...props} /> : <audio ref={player} {...props} onLoadedMetadata={measure} />}
+    <div className="under small muted"><p className="cut">{rich("<file>{name}</file>, {size}", { name: f.name, size: sizeOf(f.size), file: (inside: ReactNode) => <a href={contentOf(f.id)} download={f.name} title={say("Download {name}", { name: f.name })}>{inside}</a> })}</p><Language of={f} /></div>
     {lost && <p className="small" role="status">{on ? rich("This browser couldn’t play it. You can download it, or <again>try again</again>.", { again: (inside: ReactNode) => <button type="button" className="text-button" aria-label={say("Try again to play {name}", { name: f.name })} onClick={again}>{inside}</button> }) : say("It can’t be played without a connection.")}</p>}
+    <Heard of={f} />
   </li>
 }

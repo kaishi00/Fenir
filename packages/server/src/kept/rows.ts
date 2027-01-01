@@ -1,7 +1,7 @@
 // What the database says about files in messages. Chats, answers and requests
 // all go by this, and none of it touches the files themselves.
 import path from "node:path"
-import type { AddedFile, Did, Writing } from "@fenir/protocol"
+import type { AddedFile, Did, HeardState, Writing } from "@fenir/protocol"
 import type { Db } from "../storage.ts"
 import { emptied } from "./told.ts"
 import { withText } from "./types.ts"
@@ -9,14 +9,21 @@ import { withText } from "./types.ts"
 /** After this long without a byte, a file is still on the device that it comes from. */
 export const stallsAfter = 10 * 60_000
 
-/** `f`: a file, and `c`: a chat that has it. Its text is there for each bot by itself, and until this one has it, the message waits. A picture, sound and video have none. */
-const pending = `(f.state IN ('arriving', 'reading') OR (f.state = 'ready' AND ${withText} AND NOT EXISTS (SELECT 1 FROM long l WHERE l.file = f.id AND l.bot = c.bot AND l.whole = 1)))`
+/** `f`: a file, and `c`: a chat that has it. Its text is there for each bot by itself, and until this one has it, the message waits. A picture has none, and a recording once it is heard. */
+const pending = `(f.state IN ('arriving', 'reading') OR f.heard IS 'waits' OR (f.state = 'ready' AND ${withText} AND NOT EXISTS (SELECT 1 FROM long l WHERE l.file = f.id AND l.bot = c.bot AND l.whole = 1)))`
+
+type Hearing = { voice: number; heard: "waits" | "done" | "said" | "none" | "failed" | null; through: number | null; language: string | null; unheard: string | null }
+/** What is shown of how far hearing it is. */
+export const heardOf = (f: Hearing): { voice?: true; heard?: HeardState } => ({
+  ...(f.voice ? { voice: true } : {}),
+  ...(f.heard === null ? {} : { heard: { state: f.heard === "said" ? "done" : f.heard, ...(f.heard === "waits" && f.through !== null ? { through: f.through } : {}), ...(f.language === null ? {} : { language: f.language }), ...(f.unheard === null ? {} : { problem: f.unheard }) } }),
+})
 
 /** Whether one of these can't be sent to a model yet. */
 export const arrives = (db: Db, chat: string, files: string[]): boolean => db.prepare(`SELECT 1 FROM json_each(?2) x JOIN files f ON f.id = x.value JOIN chats c ON c.id = ?1 WHERE ${pending} LIMIT 1`).get({ 1: chat, 2: JSON.stringify(files) }) !== undefined
 
-type Row = { file: string | null; name: string; type: string | null; size: number; state: "arriving" | "reading" | "ready" | "failed"; last: number; problem: string | null; went: number | null; whole: number | null; wide: number | null; high: number | null }
-const showing = (what: string, from: string) => `SELECT f.id AS file, x.name, f.type, f.size, CASE WHEN f.state = 'ready' AND ${pending} THEN 'reading' ELSE f.state END AS state, f.last, f.problem, ${what}, s.wide, s.high FROM ${from} LEFT JOIN files f ON f.id = x.file LEFT JOIN files s ON s.small_of = f.id AND s.state = 'ready'`
+type Row = { file: string | null; name: string; type: string | null; size: number; state: "arriving" | "reading" | "ready" | "failed"; last: number; problem: string | null; went: number | null; whole: number | null; wide: number | null; high: number | null } & Hearing
+const showing = (what: string, from: string) => `SELECT f.id AS file, x.name, f.type, f.size, CASE WHEN f.state = 'ready' AND f.heard IS NULL AND ${pending} THEN 'reading' ELSE f.state END AS state, f.last, f.problem, f.voice, f.heard, f.through, f.language, f.unheard, ${what}, s.wide, s.high FROM ${from} LEFT JOIN files f ON f.id = x.file LEFT JOIN files s ON s.small_of = f.id AND s.state = 'ready'`
 /** The files of a message, as its chat shows them. */
 export const filesWith = (db: Db, now: () => number) => files(db, now, `${showing("x.went, x.whole", "message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat")} WHERE x.message = ? ORDER BY x.nr`)
 /** The same of one that isn't in its chat yet. */
@@ -24,7 +31,7 @@ export const filesOfWaiting = (db: Db, now: () => number) => files(db, now, `${s
 function files(db: Db, now: () => number, sql: string) {
   const all = db.prepare(sql)
   return (message: string): AddedFile[] => (all.all(message) as Row[]).map((f): AddedFile => (f.file === null ? { id: null, name: f.name, state: "gone" } : {
-    id: f.file, name: f.name, type: f.type, size: f.size, state: stateOf(f, now()), ...(f.problem === null ? {} : { problem: f.problem }), ...(f.went === null ? {} : { part: { tokens: f.went, of: f.whole! } }), ...(f.wide === null ? {} : { wide: f.wide, high: f.high! }),
+    id: f.file, name: f.name, type: f.type, size: f.size, state: stateOf(f, now()), ...(f.problem === null ? {} : { problem: f.problem }), ...(f.went === null ? {} : { part: { tokens: f.went, of: f.whole! } }), ...(f.wide === null ? {} : { wide: f.wide, high: f.high! }), ...heardOf(f),
   }))
 }
 export const stateOf = (f: Pick<Row, "state" | "last">, now: number) => (f.state === "arriving" && f.last < now - stallsAfter ? "stalled" as const : f.state)
@@ -38,15 +45,17 @@ export const chatsToLookAt = (db: Db): string[] => db.prepare("SELECT DISTINCT m
 
 /** The pictures of a message that models get: where each is, and how large. */
 export const picturesWith = (db: Db) => {
-  const all = db.prepare("SELECT (SELECT disk || ' ' || wide || ' ' || high || ' ' || size FROM files s WHERE s.small_of = x.file AND s.state = 'ready' LIMIT 1) AS is_ FROM message_files x WHERE x.message = ? AND x.seen = 1 AND x.file IS NOT NULL AND NOT EXISTS (SELECT 1 FROM unseen WHERE message = x.message AND nr = x.nr) ORDER BY x.nr"), at = db.location()
-  return (message: string): Shown[] => all.all(message).flatMap(({ is_ }) => {
+  const all = db.prepare("SELECT (SELECT disk || ' ' || wide || ' ' || high || ' ' || size FROM files s WHERE s.small_of = x.file AND s.state = 'ready' LIMIT 1) AS is_, x.file FROM message_files x WHERE x.message = ? AND x.seen = 1 AND x.file IS NOT NULL AND NOT EXISTS (SELECT 1 FROM unseen WHERE message = x.message AND nr = x.nr) ORDER BY x.nr"), at = db.location()
+  const stills = db.prepare("SELECT f.disk, s.wide, s.high, s.start, s.size FROM stills s JOIN files f ON f.id = s.file WHERE s.file = ? ORDER BY s.at")
+  return (message: string): Shown[] => all.all(message).flatMap(({ is_, file }) => {
+    if (at && is_ === null) return stills.all(file!).map((s) => ({ file: path.join(path.dirname(at), "files", `${s.disk}.stills`), wide: s.wide as number, high: s.high as number, bytes: s.size as number, start: s.start as number }))
     if (typeof is_ !== "string" || !at) return []
     const [disk, wide, high, size] = is_.split(" ") as [string, string, string, string]
     return [{ file: path.join(path.dirname(at), "files", disk), wide: Number(wide), high: Number(high), bytes: Number(size) }]
   })
 }
-/** `bytes`: how many it has at most. */
-export type Shown = { file: string; wide: number; high: number; bytes: number }
+/** `bytes`: how many it has at most. `start`: where it begins in a file that has several. */
+export type Shown = { file: string; wide: number; high: number; bytes: number; start?: number }
 /** What went to the model of the files of a message. */
 export const toldWith = (db: Db) => {
   const all = db.prepare("SELECT told, name, file IS NOT NULL AND EXISTS (SELECT 1 FROM unseen WHERE message = x.message AND nr = x.nr) AS out FROM message_files x WHERE message = ? AND told IS NOT NULL ORDER BY nr")

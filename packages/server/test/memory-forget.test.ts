@@ -13,6 +13,7 @@ import { openChats } from "../src/chats.ts"
 import { inUse, waiting } from "../src/reader/summaries.ts"
 import { transaction } from "../src/storage.ts"
 import type { Tool } from "../src/answers.ts"
+import { shorten } from "../src/shorter.ts"
 import { app } from "./app.ts"
 import { summary } from "./standin.ts"
 
@@ -69,6 +70,18 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     // The person still sees all of it, and only what is about it was taken out.
     assert.equal((await h.messages(two))[0]!.text, `say Hello. ${fact}! What a day.`)
     assert.match(h.a.ai.asked.map((r) => JSON.stringify(r.messages)).findLast((m) => m.includes("What a day"))!, /say Hello\. \[removed by the person\] What a day\./)
+  })
+
+  test("the older steps of a long answer, which its model put in short, don't keep it", async (t) => {
+    const h = await home(t), chat = await h.open()
+    await h.say(chat, `say Hello. ${fact}!`)
+    await h.uses(chat, "search_memory", { words: "recipes" })
+    const db = h.a.db(h.ana), answer = db.prepare("SELECT message FROM parts ORDER BY rowid DESC LIMIT 1").get()!.message as string
+    shorten(db, answer, { upto: 2, text: "The person wants recipes without walnuts." })
+    assert.ok(h.holds("walnuts").includes("shorter.text"))
+    await h.forget((await h.add("Allergic to walnuts")).id)
+    assert.ok(!h.holds("walnuts").includes("shorter.text"))
+    h.clean(await h.everything([chat]))
   })
 
   test("asked for in a chat: neither that message nor the reply brings it back, and it can be taken back", async (t) => {
@@ -755,7 +768,7 @@ describe("forgetting what a summary has", { tags: ["memory.forget", "chat.long"]
 test("only a few files read what was said, so that nothing gets to a model past `readable`", () => {
   const src = path.join(import.meta.dirname, "../src")
   // Each of these gives it to a model only through `readable`, or shows it to the person whose it is. Those in kept/ only look up which files a message has, and newer/work.ts only counts.
-  const known = ["answers.ts", "approvals.ts", "between.ts", "chats.ts", "command-tool.ts", "context.ts", "follows/forget.ts", "follows/store.ts", "kept/forget.ts", "kept/rows.ts", "kept/store.ts", "kept/told.ts", "long/store.ts", "loops.ts", "memory/asks.ts", "memory/forget.ts", "memory/given.ts", "memory/known.ts", "memory/places.ts", "memory/queue.ts", "memory/readable.ts", "memory/search.ts", "memory/source.ts", "memory/store.ts", "memory/tools.ts", "newer/work.ts", "notices/send.ts", "notices/store.ts", "outside.ts", "profile.ts", "reader/ask.ts", "reader/notice.ts", "reader/next.ts", "reader/run.ts", "reader/summaries.ts", "schedules/follow.ts", "schedules/tool.ts", "skills/changed.ts", "skills/forget.ts", "skills/save.ts", "skills/use.ts", "tables.ts", "tasks.ts", "tasktools.ts", "together.ts", "tokens.ts", "turns.ts", "web/addresses.ts", "web/carries.ts", "web/pages.ts", "steps.ts"]
+  const known = ["answers.ts", "approvals.ts", "between.ts", "chats.ts", "code/adding.ts", "code/tools.ts", "code/work.ts", "command-tool.ts", "context.ts", "follows/forget.ts", "follows/store.ts", "kept/forget.ts", "kept/rows.ts", "kept/store.ts", "kept/told.ts", "long/store.ts", "loops.ts", "memory/asks.ts", "memory/forget.ts", "memory/given.ts", "memory/known.ts", "memory/places.ts", "memory/queue.ts", "memory/readable.ts", "memory/search.ts", "memory/source.ts", "memory/store.ts", "memory/tools.ts", "newer/work.ts", "notices/send.ts", "notices/store.ts", "outside.ts", "profile.ts", "reader/ask.ts", "reader/notice.ts", "reader/next.ts", "reader/run.ts", "reader/summaries.ts", "schedules/follow.ts", "schedules/tool.ts", "shorter.ts", "skills/changed.ts", "skills/forget.ts", "skills/save.ts", "skills/use.ts", "tables.ts", "tasks.ts", "tasktools.ts", "together.ts", "tokens.ts", "turns.ts", "web/addresses.ts", "web/carries.ts", "web/pages.ts", "steps.ts"]
   const found = (fs.readdirSync(src, { recursive: true }) as string[]).map((f) => f.replaceAll("\\", "/")).filter((f) => f.endsWith(".ts"))
     .filter((f) => /\b(?:FROM|JOIN) (?:messages|parts|thoughts)\b/.test(fs.readFileSync(path.join(src, f), "utf8")))
   assert.deepEqual(found.filter((f) => !known.includes(f)), [], "Does this give a message to a model? Then read it through memory/readable.ts, and add the file here.")

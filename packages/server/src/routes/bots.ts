@@ -49,7 +49,7 @@ route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
   checkModels(c, a, about)
   if (about.commands) mayChoose(c.server, c.pairing, a, about.commands)
   const { commands } = c.chats.bot(a, c.params.bot!), bot = c.chats.changeBot(a, c.params.bot!, about, maybe(object(b.was ?? {}, "was"), "personality", "instructions"))
-  if (bot.commands !== commands) c.approvals.withdrawOf(a, bot.id, ["command", "site", "doubt"]) // a yes would be for what it may no longer do in that way
+  if (bot.commands !== commands) c.approvals.withdrawOf(a, bot.id, ["command", "site", "repository", "push", "merge", "doubt"]) // a yes would be for what it may no longer do in that way
   if (about.browser === false) c.approvals.withdrawOf(a, bot.id, ["file"])
   for (const m of [about.model, about.taskModel]) if (m) c.pins.used(a, m)
   return { bot }
@@ -77,7 +77,7 @@ route("suggestion", "POST", "/v1/suggestions/:id", (c) => {
 /** The person's answer to what a bot asked before it did it. It counts once. */
 route("approval", "POST", "/v1/approvals/:approval", (c) => ({ approval: c.approvals.answer(account(c), c.params.approval!, oneOf(object(c.body, "body").answer, "answer", [...yeses, "declined"])) }))
 /** What a bot may do without asking, until it is taken back. `browser`: whether this person's bots can have one here. `commands`: what they can be allowed with commands here. */
-route("bot-allowed", "GET", "/v1/bots/:bot/allowed", (c) => { const a = account(c); const { levels, why } = mayRun(c.server, c.commands, c.pairing, a); return { allowed: c.approvals.always(a, c.params.bot!), browser: c.commands.platform(a) === "linux", commands: levels, ...(why === undefined ? {} : { boxed: why }) } })
+route("bot-allowed", "GET", "/v1/bots/:bot/allowed", (c) => { const a = account(c); const { levels, why } = mayRun(c.server, c.commands, c.pairing, a); return { allowed: c.approvals.always(a, c.params.bot!), browser: c.browser.there(a), commands: levels, ...(why === undefined ? {} : { boxed: why }) } })
 route("bot-allowed-remove", "DELETE", "/v1/bots/:bot/allowed", (c) => {
   const b = object(c.body, "body")
   c.approvals.takeBack(account(c), c.params.bot!, text(b.of, "of"), text(b.value, "value"))

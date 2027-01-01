@@ -1,0 +1,217 @@
+// Works on the files of one job, inside its box, for the tools of a bot that codes. It
+// gets one request a line and answers with one. All it can reach is what the box lets it,
+// so nothing here has to keep anyone out. It uses nothing but Node and Git, since only
+// this one file of Fenir's is open in there.
+import { execFile, spawn } from "node:child_process"
+import fs from "node:fs"
+import path from "node:path"
+import { createInterface } from "node:readline"
+import { Readable } from "node:stream"
+import { setTimeout as pause } from "node:timers/promises"
+
+/** Said to the bot. Nothing was changed. */
+class No extends Error {}
+const work = process.cwd(), temporary = process.env.TMPDIR ?? process.env.TEMP!
+const mostLines = 400, mostCharacters = 16_000, widest = 500, mostFound = 100, largest = 5_000_000
+
+function git(args: string[], env: Record<string, string> = {}, ok: number[] = [0]): Promise<string> {
+  return new Promise((done, fail) => {
+    execFile("git", ["-c", "core.quotePath=false", "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], { cwd: work, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env }, maxBuffer: 64 << 20, windowsHide: true }, (e, out, err) => {
+      const code = e ? (typeof e.code === "number" ? e.code : -1) : 0
+      ok.includes(code) ? done(out) : fail(new No(err.trim().slice(-1000) || e!.message.slice(0, 1000)))
+    })
+  })
+}
+/** What ends a search that goes on, by the request's number. */
+const ends = new Map<number, () => void>()
+/** Each line, or whatever `end` ends, as it comes. There can be any number of them, each of any length. */
+function each(n: number, args: string[], end: string, take: (one: string) => void): Promise<void> {
+  return new Promise((done, fail) => {
+    const child = spawn("git", ["-c", "core.quotePath=false", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], { cwd: work, stdio: ["ignore", "pipe", "pipe"], windowsHide: true })
+    let rest = "", err = ""
+    ends.set(n, () => child.kill("SIGKILL"))
+    child.stdout.setEncoding("utf8").on("data", (text: string) => {
+      const [first, ...more] = text.split(end) as [string, ...string[]]
+      rest += first
+      for (const one of more) { if (rest) take(rest); rest = one }
+    })
+    child.stderr.on("data", (d) => { err = (err + d).slice(-1000) })
+    child.on("error", fail).on("close", (code) => { ends.delete(n); if (rest) take(rest); code === 0 || code === 1 ? done() : fail(new No(err.trim() || "It was stopped.")) })
+  })
+}
+function place(p: unknown): string {
+  if (typeof p !== "string" || !p || p.includes("\0")) throw new No('"path" is a file in the repository, such as src/main.ts.')
+  const at = path.resolve(work, p)
+  if (at !== work && !at.startsWith(work + path.sep)) throw new No("Only files in the repository's folder can be reached.")
+  return at
+}
+const cut = (line: string) => (line.length > widest ? `${line.slice(0, widest)}… (${line.length - widest} more characters)` : line)
+const count = (text: string) => (text === "" ? 0 : text.split("\n").length - Number(text.endsWith("\n")))
+
+function open(p: unknown): { at: string; text: string } {
+  const at = place(p)
+  let bytes: Buffer
+  try {
+    const s = fs.statSync(at)
+    if (s.isDirectory()) throw new No("That is a folder. Search with files to see what is in it.")
+    if (!s.isFile() || s.size > largest) throw new No(s.isFile() ? `It has ${s.size} bytes, which is too much for this. Use a command.` : "That isn't a file.")
+    bytes = fs.readFileSync(at)
+  } catch (e) { throw (e as NodeJS.ErrnoException).code === "ENOENT" ? new No("There is no such file.") : e }
+  if (bytes.subarray(0, 8000).includes(0)) throw new No(`It isn't text. It has ${bytes.length} bytes.`)
+  return { at, text: bytes.toString("utf8") }
+}
+/** Beside it first, so that a file is never half written. */
+function save(at: string, text: string): void {
+  let real = at, mode: number | undefined
+  try { real = fs.realpathSync(at); mode = fs.statSync(real).mode } catch { fs.mkdirSync(path.dirname(at), { recursive: true }) }
+  const beside = `${real}.fenir-${process.pid}`
+  try { fs.writeFileSync(beside, text, mode === undefined ? {} : { mode }); fs.renameSync(beside, real) } catch (e) { fs.rmSync(beside, { force: true }); throw e }
+}
+
+type Asked = Record<string, unknown>
+/** What came in as a file of commits. */
+async function fetched(name: unknown): Promise<void> {
+  const file = path.join(temporary, String(name))
+  try { await git(["fetch", "-q", "--no-tags", "--no-write-fetch-head", file, "+refs/out/*:refs/fenir/in/*"]) } finally { fs.rmSync(file, { force: true }) }
+}
+const does: Record<string, (x: Asked) => unknown> = {
+  read(x) {
+    const { text } = open(x.path), all = text.split("\n"), total = count(text), from = Math.max(1, Number(x.from) || 1), most = Math.min(mostLines, Math.max(1, Number(x.lines) || mostLines))
+    if (from > total && total > 0) throw new No(`It has ${total} lines.`)
+    const some: string[] = [], at = Math.max(1, Number(x.character) || 1) - 1
+    let next: number | undefined
+    for (let i = from, size = 0; i < from + most && i <= total; i++) {
+      const whole = all[i - 1]!.replace(/\r$/, "").slice(i === from ? at : 0)
+      if ((size += whole.length) > mostCharacters && some.length) break
+      some.push(`${i}\t${whole.slice(0, mostCharacters)}`)
+      if (whole.length > mostCharacters) { next = at + mostCharacters + 1; break }
+    }
+    return { text: some.join("\n"), from, to: from + some.length - 1, total, ...(next ? { next } : {}) }
+  },
+  write(x) {
+    if (typeof x.text !== "string") throw new No('"text" is what the file is to hold.')
+    const at = place(x.path), was = fs.existsSync(at) ? open(x.path).text : undefined
+    save(at, x.text)
+    return { was: was === undefined ? null : count(was), now: count(x.text) }
+  },
+  edit(x) {
+    const { at, text } = open(x.path)
+    let { old, new: now } = x as { old: string; new: string }
+    if (typeof old !== "string" || !old || typeof now !== "string") throw new No('"old" is the text that is there, and "new" what comes in its place.')
+    if (!text.includes(old) && text.includes("\r\n")) [old, now] = [old, now].map((s) => s.replace(/\r?\n/g, "\r\n")) as [string, string]
+    const parts = text.split(old), times = parts.length - 1
+    if (!times) throw new No('"old" isn\'t in the file like that. Read it again, and copy it exactly, spaces too, without the line numbers.')
+    if (times > 1 && x.all !== true) throw new No(`"old" is there ${times} times. Give more of what is around it, or say "all".`)
+    if (old === now) throw new No('"old" and "new" are the same.')
+    save(at, parts.join(now))
+    return { times, removed: count(old) * times, added: count(now) * times, line: count(parts[0]!) + Number(parts[0]!.endsWith("\n") || !parts[0]) }
+  },
+  async search(x) {
+    const files = typeof x.files === "string" && x.files ? [`:(glob)${x.files.includes("/") ? x.files : `**/${x.files}`}`] : []
+    if (typeof x.text !== "string" || !x.text) {
+      const names = new Set<string>()
+      await each(Number(x.n), ["ls-files", "-z", "-co", "--exclude-standard", "--", ...files], "\0", (name) => names.add(name))
+      const all = [...names].sort()
+      return { text: all.slice(0, 200).join("\n"), found: all.length, shown: Math.min(200, all.length) }
+    }
+    const some: string[] = []
+    let found = 0
+    await each(Number(x.n), ["grep", "-nIE", "--untracked", "-e", x.text, "--", ...files], "\n", (one) => { if (++found <= mostFound) some.push(cut(one.replace(/\r$/, ""))) })
+    return { text: some.join("\n"), found, shown: some.length }
+  },
+
+  /** A new copy has no files yet. Whatever wasn't committed in the one before comes back as that. */
+  async begin(x) {
+    const { branch, head, now } = x as Record<string, string>
+    await git(["checkout", "-q", "-f", "-B", branch!, now!])
+    if (now !== head) await git(["reset", "-q", "--mixed", head!])
+    return {}
+  },
+  /** Puts all there is, committed or not, into one file that is taken out of here. Nothing changes for whoever works here. */
+  async save(x) {
+    const head = (await git(["rev-parse", "HEAD"])).trim(), index = path.join(temporary, `${x.file}.index`), at = (await git(["rev-parse", "--git-path", "index"])).trim(), env = { GIT_INDEX_FILE: index }
+    let now = head
+    try {
+      if (fs.existsSync(path.resolve(work, at))) fs.copyFileSync(path.resolve(work, at), index)
+      await git(["add", "-A"], env)
+      const tree = (await git(["write-tree"], env)).trim()
+      // The same work has the same name each time, since what someone allows is for exactly one state.
+      const when = `${(await git(["log", "-1", "--format=%ct", head])).trim()} +0000`
+      if (tree !== (await git(["rev-parse", "HEAD^{tree}"])).trim()) now = (await git(["commit-tree", tree, "-p", head, "-m", String(x.words)], { GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when })).trim()
+    } finally { fs.rmSync(index, { force: true }); fs.rmSync(`${index}.lock`, { force: true }) }
+    await git(["update-ref", "refs/fenir/head", head])
+    await git(["update-ref", "refs/fenir/now", now])
+    const known: string[] = []
+    for (const id of x.known as string[]) if (await git(["cat-file", "-e", `${id}^{commit}`]).then(() => true, () => false)) known.push(id)
+    const news = Number((await git(["rev-list", "--count", head, now, "--not", ...known])).trim()) > 0
+    if (news) await git(["bundle", "create", "-q", path.join(temporary, String(x.file)), "refs/fenir/head", "refs/fenir/now", "--not", ...known])
+    return { head, now, file: news }
+  },
+  /** A file that the person wants to have in here, though it isn't in Git. */
+  put(x) { const at = place(x.path); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, Buffer.from(x.bytes as string, "base64")); return {} },
+  /** One more part of a file that comes in here. */
+  add(x) { fs.appendFileSync(path.join(temporary, String(x.file)), Buffer.from(x.bytes as string, "base64")); return {} },
+  /** Exactly this state, without whatever else a command left, apart from what Git ignores. For a copy on another computer than the task's own. */
+  async lay(x) {
+    if (x.file) await fetched(x.file)
+    await git(["checkout", "-q", "-f", "--detach", String(x.commit)])
+    await git(["clean", "-q", "-f", "-d"])
+    return {}
+  },
+  /** What was changed on another computer, if this is still as it `was`. Only files change, nothing is committed. */
+  async take(x) {
+    await fetched(x.file)
+    const { now } = await does.save!({ file: `${x.file}.now`, known: [x.was], words: "What wasn't committed yet" }) as { now: string }
+    fs.rmSync(path.join(temporary, `${x.file}.now`), { force: true })
+    if ((await git(["rev-parse", `${now}^{tree}`])) !== (await git(["rev-parse", `${x.was}^{tree}`]))) throw new No("It was changed just now.")
+    const all = (await git(["diff", "--name-status", "--no-renames", "-z", String(x.was), String(x.now)])).split("\0"), files: string[] = [], come: string[] = []
+    for (let i = 0; i + 1 < all.length; i += 2) {
+      files.push(all[i + 1]!)
+      if (all[i] === "D") fs.rmSync(path.join(work, all[i + 1]!), { force: true })
+      else come.push(all[i + 1]!)
+    }
+    const names = path.join(temporary, `${x.file}.names`)
+    if (come.length) try { fs.writeFileSync(names, come.join("\0")); await git(["--literal-pathspecs", "restore", `--source=${x.now}`, "--worktree", `--pathspec-from-file=${names}`, "--pathspec-file-nul"]) } finally { fs.rmSync(names, { force: true }) }
+    return { files: files.slice(0, 20), more: Math.max(0, files.length - 20) }
+  },
+  /** The newest state of the branch that this one began from, as a file that was put here. */
+  async update(x) {
+    const file = path.join(temporary, String(x.file))
+    try { await git(["fetch", "-q", "--no-write-fetch-head", file, `+refs/base/*:refs/remotes/origin/*`]) } finally { fs.rmSync(file, { force: true }) }
+    return { behind: Number((await git(["rev-list", "--count", `HEAD..refs/remotes/origin/${x.base}`])).trim()) }
+  },
+}
+
+/** What is added to a file, until a zero ends it, or it is gone. */
+async function* follow(file: string): AsyncGenerator<Buffer> {
+  const from = fs.openSync(file, "r"), some = Buffer.alloc(1 << 16)
+  for (let at = 0, quiet = 0; ;) {
+    const n = fs.readSync(from, some, 0, some.length, at)
+    if (!n) {
+      if (++quiet % 100 === 0 && !fs.existsSync(file)) return
+      await pause(Math.min(100, 5 + quiet))
+      continue
+    }
+    at += n
+    quiet = 0
+    const end = some.subarray(0, n).indexOf(0)
+    yield Buffer.from(some.subarray(0, end < 0 ? n : end))
+    if (end >= 0) return
+  }
+}
+let line = Promise.resolve()
+const stopped = new Set<number>()
+createInterface({ input: process.argv[2] ? Readable.from(follow(process.argv[2])) : process.stdin }).on("line", (l) => {
+  const x = JSON.parse(l) as Asked & { n: number; do: string }
+  // Nobody waits for it any more. Only a search ends then, since all else has to be whole.
+  if (x.do === "stop") { stopped.add(x.n); ends.get(x.n)?.(); return }
+  // One after the other: two edits of one file must not cross.
+  line = line.then(async () => {
+    let said: object
+    if (stopped.has(x.n) && x.do === "search") said = { none: "It was stopped." }
+    else try { said = { result: await does[x.do]!(x) } } catch (e) { said = e instanceof No ? { none: e.message } : { none: `That didn't work: ${(e as Error).message}` } }
+    stopped.delete(x.n)
+    process.stdout.write(`${JSON.stringify({ n: x.n, ...said })}\n`)
+  })
+}).on("close", () => { void line.then(() => process.exit(0)) })
+process.stdout.write('{"n":0}\n')

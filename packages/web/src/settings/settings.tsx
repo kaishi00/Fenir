@@ -16,6 +16,7 @@ import { LookPage } from "./look.tsx"
 import { ModelsPage } from "./models.tsx"
 import { Notify } from "./notify.tsx"
 import { People } from "./people.tsx"
+import { Repositories } from "./repositories.tsx"
 import { lastDays, TokensPage } from "./tokens.tsx"
 import { both, inShort } from "./totals.ts"
 import { UpdatesPage } from "./updates.tsx"
@@ -23,7 +24,7 @@ import { WebPage } from "./web.tsx"
 
 const tabs = places.find((p) => p.id === "settings")!.tabs
 type Id = (typeof tabs)[number]["id"]
-const pages: Record<Id, (p: { me: Me }) => ReactNode> = { about: AboutYou, account: Account, notify: Notify, look: LookPage, writing: Writing, models: ModelsPage, web: WebPage, tokens: TokensPage, people: People, updates: UpdatesPage }
+const pages: Record<Id, (p: { me: Me }) => ReactNode> = { about: AboutYou, account: Account, notify: Notify, look: LookPage, writing: Writing, models: ModelsPage, web: WebPage, repositories: Repositories, tokens: TokensPage, people: People, updates: UpdatesPage }
 
 /** Whether only one of the two fits, which the styles decide at the same width. */
 function useNarrow(of: React.RefObject<HTMLElement | null>): boolean {
@@ -87,6 +88,7 @@ const values: Partial<Record<Id, () => ReactNode>> = {
   writing: () => ways[useUsual()].name(),
   models: () => { const own = useList("accounts"), gpt = useList("chatgpt"), claude = useList("claude"); return own && gpt && claude && own.length + Number(gpt.signedIn) + Number(claude.signedIn) },
   web: () => { const w = useList("web"); return w && (w.on ? services[w.service] : say("Off", "how something is set")) },
+  repositories: () => useList("repositories")?.length,
   tokens: () => {
     const all = useList("tokens")
     if (!all) return null

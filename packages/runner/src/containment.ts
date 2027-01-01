@@ -176,6 +176,19 @@ async function linkAppleFolders(name: string, temporary: string, links: string[]
   return fs.existsSync(tools) ? [...links, tools] : links
 }
 
+/**
+ * A Mac's own `git` only looks up the real one, for each home anew. In a box that takes most of a second and prints
+ * that it can't note what it found. So there `git` is a line that starts the real one, in the box's own folder.
+ */
+async function pathWithGit(all: string, temporary: string, made: string[]): Promise<string> {
+  const tools = await promisify(execFile)("/usr/bin/xcode-select", ["-p"]).then((r) => r.stdout.trim(), () => ""), real = path.join(tools, "usr/bin/git")
+  if (!tools || !fs.existsSync(real)) return all
+  const dir = fs.mkdtempSync(path.join(temporary, "git-"))
+  made.push(dir)
+  fs.writeFileSync(path.join(dir, "git"), `#!/bin/sh\nexec '${real.replaceAll("'", "'\\''")}' "$@"\n`, { mode: 0o755 })
+  return all.split(":").flatMap((p) => (p === "/usr/bin" ? [dir, p] : [p])).join(":") // one that the person installed themselves still comes first
+}
+
 /** On Windows, what is installed there is open to every account already, and only administrators may change who may use it. */
 const everyones = (p: string) => windows && p.toLowerCase().startsWith(`${process.env.ProgramFiles ?? "C:\\Program Files"}\\`.toLowerCase())
 
@@ -212,7 +225,7 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
     process.chdir(temporary)
     process.env.CLAUDE_CODE_TMPDIR = temporary // otherwise all commands share one
   }
-  const links: string[] = [], name = `fenir-${id}`
+  const links: string[] = [], folders: string[] = [], name = `fenir-${id}`
   // The sandbox hands every connection that it allows on to this, which looks for itself where that goes. Only this computer's own names it would open directly.
   const outside = openHome({ networks: () => l.networks }), named = new Set(l.hosts.map((h) => h.toLowerCase()))
   // What is in the home and its person named stays open to the owner's. Nothing else there does. The sandbox itself opens no name that leads there.
@@ -222,6 +235,7 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
     filter?.close()
     filter?.closeAllConnections()
     for (const link of links) fs.rmSync(link, { force: true })
+    for (const dir of folders) try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* the command closed it: it goes with the job */ }
     await SandboxManager.reset()
     if (sockets) fs.rmSync(sockets, { recursive: true, force: true })
   }
@@ -250,7 +264,7 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
       // On Windows this is for the sandbox's own program. The command gets a new one from its account.
       env: windows ? env as Record<string, string> : {
         ...trusted,
-        PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, TMPDIR: temporary,
+        PATH: mac ? await pathWithGit(process.env.PATH ?? "/usr/bin:/bin", temporary, folders) : process.env.PATH ?? "/usr/bin:/bin", HOME: home, TMPDIR: temporary,
         ...(mac ? { CFFIXED_USER_HOME: home, DIRHELPER_USER_DIR_SUFFIX: name } : {}), // the same two, for Apple's libraries
         NODE_USE_ENV_PROXY: "1", // Node's own fetch ignores the proxy without it
         LANG: process.env.LANG ?? (mac ? "en_US.UTF-8" : "C.UTF-8"),

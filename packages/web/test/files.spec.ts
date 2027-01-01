@@ -456,9 +456,11 @@ test("sound and video play in the chat, one at a time, and what can’t be playe
   await expect(button(page, "Try again to play Old camera.avi")).toBeVisible()
 })
 
-test("whoever adds a recording reads that the bot can’t hear it, and a photo goes ahead of a video", { tag: ["@file.play", "@app.slow-connection"] }, async ({ page, open }) => {
-  await open("files", inChat)
+test("whoever adds a recording reads that the bot can’t hear it where that is off, and a photo goes ahead of a video", { tag: ["@file.play", "@app.slow-connection"] }, async ({ page, open }) => {
+  const server = await open("files", inChat)
   const order: string[] = [], names = new Map<string, string>(), both = Promise.withResolvers<void>()
+  await page.route("**/v1/hearing", (r) => r.fulfill({ json: { on: false, languages: ["en"], mine: [] } }))
+  server.tell({ kind: "changed", what: "files" })
   await page.route("**/v1/files", async (r) => { const b = r.request().postDataJSON(); names.set(b.id, b.name); await r.fulfill({ json: { file: { ...b, type: null, has: 0, created: 1, state: "arriving", chats: [] } } }) })
   await page.route("**/bytes?at=*", async (r) => {
     const id = /files\/([^/]+)/.exec(r.request().url())![1]!, at = Number(new URL(r.request().url()).searchParams.get("at")), n = r.request().postDataBuffer()!.length, name = names.get(id)!, size = name === "garden.txt" ? garden.buffer.length : film.length
@@ -468,7 +470,7 @@ test("whoever adds a recording reads that the bot can’t hear it, and a photo g
   })
   const film = Buffer.concat([clip("clip.webm"), Buffer.alloc(3 * 2 ** 20)])
   await add(page, { name: "film.webm", mimeType: "video/webm", buffer: film })
-  await expect(page.getByText("Fenir can’t hear or watch recordings yet, so it only gets the name of this one.")).toBeVisible()
+  await expect(page.getByText("Writing out recordings is turned off on this Fenir, so Fenir only gets the name of this one.")).toBeVisible()
   await expect.poll(() => order).toEqual(["film.webm"])
   await add(page, garden)
   await expect(added(page).getByRole("listitem")).toHaveCount(2)

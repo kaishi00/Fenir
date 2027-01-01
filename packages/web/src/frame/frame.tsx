@@ -2,7 +2,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { About } from "../chats/about.tsx"
 import { useInColorOf } from "../chats/bot.tsx"
+import { AppBrowser, fenirApp } from "../chats/app-browser.tsx"
 import { BotBrowser } from "../chats/browser.tsx"
+import { CodeChanges, worksInCode } from "../chats/code.tsx"
 import { line } from "../chats/connection.ts"
 import { useUnread } from "../chats/inbox.tsx"
 import { Beside, titleOf } from "../chats/lists.tsx"
@@ -21,21 +23,23 @@ import { openMenu, OpenMenu } from "./openmenu.tsx"
 import { botOf, Pane } from "./pane.tsx"
 import { beside, opener, panels, type Panels, resize, strip, turnList, useAboutWidth, useLies, useListWidth } from "./panels.ts"
 import { placeIn, work } from "./tabs.ts"
-import { TaskBeside } from "./task.tsx"
+import { ChangesBeside, TaskBeside } from "./task.tsx"
 
 export function Frame({ me }: { me: Me }) {
   const { panes, on } = useStore(work), now = placeIn(panes[on]!), { open, task } = useStore(panels), width = useListWidth(), aboutWidth = useAboutWidth(), over = useLies(), phone = usePhone(), collapsed = width === strip
-  const frame = useRef<HTMLDivElement>(null), all = useRef<HTMLElement>(null), was = useRef({ now, collapsed, width })
+  const frame = useRef<HTMLDivElement>(null), all = useRef<HTMLElement>(null), was = useRef({ now, open, collapsed, width })
   const chatId = now.id === "chat" ? now.chat : undefined, chat = useStore(app, (a) => (chatId ? chatIn(a, chatId) : undefined)), bot = useStore(app, (a) => (chat ? a.data.bots[chat.bot] : undefined)), its = useStore(app, (a) => botOf(a, now))
-  const about = beside(panels.get())
+  const about = beside(panels.get()), changed = useStore(app, (a) => chatIn(a, task ?? chatId ?? "")), changer = useStore(app, (a) => a.data.bots[changed?.bot ?? ""])
   // One header goes over the page and its panel. Beside another page, or another bot's place, the panel has one of its own.
-  const other = useStore(app, (a) => open === "task" && chatIn(a, task ?? "")?.bot !== its?.id), own = over || on < panes.length - 1 || other
+  const other = useStore(app, (a) => (open === "task" || (open === "changes" && task !== undefined)) && chatIn(a, task ?? "")?.bot !== its?.id), own = over || on < panes.length - 1 || other
   const two = panes.length > 1 && !phone, tabbed = !phone && (two || panes[0]!.tabs.length > 1)
 
   useLayoutEffect(() => {
     const before = was.current
-    was.current = { now, collapsed, width }
-    if (before.now !== now && open && (phone || (open === "task" && !about))) resize({ open: "" }, false)
+    was.current = { now, open, collapsed, width }
+    // Its changes stay beside it when it goes from the panel to the page.
+    if (before.now !== now && open === "changes" && !phone && task !== undefined && chatId === task) resize({ task: undefined }, false)
+    if (before.now !== now && open && ((phone && before.open === open /* not what opened with the page */) || (open === "task" && !about))) resize({ open: "" }, false)
     if (before.collapsed !== collapsed) move(frame.current, [{ "--list": `${before.width}px` } as Keyframe, { "--list": `${width}px` } as Keyframe], 280)
   })
   // Pages that don't fit go sideways. What was just opened or shown is brought into view, and what was clicked stays under the pointer.
@@ -64,7 +68,7 @@ export function Frame({ me }: { me: Me }) {
     </main>
     {/* Of several pages none is where it belongs, so it stands under them all. */}
     {two && <div className="told-row">{told}</div>}
-    <Side open={about ? open : ""} own={own} over={over} width={aboutWidth} browser={bot ? say("{bot}’s browser", { bot: bot.name }) : ""} edge={<AboutEdge />}>{(view) => view === "task" ? task !== undefined && <TaskBeside key={task} id={task} beside={chatId} /> : chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && <BotBrowser key={chat.id} chat={chat.id} bot={bot} /> : <About key={chat.id} chat={chat} bot={bot} />)}</Side>
+    <Side open={about ? open : ""} task={task} own={own} over={over} width={aboutWidth} browser={bot ? say("{bot}’s browser", { bot: bot.name }) : ""} edge={<AboutEdge />}>{(view) => view === "task" ? task !== undefined && <TaskBeside key={task} id={task} beside={chatId} /> : view === "changes" ? changed && worksInCode(changed) && (task === undefined ? <CodeChanges key={changed.id} chat={changed} /> : <ChangesBeside key={task} chat={changed} bot={changer} />) : chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && (fenirApp ? <AppBrowser key={chat.id} app={fenirApp} chat={chat.id} bot={bot} /> : <BotBrowser key={chat.id} chat={chat.id} bot={bot} />) : <About key={chat.id} chat={chat} bot={bot} />)}</Side>
     <Bar now={now} covered={covered} />
     {zone && <div className={zone.line ? "drop-line" : "drop-zone"} style={zone.at} />}
     <OpenMenu />
@@ -92,17 +96,17 @@ function Left() {
 }
 
 /** The panel at the right. It slides in from the edge while the page makes room, and slides out the same way. */
-function Side({ open: view, own, over, width, browser, edge, children }: { open: Panels["open"]; own: boolean; over: boolean; width: number; browser: string; edge: React.ReactNode; children: (view: Panels["open"]) => React.ReactNode }) {
+function Side({ open: view, task, own, over, width, browser, edge, children }: { open: Panels["open"]; task: string | undefined; own: boolean; over: boolean; width: number; browser: string; edge: React.ReactNode; children: (view: Panels["open"]) => React.ReactNode }) {
   const open = !!view, side: RefObject<HTMLElement | null> = useRef(null), was = useRef(open), [there, setThere] = useState(open), last = useRef(view), full = useRef(width), as = useRef("")
   if (view) { last.current = view; full.current = width; as.current = `side${own ? " own" : ""}${over ? " over" : ""}` } // it still shows that while it slides out
-  const shows = last.current, name = shows === "tasks" ? say("Tasks", "of a bot") : shows === "browser" ? browser : shows === "task" ? say("Task", "over the one that is open") : say("Profile", "what there is to know about a chat and its bot"), showed = useRef({ shows, wide: 0 })
+  const shows = last.current, name = shows === "tasks" ? say("Tasks", "of a bot") : shows === "browser" ? browser : shows === "task" ? say("Task", "over the one that is open") : shows === "changes" ? say("Changes", "what a task changed in the code") : say("Profile", "what there is to know about a chat and its bot"), whole = shows === "task" || (shows === "changes" && task !== undefined), showed = useRef({ shows, wide: 0 })
   useLayoutEffect(() => {
     if (open === was.current) return
     was.current = open
     // On a phone it covers the page. The focus goes in with it, and back to where it was opened.
     if (open && onPhone()) side.current?.querySelector("button")?.focus({ preventScroll: true })
-    else if (!open && last.current === "task") { if (side.current?.contains(document.activeElement) || document.activeElement === document.body) (opener.from?.isConnected ? opener.from as HTMLElement : document.querySelector<HTMLElement>(".page[data-on] .composer textarea"))?.focus({ preventScroll: true }) }
-    else if (!open && (onPhone() || side.current?.contains(document.activeElement) || document.activeElement === document.body /* its edge was dragged shut */)) side.current?.parentElement?.querySelector<HTMLElement>(`[data-on] .top [data-panel="${last.current}"]`)?.focus({ preventScroll: true })
+    else if (!open && whole) { if (side.current?.contains(document.activeElement) || document.activeElement === document.body) (opener.from?.isConnected ? opener.from as HTMLElement : document.querySelector<HTMLElement>(".page[data-on] .composer textarea"))?.focus({ preventScroll: true }) }
+    else if (!open && (onPhone() || side.current?.contains(document.activeElement) || document.activeElement === document.body /* its edge was dragged shut */)) side.current?.parentElement?.querySelector<HTMLElement>(`.page[data-on] [data-panel="${last.current}"]`)?.focus({ preventScroll: true })
     const app = side.current?.parentElement, wide = `${side.current?.offsetWidth || 340}px`
     if (open) { setThere(true); if (onPhone()) move(side.current, [{ transform: `translateX(${100 * forward()}%)` }, { transform: "none" }], 300); else move(app, [{ "--about": "0px" } as Keyframe, { "--about": app!.style.getPropertyValue("--about") } as Keyframe], 340); return }
     const a = onPhone() ? move(side.current, [{ transform: "none" }, { transform: `translateX(${100 * forward()}%)` }], 240, { fill: "forwards" }) : move(app, [{ "--about": wide } as Keyframe, { "--about": "0px" } as Keyframe], 260)
@@ -112,13 +116,13 @@ function Side({ open: view, own, over, width, browser, edge, children }: { open:
   useLayoutEffect(() => {
     const { shows: before, wide } = showed.current, e = side.current
     if (open && before !== shows && wide && !onPhone()) move(e!.parentElement, [{ "--about": `${wide}px` } as Keyframe, { "--about": e!.parentElement!.style.getPropertyValue("--about") } as Keyframe], 280)
-    // The button that led back to all of them is gone.
-    if (open && before === "task" && shows === "tasks" && document.activeElement === document.body) e!.querySelector<HTMLElement>(".side-in a, .side-in button")?.focus({ preventScroll: true })
+    // What was pressed in it is gone with what stood there.
+    if (open && before !== shows && document.activeElement === document.body) e!.querySelector<HTMLElement>(before === "task" && shows === "tasks" ? ".side-in a, .side-in button" : "button")?.focus({ preventScroll: true })
     showed.current = { shows, wide: open ? parseFloat(e?.parentElement?.style.getPropertyValue("--about") ?? "") || 0 : 0 }
   })
   if (!open && !there) return null
-  return <>{open && edge}<aside className={as.current} ref={side} aria-label={shows === "tasks" ? say("Its tasks") : shows === "browser" || shows === "task" ? name : say("About this chat")} data-shows={shows} inert={!open}>
-    {shows === "task" ? <div className="side-whole" style={{ "--wide": `${full.current}px` }}>{children(shows)}</div> : <><div className="side-top"><h2 className="cut">{name}</h2><button className="tool" title={say("Close", "a button")} onClick={() => resize({ open: "" }, false)}><Icon name="close" /><span className="unseen">{shows === "browser" ? say("Close {what}", { what: name }) : shows === "tasks" ? say("Close the tasks") : say("Close the profile")}</span></button></div>
+  return <>{open && edge}<aside className={as.current} ref={side} aria-label={shows === "tasks" ? say("Its tasks") : shows === "browser" || shows === "task" ? name : shows === "changes" ? say("What it changed") : say("About this chat")} data-shows={shows} inert={!open}>
+    {whole ? <div className="side-whole" style={{ "--wide": `${full.current}px` }}>{children(shows)}</div> : <><div className="side-top"><h2 className="cut">{name}</h2><button className="tool" title={say("Close", "a button")} onClick={() => resize({ open: "" }, false)}><Icon name="close" /><span className="unseen">{shows === "browser" ? say("Close {what}", { what: name }) : shows === "tasks" ? say("Close the tasks") : shows === "changes" ? say("Close the changes") : say("Close the profile")}</span></button></div>
     <div className="side-in" key={shows} style={{ "--wide": `${full.current}px` }}>{children(shows)}</div></>}</aside></>
 }
 

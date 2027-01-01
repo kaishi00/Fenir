@@ -29,7 +29,7 @@ describe("counts", { tags: ["tokens.every-request"] }, () => {
       await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account, model: "small" } })
       let sent = 0
       const last = async () => { const all = await asked(a, ana, chat); assert.equal(all.length, sent); return all[0]!.count }
-      const ends = async (text: string) => { await a.send(ana, chat, text); const m = await a.answered(ana, chat); sent++; const count = await last(); assert.deepEqual(m.count ?? null, count, text); return count }
+      const ends = async (text: string) => { await a.send(ana, chat, text); const m = await a.troubled(ana, chat); sent++; const count = await last(); assert.deepEqual(m.count ?? null, count, text); return count }
       const long = "This is what arrived of it, and it is long enough to count."
 
       assert.deepEqual(await ends(`say ${long}`), { kind: "final", tokens: { input: 20, output: 15, cached: 5 } })
