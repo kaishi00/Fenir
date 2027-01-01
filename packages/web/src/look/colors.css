@@ -90,11 +90,16 @@
 
 /* Corners come with a scheme too. The logo's ribbon is cut, so bots are. People are round. */
 :root {
+  /* Of the bot whose place it is. Elsewhere, what is yours to press. */
+  --c: var(--turn);
+  --on-c: var(--on-turn);
   --k: 1;
   --leaf: 42% 9% 42% 9%;
   --send: 14px 4px 14px 4px;
   --bubble: 14px 3px 14px 14px;
   --ribbon: 9px 0;
+  --cut: 22px 6px 22px 6px;
+  --foot: 0 0 46px 10px;
 }
 :root[data-corners="round"] {
   --k: 1.7;
@@ -102,6 +107,8 @@
   --send: 18px;
   --bubble: 18px;
   --ribbon: 9px;
+  --cut: 20px;
+  --foot: 0 0 30px 30px;
 }
 :root[data-corners="square"] {
   --k: 0.25;
@@ -109,6 +116,8 @@
   --send: 4px;
   --bubble: 4px;
   --ribbon: 2px;
+  --cut: 7px;
+  --foot: 0 0 7px 7px;
 }
 
 /* So that another scheme fades in. */
@@ -123,6 +132,7 @@
 @property --turn-text { syntax: "<color>"; inherits: true; initial-value: #aa9cfe; }
 @property --work-text { syntax: "<color>"; inherits: true; initial-value: #6dcffe; }
 @property --broken-text { syntax: "<color>"; inherits: true; initial-value: #ffb454; }
+@property --c { syntax: "<color>"; inherits: true; initial-value: #a490ff; }
 @media (prefers-reduced-motion: no-preference) {
   :root {
     transition: --bg 0.45s, --raised 0.45s, --raised-more 0.45s, --edge 0.45s, --ink 0.45s, --muted 0.45s,
