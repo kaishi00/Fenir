@@ -140,7 +140,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task }: { o
   const card = useRef<HTMLDivElement>(null), { menu, below } = useMessageMenu({ bot: bot?.id, chat: m.chat, message: m.id, text: m.text, whose: "this answer" })
   useLayoutEffect(() => { if (came.current && end) rise(card.current) }, [end])
   return <article className="reply" ref={all} aria-busy={writing}>
-    <p className="reply-name"><Face bot={bot} does={!writing ? undefined : asks ? "attention" : m.text ? "writing" : "thinking"} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
+    <p className="reply-name"><Face bot={bot} moves={last} does={!writing ? undefined : asks ? "attention" : m.text ? "writing" : "thinking"} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     {m.text && <Markdown text={m.text} live={writing} />}
     {writing && <Now asks={asks} lost={told} wrote={m.text !== ""} model={model} site={web?.now?.site} queued={!!m.did?.some((d) => d.kind === "browsed" && d.queued)} />}
     {m.did && <MadeFiles of={m.did.filter((d) => d.kind === "made")} />}

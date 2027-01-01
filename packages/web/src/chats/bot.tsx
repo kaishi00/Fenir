@@ -2,6 +2,7 @@
 import { faceColors, shapes, type Bot, type Look } from "@fenir/protocol"
 import { useEffect, useRef } from "react"
 import { drawings, stillOf } from "../faces/drawn.ts"
+import { usePicture } from "../faces/pictures.ts"
 import { useGlide } from "../motion.ts"
 import { arrows } from "../settings/settings.tsx"
 import { useDoing, whileSeen, type Doing } from "../status.tsx"
@@ -17,13 +18,15 @@ export function colorOf(bot: Shown | undefined): string {
   return color ? named[color] : shape === "letter" ? colors[n % colors.length]! : drawings[shape].color
 }
 const moving: readonly (Doing | undefined)[] = ["thinking", "writing", "working", "attention"]
-/** `does`: what it is doing, which a drawn one goes along with. It sleeps when that is "idle", and is awake without it. In small places it moves only then. */
-export function Face({ bot, size = "", does }: { bot: Shown | undefined; size?: "small" | "large" | "huge" | ""; does?: Doing | undefined }) {
-  const shape = bot ? bot.face?.shape ?? "letter" : "wolf", doing = does ? { "data-does": does } : {}, all = useRef<HTMLSpanElement>(null)
-  const moves = shape !== "letter" && (moving.includes(does) || (does !== "idle" && (size === "large" || size === "huge")))
-  useEffect(() => (moves ? whileSeen(all.current!) : undefined), [moves])
+/** `does`: what it is doing, which a drawn one goes along with. It sleeps when that is "idle", and is awake without it. In small places it moves only then.
+ * `moves`: where it is what one looks at. Everywhere else a picture of the person's own that moves stands still. */
+export function Face({ bot, size = "", moves = false, does }: { bot: (Shown & Pick<Bot, "picture">) | undefined; size?: "small" | "large" | "huge" | ""; moves?: boolean; does?: Doing | undefined }) {
+  const own = usePicture(bot, moves), shape = bot ? bot.face?.shape ?? "letter" : "wolf", doing = does ? { "data-does": does } : {}, all = useRef<HTMLSpanElement>(null)
+  const lives = !own && shape !== "letter" && (moving.includes(does) || (does !== "idle" && (size === "large" || size === "huge")))
+  useEffect(() => (lives ? whileSeen(all.current!) : undefined), [lives])
+  if (own) return <span className={`face own-picture ${size}`} {...(own.news ? { "data-new": "" } : {})} {...doing}><img src={own.url} alt="" draggable={false} /></span>
   if (shape === "letter") return <span className={`face ${size}`} data-letter={[...(bot!.name || "?")][0]} style={{ background: colorOf(bot), color: "#080b14" }} {...doing} />
-  return <span className={`face ${size}`} ref={all} {...doing}>{moves
+  return <span className={`face ${size}`} ref={all} {...doing}>{lives
     ? <svg viewBox="0 0 200 200" aria-hidden="true" dangerouslySetInnerHTML={{ __html: drawings[shape].parts }} />
     : <img src={stillOf(shape, does === "idle")} alt="" decoding="sync" draggable={false} />}</span>
 }

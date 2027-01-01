@@ -797,6 +797,10 @@ ALTER TABLE comings ADD COLUMN tried INTEGER NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX comings_task ON comings (task) WHERE task IS NOT NULL;
 CREATE INDEX comings_inbox ON comings (inbox) WHERE inbox = 1;
 ` },
+  // A bot's own picture, made small by the app: one that stands still, and one that moves if the person gave a GIF or a video. `id`: which one it is.
+  { name: "bot-pictures", sql: `
+CREATE TABLE bot_pictures (bot TEXT PRIMARY KEY REFERENCES bots ON DELETE CASCADE, id TEXT NOT NULL, still BLOB NOT NULL, moving BLOB) STRICT;
+` },
   // The drawn faces took the place of the flat shapes. Each brings its own color, so what there was becomes the nearest one without.
   { name: "drawn-faces", sql: `
 UPDATE bots SET color = NULL, shape = CASE shape WHEN 'fox' THEN 'cat' WHEN 'owl' THEN 'ghost' WHEN 'bear' THEN 'cabin' WHEN 'hare' THEN 'frog' WHEN 'fish' THEN 'octopus'

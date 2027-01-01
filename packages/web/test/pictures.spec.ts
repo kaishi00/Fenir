@@ -1,0 +1,201 @@
+// A picture of one's own for a bot: choosing it, what is made of it, and how it comes to the screen.
+import path from "node:path"
+import type { Page } from "@playwright/test"
+import { painted } from "../../../e2e/paint.ts"
+import { button, expect, test } from "./app.ts"
+
+const kiko = { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }
+const at = (name: string) => path.join(import.meta.dirname, "pictures", name)
+const photo = (wide = 900, high = 600) => ({ name: "Kiko.png", mimeType: "image/png", buffer: painted(wide, high) })
+const profile = (page: Page) => page.getByRole("complementary", { name: "About this chat" })
+const face = (page: Page) => profile(page).getByRole("button", { name: "Change Kiko’s face" })
+const pick = (page: Page, file: string | ReturnType<typeof photo>) => page.locator(".own-face input[type=file]").setInputFiles(file as string)
+type Given = { still: Buffer; moving: Buffer }
+/** What a server does with pictures, which no recording has. */
+async function keeps(page: Page) {
+  const s = { given: [] as Given[], removed: 0, got: [] as string[], fail: false, hold: undefined as Promise<void> | undefined, bot: undefined as any, last: undefined as Given | undefined }
+  await page.route(/\/v1\/bots\/[^/]+\/picture/, async (r) => {
+    const q = r.request(), url = new URL(q.url())
+    if (s.fail) return r.abort()
+    s.bot ??= { ...(await page.evaluate(async () => (await (await fetch("/v1/bots")).json()).bots)).find((b: any) => b.name === "Kiko"), n: 1e6 }
+    if (q.method() === "GET") { s.got.push(url.search); await s.hold; return r.fulfill({ contentType: "image/webp", body: url.search ? s.last!.moving : s.last!.still }).catch(() => {}) }
+    s.bot.n++
+    delete s.bot.picture
+    if (q.method() === "DELETE") s.removed++
+    else {
+      const body = q.postDataBuffer()!, n = Number(url.searchParams.get("still"))
+      s.given.push(s.last = { still: body.subarray(0, n), moving: body.subarray(n) })
+      s.bot.picture = { id: url.searchParams.get("id"), moves: body.length > n }
+    }
+    await r.fulfill({ json: { bot: s.bot } })
+  })
+  return s
+}
+async function start(page: Page) {
+  const s = await keeps(page)
+  if (!await profile(page).isVisible()) await button(page, "Profile").click()
+  await face(page).click()
+  return s
+}
+/** What a browser finds in it: how large it is, how many pictures, how long they take, and the color in the middle of the first. */
+const inside = (page: Page, b: Buffer) => page.evaluate(async (all) => {
+  const data = Uint8Array.from(atob(all), (c) => c.charCodeAt(0)), d = new ImageDecoder({ data, type: data[0] === 0x89 ? "image/png" : "image/webp" })
+  await Promise.all([d.completed, d.tracks.ready])
+  const n = d.tracks.selectedTrack!.frameCount, c = document.createElement("canvas").getContext("2d")!
+  let ms = 0, wide = 0, middle: number[] = []
+  for (let i = 0; i < n; i++) { const { image } = await d.decode({ frameIndex: i }); ms += (image.duration ?? 0) / 1000; if (!i) { wide = image.displayWidth; c.drawImage(image, -wide / 2, -wide / 2); middle = [...c.getImageData(0, 0, 1, 1).data] } image.close() }
+  return { n, ms: Math.round(ms), wide, middle }
+}, b.toString("base64"))
+
+test("a photo is cut as one wants it, and shows at once wherever the bot does", { tag: "@bot.picture" }, async ({ page, open }, { project }) => {
+  await open("own-bots", kiko)
+  const s = await start(page)
+  await pick(page, photo())
+  const stage = page.getByRole("group", { name: /^What shows of it/ })
+  await expect(stage).toBeFocused()
+  await page.getByRole("slider", { name: "Zoom" }).fill("3")
+  for (let i = 0; i < 30; i++) await stage.press("ArrowUp") // from the bean to the sky
+  await button(page, "Use it").click()
+  await expect(face(page).locator("img")).toBeVisible()
+  await expect.poll(() => s.given.length).toBe(1)
+  const { wide, middle: [red, green, blue] } = await inside(page, s.given[0]!.still)
+  expect([wide, s.given[0]!.moving.length]).toEqual([256, 0])
+  expect(red! > green! && red! > blue!).toBe(true) // the sky, where it isn't as green as the bean
+  if (project.name === "computer") for (const place of [page.locator("header").filter({ has: page.getByRole("heading", { level: 1 }) }), page.getByRole("navigation", { name: "Main" }), page.getByRole("article").last()]) await expect(place.locator(".own-picture img").first()).toBeVisible()
+  await expect(page.getByRole("radiogroup", { name: "Face" })).toHaveCount(0)
+  await button(page, "Go back to a drawn face").click()
+  await expect(page.getByRole("radiogroup", { name: "Face" })).toBeVisible()
+  await expect(page.locator(".own-picture")).toHaveCount(0)
+  await expect.poll(() => s.removed).toBe(1)
+})
+
+test("dragging moves the picture along, and never past its end", { tag: "@bot.picture" }, async ({ page, open }) => {
+  await open("own-bots", kiko)
+  await start(page)
+  await pick(page, photo())
+  const stage = page.getByRole("group", { name: /^What shows of it/ }), img = stage.locator("img"), box = (await stage.boundingBox())!, was = (await img.boundingBox())!
+  await page.mouse.move(box.x + 100, box.y + 100)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 60, box.y + 100, { steps: 4 })
+  expect(Math.round((await img.boundingBox())!.x - was.x)).toBe(-40)
+  await page.mouse.move(box.x - 900, box.y + 100, { steps: 4 })
+  await page.mouse.up()
+  const now = (await img.boundingBox())!
+  expect(Math.round(now.x + now.width - box.x - box.width)).toBe(0)
+})
+
+test("a GIF goes on moving, as long and as often as it did", { tag: "@bot.picture" }, async ({ page, open }) => {
+  await open("own-bots", kiko)
+  const s = await start(page)
+  await pick(page, at("moving.gif"))
+  await button(page, "Use it").click()
+  await expect.poll(() => s.given.length).toBe(1)
+  expect(await inside(page, s.given[0]!.moving)).toMatchObject({ n: 12, ms: 1200, wide: 256 })
+  expect(await inside(page, s.given[0]!.still)).toMatchObject({ n: 1, wide: 256 })
+})
+
+test("a browser that writes no WebP, as Safari, makes one that every other can play", { tag: "@bot.picture" }, async ({ page, open }) => {
+  await page.addInitScript(() => {
+    const own = HTMLCanvasElement.prototype.toBlob
+    HTMLCanvasElement.prototype.toBlob = function (done, type, quality) { own.call(this, done, type === "image/webp" ? "image/png" : type, quality) }
+    delete (window as { ImageDecoder?: unknown }).ImageDecoder // an older one doesn't have this either, nor does a page without HTTPS
+  })
+  await open("own-bots", kiko)
+  const s = await start(page)
+  await pick(page, at("moving.gif"))
+  await button(page, "Use it").click()
+  await expect.poll(() => s.given.length).toBe(1)
+  const other = await page.context().newPage()
+  await other.addInitScript(() => {})
+  await other.goto(page.url())
+  expect(s.given[0]!.still.subarray(0, 3).toString("hex")).toBe("ffd8ff")
+  expect(s.given[0]!.moving.subarray(1, 4).toString()).toBe("PNG")
+  const seen = await other.evaluate((b) => new Promise<number[]>((done) => { const i = new Image(); i.onload = () => done([i.naturalWidth, i.naturalHeight]); i.onerror = () => done([]); i.src = `data:image/png;base64,${b}` }), s.given[0]!.moving.toString("base64"))
+  expect(seen).toEqual([256, 256])
+  expect(await inside(other, s.given[0]!.moving)).toMatchObject({ n: 12, ms: 1200, wide: 256 })
+})
+
+test("of a video one chooses the part", { tag: "@bot.picture" }, async ({ page, open, browserName }) => {
+  await open("own-bots", kiko)
+  const s = await start(page)
+  // Safari opens an MP4 as a picture too. So here every browser does.
+  await page.evaluate(() => {
+    const decode = HTMLImageElement.prototype.decode, wide = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "naturalWidth")!
+    HTMLImageElement.prototype.decode = function () { return decode.call(this).catch(() => {}) }
+    Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", { get() { return wide.get!.call(this) || 160 } })
+  })
+  await pick(page, at(browserName === "webkit" ? "video.mp4" : "video.webm")) // the Chromium that tests use has no MP4
+  await expect(page.getByRole("slider", { name: "Length" })).toHaveValue("10")
+  await page.getByRole("slider", { name: "Length" }).fill("2")
+  await page.getByRole("slider", { name: "Begins at" }).fill("7")
+  await expect(page.getByRole("slider", { name: "Begins at" })).toHaveAttribute("aria-valuetext", "7 s")
+  await button(page, "Use it").click()
+  await expect.poll(() => s.given.length, { timeout: 15_000 }).toBe(1)
+  const n = browserName === "webkit" ? 15 : 30 // Safari writes no WebP, and a PNG gets fewer
+  expect(await inside(page, s.given[0]!.moving)).toMatchObject({ n, wide: 256 })
+  // Each picture in it is another moment. One that a browser drew too early would be the one before again.
+  const kinds = await page.evaluate(async (all) => {
+    const data = Uint8Array.from(atob(all), (c) => c.charCodeAt(0)), d = new ImageDecoder({ data, type: data[0] === 0x89 ? "image/png" : "image/webp" }), c = document.createElement("canvas").getContext("2d")!, seen = new Set<string>()
+    await Promise.all([d.completed, d.tracks.ready])
+    for (let i = 0; i < d.tracks.selectedTrack!.frameCount; i++) { const { image } = await d.decode({ frameIndex: i }); c.drawImage(image, 0, 0, 300, 150); seen.add(c.canvas.toDataURL()); image.close() }
+    return seen.size
+  }, s.given[0]!.moving.toString("base64"))
+  expect(kinds).toBeGreaterThan(n * .8)
+})
+
+test("what can’t be opened says so, and one can leave without choosing", { tag: "@bot.picture" }, async ({ page, open }) => {
+  await open("own-bots", kiko)
+  const s = await start(page)
+  await pick(page, { name: "Kiko.heic", mimeType: "image/heic", buffer: Buffer.from("\0\0\0\x18ftypheic and nothing else") })
+  await expect(profile(page).getByRole("alert").filter({ hasText: "This browser can’t open that." })).toBeVisible()
+  await pick(page, photo())
+  await page.getByRole("group", { name: /^What shows of it/ }).press("Escape")
+  await expect(button(page, "Your own picture")).toBeFocused()
+  expect(s.given).toEqual([])
+})
+
+test("without a connection it shows, survives a reload, and goes out by itself", { tag: "@bot.picture" }, async ({ page, open }) => {
+  await open("own-bots", kiko)
+  await page.waitForTimeout(1500) // until the page's own copy is saved
+  const s = await start(page)
+  s.fail = true
+  await pick(page, photo())
+  await button(page, "Use it").click()
+  await expect(profile(page).getByText("Not saved yet.")).toBeVisible()
+  await page.reload()
+  await expect(page.locator(".own-picture img").filter({ visible: true }).first()).toBeVisible()
+  s.fail = false
+  await expect.poll(() => s.given.length, { timeout: 15_000 }).toBe(1)
+})
+
+test("a moving one stands still for whoever wants no motion, and isn’t even fetched", { tag: "@bot.picture" }, async ({ page, open }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  const server = await open("own-bots", kiko), s = await start(page)
+  s.last = { still: painted(8, 8), moving: painted(8, 8) }
+  const bot = (await page.evaluate(async () => (await (await fetch("/v1/bots")).json()).bots)).find((b: any) => b.name === "Kiko")
+  server.tell({ kind: "bot", bot: { ...bot, n: 900, picture: { id: "picture-1", moves: true } } })
+  await expect(face(page).locator("img")).toBeVisible()
+  expect(s.got).toEqual([""])
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  await expect.poll(() => s.got).toEqual(["", "?moving=true"])
+})
+
+test("fetching a picture gives way to a chat that someone opens, and goes on after it", { tag: ["@bot.picture", "@app.slow-connection"] }, async ({ page, open }) => {
+  const server = await open("own-bots", { ...kiko, path: "/" }), s = await keeps(page)
+  await expect(page.getByRole("heading", { level: 2 }).or(page.getByRole("heading", { level: 1 })).first()).toBeVisible()
+  const bot = (await page.evaluate(async () => (await (await fetch("/v1/bots")).json()).bots)).find((b: any) => b.name === "Kiko"), ended: string[] = []
+  if (page.viewportSize()!.width <= 760) await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Chats" }).click()
+  page.on("requestfailed", (r) => { if (r.url().includes("/picture/")) ended.push("gave way") })
+  let go = () => {}
+  s.last = { still: painted(8, 8), moving: Buffer.alloc(0) }
+  s.hold = new Promise((r) => { go = r })
+  server.tell({ kind: "bot", bot: { ...bot, n: 900, picture: { id: "picture-1", moves: false } } })
+  await expect.poll(() => s.got.length).toBe(1)
+  server.slowMs = 300
+  await page.getByRole("link", { name: /^Kiko/ }).first().click()
+  await expect.poll(() => ended).toEqual(["gave way"])
+  s.hold = undefined
+  go()
+  await expect(page.locator(".own-picture img").filter({ visible: true }).first()).toBeVisible()
+  expect(s.got.length).toBe(2)
+})

@@ -98,4 +98,20 @@ export type Picture = { blob: Blob; wide: number; high: number; at: number }
 export const writePicture = (person: string, id: string, p: Omit<Picture, "at">): Promise<unknown> => shelfFor("readwrite", (s) => { s.put(person, "person"); s.put({ ...p, at: Date.now() }, `picture ${id}`) })
 export const pictureOf = async (id: string): Promise<Picture | undefined> => (await shelfFor("readonly", (s) => s.get(`picture ${id}`))).result as Picture | undefined
 export const dropPicture = (id: string): Promise<unknown> => shelfFor("readwrite", (s) => { s.delete(`picture ${id}`) })
+/** A bot's picture, by its ID, as far as it was fetched. */
+export type Kept = { still?: Blob; moving?: Blob }
+/** What someone chose for a bot that the server doesn't have yet. `made`: null takes its picture away. `held`: the bot isn't made yet. */
+export type Given = { id: string; made: { still: Blob; moving: Blob | null } | null; how: "held" | "saving" | "waits" | "refused"; why?: string }
+const begins = (word: string) => IDBKeyRange.bound(`${word} `, `${word} \uffff`)
+/** Only this person's. */
+export async function readFaces(person: string): Promise<{ faces: Record<string, Kept>; given: Record<string, Given> }> {
+  const [whose, ...all] = await shelfFor("readonly", (s) => [s.get("person"), ...["face", "given"].flatMap((w) => [s.getAllKeys(begins(w)), s.getAll(begins(w))])] as const)
+  const by = (keys: IDBRequest, values: IDBRequest) => Object.fromEntries((keys.result as string[]).map((k, i) => [k.slice(k.indexOf(" ") + 1), values.result[i]]))
+  return whose!.result === person ? { faces: by(all[0]!, all[1]!), given: by(all[2]!, all[3]!) } : { faces: {}, given: {} }
+}
+/** Undefined: it goes. */
+export const writeFaces = (person: string, faces: Record<string, Kept | undefined>, given: Record<string, Given | undefined> = {}): Promise<unknown> => shelfFor("readwrite", (s) => {
+  s.put(person, "person")
+  for (const [word, all] of [["face", faces], ["given", given]] as const) for (const [id, x] of Object.entries(all)) if (x) s.put(x, `${word} ${id}`); else s.delete(`${word} ${id}`)
+})
 export const clear = (): Promise<unknown> => shelfFor("readwrite", (s) => { s.clear() })

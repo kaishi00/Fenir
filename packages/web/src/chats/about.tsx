@@ -9,6 +9,8 @@ import { unfolds } from "../settings/adder.tsx"
 import { useList } from "../settings/lists.ts"
 import { Choice } from "../settings/settings.tsx"
 import { store, useStore } from "../store.ts"
+import { OwnPicture } from "../faces/chooser.tsx"
+import { useHasPicture } from "../faces/pictures.ts"
 import { Face, Faces } from "./bot.tsx"
 import { choose, faceAs, faceIn, save, type, useEdit } from "./edits.ts"
 import { Rows } from "./lists.tsx"
@@ -39,12 +41,12 @@ export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
 /** Its face, which opens the others at a press, and its name, which one can write over. */
 function Who({ bot }: { bot: Bot }) {
   const name = useEdit(`${bot.id} name`), face = useEdit(`${bot.id} face`), [open, setOpen] = useState(false), input = useRef<HTMLInputElement>(null)
-  const look = faceIn(face.value ?? ""), called = name.value ?? bot.name
+  const has = useHasPicture(bot), look = faceIn(face.value ?? ""), called = name.value ?? bot.name
   return <section className="its-face">
-    <header><button type="button" className="face-button" aria-expanded={open} aria-label={`Change ${bot.name}’s face`} title="Change the face" onClick={() => setOpen(!open)}><Face bot={{ id: bot.id, name: called, face: look }} size="large" /></button>
+    <header><button type="button" className="face-button" aria-expanded={open} aria-label={`Change ${bot.name}’s face`} title="Change the face" onClick={() => setOpen(!open)}><Face bot={{ ...bot, name: called, face: look }} size="large" moves /></button>
       <h3 className="unseen">{bot.name}</h3>
       <form onSubmit={(e) => { e.preventDefault(); if (name.edit && called.trim()) void save(`${bot.id} name`) }}><input ref={input} className="input bare" aria-label="Name" value={called} maxLength={most.name} autoComplete="off" onChange={(e) => type(`${bot.id} name`, e.target.value)} /></form></header>
-    <Slide open={open}>{() => <><Faces name={called} face={look ?? { shape: "letter", color: "iris" }} onChoose={(l) => choose(`${bot.id} face`, faceAs(l))} />{face.edit?.why && <p className="problem small" role="alert">{face.edit.why}</p>}</>}</Slide>
+    <Slide open={open}>{() => <><OwnPicture bot={bot} />{!has && <Faces name={called} face={look ?? { shape: "letter", color: "iris" }} onChoose={(l) => choose(`${bot.id} face`, faceAs(l))} />}{face.edit?.why && <p className="problem small" role="alert">{face.edit.why}</p>}</>}</Slide>
     <Fate of={`${bot.id} name`} over={called.trim() ? 0 : 1} onSaved={() => input.current?.focus()} />
   </section>
 }

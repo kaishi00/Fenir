@@ -2,7 +2,7 @@
    sleeps, or has nothing to do in a small place, is a still picture, and none of this runs for it. */
 .face:has(> :is(svg, img)) { overflow: hidden; }
 .face > :is(svg, img) { display: block; width: 100%; height: 100%; }
-.face[data-does="idle"] > img { filter: saturate(0.75) brightness(0.82); }
+.face[data-does="idle"]:not(.own-picture) > img { filter: saturate(0.75) brightness(0.82); }
 .face :is(.head, .eyes, .look, .arm, .tail, .beam, .flame, .bloom) { transform-box: view-box; }
 .face :is(.call, .beat) { transform-box: fill-box; transform-origin: 50% 50%; }
 .face .head { transform-origin: 100px 170px; }
