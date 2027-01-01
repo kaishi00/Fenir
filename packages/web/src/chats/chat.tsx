@@ -4,7 +4,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type R
 import { Icon } from "../icon.tsx"
 import { calm, move, rise } from "../motion.ts"
 import { go, pathOf } from "../places.ts"
-import { keepSpot, takeSpot } from "../frame/tabs.ts"
+import { keepSpot, spotOf } from "../frame/tabs.ts"
 import { useStore } from "../store.ts"
 import { toNew } from "./back.ts"
 import { InChat } from "./codes.tsx"
@@ -24,8 +24,8 @@ import { firstWord, letGo, sentAt } from "./send.ts"
 import { dayOf, sameDay } from "./when.ts"
 
 const step = 50
-/** Where someone was reading: that message, so far from the top. `top`: the first one that was drawn, `last`: the newest. */
-type Spot = { row: string; y: number; top: string | undefined; last: string | undefined }
+/** Where someone was reading: that message, so far from the top. `top`: the first one that was drawn, `last`: the newest. `fresh`: whether there was something new that they hadn't seen. */
+type Spot = { row: string; y: number; top: string | undefined; last: string | undefined; fresh: boolean }
 /** Whether it was deleted, or was never this person's. */
 export const useGone = (id: string | undefined): boolean => {
   const none = useStore(missing, (m) => id !== undefined && m.includes(id)), deleted = useStore(app, (a) => id !== undefined && a.data.gone.includes(id))
@@ -57,7 +57,7 @@ export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
   // More of what is saved first, and then from the server.
   // `top`: the first one drawn. It stays that when new ones come, so that nobody loses the one they are reading.
   // Only once the chat is loaded: one's own message can be there sooner, and what was said before it isn't further up.
-  const [spot] = useState(() => takeSpot<Spot>({ id: "chat", chat: id }))
+  const [spot] = useState(() => spotOf<Spot>({ id: "chat", chat: id }))
   const [top, setTop] = useState(spot?.top), [wants, setWants] = useState(false), at = all.findIndex((m) => m.id === top), from = at < 0 ? Math.max(0, all.length - step) : at, up = from > 0 || !!next
   const show = () => setTop(all[Math.max(0, from - step)]!.id), more = () => { if (from > 0) show(); else if (next) { setWants(true); void older(id) } }
   useLayoutEffect(() => {
@@ -144,8 +144,9 @@ function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: str
   const first = useRef(top)
   first.current = top
   const end = useRef(true), reading = useRef<{ row: Element; y: number }>(undefined), was = useRef<{ id: string; last: string | undefined; sent: string | undefined }>(undefined)
-  const [fresh, setFresh] = useState(false), load = useRef(more), dock = useRef<HTMLButtonElement>(null)
+  const [fresh, draw] = useState(false), isFresh = useRef(false), load = useRef(more), dock = useRef<HTMLButtonElement>(null)
   load.current = more
+  const setFresh = (is: boolean) => { isFresh.current = is; draw(is) }
   const scroller = () => flow.current?.closest<HTMLElement>(".scroll")
   const remember = () => {
     const s = scroller()
@@ -153,7 +154,9 @@ function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: str
     const top = s.getBoundingClientRect().top, rows = s.getElementsByClassName("row")
     let low = 0, high = rows.length - 1
     while (low < high) { const mid = (low + high) >> 1; if (rows[mid]!.getBoundingClientRect().bottom > top) high = mid; else low = mid + 1 }
-    reading.current = rows[low] && { row: rows[low]!, y: rows[low]!.getBoundingClientRect().top - top }
+    const row = rows[low] as HTMLElement | undefined, r = row && { row, y: row.getBoundingClientRect().top - top }
+    reading.current = r
+    keepSpot({ id: "chat", chat: id }, !end.current && r?.row.dataset.row ? { row: r.row.dataset.row, y: r.y, top: first.current, last: was.current?.last, fresh: isFresh.current } satisfies Spot : undefined)
   }
   const settle = () => {
     const s = scroller(), r = reading.current
@@ -169,7 +172,7 @@ function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: str
       const row = spot && s.querySelector(`[data-row="${CSS.escape(spot.row)}"]`)
       end.current = !row
       if (row) reading.current = { row, y: spot.y }
-      setFresh(!!row && spot.last !== last)
+      setFresh(!!row && (spot.fresh || spot.last !== last))
     }
     const mine = !!before && sent !== undefined && sent !== before.sent, top = s.scrollTop
     if (mine) end.current = true
@@ -209,8 +212,6 @@ function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: str
     return () => {
       sized.disconnect()
       s.removeEventListener("scroll", scrolled)
-      const r = reading.current, row = (r?.row as HTMLElement | undefined)?.dataset.row
-      if (!end.current && r && row) keepSpot({ id: "chat", chat: id }, { row, y: r.y, top: first.current, last: was.current?.last } satisfies Spot)
     }
   }, [id])
   useLayoutEffect(() => { if (fresh) rise(dock.current) }, [fresh])

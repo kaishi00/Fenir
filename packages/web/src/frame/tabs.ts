@@ -97,12 +97,14 @@ export function closeGone(gone: (p: Place) => boolean, to: Place): void {
   work.set(w)
   if (keyOf(placeIn(now())) !== before) go(placeIn(now()))
 }
-/** What was made on that page stands there now. */
+/** That stands there now instead. If it is open elsewhere already, it is shown there, and this one closes. */
 export function become(from: Place, to: Place): void {
   const w = work.get(), f = find(from, w)
   if (!f) return
-  if (f.pane === w.on && f.at === now().at) go(to)
-  else work.set(change(w, f.pane, { tabs: w.panes[f.pane]!.tabs.with(f.at, to) }))
+  const here = f.pane === w.on && f.at === now().at
+  if (find(to, w)) work.set(without(w, f.pane, f.at))
+  if (here) go(to)
+  else if (!find(to, w)) work.set(change(w, f.pane, { tabs: w.panes[f.pane]!.tabs.with(f.at, to) }))
 }
 elsewhere.open = (p) => { if (onPhone()) return false; openIn(p, "tab"); return true }
 
@@ -146,8 +148,19 @@ export function forgetOpen(): void {
   try { sessionStorage.removeItem(name) } catch { /* not allowed */ }
 }
 
-/** Where one was reading in what is open but out of sight. */
+/** Where one is reading in what is open. It is kept all the time, since what moves to another page is drawn there before it is gone here. */
 const read = new Map<string, unknown>()
-export const keepSpot = (p: Place, spot: unknown): void => { if (find(p)) read.set(keyOf(p), spot) }
-export const takeSpot = <T,>(p: Place): T | undefined => { const spot = read.get(keyOf(p)) as T | undefined; read.delete(keyOf(p)); return spot }
-work.on(() => { for (const k of read.keys()) if (!work.get().panes.some((p) => p.tabs.some((t) => keyOf(t) === k))) read.delete(k) })
+export const keepSpot = (p: Place, spot: unknown): void => { if (spot !== undefined && find(p)) read.set(pathOf(p), spot); else read.delete(pathOf(p)) }
+export const spotOf = <T,>(p: Place): T | undefined => read.get(pathOf(p)) as T | undefined
+work.on(() => { for (const k of read.keys()) if (!work.get().panes.some((p) => p.tabs.some((t) => pathOf(t) === k))) read.delete(k) })
+
+/** After something closed or opened: the focus goes to the page used last, where nothing there took it. `always`: also if something has it. */
+export function focusPage(always = false): void {
+  requestAnimationFrame(() => {
+    if (!always && document.activeElement !== document.body) return
+    const page = document.querySelector(".page[data-on]"), e = page?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], .composer textarea') ?? page?.querySelector<HTMLElement>(".scroll")
+    if (!e) return
+    if (e.matches(".scroll:not([tabindex])")) { e.tabIndex = -1; e.addEventListener("blur", () => e.removeAttribute("tabindex"), { once: true }) }
+    e.focus({ preventScroll: true })
+  })
+}

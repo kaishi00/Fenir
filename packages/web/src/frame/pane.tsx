@@ -23,7 +23,7 @@ import { Home } from "./home.tsx"
 import type { Panels } from "./panels.ts"
 import { useName } from "./named.tsx"
 import { Tabs } from "./tabbar.tsx"
-import { keepSpot, keyOf, placeIn, takeSpot, use, type Pane as Open } from "./tabs.ts"
+import { keepSpot, keyOf, placeIn, spotOf, use, type Pane as Open } from "./tabs.ts"
 import { Top } from "./top.tsx"
 
 /** How deep a page lies: what opens from another comes in from the right, and going back leads left. */
@@ -35,13 +35,13 @@ export const botOf = (a: App, p: Place) => (p.id === "chat" ? a.data.bots[chatIn
 export function Pane({ of, nr, on, two, tabbed, me, panel, told }: { of: Open; nr: number; on: boolean; two: boolean; tabbed: boolean; me: Me; panel: Panels["open"]; told: ReactNode }) {
   const now = placeIn(of), chatId = now.id === "chat" ? now.chat : undefined
   const chat = useStore(app, (a) => (chatId ? chatIn(a, chatId) : undefined)), bot = useStore(app, (a) => (chat ? a.data.bots[chat.bot] : undefined)), its = useStore(app, (a) => botOf(a, now))
-  const all = useRef<HTMLDivElement>(null), page = useRef<HTMLDivElement>(null), was = useRef({ now, of, top: 0 })
+  const all = useRef<HTMLDivElement>(null), page = useRef<HTMLDivElement>(null), was = useRef<{ now: Place; of: Open }>(undefined)
   useLayoutEffect(() => {
     const before = was.current
-    was.current = { now, of, top: page.current!.scrollTop }
-    if (before.now === now) return
-    if (before.now.id !== "chat") keepSpot(before.now, before.top)
-    if (now.id !== "chat") page.current!.scrollTop = takeSpot<number>(now) ?? 0
+    was.current = { now, of }
+    if (before?.now === now) return
+    if (now.id !== "chat") page.current!.scrollTop = spotOf<number>(now) ?? 0
+    if (!before) return
     if (now.id === "settings" && before.now.id === "settings") return
     // Another tab comes from where it stands.
     const from = of.tabs.findIndex((t) => keyOf(t) === keyOf(before.now))
@@ -49,7 +49,7 @@ export function Pane({ of, nr, on, two, tabbed, me, panel, told }: { of: Open; n
   })
   useLayoutEffect(() => { if (two) move(all.current, [{ transform: `translateX(${(nr ? 60 : -60) * forward()}px)` }, { transform: "none" }], 300) }, [])
   /** Further down, the face in the header gets small, so that nothing is read past it. */
-  const small = () => { const p = page.current!; was.current.top = p.scrollTop; all.current!.toggleAttribute("data-down", p.scrollTop > 4) }
+  const small = () => { const p = page.current!; if (now.id !== "chat") keepSpot(now, p.scrollTop); all.current!.toggleAttribute("data-down", p.scrollTop > 4) }
   useLayoutEffect(small)
   const gone = useGone(chatId), writes = now.id === "home" || (now.id === "chat" && !gone) || now.id === "new", wide = now.id === "home" ? "in wide-in" : "in", name = useName(now)
   return <div className="page" data-page={now.id} data-on={on ? "" : undefined} ref={all} style={its ? inColorOf(its) : undefined} {...(two ? { role: "group", "aria-label": name } : {})} onPointerDownCapture={() => use(nr)} onFocusCapture={() => use(nr)}>

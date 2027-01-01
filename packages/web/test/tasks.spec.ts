@@ -359,6 +359,30 @@ test("a task stands beside the chat that one is in and stays there, each with a 
   expect(server.asked.filter((a) => a.endsWith("/messages") && a.startsWith("POST"))).toEqual([])
 })
 
+test("a task goes back beside its chat in its own place, and comes back after loading a narrow window again", { tag: ["@task.steer", "@app.tabs"] }, async ({ page, open }) => {
+  test.skip(onPhone(page), "the task is the page there")
+  await page.setViewportSize({ width: 1500, height: 800 })
+  await open("tasks", { ...beside, path: "/files" })
+  const pages = page.locator("main > .page"), side = page.getByRole("complementary"), plumber = page.getByRole("link", { name: /Find a plumber/ })
+  await page.getByRole("link", { name: "Home", exact: true }).click({ modifiers: ["ControlOrMeta"] })
+  await plumber.click()
+  await side.getByRole("link", { name: "Open it in a tab" }).click({ button: "middle" })
+  await expect(pages.getByRole("tab")).toHaveText([/Files/, /Home/, /Find a plumber/])
+  await button(page, "Show it beside its chat").click()
+  await expect(pages.getByRole("tab")).toHaveCount(3) // the chat took the task's place, and no other
+  await expect(pages.getByRole("tab").nth(1)).toHaveText(/Home/)
+  await expect(side).toBeVisible()
+  await button(page, "Open something beside this").click()
+  await page.getByRole("menuitem").first().click()
+  await expect(pages).toHaveCount(2)
+  await page.setViewportSize({ width: 600, height: 800 })
+  await expect.poll(async () => (await side.boundingBox())!.width).toBe(600)
+  await page.reload()
+  await page.setViewportSize({ width: 1500, height: 800 })
+  await expect(pages).toHaveCount(2)
+  await expect(side.getByRole("region", { name: "Task: Find a plumber" })).toBeVisible()
+})
+
 test("the keyboard goes on where it was in the panel, and a task that is gone takes nothing more", { tag: "@task.steer" }, async ({ page, open }) => {
   test.skip(onPhone(page), "a phone shows it as a page")
   const server = await open("tasks", beside), side = page.getByRole("complementary", { name: "Task" })

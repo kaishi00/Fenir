@@ -96,8 +96,14 @@
 .many { overflow: auto hidden; }
 /* Several pages can leave no room for the panel. Then it lies over them. */
 .over { grid-template-columns: var(--list) minmax(0, 1fr) 0; }
-.over .side { position: absolute; inset: 0 0 0 auto; z-index: 8; width: var(--about); background: var(--bg); box-shadow: var(--shadow); }
+.over .side { position: absolute; inset-block: 0; inset-inline: auto 0; z-index: 8; width: var(--about); background: var(--bg); box-shadow: var(--shadow); }
 .over .about-edge { z-index: 9; }
+
+.app:has(> .told-row) { grid-template-rows: minmax(0, 1fr) auto; }
+.app:has(> .told-row) > .list { grid-area: 1 / 1 / 3; }
+.app:has(> .told-row) > .pages { grid-area: 1 / 2; }
+.app:not(.over):has(> .told-row) > .side { grid-area: 1 / 3 / 3; }
+.told-row { grid-area: 2 / 2; padding-inline: 28px; }
 
 /* The tabs stand on the header that they belong to, and the open one is a piece of it. */
 .tabs { flex: none; display: flex; align-items: center; height: 42px; padding: 6px 8px 0; }

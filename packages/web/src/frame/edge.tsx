@@ -37,7 +37,7 @@ export function SplitEdge({ all, nr, of }: { all: RefObject<HTMLElement | null>;
   useEffect(() => {
     const [one, two] = pages().slice(nr), look = () => setAt({ start: forward() > 0 ? two!.offsetLeft : all.current!.clientWidth - one!.offsetLeft, width: one!.offsetWidth, both: one!.offsetWidth + two!.offsetWidth }), sized = new ResizeObserver(look)
     look()
-    sized.observe(one!); sized.observe(two!)
+    for (const p of pages()) sized.observe(p) // one further off can move them without making them wider
     return () => sized.disconnect()
   }, [panes, nr])
   const { start, width, both } = at, least = Math.min(chatLeast, both / 2)

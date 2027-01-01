@@ -8,7 +8,7 @@ import { go, pathOf, type Place } from "../places.ts"
 import { store, useStore } from "../store.ts"
 import { forward, say } from "../words.ts"
 import { Before, useName } from "./named.tsx"
-import { find, openIn, work } from "./tabs.ts"
+import { find, focusPage, openIn, work } from "./tabs.ts"
 
 type Asked = { kind: "place"; from: HTMLElement; place: Place } | { kind: "tab" | "after"; from: HTMLElement }
 const asked = store<Asked | undefined>(undefined)
@@ -41,7 +41,7 @@ function Shown({ asked: a }: { asked: Asked }) {
     return () => { removeEventListener("pointerdown", outside, true); removeEventListener("resize", outside) }
   })
   const label = a.kind === "place" ? say("Ways to open it") : a.kind === "tab" ? say("Open in a new tab") : say("Open beside this")
-  const choose = (f: () => void) => { close(false); f() }
+  const choose = (f: () => void) => { close(false); f(); focusPage() }
   return <div className="menu open-menu" ref={menu} role="menu" aria-label={label} onKeyDown={(e) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true) } else if (e.key === "Tab") close(true); else through(e, "button", "", () => {})
   }}>

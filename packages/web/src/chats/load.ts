@@ -1,9 +1,8 @@
 // Loads what the updates don't bring: the lists, a chat's messages and the models. What is on the screen goes first.
 import { isId, list, object, parseBots, parseChat, parseChats, parseMessages, parseNext, parseModels } from "@fenir/protocol"
 import { look } from "../me.ts"
-import { forTab, linkTo } from "../places.ts"
-import { onPhone } from "../motion.ts"
-import { openTask, resize } from "../frame/panels.ts"
+import { linkTo } from "../places.ts"
+import { resize } from "../frame/panels.ts"
 import { comeBack, forgetOpen } from "../frame/tabs.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { store } from "../store.ts"
@@ -82,8 +81,8 @@ export const target = store<{ chat: string; message: string } | undefined>(undef
 const [, inChat, wanted] = /^\/chat\/([^/#]+)#(.+)$/.exec(location.pathname + location.hash) ?? []
 if (inChat && isId(wanted)) { target.set({ chat: inChat, message: wanted }); history.replaceState(null, "", location.pathname) }
 export const linkToMessage = (chat: string, message: string | null) => {
-  const link = linkTo({ id: "chat", chat })
-  return { ...link, href: message === null ? link.href : `${link.href}#${message}`, onClick: (e: Parameters<typeof link.onClick>[0]) => { if (message !== null && !e.shiftKey) target.set({ chat, message }); link.onClick(e) }, onAuxClick: (e: Parameters<typeof link.onClick>[0]) => { if (message !== null && forTab(e)) target.set({ chat, message }); link.onAuxClick(e) } }
+  const link = linkTo({ id: "chat", chat }), here = (e: { defaultPrevented: boolean }) => { if (message !== null && e.defaultPrevented) target.set({ chat, message }) } // not if the browser opens it
+  return { ...link, href: message === null ? link.href : `${link.href}#${message}`, onClick: (e: Parameters<typeof link.onClick>[0]) => { link.onClick(e); here(e) }, onAuxClick: (e: Parameters<typeof link.onClick>[0]) => { link.onAuxClick(e); here(e) } }
 }
 export function older(chat: string): Promise<void> {
   const page = async (first: boolean): Promise<void> => {
@@ -192,6 +191,6 @@ onUpdate((u) => {
 line.on(() => { if (line.get().on) { tries = 0; void bring() } })
 
 /** What was open in this window. */
-export function openAgain(person: string): void { const task = comeBack(person); if (task && !onPhone()) openTask(task) }
+export function openAgain(person: string): void { const task = comeBack(person); if (task) resize({ open: "task", task }, false) }
 export function begin(): void { opened = Date.now(); modelsOld = true; void start(); for (const c of shown) void messages(c) }
 export function end(): void { stop(); clearTimeout(retry); missing.set([]); taskPages.set({}); left.set(""); target.set(undefined); loading.set([]); running.clear(); failed.clear(); missed.clear(); resize({ open: "", task: undefined }, false); forgetOpen() }

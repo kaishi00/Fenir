@@ -7,14 +7,14 @@ import { loading } from "../chats/load.ts"
 import { app, chatIn } from "../chats/state.ts"
 import { isOpen, needsYou, useTasks } from "../chats/tasks.tsx"
 import { Icon } from "../icon.tsx"
-import { go, linkTo, type Place } from "../places.ts"
+import { linkTo, type Place } from "../places.ts"
 import { Sign, Status } from "../status.tsx"
 import { useStore } from "../store.ts"
 import { dateOf } from "../chats/when.ts"
 import { say } from "../words.ts"
 import { ToSplit } from "./openmenu.tsx"
 import { openTask, resize, type Panels } from "./panels.ts"
-import { closeGone } from "./tabs.ts"
+import { become } from "./tabs.ts"
 
 type Known = ReturnType<typeof chatIn>
 /** What is in a page's header. */
@@ -37,7 +37,7 @@ function In({ now, chat, bot, open }: { now: Place; chat: Known; bot: Parameters
     <span className="space" />
     {chat && bot?.browser && <button className="tool" data-panel="browser" aria-expanded={open === "browser"} title={say("{bot}’s browser", { bot: bot.name })} onClick={() => resize({ open: open === "browser" ? "" : "browser" }, false)}><Icon name="globe" /><span className="unseen">{say("{bot}’s browser", { bot: bot.name })}</span></button>}
     {chat && bot && <ItsTasks bot={bot.id} open={open === "tasks"} />}
-    {from !== undefined && <button className="tool with-room" title={say("Show it beside its chat")} onClick={() => { const { id } = chat!; closeGone((p) => p.id === "chat" && p.chat === id, { id: "chat", chat: from }); go({ id: "chat", chat: from }); openTask(id) }}><Icon name="beside" /><span className="unseen">{say("Show it beside its chat")}</span></button>}
+    {from !== undefined && <button className="tool with-room" title={say("Show it beside its chat")} onClick={() => { const { id } = chat!; become({ id: "chat", chat: id }, { id: "chat", chat: from }); openTask(id) }}><Icon name="beside" /><span className="unseen">{say("Show it beside its chat")}</span></button>}
     {chat && <button className="button quiet-button" data-panel="profile" aria-expanded={open === "profile"} title={say("About this chat (Ctrl Alt B)")} onClick={() => resize({ open: open === "profile" ? "" : "profile" }, false)}>{say("Profile", "what there is to know about a chat and its bot")}</button>}</>
 }
 /** Opens them beside the chat, and says how many are open. */

@@ -36,6 +36,7 @@ function useNarrow(of: React.RefObject<HTMLElement | null>): boolean {
   }, [of])
   return narrow
 }
+const shows = (e: Element) => e.getClientRects().length > 0
 /** The list of them, and the one that is open. Where both don't fit, there is only the list until one is picked. */
 export function Settings({ tab, me }: { tab: string | undefined; me: Me }) {
   const all = useRef<HTMLDivElement>(null), page = useRef<HTMLDivElement>(null), was = useRef(tab), narrow = useNarrow(all), shown = tabs.find((t) => t.id === tab) ?? tabs[0]!, Page = pages[shown.id]
@@ -51,7 +52,7 @@ export function Settings({ tab, me }: { tab: string | undefined; me: Me }) {
   // In a window that gets narrower or wider, what had the focus can be in the one that no longer fits. It goes on in the other.
   const left = (e: FocusEvent<HTMLElement>) => {
     const part = e.target.closest(".set-back, .set-list, .set-page"), both = e.currentTarget
-    if (part?.isConnected && !part.checkVisibility()) requestAnimationFrame(() => { if (document.activeElement === document.body) [...both.querySelectorAll<HTMLElement>(`.set-back, [data-tab="${shown.id}"]`)].find((x) => x.checkVisibility())?.focus({ preventScroll: true }) })
+    if (part?.isConnected && !shows(part)) requestAnimationFrame(() => { if (document.activeElement === document.body) [...both.querySelectorAll<HTMLElement>(`.set-back, [data-tab="${shown.id}"]`)].find(shows)?.focus({ preventScroll: true }) })
   }
   return <div className={`set${tab ? " deep" : ""}`} onBlur={left}>
     <div className="set-list" ref={all}>

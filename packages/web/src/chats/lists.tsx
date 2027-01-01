@@ -64,7 +64,7 @@ export function Beside({ now }: { now: Place }) {
   </>
 }
 /** The ways to open it, which a right click on it shows too. */
-const More = ({ name }: { name: string }) => <button type="button" className="tool row-more" tabIndex={-1} title={say("Ways to open it")} aria-haspopup="menu" onClick={(e) => { const row = e.currentTarget.previousElementSibling as HTMLAnchorElement; openMenu({ kind: "place", from: e.currentTarget, place: placeOf(row.pathname) }) }}><Icon name="more" /><span className="unseen">{say("Ways to open {title}", { title: name })}</span></button>
+const More = ({ name }: { name: string }) => <button type="button" className="tool row-more" title={say("Ways to open it")} aria-haspopup="menu" onClick={(e) => { const row = e.currentTarget.previousElementSibling as HTMLAnchorElement; openMenu({ kind: "place", from: e.currentTarget, place: placeOf(row.pathname) }) }}><Icon name="more" /><span className="unseen">{say("Ways to open {title}", { title: name })}</span></button>
 function Session({ chat, bot, chosen }: { chat: Chat; bot: Bot | undefined; chosen: object }) {
   const unread = useDoing(chat.id).doing === "unread"
   return <li data-glide={chat.id}><a className={`pick its${unread ? " unread" : ""}`} style={inColorOf(bot)} title={say("{session}, with {bot}", { session: titleOf(chat, bot), bot: bot?.name ?? "Fenir" })} {...linkTo({ id: "chat", chat: chat.id })} {...chosen}><Face bot={bot} size="small" /><span className="unseen">{say("With {bot}:", { bot: bot?.name ?? "Fenir" })} </span><span className="words">{titleOf(chat, bot)}</span><Status chat={chat.id} words="unseen" /></a><More name={titleOf(chat, bot)} /></li>

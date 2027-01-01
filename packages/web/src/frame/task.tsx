@@ -10,7 +10,7 @@ import { app, chatIn } from "../chats/state.ts"
 import { AboutTask, isTask } from "../chats/tasks.tsx"
 import { Icon } from "../icon.tsx"
 import { arrive } from "../motion.ts"
-import { pathOf } from "../places.ts"
+import { elsewhere, forTab, pathOf } from "../places.ts"
 import { useStore } from "../store.ts"
 import { say } from "../words.ts"
 import { openTask, resize } from "./panels.ts"
@@ -28,7 +28,7 @@ export function TaskBeside({ id, beside }: { id: string; beside: string | undefi
       {back && <button className="tool" title={back.name} onClick={back.go}><Icon name="back" /><span className="unseen">{back.name}</span></button>}
       <BusyFace bot={bot} chat={id} moves />
       <h2><button className="cut" aria-expanded={about} aria-controls="about-task" title={say("What it was asked to do, and what it may use")} onClick={() => setAbout(!about)}>{title}<Icon name="down" size={16} /></button></h2>
-      <a className="tool" title={say("Open it in a tab")} href={pathOf({ id: "chat", chat: id })} onClick={(e) => { if (e.shiftKey) return; e.preventDefault(); openIn({ id: "chat", chat: id }, "tab") }}><Icon name="out" size={19} /><span className="unseen">{say("Open it in a tab")}</span></a>
+      <a className="tool" title={say("Open it in a tab")} href={pathOf({ id: "chat", chat: id })} onClick={(e) => { if (e.shiftKey) return; e.preventDefault(); openIn({ id: "chat", chat: id }, "tab") }} onAuxClick={(e) => { if (forTab(e) && elsewhere.open({ id: "chat", chat: id })) e.preventDefault() }}><Icon name="out" size={19} /><span className="unseen">{say("Open it in a tab")}</span></a>
       <button className="tool" title={say("Close", "a button")} onClick={() => resize({ open: "" }, false)}><Icon name="close" /><span className="unseen">{say("Close the task")}</span></button>
     </header>
     <Slide open={about} id="about-task">{() => <div className="about">{chat && isTask(chat) && <AboutTask chat={chat} />}</div>}</Slide>

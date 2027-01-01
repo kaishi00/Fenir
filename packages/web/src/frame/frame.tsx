@@ -59,9 +59,11 @@ export function Frame({ me }: { me: Me }) {
     <List me={me} now={now} />
     <ListEdge />
     <main className={!two ? "pages" : panes.length > 2 ? "pages pair many" : "pages pair"} data-page={now.id} inert={covered} ref={all} style={two ? { gridTemplateColumns: panes.map((p) => `minmax(min(340px, 50%), ${p.part}fr)`).join(" ") } : undefined}>
-      {panes.map((p, i) => (two || i === on) && <Pane key={p.id} of={p} nr={i} on={i === on} two={two} tabbed={tabbed} me={me} panel={about && i === on ? open : ""} told={i === on && told} />)}
+      {panes.map((p, i) => (two || i === on) && <Pane key={p.id} of={p} nr={i} on={i === on} two={two} tabbed={tabbed} me={me} panel={about && i === on ? open : ""} told={!two && told} />)}
       {two && panes.slice(1).map((p, i) => <SplitEdge key={p.id} all={all} nr={i} of={placeIn(panes[i]!)} />)}
     </main>
+    {/* Of several pages none is where it belongs, so it stands under them all. */}
+    {two && <div className="told-row">{told}</div>}
     <Side open={about ? open : ""} width={aboutWidth} browser={bot ? say("{bot}’s browser", { bot: bot.name }) : ""} edge={<AboutEdge />}>{(view) => view === "task" ? task !== undefined && <TaskBeside key={task} id={task} beside={chatId} /> : chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && <BotBrowser key={chat.id} chat={chat.id} bot={bot} /> : <About key={chat.id} chat={chat} bot={bot} />)}</Side>
     <Bar now={now} covered={covered} />
     {zone && <div className={zone.line ? "drop-line" : "drop-zone"} style={zone.at} />}

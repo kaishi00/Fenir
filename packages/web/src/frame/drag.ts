@@ -40,6 +40,7 @@ export function useDrag(all: RefObject<HTMLElement | null>) {
       if (z) { e.preventDefault(); e.dataTransfer.dropEffect = "move" }
       setZone(z)
     },
+    onDragLeave: (e: DragEvent) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setZone(undefined) },
     onDropCapture: (e: DragEvent) => {
       const p = what.current, z = aim(e)
       end()

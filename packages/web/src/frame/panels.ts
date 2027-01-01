@@ -32,7 +32,7 @@ export function beside(p: Panels): boolean {
 const wide = (p: Panels) => Math.max(narrowest, Math.min(p.list || normal(), widest()))
 export const widthOf = (p: Panels) => (p.collapsed || (!p.held && ((beside(p) && innerWidth - wide(p) - aboutLeast < least()) || (work.get().panes.length > 1 && innerWidth - wide(p) < least()))) ? strip : wide(p))
 /** With several pages there can be no room left for the panel. Then it lies over them. */
-export const lies = () => work.get().panes.length > 1 && innerWidth - strip - aboutLeast < least()
+export const lies = () => !onPhone() && work.get().panes.length > 1 && innerWidth - strip - aboutLeast < least()
 /** Which width counts for what is open. */
 export const sized = (p: Panels) => (p.open === "browser" ? "browser" : p.open === "task" ? "beside" : "about")
 /** As wide as the page beside it leaves room for. */

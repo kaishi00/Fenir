@@ -11,13 +11,13 @@ import { forward, say } from "../words.ts"
 import { Before, useName } from "./named.tsx"
 import { openMenu, ToSplit } from "./openmenu.tsx"
 import { botOf } from "./pane.tsx"
-import { close, keyOf, show, type Pane } from "./tabs.ts"
+import { close, focusPage, keyOf, show, type Pane } from "./tabs.ts"
 
 export function Tabs({ of, nr }: { of: Pane; nr: number }) {
   const all = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { all.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" }) }, [of.at])
   /** The keyboard stays with the tabs when one is closed there. */
-  const shut = (at: number) => { close(nr, at); requestAnimationFrame(() => (document.querySelector<HTMLElement>('[data-on] [role="tab"][aria-selected="true"]') ?? document.querySelector<HTMLElement>("[data-on] .composer textarea"))?.focus({ preventScroll: true })) }
+  const shut = (at: number) => { close(nr, at); focusPage(true) }
   return <div className="tabs" data-pane={of.id}>
     <div className="tab-list" role="tablist" aria-label={say("Open here", "over the tabs of a page")} ref={all} onKeyDown={(e) => {
       const n = of.tabs.length, to = e.key === "ArrowRight" ? (of.at + forward() + n) % n : e.key === "ArrowLeft" ? (of.at - forward() + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : undefined
