@@ -24,6 +24,7 @@ import { useReading } from "./read.ts"
 import { resize } from "../frame/panels.ts"
 import { firstWord, letGo, sentAt } from "./send.ts"
 import { dayOf, sameDay, timeOf } from "./when.ts"
+import { lastTold } from "./work.tsx"
 
 const step = 50
 /** Where someone was reading: that message, so far from the top. `top`: the first one that was drawn, `last`: the newest. `fresh`: whether there was something new that they hadn't seen. */
@@ -138,7 +139,7 @@ function Finished({ of: m, name, here }: { of: Extract<Message, { from: "model" 
     const now = m && m.state !== "writing" ? m.id : "", before = was.current
     was.current = now
     if (before === undefined || before === now) return
-    setSaid(m && (m.state === "done" || m.state === "too-long") ? `${name}: ${plain(nameDrawings(m.text))}` : "")
+    setSaid(m && (m.state === "done" || m.state === "too-long") ? `${name}: ${plain(nameDrawings(lastTold(m)))}` : "")
   }, [m, name, here])
   return <p className="unseen" role="status" data-finished="">{said}</p>
 }

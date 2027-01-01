@@ -6,7 +6,7 @@ import { useStore } from "./store.ts"
 import { say } from "./words.ts"
 import type { Task } from "@fenir/protocol"
 import { line } from "./chats/connection.ts"
-import { app, chatIn, isUnread, type App } from "./chats/state.ts"
+import { app, chatIn, isUnread, messagesIn, type App } from "./chats/state.ts"
 
 export type Doing = "idle" | "queued" | "waiting" | "attention" | "thinking" | "writing" | "working" | "unread" | "done" | "failed" | "stopped" | "disconnected"
 export type State = { doing: Doing; words: string }
@@ -22,6 +22,8 @@ const states = {
   asks: () => steady({ doing: "attention", words: say("Asks you") }),
 }
 
+/** What it uses, in one word, where this device has the answer that it is for. */
+const uses: Record<string, () => string> = { search_web: () => say("Searching", "a chat's or task's state"), read: () => say("Reading", "a chat's or task's state"), browser: () => say("Browsing", "a chat's or task's state"), run: () => say("Running", "a chat's or task's state"), make_file: () => say("Making a file") }
 /** How a task is, whether or not anybody has looked at it. */
 export function taskSays({ state, why }: Task): State {
   if (state === "queued") return { doing: "queued", words: say("Waits its turn") }
@@ -37,6 +39,10 @@ export function stateOf(a: App, chat: string, told: boolean): State {
   const busy = mine.length > 0 || (c && (c.doing !== "nothing" || c.task?.state === "running"))
   if (busy && told) return states.lost() // it may well go on, but nobody here knows
   if (c?.doing === "asks") return states.asks()
+  if (c?.doing === "writing" || c?.doing === "thinking") {
+    const last = messagesIn(a, chat).at(-1), tool = last?.from === "model" && last.state === "writing" ? last.work?.now?.tool : undefined
+    if (typeof tool === "string") return steady({ doing: "working", words: Object.hasOwn(uses, tool) ? uses[tool]!() : say("Working", "a chat's or task's state") })
+  }
   if (c?.doing === "writing") return states.writing()
   if (c?.doing === "thinking") return states.thinking()
   if (mine.length) return states.sending()
