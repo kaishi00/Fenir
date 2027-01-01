@@ -142,13 +142,13 @@ async function save(bot: string): Promise<void> {
   if (running.has(bot)) return // it goes on with the newest one
   running.add(bot)
   const mine = whose, ask = asMe()
+  let sent = ""
   try {
     for (let g: saves.Given | undefined; (g = given.get()[bot]) && g.how !== "refused";) {
-      // Asked again, it says what there was the first time, so it doesn't undo what another device did since.
-      const again = g.was === undefined ? "" : `was=${g.was ?? ""}`
-      set(bot, g = { ...g, how: "saving", was: g.was === undefined ? app.get().data.bots[bot]?.picture?.id ?? null : g.was })
+      if (g.how !== "saving") set(bot, g = { ...g, how: "saving" })
+      sent = g.id
       const { id, made } = g
-      const said = made ? await ask("PUT", `/v1/bots/${bot}/picture?id=${id}&still=${made.still.size}${again && `&${again}`}`, await new Blob([made.still, ...(made.moving ? [made.moving] : [])]).arrayBuffer(), 600_000) : await ask("DELETE", `/v1/bots/${bot}/picture${again && `?${again}`}`)
+      const said = made ? await ask("PUT", `/v1/bots/${bot}/picture?id=${id}&still=${made.still.size}`, await new Blob([made.still, ...(made.moving ? [made.moving] : [])]).arrayBuffer(), 600_000) : await ask("DELETE", `/v1/bots/${bot}/picture?id=${id}`)
       if (mine !== whose) return
       if (made) write({ [id]: blobs[id] })
       putBots([parseBot(object(said, "answer").bot)])
@@ -160,6 +160,7 @@ async function save(bot: string): Promise<void> {
     const g = given.get()[bot]
     if (e instanceof Over || mine !== whose || !g) return
     if (e instanceof Refused && e.status === 404) set(bot, undefined) // the bot is gone
+    else if (e instanceof Refused && e.status < 500 && g.id !== sent) later = setTimeout(sendPictures) // that was about the one before
     else if (e instanceof Refused && e.status < 500) set(bot, { ...g, how: "refused", why: e.message })
     else {
       if (!(e instanceof NoAnswer || e instanceof Refused)) console.error(e)

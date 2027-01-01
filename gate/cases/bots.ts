@@ -23,7 +23,7 @@ async function withPictures(h: Household, f: (them: Household["people"]["ana"], 
   for (const { p, id } of given) {
     assert.match((await h.call(p.key, "GET", `/v1/bots/${p.bot}/picture/${id}`)).body, new RegExp(`the still of ${p.id}`))
     assert.match((await h.call(p.key, "GET", `/v1/bots/${p.bot}/picture/${id}?moving=true`)).body, new RegExp(`what moves of ${p.id}`))
-    await h.ok(p.key, "DELETE", `/v1/bots/${p.bot}/picture`)
+    await h.ok(p.key, "DELETE", `/v1/bots/${p.bot}/picture?id=${randomUUID()}`)
   }
   const bare = (x: string) => x.replace(/"n":\d+/g, "")
   assert.equal(bare(await all(h)), bare(before))
@@ -62,8 +62,9 @@ export const cases: Cases = {
     await closed(h, "PUT", `/v1/bots/${them.bot}/${rest}`, body)
   }),
   "bot-picture-remove": (h) => withPictures(h, async (them) => {
-    await others(h, async (me, p) => { if (p === them) await h.same(me.key, "DELETE", `/v1/bots/${p.bot}/picture`, `/v1/bots/${h.madeUp}/picture`) })
-    await closed(h, "DELETE", `/v1/bots/${them.bot}/picture`)
+    const rest = `picture?id=${randomUUID()}`
+    await others(h, async (me, p) => { if (p === them) await h.same(me.key, "DELETE", `/v1/bots/${p.bot}/${rest}`, `/v1/bots/${h.madeUp}/${rest}`) })
+    await closed(h, "DELETE", `/v1/bots/${them.bot}/${rest}`)
   }),
   "bot-picture": (h) => withPictures(h, async (them, id) => {
     for (const rest of ["", "?moving=true"]) {

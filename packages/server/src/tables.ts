@@ -801,4 +801,9 @@ CREATE INDEX comings_inbox ON comings (inbox) WHERE inbox = 1;
   { name: "bot-pictures", sql: `
 CREATE TABLE bot_pictures (bot TEXT PRIMARY KEY REFERENCES bots ON DELETE CASCADE, id TEXT NOT NULL, still BLOB NOT NULL, moving BLOB) STRICT;
 ` },
+  // Every time a bot's picture was given or taken away, by the ID that the app gave it, so that none is done twice.
+  { name: "bot-picture-changes", sql: `
+CREATE TABLE bot_picture_changes (bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, id TEXT NOT NULL, PRIMARY KEY (bot, id)) STRICT, WITHOUT ROWID;
+INSERT INTO bot_picture_changes (bot, id) SELECT bot, id FROM bot_pictures;
+` },
 ]
