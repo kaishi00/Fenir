@@ -40,10 +40,11 @@ export function codeTools(chats: Chats, work: Work, approvals: Approvals, tasks:
   const yes = (said: Said) => said === "once" || said === "chat" || said === "always"
   const no = (said: Said) => said === "withdrawn" ? "The person wrote something instead of a yes, or stopped this, so nothing was done. Read what they said." : "The person said no, so nothing was done. Don't try the same in another way."
   // They answered after a restart. The yes is kept for exactly these changes, and the bot carries it out in a new answer.
-  for (const kind of ["push", "merge"] as const) approvals.late(kind, (a, db, r, said) => {
+  for (const kind of ["push", "merge", "older"] as const) approvals.late(kind, (a, db, r, said) => {
     const { part, what: x } = JSON.parse(r.later!) as Later
+    const came = kind === "older" && said === "withdrawn" && db.prepare("SELECT 1 FROM copies WHERE chat = ? AND state = 'there'").get(r.chat) !== undefined
     if (yes(said)) { const { now, what } = x as { now: string; what: string }; allow(db, r.chat, what, now) }
-    db.prepare("UPDATE parts SET result = ?, failed = ? WHERE message = ? AND nr = ? AND result IS NULL").run(yes(said) ? "The person allowed it. Call this again in the same way, and it is done." : no(said), Number(!yes(said)), r.message, part)
+    db.prepare("UPDATE parts SET result = ?, failed = ? WHERE message = ? AND nr = ? AND result IS NULL").run(came ? "The newest state could be had meanwhile, so your copy is there. Call this again." : yes(said) ? "The person allowed it. Call this again in the same way, and it is done." : no(said), Number(!yes(said) && !came), r.message, part)
     tasks.goesOn(db, r.chat)
     return () => { tasks.next(a) }
   })
@@ -70,9 +71,11 @@ export function codeTools(chats: Chats, work: Work, approvals: Approvals, tasks:
         const before = await work.ready(a, chat, signal), say = (text: string, failed = false) => ({ text: [before, text].filter(Boolean).join("\n\n"), ...(failed ? { failed: true as const } : {}) })
         const r = work.repository(a, work.of(a, chat)!.repository!), base = `origin/${r.base}`
         if (input.do === "update") {
-          const { behind, also } = await work.update(a, chat, signal), its = (o: { chat: string }) => `"${untagged(titled(chats.open(a), o.chat).title)}"`
-          return say([behind ? `${base} is there, with ${commits(behind)} that you don't have. Merge it when you need them.` : `You have all that is in ${base}.`,
-            ...also.map((o) => (o.behind ? `${o.branch} is there, with ${commits(o.behind)} of ${its(o)} that you don't have${o.open ? ". It still works on them" : ""}.` : `You have all that ${its(o)} did.`))].join("\n"))
+          const { behind, also, older, apart } = await work.update(a, chat, signal), its = (o: { chat: string }) => `"${untagged(titled(chats.open(a), o.chat).title)}"`
+          return say([behind ? `${base} is there, with ${commits(behind)} that you don't have. Merge it when you need them.` : older ? "" : `You have all that is in ${base}.`,
+            ...(older ? [`The newest state of ${r.base} can't be had now (${untagged(older)}), so ${base} can be older. Try again later, and if your work ends before that, tell the person.`] : []),
+            ...(apart ? [`${apart.branch} is what its address has. ${apart.behind ? `You don't have ${commits(apart.behind)} of it, and they don't` : "You have all of it. It doesn't"} go together with what the person's folder has in ${untagged(apart.files.slice(0, 20).join(", "))}.${apart.behind ? " Merge it, and keep what both are for." : ""}`] : []),
+            ...also.map((o) => (o.behind ? `${o.branch} is there, with ${commits(o.behind)} of ${its(o)} that you don't have${o.open ? ". It still works on them" : ""}.` : `You have all that ${its(o)} did.`))].filter(Boolean).join("\n"))
         }
         const how = wanted[String(input.do)]
         if (!how) throw new Refused('"do" has to be update, push, pull_request or merge.')

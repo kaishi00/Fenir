@@ -64,6 +64,16 @@ test("whoever may not push gets the changes as a file, and nothing that would be
   await expect(file).toHaveAttribute("href", `/v1/tasks/chat-3/patch?now=${s.has.now}`)
 })
 
+test("a task whose newest code can't be had says why, and begins from older code only after a press", async ({ page, open }) => {
+  const s = await coding(page, open)
+  await s.did([{ kind: "approval", id: "approval-1", of: "older", value: kitchen.remote!, title: "The newest state of main in kitchen can’t be had now. Begin from an older one?", command: "Could not resolve host github.com\n\nThe newest that is here ends with: Offer tea", may: ["once"], answer: "open" }], true)
+  const card = page.getByRole("group", { name: /asks first/ })
+  await expect(card).toContainText("Could not resolve host github.com")
+  await expect(card).toContainText(`The newest is at ${kitchen.remote}`)
+  await expect(card.getByRole("button", { name: "Don’t begin" })).toBeVisible()
+  await expect(card.getByRole("button", { name: "Begin anyway" })).toBeVisible()
+})
+
 test("an answer says which files it changed, and a push waits for a yes that says where to", { tag: "@code.push" }, async ({ page, open }) => {
   const s = await coding(page, open)
   await s.did([{ kind: "edited", files: ["src/pages/tea.ts", "a/b.md", "c.md", "d.md"] }, { kind: "approval", id: "approval-1", of: "push", value: kitchen.remote!, title: "Fenir wants to push its changes to kitchen.", command: "Offer more tea", may: ["once", "always"], answer: "open" }], true)
