@@ -48,6 +48,31 @@ async function home(t: TestContext, o: Parameters<typeof app>[1] = {}) {
 }
 const pieces = (text: string, n: number) => { const b = Buffer.from(text), size = Math.ceil(b.length / n); return Array.from({ length: n }, (_, i) => ({ at: i * size, bytes: b.subarray(i * size, (i + 1) * size) })) }
 
+test("several tasks for one thing get a file with the person's words, and it goes with them", { tags: ["file.read", "task.send-together"] }, async (t) => {
+  const h = await home(t), chat = await h.open(), db = h.a.db(h.ana), group = randomUUID(), tasks: string[] = []
+  db.prepare("INSERT INTO together (id, chat, next) VALUES (?, ?, 'Tell them')").run(group, chat)
+  for (const title of ["One", "Two"]) {
+    const id = randomUUID()
+    await h.a.ok(h.ana, "POST", "/v1/tasks", { id, from: chat, title, goal: "say Ready" })
+    await until("its end", async () => (await h.a.ok(h.ana, "GET", `/v1/chats/${id}`)).chat.task.ended !== null)
+    tasks.push(id)
+  }
+  db.prepare("UPDATE tasks SET together = ?").run(group)
+  db.prepare("UPDATE chats SET parent = ? WHERE id = ?").run(tasks[0]!, tasks[1]!) // as a helper of the first
+  const file = await h.add("colours.txt", "Blue, not green"), to = tasks.map((task) => ({ task, id: randomUUID() })), send = (files: string[]) => h.a.call(h.ana, "POST", `/v1/groups/${group}/messages`, { text: "say Seen", to, files })
+  const first = await send([file]), again = await send([file])
+  assert.equal(first.status, 200, JSON.stringify(first.body))
+  assert.equal(again.status, 200)
+  assert.equal((await send([])).status, 409)
+  for (const task of tasks) {
+    await until("its answer", async () => (await h.a.messages(h.ana, task)).at(-1)!.from === "model" && h.a.ai.notes.some((n) => n.join().includes("Blue, not green")))
+    assert.deepEqual((await h.said(task)).map((m) => [m.text, m.files!.map((f) => f.name)]), [["say Seen", ["colours.txt"]]])
+  }
+  assert.ok(h.onDisk().length)
+  await h.a.ok(h.ana, "DELETE", `/v1/chats/${chat}`)
+  await until("no file", () => !h.onDisk().length)
+})
+
 describe("adding", { tags: ["file.add"] }, () => {
   test("it is whole, and there once, whatever breaks at any piece", async (t) => {
     const h = await home(t), text = "Every line of this has to be here, once.\n".repeat(40), all = pieces(text, 5)
@@ -223,6 +248,27 @@ describe("a message with files", { tags: ["file.add"] }, () => {
     go.resolve()
     const m = await h.a.answered(h.ana, chat)
     assert.deepEqual(parseSteps(await h.a.ok(h.ana, "GET", `/v1/chats/${chat}/messages/${m.id}/steps`)).filter((s) => s.kind === "thought"), [])
+  })
+  test("nor do the older steps in short that quote it stay, also if it is deleted while they are written", { tags: ["chat.long-answer"] }, async (t) => {
+    const h = await home(t, { small: 6000, tools: [{ name: "look", description: "Looks something up.", input: { type: "object", properties: {} }, run: async () => ({ text: `Found. ${"More words. ".repeat(700)}` }) }] }), chat = await h.open(), { ai } = h.a
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${chat}`, { model: { ...model, model: "stand-in-small" } })
+    const shortens = (r: (typeof ai.asked)[number]) => JSON.stringify(r.messages).includes("are about to be taken out"), plain = ai.ask, db = () => h.a.db(h.ana).prepare("SELECT text FROM shorter").all().map((r) => r.text)
+    let meanwhile = async () => {}
+    ai.ask = async function (r) { const said = await plain.call(this, r); if (!shortens(r) || "wait" in said) return said; await meanwhile(); return { ...said, text: `${said.text}. The marigold` } }
+    const ask = async (id: string) => { await h.send(chat, "use look 2 {} // say Done", [id]); return h.a.answered(h.ana, chat) }
+
+    const first = await h.add("one.txt", "The marigold"), one = await ask(first)
+    assert.deepEqual([one.state, db().length], ["done", 1])
+    assert.match(String(db()[0]), /marigold/)
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${first}`)
+    assert.deepEqual(db(), [])
+
+    const second = await h.add("two.txt", "The marigold"), from = ai.asked.length
+    meanwhile = async () => { meanwhile = async () => {}; await h.a.ok(h.ana, "DELETE", `/v1/files/${second}`) }
+    await ask(second)
+    const after = ai.asked.slice(from), at = after.findIndex(shortens)
+    assert.ok(at >= 0 && after.length > at + 1)
+    assert.doesNotMatch(JSON.stringify(after[at + 1]), /marigold/)
   })
   test("if its file is deleted, nothing is sent until the person says so", async (t) => {
     const h = await waits(t)

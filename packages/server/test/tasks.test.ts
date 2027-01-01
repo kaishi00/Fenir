@@ -62,7 +62,7 @@ describe("a task", { tags: ["task.run"] }, () => {
     assert.deepEqual(await reports(), [[task, "done", "All three are noted"]])
     const [first] = a.ai.asked
     assert.ok(first!.system.includes("use note 3") && !first!.system.includes("walnuts") && !first!.system.includes("Tavira"))
-    assert.deepEqual(first!.tools.map((x) => x.name), ["note", "end_task"])
+    assert.deepEqual(first!.tools.map((x) => x.name), ["note", "end_task", "start_helper", "others"])
     // It isn't a session, but a list of its own has it.
     assert.ok(!(await a.ok(ana, "GET", "/v1/chats")).chats.some((c: Chat) => c.id === task))
     assert.deepEqual((await a.ok(ana, "GET", "/v1/tasks?words=THREE%20noted")).tasks.map((c: Chat) => c.id), [task])
@@ -183,7 +183,7 @@ describe("a task", { tags: ["task.run"] }, () => {
     await until("its request", () => a.ai.asked.some((r) => r.system.includes("# The task")))
     const own = a.ai.asked.find((r) => r.system.includes("# The task"))!
     assert.match(own.system, /in their own words\n\n<person>\nPlease look into the boiler\n<\/person>\nThey sent this on \w+, \w+ \d+, \d+ at [^\n]+ \(UTC\)\.$/, "and when, since \"tomorrow\" counts from there")
-    assert.deepEqual([own.tools.map((x) => x.name), a.ai.asked[0]!.tools.map((x) => x.name)], [["note", "end_task"], ["note", "start_task", "tasks"]])
+    assert.deepEqual([own.tools.map((x) => x.name), a.ai.asked[0]!.tools.map((x) => x.name)], [["note", "end_task", "start_helper", "others"], ["note", "start_task", "tasks"]])
     const use = async (input: object) => { a.ai.next.push({ name: "tasks", input }); await a.send(ana, chat, "Go on"); return (await a.answered(ana, chat)).text }
     assert.equal(await use({}), `${code} running: Look into it`)
     assert.match(await use({ code }), /^t-\S+ running: Look into it\n\nIts last steps: note \(not finished\)\n\nIt has said nothing yet\.$/)

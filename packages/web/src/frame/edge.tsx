@@ -17,7 +17,7 @@ export function ListEdge() {
   const width = useListWidth(), most = useMost(widest), folded = width === strip
   return <Edge name={say("Width of the list")} className="edge" grows={1} width={width} least={strip} most={most} says={folded ? say("Collapsed", "the list beside the page") : say("{width, plural, one {# pixel} other {# pixels}}", { width })}
     to={dragTo} dropped={({ list }) => resize(panels.get().collapsed ? { list } : {})} // it opens again as wide as it was
-    step={(by) => (folded ? by > 0 && openList() : width <= narrowest && by < 0 ? turnList() : resize({ list: Math.max(narrowest, Math.min(widest(), width + by)) }))}
+    step={(by) => (folded ? by > 0 && openList() : width <= narrowest && by < 0 ? turnList() : openList(Math.max(narrowest, Math.min(widest(), width + by))))}
     press={turnList} reset={() => resize({ list: 0, collapsed: false })} />
 }
 export function AboutEdge() {

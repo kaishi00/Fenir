@@ -11,7 +11,7 @@ test("a new key takes over only once it works, and one that is refused changes n
   await page.keyboard.type("a-key-of-the-home-server")
   await page.keyboard.press("Enter")
   await expect(page.getByText("Anthropic works.")).toBeVisible()
-  const line = page.getByRole("listitem").filter({ hasText: "Anthropic" })
+  const line = page.locator(".set-page").getByRole("listitem").filter({ hasText: "Anthropic" })
   await expect(line).toContainText("Your key, ending rver")
   await expect(button(page, "Add a model account")).toBeFocused()
 
