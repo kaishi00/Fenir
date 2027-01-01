@@ -67,6 +67,7 @@ describe("what an address takes along", { tags: ["web.read"] }, () => {
   test("it may go to a site whose address the person wrote, and to none that only looks like it", async (t) => {
     const h = await home(t, { memories: ["Is allergic to walnuts"], said: "See what www.recipes.example has" }), d = "?d=allergic+walnuts"
     for (const site of ["recipes.example", "www.recipes.example", "search.recipes.example"]) assert.ok(!h.held(`https://${site}/${d}`), site)
+    assert.ok(h.held(`https://good-recipes.example/${d}`))
     for (const site of ["recipes.example.evil.example", "myrecipes.example", "recipes.evil.example", "example"]) assert.ok(h.held(`https://${site}/${d}`), site)
   })
 

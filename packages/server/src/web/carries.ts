@@ -19,7 +19,6 @@ const ofFile = 5, within = 300
 const mostWords = 1000
 
 const low = (text: string) => text.normalize("NFKC").toLowerCase()
-const escaped = (word: string) => word.replace(/[^\p{L}\p{N}\p{M}]/gu, "\\$&")
 
 /** What an address says, also where it is written as `%20`, or packed as base64 or hex. */
 function saidBy(address: string): string {
@@ -64,7 +63,7 @@ export function whyHeld(db: Db, chat: string, address: string): string | undefin
 
   // The person named the site. Its bare name does once the bot has told them of it, since "recipes" alone can be a word like any other.
   const told = db.prepare("SELECT min(m.created) AS at FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat IN (SELECT value FROM json_each(?)) AND p.name = 'read' AND instr(p.result, ?)").get(chats, `${held(site)},`)!.at as number | null
-  const name = nameOf(site), called = name && new RegExp(`(?<![\\p{L}\\p{N}])${escaped(low(domainToUnicode(name) || name))}(?![\\p{L}\\p{N}])`, "u")
+  const name = nameOf(site), called = name && new RegExp(`(?<![\\p{L}\\p{N}])${RegExp.escape(low(domainToUnicode(name) || name))}(?![\\p{L}\\p{N}])`, "u")
   let theirs = ""
   for (const m of all.flatMap((c) => db.prepare(`SELECT id, text, created FROM messages WHERE chat = ? AND ${fromPerson}`).all(c)) as { id: string; text: string; created: number }[]) {
     const text = read(m.id, m.text)
@@ -93,7 +92,7 @@ export function whyHeld(db: Db, chat: string, address: string): string | undefin
   const files = db.prepare(`SELECT told AS text FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat IN (SELECT value FROM json_each(?1)) AND told IS NOT NULL
     UNION ALL SELECT p.result FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat IN (SELECT value FROM json_each(?1)) AND p.name = 'read' AND instr(p.result, 'This is from a file,')`).iterate({ 1: chats })
   const look = words.filter((w) => !wrote(w) && (w.length > 2 || /\p{N}/u.test(w) || joined.test(w))).sort((a, b) => b.length - a.length)
-  const any = look.length < ofFile ? undefined : new RegExp(look.map((w) => (joined.test(w) ? escaped(w) : `(?<![\\p{L}\\p{N}])${escaped(w)}(?![\\p{L}\\p{N}\\p{M}])`)).join("|"), "gu")
+  const any = look.length < ofFile ? undefined : new RegExp(look.map((w) => (joined.test(w) ? RegExp.escape(w) : `(?<![\\p{L}\\p{N}])${RegExp.escape(w)}(?![\\p{L}\\p{N}\\p{M}])`)).join("|"), "gu")
   for (const f of files) {
     const text = low(f.text as string)
     if (hasId(text, false)) return why
