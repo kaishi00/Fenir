@@ -11,7 +11,8 @@ import { forgotIn } from "../memory/readable.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { openThreads } from "../threads.ts"
 import { estimate } from "../tokens.ts"
-import { known } from "../web/addresses.ts"
+import { known, near } from "../web/addresses.ts"
+import { whyHeld } from "../web/carries.ts"
 import { tidy } from "../web/open.ts"
 import { didOnWeb, pageIn, writingIn } from "../web/pages.ts"
 import type { Picture } from "./apart.ts"
@@ -39,7 +40,10 @@ export type NewLong = { kind: Kind; id?: string; bot: string; chat?: string; fil
 export type Saved = { id: string; code: string; tokens: number; pieces: number }
 
 export const codeOf = (id: string): string => `f-${id.slice(0, 8)}`
-const nothing = "There is nothing here with this code. An address is only opened if the person wrote it here, or a search or a page here gave it."
+const nothing = "There is nothing here with this code or name. A web page needs its whole address, with https:// at its beginning."
+/** The first code in what a task says to another that it can't read itself. */
+export const unreadable = (db: Db, chat: string, text: string): string | undefined => [...text.matchAll(/(?<![\w-])f-([0-9a-f]{8})(?![\w-])/g)].find(([, start]) => !db.prepare(`SELECT 1 FROM long l WHERE l.id >= ?1 AND l.id < ?1 || '~' AND l.bot = (SELECT bot FROM chats WHERE id = ?2)
+  AND (l.kind = 'file' OR l.chat IN (SELECT value FROM json_each(?3))) AND l.whole = 1 AND ${given}`).get({ 1: start!, 2: chat, 3: JSON.stringify(near(db, chat)) }))?.[0]
 export const idOf = (code: string): string | undefined => /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(code.trim())?.[1]
 
 /** Without the tags that say where it begins and ends, or that Fenir's own words are in. Never longer than before. */
@@ -63,7 +67,7 @@ function shown(r: Row, what: string, text: string, tokens: number, rest = "Cut h
 }
 
 /** `leftIn`: the tokens that the answer that is being written in a chat can still take in. `open`: opens the page at an address and saves it here, and gives its ID. */
-export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat: string) => number, now: () => number = Date.now, open?: (a: Access, chat: string, address: string, signal: AbortSignal) => Promise<string>) {
+export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat: string) => number, now: () => number = Date.now, open?: (a: Access, chat: string, address: string, signal: AbortSignal, given: boolean) => Promise<string>) {
   const threads = openThreads<Asked | Shorten, Found[] | string | null>(new URL("./worker.ts", import.meta.url))
   chats.onOpen((db) => { db.prepare("DELETE FROM long WHERE whole = 0").run() }) // the server stopped while it was saved
 
@@ -122,7 +126,7 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
   function find(db: Db, bot: string, chat: string, what: string): Row {
     const start = idOf(what), [by, value] = start === undefined ? ["l.address = ?1", what.trim()] : ["l.id >= ?1 AND l.id < ?1 || '~'", start]
     const rows = db.prepare(`SELECT l.id, l.kind, l.name, l.address, l.tokens, l.gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l
-      WHERE ${by} AND l.bot = ?2 AND (l.chat = ?3 OR l.kind = 'file') AND l.whole = 1 AND ${given} ORDER BY l.created DESC, l.rowid DESC LIMIT 2`).all({ 1: value!, 2: bot, 3: chat }) as Row[]
+      WHERE ${by} AND l.bot = ?2 AND (l.kind = 'file' OR l.chat IN (SELECT value FROM json_each(?3))) AND l.whole = 1 AND ${given} ORDER BY l.created DESC, l.rowid DESC LIMIT 2`).all({ 1: value!, 2: bot, 3: JSON.stringify(near(db, chat)) }) as Row[]
     if (rows.length === 1 || (rows.length && start === undefined)) return rows[0]!
     // A file is known by its name too, since the message that it came with can be in another chat.
     const files = db.prepare(`SELECT id, kind, name, address, tokens, gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l WHERE bot = ? AND kind = 'file' AND whole = 1 AND ${given} ORDER BY created DESC, rowid DESC`).all(bot) as Row[], low = (x: string) => short(x, 1000).toLowerCase()
@@ -166,20 +170,22 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
   }
 
   const tool: Tool = {
-    name: "read", outside: true, work: "too", looks: true, watches: (input) => /^https?:/i.test(String(input.what).trim()), // a page can change, such as that of a build
+    name: "read", outside: true, work: "too", looks: true, watches: ({ what }) => /^https?:/i.test(String(what).trim()), // a page can change, such as that of a build
+    reads: ({ what }) => typeof what === "string" && tidy(what) === undefined, // an address would be opened
     description: "Reads a web page, file or long text in pieces. With only `what`: its beginning and headings.",
     input: {
       type: "object", required: ["what"],
-      properties: { what: { type: "string", description: "A code such as f-1a2b3c4d, a file's name, or a page's address exactly as the person, a search or a page gave it" }, words: { type: "string", description: "Finds pieces with these words" }, piece: { type: "integer" } },
+      properties: { what: { type: "string", description: "A code such as f-1a2b3c4d, a file's name, or a page's whole address" }, words: { type: "string", description: "Finds pieces with these words" }, piece: { type: "integer" } },
     },
     async run(a, chat, { what, words, piece }, signal) {
       if (typeof what !== "string" || (words !== undefined && typeof words !== "string") || (piece !== undefined && !Number.isSafeInteger(piece))) throw new Refused("`what` and `words` are texts, and `piece` is a number.")
-      const db = chats.open(a), { bot } = chats.get(a, chat), address = open && known(db, chat, what)
+      const db = chats.open(a), { bot } = chats.get(a, chat), given = open && known(db, chat, what), address = given ?? (open && tidy(what)), held = given === undefined && address !== undefined && whyHeld(db, chat, address)
+      if (held) throw new Refused(held)
       if (address === undefined) find(db, bot, chat, what)
       room(a, chat)
       // A page is opened once in an answer, so reading it again there isn't waiting for it to change.
       const again = address !== undefined && pageIn(db, writingIn(db, chat), address) !== undefined
-      const r = find(db, bot, chat, address === undefined ? what : codeOf(await open!(a, chat, address, signal))), tokens = left(a, chat), did = address === undefined ? {} : { ...didOnWeb(db, writingIn(db, chat)), ...(again ? { kept: true as const } : {}) }
+      const r = find(db, bot, chat, address === undefined ? what : codeOf(await open!(a, chat, address, signal, given !== undefined))), tokens = left(a, chat), did = address === undefined ? {} : { ...didOnWeb(db, writingIn(db, chat)), ...(again ? { kept: true as const } : {}) }
       const get = db.prepare("SELECT at, heading, page, text FROM pieces WHERE long = ? AND at = ?"), one = (at: number) => get.get(r.id, at) as Found | undefined
       if (piece !== undefined) {
         const p = one(piece as number)

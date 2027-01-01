@@ -107,6 +107,33 @@ test("one that waits for others says for which, needs nobody, and begins at a pr
   await expect(theTasks(page)).toHaveAccessibleName("Tasks 3 open")
 })
 
+test("one that waits in the middle of its work says so, and goes on without the others at a press", { tag: "@task.wait" }, async ({ page, open }) => {
+  const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" ? { ...x, why: "others", waits: ["chat-7"], begun: true } : x)) as ReturnType<typeof recording>
+  await open(said, { ...beside, path: "/chat/chat-5" })
+  await expect(page.getByRole("status").filter({ hasText: "Waits for other tasks" })).toContainText("It goes on once it has heard from these: “Plan a week in Portugal”.")
+  await expect(button(page, "Begin now")).toHaveCount(0)
+  let asked = 0
+  await page.route("**/v1/tasks/chat-5/begin", (r) => { asked++; return r.fulfill({ status: 409, json: { error: "Not now." } }) })
+  await button(page, "Go on without them").click()
+  await expect(problem(page)).toHaveText("Not now.")
+  expect(asked).toBe(1)
+})
+
+for (const at of ["chat-5", "chat-7"] as const) test(`one whose helpers used up what it may use gets more there, and not with the group: in ${at === "chat-5" ? "the task" : "the helper"}`, { tag: ["@task.wait", "@task.helpers"] }, async ({ page, open }) => {
+  const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" && x.goal ? { ...x, why: "others", begun: true, waits: ["chat-7"], most: 2_000_000, used: 2_100_000, group: "group-1" }
+    : x?.task && x.id === "chat-7" ? { ...x, task: { ...x.task, from: "chat-5", state: "waiting", why: "limit", most: null, group: "group-1" } } : x)) as ReturnType<typeof recording>
+  await open(said, { ...beside, path: `/chat/${at}` })
+  if (at === "chat-7") {
+    await expect(page.getByText("The task that it helps has used all that it may use. You can allow more there.")).toBeVisible()
+    return expect(button(page, "Allow 2 million more")).toHaveCount(0)
+  }
+  await expect(page.getByText("It has used 2.1 million tokens with its helpers, and may use 2 million.")).toBeVisible()
+  let most: unknown
+  await page.route("**/v1/tasks/chat-5", (r) => { most = r.request().postDataJSON(); return r.fulfill({ status: 409, json: { error: "Not now." } }) })
+  await button(page, "Allow 2 million more").click()
+  await expect.poll(() => most).toEqual({ most: 4_100_000 })
+})
+
 test("tasks that used up what they may use together get more in the chat they belong to", { tag: "@task.wait" }, async ({ page, open }) => {
   const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" && x.goal ? { ...x, why: "limit", group: "group-1" }
     : x?.from === "fenir" && x.card?.kind === "task" && x.card.why === "person" ? { ...x, card: { kind: "limit", group: "group-1", most: 6_000_000 }, text: "The tasks for this have used all the tokens that they may use together." } : x)) as ReturnType<typeof recording>

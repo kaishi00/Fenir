@@ -67,7 +67,7 @@ test("messages wait above the message box, one is taken back, and one interrupts
 })
 
 test("what Send does first is picked in the settings, and stays", { tag: "@chat.queue" }, async ({ page, open }) => {
-  const server = await open("while-working", { ...there, path: "/settings/account" })
+  const server = await open("while-working", { ...there, path: "/settings/writing" })
   await page.getByRole("radio", { name: "Queue" }).click()
   await expect(page.getByText("Waits until the answer is done.")).toBeVisible()
   await page.goto(new URL("/chat/chat-2", page.url()).href)

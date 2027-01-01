@@ -4,11 +4,12 @@ import { randomUUID } from "node:crypto"
 import type { Task } from "@fenir/protocol"
 import type { Tool } from "./answers.ts"
 import type { Approvals, Later } from "./approvals.ts"
-import { titleFor, titleOf, type Chats } from "./chats.ts"
+import { titleFor, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { codeOf } from "./context.ts"
 import { codeOf as longCode } from "./long/store.ts"
 import { readable } from "./memory/readable.ts"
+import { named, othersTool } from "./between.ts"
 import { askedBefore, askedByPerson, markOf, readOutside } from "./outside.ts"
 import { asksToGoOn, type Says } from "./resume.ts"
 import { transaction, type Access, type Db } from "./storage.ts"
@@ -20,9 +21,10 @@ const words = (description: string) => ({ type: "string", description })
 /** The answer that is being written, which called the tool. */
 const writing = (db: Db, chat: string) => db.prepare("SELECT id, created FROM messages WHERE chat = ? AND state = 'writing'").get(chat) as { id: string; created: number }
 
-/** Only a task has it. What it says is read from the call, see `saidIn` in tasks.ts. */
-export const endTask = (chats: Chats, tasks: Pick<Tasks, "notYet">): Tool => ({
-  name: endTool, work: "only",
+const flag = (description: string) => ({ type: "boolean", description })
+/** What only tasks have. How one ends is read from the call, see `saidIn` in tasks.ts. */
+export const workTools = (chats: Chats, tasks: Tasks): Tool[] => [{
+  name: endTool, work: "only", reads: false,
   description: "Ends the task. Call it alone, in the same message as your last words, once you have seen what everything else gave. If the task had ended before and the person only asks about it, answer without this.",
   input: { type: "object", properties: { how: { type: "string", enum: ["done", "partly", "person", "nothing"], description: "done: all that was asked is done. partly: you can't do more, and something is missing. person: you can't go on without an answer from the person. nothing: only if this task says when to use it" }, left: words("With partly: what is missing, in one line") }, required: ["how"] },
   async run(a, chat, { how, left }) {
@@ -31,46 +33,61 @@ export const endTask = (chats: Chats, tasks: Pick<Tasks, "notYet">): Tool => ({
     if (how === "nothing" && !db.prepare("SELECT 1 FROM comings WHERE task = ? AND tell IN ('news', 'once') AND delivered IS NULL").get(chat)) throw new Refused("This task has to say what came of it. Use done, partly or person.")
     if (how === "partly" && (typeof left !== "string" || !left.trim() || left.length > 500)) throw new Refused('With partly, say in "left" what is missing, in one line.')
     if (Number(db.prepare("SELECT count(*) AS n FROM parts WHERE message = ?1 AND call IS NOT NULL AND nr > (SELECT max(nr) FROM parts WHERE message = ?1 AND call IS NULL)").get({ 1: id })!.n) > 1) throw new Refused("Call it alone, after you have seen what the others gave.")
+    if (how === "done" && tasks.helped(db, chat)) throw new Refused("Your helpers aren't all done, or you haven't read what came of them. Write a message without a tool, and you go on once they are.")
     const runs = how === "person" ? undefined : db.prepare("SELECT id FROM commands WHERE chat = ? AND state <> 'settled' LIMIT 1").get(chat)
     if (runs) return { text: `A command of yours hasn't ended: ${longCode(runs.id as string)}. Wait for it, or stop it, before you end the task.`, failed: true, waits: true }
     if (tasks.notYet(db, chat)) return { text: "The task isn't over yet. Go through what comes next first, and do what is left of it.", failed: true, waits: true }
     return { text: "Write your last words now." }
   },
-})
+}, {
+  name: "start_helper", work: "lead", reads: false, acts: () => true,
+  description: "Starts a helper for a part of this task. It sees only its goal, and what comes of it arrives here. To wait for all of them, write a message without a tool.",
+  input: { type: "object", properties: { title: words("A few words"), goal: words("What to do, with all it needs to know, and how to tell that it is done") }, required: ["title", "goal"] },
+  async run(a, chat, input) {
+    const db = chats.open(a), id = randomUUID(), asked = JSON.parse(db.prepare("SELECT asked FROM tasks WHERE chat = ?").get(chat)!.asked as string) as string[]
+    tasks.start(a, { id, from: chat, helper: true, by: "bot", title: text(input, "title"), goal: text(input, "goal"), asked, outside: markOf(db, writing(db, chat).id) > 0 })
+    return { text: `Started: ${codeOf(id)}. What comes of it arrives here by itself.`, did: { kind: "task", id } }
+  },
+}, {
+  // Also for a task on its own: with its first helper, a new tool would have the provider read all of the task again at the full price.
+  name: othersTool, work: "only", reads: ({ answer }) => answer === true, acts: () => true,
+  description: "Tells tasks that belong together with this one what you found that changes their work, or asks one. Not for how far you are.",
+  input: { type: "object", properties: {
+    to: { type: "array", items: { type: "string" }, description: 'Titles or codes, or "all"' }, say: words("In one or two sentences"), shows: words("Of a finding: the file, line, address or result that shows it"),
+    ask: flag("You wait for its answer"), answer: flag("This answers what it asked you"), wrong: flag("With answer: your finished work is wrong"),
+  }, required: ["say"] },
+  async run(a, chat, input) {
+    const db = chats.open(a)
+    return { text: tasks.others(a, chat, { to: input.to, say: text(input, "say"), shows: text(input, "shows"), ask: input.ask === true, answer: input.answer === true, wrong: input.wrong === true, outside: markOf(db, writing(db, chat).id) > 0 }) }
+  },
+}]
+function text(input: Record<string, unknown>, name: string): string {
+  const v = input[name] ?? ""
+  if (typeof v !== "string") throw new Refused(`"${name}" has to be a text.`)
+  return v.trim()
+}
 
 /** What is kept of what a bot wants to pass on to a task that was stopped. */
-type Passes = { outside: boolean; /** When it was stopped. A yes is for that stop alone. */ stop: number }
+type Passes = { outside: boolean; /** The person's own, word for word. */ words?: true; /** When it was stopped. A yes is for that stop alone. */ stop: number }
 /** `there`: whether a task of this chat would have something to work with. */
 export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, there: (a: Access, chat: string) => boolean): Tool[] {
   approvals.late("resume", (a, db, r, said) => {
     if (said !== "once") return () => {}
-    const { what, command } = JSON.parse(r.later!) as Later, { outside, stop } = what as Passes
+    const { what, command } = JSON.parse(r.later!) as Later, { outside, stop, words = false } = what as Passes
     // It is gone, something in this was forgotten, or it went on meanwhile.
     if (r.goes || !tasks.is(db, r.value) || tasks.heldAt(a, r.value) !== stop) return undefined
-    return tasks.tell(a, r.value, command, { from: r.chat, outside, asked: true, yes: true, theirs: askedBefore(db, r.chat, db.prepare("SELECT created FROM messages WHERE id = ?").get(r.message)!.created as number) }) // they saw the words with the button
+    // They saw the words with the button.
+    return tasks.tell(a, [r.value], command, { from: r.chat, outside, words, theirs: askedBefore(db, r.chat, db.prepare("SELECT created FROM messages WHERE id = ?").get(r.message)!.created as number), asked: true, yes: true })
   })
   /** Whether the person's own message led to this answer, and not one of Fenir's. `group`: else, what Fenir told the bot of. */
   function ledBy(db: Db, chat: string, before: number): { asked: boolean; group: string | null } {
     const m = db.prepare("SELECT card ->> 'group' AS \"group\" FROM messages WHERE chat = ? AND created < ? AND (sender = 'person' OR wakes = 1) ORDER BY created DESC LIMIT 1").get(chat, before)
     return { asked: askedByPerson(db, chat, before), group: m?.group as string | null ?? null }
   }
-  /** Those of a group that are meant, by their titles or codes. */
-  function namedIn(db: Db, group: string, names: unknown): string[] {
-    const all = db.prepare("SELECT c.id, c.title FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = ? ORDER BY t.nr").all(group) as { id: string; title: string }[], given = typeof names === "string" ? [names] : names ?? []
-    if (!Array.isArray(given) || given.some((x) => typeof x !== "string")) throw new Refused('"after" has to be a list of titles or codes.')
-    return (given as string[]).map((name) => {
-      const same = (x: string) => x.trim().toLowerCase(), some = all.filter((t) => codeOf(t.id) === same(name)), found = some.length ? some : all.filter((t) => same(t.title) === same(titleOf(name)))
-      if (found.length > 1) throw new Refused(`Two tasks are called "${name}". Use the code: ${found.map((t) => codeOf(t.id)).join(" or ")}.`)
-      if (!found.length) throw new Refused(`There is no task "${name}" for this. Start the ones that it needs first, with "then" too.`)
-      return found[0]!.id
-    })
-  }
-  function text(input: Record<string, unknown>, name: string): string {
-    const v = input[name] ?? ""
-    if (typeof v !== "string") throw new Refused(`"${name}" has to be a text.`)
-    return v.trim()
-  }
-  function named(db: Db, chat: string, code: string): string {
+  /** Those that a bot started for one thing and means, by their titles or codes. */
+  const namedIn = (db: Db, group: string, names: unknown): string[] => named(db.prepare("SELECT c.id, c.title FROM tasks t JOIN chats c ON c.id = t.chat JOIN together g ON g.id = t.together AND g.chat = c.parent WHERE g.id = ? ORDER BY t.nr").all(group) as { id: string; title: string }[],
+    names, "after", (name) => `There is no task "${name}" for this. Start the ones that it needs first, with "then" too.`).map((t) => t.id)
+  function coded(db: Db, chat: string, code: string): string {
     const start = code.replace(/^t-/, "").replace(/[\\%_]/g, "\\$&"), all = start ? db.prepare("SELECT id FROM chats WHERE kind = 'task' AND bot = (SELECT bot FROM chats WHERE id = ?) AND id LIKE ? ESCAPE '\\' LIMIT 2").all(chat, `${start}%`) : []
     if (all.length !== 1) throw new Refused("There is no such task. Use tasks without a code to see them.")
     return all[0]!.id as string
@@ -107,32 +124,38 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     },
     {
       name: "tasks", there, acts: (input) => input.do === "tell" || input.do === "stop",
-      description: "Your tasks with this person. Without a code: the newest and how they are.",
-      input: { type: "object", properties: { code: words("Such as t-1a2b3c4d"), do: { type: "string", enum: ["look", "tell", "stop"], description: "look: what it did and said. tell: pass on what they want. A stopped one goes on with it and keeps what it did. stop: only if they ask" }, text: words("What to pass on") } },
+      description: "Your tasks with this person. Without a code: how the newest are.",
+      input: { type: "object", properties: { code: words("Such as t-1a2b3c4d. Several to tell"), do: { type: "string", enum: ["look", "tell", "stop"], description: "look: what it did and said. tell: pass on what they want. A stopped one goes on with it and keeps what it did. stop: only if they ask" }, text: words("Else their last words") } },
       async run(a, chat, input) {
         const db = chats.open(a), code = text(input, "code"), now = writing(db, chat)
         const line = (t: { id: string; title: string; task?: Task }) => `${codeOf(t.id)} ${t.task!.state}${t.task!.why === "person" ? " for the person" : t.task!.why === "others" ? " for other tasks" : ""}: ${titleFor(db, t.id, t.title)}`
         if (!code) {
-          const { tasks: all } = tasks.list(a, { bot: chats.get(a, chat).bot })
+          const { tasks: all } = tasks.list(a, { bot: chats.get(a, chat).bot, helpers: false })
           return { text: all.length ? all.slice(0, listed).map(line).join("\n") : "There are no tasks." }
         }
-        const id = named(db, chat, code), what = text(input, "do") || "look"
-        if (what === "stop") { tasks.stop(a, id, "bot"); return { text: line(chats.get(a, id)) } }
+        const what = text(input, "do") || "look"
         if (what === "tell") {
-          const passes = text(input, "text"), outside = markOf(db, now.id) > 0, { asked } = ledBy(db, chat, now.created)
-          const held = tasks.isHeld(a, id), says = held && passes ? wantsOn(a, db, chat, id, now.created) : "no"
+          const ids = [...new Set(code.split(/[\s,]+/).filter(Boolean).map((x) => coded(db, chat, x)))], given = text(input, "text"), led = ledBy(db, chat, now.created), clean = readable(db), outside = markOf(db, now.id) > 0
+          const own = given ? [] : askedBefore(db, chat, now.created).map((m) => clean(m, db.prepare("SELECT text FROM messages WHERE id = ?").get(m)!.text as string)), passes = given || own.join("\n\n")
+          if (!given && (!led.asked || !own.length)) throw new Refused('The person hasn\'t written since you began this. Say in "text" what to pass on.')
+          const held = ids.filter((id) => tasks.isHeld(a, id)), says = new Map(held.map((id) => [id, wantsOn(a, db, chat, id, now.created)]))
           // What they wrote since then hasn't been read, and may say something else.
-          if (held && db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND sender = 'person' AND created > ?2 UNION SELECT 1 FROM waiting WHERE chat = ?1 AND how = 'steer' AND held = 0 AND text IS NOT NULL LIMIT 1").get({ 1: chat, 2: now.created })) throw new Refused("It was stopped, and the person has just written again. Read that first.")
+          if (held.length && db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND sender = 'person' AND created > ?2 UNION SELECT 1 FROM waiting WHERE chat = ?1 AND how = 'steer' AND held = 0 AND text IS NOT NULL LIMIT 1").get({ 1: chat, 2: now.created })) throw new Refused("It was stopped, and the person has just written again. Read that first.")
+          const [one] = ids, it = ids.length === 1 ? says.get(one!) : undefined
           // Where the words aren't clear, what the bot made of them only counts if nothing else could have led it to this.
-          if (says === "maybe" || (says === "names" && !outside)) {
-            if (db.prepare("SELECT 1 FROM approvals WHERE message = ? AND of = 'resume' AND value = ? AND answer = 'declined'").get(now.id, id)) throw new Refused("The person has just said that it stays stopped.")
+          if (it === "maybe" || (it === "names" && !outside)) {
+            if (db.prepare("SELECT 1 FROM approvals WHERE message = ? AND of = 'resume' AND value = ? AND answer = 'declined'").get(now.id, one!)) throw new Refused("The person has just said that it stays stopped.")
             const part = Number(db.prepare("SELECT min(nr) AS nr FROM parts WHERE message = ? AND call IS NOT NULL AND result IS NULL").get(now.id)!.nr)
-            approvals.offer(a, chat, now.id, { of: "resume", value: id, title: "A task was stopped. Let it go on?", may: ["once"], later: { part, what: { outside, stop: tasks.heldAt(a, id)! } satisfies Passes, command: passes } })
+            approvals.offer(a, chat, now.id, { of: "resume", value: one!, title: "A task was stopped. Let it go on?", may: ["once"], later: { part, what: { outside, stop: tasks.heldAt(a, one!)!, ...(given ? {} : { words: true }) } satisfies Passes, command: passes } })
             return { text: "It was stopped, so it hasn't got this. It isn't clear that the person wants it to go on, so they have a button for that here now. Tell them so in one line." }
           }
-          transaction(db, () => tasks.tell(a, id, passes, { from: chat, outside, asked, ...(asked && !outside ? { theirs: askedBefore(db, chat, now.created) } : {}), ...(says === "asks" ? { yes: true } : {}) }))()
-          return { text: `It has it. ${line(chats.get(a, id))}` }
+          // Of several, those that were stopped only get it where the person clearly wants that. The others don't wait for them.
+          const not = ids.length > 1 ? held.filter((id) => says.get(id) !== "asks") : [], to = ids.filter((id) => !not.includes(id))
+          if (to.length) transaction(db, () => tasks.tell(a, to, passes, { from: chat, outside, words: !given, asked: led.asked, ...(led.asked && !outside ? { theirs: askedBefore(db, chat, now.created) } : {}), ...(to.some((id) => says.get(id) === "asks") ? { yes: true } : {}) }))()
+          return { text: ids.map((id) => (not.includes(id) ? `It was stopped, so it hasn't got this. If the person wants it to go on, pass this on to it alone. ${line(chats.get(a, id))}` : `It has it. ${line(chats.get(a, id))}`)).join("\n") }
         }
+        const id = coded(db, chat, code)
+        if (what === "stop") { tasks.stop(a, id, "bot"); return { text: line(chats.get(a, id)) } }
         if (what !== "look") throw new Refused('"do" has to be look, tell or stop.')
         if (db.prepare("SELECT 1 FROM messages WHERE chat = ? AND outside > 0 LIMIT 1").get(id)) readOutside(db, now.id) // a stranger can have written what it says
         const clean = readable(db), steps = db.prepare("SELECT p.name, p.failed, p.result IS NULL AS open FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.call IS NOT NULL ORDER BY m.created DESC, p.nr DESC LIMIT 10").all(id).reverse()

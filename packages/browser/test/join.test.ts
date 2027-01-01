@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
+import fs from "node:fs"
 import path from "node:path"
 import { PassThrough } from "node:stream"
 import { describe, test, type TestContext } from "node:test"
@@ -10,7 +11,10 @@ import { linux, person, ref, until } from "./rig.ts"
 
 async function apart(t: TestContext, pages: Parameters<typeof person>[1], check: () => Promise<string | undefined> = async () => undefined) {
   const p = await person(t, pages)
-  const child = spawn(process.execPath, [path.join(import.meta.dirname, "../src/main.ts"), p.dir, p.filter.at], { stdio: ["pipe", "pipe", "inherit"] })
+  const ways = path.join(p.dir, "ways") // one for each bot
+  fs.mkdirSync(ways)
+  for (const bot of ["nova", "atlas"]) fs.symlinkSync(p.filter.at, path.join(ways, bot))
+  const child = spawn(process.execPath, [path.join(import.meta.dirname, "../src/main.ts"), p.dir, ways], { stdio: ["pipe", "pipe", "inherit"] })
   const gone = once(child, "exit"), b = joinBrowsers(child.stdin, child.stdout, check)
   t.after(async () => { b.close(); await gone })
   return { ...p, child, gone, b }

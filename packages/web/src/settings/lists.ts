@@ -109,7 +109,7 @@ export function useList<N extends Name>(name: N, wanted = true): All[N] | undefi
   useEffect(() => {
     if (!wanted) return
     shown.set(name, (shown.get(name) ?? 0) + 1)
-    refresh(name) // not everything that changes them is told
+    if (!running.has(name)) refresh(name) // not everything that changes them is told. One that is on its way, for another place that shows it, is as new.
     return () => { shown.set(name, shown.get(name)! - 1) }
   }, [name, wanted])
   return useStore(lists, (all) => all[name])

@@ -6,8 +6,11 @@ import dns from "node:dns/promises"
 import http from "node:http"
 import net from "node:net"
 import type { Duplex } from "node:stream"
-import type { Home } from "./home.ts"
 
+/** What is closed. `has`: whether a connection to this address may not be made, by the name and the port that were asked for. `why`: what is said then, if not the usual. */
+export type Way = { has(ip: string, name: string, port: number): Promise<boolean>; why?(): string | undefined }
+/** `again`: looks again at what is open, and ends what may not be any more. */
+export type WayOut = http.Server & { again(): Promise<void> }
 type Ip = { address: string; family: number }
 class Closed extends Error {}
 
@@ -16,34 +19,44 @@ const forThisHop = ["connection", "keep-alive", "proxy-connection", "proxy-authe
 const connectMs = 15_000
 
 /** `resolve`: how a name becomes addresses, and `ms`: how long finding and reaching a site may take, for tests. The caller listens and closes. */
-export function openWayOut(home: Home, o: { resolve?: (name: string) => Promise<Ip[]>; ms?: number } = {}): http.Server {
+export function openWayOut(way: Way, o: { resolve?: (name: string) => Promise<Ip[]>; ms?: number } = {}): WayOut {
   const ms = o.ms ?? connectMs
   const resolve = o.resolve ?? ((name) => dns.lookup(name, { all: true }))
 
-  /** Where a connection to it may go: those of its addresses that are outside. Without a way to IPv6, only the others are. */
-  async function check(host: string): Promise<Ip[]> {
+  /** What is on its way or open, by who asked for it. */
+  const open = new Map<Duplex | http.ServerResponse, { name: string; port: number; ips: Ip[] }>()
+  const closed = async (ips: Ip[], name: string, port: number) => Promise.all(ips.map((ip) => way.has(ip.address, name, port)))
+  let round = 0
+
+  /** Where a connection to it may go: those of its addresses that are outside. Without a way to IPv6, only the others are. `near`: who asked. What was opened for them ends with them. */
+  async function check(host: string, port: number, near: Duplex | http.ServerResponse): Promise<Ip[]> {
     const name = host.replace(/^\[|\]$/g, ""), ips = net.isIP(name) ? [{ address: name, family: net.isIP(name) }] : await resolve(name)
-    const inside = await Promise.all(ips.map((ip) => home.has(ip.address))), may = ips.filter((_, i) => !inside[i])
-    if (!may.length) throw new Closed()
-    return may
+    for (;;) {
+      const now = round, inside = await closed(ips, name, port), may = ips.filter((_, i) => !inside[i])
+      if (now !== round) continue // what may be opened changed meanwhile
+      if (!may.length || near.destroyed) throw new Closed()
+      open.set(near, { name, port, ips: may })
+      near.on("close", () => open.delete(near))
+      return may
+    }
   }
   /** Calls `late` when it took too long, unless what this gives back was called before. */
   const within = (late: () => void) => { const timer = setTimeout(late, ms); return () => clearTimeout(timer) }
   const to = (ips: Ip[]): net.LookupFunction => (_name, { all }, done) => { if (all) done(null, ips); else done(null, ips[0]!.address, ips[0]!.family) }
   /** The same words whether there is no such name or it is at home, so nobody can look around in there. */
-  const refusal = "Fenir doesn't open this address: it is inside the home, or there is none.\n"
+  const refusal = () => way.why?.() ?? "Fenir doesn't open this address: it is inside the home, or there is none.\n"
 
   const silent = "The site didn't answer.\n"
 
   const server = http.createServer(async (req, res) => {
     const no = (status: number, why: string) => { if (res.headersSent) res.destroy(); else res.writeHead(status, { "content-type": "text/plain" }).end(why) }
     const url = URL.parse(req.url ?? "")
-    if (url?.protocol !== "http:") return no(400, "This only passes requests on.\n")
+    if (url?.protocol !== "http:" || url.port === "0") return no(400, "This only passes requests on.\n")
     url.username = url.password = "" // whoever sends one has it in a header of its own
     let ips: Ip[], out: http.ClientRequest | undefined
     const reached = within(() => { out?.destroy(); no(502, silent) })
     res.on("close", () => { reached(); out?.destroy() })
-    try { ips = await check(url.hostname) } catch { reached(); return no(403, refusal) }
+    try { ips = await check(url.hostname, Number(url.port || 80), res) } catch { reached(); return no(403, refusal()) }
     if (res.destroyed || res.headersSent) return
     const headers = { ...req.headers }, also = String(req.headers.connection ?? "").split(",").map((h) => h.trim().toLowerCase())
     for (const h of [...forThisHop, ...also]) delete headers[h]
@@ -70,7 +83,7 @@ export function openWayOut(home: Home, o: { resolve?: (name: string) => Promise<
     let ips: Ip[], far: net.Socket | undefined, open = false, over = false
     const reached = within(() => { over = true; far?.destroy(); no("502 Bad Gateway", silent) })
     near.on("close", () => { reached(); far?.destroy() })
-    try { ips = await check(host) } catch { reached(); return over ? undefined : no("403 Forbidden", refusal) }
+    try { ips = await check(host, n, near) } catch { reached(); return over ? undefined : no("403 Forbidden", refusal()) }
     if (near.destroyed || over) return
     const site = far = net.connect({ host: host.replace(/^\[|\]$/g, ""), port: n, lookup: to(ips), autoSelectFamily: true })
     site.on("connect", () => {
@@ -85,5 +98,10 @@ export function openWayOut(home: Home, o: { resolve?: (name: string) => Promise<
   })
   server.on("upgrade", (_req, near) => near.destroy()) // programs use CONNECT for those
   server.on("clientError", (_e, near) => near.destroy())
-  return server
+  return Object.assign(server, {
+    async again() {
+      round++
+      await Promise.all([...open].map(async ([near, { ips, name, port }]) => { if ((await closed(ips, name, port)).some(Boolean)) near.destroy() }))
+    },
+  })
 }

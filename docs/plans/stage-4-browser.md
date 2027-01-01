@@ -9,11 +9,11 @@ household environment, its filter and its limits are parts S0 to S3.
 
 - `folder`: that person's folder. Profiles and open tabs are in its `browser`, which outlives a stop. The person's
   commands must not be able to write there.
-- `wayOut`: the socket of the filter for that person. It speaks HTTP with CONNECT and looks up names itself. The box
+- `wayOut`: the socket of the filter for that person, or of each of their bots. It speaks HTTP with CONNECT and looks up names itself. The box
   has no other way out, and without the socket no browser starts.
 - `check`: why people can't be kept apart here. It is asked before every start, and any answer means no browser. The answer comes from outside the person's limits.
 
-`src/main.ts` is that process: `node main.ts <folder> <socket>`. Whoever starts it gives its input and output to
+`src/main.ts` is that process: `node main.ts <folder> <sockets>`, with a socket named after each bot in the second. Whoever starts it gives its input and output to
 `joinBrowsers`, and gets the same calls as `openBrowsers` has. It ends when its input does. If it ends by itself,
 what a bot was doing is told as unknown, and a new one has to be started.
 
@@ -25,6 +25,27 @@ saved. What was asked when the connection ends is unknown, and is never asked ag
 starts a person's process when it is needed, inside that person's share, and `packages/server/src/browser.ts` is what the
 tool and the viewer use. Whose browser it is comes from the person's access and the chat, never from what was asked.
 Profiles and pages of deleted bots and chats are removed at once, or before the browser is next used.
+
+## The home network
+
+Each bot's browser has a filter of its own. How far it lets that browser go is worked out by the server for each step
+(`packages/server/src/browser-reach.ts`), and the filter looks at every connection (`packages/home/src/reach.ts`).
+
+| `home` | Opens |
+| --- | --- |
+| `closed` | The internet only. Members' and guests' bots always have this, whatever is saved |
+| `others` | The home too, without the computer that Fenir runs on |
+| `all` | That computer's other services too, without Fenir |
+
+With `administer`, Fenir itself opens at each level. That is a setting of its own. Nobody can set either yet, so all
+are `closed`.
+
+- Fenir is known by its port on each address of its computer, however that is written, and by the names and ports
+  that its owner has opened it with. Another way in, such as a proxy elsewhere under a name that its owner never used,
+  isn't recognized. There a bot only finds the page to sign in, since its browser is signed in as nobody.
+- A setting that is taken back ends what is open and may not be any more. Of two that the runner hears, the later counts.
+- A runner that the household shares never opens the home, whatever the server says.
+- On a computer that isn't Fenir's own, `addresses` says which one is. `own` are ports there that nothing opens.
 
 ## Rules
 

@@ -12,7 +12,8 @@ import { store, useStore } from "../store.ts"
 import { unfolds } from "./adder.tsx"
 import { longest, useList, type Person } from "./lists.ts"
 import { Choice, Said } from "./settings.tsx"
-import { both, counted, estimated, number, together, unknown } from "./totals.ts"
+import { both, counted, estimated, together, unknown } from "./totals.ts"
+import { number } from "../words.ts"
 
 /** What was read last, by account, so that it is there at once the next time. */
 const uses = store<Record<string, Use[]>>({})
