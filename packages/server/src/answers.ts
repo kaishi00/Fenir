@@ -26,15 +26,14 @@ import type { Reader } from "./reader/run.ts"
 import { beginOf, inUse, sentFrom, waiting as ready } from "./reader/summaries.ts"
 import { momentInWords } from "./schedules/times.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
-import { cameSince, takenIn, type End, type Tasks } from "./tasks.ts"
-import { estimate, settle, sumOf, type How } from "./tokens.ts"
+import { cameSince, type End, type Tasks } from "./tasks.ts"
+import { estimate, partOfAnswer, roomUnknown, settle, sumOf, takenIn, type How } from "./tokens.ts"
 import type { Updates } from "./updates.ts"
 import { addedTo, joined, turnsOf } from "./turns.ts"
 import { add, filesIn, goodFilesIn, hold, holdAll, known as knownWaiting, letGo, readyToSteer, take, takeBack, takeNext, takeSteers, waitingIn, type Kept as Waits } from "./waiting.ts"
 
 const saveEveryMs = 1000
 /** What an answer in a chat may take in while it is written, as a part of what its model has room for. Then it has to answer. A task goes on in another answer. */
-const partOfAnswer = 2 / 3, roomUnknown = 100_000
 /** A step that took this long, as one that waited for the person's yes, says what time it is after it. */
 const longStep = 5 * 60_000
 

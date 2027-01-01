@@ -10,7 +10,7 @@ import { Refused } from "../commands.ts"
 import { forgotIn } from "../memory/readable.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { openThreads } from "../threads.ts"
-import { estimate } from "../tokens.ts"
+import { estimate, partOfAnswer, takenIn } from "../tokens.ts"
 import { known } from "../web/addresses.ts"
 import { tidy } from "../web/open.ts"
 import { didOnWeb, writingIn } from "../web/pages.ts"
@@ -18,8 +18,8 @@ import type { Asked, Found } from "./find.ts"
 import { cut, fits } from "./pieces.ts"
 import type { Shorten } from "./worker.ts"
 
-/** Tokens of one result, and of all of them in one answer, which is also at most this part of the model's room. */
-export const mostInResult = 2000, mostInAnswer = 12_000, partOfRoom = 0.25
+/** Tokens of one result. A bot reads on with the next one for as long as its model has room. */
+export const mostInResult = 2000
 /** With less than this left, reading says no more than that. */
 const least = 300
 /** What the headings of a whole text may take, in tokens. */
@@ -123,14 +123,13 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
   }
   /** What the answer that is being written may still take in with one result. */
   function left(db: Db, a: Access, chat: string): number {
-    const used = Number(db.prepare("SELECT total(s.tokens) AS n FROM step_counts s JOIN messages m ON m.id = s.message WHERE m.chat = ? AND m.state = 'writing' AND s.tool IN ('read', 'search_web')").get(chat)!.n)
-    return Math.min(mostInResult, Math.floor(Math.min(mostInAnswer, partOfRoom * roomOf(a, chat))) - used)
+    return Math.min(mostInResult, Math.floor(partOfAnswer * roomOf(a, chat) - takenIn(db, writingIn(db, chat))))
   }
 
   /** How much one more result may hold. Throws if that is next to nothing. */
   function room(a: Access, chat: string): number {
     const n = left(chats.open(a), a, chat)
-    if (n < least) throw new Refused("This answer has read as much as it can. Answer with what you have, and say what you didn't get to.")
+    if (n < least) throw new Refused("There is no more room in this answer. Answer with what you have, and say what you didn't get to.")
     return n
   }
   /** What a model gets first of something that was just saved. `text`: makes it, in about so many bytes. */

@@ -10,8 +10,6 @@ import { transaction, type Access, type Db } from "../storage.ts"
 import type { Drawn } from "./firecrawl.ts"
 import type { Outside } from "./open.ts"
 
-/** How many addresses one answer may open, those that failed too. */
-export const mostPages = 10
 const longestName = 300
 /** A page with less text than this, in characters, may show the rest only in a browser. */
 const almostNone = 200
@@ -75,7 +73,6 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
       if (there) return there.long as string
       const old = () => db.prepare("SELECT id FROM long WHERE chat = ? AND address = ? AND kind = 'page' AND whole = 1 ORDER BY created DESC LIMIT 1").get(chat, address)?.id as string | undefined
       if (!mayUseWeb(db, chat)) return old() ?? (() => { throw new Refused("This bot may not use the web, so nothing was opened. The person can change that in the bot's settings.") })()
-      if (Number(db.prepare("SELECT count(*) AS n FROM web WHERE message = ? AND kind = 'page'").get(message)!.n) >= mostPages) throw new Refused(`This answer has opened ${mostPages} addresses, which is as many as it may.`)
       const show = () => { addDid(db, message, { kind: "web", id: message }); return db }
       const nr = transaction(db, () => show().prepare("INSERT INTO web (message, kind, address, at) VALUES (?, 'page', ?, ?) RETURNING nr").get(message, address, now())!.nr as number)
       chats.saved(a.space) // the person sees at once which site is read
