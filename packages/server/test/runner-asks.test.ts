@@ -73,6 +73,13 @@ test("parts come in order, each once the last was taken", async (t) => {
   assert.deepEqual(got, [{ i: 0 }, { i: 1 }, { i: 2 }, { i: 3 }])
 })
 
+test("whoever takes long over a part, such as a phone that stands still, still gets the next", async (t) => {
+  const h = await home(t, async (_, __, { part }) => { for (let i = 0; i < 3; i++) await part({ i }); return "end" }), got: unknown[] = [], { timeout } = AbortSignal
+  t.mock.method(AbortSignal, "timeout", (ms: number) => timeout.call(AbortSignal, ms === 30_000 ? 100 : ms))
+  assert.equal(await h.ask(0, { part: async (p) => { got.push(p); if (got.length === 1) await pause(400) } }), "end")
+  assert.equal(got.length, 3)
+})
+
 test("whoever stops taking parts ends only that, and nothing else over the same connection", async (t) => {
   const h = await home(t, async (_, what, { signal, part }) => { if (what === "act") { await pause(400); return "done" } while (!signal.aborted) await part(1) })
   const acting = h.ask("act"), stop = new AbortController()
