@@ -41,7 +41,7 @@ gone() {
 }
 gone -f "^$app/node "
 for user in "$account" ${others:+fenir-home}; do if id -u "$user" >/dev/null 2>&1; then gone -U "$user"; fi; done
-rm -rf "$app" "$app.new" /opt/fenir-browsers
+rm -rf "$app" "$app.new" "$app.before" /opt/fenir-browsers
 if [ "$(readlink /usr/local/bin/fenir || true)" = "$app/scripts/setup/fenir.sh" ]; then rm /usr/local/bin/fenir; fi
 # Last, since these files say whose account it worked for, which another try after a cut needs.
 forget() {

@@ -83,15 +83,53 @@ if [ "$system" = Linux ]; then
 fi
 
 # What the runner has started goes on meanwhile, and the new one finds it.
-if [ "$system" = Linux ]; then systemctl stop fenir-household.path fenir-household fenir-runner fenir 2>/dev/null || true
-else
-  for name in runner server; do
-    launchctl bootout "system/dev.fenir.$name" 2>/dev/null || true
-    while launchctl print "system/dev.fenir.$name" >/dev/null 2>&1; do sleep 1; done
-  done
-fi
+stop() {
+  if [ "$system" = Linux ]; then systemctl stop fenir-household.path fenir-household fenir-runner fenir 2>/dev/null || true
+  else
+    for name in runner server; do
+      launchctl bootout "system/dev.fenir.$name" 2>/dev/null || true
+      while launchctl print "system/dev.fenir.$name" >/dev/null 2>&1; do sleep 1; done
+    done
+  fi
+}
+start_again() {
+  if [ "$system" = Linux ]; then systemctl start fenir fenir-runner fenir-household.path
+  else for name in server runner; do launchctl bootstrap system "/Library/LaunchDaemons/dev.fenir.$name.plist"; done
+  fi
+}
+stop
 "$app.new/node" -e 'require("node:net").connect(8420, "127.0.0.1").on("connect", () => process.exit(1)).on("error", () => process.exit(0))' || fail "Another program already answers at $at. End it, then run this again."
-rm -rf "$app"
+
+# An update that doesn't start goes back to the version before, with everyone's data as that one left it. FENIR_BACK is for that way back.
+# FENIR_IDLE ends with 3, and nothing changed, if something is at work.
+change=packages/server/src/newer/change.ts copy=
+if [ -z "${FENIR_BACK:-}" ] && [ -f "$app/$change" ] && [ -f "$data/server.db" ]; then
+  code=0
+  copy=$(sudo -H -u "$account" "$app/node" "$app/$change" before "$data" ${FENIR_IDLE:+idle}) || code=$?
+  if [ "$code" -ne 0 ]; then
+    rm -rf "$app.new"
+    start_again
+    if [ "$code" -eq 3 ]; then echo "Something is at work, so Fenir wasn't updated." >&2; exit 3; fi
+    fail "Everyone's data couldn't be copied, so Fenir wasn't updated."
+  fi
+fi
+go_back() {
+  trap - EXIT
+  trap '' HUP INT TERM
+  echo "The new version didn't start, so the one before comes back, with everyone's data as it was." >&2
+  stop
+  sudo -H -u "$account" "$app.before/node" "$app.before/$change" back "$data" "$copy" || fail "Everyone's data couldn't be put back. The copy is in $data/copies/$copy, and the version before in $app.before."
+  FENIR_BACK=1 sh "$app.before/scripts/setup/server.sh" "$app.before/node" >&2 || fail "The version before didn't start either. It is in $app.before."
+  rm -rf "$app.before"
+  exit 1
+}
+if [ -n "$copy" ]; then
+  rm -rf "$app.before"
+  mv "$app" "$app.before"
+  trap go_back EXIT
+  trap 'exit 1' HUP INT TERM # as when the connection to this computer ends
+else rm -rf "$app"
+fi
 mv "$app.new" "$app"
 chmod 755 "$app/scripts/setup/fenir.sh"
 command=/usr/local/bin/fenir
@@ -230,6 +268,7 @@ fi
 
 "$app/node" --input-type=module -e 'const at = process.argv[1], end = Date.now() + 60_000
 while (!await fetch(`${at}/v1/house`).then((r) => r.ok, () => false)) { if (Date.now() > end) process.exit(1); await new Promise((r) => setTimeout(r, 500)) }' "$at" || { log | tail -n 20 >&2; fail "Fenir didn't start."; }
+trap - EXIT HUP INT TERM
 if [ -n "${got:-}" ]; then
   unset PLAYWRIGHT_SKIP_BROWSER_GC
   get "$app" || true # it is there, so this only takes the older ones away
