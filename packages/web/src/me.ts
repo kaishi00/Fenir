@@ -58,6 +58,7 @@ function leave(ended: boolean): void {
 const house = async (): Promise<boolean> => object(await ask("GET", "/v1/house"), "house").setUp === true
 /** Whether this Fenir is set up. It matters only while nobody is in. */
 function here(setUp: boolean): void {
+  if (setUp) dropStart()
   const now = getting.get()
   if (now.at === "looking" || (now.at === "out" && now.setUp !== setUp)) getting.set({ at: "out", setUp, ended: now.at === "out" && now.ended && setUp })
 }

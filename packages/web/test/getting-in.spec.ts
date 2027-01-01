@@ -99,6 +99,7 @@ test("the installer's newer link counts in a page that has the older one open", 
 test("the installer's link only leads to signing in once Fenir is set up", { tag: "@account.start-link" }, async ({ page, open }) => {
   await open("sign-in", { path: "/start#code-1" })
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible()
+  expect(new URL(page.url()).pathname + new URL(page.url()).hash).toBe("/")
 })
 
 test("a server that can’t say who gets the words doesn’t hold up the last step", { tag: "@web.search" }, async ({ page, open }) => {
