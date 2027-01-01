@@ -50,6 +50,7 @@ test("a machine is added, a bot asks before a command there, and the result come
   m.cut(true)
   await expect(desk.getByText("nas is out of reach.")).toBeVisible({ timeout: 30_000 })
   m.back()
-  await expect(desk.getByRole("button", { name: /^Ran on nas/ })).toBeVisible({ timeout: 60_000 })
+  await desk.getByRole("button", { name: /^Ran one command/ }).click({ timeout: 60_000 }) // one that ended is among the steps
+  await expect(desk.getByRole("button", { name: /^Ran on nas/ })).toBeVisible()
   assert.equal(lines(file).length, 1)
 })
