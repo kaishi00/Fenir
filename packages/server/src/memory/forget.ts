@@ -226,6 +226,10 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
 
 /** What models thought and what their tools gave, from there on. */
 function dropThoughts(db: Db, chat: string, created: number): void {
+  // Apps show that there were steps.
+  const had = db.prepare("SELECT id FROM messages m WHERE chat = ? AND created >= ? AND (EXISTS (SELECT 1 FROM parts WHERE message = m.id) OR EXISTS (SELECT 1 FROM thoughts WHERE message = m.id))").all(chat, created)
+  for (const m of had) db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), m.id!)
+  if (had.length) touch(db, chat)
   for (const kind of ["parts", "thoughts"]) db.prepare(`DELETE FROM ${kind} WHERE message IN (SELECT id FROM messages WHERE chat = ? AND created >= ?)`).run(chat, created)
   db.prepare("UPDATE messages SET kept = NULL WHERE chat = ? AND created >= ? AND kept IS NOT NULL").run(chat, created)
   dropSummaries(db, chat, created)

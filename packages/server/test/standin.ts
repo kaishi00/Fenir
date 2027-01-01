@@ -91,6 +91,7 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
     last = goal ?? /passes this on:\n\n([^]*)\n<\/from-fenir>/.exec(last)?.[1] ?? /you do this with it: (say [^\n]*)/.exec(last)?.[1] ?? last
     last = means[last] ?? last
     const does = r.tools.length && !r.system.includes("# The task") ? [next.shift() ?? []].flat() : [], came = r.messages.at(-1)
+    if (does.length) r.calls?.()
     if (does.length) return { text: "", calls: does.map((x, i) => ({ id: `n${asked.length}${i ? `-${i}` : ""}`, name: x.name, input: { ...x.input } })), tokens: { input: 20, output: 5, cached: 0 }, cut: false, kept: JSON.stringify({ standin: "", calls: does.map((x) => x.name).join() }) }
     if (came?.from === "tool" && !last.startsWith("use ")) { r.write(came.text); return { text: came.text, calls: [], tokens: { input: 30, output: 5, cached: 10 }, cut: false, kept: JSON.stringify({ standin: came.text }) } }
     const uses = /^use (\S+) (\d+) ?([^]*?)(?: ?\/ ([^/]*))?(?: ?\/\/ ([^]*))?$/.exec(last)
@@ -101,6 +102,7 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
       const calls = r.tools.length && !r.answerNow && had < Number(times), text = calls ? beside.trim() : then === undefined ? results.at(-1)?.text ?? "I have no tools." : ""
       if (!calls && then !== undefined) return answer({ ...r, messages: [...r.messages, { from: "person", text: then }] }, way)
       if (text) r.write(text)
+      if (calls) r.calls?.()
       const tokens = o.uncounted ? null : { input: 20 + 10 * results.length, output: 5, cached: 10 * results.length }
       r.heard({ id: `standin-${asked.length}`, ...(tokens ? { tokens } : {}) })
       return { text, calls: calls ? [{ id: `c${had + 1}`, name: name!, input: ((all: string) => (all.startsWith("{") ? JSON.parse(all) : { text: all }))(input!.replaceAll("%n", String(had + 1))) }] : [], tokens, cut: false, kept: JSON.stringify(calls ? { standin: text, calls: name } : { standin: text }) }

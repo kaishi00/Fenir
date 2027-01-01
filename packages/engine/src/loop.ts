@@ -2,7 +2,7 @@
 // it knows comes from its Turn, which saves everything before the loop goes on.
 import type { Answer, AskRequest, ToolCall, Wait } from "./types.ts"
 
-export type Request = Omit<AskRequest, "signal" | "write" | "think" | "heard">
+export type Request = Omit<AskRequest, "signal" | "write" | "think" | "calls" | "heard">
 export type ToolResult = { text: string; failed?: boolean }
 export interface Turn {
   /** The next request, from what is saved. Asked before each one, so what is sent can change between two rounds of tools. */

@@ -24,7 +24,7 @@ const page = 50, sessionsPage = 100, longestTitle = 200
 type ChatRow = Chosen & { id: string; bot: string; kind: Chat["kind"]; n: number; title: string; created: number; active: number; read: number; next: string | null; parent: string | null }
 type MessageRow = {
   id: string; chat: string; n: number; created: number; text: string; sender: Message["from"]
-  account: string | null; model: string | null; state: string | null; problem: string | null; until: number | null; since: string | null; count: string | null; kept: string | null; did: string | null; card: string | null; said: string | null
+  account: string | null; model: string | null; state: string | null; problem: string | null; until: number | null; since: string | null; count: string | null; kept: string | null; did: string | null; card: string | null; said: string | null; written: number | null
 }
 /** Something that a tool did, as it is saved: without its text, so that nothing forgotten stays here. */
 export type DidId = { kind: Did["kind"]; id?: string; /** A file that a page gave, and not one that the bot wrote. */ page?: true }

@@ -259,6 +259,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     const { model: _, ...request } = b.request
     const stopped = Promise.withResolvers<never>()
     const stop = () => stopped.reject(signal.reason)
+    const thoughtOut = () => { const live = chats.live.get(b.message); if (live?.thinking !== undefined) { delete live.thinking; show(db, a, b.message) } }
     delete b.thought
     signal.addEventListener("abort", stop, { once: true })
     try {
@@ -275,10 +276,11 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
           live.thinking = b.thought.started
           show(db, a, b.message)
         },
+        calls: () => { if (!closed && !signal.aborted) thoughtOut() },
         write(text) {
           if (closed || signal.aborted || !text) return
           const at = b.text.length, live = chats.live.get(b.message)
-          if (live?.thinking !== undefined) { delete live.thinking; show(db, a, b.message) }
+          thoughtOut()
           if (at && b.text === b.before) text = `\n\n${text}`
           b.text += text
           if (live) live.text = b.text
@@ -389,6 +391,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       }
     })
     Object.assign(b, { sent: false, before: text, text })
+    delete b.thought // it is saved, and what ends the answer from here on would save it again
   }
 
   /** Runs one tool. What went wrong in it is told to the model, and to the log only what kind of thing it was. */

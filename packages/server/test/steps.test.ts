@@ -59,6 +59,8 @@ describe("how an answer came about", { tags: ["chat.steps"] }, () => {
     await f.cut()
     assert.deepEqual(f.state.messages[chat], await a.messages(ana, chat))
     assert.deepEqual(short(await steps(a, ana, chat, m.id), m.text), ["thought What page is it?", "read https://example.com/a failed"])
+    const doing = f.got.flatMap((u) => (u.kind === "message" && u.message.from === "model" ? [u.message.work?.now?.tool] : [])), thinks = doing.indexOf(null)
+    assert.equal(doing[thinks + 1], undefined, "it still seems to think once it asks for a tool")
     assert.ok(!f.got.some((u) => JSON.stringify(u).includes("What page is it?")), "what it thought is only sent to who asks for it")
   })
 
@@ -73,7 +75,37 @@ describe("how an answer came about", { tags: ["chat.steps"] }, () => {
     assert.deepEqual([short(all, m.text), all.at(-1)!.ms], [["said Let me see.", "note null"], undefined])
   })
 
-  test("no model ever gets what one thought, and what it types into a page isn't shown", async (t) => {
+  test("what it thought before a tool is there once if it is stopped in it, and a tool that never ran isn't there", async (t) => {
+    const { a, ana, chat } = await setup(t, { thinks: () => "Both, then", tools: [tool((_, __, ___, signal) => new Promise((_, no) => signal.addEventListener("abort", () => no(signal.reason))))] })
+    a.ai.next.push([{ name: "note", input: { text: "cup" } }, { name: "note", input: { text: "plate" } }])
+    await a.send(ana, chat, "Go on")
+    const last = async () => (await a.messages(ana, chat)).at(-1) as Answer
+    await until("the tool", async () => { const m = await last(); return m.from === "model" && m.work?.now?.tool === "note" })
+    await a.ok(ana, "POST", `/v1/chats/${chat}/stop`, { message: (await last()).id })
+    const m = await last()
+    assert.deepEqual(short(await steps(a, ana, chat, m.id), m.text), ["thought Both, then", "note null"])
+  })
+
+  test("an answer from before this has what it said among its steps too, and a clock that was set back takes no time off", async (t) => {
+    let time = Date.now()
+    const { a, ana, chat } = await setup(t, { now: () => (time += 10) })
+    await a.send(ana, chat, "use note 2 cup %n / Let me see.")
+    const m = await a.answered(ana, chat) as Answer, all = await steps(a, ana, chat, m.id)
+    a.db(ana).prepare("UPDATE messages SET said = NULL, written = created, created = created + 1000000 WHERE id = ?").run(m.id)
+    assert.deepEqual(await steps(a, ana, chat, m.id), all)
+    const after = (await a.messages(ana, chat)).find((x) => x.id === m.id) as Answer
+    assert.deepEqual([after.said, after.work!.ms], [undefined, m.work!.ms])
+  })
+
+  test("a name and a password in an address aren't shown", async (t) => {
+    const { a, ana, chat } = await setup(t, { tools: [{ ...tool(), name: "browser" }] }), given = ["https://ana:hunter2@example.com/a?to=x@y.z", "ana:hunter2@example.com", "https://hunter2@example.com", "https://example.com/@ana"]
+    a.ai.next.push(given.map((address) => ({ name: "browser", input: { do: "open", address } })))
+    await a.send(ana, chat, "Go on")
+    const m = await a.answered(ana, chat) as Answer
+    assert.deepEqual((await steps(a, ana, chat, m.id)).map((s) => s.kind === "tool" && s.of), ["https://example.com/a?to=x@y.z", "example.com", "https://example.com", "https://example.com/@ana"])
+  })
+
+  test("no other model ever gets what one thought, and what it types into a page isn't shown", async (t) => {
     const { a, ana, chat } = await setup(t, { tools: [{ ...tool(), name: "browser" }], thinks: () => "Zanzibar" })
     a.ai.next.push({ name: "browser", input: { do: "type", text: "hunter2" } })
     await a.send(ana, chat, "Go on")
@@ -102,9 +134,12 @@ describe("how an answer came about", { tags: ["chat.steps"] }, () => {
     await a.send(ana, chat, "say Pasta it is")
     const second = await a.answered(ana, chat) as Answer
     assert.equal((await steps(a, ana, chat, second.id)).length, 1)
+    assert.ok(second.work)
     const memory = parseMemory((await a.ok(ana, "POST", `/v1/bots/${bot!.id}/memory`, { id: randomUUID(), text: "Can't have walnuts" })).memory)
     await a.ok(ana, "DELETE", `/v1/bots/${bot!.id}/memory/${memory.id}`)
     for (const m of [first, second]) assert.deepEqual(await steps(a, ana, chat, m.id), [])
+    const now = (await a.messages(ana, chat)).find((m) => m.id === second.id) as Answer
+    assert.ok(now.n > second.n && !now.work, "apps keep what it shows of its steps")
     assert.doesNotMatch(JSON.stringify(a.db(ana).prepare("SELECT * FROM thoughts").all()), /walnut/i)
   })
 })
@@ -121,4 +156,18 @@ test("what a model at an address of one's own shows of its thinking comes apart 
   const got = { text: "", thought: "" }, ai = openEndpoint({ id: "home", name: "Home", address: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, style: "openai" } as Parameters<typeof openEndpoint>[0])
   await ai.ask({ model: "m", system: "", messages: [{ from: "person", text: "2+2" }], tools: [], signal: AbortSignal.timeout(10_000), write: (x) => { got.text += x }, think: (x) => { got.thought += x }, heard() {} })
   assert.deepEqual(got, { text: "Four", thought: "Two and two." })
+})
+
+test("a model that goes from thinking straight to a tool says so", { tags: ["chat.steps"] }, async (t) => {
+  const server = createServer((req, res) => {
+    req.resume()
+    res.writeHead(200, { "content-type": "text/event-stream" })
+    for (const delta of [{ reasoning_content: "A note." }, { tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: "note", arguments: "{}" } }] }]) res.write(`data: ${JSON.stringify({ id: "x", choices: [{ index: 0, delta }] })}\n\n`)
+    res.end(`data: ${JSON.stringify({ id: "x", choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }], usage: { prompt_tokens: 5, completion_tokens: 3 } })}\n\ndata: [DONE]\n\n`)
+  })
+  await new Promise<void>((go) => server.listen(0, "127.0.0.1", go))
+  t.after(() => server.close())
+  const got: string[] = [], ai = openEndpoint({ id: "home", name: "Home", address: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, style: "openai" } as Parameters<typeof openEndpoint>[0])
+  await ai.ask({ model: "m", system: "", messages: [{ from: "person", text: "Note it" }], tools: [{ name: "note", description: "Notes.", input: { type: "object" } }], signal: AbortSignal.timeout(10_000), write() {}, think: (x) => { if (x) got.push(x) }, calls: () => { got.push("calls") }, heard() {} })
+  assert.deepEqual(got, ["A note.", "calls"])
 })

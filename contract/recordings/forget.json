@@ -1987,19 +1987,74 @@
      }
     },
     {
-     "update": {
-      "kind": "changed",
-      "what": "memory"
-     }
-    },
-    {
      "place": "place-32",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-10",
        "chat": "chat-2",
+       "n": 39,
+       "created": 1767605280001,
+       "text": "Forget that I lived in Boston.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "remember",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        32
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-33",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
        "n": 40,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767605280000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767605160001,
+       "answered": 1767605160001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    },
+    {
+     "place": "place-34",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-10",
+       "chat": "chat-2",
+       "n": 42,
        "created": 1767605280001,
        "text": "Forget that I lived in Boston.",
        "from": "model",
@@ -2079,13 +2134,13 @@
      }
     },
     {
-     "place": "place-33",
+     "place": "place-35",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-10",
        "chat": "chat-2",
-       "n": 43,
+       "n": 45,
        "created": 1767605280001,
        "text": "Forget that I lived in Boston.\n\n[removed by the person]",
        "from": "model",
@@ -2128,14 +2183,14 @@
      }
     },
     {
-     "place": "place-34",
+     "place": "place-36",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 44,
+       "n": 46,
        "title": "say Noted. / I’m allergic to walnuts",
        "model": {
         "account": "stand-in",
@@ -2287,7 +2342,7 @@
      {
       "id": "message-10",
       "chat": "chat-2",
-      "n": 43,
+      "n": 45,
       "created": 1767605280001,
       "text": "Forget that I lived in Boston.\n\n[removed by the person]",
       "from": "model",
@@ -2342,13 +2397,13 @@
   {
    "updates": [
     {
-     "place": "place-35",
+     "place": "place-37",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-10",
        "chat": "chat-2",
-       "n": 45,
+       "n": 47,
        "created": 1767605280001,
        "text": "Forget that I lived in Boston.\n\n[removed by the person]",
        "from": "model",
@@ -2391,14 +2446,14 @@
      }
     },
     {
-     "place": "place-36",
+     "place": "place-38",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 46,
+       "n": 48,
        "title": "say Noted. / I’m allergic to walnuts",
        "model": {
         "account": "stand-in",
@@ -2463,7 +2518,7 @@
      "id": "chat-3",
      "bot": "bot-1",
      "kind": "session",
-     "n": 47,
+     "n": 49,
      "title": "",
      "model": {
       "account": "stand-in",
@@ -2481,14 +2536,14 @@
   {
    "updates": [
     {
-     "place": "place-37",
+     "place": "place-39",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 47,
+       "n": 49,
        "title": "",
        "model": {
         "account": "stand-in",
@@ -2519,7 +2574,7 @@
     "message": {
      "id": "message-11",
      "chat": "chat-3",
-     "n": 48,
+     "n": 50,
      "created": 1767605580000,
      "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
      "from": "person"
@@ -2529,13 +2584,13 @@
   {
    "updates": [
     {
-     "place": "place-38",
+     "place": "place-40",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-11",
        "chat": "chat-3",
-       "n": 48,
+       "n": 50,
        "created": 1767605580000,
        "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
        "from": "person"
@@ -2543,14 +2598,14 @@
      }
     },
     {
-     "place": "place-39",
+     "place": "place-41",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 50,
+       "n": 52,
        "title": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach mat…",
        "model": {
         "account": "stand-in",
@@ -2566,13 +2621,13 @@
      }
     },
     {
-     "place": "place-40",
+     "place": "place-42",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-12",
        "chat": "chat-3",
-       "n": 51,
+       "n": 53,
        "created": 1767605580001,
        "text": "",
        "from": "model",
@@ -2585,14 +2640,14 @@
      }
     },
     {
-     "place": "place-41",
+     "place": "place-43",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 52,
+       "n": 54,
        "title": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach mat…",
        "model": {
         "account": "stand-in",
@@ -2617,13 +2672,13 @@
      }
     },
     {
-     "place": "place-42",
+     "place": "place-44",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-12",
        "chat": "chat-3",
-       "n": 54,
+       "n": 56,
        "created": 1767605580001,
        "text": "I teach maths.",
        "from": "model",
@@ -2660,13 +2715,13 @@
      }
     },
     {
-     "place": "place-43",
+     "place": "place-45",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-12",
        "chat": "chat-3",
-       "n": 56,
+       "n": 58,
        "created": 1767605580001,
        "text": "I teach maths.",
        "from": "model",
@@ -2727,14 +2782,14 @@
      }
     },
     {
-     "place": "place-44",
+     "place": "place-46",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 57,
+       "n": 59,
        "title": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach mat…",
        "model": {
         "account": "stand-in",
@@ -2750,13 +2805,13 @@
      }
     },
     {
-     "place": "place-45",
+     "place": "place-47",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-12",
        "chat": "chat-3",
-       "n": 58,
+       "n": 60,
        "created": 1767605580001,
        "text": "I teach maths.\n\nGood to know.",
        "from": "model",
@@ -2810,7 +2865,7 @@
      {
       "id": "message-11",
       "chat": "chat-3",
-      "n": 48,
+      "n": 50,
       "created": 1767605580000,
       "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
       "from": "person"
@@ -2818,7 +2873,7 @@
      {
       "id": "message-12",
       "chat": "chat-3",
-      "n": 58,
+      "n": 60,
       "created": 1767605580001,
       "text": "I teach maths.\n\nGood to know.",
       "from": "model",
@@ -2906,7 +2961,7 @@
      "id": "chat-3",
      "bot": "bot-1",
      "kind": "session",
-     "n": 57,
+     "n": 59,
      "title": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach mat…",
      "model": {
       "account": "stand-in",
@@ -2935,7 +2990,7 @@
   {
    "updates": [
     {
-     "place": "place-46",
+     "place": "place-48",
      "update": {
       "kind": "gone",
       "chat": "chat-3"

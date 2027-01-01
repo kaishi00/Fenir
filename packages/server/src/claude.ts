@@ -410,6 +410,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
             r.think?.(e.delta.thinking)
           } else if (e?.type === "content_block_start" && e.content_block?.type === "tool_use") {
             parts.set(e.index!, { id: e.content_block.id!, name: e.content_block.name!, json: "" })
+            r.calls?.()
           } else if (e?.type === "content_block_delta" && e.delta?.type === "input_json_delta") {
             const part = parts.get(e.index!)
             if (part) part.json += e.delta.partial_json ?? ""

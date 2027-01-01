@@ -799,7 +799,7 @@ CREATE INDEX comings_inbox ON comings (inbox) WHERE inbox = 1;
 ` },
   // How an answer came about, for the person to look at. `started`, `ms`: of a call, null for one from before this. `said`: where in the answer's text each
   // thing begins that the model said in it, as JSON, null if it used no tools. `thoughts`: what a model showed of its thinking before what it said and
-  // asked for in the part `nr`, or before its last words, which have the next `nr`. No model and no memory is ever given one, and a forget deletes them with the parts.
+  // asked for in the part `nr`, or before its last words, which have the next `nr`. No other model and no memory is ever given one, and a forget deletes them with the parts.
   { name: "steps", sql: `
 ALTER TABLE parts ADD COLUMN started INTEGER;
 ALTER TABLE parts ADD COLUMN ms INTEGER;

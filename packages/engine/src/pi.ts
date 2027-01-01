@@ -309,6 +309,7 @@ async function run(models: Models, model: PiModel<Api>, r: AskRequest, saidCache
   for await (const e of stream) {
     tell(e.type === "done" ? e.message : e.type === "error" ? e.error : e.partial)
     if (e.type === "text_delta") r.write(e.delta)
+    if (e.type === "toolcall_start") r.calls?.()
     if (e.type === "thinking_start") r.think?.(thought ? "\n\n" : "")
     if (e.type === "thinking_delta" && e.delta) { thought = true; r.think?.(e.delta) }
   }

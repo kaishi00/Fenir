@@ -13043,9 +13043,62 @@
      "update": {
       "kind": "message",
       "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 319,
+       "created": 1767605340001,
+       "text": "Shall I forget it?",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 160,
+         "output": 40,
+         "cached": 0
+        }
+       },
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-3",
+         "what": "forget",
+         "text": null,
+         "replaces": [],
+         "answer": "done"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 6
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-233",
+     "update": {
+      "kind": "message",
+      "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 316,
+       "n": 321,
        "created": 1767604740001,
        "text": "I’ll look.\n\nFrom the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)",
        "from": "model",
@@ -13099,13 +13152,13 @@
      }
     },
     {
-     "place": "place-233",
+     "place": "place-234",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 318,
+       "n": 323,
        "created": 1767604920001,
        "text": "Shall I keep that?",
        "from": "model",
@@ -13144,13 +13197,13 @@
      }
     },
     {
-     "place": "place-234",
+     "place": "place-235",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 320,
+       "n": 325,
        "created": 1767605160001,
        "text": "Shall I change it?",
        "from": "model",
@@ -13189,14 +13242,14 @@
      }
     },
     {
-     "place": "place-235",
+     "place": "place-236",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 321,
+       "n": 326,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -13218,13 +13271,13 @@
      }
     },
     {
-     "place": "place-236",
+     "place": "place-237",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 322,
+       "n": 327,
        "created": 1767605340001,
        "text": "Shall I forget it?",
        "from": "model",
@@ -13271,14 +13324,14 @@
      }
     },
     {
-     "place": "place-237",
+     "place": "place-238",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 323,
+       "n": 328,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -13314,7 +13367,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 316,
+      "n": 321,
       "created": 1767604740001,
       "text": "I’ll look.\n\nFrom the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)",
       "from": "model",
@@ -13376,7 +13429,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 318,
+      "n": 323,
       "created": 1767604920001,
       "text": "Shall I keep that?",
       "from": "model",
@@ -13423,7 +13476,7 @@
      {
       "id": "message-6",
       "chat": "chat-2",
-      "n": 320,
+      "n": 325,
       "created": 1767605160001,
       "text": "Shall I change it?",
       "from": "model",
@@ -13470,7 +13523,7 @@
      {
       "id": "message-8",
       "chat": "chat-2",
-      "n": 322,
+      "n": 327,
       "created": 1767605340001,
       "text": "Shall I forget it?",
       "from": "model",

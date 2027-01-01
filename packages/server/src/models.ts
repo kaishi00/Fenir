@@ -105,6 +105,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
         ...r, signal: AbortSignal.any([r.signal, signal]),
         write(text) { if (!signal.aborted) r.write(text) },
         think(text) { if (!signal.aborted) r.think?.(text) },
+        calls() { if (!signal.aborted) r.calls?.() },
         heard(h) { if (!signal.aborted) r.heard(h) },
       })])
     } catch (e) {
