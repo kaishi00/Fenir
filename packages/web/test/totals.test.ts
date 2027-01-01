@@ -11,6 +11,7 @@ test("what only some requests said about reuse isn't said of all of them", { tag
   assert.equal(said(spent(10, 10), spent(990, null)), "at least 1% reused")
   assert.equal(said(spent(10, 0), spent(990, null)), "Reuse not known")
   assert.deepEqual([said(spent(5, 5), spent(995, null)), said(spent(406, 406), spent(594, null))], ["Some reused", "at least 40% reused"])
+  assert.equal(said(spent(290, 290), spent(710, null)), "at least 29% reused")
   const { made: _, ...older } = spent(100, 40)
   assert.equal(said(...parseSpent({ days: [older] })), "at least 40% reused", "a server from before this says only what was reused")
 })

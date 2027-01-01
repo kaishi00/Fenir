@@ -181,7 +181,7 @@ describe("a task", { tags: ["task.run"] }, () => {
     assert.match(said.text, new RegExp(`^Started: ${code}`))
     await until("its request", () => a.ai.asked.some((r) => r.system.includes("# The task")))
     const own = a.ai.asked.find((r) => r.system.includes("# The task"))!
-    assert.match(own.system, /in their own words\n\n<person>\nPlease look into the boiler\n<\/person>/)
+    assert.match(own.system, /in their own words\n\n<person>\nPlease look into the boiler\n<\/person>\nThey sent this on \w+, \w+ \d+, \d+ at [^\n]+ \(UTC\)\.$/, "and when, since \"tomorrow\" counts from there")
     assert.deepEqual([own.tools.map((x) => x.name), a.ai.asked[0]!.tools.map((x) => x.name)], [["note", "end_task"], ["note", "start_task", "tasks"]])
     const use = async (input: object) => { a.ai.next.push({ name: "tasks", input }); await a.send(ana, chat, "Go on"); return (await a.answered(ana, chat)).text }
     assert.equal(await use({}), `${code} running: Look into it`)
@@ -665,6 +665,24 @@ describe("a task that waits", { tags: ["task.wait"] }, () => {
     assert.deepEqual([calls.length, new Set(calls).size, (await reports()).map((r) => r[1])], [60, 60, ["waiting", "done"]])
   })
 
+  test("after a long pause it goes on with the time that it is then, where the person is then", { tags: ["chat.time"] }, async (t) => {
+    let clock = Date.parse("2026-12-30T08:00:00Z")
+    const { a, ana, chat, start, is } = await setup(t, { now: () => clock }), say = async (zone: string) => { await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "say Hi", zone }); await a.answered(ana, chat) }
+    await say("Europe/Berlin")
+    const task = await start("use note 60 step %n // say Done", { most: 1000 })
+    await is(task, "waiting")
+    const before = a.ai.notes.at(-1)!
+    assert.match(before[0]!, /\nIt is now Wednesday, December 30, 2026 at 9:00 AM \(Europe\/Berlin\)\.\n/)
+    clock += 21 * 24 * 3600_000
+    await say("Asia/Tokyo")
+    const from = a.ai.notes.length
+    await a.ok(ana, "PATCH", `/v1/tasks/${task}`, { most: 1_000_000 })
+    await until("its next request", () => a.ai.notes.length > from)
+    const after = a.ai.notes[from]!
+    assert.deepEqual(after.slice(0, before.length), before, "what it was told before stays")
+    assert.match(after.at(-1)!, /\nThis came on Wednesday, December 30, 2026 at 9:00 AM \(Europe\/Berlin\)\.\nIt is now Wednesday, January 20, 2027 at 5:00 PM \(Asia\/Tokyo\)\.\n/)
+    await is(task, "done")
+  })
   test("at its limit it goes on by itself when a provider says later that it had used less", async (t) => {
     const clock = { ahead: 0 }, { a, ana, start, is } = await setup(t, { uncounted: true, now: () => Date.now() + clock.ahead, lookUpEveryMs: 10, lookUp: async () => ({ input: 5, output: 1, cached: 0 }) })
     const task = await start("use note 12 step %n // say Done", { most: 1000 }), c = await is(task, "waiting")

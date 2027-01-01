@@ -641,7 +641,7 @@ CREATE INDEX links_long ON links (long);
 UPDATE web SET long = asked.long FROM asked WHERE asked.nr = web.nr;
 DROP TABLE asked;
 ` },
-  // Files that a bot made. `made`: the message that made it. `source`: what the bot wrote for it, null for a file that the person added. `first`: of a version, the first one, also of itself. `maker`: the bot that made it, since others can be given it.
+  // Files that a bot made. `made`: the message that made it, or got it from a page in its browser. That one has none of the rest. `source`: what the bot wrote for it, null for a file that the person added. `first`: of a version, the first one, also of itself. `maker`: the bot that made it, since others can be given it.
   { name: "made-files", sql: `
 ALTER TABLE files ADD COLUMN made TEXT REFERENCES messages ON DELETE SET NULL;
 ALTER TABLE files ADD COLUMN source TEXT;
@@ -781,5 +781,26 @@ CREATE TRIGGER follow_sources_out AFTER DELETE ON follow_sources BEGIN
     next = iif(began IS NULL, next, iif(state IN ('resolved', 'expired'), NULL, began ->> 'next')), began = NULL, version = version + 1 WHERE id = OLD.follow;
 END;
 CREATE TRIGGER follows_made_out AFTER DELETE ON messages BEGIN DELETE FROM follows WHERE made = OLD.id; END;
+` },
+  // `zone`: where the person was when a message was sent or an answer began, so that its time always reads the same. From here on `written` is also when an answer began, if a clock was set back since what is before it.
+  { name: "times", sql: "ALTER TABLE messages ADD COLUMN zone TEXT" },
+  // Scheduled tasks. `job`: as JSON, for a schedule that starts a task. A coming with `reaches` is a run: `task` is its chat, `reaches` and `act` are how it was
+  // set when it began, `inbox` whether it is there, `delivered` when what came of it went out, and `acted` the message that asked the bot to act on it.
+  // `tell`: as it was set when it began. `how`: how it came out. `old`: the schedule was changed meanwhile. `tried`: the person had it done beside its times. `fails`: how many failed in a row.
+  { name: "scheduled-runs", sql: `
+ALTER TABLE schedules ADD COLUMN job TEXT;
+ALTER TABLE schedules ADD COLUMN fails INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE comings ADD COLUMN task TEXT REFERENCES chats ON DELETE SET NULL;
+ALTER TABLE comings ADD COLUMN reaches TEXT;
+ALTER TABLE comings ADD COLUMN act TEXT;
+ALTER TABLE comings ADD COLUMN inbox INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE comings ADD COLUMN delivered INTEGER;
+ALTER TABLE comings ADD COLUMN acted TEXT;
+ALTER TABLE comings ADD COLUMN tell TEXT;
+ALTER TABLE comings ADD COLUMN how TEXT;
+ALTER TABLE comings ADD COLUMN old INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE comings ADD COLUMN tried INTEGER NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX comings_task ON comings (task) WHERE task IS NOT NULL;
+CREATE INDEX comings_inbox ON comings (inbox) WHERE inbox = 1;
 ` },
 ]

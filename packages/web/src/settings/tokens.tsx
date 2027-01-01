@@ -78,6 +78,7 @@ const rows: Row[] = [
   { name: "Fenir's own instructions", more: "The same for every bot", of: ["rules"] },
   { name: "Summaries of long chats", of: ["summary"] },
   { name: "Files and pictures", of: ["files"] },
+  { name: "Dates and times", more: "When you wrote, and when a bot answered", of: ["times"] },
   { name: "Memory", more: "Memories and passages from other chats", of: ["memory"] },
   { name: "Personality and instructions", more: "Of each bot", of: ["bot"] },
   { name: "About you", of: ["about"] },

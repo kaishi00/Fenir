@@ -41,7 +41,8 @@
 .unfolds h3 { font-weight: 600; }
 .lines .link.unfolds { gap: 20px; padding: 8px 0 14px; max-width: none; }
 .link.unfolds > * { max-width: 420px; }
-.state { margin-left: 10px; font-weight: 600; color: var(--turn-text); }
+.state { margin-left: 10px; font-weight: 600; color: var(--muted); }
+.state.broken { color: var(--broken-text); }
 .share, .limits { display: grid; gap: 12px; min-width: 0; }
 .share[hidden] { display: none; }
 .link.unfolds > .share { max-width: 62ch; }

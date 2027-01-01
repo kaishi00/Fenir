@@ -1,5 +1,5 @@
 // What someone notices of a slow connection, or of none.
-import { answers, box, button, chat, expect, lists, settings, test, write } from "./app.ts"
+import { answers, box, button, chat, expect, listens, lists, says, sent, settings, test, write } from "./app.ts"
 
 const inChat = { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }
 const saved = (page: import("@playwright/test").Page) => page.evaluate(() => new Promise<unknown[]>((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => { if (!r.result.objectStoreNames.contains("saved")) return done([]); const k = r.result.transaction("saved").objectStore("saved").getAllKeys(); k.onsuccess = () => { r.result.close(); done(k.result) } } }))
@@ -85,7 +85,7 @@ test("one whose answer was lost is asked for again with the same id, and is ther
 test("a lost connection stays quiet for 3 seconds, keeps everything, and catches up", { tag: "@chat.reconnect" }, async ({ page, open }) => {
   const server = await open("answer-in-pieces", { signedIn: true, after: "POST /v1/chats", byHand: true, path: "/chat/chat-2" })
   await write(page, "slow Once there was a wolf who counted to ten, slowly: é, 😀, three.")
-  server.next()
+  await says(server)
   await expect(answers(page)).toContainText("Once")
   server.down = true
   const from = Date.now()
@@ -97,7 +97,7 @@ test("a lost connection stays quiet for 3 seconds, keeps everything, and catches
   await expect(chat(page).getByText("Waits for the connection")).toBeVisible()
   server.down = false
   await expect(page.getByText("No connection to Fenir.")).toHaveCount(0, { timeout: 15_000 })
-  await expect(chat(page).getByText("Waits")).toHaveCount(0)
+  await sent(server, 2)
   while (server.next());
   await expect(answers(page)).toHaveCount(2)
   await expect(answers(page).first()).toContainText("Once there was a wolf who counted to ten, slowly: é, 😀, three.")
@@ -198,10 +198,13 @@ test("one can write in a chat that is still loading", { tag: "@app.slow-connecti
 })
 
 test("what was said before is there too when one's own message was faster", { tag: "@app.slow-connection" }, async ({ page, open }) => {
-  await page.route("**/v1/chats/chat-2/messages", async (r) => { if (r.request().method() === "GET") await new Promise((go) => setTimeout(go, 1500)); await r.fallback() })
-  await open("first-chat", { ...inChat, after: "PATCH /v1/chats/chat-2" })
+  const before = Promise.withResolvers<void>()
+  await page.route("**/v1/chats/chat-2/messages", async (r) => { if (r.request().method() === "GET") await before.promise; await r.fallback() })
+  const server = await open("first-chat", { ...inChat, after: "PATCH /v1/chats/chat-2" })
+  await listens(server) // or the answer comes with what was said before, which is held back here
   await write(page, "And again?")
-  await expect(answers(page)).toHaveText([/And again\?/], { timeout: 1200 })
+  await expect(answers(page)).toHaveText([/And again\?/])
+  before.resolve()
   await expect(answers(page)).toHaveText([/Hello Ana/, /And again\?/])
   await expect(chat(page).locator(".said")).toHaveCount(2)
   await expect(button(page, "Earlier messages")).toHaveCount(0)

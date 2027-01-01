@@ -498,6 +498,34 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("POST", `/v1/schedules/${id}/done`, { due: messages.at(-1).card.due })
     await told()
   },
+  // One whose result is in Inbox, one that a bot set and acts on, one that isn't news, and one that the person reads and goes on with.
+  "scheduled": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), told = async () => { await ana.updates(changed("schedules")); return (await ana.ask("GET", "/v1/schedules")).schedules }, id = randomUUID()
+    const ended = async () => { let end = false, first: Update | undefined; await ana.updates((u) => { first ??= u; if (u === first) end = false; end ||= u.kind === "chat" && u.chat.kind === "task" && u.chat.task!.ended !== null; return end && changed("schedules")(u) }) }
+    await ana.ask("PATCH", `/v1/bots/${fenir.id}`, { model })
+    await ana.updates(kind("bot"))
+    await ana.ask("PUT", "/v1/zone", { zone: "America/New_York" })
+    await told()
+    await ana.ask("POST", "/v1/schedules", { id, bot: fenir.id, words: "say It stays dry until Thursday.", at: "2026-01-05T09:30", zone: "UTC", repeat: { unit: "day" }, missed: "once", job: { title: "Morning weather" } })
+    await told()
+    h.pass(30)
+    await ended()
+    await ana.ask("GET", "/v1/schedules")
+    const { runs } = await ana.ask("GET", "/v1/inbox"), run = `/v1/chats/${runs[0].chat.id}`
+    await ana.ask("GET", `/v1/schedules/${id}`)
+    const { messages } = await ana.ask("GET", `${run}/messages`)
+    await ana.ask("PUT", `${run}/read`, { message: messages.at(-1).id })
+    await ana.updates(kind("chat"))
+    await say(ana, one, `use reminder 1 ${JSON.stringify({ do: "set", text: "say Two shops have it for less.", at: "2026-01-05T06:00", quote: "Look for a cheaper kettle at 6", task: { title: "Kettle prices", act: "say I would take the second one." } })} / Look for a cheaper kettle at 6 and tell me which to take. // say I’ll look then.`)
+    await ana.updates(done)
+    await ana.ask("GET", `${one}/messages`)
+    await ana.ask("GET", "/v1/schedules")
+    h.pass(120)
+    await ana.updates(done, 2) // the run, and what its bot does with that
+    await ana.ask("GET", "/v1/schedules")
+    await ana.ask("GET", "/v1/inbox")
+    await ana.ask("GET", `/v1/chats/${fenir.chat}/messages`)
+  },
   // Some that ended in different ways, and some that are open. One needs the person, and one has used up its tokens and gets more.
   "tasks": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), from = one.split("/").at(-1), ids: string[] = []
@@ -953,7 +981,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
   },
 }
 /** The recordings that need them. The others stay without, since they would be in every request. */
-const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"], web: ["search_web", "read", "search_memory", "remember"], reminders: ["reminder"], "made-files": ["make_file"] }
+const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"], web: ["search_web", "read", "search_memory", "remember"], reminders: ["reminder"], scheduled: ["reminder"], "made-files": ["make_file"] }
 export const names = Object.keys(scenarios)
 
 /** `state`: what the server reports at the end. */

@@ -46,7 +46,10 @@ async function home(t: TestContext, page: (q: IncomingMessage, r: ServerResponse
   })
   const of = (person: string) => {
     const a = server.access(person, server.personalSpace(person)), bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id
-    return { a, bot, chat: chats.make(a, randomUUID(), bot).id }
+    const chat = chats.make(a, randomUUID(), bot).id
+    // The bot's tool belongs to an answer.
+    chats.open(a).prepare("INSERT INTO messages (id, chat, n, created, text, sender, state) VALUES (?, ?, 0, 1, '', 'model', 'writing')").run(randomUUID(), chat)
+    return { a, bot, chat }
   }
   return { networks: () => networks(), server, chats, browser, browsing, asks, out, ana: of(ana), ben: of(ben), profiles: path.join(runnerDir, "browsers", server.personalSpace(ana), "browser") }
 }
@@ -78,8 +81,8 @@ describe("a person's browser, asked for by the server", real, () => {
   })
 
   test("a bot's tool reads a page, fills in a field and presses a link", { tags: ["browser.use"] }, async (t) => {
-    const { browser, chats, out, ana: { a, bot, chat } } = await home(t, shop), tool = browserTool(chats, browser, { platform: () => "linux" })
-    const use = (input: Record<string, unknown>) => tool.run(a, chat, input, new AbortController().signal)
+    const { browser, chats, out, ana: { a, bot, chat } } = await home(t, shop), tool = browserTool(chats, browser, { platform: () => "linux" }, () => assert.fail("no file here"), () => assert.fail("no question here"))
+    const use = (input: Record<string, unknown>) => tool.run(a, chat, input, new AbortController().signal, undefined, true)
     await assert.rejects(use({ do: "read" }), Refused)
     chats.changeBot(a, bot, { browser: true })
     const first = await use({ do: "open", address: "http://shop.test/" }), number = (text: string) => /page (\d+)/i.exec(text)![1]
@@ -90,6 +93,30 @@ describe("a person's browser, asked for by the server", real, () => {
     const bought = await use({ do: "click", ref: ref(first.text, /Buy/), page: number(old.text) })
     assert.match(bought.text, /Thanks/)
     assert.equal(chats.browsed(a, bot), true)
+  })
+
+  test("a download comes whole, and a page gets a file", { tags: ["browser.files", "browser.attach"] }, async (t) => {
+    const report = Buffer.from(Array.from({ length: 2_500_000 }, (_, i) => i * 7 % 251)), got: { name: string; data: Buffer }[] = []
+    const { browser, chats, ana: { a, chat } } = await home(t, (q, r) => {
+      if (q.url === "/report") return void r.setHeader("content-type", "application/octet-stream").setHeader("content-disposition", "attachment; filename=report.bin").end(report)
+      if (q.method === "POST") { let n = 0; q.on("data", (d) => { n += d.length }).on("end", () => r.end(`<h1>Got ${n > report.length ? "all" : "little"}</h1>`)); return }
+      r.end("<a href=/report>Report</a><form method=post enctype=multipart/form-data><input type=file name=f aria-label=Paper><button>Send</button></form>")
+    }), asked: string[] = []
+    const tool = browserTool(chats, browser, { platform: () => "linux" }, () => ({ got: async (_, __, f) => { got.push(f); return `Downloaded ${f.name}` }, forPage: () => ({ id: "f1", name: "paper.bin", type: "application/octet-stream", named: false, data: async () => report }) }), async (_, __, ___, q) => { asked.push(q.value); return "chat" })
+    const run = async (input: Record<string, unknown>) => (await tool.run(a, chat, input, new AbortController().signal, undefined, true)).text, page = (s: string) => Number(/Page (\d+)/.exec(s)![1])
+    chats.open(a).prepare("UPDATE bots SET browser = 1").run()
+    const first = await run({ do: "open", address: "http://shop.test/" })
+    assert.match(await run({ do: "click", ref: ref(first, /Report/), page: page(first) }), /Downloaded report\.bin/)
+    assert.deepEqual(got.map((f) => [f.name, f.data.equals(report)]), [["report.bin", true]])
+    const now = await run({ do: "read" })
+    await run({ do: "attach", ref: ref(now, /Paper/), text: "paper.bin", page: page(now) })
+    assert.deepEqual(asked, ["http://shop.test f1 paper.bin", "http://shop.test f1 paper.bin"])
+    const sent = await run({ do: "click", ref: ref(now, /Send/), page: page(now) })
+    assert.match(sent, /Got all/)
+    // An empty one is a file too.
+    const next = await run({ do: "open", address: "http://shop.test/", new_tab: true, page: page(sent) })
+    await browser.give(a, chat, { id: "f2", name: "empty.txt", type: "text/plain", data: Buffer.alloc(0) })
+    assert.equal((await browser.act(a, chat, { do: "attach", ref: ref(next, /Paper/), page: page(next), file: "f2", site: "http://shop.test" })).done, "yes")
   })
 
   test("nobody uses it in another's chat, or where they have none", { tags: ["browser.box"] }, async (t) => {

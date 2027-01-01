@@ -401,7 +401,7 @@ async function message(m: Message, model: PiModel<Api>): Promise<Context["messag
     role: "assistant", content: [{ type: "text", text: m.text }], api: model.api, provider: model.provider, model: model.id, stopReason: "stop", timestamp: 0,
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, // the library wants one, and sends none of it
   }
-  return { role: "toolResult", toolCallId: m.call, toolName: m.name, content: [{ type: "text", text: m.text }], isError: m.failed ?? false, timestamp: 0 }
+  return { role: "toolResult", toolCallId: m.call, toolName: m.name, content: [{ type: "text", text: m.text }, ...(await picturesOf(m)).map((p) => ({ type: "image" as const, data: p.data, mimeType: p.type }))], isError: m.failed ?? false, timestamp: 0 }
 }
 
 /** Those of a message that are still there. */
