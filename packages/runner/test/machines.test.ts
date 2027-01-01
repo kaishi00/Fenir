@@ -7,7 +7,7 @@ import path from "node:path"
 import { test, type TestContext } from "node:test"
 import type { Command, MachineAt } from "@fenir/protocol"
 import { CantDo } from "../src/asks.ts"
-import { away } from "../src/far.ts"
+import { away, holdFar, letBegin } from "../src/far.ts"
 import { askToStop, startHolder } from "../src/holder.ts"
 import { wholeOutput } from "../src/output.ts"
 import { look, suggestions } from "../src/ssh.ts"
@@ -22,8 +22,11 @@ async function pair(t: TestContext, o: Parameters<typeof machine>[1] = {}) {
   assert.equal(first.in, false)
   assert.equal(first.key, m.key)
   m.let(first.line!)
+  /** As the server does, unless a test is about that. */
+  const lets = { now: true }, server = setInterval(() => { if (lets.now) for (const id of fs.existsSync(path.join(dir, "records")) ? fs.readdirSync(path.join(dir, "records")) : []) if (away(path.join(dir, "records", id)) === "ready") letBegin(path.join(dir, "records", id)) }, 100)
+  t.after(() => clearInterval(server))
   const give = (id: string, command: string, change: Partial<Command> = {}, at: MachineAt = m.at()) => received(dir, id, command, { machine: at, shell: "bash", ...change })
-  return { m, dir, give, run(...x: Parameters<typeof give>) { const c = give(...x); startHolder(c.at); return { ...c, end: async () => { await until("the end", () => c.records.stage(x[0]) === "ended"); return c.records.outcome(x[0])! } } } }
+  return { m, dir, give, lets, run(...x: Parameters<typeof give>) { const c = give(...x); startHolder(c.at); return { ...c, end: async () => { await until("the end", () => c.records.stage(x[0]) === "ended"); return c.records.outcome(x[0])! } } } }
 }
 const holder = (at: string, ...more: string[]) => spawn(process.execPath, [holderFile, at, ...more], { stdio: "inherit" })
 
@@ -105,6 +108,36 @@ test("a machine that is away gets the command once it is back, and not if it was
   m.back()
   assert.deepEqual((await c.end()).outcome, { kind: "ended", exitCode: 0 })
   assert.equal(lines(file).length, 1)
+})
+
+test("one that waited for its machine begins only once the server said again that it may", { skip, tags: ["machine.lost", "machine.ask"] }, async (t) => {
+  const { m, dir, run, lets } = await pair(t), file = path.join(dir, "tally")
+  lets.now = false
+  m.cut(true)
+  const c = run("c1", tally(file)), stopped = run("c2", tally(file))
+  await new Promise((r) => setTimeout(r, 5500)) // what was said at its start counts no longer
+  m.back()
+  for (const x of [c, stopped]) await until("it to ask", () => away(x.at) === "ready")
+  await new Promise((r) => setTimeout(r, 1000))
+  assert.deepEqual([lines(file).length, fs.existsSync(path.join(c.at, "sent.json"))], [0, false])
+  await askToStop(stopped.at, "person")
+  assert.deepEqual((await stopped.end()).outcome, { kind: "stopped", by: "person" })
+  letBegin(c.at)
+  assert.deepEqual((await c.end()).outcome, { kind: "ended", exitCode: 0 })
+  assert.equal(lines(file).length, 1)
+})
+
+test("a connection that hangs is made anew, and one on which a long command only takes its time isn't", { skip, tags: ["machine.lost"] }, async (t) => {
+  const { m, dir, give } = await pair(t), file = path.join(dir, "tally"), ends = async (id: string, silentMs: number, then = async () => {}) => {
+    const { at, records } = give(id, `${tally(file)}\nsleep 16\necho done`), before = m.met(), held = holdFar({ command: records.command(id), recordDir: at, runner: dir, asked: new Promise(() => {}), silentMs, save: async (outcome) => { assert.deepEqual(outcome, { kind: "ended", exitCode: 0 }) } })
+    await until("it to be seen there", () => fs.existsSync(path.join(at, "there.json")))
+    await then()
+    await held
+    return m.met() - before
+  }
+  assert.equal(await ends("c1", 14_000), 1)
+  assert.equal(await ends("c2", 14_000, async () => m.stall()), 2)
+  assert.equal(lines(file).length, 2)
 })
 
 test("one that was sent isn't started again after the machine lost its power, whatever is left of it there", { skip, tags: ["machine.lost"] }, async (t) => {

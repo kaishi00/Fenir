@@ -265,10 +265,11 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
               case "take":
                 if (report!.state === "running") {
                   if (row.state !== "running") set("running")
-                  if ((report!.away ?? null) !== row.away) { s.prepare("UPDATE commands SET away = ? WHERE id = ?").run(report!.away ?? null, row.id); showAgain(s, row.id); news.push(row.id) }
+                  if (report!.away !== "ready" && (report!.away ?? null) !== row.away) { s.prepare("UPDATE commands SET away = ? WHERE id = ?").run(report!.away ?? null, row.id); showAgain(s, row.id); news.push(row.id) }
                   // Nothing was sent yet, so what was changed meanwhile counts.
-                  if (report!.away === "before" && !row.stop && notFar(space, row, JSON.parse(row.command) as Command)) { s.prepare("UPDATE commands SET stop = 1 WHERE id = ?").run(row.id); row.stop = 1 }
+                  if ((report!.away === "before" || report!.away === "ready") && !row.stop && notFar(space, row, JSON.parse(row.command) as Command)) { s.prepare("UPDATE commands SET stop = 1 WHERE id = ?").run(row.id); row.stop = 1 }
                   if (row.stop && !report!.stopping) answer.stop.push(row.id)
+                  if (!row.stop && report!.away === "ready") (answer.go ??= []).push(row.id)
                 } else {
                   const whole = wholeOf(s, row, report!.output)
                   end(s, row.id, report!.outcome!, whole === "lost" ? undefined : report!.output) // what was forgotten meanwhile could be in it
@@ -336,7 +337,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       for (const end = now() + holdMs; ;) {
         const answer = this.sync(runner, r)
         const left = end - now()
-        if (r.closing || left <= 0 || Object.values(answer).some((x) => x.length > 0)) return answer
+        if (r.closing || left <= 0 || Object.values(answer).some((x) => x !== undefined && x.length > 0)) return answer
         await new Promise<void>((done) => {
           const timer = setTimeout(finish, left)
           function finish() {

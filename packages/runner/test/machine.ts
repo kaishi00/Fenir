@@ -69,6 +69,8 @@ export async function machine(t: Pick<TestContext, "after">, o: { shell?: string
     /** Every connection to it is lost, and with `for good` it can't be reached until it is `back`. */
     cut(forGood = false): void { reachable = !forGood; cut() },
     back(): void { reachable = true },
+    /** The connections that there are stay open, and nothing comes through them any more. */
+    stall(): void { for (const s of open) { s.unpipe(); s.pause() } },
     /** How often someone tried to reach it. */
     met: () => met,
     /** It was set up again: another key. */

@@ -88,18 +88,23 @@ while [ ! -e "$d/end" ]; do
   elif [ $i -gt 40 ]; then how=lost; mkdir -p "$d"; mkdir "$d/run" 2>/dev/null && how=never; break
   fi
   i=$((i+1))
+  [ $((i % 10)) -eq 0 ] && echo "${mark} on"
   if [ $i -lt 25 ]; then sleep 0.2 2>/dev/null || sleep 1; else sleep 1; fi
 done
 if [ "$how" = lost ]; then
   if [ -e "$d/run/late" ]; then how=late; elif [ -e "$d/run/stop" ]; then how=stopped; fi
 fi
 [ -z "$how" ] && [ ! -e "$d/output" ] && how=never # its profile ended it, or went on as something else
+while sleep 10 >/dev/null && head -c 1 "$d/output" >/dev/null; do echo "${mark} on"; done 2>/dev/null & on=$!
 b=$(($(wc -c < "$d/output" 2>/dev/null || echo 0))); l=0; e=$(($(cat "$d/end" 2>/dev/null || echo 0)))
+quiet() { kill $on; wait $on; } 2>/dev/null
 if [ $b -le ${keptOfBeginning + keptOfEnd} ]; then
+  quiet
   echo "${mark} end \${how:-ended} $e $b $b 0"
   [ $b -eq 0 ] || head -c $b "$d/output"
 else
   l=$(tail -c +${keptOfBeginning + 1} "$d/output" | head -c $((b - ${keptOfBeginning + keptOfEnd})) | wc -l)
+  quiet
   echo "${mark} end \${how:-ended} $e $b ${keptOfBeginning + keptOfEnd} $((l))"
   head -c ${keptOfBeginning} "$d/output"
   tail -c +$((b - ${keptOfEnd - 1})) "$d/output" | head -c ${keptOfEnd}
@@ -131,7 +136,7 @@ echo "${mark} gone"
 main
 `
 
-type Far = { command: Command; recordDir: string; runner: string; asked: Promise<By>; /** Once the result is saved here for good. */ save(outcome: Outcome, bytes?: number): Promise<void> }
+type Far = { command: Command; recordDir: string; runner: string; asked: Promise<By>; /** Else `answerMs`. */ silentMs?: number; /** Once the result is saved here for good. */ save(outcome: Outcome, bytes?: number): Promise<void> }
 
 const has = (dir: string, name: string) => fs.existsSync(path.join(dir, name))
 /** Whether something of a command was sent to its machine, so that a new holder may take it up again. */
@@ -147,6 +152,18 @@ const setAway = (recordDir: string, how?: Away) => {
   const file = path.join(recordDir, "away")
   try { fs.writeFileSync(`${file}.new`, how); fs.renameSync(`${file}.new`, file) } catch { /* it is only for the person to read */ }
 }
+/** The server just said that it still may begin. */
+export const letBegin = (recordDir: string): void => { try { fs.writeFileSync(path.join(recordDir, "go.json"), "{}") } catch { /* the server says it again */ } }
+/** So long after the server had it started, or taken up again, a command may begin without asking once more. */
+const freshMs = 5000
+/** Waits until the server says so, if that was longer ago. What the person allowed can have changed since. */
+async function untilAllowed(recordDir: string, begun: number, over: () => boolean): Promise<void> {
+  if (Date.now() - begun < freshMs) return
+  const go = path.join(recordDir, "go.json")
+  fs.rmSync(go, { force: true })
+  setAway(recordDir, "ready")
+  while (!over() && !fs.existsSync(go)) await wait(100)
+}
 /** Whether it was seen there. Until then, one whose holder is gone goes on only if the server still wants it. */
 export const seenThere = (recordDir: string) => has(recordDir, "there.json")
 /** Someone wants it stopped. That stays, however long the machine is away and whoever takes the command up. */
@@ -158,11 +175,13 @@ export async function holdFar(o: Far): Promise<void> {
   const { command: c, recordDir } = o, m = c.machine!, known = path.join(recordDir, "known")
   writeKnown(known, m.key)
   if (m.plain) return holdPlain(o, m, known)
+  const begun = Date.now()
+  setAway(recordDir)
   let by: By | undefined = stopAsked(recordDir), heard = by !== undefined
   const asked = by ? Promise.resolve(by) : o.asked.then((x) => { if (x === "shutdown") return new Promise<never>(() => {}); by = x; askFarToStop(recordDir); return x })
   void asked.then(() => stopThere(o, m, known))
   for (let tries = 0; ; tries++) {
-    const r = await once(o, m, known, () => by !== undefined)
+    const r = await once(o, m, known, () => by !== undefined, begun)
     if (r.done) return setAway(recordDir)
     const sent = has(recordDir, "sent.json"), no = whyNot(r.said, m.name)
     if (r.missing) return o.save({ kind: "refused", why: `${noSsh}.` })
@@ -189,7 +208,7 @@ const forgetLeft = (o: Far, id: string) => fs.rmSync(path.join(leftover(o), id),
 
 type Over = { done?: true; met: boolean; said: string; missing?: true }
 /** One connection. `done`: the result is saved. `met`: the machine answered. */
-async function once(o: Far, m: MachineAt, known: string, stopped: () => boolean): Promise<Over> {
+async function once(o: Far, m: MachineAt, known: string, stopped: () => boolean, begun: number): Promise<Over> {
   const { command: c, recordDir } = o, mark = `fenir-${randomBytes(12).toString("hex")}`
   const child = startSsh([...sshTo(m, { runner: o.runner, known }), "sh -s"]), over = Promise.withResolvers<Over>()
   let said = "", met = false, missing = false, rest: Buffer = Buffer.alloc(0), take: { outcome: Outcome; bytes: number; left: number; lines: number; kept: number; fd: number } | undefined, chain = Promise.resolve(), done = false
@@ -198,7 +217,10 @@ async function once(o: Far, m: MachineAt, known: string, stopped: () => boolean)
   child.stderr!.on("data", (d) => { said = (said + d).slice(-8000) })
   child.on("error", (e) => { missing = (e as NodeJS.ErrnoException).code === "ENOENT"; said ||= e.message; over.resolve({ met, said, ...(missing ? { missing: true } : {}) }) })
   child.stdin!.write(hello(c.id, mark))
-  const silent = setTimeout(() => { said ||= "It didn't answer in time"; child.kill() }, answerMs)
+  // Also later it says something now and then, so one that hangs is noticed.
+  let silent: NodeJS.Timeout | undefined
+  const heard = () => { clearTimeout(silent); silent = setTimeout(() => { said ||= "It didn't answer in time"; child.kill() }, o.silentMs ?? answerMs) }
+  heard()
   let removes: string[] = []
 
   async function line(text: string): Promise<void> {
@@ -206,12 +228,18 @@ async function once(o: Far, m: MachineAt, known: string, stopped: () => boolean)
     const [, what, ...x] = text.split(" ")
     if (what === "here") {
       met = true
-      clearTimeout(silent)
-      setAway(recordDir)
       const now = x[0]!, there = x[1] === "yes", sent = sentAs(recordDir), settle = async (how: Outcome) => { await o.save(how); done = true; child.kill() }
-      if (!sent && stopped()) return settle({ kind: "stopped", by: "person" })
       // It was started and that is gone, or the machine started anew and may have lost it: nobody can say whether it ran.
       if (sent && !there && (seenThere(recordDir) || now === "unknown" || now !== sent.boot)) return settle(lost)
+      if (!there) {
+        clearTimeout(silent)
+        silent = undefined // it has nothing to say meanwhile
+        await untilAllowed(recordDir, begun, () => stopped() || child.exitCode !== null || child.signalCode !== null)
+        if (child.exitCode !== null || child.signalCode !== null) return
+        heard()
+        if (!sent && stopped()) return settle({ kind: "stopped", by: "person" })
+      }
+      setAway(recordDir)
       if (!sent) writeDurable(path.join(recordDir, "sent.json"), JSON.stringify({ boot: now }), { exclusive: true })
       const begin = !there && !stopped()
       if (begin) removes = leftAt(o, m)
@@ -261,7 +289,7 @@ async function once(o: Far, m: MachineAt, known: string, stopped: () => boolean)
       await line(text)
     }
   }
-  child.stdout!.on("data", (d: Buffer) => { if (done && d.includes(`${mark} bye`)) forgetLeft(o, c.id); chain = chain.then(() => read(d)).catch((e) => { said = (e as Error).message; child.kill() }) }) // such as a full disk here: tried again
+  child.stdout!.on("data", (d: Buffer) => { if (silent) heard(); if (done && d.includes(`${mark} bye`)) forgetLeft(o, c.id); chain = chain.then(() => read(d)).catch((e) => { said = (e as Error).message; child.kill() }) }) // such as a full disk here: tried again
   child.on("close", () => void chain.then(() => {
     clearTimeout(silent)
     if (take) fs.closeSync(take.fd)
@@ -291,7 +319,11 @@ async function stopThere(o: Far, m: MachineAt, known: string): Promise<void> {
 async function holdPlain(o: Far, m: MachineAt, known: string): Promise<void> {
   let by: By | undefined, end = () => {}
   const stopping = (x: By) => { if (x !== "shutdown") { by ??= x; end() } }, asked = o.asked.then((x) => { stopping(x); return x === "shutdown" ? new Promise<never>(() => {}) : undefined })
+  const begun = Date.now()
   for (let tries = 0; ; tries++) {
+    await untilAllowed(o.recordDir, begun, () => by !== undefined)
+    if (by) return o.save({ kind: "stopped", by: "person" })
+    setAway(o.recordDir, tries ? "before" : undefined)
     const outcome = await plainOnce(o, m, known, stopping, () => by, (kill) => { end = kill })
     if (outcome) { setAway(o.recordDir); return o.save(outcome) }
     setAway(o.recordDir, "before")

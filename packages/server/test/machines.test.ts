@@ -247,6 +247,36 @@ describe("other machines", { skip }, () => {
     assert.equal(h.count(), 1)
   })
 
+  test("what the person took back while a machine was away counts as soon as it is there", { tags: ["machine.lost", "machine.ask"] }, async (t) => {
+    await Promise.all((["trusted", "contained"] as const).map(async (level) => {
+      const h = await home(t, level), last = async () => (await h.cards("command")).at(-1)!
+      await h.add()
+      if (level === "contained") { await h.use({ command: "true", machine: "nas" }); await h.say(await h.open(), "always"); await h.said() }
+      h.m.cut(true)
+      await h.use({ command: tally(h.tally), machine: "nas" })
+      await until("it to wait", async () => /begins there/.test((await last()).why ?? ""))
+      await new Promise((r) => setTimeout(r, 5500))
+      // Straight in the database, so that nobody tells the computer before the machine is back.
+      h.m.back()
+      if (level === "trusted") h.a.db(h.ana).prepare("UPDATE bots SET commands = 'off'").run()
+      else h.a.db(h.ana).prepare("DELETE FROM allowed").run()
+      await until("its end", async () => (await last()).state === "stopped")
+      assert.equal(h.count(), 0, level)
+      await h.said()
+    }))
+    // One that the person allowed by itself still goes there.
+    const h = await home(t, "contained")
+    await h.add()
+    h.m.cut(true)
+    await h.use({ command: tally(h.tally), machine: "nas" })
+    await h.say(await h.open(), "once")
+    await until("it to wait", async () => /begins there/.test((await h.cards("command"))[0]?.why ?? ""))
+    await new Promise((r) => setTimeout(r, 5500))
+    h.m.back()
+    await until("its end", async () => (await h.cards("command"))[0]!.state === "ended")
+    assert.equal(h.count(), 1)
+  })
+
   test("a stop that a machine hasn't confirmed stays open until the person doesn't wait for it any more, and still goes there", { tags: ["machine.lost"] }, async (t) => {
     const h = await home(t, "trusted"), card = async () => (await h.cards("command"))[0]!
     await h.add()

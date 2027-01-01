@@ -62,11 +62,11 @@ export function openMachines(server: Server, chats: Chats, commands: Pick<Comman
     },
     /** Whether it is still there, and not another one of its name. */
     has: (a: Access, id: string | undefined): boolean => rows(a).some((r) => r.id === id),
-    /** Why a command that was asked for may not begin there any more. `level`: how far the bot's commands go now. */
-    refuses(a: Access, m: MachineAt, level: Bot["commands"]): string | undefined {
+    /** Why a command that was asked for may not begin there any more. `level`: how far the bot's commands go now. `said`: whether the person allowed this very command, or allows all of them there now. */
+    refuses(a: Access, m: MachineAt, level: Bot["commands"], said: () => boolean): string | undefined {
       const r = rows(a).find((x) => x.id === m.id)
       if (!r) return `${m.name} was removed from Fenir meanwhile, so nothing ran.`
-      return level === "off" || (r.here && level === "contained") ? "What this bot may do with commands was changed meanwhile, so this didn't run." : undefined
+      return level === "off" || (r.here && level === "contained") || (level !== "trusted" && !said()) ? "What this bot may do with commands was changed meanwhile, so this didn't run." : undefined
     },
     look,
     async suggestions(a: Access, signal?: AbortSignal): Promise<MachineSuggestion[]> {

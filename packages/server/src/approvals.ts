@@ -177,6 +177,8 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     allowedNow(a: Access): void {
       for (const r of open(chats.open(a))) if (r.of === "browser" && allowed(a, r.chat, r.of, r.value)) settle(a, r.id, "once")
     },
+    /** Whether they allowed exactly this command, and not only all of its kind. */
+    saidYesTo: (a: Access, command: string): boolean => chats.open(a).prepare("SELECT 1 FROM commands c JOIN approvals x ON x.message = c.message AND x.part = c.part WHERE c.id = ? AND x.answer IN ('once', 'again')").get(command) !== undefined,
     /** What they said last of something, if they did. */
     said: (a: Access, of: Shown["of"], value: string): Said | undefined => chats.open(a).prepare("SELECT answer FROM approvals WHERE of = ? AND value = ? AND answer IS NOT NULL AND answer <> 'withdrawn' ORDER BY at DESC, rowid DESC LIMIT 1").get(of, value)?.answer as Said | undefined,
     /** What a bot may do without asking. `chat`: only in some of its chats. `giver`: only in what that bot hands over. */

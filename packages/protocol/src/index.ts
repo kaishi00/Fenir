@@ -61,9 +61,9 @@ export function notKept({ from, to, bytes }: Gap): string {
   const n = (x: number) => x.toLocaleString("en-US")
   return `NOT KEPT: ${from === undefined || to === undefined ? `${n(bytes)} bytes` : `${n(to - from + 1)} lines (${n(from)} to ${n(to)}, ${n(bytes)} bytes)`} from the middle. Nobody can read or search them.`
 }
-/** Of a command on another machine: that can't be reached, and nothing was sent yet (`before`) or it goes on there (`during`), or it can't end it (`left`). */
+/** Of a command on another machine: that can't be reached, and nothing was sent yet (`before`) or it goes on there (`during`), or it can't end it (`left`). `ready`: it is there, and the command could begin now, if it still may. */
 export type Away = (typeof aways)[number]
-const aways = ["before", "during", "left"] as const
+const aways = ["before", "during", "left", "ready"] as const
 export type Report = {
   id: string; space: string
   state: "received" | "running" | "settled"
@@ -85,7 +85,7 @@ export type SyncRequest = {
  * `notFound`: reported commands this runner has no access to, or that don't exist. It isn't told which.
  * `send`: those of `settled` that the server wants the whole output of. The runner keeps them until it has sent that.
  */
-export type SyncResponse = { run: Command[]; stop: string[]; settled: string[]; send: string[]; notFound: string[] }
+export type SyncResponse = { run: Command[]; stop: string[]; settled: string[]; send: string[]; notFound: string[]; /** Of those that are `ready`: these may begin. */ go?: string[] }
 
 export function parseCommand(x: unknown): Command {
   const c = object(x, "command")
@@ -157,5 +157,6 @@ export function parseSyncResponse(x: unknown): SyncResponse {
     settled: list(r.settled, "settled", (i) => id(i)),
     send: list(r.send, "send", (i) => id(i)),
     notFound: list(r.notFound, "notFound", (i) => id(i)),
+    ...(r.go === undefined ? {} : { go: list(r.go, "go", (i) => id(i)) }),
   }
 }
