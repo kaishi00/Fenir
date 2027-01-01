@@ -109,7 +109,7 @@ export async function household(t: TestContext) {
   // The computers here report once and not all the time, so none counts as gone while a slow run lasts.
   const keeper = openKeeper(server, { than: { version: "0.1.0", system: "none" }, looks: false, folder: folder(t), install: () => {} })
   t.after(() => keeper.close())
-  const searching = await services(t), house = openPeople(server), runnerAsks = openRunnerAsks(server), web = serve(server, { goneAfterMs: 3_600_000, log: { read: () => logs }, people: house, runnerAsks, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t), parallelAt: searching.parallelAt, openAt: { address: "127.0.0.1", port: Number(new URL(searching.base).port) }, newer: keeper })
+  const searching = await services(t), house = openPeople(server), runnerAsks = openRunnerAsks(server), web = serve(server, { goneAfterMs: 3_600_000, log: { async *read() { yield [...logs] }, gone: () => false }, people: house, runnerAsks, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t), parallelAt: searching.parallelAt, openAt: { address: "127.0.0.1", port: Number(new URL(searching.base).port) }, newer: keeper })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   t.after(() => { web.closeAllConnections(); web.close(); server.close() })

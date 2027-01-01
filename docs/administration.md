@@ -44,7 +44,7 @@ It never asks for a yes each time. What a bot changed stands under its answer.
 
 - **Over HTTP**, from such a command: `GET /v1/admin` says what there is, and `POST /v1/admin` takes `{"do": "logs", "lines": 500}` and gives `{"answer": …}`. The address is in `FENIR_ADDRESS`, and the key for `Authorization: Bearer` in `FENIR_KEY`.
 
-In a chat, a bot gets as much of the log as there is room for in its answer, the newest first, and hears how to read on. A command gets all it asks for.
+In a chat, a bot gets as much of the log as there is room for in its answer, the newest first, and hears how to read on. A command gets up to 16 MB at once, and hears the same.
 
 A scheduled check (a command that runs without an answer) can look, for example with `fenir admin problems`, but not change anything: each change is shown under an answer, so the bot makes it once the check wakes it.
 
@@ -66,6 +66,6 @@ The bot's own browser can't open Fenir, also with the switch on. If the owner we
 
 ## The log
 
-`said.log` in the server's folder, and `said-1.log`, `said-2.log` and so on with what came before it, 1 MB each. Together they take up to 2 MB, so that they can't fill the disk. `log_mb` changes that, and then the oldest go only once there is more than that, or never.
+`said.log` in the server's folder, and `said-1.log`, `said-2.log` and so on with what came before it, 1 MB each. Together they take up to 2 MB, so that they can't fill the disk. `log_mb` changes that, and then the oldest go only once there is more than that, or never. If some are gone, the bot hears so when it reads the log.
 
 It has lines about everyone in the house. By the rule for every line, they name what went wrong, and never who it was about, what someone wrote or which services they use.

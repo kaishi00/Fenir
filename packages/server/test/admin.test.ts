@@ -148,6 +148,23 @@ describe("a bot that may administer Fenir", () => {
     assert.equal((await h.admin(key!, { do: "logs", lines: 100_000 })).body.answer.lines.length, 9001)
   })
 
+  test("a very large log is read in parts, and it hears when something older is gone", { tags: ["admin.do"] }, async (t) => {
+    const dir = folder(t), log = openLog(dir, { mb: () => null }), h = await home(t, { log }), { key } = await h.sent()
+    for (let n = 3; n < 23; n++) fs.writeFileSync(path.join(dir, `said-${n}.log`), Array.from({ length: 10_000 }, (_, i) => `${String(n * 10_000 + i).padStart(6)} ${"x".repeat(92)}\n`).join(""))
+    log.add("the newest")
+    let skip = 0, got: string[] = []
+    for (let n = 0; n === 0 || skip; n++) {
+      assert.ok(n < 3)
+      const { answer } = (await h.admin(key!, { do: "logs", lines: 1_000_000, skip })).body, { lines, older, gone } = answer as { lines: string[]; older?: string; gone?: string }
+      assert.ok(JSON.stringify(lines).length <= 16_000_100)
+      assert.match(gone!, /log_mb/)
+      got = [...lines, ...got]
+      skip = Number(/skip (\d+)/.exec(older ?? "")?.[1] ?? 0)
+    }
+    assert.equal(got.length, 200_001)
+    assert.ok(got.slice(0, -1).every((l, i) => Number(l.slice(0, 6)) === 30_000 + i) && got.at(-1)!.endsWith("the newest"))
+  })
+
   test("in work that another bot handed over, both need it, at each use", { tags: ["admin.allow"] }, async (t) => {
     const h = await home(t, { on: false }), nova = await h.a.bot(h.ana, "Nova")
     h.db.prepare("UPDATE bots SET commands = 'trusted', administers = 1 WHERE id = ?").run(nova.id)

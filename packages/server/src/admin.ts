@@ -54,6 +54,8 @@ const onlyBots = '"bot" is only for model, task_model and what begins with bot_.
 export const quoted = (x: string, windows = process.platform === "win32") => `'${x.replaceAll("'", windows ? "''" : "'\\''")}'`
 /** The same as a command, by its full path, since not every computer has `fenir`. */
 const asCommand = (input: Input) => [process.platform === "win32" ? "&" : "", quoted(process.execPath), quoted(path.join(import.meta.dirname, "admin-cli.ts")), String(input.do), ...Object.entries(input).filter(([k, x]) => k !== "do" && x !== null && x !== "").map(([k, x]) => quoted(`${k}=${String(x)}`))].filter(Boolean).join(" ")
+/** So many bytes of the log go out at once, for a command too, since an answer is made in memory. It says how to go on. */
+const mostAtOnce = 16_000_000
 const aboutKey = "command-key", day = 86_400_000
 
 const number = (x: unknown, what: string, usual: number, most = Number.MAX_SAFE_INTEGER, least = 1): number => {
@@ -73,7 +75,7 @@ const yes = (x: unknown, what: string): boolean => (x === true || x === "true" ?
 /** That of a release. One that runs from its source has none. */
 const version = (): string => { try { return String(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "..", "..", "release.json"), "utf8")).version) } catch { return "from its source" } }
 
-export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Commands, "connection" | "preparing">; accounts: Pick<Accounts, "list">; models: Models; reader: () => Pick<Reader, "model" | "choose">; pins: () => Pick<Pins, "used">; web: () => WebSettings; meaning: Meaning; updates: Updates; tasks: Pick<Tasks, "list" | "allow" | "budget">; shares: Pick<Shares, "of" | "set">; left: (a: Access, chat: string) => number }, o: { log?: Pick<Log, "read"> | undefined; now?: (() => number) | undefined } = {}) {
+export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Commands, "connection" | "preparing">; accounts: Pick<Accounts, "list">; models: Models; reader: () => Pick<Reader, "model" | "choose">; pins: () => Pick<Pins, "used">; web: () => WebSettings; meaning: Meaning; updates: Updates; tasks: Pick<Tasks, "list" | "allow" | "budget">; shares: Pick<Shares, "of" | "set">; left: (a: Access, chat: string) => number }, o: { log?: Pick<Log, "read" | "gone"> | undefined; now?: (() => number) | undefined } = {}) {
   const now = o.now ?? Date.now, began = now(), iso = (at: unknown) => new Date(Number(at)).toISOString()
   const nameOf = (a: Access, c: Choice | { account: string; model: string } | null) => c === null ? "none" : `${c.account}/${c.model}${"effort" in c && c.effort ? `, effort ${c.effort}` : ""}${"fast" in c && c.fast ? ", fast" : ""}`
 
@@ -192,18 +194,24 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
       },
     },
     logs: {
-      says: "The last lines of Fenir's own log", takes: { lines: "How many, 50 if left out. A command can take the whole log", words: "Only lines that have this in them", skip: "How many of the last ones to leave out, to read on further back" },
-      run(_, input, { room }) {
-        const lines = number(input.lines, "lines", 50), words = maybe(input.words, "words"), skip = number(input.skip, "skip", 0, undefined, 0)
+      says: "The last lines of Fenir's own log", takes: { lines: "How many, 50 if left out. A command can take up to 16 MB at once", words: "Only lines that have this in them", skip: "How many of the last ones to leave out, to read on further back" },
+      async run(_, input, { room: free, signal }) {
+        const lines = number(input.lines, "lines", 50), words = maybe(input.words, "words"), skip = number(input.skip, "skip", 0, undefined, 0), room = Math.min(free, mostAtOnce)
         if (!o.log) throw new Refused("This Fenir keeps no log.")
-        const all = o.log.read({ words }), end = Math.max(0, all.length - skip), least = Math.max(0, end - lines)
-        let from = end
-        for (let size = 0; from > least && (size += Buffer.byteLength(JSON.stringify(all[from - 1])) + 1) <= room; from--);
-        const some = all.slice(from, end)
-        let cut = false
-        if (!some.length && end > least && room > 1200) { cut = true; some.push(`${all[--from]!.slice(0, Math.floor(room / 6))}…`) } // one line that is longer than all there is room for
-        if (!some.length && end > least) return { lines: [], older: "There is no more room in this answer. Ask again in the next one." }
-        return { lines: some, ...(cut ? { cut: "Only the start of this line fits. The command `fenir admin logs` gives all of it." } : {}), ...(from ? { older: `There are ${from} older lines. For those, ask with skip ${all.length - from}.` } : {}) }
+        // From the newest line back, and only counted once there are enough, so that a large log is never in memory.
+        const some: string[] = []
+        let seen = 0, size = 0, full = false, cut = false
+        for await (const part of o.log.read(words)) {
+          signal.throwIfAborted()
+          for (const line of part.reverse()) {
+            if (seen++ < skip || full || (full = some.length >= lines)) continue
+            if (!(full = (size += Buffer.byteLength(JSON.stringify(line)) + 1) > room)) some.push(line)
+            else if (!some.length && room > 1200) { cut = true; some.push(`${line.slice(0, Math.floor(room / 6))}…`) } // one line that is longer than all there is room for
+          }
+        }
+        if (!some.length && seen > skip) return { lines: [], older: "There is no more room in this answer. Ask again in the next one." }
+        const next = Math.min(seen, skip + some.length), left = seen - next
+        return { lines: some.reverse(), ...(cut ? { cut: "Only the start of this line fits. The command `fenir admin logs` gives all of it." } : {}), ...(left ? { older: `There are ${left} older lines. For those, ask with skip ${next}.` } : {}), ...(o.log.gone() ? { gone: "What was older was deleted to make room. The setting log_mb says how much is kept, and none keeps all of it from then on." } : {}) }
       },
     },
     models: {

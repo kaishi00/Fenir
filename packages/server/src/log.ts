@@ -51,11 +51,14 @@ export function openLog(dir: string, o: { now?: () => number; part?: number; mb?
       // Its message can hold what someone wrote, so only its name and the places in the code.
       process.on("uncaughtExceptionMonitor", (e) => add(`Fenir crashed: ${e?.name} ${(e as NodeJS.ErrnoException)?.code ?? ""}\n${String(e?.stack).split("\n").filter((l) => /^\s+at /.test(l)).join("\n")}`))
     },
-    /** All lines, or the last ones, the oldest first. `words`: only those that have them. */
-    read({ lines, words }: { lines?: number; words?: string | undefined }): string[] {
-      const all = [...(fs.existsSync(dir) ? older() : []), "said.log"].map((f) => path.join(dir, f)).flatMap((f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8").split("\n") : [])).filter((l) => l && (!words || l.toLowerCase().includes(words.toLowerCase())))
-      return lines === undefined ? all : all.slice(-lines)
+    /** Its lines, one file after the other, the newest first, each with the oldest line first. So a large log never has to be in memory at once, and others get their turn in between. `words`: only lines that have them. */
+    async *read(words?: string): AsyncGenerator<string[]> {
+      const all = ["said.log", ...(fs.existsSync(dir) ? older().reverse() : [])], has = words?.toLowerCase()
+      // One that is the newest now can be an older one by then, and the oldest can be gone.
+      for (const f of all) yield (await fs.promises.readFile(path.join(dir, f), "utf8").catch(() => "")).split("\n").filter((l) => l && (!has || l.toLowerCase().includes(has)))
     },
+    /** Whether something older was taken away, because there was no more room for it. */
+    gone: (): boolean => fs.existsSync(dir) && parseInt(older()[0]?.slice(5) ?? "1") > 1,
   }
 }
 export type Log = ReturnType<typeof openLog>
