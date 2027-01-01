@@ -359,6 +359,15 @@ describe("a bot whose commands are in a box", () => {
     assert.equal((await h.cards("command")).length, 1)
   })
 
+  test("one that waits for its computer doesn't start with the web once that is turned off", { tags: ["commands.box"] }, async (t) => {
+    const h = await home(t, "contained", { real: false })
+    await h.use({ command: "npm install" })
+    await until("it to wait", async () => (await h.cards("command")).length === 1)
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { web: false })
+    assert.deepEqual((await h.sync([])).run, [])
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /turned the web off/)
+  })
+
   test("without the web it asks for a site, and has those that were allowed", { tags: ["commands.box"] }, async (t) => {
     const h = await home(t, "contained", { real: false })
     await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { web: false })

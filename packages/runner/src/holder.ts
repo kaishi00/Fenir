@@ -10,7 +10,7 @@ import { once } from "node:events"
 import fs from "node:fs"
 import net from "node:net"
 import path from "node:path"
-import type { Command, Outcome, Output } from "@fenir/protocol"
+import { tooLong, type Command, type Outcome, type Output } from "@fenir/protocol"
 import { checkContainment, contain, type Contained } from "./containment.ts"
 import { takeShare } from "./share.ts"
 import { startTree, type Tree } from "./processes.ts"
@@ -212,6 +212,9 @@ async function run(c: Command, runner: string, outputFile: string, asked: Promis
   try {
     fs.mkdirSync(work, { recursive: true, mode: 0o700 })
     const { containedOnly, room: given } = identity(runner), disk = c.portion?.disk, most = given ?? (disk ? disk * 1e9 : disk)
+    // What the owner changed while it waited here counts too.
+    const hours = containedOnly ? c.portion?.hours ?? null : null
+    if (hours !== null && c.timeoutMs > hours * 3600_000) return { kind: "refused", why: tooLong(hours) }
     if (containedOnly) takeShare(c.space, c.portion) // this process too, and all that it starts
     if (containedOnly && process.platform === "linux") {
       const records = openRecords(path.join(runner, "records")), theirs = () => records.open().filter((id) => records.command(id).space === c.space)

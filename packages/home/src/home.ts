@@ -56,7 +56,7 @@ function ownAddressFor(ip: string): Promise<string> {
   return promise.finally(() => socket.close())
 }
 
-/** `networks`: what else is home, as its owner says. One such as `198.41.0.9 except 80,443` leaves those ports open. The others are for tests. */
+/** `networks`: what else is home, as its owner says. One such as `198.41.0.9 except 80,443` leaves those ports open, and a name such as fenir.example.com is home wherever it leads. The others are for tests. */
 export function openHome(o: { networks?: () => string[]; interfaces?: () => Interfaces; ownAddressFor?: (ip: string) => Promise<string> } = {}) {
   const from = o.ownAddressFor ?? ownAddressFor
 
@@ -73,16 +73,18 @@ export function openHome(o: { networks?: () => string[]; interfaces?: () => Inte
   }
 
   return {
-    /** Whether a connection to this address could end inside the home. `_name`: what was asked for, which changes nothing here. */
-    async has(ip: string, _name?: string, port?: number): Promise<boolean> {
+    /** Whether a connection to this address could end inside the home. `name`: what was asked for. */
+    async has(ip: string, name?: string, port?: number): Promise<boolean> {
       if (!net.isIP(ip) || ip.includes("%") || !isPublic(ip)) return true
       try {
+        const given = o.networks?.() ?? []
+        if (name !== undefined && given.includes(name.toLowerCase().replace(/\.$/, ""))) return true
         const all = (o.interfaces ?? os.networkInterfaces)(), kind = kindOf(ip)
         const attached = Object.values(all).flatMap((some) => some!).flatMap(({ address, cidr }) => {
           if (cidr === null) throw new Error("Not known how far this network goes")
           return [cidr, ...(net.isIPv6(address) && isPublic(address) ? [`${address}/${homeBits}`] : [])]
         })
-        const also = (o.networks?.() ?? []).map((n) => { const [network, ports] = n.split(" except "); return { network: network!, open: port !== undefined && (ports?.split(",").includes(String(port)) ?? false) } })
+        const also = given.filter((n) => !hasPublicName(n)).map((n) => { const [network, ports] = n.split(" except "); return { network: network!, open: port !== undefined && (ports?.split(",").includes(String(port)) ?? false) } })
         const home = listOf([...attached, ...also.filter((n) => !n.open).map((n) => n.network)])
         if (home.check(ip, kind)) return true
         const [way, out] = await Promise.all([wayTo(ip, all), wayOut(kind, all, home)])

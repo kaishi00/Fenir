@@ -180,6 +180,9 @@ async function linkAppleFolders(name: string, temporary: string, links: string[]
 /** On Windows, what is installed there is open to every account already, and only administrators may change who may use it. */
 const everyones = (p: string) => windows && p.toLowerCase().startsWith(`${process.env.ProgramFiles ?? "C:\\Program Files"}\\`.toLowerCase())
 
+/** The sandbox tells programs to go to private addresses directly, where nothing is open. So one that was allowed has to be asked for like any other. */
+const onlyOwn = "export NO_PROXY=localhost,127.0.0.1,::1 no_proxy=localhost,127.0.0.1,::1; "
+
 const literal = (p: string) => ({ path: p, literal: true as const })
 
 export async function contain(command: string, shell: Command["shell"], l: Limits): Promise<Contained> {
@@ -212,9 +215,9 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
   }
   const links: string[] = [], name = `fenir-${id}`
   // The sandbox hands every connection that it allows on to this, which looks for itself where that goes. Only this computer's own names it would open directly.
-  const outside = openHome({ networks: () => l.networks }), named = new Set(l.hosts.map((h) => h.toLowerCase().replace(/:\d+$/, "")))
+  const outside = openHome({ networks: () => l.networks }), named = new Set(l.hosts.map((h) => h.toLowerCase()))
   // An address in the home that its person named stays open to the owner's. Nothing else there does.
-  const filter = (l.homeClosed || l.web) && !l.out ? openWayOut({ has: async (ip, name, port) => !(!l.homeClosed && name === ip && named.has(ip)) && outside.has(ip, name, port) }) : undefined
+  const filter = (l.homeClosed || l.web) && !l.out ? openWayOut({ has: async (ip, name, port) => !(!l.homeClosed && name === ip && (named.has(ip) || named.has(`${ip}:${port}`))) && outside.has(ip, name, port) }) : undefined
   const close = async () => {
     filter?.close()
     filter?.closeAllConnections()
@@ -242,7 +245,7 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
       ...(windows ? { windows: { proxyPortRange: windowsPorts, srtWin: { path: VENDORED_SRT_WIN_EXE } } } : {}),
       // What isn't on the list goes on to the filter, which looks where it leads. This computer's own names would go around that.
     }, l.web ? async ({ host }) => hasPublicName(host) || isPublic(host.replace(/^\[|\]$/g, "")) : undefined, mac).finally(() => endTurn())
-    const { argv, env } = await SandboxManager.wrapWithSandboxArgv(windows ? `${ownFolders(work, home, temporary)}\n${command}` : command, shell === "bash" ? "/bin/bash" : "powershell", undefined, undefined, work, { commandId: id })
+    const { argv, env } = await SandboxManager.wrapWithSandboxArgv(windows ? `${ownFolders(work, home, temporary)}\n${command}` : `${onlyOwn}${command}`, shell === "bash" ? "/bin/bash" : "powershell", undefined, undefined, work, { commandId: id })
     return {
       file: argv[0]!, args: argv.slice(1), cwd: work,
       // On Windows this is for the sandbox's own program. The command gets a new one from its account.

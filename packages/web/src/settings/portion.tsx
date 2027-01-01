@@ -31,12 +31,13 @@ export function PortionPart() {
   </section>
 }
 function Form({ now: p, onDone }: { now: Portion; onDone: (words: string) => void }) {
-  const [typed, setTyped] = useState(() => Object.fromEntries(all.map((k) => [k, p[k] === null ? "" : String(p[k])])) as Record<(typeof all)[number], string>), first = useRef<HTMLInputElement>(null), more = useId(), name = names()
-  const read = (): Portion => parsePortion(Object.fromEntries(all.map((k) => [k, typed[k].trim() ? Number(typed[k]) : null])))
+  // Only what was typed: the others can change meanwhile, in another window.
+  const [typed, setTyped] = useState<Partial<Record<(typeof all)[number], string>>>({}), shown = (k: (typeof all)[number]) => typed[k] ?? (p[k] === null ? "" : String(p[k])), first = useRef<HTMLInputElement>(null), more = useId(), name = names()
+  const read = (): Portion => parsePortion(Object.fromEntries(all.map((k) => [k, shown(k).trim() ? Number(shown(k)) : null])))
   const { busy, problem, setProblem, send } = useSend(async () => { const next = parsePortion(await askMine("PUT", "/v1/portion", read())); put("portion", () => next) }, () => onDone(say("Saved. It counts from the next command on.")))
   return <form className="unfolds" ref={unfolds} onSubmit={(e) => { try { read() } catch { e.preventDefault(); setProblem(say("These are whole numbers from 1 on, and memory goes up to 100%.")); return first.current?.focus() } send(e) }}>
     <p className="small muted" id={more}>{say("Leave a field empty for no limit. New commands always wait while the disk is almost full, because Fenir itself needs some of it.")}</p>
-    {all.map((k, i) => <Field key={k} label={name[k]} {...(i ? {} : { ref: first })} value={typed[k]} onChange={(v) => setTyped((t) => ({ ...t, [k]: v }))} inputMode="numeric" autoComplete="off" aria-describedby={more} />)}
+    {all.map((k, i) => <Field key={k} label={name[k]} {...(i ? {} : { ref: first })} value={shown(k)} onChange={(v) => setTyped((t) => ({ ...t, [k]: v }))} inputMode="numeric" autoComplete="off" aria-describedby={more} />)}
     <p className="problem" role="alert">{problem}</p>
     <Submit busy={busy ? say("Saving", "what was typed in") : undefined} beside={!busy && <button type="button" className="text-button" onClick={() => onDone("")}>{say("Cancel", "a button that changes nothing")}</button>}>{say("Save these limits")}</Submit>
   </form>

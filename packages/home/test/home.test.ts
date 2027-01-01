@@ -82,6 +82,11 @@ test("a network that leaves some ports open is home at all others, and where the
   assert.deepEqual(await Promise.all([to(80), to(443), to(8080), to(8), to(), to(8080, "93.184.216.35")]), [false, false, true, true, true, false])
 })
 
+test("a name of the list is home wherever it leads, and another for the same address isn't", { tags: ["web.read"] }, async () => {
+  const home = openHome({ ...computer(usual(), everywhere), networks: () => ["93.184.216.34 except 80,443", "fenir.example.com"] }), to = (name: string) => home.has("93.184.216.34", name, 443)
+  assert.deepEqual(await Promise.all(["fenir.example.com", "Fenir.Example.com.", "blog.example.com"].map(to)), [true, true, false])
+})
+
 test("networks are taken in one form, or not at all", () => {
   assert.deepEqual([" 81.2.3.0/24 ", "81.2.3.4", "2A01:4F8::/32", "::1"].map(networkOf), ["81.2.3.0/24", "81.2.3.4/32", "2a01:4f8::/32", "::1/128"])
   assert.deepEqual(["", "home", "81.2.3.0/33", "2a01::/129", "81.2.3.0/", "81.2.3/24", "fe80::1%eth0/64", "1.1.1.1/-1"].map(networkOf), Array(8).fill(undefined))

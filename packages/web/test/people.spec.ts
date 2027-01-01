@@ -130,7 +130,7 @@ test("a list that changes while it is on its way is there at once, and is asked 
 })
 
 test("the owner sees what others' commands may take, changes it, and takes a limit away", async ({ page, open }) => {
-  await open("invite-and-join", { signedIn: true, path: "/settings/people" })
+  const server = await open("invite-and-join", { signedIn: true, path: "/settings/people" })
   await page.route("**/v1/people", (r) => r.fulfill({ json: { people: [{ id: "person-1", name: "Ana", role: "owner" }, { id: "person-2", name: "Ben", role: "member" }] } }))
   await page.reload()
   const sent: unknown[] = []
@@ -144,8 +144,13 @@ test("the owner sees what others' commands may take, changes it, and takes a lim
   await expect(problem(page)).toHaveText("These are whole numbers from 1 on, and memory goes up to 100%.")
   await memory.fill("25")
   await page.getByLabel("GB for files of commands").fill("")
+  // Changed in another window meanwhile. What wasn't typed here is saved as it is now.
+  const other = { memory: 40, processes: 300, disk: 10, hours: 5 }
+  await page.route("**/v1/portion", (r) => r.request().method() === "GET" ? r.fulfill({ json: other }) : r.fallback())
+  server.tell({ kind: "changed", what: "people" })
+  await expect(page.getByLabel("Programs at once")).toHaveValue("300")
   await button(page, "Save these limits").click()
   await expect(page.getByText("Files of commands: no limit")).toBeVisible()
   await expect(button(page, "Change these limits")).toBeFocused()
-  expect(sent).toEqual([{ memory: 25, processes: 1024, disk: null, hours: null }])
+  expect(sent).toEqual([{ memory: 25, processes: 300, disk: null, hours: 5 }])
 })

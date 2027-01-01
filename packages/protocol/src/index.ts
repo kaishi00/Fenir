@@ -24,6 +24,8 @@ export function parsePortion(x: unknown): Portion {
   const p = object(x, "portion"), one = (k: keyof Portion) => (p[k] === null ? null : integer(p[k], k, 1, most[k]!))
   return { memory: one("memory"), processes: one("processes"), disk: one("disk"), hours: one("hours") }
 }
+/** Why a command of someone else may not take this long there. */
+export const tooLong = (hours: number): string => `Fenir's owner lets a command run for ${hours} ${hours === 1 ? "hour" : "hours"} at most`
 export type Command = {
   id: string; space: string; job: string
   command: string; shell: "bash" | "powershell"
