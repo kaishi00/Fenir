@@ -197,13 +197,17 @@ describe("a skill", { tags: ["skill.library"] }, () => {
     for (let n = 2; n <= 25; n++) await a.ok(ana, "PUT", `/v1/skills/${id}`, { was: n - 1, text: md("large", `Number ${n}`) })
     assert.equal((await get(id)).versions.length, 25)
     // Less again, also after a restart. The large one can still be changed and put back, and no other one comes in.
+    const again = { id: randomUUID(), bots: [], files: Array.from({ length: 12 }, (_, i) => ({ path: i ? `${i}.md` : "SKILL.md", data: Buffer.from(i ? "x" : md("twelve")).toString("base64") })) }
+    await a.ok(ana, "POST", "/v1/skills", again)
     await set({ files: 10, mb: 1, versions: 2 })
+    assert.equal((await a.ok(ana, "POST", "/v1/skills", again)).skill.id, again.id) // an app that heard no answer
+    await refused("POST", "/v1/skills", { ...again, id: randomUUID() }, /at most 10 files/)
     await a.stop()
     await a.start()
     assert.deepEqual(await a.ok(ben, "GET", "/v1/skill-limits"), { files: 10, mb: 1, versions: 2 })
     assert.equal((await get(id)).versions.length, 25)
     await a.ok(ana, "PUT", `/v1/skills/${id}`, { was: 25, text: md("large", "Number 26") })
-    assert.deepEqual((await get(id)).versions.map((v) => v.version), [26, 25, 1])
+    assert.deepEqual((await get(id)).versions.map((v) => v.version), [...Array.from({ length: 24 }, (_, i) => 26 - i), 1]) // only the oldest made room
     await a.ok(ana, "POST", `/v1/skills/${id}/back`, { version: 1, was: 26 })
     assert.equal((await files(id, { files: 300, bytes: 2 ** 24 })).length, 252)
     await refused("PUT", `/v1/skills/${id}`, { was: 27, zip: packed([large[0]!, ...large.slice(2, 12)]) }, /more than 10 files/)

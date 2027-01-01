@@ -52,7 +52,7 @@ CREATE TABLE skill_uses (skill, bot, at, tokens, by) STRICT;             -- one 
 ```
 
 - Files are kept byte for byte, so exporting gives back the same skill. A file that didn't change isn't saved again.
-- The last 20 versions stay, and the first of an imported one always. The owner can set another number from 2 on, or none (`/v1/skill-limits`).
+- The last 20 versions stay, and the first of an imported one always. The owner can set another number from 2 on, or none (`/v1/skill-limits`). Each new version takes the place of one at most, so a lower number never deletes what is there by itself.
 - No bot has two skills of the same name, in whatever case. Names are looked up in the asking bot's skills only.
 - The server names the person and the bot in every query, never the model.
 - Deleting one leaves only its ID, so an app that asks again to save it doesn't bring it back. The log is emptied as after a forget.

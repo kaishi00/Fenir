@@ -128,7 +128,8 @@ function save(db: Db, skill: string, files: File[], r: Read, by: Change["by"], n
   db.prepare("INSERT INTO skill_versions (skill, version, at, by) VALUES (?, ?, ?, ?)").run(skill, version, now, by)
   db.prepare("UPDATE skills SET version = ?, name = ?, description = ?, needs = ?, tokens = ?, changed = ?, origin = ? WHERE id = ?")
     .run(version, r.name, r.description, JSON.stringify(r.needs), r.tokens, now, origin === "bot" && by === "person" ? "written" : origin, skill)
-  if (keep !== null) db.prepare("DELETE FROM skill_versions WHERE skill = ?1 AND version <= ?2 AND NOT (version = 1 AND ?3)").run({ 1: skill, 2: version - keep, 3: Number(origin === "imported") })
+  // One at a time. So setting a lower number throws away nothing by itself, and only what a new one takes the place of goes.
+  if (keep !== null) db.prepare("DELETE FROM skill_versions WHERE skill = ?1 AND version = (SELECT min(version) FROM skill_versions WHERE skill = ?1 AND version <= ?2 AND NOT (version = 1 AND ?3))").run({ 1: skill, 2: version - keep, 3: Number(origin === "imported") })
   db.prepare("DELETE FROM skill_files AS f WHERE skill = ? AND NOT EXISTS (SELECT 1 FROM skill_versions v WHERE v.skill = f.skill AND v.version >= f.since AND (f.until IS NULL OR v.version < f.until))").run(skill)
 }
 /** Whether two names are one to a person. */
@@ -191,6 +192,11 @@ export function openSkills(server: Pick<Server, "setting">, chats: Chats, has: (
         name: r.name, description: r.description, text: textOf(files[0]!.data)!, compatibility: r.compatibility, also: r.also, files: sizes(files), fits: fitsNow(r.needs, has()), tokens: r.tokens,
         secrets: secretsIn(files), taken: taken(db, r.name, chats.bots(a).map((b) => b.id), null),
       }
+    },
+    /** The one with this ID, if an app asks again to add it. What may be added now doesn't matter then. */
+    added(a: Access, id: string): Skill | undefined {
+      const db = chats.open(a)
+      return db.prepare("SELECT 1 FROM skills WHERE id = ?").get(id) ? one(db, id) : undefined
     },
     /** One with this ID that is there already stays as it is, since the app only asks again. `made`: the bot that made it. */
     add(a: Access, id: string, given: File[], o: Change & { origin: Skill["origin"]; bots: string[]; made?: string }): Skill {

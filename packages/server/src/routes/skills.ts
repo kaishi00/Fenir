@@ -40,7 +40,9 @@ route("skill-file", "GET", "/v1/skills/:skill/file", (c) => {
 route("skill-look", "POST", "/v1/skills/look", (c) => { const a = account(c); return { look: c.skills.look(a, filesIn(object(c.body, "body"), mostOf(c.server)).files) } }, largest)
 /** The app makes its ID, so that asking again saves nothing twice. */
 route("skill-add", "POST", "/v1/skills", (c) => {
-  const a = account(c), b = object(c.body, "body"), { files, imported } = filesIn(b, mostOf(c.server))
+  const a = account(c), b = object(c.body, "body"), had = c.skills.added(a, id(b.id))
+  if (had) return { skill: had }
+  const { files, imported } = filesIn(b, mostOf(c.server))
   return { skill: c.skills.add(a, id(b.id), files, { by: "person", origin: imported ? "imported" : "written", bots: bots(b.bots), anyway: anyway(b) }) }
 }, largest)
 /** `was`: the version that the person had before them. */
