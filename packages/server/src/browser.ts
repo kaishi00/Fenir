@@ -170,6 +170,8 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
     /** The person has it from now on, and nothing of the bot's goes on. */
     takeOver: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "takeOver", bot: uses(a, chat), chat }) },
     handBack: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "handBack", bot: botOf(a, chat), chat }) },
+    /** Who has it. */
+    turn: async (a: Access, chat: string): Promise<"bot" | "person"> => oneOf(await ask(a, { do: "turn", bot: botOf(a, chat), chat }), "turn", ["bot", "person"]),
     /** False if it didn't count, because the person doesn't have the browser. */
     input: async (a: Access, chat: string, input: Input): Promise<boolean> => await ask(a, { do: "input", bot: botOf(a, chat), chat, input }) === true,
     /** Until `signal`. The next picture comes when `send` is done with one. */

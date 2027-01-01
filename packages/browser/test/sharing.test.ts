@@ -69,10 +69,13 @@ describe("one browser for both", { skip: !linux && !inApp, timeout: 60_000, conc
     await until("the question", () => told.at(-1)!.asks === "Sure?")
     const waiting = buy()
     await pause(1200)
-    assert.deepEqual([told.at(-1)!.asks, told.at(-1)!.turn], ["Sure?", "person"])
+    const { asks, turn, paused, goesOn } = told.at(-1)!
+    assert.deepEqual([asks, turn, paused, goesOn], ["Sure?", "person", false, undefined])
+    const answered = Date.now()
     assert.equal(await b.input("nova", "c1", { do: "answer", yes: true }), true)
-    await b.handBack("nova", "c1")
+    // Nobody pressed Pause, so it goes on by itself, after the same quiet time as ever.
     assert.match((await waiting).page!.text, /Yes/)
+    assert.ok(Date.now() - answered >= 290, `went on after ${Date.now() - answered} ms`)
   })
 
   test("whoever does something in the last moment keeps it", async (t) => {

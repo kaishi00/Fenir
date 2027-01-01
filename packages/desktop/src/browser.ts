@@ -67,13 +67,12 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
     asks = { at, close: a.close }
   }
 
-  /** Fenir hears that the bot has its browser back. Without a connection it is said again in a while, unless the person has it by then. */
+  /** Fenir hears that the bot has its browser back. Without a connection it is said again in a while. It takes the browser from nobody who has it again by then. */
   async function given(chat: string): Promise<void> {
     for (let tries = 0; tries < 8; tries++) {
-      const r = await call("PUT", `/v1/chats/${chat}/browser/turn`, { turn: "bot" }).catch(() => undefined)
+      const r = await call("PUT", `/v1/chats/${chat}/browser/turn`, { turn: "bot", given: true }).catch(() => undefined)
       if (r && r.status < 500) return
       await pause(500 * 2 ** tries)
-      if (shown?.chat === chat && shown.pages.browsers.turn(shown.bot, chat) === "person") return
     }
   }
 
