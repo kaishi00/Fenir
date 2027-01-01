@@ -1,6 +1,6 @@
 // Making, changing and deleting bots, and what a person's bots know about them, against what a real server was recorded saying.
 import type { Page } from "@playwright/test"
-import { answers, button, expect, lists, problem, test } from "./app.ts"
+import { answers, button, expect, lists, problem, says, test, write } from "./app.ts"
 
 const field = (page: Page, name: string) => page.getByRole("textbox", { name, exact: true })
 const profile = (page: Page) => page.getByRole("complementary", { name: "About this chat" })
@@ -17,8 +17,7 @@ test("a new bot is made from a starting point that can be written over, and noth
   await expect(problem(page)).toHaveText("Give it a name first.")
   await expect(field(page, "Name")).toBeFocused()
   await field(page, "Name").fill("Kiko")
-  await page.getByRole("radio", { name: "Fox" }).click()
-  await page.getByRole("radio", { name: "Amber" }).click()
+  await page.getByRole("radio", { name: "Frog" }).click()
   await field(page, "What it’s for").fill("Help with the garden.")
   await field(page, "Personality, in words").fill("You are a fox.")
   // A look at another starting point, and a reload, take nothing away.
@@ -42,6 +41,47 @@ test("a new bot is made from a starting point that can be written over, and noth
   await expect(field(page, "Name")).toHaveValue("")
 })
 
+test("a new bot starts with a face that no other has, which brings its color, and another can be picked", { tag: "@bot.make" }, async ({ page, open }) => {
+  await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-1" })
+  await (await lists(page)).getByRole("link", { name: "New bot" }).click()
+  const faces = page.getByRole("radiogroup", { name: "Face" }).getByRole("radio"), colors = page.getByRole("radiogroup", { name: "Color" }), face = page.locator(".face.huge")
+  await expect(faces).toHaveCount(17)
+  await expect(page.getByRole("radio", { name: "Cat" })).toBeChecked() // Fenir is the wolf
+  await expect(face.locator("svg")).toBeVisible()
+  const own = colors.getByRole("radio", { name: "Its own" }), mint = colors.getByRole("radio", { name: "Mint" })
+  await expect(own).toBeChecked()
+  // All of them are pictures that a browser can draw, and no two are the same.
+  const drawn = await faces.locator("img").evaluateAll((all) => Promise.all((all as HTMLImageElement[]).map(async (i) => { await i.decode(); return i.src })))
+  expect(new Set(drawn).size).toBe(16)
+  await page.getByRole("radio", { name: "Letter" }).click()
+  await field(page, "Name").fill("Kiko")
+  await expect(face).toHaveAttribute("data-letter", "K")
+  await expect(own).toBeChecked()
+  await mint.click()
+  await expect(face).toHaveCSS("background-color", "rgb(127, 220, 196)")
+  await page.getByRole("radio", { name: "Teapot" }).click()
+  // One that was picked stays with the next one.
+  await expect(mint).toBeChecked()
+  await own.click()
+  await expect(own).toBeChecked()
+})
+
+test("a bot's face sleeps in the list, is awake in its chat, and goes along with an answer", { tag: "@chat.activity" }, async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "the list and the chat aren't beside each other there")
+  const server = await open("answer-in-pieces", { signedIn: true, after: "POST /v1/chats", byHand: true, path: "/chat/chat-2" }), list = (await lists(page)).getByRole("link", { name: /^Fenir/ }).locator(".face"), top = page.locator("header.top .face")
+  await expect(list).toHaveAttribute("data-does", "idle")
+  await expect(list.locator("img")).toBeVisible()
+  await expect(top).not.toHaveAttribute("data-does")
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  await write(page, "slow Once there was a wolf who counted to ten, slowly: é, 😀, three.")
+  await says(server)
+  await expect(top).toHaveAttribute("data-does", /thinking|writing/)
+  const head = top.locator("svg .head")
+  expect(await head.evaluate((e) => e.getAnimations().length)).toBe(1)
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  expect(await head.evaluate((e) => e.getAnimations().length)).toBe(0)
+})
+
 test("what is changed while a bot is being made goes to it too", { tag: "@bot.make" }, async ({ page, open }) => {
   const server = await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-1" }), sent: unknown[] = []
   await page.route("**/v1/bots/*", async (r) => {
@@ -51,8 +91,7 @@ test("what is changed while a bot is being made goes to it too", { tag: "@bot.ma
   })
   await (await lists(page)).getByRole("link", { name: "New bot" }).click()
   await field(page, "Name").fill("Kiko")
-  await page.getByRole("radio", { name: "Fox" }).click()
-  await page.getByRole("radio", { name: "Amber" }).click()
+  await page.getByRole("radio", { name: "Frog" }).click()
   await field(page, "What it’s for").fill("Help with the garden.")
   await field(page, "Personality, in words").fill("You are a fox.")
   server.slowMs = 800
@@ -82,8 +121,8 @@ test("a bot is changed beside its chat, and each change shows on the rest of the
   await button(page, "Undo").click()
   await expect(field(page, "What it’s for")).toHaveValue("Help with the garden and the bees.")
   await page.getByRole("button", { name: "Change Kiki’s face" }).click()
-  await page.getByRole("radio", { name: "Owl" }).click()
-  await expect(page.getByRole("radio", { name: "Owl" })).toBeChecked()
+  await page.getByRole("radio", { name: "Ghost" }).click()
+  await expect(page.getByRole("radio", { name: "Ghost" })).toBeChecked()
 })
 
 test("what is being written survives a lost connection and a reload, and goes out by itself", { tag: "@bot.make" }, async ({ page, open: start }) => {
@@ -252,4 +291,50 @@ test("a bot's tasks get a model of their own, with how much it thinks, and go ba
   lost = false
   await expect.poll(() => sent.slice(before).at(-1)).toBeNull()
   await expect(part.getByText("Not saved yet.")).toHaveCount(0)
+})
+
+test("a chat has the color that its bot's face brings, until one picks another", { tag: "@bot.make" }, async ({ page, open }) => {
+  await open("own-bots", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" })
+  const top = page.locator("header.top"), profile = page.getByRole("complementary", { name: "About this chat" })
+  await expect(top).toHaveCSS("background-color", "rgb(195, 230, 127)") // the frog's
+  let sent: unknown
+  await page.route("**/v1/bots/*", async (r) => {
+    sent = r.request().postDataJSON()
+    const bot = (await page.evaluate(async () => (await (await fetch("/v1/bots")).json()).bots)).find((b: { name: string }) => b.name === "Kiko")
+    await r.fulfill({ json: { bot: { ...bot, n: 1e6, face: (sent as { face: object }).face } } })
+  })
+  if (!await profile.isVisible()) await button(page, "Profile").click()
+  await profile.getByRole("button", { name: "Change Kiko’s face" }).click()
+  await profile.getByRole("radio", { name: "Rose" }).click()
+  await expect(top).toHaveCSS("background-color", "rgb(247, 154, 184)")
+  expect(sent).toMatchObject({ face: { shape: "frog", color: "rose" } })
+  await expect(top.locator(".face img")).toBeVisible() // still the frog
+})
+
+test("a face that was chosen without a connection and is gone since doesn’t take away the one that the bot has", { tag: "@bot.make" }, async ({ page, open }) => {
+  await open("own-bots", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" })
+  const bot = (await page.evaluate(async () => (await (await fetch("/v1/bots")).json()).bots)).find((b: { name: string }) => b.name === "Kiko")
+  const edit = (to: string) => page.evaluate(([id, to]) => localStorage.setItem("fenir.edits", JSON.stringify({ person: JSON.parse(localStorage.getItem("fenir.me")!).person, edits: { [`${id} face`]: { was: "", text: to, how: "waits" }, [`${id} name`]: { was: "Kiko", text: "Kiki", how: "waits" } } })), [bot.id, to] as const)
+  const sent: object[] = []
+  await page.route("**/v1/bots/*", async (r) => { const b = r.request().postDataJSON(); sent.push(b); await r.fulfill({ json: { bot: { ...bot, n: 1e6 + sent.length, ...b } } }) })
+  await edit("owl amber")
+  await page.reload()
+  await expect.poll(() => sent).toContainEqual({ name: "Kiki" })
+  expect(sent).toHaveLength(1)
+  await edit("teapot")
+  await page.reload()
+  await expect.poll(() => sent).toContainEqual({ face: { shape: "teapot", color: null } })
+})
+
+test("a new bot that was begun with a face that is gone since can still be made", { tag: "@bot.make" }, async ({ page, open }) => {
+  await open("own-bots", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" })
+  await expect(page.locator("header.top")).toBeVisible()
+  await page.evaluate(() => localStorage.setItem("fenir.edits", JSON.stringify({ person: JSON.parse(localStorage.getItem("fenir.me")!).person, edits: { new: { was: "", text: JSON.stringify({ id: "b".repeat(32), name: "Fern", face: { shape: "fox", color: "amber" }, instructions: "", start: "fenir", texts: {}, model: null }), how: "written" } } })))
+  await page.reload()
+  await expect(page.locator("header.top")).toBeVisible()
+  const more = (await lists(page)).getByRole("link", { name: "New bot" })
+  await expect(more.locator("svg")).toHaveCSS("width", "16px") // no face, which would fill its place
+  await more.click()
+  await expect(page.getByLabel("Name")).toHaveValue("Fern")
+  await expect(page.getByRole("radiogroup", { name: "Face" }).getByRole("radio", { checked: true })).toHaveCount(1)
 })

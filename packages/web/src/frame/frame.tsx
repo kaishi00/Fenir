@@ -1,7 +1,7 @@
 // The app around every page: the list on the left, one header, and the page. On a phone, a bar at the bottom.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { About } from "../chats/about.tsx"
-import { BusyFace, Face, inColorOf } from "../chats/bot.tsx"
+import { BusyFace, Face, useInColorOf } from "../chats/bot.tsx"
 import { BotBrowser, Taken } from "../chats/browser.tsx"
 import { Chat, useGone } from "../chats/chat.tsx"
 import { Composer } from "../chats/composer.tsx"
@@ -71,7 +71,7 @@ export function Frame({ me }: { me: Me }) {
   // Nobody who comes after may read it, so it goes with the page.
   useEffect(() => { document.title = chat ? `${titleOf(chat, bot)}, Fenir` : "Fenir"; return () => { document.title = "Fenir" } }, [chat, bot])
 
-  const gone = useGone(chatId), writes = now.id === "home" || (now.id === "chat" && !gone) || now.id === "new", covered = usePhone() && about
+  const gone = useGone(chatId), inColorOf = useInColorOf(), writes = now.id === "home" || (now.id === "chat" && !gone) || now.id === "new", covered = usePhone() && about
   return <div className={`app${collapsed ? " collapsed" : ""}${about ? ` with-about${own ? " own-side" : ""}` : ""}`} ref={frame} style={{ "--list": `${width}px`, "--about": about ? `${aboutWidth}px` : "0px", ...(its ? inColorOf(its) : {}) }}>
     <List me={me} now={now} />
     <ListEdge />
@@ -99,7 +99,7 @@ function Top({ now, chat, bot, open }: { now: Place; chat: Known; bot: Parameter
   if (now.id === "inbox") return <h1>{say("Inbox", "the page with what is new")}</h1>
   if (now.id === "soon") return <><a className="tool back always" title={say("Home", "the first page")} {...linkTo({ id: "home" })}><Icon name="back" /><span className="unseen">{say("Back to Home")}</span></a><h1>{say("Coming up")}</h1></>
   if (now.id === "memory") return <><a className="tool back always" title={of?.name ?? say("Chats", "the page with all of them")} {...linkTo(of ? { id: "chat", chat: of.chat } : { id: "chats" })}><Icon name="back" /><span className="unseen">{of ? say("Back to {bot}", { bot: of.name }) : say("Back to the chats")}</span></a>{of && <span className="top-face"><Face bot={of} /></span>}<h1 className="cut">{of ? say("What {bot} remembers", { bot: of.name }) : say("What it remembers")}</h1></>
-  return <>{back}{chat && <span className="top-face"><BusyFace bot={bot} chat={chat.id} moves /></span>}<div className="its-name"><h1 className="cut" data-task={chat?.task ? "" : undefined}>{chat ? titleOf(chat, bot) : say("Chat", "one that isn't loaded yet")}</h1>
+  return <>{back}{chat && <span className="top-face"><BusyFace bot={bot} chat={chat.id} here moves /></span>}<div className="its-name"><h1 className="cut" data-task={chat?.task ? "" : undefined}>{chat ? titleOf(chat, bot) : say("Chat", "one that isn't loaded yet")}</h1>
     {chat && <div className="its-state small">{slow ? <span className="slow" role="status">{say("Updating", "a chat that new messages are still coming for")}</span> : <>{chat.kind === "session" && <span className="with">{say("with {bot}", { bot: bot?.name ?? "Fenir" })}</span>}<Status chat={chat.id} /></>}</div>}</div>
     <span className="space" />
     {chat && bot?.browser && <button className="tool" data-panel="browser" aria-expanded={open === "browser"} title={say("{bot}’s browser", { bot: bot.name })} onClick={() => resize({ open: open === "browser" ? "" : "browser" }, false)}><Icon name="globe" /><span className="unseen">{say("{bot}’s browser", { bot: bot.name })}</span></button>}
