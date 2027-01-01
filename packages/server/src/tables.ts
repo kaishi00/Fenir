@@ -797,6 +797,8 @@ ALTER TABLE comings ADD COLUMN tried INTEGER NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX comings_task ON comings (task) WHERE task IS NOT NULL;
 CREATE INDEX comings_inbox ON comings (inbox) WHERE inbox = 1;
 ` },
+  // The model of a bot's tasks and how it is to answer, as JSON. Null: that of the chat each belongs to.
+  { name: "task-model", sql: "ALTER TABLE bots ADD COLUMN task_model TEXT" },
   // The older steps of an answer in short, see shorter.ts. `request`: the last one before that. It goes when a step is taken out or changed, since it can have what was in that.
   { name: "shorter", sql: `
 CREATE TABLE shorter (message TEXT PRIMARY KEY REFERENCES messages ON DELETE CASCADE, upto INTEGER NOT NULL, text TEXT NOT NULL, request TEXT) STRICT;

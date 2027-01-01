@@ -315,7 +315,7 @@ test("the server is killed before, after and in the middle of asking", { tags: [
   assert.equal((await messages(halfway)).at(-1)!.text, "I waited behind it")
   // The model hears that nobody knows, and what the tool did isn't done again.
   await call("POST", tool, "again", { message: (await messages(tool)).at(-1)!.id })
-  await until("the new answer", async () => (await messages(tool)).at(-1)!.text === "This didn't finish. It isn't known whether it took effect.")
+  await until("the new answer", async () => (await messages(tool)).at(-1)!.text === "This didn't finish. It isn't known whether it took effect. If it only looks something up, call it again if you still need that.")
   assert.equal(times("noted the milk"), 1)
 })
 
