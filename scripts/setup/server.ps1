@@ -1,7 +1,7 @@
 # Installs Fenir's server on Windows under an identity of its own, and beside it the runner that works for its
 # owner, under the owner's account. So what the owner's bots run can't read the household's data. The server starts
-# with the computer, and the runner when the owner signs in. Run it in an ordinary window of the owner's account
-# after `pnpm install`, and again to update. remove.ps1 removes it. It asks for an administrator's approval:
+# with the computer, and the runner when the owner signs in. Run it in an ordinary window of the owner's account, in a
+# release (scripts/release) or in the source after `pnpm install`, and again to update. remove.ps1 removes it. It asks for an administrator's approval:
 #   powershell -ExecutionPolicy Bypass -File scripts\setup\server.ps1
 # -Owner, -Node and -Said are for the part that has the administrator's rights: the owner's SID, Node, and where it says how it went.
 param([string]$Owner, [string]$Node, [string]$Said)
@@ -22,7 +22,7 @@ function Install-Fenir {
   # Only administrators change the program, which both accounts run. An older one can still be in use by a command, so each has its own folder.
   $app = Join-Path $programs (Get-Date -Format 'yyyyMMdd-HHmmss')
   New-Item -ItemType Directory -Force $app | Out-Null
-  & $Node (Join-Path $PSScriptRoot 'copy.mjs') $from $app packages node_modules package.json scripts pnpm-lock.yaml pnpm-workspace.yaml
+  & $Node (Join-Path $PSScriptRoot 'copy.mjs') $from $app packages node_modules package.json scripts pnpm-lock.yaml pnpm-workspace.yaml @(if (Test-Path (Join-Path $from 'release.json')) { 'release.json', 'LICENSE', 'LICENSE.node' })
   if ($LASTEXITCODE) { throw "The program couldn't be copied." }
   Copy-Item $Node (Join-Path $app 'node.exe')
   $run = Join-Path $app 'node.exe'
@@ -147,12 +147,14 @@ if ($Said) {
 
 $who = [Security.Principal.WindowsIdentity]::GetCurrent()
 $admin = ([Security.Principal.WindowsPrincipal]$who).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $Node) { $Node = & node -p process.execPath }
+$release = Test-Path (Join-Path $from 'release.json')
+if (-not $Node) { $Node = if ($release) { Join-Path $from 'node.exe' } else { & node -p process.execPath } }
 if (-not (Test-Path (Join-Path $from 'node_modules'))) { throw 'Run "pnpm install" in the Fenir folder first.' }
 & $Node -e "const [a, b, c] = process.versions.node.split('.').map(Number); process.exit(a > 26 || (a === 26 && (b > 15 || (b === 15 && c >= 1))) ? 0 : 1)"
 if ($LASTEXITCODE) { throw 'Fenir needs Node 26.15.1 or later.' }
+if ($release) { & $Node (Join-Path $PSScriptRoot 'links.ts') $from; if ($LASTEXITCODE) { throw "The release couldn't be prepared." } }
 & $Node (Join-Path $from 'packages\runner\src\main.ts') check | Out-Null
-if ($LASTEXITCODE) { & (Join-Path $PSScriptRoot 'windows.ps1') }
+if ($LASTEXITCODE) { & (Join-Path $PSScriptRoot 'windows.ps1') -Node $Node }
 
 if (-not $Owner) { $Owner = $who.User.Value }
 if ($admin) { Install-OrGoBack } else {

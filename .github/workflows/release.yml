@@ -1,0 +1,138 @@
+name: Release
+
+# Started by hand, on main. Makes what people download, installs each on a
+# computer that has nothing for it, and leaves a draft release that only
+# maintainers see. Publishing it is done by hand on GitHub.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Three numbers, such as 0.1.0
+        required: true
+
+concurrency: release
+
+permissions:
+  contents: read
+
+jobs:
+  # Nothing in Fenir is built for one system but Node, so one computer makes all.
+  build:
+    name: Build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      # The gate holds the tests that try to cross between two people. A tag that is there already could name other code.
+      - name: This commit passed the CI Gate, and the version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          how=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=CI%20Gate" --jq '.check_runs[0].conclusion')
+          if [ "$how" != success ]; then echo "::error::The CI Gate of $GITHUB_SHA hasn't passed: ${how:-not run}"; exit 1; fi
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
+          if grep -qxF "refs/tags/v$VERSION" <<<"$tags"; then echo "::error::There is a v$VERSION already"; exit 1; fi
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ^26.15.1
+      - run: npm install --global pnpm@12.31.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @fenir/web build
+      - name: Make one for each system
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          mkdir made files
+          for system in linux-x64 linux-arm64 mac-arm64 mac-x64 windows-x64; do
+            node scripts/release/bundle.ts "$system" "$VERSION" made
+            name=fenir-$VERSION-$system
+            case $system in
+              windows-*) (cd made && zip -qr "../files/$name.zip" "$name") ;;
+              *) tar -C made --owner=0 --group=0 -cJf "files/$name.tar.xz" "$name" ;;
+            esac
+          done
+          ls -l files
+      - uses: actions/upload-artifact@v7
+        with:
+          name: files
+          path: files
+          compression-level: 0
+          if-no-files-found: error
+
+  try:
+    name: Install (${{ matrix.system }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux-x64, os: ubuntu-24.04 }
+          - { system: linux-arm64, os: ubuntu-24.04-arm }
+          - { system: mac-arm64, os: macos-latest }
+          - { system: mac-x64, os: macos-15-intel }
+          - { system: windows-x64, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: files
+      - name: Install and remove it (Linux and Mac)
+        if: runner.os != 'Windows'
+        run: |
+          tar -xf fenir-*-${{ matrix.system }}.tar.xz
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          sudo sh fenir-*-${{ matrix.system }}/scripts/setup/server.sh
+          curl -fsS http://127.0.0.1:8420/ | grep '<title>'
+          sudo sh /opt/fenir/scripts/setup/remove.sh --data
+      - name: Install and remove it (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:SystemRoot\System32\tar.exe" -xf (Get-Item fenir-*-windows-x64.zip).Name
+          if ($LASTEXITCODE) { throw "It couldn't be unpacked." }
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $setup = (Get-Item fenir-*-windows-x64).FullName + '\scripts\setup'
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$setup\server.ps1"
+          if ($LASTEXITCODE) { throw "It couldn't be installed." }
+          if ((Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8420/).Content -notmatch '<title>') { throw "The web app isn't there." }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$setup\remove.ps1" -Data
+          if ($LASTEXITCODE) { throw "It couldn't be removed." }
+
+  # The key is in the GitHub environment `release`, which only main can use.
+  draft:
+    name: Sign and draft
+    needs: try
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ^26.15.1
+      - uses: actions/download-artifact@v8
+        with:
+          name: files
+          path: files
+      - env:
+          FENIR_RELEASE_KEY: ${{ secrets.FENIR_RELEASE_KEY }}
+          VERSION: ${{ inputs.version }}
+        run: node scripts/release/sign.ts "$VERSION" "$GITHUB_SHA" files
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: gh release create "v$VERSION" files/* --draft --target "$GITHUB_SHA" --title "Fenir $VERSION" --notes ""
