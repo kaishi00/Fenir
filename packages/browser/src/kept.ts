@@ -5,7 +5,9 @@ import path from "node:path"
 export type Turn = "bot" | "person"
 /** `page` goes up whenever what a bot last read no longer counts. `open`: the addresses of its tabs, and `at` the one in front. */
 /** `sessions`: what the site in each of these tabs keeps for that tab alone, only where a browser moved. */
-export type KeptChat = { page: number; turn: Turn; open: string[]; at: number; sessions?: ([origin: string, items: Record<string, string>] | null)[] }
+export type KeptChat = { page: number; turn: Turn; open: string[]; at: number; moved?: Moved; sessions?: ([origin: string, items: Record<string, string>] | null)[] }
+/** The person had the browser `from` an app that was gone when it went on here, so they may have given it back there. `still`: they did nothing with it since. */
+export type Moved = { from: string; still: boolean }
 
 export function openKept(own: string) {
   const file = path.join(own, "tabs.json")

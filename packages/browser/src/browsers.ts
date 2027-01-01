@@ -7,7 +7,7 @@ import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { cannot, placesOf, startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page, type Response } from "./box.ts"
 import { cookiesOf, likeOf, openLedger, pack, put, putSession, sessionOf, siteOf as keptBy, unpack, type Ledger, type Parcel, type State } from "./state.ts"
-import { openKept, type Kept as KeptTabs } from "./kept.ts"
+import { openKept, type Kept as KeptTabs, type Moved } from "./kept.ts"
 import { NoBrowser, type Place } from "./place.ts"
 import { openSecrets, valuesIn, wordsIn, type Secrets } from "./secrets.ts"
 import { changed, found, linesOf, piece, type Part } from "./text.ts"
@@ -69,7 +69,7 @@ type Tab = { /** Someone closed it, whatever Chromium makes of that. */ shut?: t
 type Chat = {
   id: string; tabs: Tab[]; at: number; page: number; turn: "bot" | "person"
   /** Goes up at every takeover, so that whatever waited knows of it, also if the browser was given back since. */
-  taken: number; back: PromiseWithResolvers<void>
+  taken: number; back: PromiseWithResolvers<void>; moved: Moved | undefined
   /** What the bot is doing to the page now, and what gives up on it. */
   acting: Promise<unknown> | undefined; stop: AbortController | undefined; queue: Promise<unknown>
   /** What the person typed without a break, for a page that keeps it somewhere else than in a field. */
@@ -131,8 +131,8 @@ const mostNotes = 20
 const arrivesMs = 10_000
 const pieceBytes = 1 << 20
 const actMs = 5000
-/** So often in a row can a picture fail before there is none. */
-const mostFailures = 3
+/** For so long can a picture only fail before there is none. Then the page hangs. */
+const failsMs = 10_000
 const loadMs = 15_000
 const refs = /^(f\d+)?e\d+$/
 const keys = /^((Control|Shift|Alt)\+)*(Enter|Tab|Backspace|Delete|Escape|Space|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right)|[a-zA-Z0-9])$/
@@ -212,7 +212,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   function chatOf(b: Browser, id: string): Chat {
     return b.chats.getOrInsertComputed(id, () => {
       const k = b.kept.get(id)
-      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", light: false, touchedAt: 0, waiting: 0, standers: new Set(), watchers: new Set(), files: new Map(), coming: new Map(), given: undefined, choosing: false, last: undefined, casting: undefined, notes: [], touched: false, felt: Promise.withResolvers(), open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
+      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), moved: k?.moved, acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", light: false, touchedAt: 0, waiting: 0, standers: new Set(), watchers: new Set(), files: new Map(), coming: new Map(), given: undefined, choosing: false, last: undefined, casting: undefined, notes: [], touched: false, felt: Promise.withResolvers(), open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
     })
   }
   /** What a page offered counts for a while too, since it is lost when the browser stops. */
@@ -231,7 +231,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const now = c.open && !c.opening && b.context, old = b.kept.get(c.id), s = secretsOf(b.bot)
     // One that carries a secret isn't written down, only its site.
     const address = (t: Tab) => { const at = t.wants ?? t.page.url(); return s.hideIn(at) === at ? at : URL.parse(at)?.origin ?? "about:blank" }
-    b.kept.set(c.id, { page: c.page, turn: c.turn, ...(now ? { at: c.at, open: c.tabs.map(address) } : { at: old?.at ?? 0, open: old?.open ?? [], ...(old?.sessions ? { sessions: old.sessions } : {}) }) })
+    b.kept.set(c.id, { page: c.page, turn: c.turn, ...(c.moved ? { moved: c.moved } : {}), ...(now ? { at: c.at, open: c.tabs.map(address) } : { at: old?.at ?? 0, open: old?.open ?? [], ...(old?.sessions ? { sessions: old.sessions } : {}) }) })
     b.changed = true
   }
   /** Nothing that the bot read before counts now. Saved before anyone hears the new number. */
@@ -585,17 +585,17 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   }
   const coming = new Map<string, Buffer[]>()
   /** The same as `arrive`, in pieces that come in order. */
-  async function bring(bot: string, epoch: number, { size, from, data, secrets }: { size: number; from: number; data: Buffer; secrets: string[] }): Promise<void> {
+  async function bring(bot: string, epoch: number, { size, from, data, secrets, gone }: { size: number; from: number; data: Buffer; secrets: string[]; gone?: string | undefined }): Promise<void> {
     const all = from ? coming.get(bot) ?? [] : []
     if (all.reduce((n, p) => n + p.length, 0) !== from) throw new Error("A piece is missing")
     all.push(data)
     coming.set(bot, all)
     if (from + data.length < size) return
     coming.delete(bot)
-    await arrive(bot, { data: Buffer.concat(all), secrets }, epoch)
+    await arrive(bot, { data: Buffer.concat(all), secrets }, epoch, gone)
   }
-  /** What another one held goes on here, in place of whatever was here before. `epoch`: which move this is. */
-  async function arrive(bot: string, { data, secrets }: Parcel, epoch: number): Promise<void> {
+  /** What another one held goes on here, in place of whatever was here before. `epoch`: which move this is. `gone`: where it was, if that couldn't be asked anymore. */
+  async function arrive(bot: string, { data, secrets }: Parcel, epoch: number, gone?: string): Promise<void> {
     const b = browserOf(bot)
     if (!data.length) return b.ledger.begins(epoch)
     const s = unpack(data)
@@ -606,7 +606,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     b.fresh.clear()
     secretsOf(bot).add(...secrets)
     // Nothing that was read here or there before counts anymore.
-    const chats = Object.fromEntries(Object.entries(s.chats).map(([id, k]) => [id, { ...k, page: Math.max(k.page, b.chats.get(id)?.page ?? 0) + 1 }]))
+    const chats = Object.fromEntries(Object.entries(s.chats).map(([id, k]) => [id, { ...k, page: Math.max(k.page, b.chats.get(id)?.page ?? 0) + 1, ...(gone !== undefined && k.turn === "person" ? { moved: { from: gone, still: true } } : {}) }]))
     b.kept.replace(chats)
     const lost = Object.entries(s.sites).filter(([, x]) => x.lost).map(([origin]) => origin)
     for (const id of Object.keys(chats)) chatOf(b, id).notes.push(`The browser went on on another computer, with its sign-ins and tabs.${lost.length ? ` Not all that these sites kept in it could come along, so they may ask to sign in again: ${lost.join(", ")}` : ""}`)
@@ -614,6 +614,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const k = chats[c.id]
       c.page = k?.page ?? c.page + 1
       c.read = undefined
+      c.moved = k?.moved
       if (k && k.turn !== c.turn) { c.turn = k.turn; c.light = false; if (k.turn === "bot") c.back.resolve(); else { c.taken++; c.back = Promise.withResolvers() } }
       show(c)
     }
@@ -698,25 +699,22 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   }
   /** The page in front as it is on the screen, or nothing if it can't be told what has to be painted over. */
   async function shoot(b: Browser, c: Chat, signal: AbortSignal | undefined): Promise<Shot | undefined> {
-    /** In a row. It changing is counted apart, in `changes`. */
-    let failures = 0
-    /** What failed is tried again, a little later each time. A page that took all its time for this one step and didn't answer is asked no more. */
-    const step = async <T>(run: () => Promise<T | undefined>): Promise<T | undefined> => {
-      const from = Date.now(), got = await run()
-      if (got === undefined) failures = Date.now() - from > actMs - 100 ? mostFailures : failures + 1
-      return got
+    /** Since when it only fails, and how often. What failed is tried again, a little later each time, until nothing worked for a while. It changing is counted apart, in `changes`. */
+    let since = 0, failures = 0
+    const failed = async () => {
+      since ||= Date.now()
+      await pause(200 * ++failures, undefined, { signal }).catch(() => {})
     }
-    for (let changes = 0; changes < 4 && failures < mostFailures && !signal?.aborted;) {
-      if (failures) await pause(200 * failures, undefined, { signal }).catch(() => {})
+    for (let changes = 0; changes < 4 && !(since && Date.now() - since > failsMs) && !signal?.aborted;) {
       const page = front(c)?.page, number = c.page
-      if (!page || c.turn !== "bot" || signal?.aborted) return
-      const before = await step(() => covers(b, page))
+      if (!page || c.turn !== "bot") return
+      const before = await covers(b, page)
       if (c.turn !== "bot") return
-      if (!before) continue
-      const jpeg = await step(() => page.screenshot({ type: "jpeg", quality: 70, scale: "css", mask: before.over, maskColor: "#000000", timeout: actMs }).catch(() => undefined)), after = jpeg && await step(() => covers(b, page))
+      if (!before) { await failed(); continue }
+      const jpeg = await page.screenshot({ type: "jpeg", quality: 70, scale: "css", mask: before.over, maskColor: "#000000", timeout: actMs }).catch(() => undefined), after = jpeg && await covers(b, page)
       if (c.turn !== "bot") return
-      if (!after) continue
-      failures = 0
+      if (!after) { await failed(); continue }
+      since = failures = 0
       const size = page.viewportSize() ?? await page.evaluate(() => { const w = globalThis as unknown as { innerWidth: number; innerHeight: number }; return { width: w.innerWidth, height: w.innerHeight } }).catch(() => undefined)
       if (size && c.page === number && after.same === before.same) return { jpeg: jpeg.toString("base64"), ...size }
       changes++
@@ -875,7 +873,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       while (c.turn === "person" && !end.aborted) {
         const left = calmIn(c)
         // A sign-in is theirs to end too.
-        if (left === 0) { if (!await staysIfSigningIn(c)) await handBack(b.bot, c.id, () => calmIn(c) === 0); continue }
+        if (left === 0) { if (!await staysIfSigningIn(c)) await handBack(b.bot, c.id, { still: () => calmIn(c) === 0 }); continue }
         const soon = left === undefined ? [] : [pause(left, true, { signal: end }).catch(() => true)]
         if (await Promise.race([c.back.promise.then(() => true), given.then(() => false), c.felt.promise, ...soon]) === false) break
       }
@@ -984,7 +982,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   }
   /** The person did this in a real page. That takes it over, and what they typed is never read. */
   async function touch(bot: string, chat: string, how: Touch): Promise<void> {
-    const b = browserOf(bot), c = chatOf(b, chat), took = takeOver(bot, chat, true)
+    const b = browserOf(bot), c = chatOf(b, chat), took = takeOver(bot, chat, { light: true })
     const before = c.typed
     if ("text" in how) { c.typed += how.text; c.touched = true; secretsOf(bot).now(chat, c.typed) }
     else if ("key" in how && how.key === "Backspace") { c.typed = [...c.typed].slice(0, -1).join(""); c.touched = true }
@@ -994,9 +992,17 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     await staysIfSigningIn(c)
   }
 
+  /** They do something here themselves, so they don't only still have it. */
+  function acts(b: Browser, c: Chat): void {
+    if (!c.moved?.still) return
+    c.moved = { ...c.moved, still: false }
+    keep(b, c)
+  }
+
   /** Takes it at once: nothing new starts and nothing is read. Gives back when what the bot was doing has ended too. */
-  async function takeOver(bot: string, chat: string, light = false): Promise<void> {
+  async function takeOver(bot: string, chat: string, { light = false }: { light?: boolean } = {}): Promise<void> {
     const b = browserOf(bot), c = chatOf(b, chat)
+    acts(b, c)
     const before = c.light
     if (c.turn === "bot" || !light) c.light = light
     feel(c)
@@ -1027,9 +1033,10 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     if (tab && !tab.dialog && touched) await gather(b, tab.page, true)
   }
 
-  /** `still`: whether that is so when it comes to it, since the person can do something until then. */
-  async function handBack(bot: string, chat: string, still = () => true): Promise<void> {
+  /** `still`: whether that is so when it comes to it, since the person can do something until then. `from`: only if they had it there, and did nothing with it since. */
+  async function handBack(bot: string, chat: string, { from, still = () => true }: { from?: string | undefined; still?: () => boolean } = {}): Promise<void> {
     const b = browserOf(bot), c = chatOf(b, chat)
+    if (from !== undefined) still = () => c.moved?.from === from && c.moved.still
     if (c.turn === "bot") return
     await inputs(c, async () => {
       if (!still()) return
@@ -1072,6 +1079,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (!d) return false
       if (i.text) secretsOf(bot).add(i.text)
       asked.dialog = undefined
+      acts(b, c)
       feel(c)
       await (i.yes ? d.accept(i.text) : d.dismiss()).catch(() => {})
       show(c)
@@ -1079,6 +1087,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     }
     const address = i.do === "go" ? webAddress(i.address) : undefined
     if (i.do === "go" ? !address : i.do === "new" ? false : i.do === "key" ? !keys.test(i.key) : !has(b, c)) return false
+    acts(b, c)
     return inputs(c, () => using(b, c, async () => {
       await c.acting // which the takeover ends
       const context = await ready(b, c)

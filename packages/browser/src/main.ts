@@ -59,6 +59,7 @@ function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" | "queued"
     case "leave": return (async () => { const { data, secrets } = await browsers.leave(m.bot); await cut(data, (p) => pieces(m.n, p, signal, call)); return secrets })()
     case "bring": return browsers.bring(m.bot, m.epoch, { ...m, data: Buffer.from(m.data, "base64") })
     case "dropBot": return browsers.dropBot(m.bot)
+    case "handBack": return browsers.handBack(m.bot, m.chat, { from: m.from })
     default: return browsers[m.do](m.bot, m.chat)
   }
 }

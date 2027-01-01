@@ -73,7 +73,7 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
       }
     },
     takeOver: (bot: string, chat: string) => ask<null>({ do: "takeOver", bot, chat }).then(() => {}),
-    handBack: (bot: string, chat: string) => ask<null>({ do: "handBack", bot, chat }).then(() => {}),
+    handBack: (bot: string, chat: string, { from }: { from?: string | undefined } = {}) => ask<null>({ do: "handBack", bot, chat, from }).then(() => {}),
     input: (bot: string, chat: string, input: Input) => ask<boolean>({ do: "input", bot, chat, input }),
     /** Until `signal` says it's over. Rejected if there is nothing to watch, or not anymore. */
     watch: (bot: string, chat: string, send: NonNullable<Call["send"]>, signal: AbortSignal) => ask<null>({ do: "watch", bot, chat }, signal, send).then(() => {}),
@@ -97,7 +97,7 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
       const all: Buffer[] = [], secrets = await ask<string[]>({ do: "leave", bot }, undefined, undefined, async (p) => { all.push(p) })
       return { data: Buffer.concat(all), secrets }
     },
-    bring: (bot: string, epoch: number, { data, ...p }: { size: number; from: number; data: Buffer; secrets: string[] }) => ask<null>({ do: "bring", bot, epoch, ...p, data: data.toString("base64") }).then(() => {}),
+    bring: (bot: string, epoch: number, { data, ...p }: { size: number; from: number; data: Buffer; secrets: string[]; gone?: string | undefined }) => ask<null>({ do: "bring", bot, epoch, ...p, data: data.toString("base64") }).then(() => {}),
     dropBot: (bot: string) => ask<null>({ do: "dropBot", bot }).then(() => {}),
     /** The process stops its browsers and ends by itself. */
     close(): void { if (!ended) to.end() },

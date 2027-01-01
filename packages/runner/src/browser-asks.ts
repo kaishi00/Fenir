@@ -24,7 +24,8 @@ export async function doInBrowser(b: Browsers | JoinedBrowsers, w: Record<string
         await b.watch(bot(), chat(), ({ jpeg, ...rest }) => part({ ...rest, ...(jpeg ? { jpeg: jpeg.toString("base64") } : {}) }), signal)
         return await over(signal)
       case "hold": return await b.hold(bot(), chat(), signal)
-      case "takeOver": case "handBack": case "turn": case "dropChat": return await b[w.do](bot(), chat())
+      case "handBack": return await b.handBack(bot(), chat(), { from: w.from === undefined ? undefined : text(w.from, "from") })
+      case "takeOver": case "turn": case "dropChat": return await b[w.do](bot(), chat())
       case "take": return await b.take(bot(), chat(), text(w.id, "id"), (p) => part(p.toString("base64")), signal)
       case "give": return await b.give(bot(), chat(), w.file as never, integer(w.from, "from"), Buffer.from(text(w.data, "data"), "base64"))
       case "dropBot": return await b.dropBot(bot())
@@ -32,7 +33,7 @@ export async function doInBrowser(b: Browsers | JoinedBrowsers, w: Record<string
       case "epoch": return await b.epoch(bot())
       // All that it holds goes to the server, which keeps it for where the browser goes on.
       case "leave": { const { data, secrets } = await b.leave(bot()); await cut(data, (p) => part({ piece: p.toString("base64") })); return secrets }
-      case "bring": return await b.bring(bot(), integer(w.epoch, "epoch"), { size: integer(w.size, "size"), from: integer(w.from, "from"), data: Buffer.from(text(w.data, "data"), "base64"), secrets: list(w.secrets, "secrets", (s) => text(s, "secret")) })
+      case "bring": return await b.bring(bot(), integer(w.epoch, "epoch"), { size: integer(w.size, "size"), from: integer(w.from, "from"), data: Buffer.from(text(w.data, "data"), "base64"), secrets: list(w.secrets, "secrets", (s) => text(s, "secret")), gone: w.gone === undefined ? undefined : text(w.gone, "gone") })
       case "follow":
         if (!("follow" in b)) throw new CantDo("This is only for Fenir's app")
         return await b.follow(bot(), async ({ data, secrets }) => { await cut(data, (p) => part({ piece: p.toString("base64") })); await part({ whole: true, secrets }) }, signal)

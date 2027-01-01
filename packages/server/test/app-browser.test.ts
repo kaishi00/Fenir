@@ -107,18 +107,21 @@ test("whoever watches a browser sees it where it is now once it moved, and no ol
   await assert.rejects(watching)
 })
 
-const theyHave = ["after the person went on with it there", "after they took it there first of all", "after it came to another app"]
+const theyHave = ["after the person went on with it there", "after they took it there first of all", "while they do something there, which Fenir hasn't heard yet"]
 /** What the person gave back in an app that lost Fenir just before. It had sent that they have it. */
-for (const late of ["before Fenir saw the browser move", "after that", "with its second try", "after something that didn't count there", "after it came back to the app", ...theyHave]) test(`what was given back in the app counts although the app was gone: it is heard ${late}`, { tags: ["browser.app", "browser.takeover"] }, async (t) => {
-  const h = await home(t), { ana } = h, there = place()
+for (const late of ["before Fenir saw the browser move", "after that", "with its second try", "after it came back to the app", "after it came to another app", ...theyHave]) test(`what was given back in the app counts although the app was gone: it is heard ${late}`, { tags: ["browser.app", "browser.takeover"] }, async (t) => {
+  const h = await home(t), { ana } = h, there = place(), typed = Promise.withResolvers<void>()
   const text = { do: "text", text: "a" } as const, given = () => h.browser.given(ana.a, ana.chat, ana.me.session)
   let fails = late === "with its second try"
-  /** Here what a place holds is only whose turn it is. */
+  /** Here what a place holds is only whose turn it is, and where they had it if they did nothing since, as packages/browser keeps it. */
   const turns = (p: ReturnType<typeof place>) => async (what: any, how: any) => {
-    if (what.do === "takeOver") p.holds = "person"
-    if (what.do === "handBack") { if (fails) { fails = false; throw new Error("not now") } p.holds = "bot" }
-    if (what.do === "turn") return p.holds || "bot"
-    return what.do === "input" ? late !== "after something that didn't count there" : p.answer(what, how)
+    if (what.do === "takeOver" || what.do === "input") p.holds = "person"
+    if (what.do === "input") { if (late === theyHave[2]) await typed.promise; return true }
+    if (what.do === "handBack") { if (fails) { fails = false; throw new Error("not now") } if (what.from === undefined || p.holds === `person ${what.from}`) p.holds = "bot" }
+    if (what.do === "turn") return p.holds.split(" ")[0] || "bot"
+    const done = await p.answer(what, how)
+    if (what.do === "bring" && what.gone !== undefined && p.holds.startsWith("person")) p.holds = `person ${what.gone}`
+    return done
   }
   h.runnerAsks.ask = async (_a, _r, _to, what, how) => turns(h.fenirs)(what, how)
   const app = await h.app(ana.secret, async (_s, what, how) => turns(there)(what, how))
@@ -130,21 +133,22 @@ for (const late of ["before Fenir saw the browser move", "after that", "with its
   await app.close()
   await until("it is gone", () => !h.appAsks.connected(ana.me.session))
   there.holds = "bot" // given back there, which nobody hears
-  if (late === "after they took it there first of all") await h.browser.takeOver(ana.a, ana.chat)
+  if (late === theyHave[1]) await h.browser.takeOver(ana.a, ana.chat)
   else if (late !== "before Fenir saw the browser move") assert.equal(await h.browser.turn(ana.a, ana.chat), "person")
   if (/came/.test(late)) {
     const to = late === "after it came back to the app" ? there : place(), secret = to === there ? ana.secret : await h.signIn("Ana", "Another computer"), { session } = (await h.call(secret, "GET", "/v1/me")).body
     await h.app(secret, async (_s, what, how) => turns(to)(what, how))
     await until("the app", () => h.appAsks.connected(session))
     assert.equal(await h.browser.into(ana.a, ana.bot, session), true)
-    assert.equal(to.holds, "person")
+    assert.equal(to.holds, `person ${ana.me.session}`)
   }
-  const went = theyHave.includes(late)
-  if (late === "after the person went on with it there") assert.equal(await h.browser.input(ana.a, ana.chat, text), true)
-  if (late === "after something that didn't count there") assert.equal(await h.browser.input(ana.a, ana.chat, text), false)
+  const went = theyHave.includes(late), typing = late === theyHave[0] || late === theyHave[2] ? h.browser.input(ana.a, ana.chat, text) : undefined
+  if (late === theyHave[0]) assert.equal(await typing, true)
   if (late === "with its second try") await assert.rejects(given())
   assert.equal(await given(), went ? "person" : "bot")
   assert.equal(await h.browser.turn(ana.a, ana.chat), went ? "person" : "bot")
+  typed.resolve()
+  await typing
 })
 
 test("it stays where it was if nobody knows whether it ended there, and can be asked for again", { tags: ["browser.app"] }, async (t) => {
