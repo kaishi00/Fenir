@@ -37,7 +37,9 @@ function stepsOf(db: Db, chat: string): { all: Row[]; since: Row[] } {
   const began = beganAt(db, chat)
   const all = db.prepare(`SELECT s.same, s.gave, s.tool, s.failed, s.came, m.created AS at FROM step_counts s JOIN messages m ON m.id = s.message WHERE m.chat = ? AND m.created > ? AND s.same IS NOT NULL ORDER BY m.created, s.nr`).all(chat, began) as (Row & { at: number })[]
   const rounds = db.prepare("SELECT created AS at, card ->> 'idle' AS idle FROM messages WHERE chat = ? AND created > ? AND card ->> 'kind' = 'then' ORDER BY created").all(chat, began) as { at: number; idle: number | null }[]
-  const useful = rounds.findLast((r) => r.idle === null)?.at ?? 0, woke = rounds.at(-1)?.at ?? 0
+  // What another task found, asked or answered, and what a helper came to, is something new too.
+  const heard = Number(db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND created > ? AND sender = 'fenir' AND (card ->> 'kind' IN ('finding', 'question', 'answer') OR card ->> 'helper' = 1)").get(chat, began)!.at ?? 0)
+  const useful = Math.max(heard, rounds.findLast((r) => r.idle === null)?.at ?? 0), woke = rounds.at(-1)?.at ?? 0
   const rows = all.map((r) => ({ ...r, woke: Number(r.at > woke) }))
   return { all: rows, since: rows.slice(Math.max(0, rows.findLastIndex((r) => r.came === came.fresh))).filter((r) => (r as Row & { at: number }).at > useful) }
 }
