@@ -70,8 +70,8 @@ test("whoever isn’t the owner sees who gets the words and how often, and chang
   await expect(page.getByText("Your bots may search the web.")).toBeVisible()
   await expect(page.getByText("Parallel gets what a bot searches for.")).toBeVisible()
   await expect(page.getByText("Searched twice today, 7 times in the last 30 days. At most 20 times a day")).toBeVisible()
-  await expect(page.getByRole("tabpanel").getByRole("switch")).toHaveCount(0)
-  await expect(page.getByRole("tabpanel").getByRole("button")).toHaveCount(0)
+  await expect(page.getByRole("main").getByRole("switch")).toHaveCount(0)
+  await expect(page.getByRole("main").locator(".part").getByRole("button")).toHaveAccessibleName("More about “Opening pages”")
 })
 
 test("while the limit is taken away, it can’t be saved too", { tag: "@web.search" }, async ({ page, open }) => {
@@ -164,4 +164,28 @@ test("saying no changes nothing, and what was forgotten doesn’t stand there an
   await button(page, "Forget it").click()
   await expect(answers(page).last()).toContainText("Forgotten.")
   await expect(answers(page).last()).not.toContainText("Sows beans")
+})
+
+test("the owner says how many browsers run at once, or leaves it to Fenir", { tag: "@browser.turns" }, async ({ page, open }) => {
+  const sent: unknown[] = []
+  let browsers: unknown = "auto"
+  const now = () => ({ on: true, service: "parallel", limit: null, today: 0, month: 0, note: "Parallel gets what a bot searches for.", owner: { key: null, searxng: null, firecrawl: null, home: [], browsers, people: [] } })
+  await page.route("**/v1/web", (r) => { if (r.request().method() === "PUT") { const b = r.request().postDataJSON() as { browsers: unknown }; sent.push(b); browsers = b.browsers } return r.fulfill({ json: now() }) })
+  await open("web", at)
+  await expect(page.getByText(/^Fenir runs as many of the bots’ browsers at once as fit well/)).toBeVisible()
+  await button(page, "Change how many run").click()
+  await page.getByLabel("Browsers that run at once").fill("0")
+  await page.keyboard.press("Enter")
+  await expect(problem(page).filter({ hasText: "Type a whole number" })).toBeVisible()
+  await page.getByLabel("Browsers that run at once").fill("6")
+  await page.keyboard.press("Enter")
+  await expect(page.getByText(/^Fenir runs 6 browsers at once\./)).toBeVisible()
+  await expect(button(page, "Change how many run")).toBeFocused()
+  await button(page, "Change how many run").click()
+  await button(page, "No fixed number").click()
+  await expect(page.getByText(/^There’s no fixed number of browsers/)).toBeVisible()
+  await button(page, "Change how many run").click()
+  await button(page, "Let Fenir decide").click()
+  await expect(page.getByText(/^Fenir runs as many of the bots’ browsers at once as fit well/)).toBeVisible()
+  expect(sent).toEqual([{ browsers: 6 }, { browsers: null }, { browsers: "auto" }])
 })

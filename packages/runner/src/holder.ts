@@ -230,6 +230,8 @@ function freeOutside(runner: string): number {
   try { return Number(fs.readFileSync(path.join(runner, freeFile), "utf8")) } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return Infinity; throw e }
 }
 
+/** No timer waits longer. */
+const longestTimer = 2 ** 31 - 1
 async function run(c: Command, runner: string, outputFile: string, asked: PromiseWithResolvers<By>): Promise<Outcome> {
   const refused = (e: unknown): Outcome => ({ kind: "refused", why: `Couldn't start it: ${(e as Error).message}` })
   const job = jobOf(runner, c.space, c.job), work = path.join(job, "work")
@@ -240,7 +242,7 @@ async function run(c: Command, runner: string, outputFile: string, asked: Promis
     const { containedOnly, room: given } = identity(runner), disk = c.portion?.disk, most = given ?? (disk ? disk * 1e9 : disk)
     // What the owner changed while it waited here counts too.
     const hours = containedOnly ? c.portion?.hours ?? null : null
-    if (hours !== null && c.timeoutMs > hours * 3600_000) return { kind: "refused", why: tooLong(hours) }
+    if (hours !== null && (c.timeoutMs ?? Infinity) > hours * 3600_000) return { kind: "refused", why: tooLong(hours) }
     if (containedOnly) takeShare(c.space, c.portion) // this process too, and all that it starts
     if (containedOnly && process.platform === "linux") {
       const records = openRecords(path.join(runner, "records")), theirs = () => records.open().filter((id) => records.command(id).space === c.space)
@@ -262,7 +264,9 @@ async function run(c: Command, runner: string, outputFile: string, asked: Promis
     await how?.close?.().catch(() => {})
     return refused(e)
   }
-  const limit = setTimeout(() => asked.resolve("timeout"), c.timeoutMs)
+  let limit: NodeJS.Timeout | undefined
+  const until = (left: number): void => { limit = setTimeout(() => { if (left > longestTimer) until(left - longestTimer); else asked.resolve("timeout") }, Math.min(left, longestTimer)) }
+  if (c.timeoutMs !== undefined) until(c.timeoutMs)
   const over = new AbortController()
   let stopping = false, full: string | undefined
   if (room && "watch" in room) room.watch(over.signal).then((why) => { full = why; asked.resolve("disk") }, (e) => { if (!over.signal.aborted) { full = `${(e as Error).message}.`; asked.resolve("disk") } })

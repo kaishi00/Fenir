@@ -33,7 +33,7 @@ export const tooLong = (hours: number): string => `Fenir's owner lets a command 
 export type Command = {
   id: string; space: string; job: string
   command: string; shell: "bash" | "powershell"
-  level: Level; hosts: string[]; timeoutMs: number
+  level: Level; hosts: string[]; /** After that it is stopped. Without it, it runs until it ends or someone stops it. */ timeoutMs?: number
   /** Contained, it reaches every site outside the home too, and not only `hosts`. */
   web?: true
   /** Networks that are home besides those the runner sees for itself, as Fenir's owner says. */
@@ -95,7 +95,7 @@ export function parseCommand(x: unknown): Command {
     shell: oneOf(c.shell, "shell", ["bash", "powershell"]),
     level: oneOf(c.level, "level", ["contained", "ask", "trusted"]),
     hosts: list(c.hosts, "hosts", (h) => text(h, "host")),
-    timeoutMs: integer(c.timeoutMs, "timeoutMs", 1, 2 ** 31 - 1), // the longest a timer can wait, 24 days
+    ...(c.timeoutMs === undefined ? {} : { timeoutMs: integer(c.timeoutMs, "timeoutMs", 1) }),
     ...(c.web === true ? { web: true as const } : {}),
     ...(c.home === undefined ? {} : { home: list(c.home, "home", (n) => text(n, "network")) }),
     ...(c.key === undefined ? {} : { key: text(c.key, "key") }),

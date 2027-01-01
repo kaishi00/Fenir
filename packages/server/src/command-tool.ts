@@ -126,7 +126,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
     return {
       kind: "command", id, text: c.command, ...(c.machine ? { machine: c.machine.name } : {}), boxed: c.level === "contained", sites: c.hosts, ...(c.web ? { web: true as const } : {}), state: end?.kind ?? (v.state === "running" ? "running" : "waiting"),
       code: end?.kind === "ended" ? end.exitCode : null, output: v.output ?? null, ...(v.whole === "lost" || v.whole === "saved" ? { rest: v.whole } : {}), ...(v.stopping ? { stopping: true as const } : {}),
-      why: end?.kind === "refused" ? end.why : end?.kind === "stopped" && end.by === "timeout" ? `It ran longer than the ${Math.round(c.timeoutMs / minute)} minutes it had.` : end?.kind === "stopped" && end.by === "disk" ? "There was no room left for its files. Its output says how to make some." : end?.kind === "unknown" ? `Nobody knows how it ended, because ${lostBy[end.why]}.` : v.waiting ?? null,
+      why: end?.kind === "refused" ? end.why : end?.kind === "stopped" && end.by === "timeout" ? `It ran longer than the ${Math.round(c.timeoutMs! / minute)} minutes it had.` : end?.kind === "stopped" && end.by === "disk" ? "There was no room left for its files. Its output says how to make some." : end?.kind === "unknown" ? `Nobody knows how it ended, because ${lostBy[end.why]}.` : v.waiting ?? null,
     }
   })
 
@@ -301,7 +301,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
         if (newer) { id = newer.id as string; continue } // it was run again, and that is what counts
         if (before) return { text: toDoubt(before), failed: true }
         if (c.command === null) return { text: "Nobody knows how it ended, and what it was is forgotten. So it can't be run again.", failed: true }
-        const now = levelOf(a, chat), next: Order = { id: randomUUID(), level: now, command: c.command, hosts: c.hosts, minutes: Math.round(c.timeoutMs / minute), ...(c.machine ? { machine: nowOf(a, c.machine) } : {}) }
+        const now = levelOf(a, chat), next: Order = { id: randomUUID(), level: now, command: c.command, hosts: c.hosts, minutes: Math.round(c.timeoutMs! / minute), ...(c.machine ? { machine: nowOf(a, c.machine) } : {}) }
         const said = await ask(a, chat, message, { of: "doubt", value: of, title: `Nobody knows how this command${c.machine ? ` on ${c.machine.name}` : ""} ended, because ${lostBy[v.outcome.why]}.`, may: (c.machine ? now !== "off" && next.machine?.id : now === "ask" || now === "trusted") ? ["happened", "again"] : ["happened"], later: { part, what: { of, again: next } satisfies Doubt, command: c.command } }, signal, next.id,
           (x) => { if (x === "again") { start(a, chat, message, part, next, true); chats.saved(a.space) } })
         if (said !== "again") return { text: toDoubt(said), failed: true }

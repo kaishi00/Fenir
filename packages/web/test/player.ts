@@ -147,7 +147,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (where === "/v1/machines") return { machines: [] }
     if (where === "/v1/reader") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { model: null }
     if (where === "/v1/people" && !all.some((s) => what(s) === "GET /v1/people")) { const me = steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/me" && s.status === 200)?.answer as { person: string; name: string; role: string } | undefined; return { people: me ? [{ id: me.person, name: me.name, role: me.role }] : [] } }
-    if (where === "/v1/web") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { on: false, service: "parallel", limit: null, today: 0, month: 0, note: "Parallel gets what a bot searches for.", owner: { key: null, searxng: null, firecrawl: null, home: [], people: [] } }
+    if (where === "/v1/web") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { on: false, service: "parallel", limit: null, today: 0, month: 0, note: "Parallel gets what a bot searches for.", owner: { key: null, searxng: null, firecrawl: null, home: [], browsers: "auto", people: [] } }
     if (where === "/v1/largest") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { bytes: 500_000_000 }
     if (where === "/v1/space") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { people: [] }
     if (where === "/v1/skill-limits") return { files: 200, mb: 5, versions: 5 }

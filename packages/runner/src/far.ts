@@ -39,11 +39,11 @@ echo "${mark} here $(boot) $f"
 const onlyItsOwn = 'exec >"${0%/*}/output" 2>&1'
 
 /** What holds the command there from start to end. It sees to its time limit too, since nobody else may be there to. */
-const go = (seconds: number) => `d=$1
+const go = (seconds: number | undefined) => `d=$1
 mkdir "$d/run" 2>/dev/null || exit 0
 ${boot}boot > "$d/run/boot"
 echo $$ > "$d/run/pid"
-(
+${seconds === undefined ? "" : `(
   trap '' TERM HUP
   sleep ${seconds} & echo $! > "$d/run/sleep"
   wait
@@ -53,7 +53,7 @@ echo $$ > "$d/run/pid"
   sleep 5
   kill -KILL "-$$"
 ) </dev/null >/dev/null 2>&1 &
-keep() { sync "$@" || sync; }
+`}keep() { sync "$@" || sync; }
 keep "$d/run/boot" "$d/run/pid" "$d/run" "$d" # so that it doesn't start again if the machine loses its power
 cd "$HOME"
 s=sh; command -v bash >/dev/null 2>&1 && s=bash
@@ -61,16 +61,16 @@ s=sh; command -v bash >/dev/null 2>&1 && s=bash
 echo $? > "$d/end.new"
 keep "$d/output" "$d/end.new"
 : > "$d/run/over"
-i=0; while [ ! -s "$d/run/sleep" ] && [ $i -lt 5 ]; do sleep 1; i=$((i+1)); done
+${seconds === undefined ? "" : `i=0; while [ ! -s "$d/run/sleep" ] && [ $i -lt 5 ]; do sleep 1; i=$((i+1)); done
 kill -KILL "$(cat "$d/run/sleep")"
-mv -f "$d/end.new" "$d/end"` // last, since whoever takes the result then removes the folder
+`}mv -f "$d/end.new" "$d/end"` // last, since whoever takes the result then removes the folder
 
 /** Starts it unless it was started, waits for its end, and gives that with what it printed. All in one, so that half of it, cut off, does nothing. */
 const follow = (c: Command, mark: string, begin: boolean, left: string[]) => `main() {
 umask 077
 ${folder(c.id)}${boot}${alive}${begin ? `mkdir -p "$d"
 ${left.map((id) => `rm -rf "$HOME/.fenir/commands/${id}"\n`).join("")}if [ ! -d "$d/run" ]; then
-${as("$d/command", `${onlyItsOwn}\n${c.command}`, mark)}${as("$d/go", go(Math.ceil(c.timeoutMs / 1000)), mark)}if [ ! -s "$d/go" ] || [ ! -s "$d/command" ]; then
+${as("$d/command", `${onlyItsOwn}\n${c.command}`, mark)}${as("$d/go", go(c.timeoutMs === undefined ? undefined : Math.ceil(c.timeoutMs / 1000)), mark)}if [ ! -s "$d/go" ] || [ ! -s "$d/command" ]; then
   if mkdir "$d/run" 2>/dev/null || [ ! -d "$d" ]; then echo "${mark} full"; return; fi
 fi
 if command -v setsid >/dev/null 2>&1; then setsid sh "$d/go" "$d" </dev/null >/dev/null 2>&1 &
@@ -359,7 +359,7 @@ async function plainOnce(o: Far, m: MachineAt, known: string, stopping: (by: By)
     look()
     if (!met && fs.existsSync(path.join(gate, "met"))) { met = true; void meet() }
     if (waits) return
-    if (sent ? Date.now() - from > o.command.timeoutMs : Date.now() - from > answerMs) { if (sent) stopping("timeout"); else child.kill() }
+    if (sent ? Date.now() - from > (o.command.timeoutMs ?? Infinity) : Date.now() - from > answerMs) { if (sent) stopping("timeout"); else child.kill() }
   }, 300)
   const code = await new Promise<number | null>((r) => { child.on("close", r); child.on("error", (e) => { missing = (e as NodeJS.ErrnoException).code === "ENOENT"; r(null) }) })
   clearInterval(clock)

@@ -3,6 +3,7 @@
 import { object, parseWeb, type Web } from "@fenir/protocol"
 import { useId, useRef, useState } from "react"
 import { flushSync } from "react-dom"
+import { Titled, Why } from "../chats/why.tsx"
 import { Field, Submit } from "../gate/fields.tsx"
 import { Icon } from "../icon.tsx"
 import type { Me } from "../me.ts"
@@ -12,6 +13,7 @@ import { secret, unfolds, useSend } from "./adder.tsx"
 import { get, put, refresh, useList } from "./lists.ts"
 import { Allow, Line } from "./models.tsx"
 import { Said } from "./settings.tsx"
+import { number, say } from "../words.ts"
 
 type Owner = NonNullable<Web["owner"]>
 /** Only what differs is sent, and the server answers with all that counts now. */
@@ -21,7 +23,7 @@ async function change(body: Record<string, unknown>): Promise<void> {
 const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n.toLocaleString("en-US")} times`)
 const often = (n: { today: number; month: number }) => (n.month ? `${n.today ? `Searched ${times(n.today)} today` : "Not today"}, ${times(n.month)} in the last 30 days` : "Not in the last 30 days")
 const who = (w: Web) => (w.service === "parallel" ? w.note : "The SearXNG that was set up here gets what a bot searches for, and passes it on to the search engines it is set to ask. They don’t get who asked.")
-const always = "Whether this is on or not, a bot can open a page whose address you give it. The site then sees where Fenir runs, as it sees a browser, but not who asked. Under each answer you see what was sent and read."
+const always = "Whether this is on or not, a bot that may use the web can open a page whose address you give it. The site then sees where Fenir runs, as it sees a browser, but not who asked. Under each answer you see what was sent and read."
 
 export function WebPage({ me }: { me: Me }) {
   const w = useList("web")
@@ -30,10 +32,10 @@ export function WebPage({ me }: { me: Me }) {
     <section className="part">
       {w.owner ? <Allow name="Bots may search the web" note={who(w)} on={w.on} path="/v1/web" trying="Trying one search first" onLost={() => refresh("web")} onDone={(on) => { put("web", (now) => ({ ...now, on })); refresh("web") }} />
         : <><p><b>{w.on ? "Your bots may search the web." : "Searching the web is turned off here."}</b>{!w.on && <span className="muted"> Whoever looks after this Fenir can turn it on.</span>}</p>{w.on && <p className="small muted">{who(w)}</p>}</>}
-      <p className="small muted">{always}</p>
+      <div className="with-why"><p className="small muted">{say("Also without searching, a bot that may use the web can open a page whose address you give it. That site sees where Fenir runs.")}</p><Why about={say("Opening pages")}>{always}</Why></div>
       {me.role !== "owner" && (w.on || w.month > 0) && <p className="small">{often(w)}{w.limit === null ? "" : `. At most ${times(w.limit)} a day`}</p>}
     </section>
-    {w.owner && <><Services of={w} owner={w.owner} /><Limits of={w} owner={w.owner} /><Home owner={w.owner} /></>}
+    {w.owner && <><Services of={w} owner={w.owner} /><Limits of={w} owner={w.owner} /><Browsers owner={w.owner} /><Home owner={w.owner} /></>}
   </>
 }
 
@@ -123,13 +125,36 @@ function Limit({ now, onDone, onClose }: { now: number | null; onDone: (words: s
   </form>
 }
 
+/** How many browsers of bots run at once on Fenir's computer. */
+function Browsers({ owner: { browsers: now } }: { owner: Owner }) {
+  const [open, setOpen] = useState(false), [said, setSaid] = useState(""), opener = useRef<HTMLButtonElement>(null)
+  const done = (words: string) => { flushSync(() => { setOpen(false); setSaid(words) }); requestAnimationFrame(() => opener.current?.focus()) }
+  return <section className="part"><h2>{say("Browsers at the same time")}</h2>
+    <p className="muted">{now === "auto" ? say("Fenir runs as many of the bots’ browsers at once as fit well into its computer’s memory.") : now === null ? say("There’s no fixed number of browsers that run at once.") : say("Fenir runs {n, plural, one {# browser} other {# browsers}} at once.", { n: now })} {say("Each takes about {n} MB. A bot that has to wait for one goes on as soon as one is free. When the memory is almost used up, the next one waits whatever you choose here.", { n: number(350) })}</p>
+    <p className="muted">{say("Your own bots’ browsers and those of everyone else are counted apart. Browsers in the Fenir app on someone’s own computer don’t count.")}</p>
+    {open ? <AtOnce now={now} onDone={done} onClose={() => done("")} /> : <div><button type="button" className="button" ref={opener} onClick={() => { setOpen(true); setSaid("") }}>{say("Change how many run")}</button></div>}
+    <Said>{said}</Said>
+  </section>
+}
+function AtOnce({ now, onDone, onClose }: { now: Owner["browsers"]; onDone: (words: string) => void; onClose: () => void }) {
+  const [n, setN] = useState(typeof now === "number" ? String(now) : ""), input = useRef<HTMLInputElement>(null), to = useRef<Owner["browsers"]>(now)
+  const { busy, problem, setProblem, send } = useSend(() => change({ browsers: to.current }), () => onDone(say("How many browsers run at once is saved.")))
+  const go = (browsers: Owner["browsers"], e?: React.FormEvent) => { if (busy) return e?.preventDefault(); to.current = browsers; send(e) }
+  return <form className="unfolds" ref={unfolds} onSubmit={(e) => { const count = /^\s*\d+\s*$/.test(n) ? Number(n) : 0; if (count > 0 && Number.isSafeInteger(count)) return go(count, e); e.preventDefault(); setProblem(say("Type a whole number, from 1 on.")); input.current?.focus() }}>
+    <Field label={say("Browsers that run at once")} ref={input} value={n} onChange={setN} inputMode="numeric" autoComplete="off" placeholder="4" />
+    <p className="problem" role="alert">{problem}</p>
+    <Submit busy={busy ? say("Saving", "a button, while it saves") : undefined} beside={!busy && <button type="button" className="text-button" onClick={onClose}>{say("Cancel", "a button that closes a form")}</button>}>{say("Save this number")}</Submit>
+    {!busy && <div className="buttons">{now !== "auto" && <button type="button" className="text-button" onClick={() => go("auto")}>{say("Let Fenir decide")}</button>}{now !== null && <button type="button" className="text-button" onClick={() => go(null)}>{say("No fixed number")}</button>}</div>}
+  </form>
+}
+
 /** The server takes the whole list, so it is made from what holds now, and refused if another device changed that meanwhile. */
 const networks = async (f: (all: string[]) => string[]): Promise<void> => { const was = (await get("web")).owner?.home ?? []; await change({ home: f(was), was }) }
 function Home({ owner: { home } }: { owner: Owner }) {
   const [adds, setAdds] = useState(false), [said, setSaid] = useState(""), opener = useRef<HTMLButtonElement>(null), more = useId()
   const done = (words: string) => { flushSync(() => { setAdds(false); setSaid(words) }); requestAnimationFrame(() => opener.current?.focus()) }
-  return <section className="part"><h2>Your home stays closed</h2>
-    <p className="muted" id={more}>No bot opens an address in your home, such as the router’s page. Fenir finds the networks it is on by itself. If there are others, such as one for guests or behind a VPN, add them here.</p>
+  return <section className="part"><Titled name={say("Your home stays closed")}>Fenir finds the networks it is on by itself. If there are others, such as one for guests or behind a VPN, add them here.</Titled>
+    <p className="muted" id={more}>{say("No bot opens an address in your home, such as the router’s page. Add networks that Fenir isn’t on itself, such as one for guests.")}</p>
     {home.length > 0 && <ul className="lines">{home.map((n) => <li key={n}><div><b>{n}</b></div><Do quiet label={`Remove ${n}`} go={() => networks((all) => all.filter((x) => x !== n))} busy="Removing it" onDone={() => done(`${n} is removed.`)}>Remove</Do></li>)}</ul>}
     {adds ? <Network onDone={() => done("The network is added.")} onClose={() => done("")} /> : <div><button type="button" className="button" ref={opener} aria-describedby={more} onClick={() => { setAdds(true); setSaid("") }}><Icon name="plus" size={16} />Add a network</button></div>}
     <Said>{said}</Said>

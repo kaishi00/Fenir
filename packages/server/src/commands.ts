@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { type Away, Told, type Command, type Gap, type Outcome, type Output, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
+import { type Away, Told, type Bot, type Command, type Gap, type Outcome, type Output, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
 import { refusal } from "./limits.ts"
 import { portionOf } from "./portion.ts"
 import { codeOf, type Long } from "./long/store.ts"
@@ -65,10 +65,12 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
   const wake = (runner: string) => waiting.get(runner)?.()
   const find = (space: Db, id: string) => space.prepare("SELECT * FROM commands WHERE id = ?").get(id) as Row | undefined
   const saving = new Map<string, Promise<void>>()
+  /** How much of an output came at most in one try, and when something new came from a runner. */
+  const got = new Map<string, number>(), heard = new Map<string, number>()
   /** What becomes of the whole of an output that came just now. */
   const wholeOf = (space: Db, row: Row, output?: Output): Whole | null =>
     row.chat === null || !output ? null : forgotIn(space, row.chat) !== row.forgot ? "lost" : Buffer.byteLength(output.head + output.tail) === output.bytes ? "shown" : "coming"
-  const become = (space: Db, id: string, whole: Whole) => { if (space.prepare("UPDATE commands SET whole = ? WHERE id = ? AND whole = 'coming'").run(whole, id).changes) showAgain(space, id) }
+  const become = (space: Db, id: string, whole: Whole) => { if (space.prepare("UPDATE commands SET whole = ? WHERE id = ? AND whole = 'coming'").run(whole, id).changes) showAgain(space, id); got.delete(id) }
   /** By a command's ID: who waits for it to change. */
   const watching = new Map<string, Set<() => void>>()
   /** After it is saved. What the chat shows was marked in the same transaction, see `settle`. */
@@ -110,6 +112,8 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
   return {
     connection,
 
+    /** The runner that does this person's work. Starts nothing. */
+    runnerOf(a: Access): string | undefined { try { return place(a) } catch (e) { if (e instanceof Refused) return undefined; throw e } },
     /** What Fenir's own computer runs on, if it works for this person. Starts nothing. */
     platform(a: Access): string | undefined {
       try { const runner = place(a); return isOff(runner) ? undefined : db.prepare("SELECT platform FROM runners WHERE id = ?").get(runner)?.platform as string | undefined } catch (e) { if (e instanceof Refused) return undefined; throw e }
@@ -179,6 +183,13 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     },
     /** What may run on other machines was changed, so one that waits for its machine is looked at again. */
     lookAgainAt(a: Access): void { for (const r of server.space(a).prepare("SELECT DISTINCT runner FROM commands WHERE state <> 'settled'").all()) wake(r.runner as string) },
+
+    /** A bot may do less now than when these were asked for, by it or for it. What its computer doesn't have yet doesn't start any more. */
+    narrow(a: Access, bot: string, level: Exclude<Bot["commands"], "trusted">): void {
+      const s = server.space(a), ids = s.prepare("SELECT c.id FROM commands c JOIN chats h ON h.id = c.chat WHERE (h.bot = ?1 OR EXISTS (SELECT 1 FROM tasks t WHERE t.chat = h.id AND t.giver = ?1 AND NOT EXISTS (SELECT 1 FROM exceptions x WHERE x.giver = ?1 AND x.doer = h.bot AND x.of = 'commands' AND x.back IS NULL))) AND c.state = 'queued' AND (?2 = 'off' OR c.command ->> 'level' <> 'contained')").all(bot, level).map((r) => r.id as string)
+      transaction(s, () => { for (const id of ids) settle(s, id, { kind: "refused", why: "What its bot may do with commands was changed before this started" }) })
+      changed(a.space, ids)
+    },
 
     view(a: Access, id: string): View {
       const s = server.space(a), row = find(s, id)
@@ -300,6 +311,15 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       for (const [space, ids] of other) changed(space, ids)
       return answer
     },
+
+    /** Hears how much of an output is here. A try that only brings what one before it had brought is nothing new. */
+    arrives(runner: string, space: string, id: string): (size: number) => void {
+      const row = find(server.space(server.runnerAccess(runner, space)), id)
+      if (row?.runner !== runner || row.whole !== "coming") return () => {}
+      return (size) => { if (size > (got.get(id) ?? 0)) { got.set(id, size); heard.set(runner, Date.now()) } }
+    },
+    /** When something new of an output last came from the computer of this command. It sends one after the other, so another's counts too. */
+    heardAt(a: Access, id: string): number { const row = find(server.space(a), id); return (row && heard.get(row.runner)) ?? 0 },
 
     /** The whole output of a command, from the runner that ran it. Sent again, it changes nothing. `gap`: what of it is missing. */
     async keep(runner: string, space: string, id: string, text: string, gap?: Gap): Promise<void> {

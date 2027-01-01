@@ -49,6 +49,15 @@ test("a command there gives its exit code and all that it printed, and leaves no
   await until("the folder there to be gone", () => !fs.existsSync(m.folder("c1")))
 })
 
+test("one without a time of its own runs until it ends, or someone stops it", { skip }, async (t) => {
+  const { m, run } = await pair(t), c = run("c1", "sleep 1; echo done; exit 4", { timeoutMs: undefined as unknown as number }), long = run("c2", "sleep 600", { timeoutMs: undefined as unknown as number })
+  const { outcome, output } = await c.end()
+  assert.deepEqual([outcome, output!.head], [{ kind: "ended", exitCode: 4 }, "done\n"])
+  await until("the other to run", () => fs.existsSync(path.join(m.folder("c2"), "run", "pid")))
+  await askToStop(long.at, "person")
+  assert.deepEqual((await long.end()).outcome, { kind: "stopped", by: "person" })
+})
+
 test("one that loses its connection goes on, its result is picked up, and it runs once", { skip, tags: ["machine.lost"] }, async (t) => {
   const { m, dir, run } = await pair(t), file = path.join(dir, "tally")
   const c = run("c1", `${tally(file)}\nsleep 4\n${tally(file)}\necho done`)

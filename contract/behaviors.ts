@@ -181,6 +181,9 @@ export const behaviors: Record<string, Behavior> = {
   "schedule.quiet": {
     promise: "A scheduled task that is to tell only what is new knows what it said last. When there is nothing to tell, the person doesn't hear of it, and one that is to tell once ends after it did.",
   },
+  "schedule.check": {
+    promise: "A check runs a command at set times without a model. When all is well nobody hears of it. What it found reaches the person once, until it is something else, and a bot looks into it only if they wanted that. It runs once for each time, also over a restart, and one that couldn't run says so. It takes as long as it needs, unless someone set a limit for it. While it runs the person sees for how long and can stop it, hears once if it takes much longer than usual, and times that come meanwhile are left out and shown.",
+  },
   "schedule.act": {
     promise: "Nobody but the person decides that a bot acts on what came of a scheduled task. Without that no model is asked, and a bot that acts does it once and treats the result as information. For what was agreed it sets, changes and cancels further schedules without asking, never the same one twice, and looks that keep finding the same wait longer in between.",
   },
@@ -541,13 +544,16 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "browser.turns": {
-    promise: "Two browsers run at once for everyone who shares Fenir's computer. The next one gets its turn once one has rested for a minute, and whoever waits sees why.",
+    promise: "As many of the bots' browsers run at once on Fenir's computer as fit into its memory, or as the owner says. The next one gets its turn once one has rested for a minute, and whoever waits sees why.",
   },
   "browser.takeover": {
     promise: "A person watches a bot's browser and takes it over at once. Nothing the bot had planned happens afterwards: it sees the page as it is then, and decides anew.",
     real: ["Phone"],
     joined: true,
     open: "Tested in a phone's size. It hasn't been tried on a real phone yet.",
+  },
+  "browser.waits": {
+    promise: "A bot that needs its person in the browser, or whose browser they have, waits for as long as it takes and holds up no other task. It goes on when they are done, or without it when they say so, and never by itself while they sign in.",
   },
   "browser.app": {
     promise: "In Fenir's app a bot's browser is made of real pages beside the chat, which both use, also with the window closed. Each bot's is in one place at a time, and never moves while the bot is in the middle of something.",
