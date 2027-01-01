@@ -6,8 +6,8 @@ import { estimate } from "../tokens.ts"
 import { headerOf } from "./header.ts"
 import { filesIn, textOf } from "./store.ts"
 
-/** What a tool gave of skills. An opened one: which file of it, and which part of that. `size`: in tokens, as it was then. `per`: how long a part was, if shorter than usual. Or those that a search found, or the one that the call was to save. */
-export type SkillRef = { open: string; path: string; part: number; size: number; per?: number } | { found: string[]; /** The part of the search that has more. */ next?: number } | { saved: string }
+/** What a tool gave of skills. An opened one: which file of it, and which part of that. `size`: in tokens, as it was then. `per`: how long a part was, if shorter than usual. `version`: the one that it was of. Or those that a search found, or the one that the call was to save. */
+export type SkillRef = { open: string; path: string; part: number; size: number; per?: number; version: number } | { found: string[]; /** The part of the search that has more. */ next?: number } | { saved: string }
 
 /** Tokens of a file that a model gets at once. One with little room gets less, so that a skill of any length can be read by it, in more parts. `room`: in tokens. */
 const onePart = 5000
@@ -57,16 +57,17 @@ export function resultOf(db: Db, ref: SkillRef, said: string): string {
   return found.length ? found.map((s) => lineOf(s, mostFound)).join("\n") + (ref.next ? `\nThere are more: find the same with part ${ref.next}.` : "") : "The skills that this found aren't available any more."
 }
 /** Which picks of a message a request has the beginning of, `per` tokens long at most. The others are only named. */
-export type Picked = { message: string; per: number; nrs: number[] }
+export type Picked = { message: string; per: number; nrs: number[]; /** From now on, all are. */ named?: true }
 /**
  * What goes with a person's message: the skills that they picked for it, in their order, and those that may fit. `room`: of the model, in tokens.
- * `taken`: what has to be in the request with this message, without them. Together they take at most half of what that leaves, since the work needs the rest.
+ * `taken`: what has to be in the request with this message, without them. They get what that leaves but for the room of one part, so that the work can go on beside them. `named`: none of them fits after all, so all are only named.
  */
 export const skillsWith = (db: Db) => {
-  const picks = db.prepare("SELECT nr, skill FROM skill_picks WHERE message = ? ORDER BY nr"), hints = db.prepare("SELECT s.name, s.description FROM skill_hints h JOIN skills s ON s.id = h.skill WHERE h.message = ? ORDER BY h.nr")
-  return (message: string, room: number, taken: number): { text: string; picked?: Picked } => {
-    const all = picks.all(message) as { nr: number; skill: string | null }[], near = hints.all(message) as { name: string; description: string }[], per = perPart(room), shown: string[] = [], later: string[] = [], nrs: number[] = []
-    let left = (room - taken) / 2
+  const picks = db.prepare("SELECT nr, skill, per FROM skill_picks WHERE message = ? ORDER BY nr"), hints = db.prepare("SELECT s.name, s.description FROM skill_hints h JOIN skills s ON s.id = h.skill WHERE h.message = ? ORDER BY h.nr")
+  return (message: string, room: number, taken: number, named = false): { text: string; picked?: Picked } => {
+    const all = picks.all(message) as { nr: number; skill: string | null; per: number | null }[], near = hints.all(message) as { name: string; description: string }[], per = perPart(room), shown: string[] = [], later: string[] = [], nrs: number[] = []
+    const only = named || all.some((p) => p.per === 0)
+    let left = only ? 0 : room - taken - per
     for (const { nr, skill } of all) {
       const text = (skill === null ? undefined : opened(db, skill, main, 1, per)) ?? isGone, size = estimate(text)
       if (size > left && skill !== null) { later.push(plain(nameOf(db, skill)!.name)); continue }
@@ -79,7 +80,7 @@ export const skillsWith = (db: Db) => {
       ...(later.length ? [`The person picked ${shown.length ? "these too" : "these for the message"}. They don't fit beside it at once, so open each with the tool skill when you come to it: ${later.join(", ")}`] : []),
       ...(near.length ? [hinted, ...near.map((s) => lineOf(s))] : []),
     ].join("\n")
-    return { text, ...(all.length ? { picked: { message, per, nrs } } : {}) }
+    return { text, ...(all.length ? { picked: { message, per, nrs, ...(only ? { named: true as const } : {}) } } : {}) }
   }
 }
 export const hinted = "Skills of yours that are near this:"

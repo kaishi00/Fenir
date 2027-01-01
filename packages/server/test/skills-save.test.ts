@@ -10,6 +10,7 @@ import { rewritten } from "../src/skills/header.ts"
 import { fenirSays } from "../src/chats.ts"
 import { asksForSkill, learns } from "../src/skills/learn.ts"
 import { learnsNow } from "../src/skills/save.ts"
+import { shorten } from "../src/shorter.ts"
 import { partsOf } from "../src/skills/shown.ts"
 import { estimate } from "../src/tokens.ts"
 import { app } from "./app.ts"
@@ -132,6 +133,15 @@ describe("a bot looks back and suggests a skill", { tags: ["skill.save"] }, () =
     const { did } = await h.say(asks)
     assert.ok(Number(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM shorter").get()!.n), "its first parts are in short by the end")
     assert.equal(did?.filter((d) => d.kind === "skill-card").length, 1) // not before the last part
+    // Changed by the person after its first parts were read and put in short: they have to be read again.
+    const other = await h.a.chat(h.ana, h.fern.id), [s] = await h.list(), db = h.a.db(h.ana)
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${other}`, { model: { account: "stand-in", model: "stand-in-small" } })
+    h.a.ai.next.push(...Array.from({ length: parts - 1 }, (_, i) => open(i + 1)))
+    const { id } = await h.say("Look", other)
+    await h.a.ok(h.ana, "PUT", `/v1/skills/${s!.id}`, { was: s!.version, name: s!.name, description: s!.description, instructions: `Mind the dog. ${long}` })
+    shorten(db, id, { upto: Number(db.prepare("SELECT max(nr) AS nr FROM parts WHERE message = ?").get(id)!.nr), text: "It read most of it." })
+    h.a.ai.next.push(open(parts), { ...change, input: { ...change.input, text: "Do them all, then sleep." } })
+    assert.equal((await h.say(asks, other)).did?.some((d) => d.kind === "skill-card") ?? false, false)
   })
 
   test("nothing is saved until the person agrees, and they can take it back", async (t) => {
