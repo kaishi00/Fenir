@@ -178,11 +178,11 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     const epoch = (row?.epoch ?? 0) + 1
     // Written down first: if this ends in the middle, the new place doesn't know this number and gets it again.
     if (!save(a, bot, epoch, place, state)) throw new NotFound()
-    if (state) await bring(a, bot, place, epoch, state)
+    await bring(a, bot, place, epoch, state ?? Buffer.alloc(0))
     settled(a, bot, place, epoch)
   }
   async function bring(a: Access, bot: string, place: string, epoch: number, state: Buffer): Promise<void> {
-    for (let from = 0; from < state.length; from += pieceBytes) await toPlace(a, place, { do: "bring", bot, epoch, size: state.length, from, data: state.toString("base64", from, from + pieceBytes), secrets: typed.get(keyOf(a, bot)) ?? [] })
+    for (let from = 0; from === 0 || from < state.length; from += pieceBytes) await toPlace(a, place, { do: "bring", bot, epoch, size: state.length, from, data: state.toString("base64", from, from + pieceBytes), secrets: typed.get(keyOf(a, bot)) ?? [] })
   }
   /** A computer with the app can be gone at any time. So the newest of what its browser holds is always here too. */
   function settled(a: Access, bot: string, place: string, epoch: number): void {

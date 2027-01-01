@@ -25,10 +25,13 @@ export type Told = { chat: string } & ({ stand: Stand } | { away: true } | { pro
 
 type Shown = { bot: string; chat: string; space: string; pages: Pages; at: Rectangle | null; stand: Stand | undefined; on: { target: string; contents: WebContents } | undefined; over: AbortController }
 
+/** For how long the connection can be gone before Fenir lets a browser go on elsewhere. */
+const goneMs = 3000
+
 /** `fenir`: the address of the person's Fenir, and `own`: where they are signed in to it. */
 export function openBotBrowser(o: { folder: string; own: Session; fenir: () => string | undefined; window: () => BrowserWindow | undefined }) {
   const spaces = new Map<string, Promise<{ pages: Pages; close(): Promise<void> }>>()
-  let home: string[] = [], shown: Shown | undefined, asks: { at: string; close(): Promise<void> } | undefined, turn = 0
+  let home: string[] = [], shown: Shown | undefined, asks: { at: string; close(): Promise<void> } | undefined, turn = 0, gone: NodeJS.Timeout | undefined
   const call = (method: string, at: string) => o.own.fetch(`${o.fenir()}${at}`, { method, headers: { origin: o.fenir()! }, signal: AbortSignal.timeout(15_000) })
 
   /** One person's pages. Another who signs in here has others, and never gets at these. */
@@ -58,8 +61,28 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
     if (!at || (asks?.at === at && !anew)) return
     void asks?.close()
     const fetch = ((to: URL, how: RequestInit) => o.own.fetch(String(to), { ...how, headers: { ...how.headers as Record<string, string>, origin: at } })) as typeof globalThis.fetch
-    const a = openAsks({ address: at, at: "/v1/app", fetch, can: { browser: doing } })
-    asks = { at, close: a.close }
+    const mine = asks = { at, close: async () => {} }
+    mine.close = openAsks({ address: at, at: "/v1/app", fetch, can: { browser: doing }, up: (is) => {
+      if (asks !== mine) return
+      clearTimeout(gone)
+      if (is) void back()
+      else gone = setTimeout(() => void rest(), goneMs)
+    } }).close
+  }
+
+  /** Without Fenir no bot uses a browser here, and Fenir may let it go on elsewhere. A sign-in that is used in two places at once can end in both. The person goes on in the one that they see. */
+  async function rest(): Promise<void> {
+    for (const opening of spaces.values()) {
+      const open = await opening.catch(() => undefined)
+      for (const bot of open?.pages.browsers.running() ?? []) if (shown?.pages !== open!.pages || shown.bot !== bot) await open!.pages.browsers.rest(bot).catch(() => {})
+    }
+  }
+  /** Fenir is there again. What the person sees is only the newest if the browser didn't go on elsewhere meanwhile. */
+  async function back(): Promise<void> {
+    const s = shown
+    if (!s) return
+    const { browsers } = s.pages, was = browsers.epoch(s.bot), here = await call("PUT", `/v1/bots/${s.bot}/browser/here`).then(async (r) => r.ok && (await r.json() as { here?: boolean }).here, () => undefined)
+    if (shown === s && here !== undefined && (!here || browsers.epoch(s.bot) !== was)) void show(s.bot, s.chat)
   }
 
   const tell = (t: Told) => { const w = o.window(); if (w && !w.isDestroyed()) w.webContents.send("browser", t) }
@@ -96,7 +119,7 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
         if (!still()) return
         if (r.ok && said.here) break
         // The connection takes a moment, and the bot may be busy for a while.
-        if (r.ok) tell({ chat, away: true })
+        if (r.ok) { tell({ chat, away: true }); void spaces.get(space)?.then((x) => x.pages.browsers.rest(bot)).catch(() => {}) } // what was here is old
         else if (r.status !== 409 || tries > 20) throw new Error(said.error ?? "Fenir didn’t answer.")
         // Whoever just signed in doesn't wait for its next try.
         else if (tries === 1) connect(true)
@@ -153,6 +176,7 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
     lay, hide,
     async close(): Promise<void> {
       hide()
+      clearTimeout(gone)
       await asks?.close()
       for (const s of spaces.values()) await s.then((x) => x.close(), () => {})
     },

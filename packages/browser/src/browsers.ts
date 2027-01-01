@@ -580,7 +580,9 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   }
   /** What another one held goes on here, in place of whatever was here before. `epoch`: which move this is. */
   async function arrive(bot: string, { data, secrets }: Parcel, epoch: number): Promise<void> {
-    const b = browserOf(bot), s = unpack(data)
+    const b = browserOf(bot)
+    if (!data.length) return b.ledger.begins(epoch)
+    const s = unpack(data)
     b.followers.clear()
     await stop(b)
     b.ledger.arrive(data, s, epoch)

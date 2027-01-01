@@ -122,7 +122,20 @@ test("only the device that was asked can answer", { tags: ["browser.app", "house
   const h = await home(t), { ana } = h, ben = await h.join("Ben"), held = Promise.withResolvers<void>()
   let asks = "", n = 0
   const res = await fetch(`${h.base}/v1/app/asks`, { headers: { authorization: `Bearer ${ana.secret}` } }), lines = res.body!.pipeThrough(new TextDecoderStream()).getReader()
-  void (async () => { let all = ""; for (;;) { const { value, done } = await lines.read(); if (done) return held.resolve(); all += value; asks = /"asks":"([^"]+)"/.exec(all)?.[1] ?? asks; n = Number(/"n":(\d+)[^\n]*"act"/.exec(all)?.[1] ?? n) } })().catch(() => held.resolve())
+  const answer = (n: number, result: unknown) => h.call(ana.secret, "POST", "/v1/app/answers", { asks, n, result })
+  void (async () => {
+    for (let rest = ""; ;) {
+      const { value, done } = await lines.read()
+      if (done) return held.resolve()
+      const all = (rest + value).split("\n")
+      rest = all.pop()!
+      for (const l of all.filter(Boolean).map((l) => JSON.parse(l))) {
+        asks = l.asks ?? asks
+        if (l.what?.do === "act") n = l.n
+        else if (l.what && l.what.do !== "follow") void answer(l.n, l.what.do === "kept" ? [] : null)
+      }
+    }
+  })().catch(() => held.resolve())
   await until("the connection", () => asks)
   const other = await h.signIn("Ana", "Another computer")
   h.server.db.prepare("SELECT 1").get()

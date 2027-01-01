@@ -156,6 +156,8 @@ export function openLedger(own: string) {
     like: () => read<Like | undefined>("like.json", undefined),
     /** Which move brought it here. 0: it began here. */
     epoch: () => read("epoch.json", 0),
+    /** There is nothing to bring, so what is here goes on. */
+    begins(epoch: number): void { write("epoch.json", String(epoch)) },
     /** It counts from then on, also if this process ends before it is put in. */
     arrive(data: Buffer, { like, sites: all }: State, epoch: number): void {
       write("arrived.gz", data)

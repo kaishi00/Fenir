@@ -54,4 +54,20 @@ it or after it: a browser's push doesn't reach an Electron app.
 - **The network:** every page goes through the same filter as on the server, so for now none reaches the home. Part 4
   opens it for the owner's bots. On a person's own computer it guards against pages and bots, not against the person.
 
-Until part 3 a bot's browser in the app and the one on the server have sign-ins of their own.
+## One browser that moves (part 3)
+
+- **A bot's browser is in one place at a time.** The server writes down which (`browsers` in the person's database), with a
+  number that goes up with each move. Only whoever has that number holds the newest. An older one is replaced, never merged.
+- **What moves** is cookies, what sites keep (local storage, databases, and each tab's own), the tabs, and whose turn it
+  is. It is read out of one Chromium and put into another, whatever system each runs on. Where it goes on it names itself to
+  sites as the person's computer does, with its language and time zone, since many sites end a sign-in that changes its computer.
+- **What doesn't:** the Back list, text that wasn't sent, keys that a site bound to the computer, and a site's databases over
+  32 MB. The bot is told which sites lost something.
+- **The server always has the newest from an app,** since that can be gone at any time: it sends a copy a few seconds after
+  something changed. The copy is sealed with the server's key, for that bot and that number. What the person typed is apart
+  from it and only in memory.
+- **If the app is gone for three seconds,** the browser goes on on Fenir's computer when the bot next needs it, from the last copy.
+  The app then stops its own, except the page that the person looks at. If that went on elsewhere meanwhile, they get the newest once Fenir is back.
+- **If a browser can't be taken out,** it stays where it is and is used there.
+- **A bot that waits for its person** waits on wherever the browser goes, and looks at the page anew once it has it back.
+- **Nothing is done twice.** An action whose connection broke is unknown, and a reference from before a move is void.
