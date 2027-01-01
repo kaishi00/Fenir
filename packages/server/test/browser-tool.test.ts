@@ -28,7 +28,7 @@ async function setup(t: TestContext, does: (act: Act) => Promise<Done> | Done = 
   const a = await app(t, { more, tools: () => {
     // The server isn't there yet when its tools are asked for.
     const late = { open: (x) => a.server.space(x), showsDid: () => {} } as Pick<Chats, "open" | "showsDid"> as Chats
-    return [tool = browserTool(late, { act: async (_, __, act) => { acts.push(act); return does(act) }, take: no, give: no, hold: no }, { platform: () => here.platform }, no, no)]
+    return [tool = browserTool(late, { act: async (_, __, act) => { acts.push(act); return does(act) }, take: no, give: no, hold: no, there: () => here.platform === "linux" }, no, no)]
   } })
   const ana = a.person("Ana", "owner"), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
   const use = async (input: object) => {
@@ -48,7 +48,7 @@ test("what a model asks for is one action, or it hears how to ask", { tags: ["br
 })
 
 test("what each action doesn't read says nothing about what is asked for, also of one that isn't there", { tags: ["work.loops"] }, () => {
-  const { aside } = browserTool({ showsDid: () => {} } as unknown as Chats, { act: no, take: no, give: no, hold: no }, { platform: () => "linux" }, no, no)
+  const { aside } = browserTool({ showsDid: () => {} } as unknown as Chats, { act: no, take: no, give: no, hold: no, there: () => true }, no, no)
   assert.deepEqual([aside!({ do: "click", ref: "e1", page: 2, why: "x" }), aside!({ do: "look", ref: "e1" }), aside!({ do: "constructor", ref: "e1" })], [["page", "why"], ["ref"], ["ref"]])
 })
 
@@ -199,6 +199,7 @@ describe("a bot that stopped because the person had its browser", { tags: ["brow
       if (what.do === "watch") return void await part({ width: 1280, height: 800, address: "http://shop.test/", title: "Shop", tab: 1, tabs: 1, turn })
       did.push(what.do === "act" ? `${what.act.do} ${turn}` : what.do)
       if (what.do === "takeOver" || what.do === "handBack") { turn = what.do === "handBack" ? "bot" : "person"; if (line.lost) throw new Error("Its answer is lost"); return true }
+      if (what.do === "turn") return turn
       return turn === "bot" ? { done: "yes", page } : { done: "no", why: "This was not done. They still have it.", waits: true }
     } } })
     t.after(() => asks.close())
@@ -296,6 +297,19 @@ describe("a bot that stopped because the person had its browser", { tags: ["brow
     assert.notEqual((await a.call(ana, "PUT", `/v1/chats/${chat}/browser/turn`, { turn: "bot" })).status, 200)
     assert.ok(!(await said()).includes("fenir back"))
     await (await fetch(`${a.base}/v1/chats/${chat}/browser`, { headers: { authorization: `Bearer ${ana.secret}` } })).text()
+    await until("it to go on", async () => (await said()).slice(-2).join() === "fenir back,model done")
+  })
+
+  test("what was given back in Fenir's app is only told, which takes it from nobody who has it again by then", async (t) => {
+    const { a, ana, chat, did, give, said, click } = await taken(t), told = () => a.ok(ana, "PUT", `/v1/chats/${chat}/browser/turn`, { turn: "bot", given: true })
+    await a.send(ana, chat, click)
+    await a.answered(ana, chat)
+    await give("person")
+    did.length = 0
+    assert.deepEqual(await told(), { turn: "person" })
+    assert.deepEqual(did, ["turn"], "the person keeps it")
+    assert.ok(!(await said()).includes("fenir back"))
+    await give()
     await until("it to go on", async () => (await said()).slice(-2).join() === "fenir back,model done")
   })
 

@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { About } from "../chats/about.tsx"
 import { useInColorOf } from "../chats/bot.tsx"
+import { AppBrowser, fenirApp } from "../chats/app-browser.tsx"
 import { BotBrowser } from "../chats/browser.tsx"
 import { line } from "../chats/connection.ts"
 import { useUnread } from "../chats/inbox.tsx"
@@ -64,7 +65,7 @@ export function Frame({ me }: { me: Me }) {
     </main>
     {/* Of several pages none is where it belongs, so it stands under them all. */}
     {two && <div className="told-row">{told}</div>}
-    <Side open={about ? open : ""} own={own} over={over} width={aboutWidth} browser={bot ? say("{bot}’s browser", { bot: bot.name }) : ""} edge={<AboutEdge />}>{(view) => view === "task" ? task !== undefined && <TaskBeside key={task} id={task} beside={chatId} /> : chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && <BotBrowser key={chat.id} chat={chat.id} bot={bot} /> : <About key={chat.id} chat={chat} bot={bot} />)}</Side>
+    <Side open={about ? open : ""} own={own} over={over} width={aboutWidth} browser={bot ? say("{bot}’s browser", { bot: bot.name }) : ""} edge={<AboutEdge />}>{(view) => view === "task" ? task !== undefined && <TaskBeside key={task} id={task} beside={chatId} /> : chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && (fenirApp ? <AppBrowser key={chat.id} app={fenirApp} chat={chat.id} bot={bot} /> : <BotBrowser key={chat.id} chat={chat.id} bot={bot} />) : <About key={chat.id} chat={chat} bot={bot} />)}</Side>
     <Bar now={now} covered={covered} />
     {zone && <div className={zone.line ? "drop-line" : "drop-zone"} style={zone.at} />}
     <OpenMenu />
