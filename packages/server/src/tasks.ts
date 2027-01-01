@@ -11,6 +11,7 @@ import { Refused } from "./commands.ts"
 import { cameTo, readableOf, roomIn } from "./context.ts"
 import { readable } from "./memory/readable.ts"
 import { note } from "./notices/store.ts"
+import { apartIn } from "./code/beside.ts"
 import { branchFor } from "./code/branch.ts"
 import { learns } from "./skills/learn.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
@@ -56,7 +57,7 @@ export type Said = { how: "done" | "partly" | "person" | "nothing"; left: string
 export const endTool = "end_task"
 /** How an answer ended. `wait`: its model can't be used now. `said`: how the task came out, and `canSay`: its model has the tool for that. */
 export type End = { state: State; text: string; problem?: string | undefined; until?: number | undefined; wait?: true; pause?: Pause | undefined; said?: Said | undefined; canSay?: boolean; /** It wanted a tool instead of its last words. */ stray?: true; /** What went wrong can go by itself. `until`: when it does, if anybody said. */ passes?: { until: number | undefined } }
-export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; repository?: string | undefined; next?: Next | undefined; by?: Step["by"]; model?: Choice | null; helper?: true; /** Those that it is to work with from the start. */ skills?: string[]; bot?: string | undefined }
+export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; repository?: string | undefined; /** For a helper: what its task's copy is now. */ at?: string; next?: Next | undefined; by?: Step["by"]; model?: Choice | null; helper?: true; /** Those that it is to work with from the start. */ skills?: string[]; bot?: string | undefined }
 /** What came of a run of a scheduled task, or what it waits for. `message`: its last words, if it is that which says so. */
 export type Outcome = { title: string; state: Task["state"]; why: Task["why"]; text: string; outside: boolean; message?: string | undefined }
 /** For a task that is one of several. `what`: what its bot does once all have ended. `repair`: the bot goes on with a group without the person. `after`: those that it begins after, `anyway` also if one of them isn't done. `hurry`: the bot wants to know at once if it fails. */
@@ -269,9 +270,9 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     for (let g = toTell(db, now()); g; g = toTell(db, now())) {
       const { id, chat, next, early, idle } = g
       const all = db.prepare("SELECT t.chat AS task, c.title, t.state, t.why FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = ? AND c.parent = ? ORDER BY t.nr").all(id, chat) as unknown as Came[]
-      const said = early ? [] : aboutFinished(db, id)
+      const said = early ? [] : aboutFinished(db, id), apart = early ? [] : apartIn(db, id)
       for (const m of db.prepare("SELECT card ->> 'task' AS task, text FROM messages WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify(said))) nameTo(db, m.task as string, chat, m.text as string)
-      if (all.length) fenirSays(db, chat, { kind: "then", group: id, tasks: all, ...(early ? { early: true } : {}), ...(idle ? { idle } : {}), ...(said.length ? { said } : {}) } satisfies Card, { now: now(), wakes: true, text: next, outside: db.prepare("SELECT 1 FROM messages WHERE outside > 0 AND id IN (SELECT value FROM json_each(?)) LIMIT 1").get(JSON.stringify([id, ...said])) !== undefined })
+      if (all.length) fenirSays(db, chat, { kind: "then", group: id, tasks: all, ...(early ? { early: true } : {}), ...(idle ? { idle } : {}), ...(said.length ? { said } : {}), ...(apart.length ? { apart } : {}) } satisfies Card, { now: now(), wakes: true, text: next, outside: db.prepare("SELECT 1 FROM messages WHERE outside > 0 AND id IN (SELECT value FROM json_each(?)) LIMIT 1").get(JSON.stringify([id, ...said])) !== undefined })
     }
   }
   /** Wakes those that were asked something while their work doesn't go on, as far as there is a place, or says that they don't answer. */
@@ -405,8 +406,9 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     const own = o.model ?? (lead ? null : modelFor(a, bot)) ?? (bot === from.bot ? choiceOf(from) : null) // a helper goes on with its task's, and another bot with its own
     if (o.model === undefined && !own && !(bot === from.bot ? chats.modelOf(a, o.from) : chats.bot(a, bot).model)) throw new Refused("Choose a model first.") // one of a schedule is there in any case, and says what it lacks
     db.prepare("INSERT INTO chats (id, bot, kind, parent, n, title, account, model, effort, fast, created, active) VALUES (?, ?, 'task', ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, bot, o.from, nextN(db), title, ...cells(own), now(), now())
-    const code = o.repository === undefined ? undefined : db.prepare("SELECT id, name FROM repositories WHERE id = ?").get(o.repository)
-    if (o.repository !== undefined && !code) throw new NotFound()
+    const repository = lead ? db.prepare("SELECT repository FROM copies WHERE chat = ?").get(o.from)?.repository ?? undefined : o.repository // a helper works in its task's
+    const code = repository === undefined ? undefined : db.prepare("SELECT id, name FROM repositories WHERE id = ?").get(repository)
+    if (repository !== undefined && !code) throw new NotFound()
     const { id: said, created } = fenirSays(db, o.id, { kind: "goal" }, { now: now(), text: goal, wakes: true, outside: o.outside ?? false })
     if (o.next?.repair) repair(db, o.next.together)
     const limits = limitsOf(db), most = o.most === undefined ? (o.next || lead ? 0 : limits.one) : o.most ?? 0
@@ -421,7 +423,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     if (giver || lead) handFiles(db, o.id, db.prepare("SELECT file FROM message_files WHERE file IS NOT NULL AND message IN (SELECT value FROM json_each(?)) UNION SELECT file FROM handed_files WHERE chat = ?").all(JSON.stringify(o.asked ?? []), lead ? o.from : null).map((r) => r.file as string))
     as(o.by ?? "person", () => noted(db, o.id, after.length ? "waiting" : "queued", after.length ? "others" : null))
     for (const of of after) waitFor(db, { chat: o.id, of, kind: "start", anyway: o.next!.anyway ?? false }, now())
-    if (code) db.prepare("INSERT INTO copies (chat, repository, name, branch) VALUES (?, ?, ?, ?)").run(o.id, code.id!, code.name!, branchFor(title, o.id))
+    if (code) db.prepare("INSERT INTO copies (chat, repository, name, branch, at) VALUES (?, ?, ?, ?, ?)").run(o.id, code.id!, code.name!, branchFor(title, o.id), lead ? o.at ?? null : null)
   }
 
   return {
