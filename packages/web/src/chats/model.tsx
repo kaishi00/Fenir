@@ -15,15 +15,15 @@ import { able, effortName, effortOf, fastOf, Level, Tune } from "./tune.tsx"
 import { forward } from "../words.ts"
 
 export function ModelMenu(where: Where) {
-  const { bot, chat, everywhere, otherwise, onProblem } = where, models = useStore(app, (a) => a.models), presses = useStore(app, (a) => a.presses), { now, choose, until, saving, forBot, done, unknown } = useChoice(where)
-  const m = now ? models?.models.find((m) => same(m.ref, now)) : undefined, effort = otherwise ? undefined : effortOf(m, now), fast = !otherwise && fastOf(m, now)
+  const { bot, chat, everywhere, otherwise, onProblem } = where, plain = !!otherwise && !where.tunes, models = useStore(app, (a) => a.models), presses = useStore(app, (a) => a.presses), { now, choose, until, saving, forBot, done, unknown } = useChoice(where)
+  const m = now ? models?.models.find((m) => same(m.ref, now)) : undefined, effort = plain ? undefined : effortOf(m, now), fast = !plain && fastOf(m, now)
   const name = unknown ? "Model" : now ? nameOf(models, now) : models && !models.models.length && !models.loading.length ? "No model yet" : otherwise ?? (models?.models.length ? "Choose a model" : "Models are loading")
   return <Pop side={where.side ?? (everywhere ? "left" : "right")} kind="dialog" look="picker" most={680} title="Model" onClose={done}
     label={unknown ? name : `${name}${effort ? `, ${effortName(effort).toLowerCase()} effort` : ""}${fast ? ", fast mode" : ""}, ${saving ? "saving" : until ? "waiting to take over, model" : "model"}`}
     button={<><span className={saving ? "words saving" : "words"}>{name}</span>{m && effort && <>{" "}<Level of={m} effort={effort} /><span className="how">{effortName(effort)}</span></>}{fast && <span className="faster"><Icon name="bolt" size={14} /></span>}<Icon name="down" size={15} /></>}
     inside={() => unknown ? <p className="muted">This chat is still loading</p> : !models ? <p className="muted">Loading the models</p> : !models.models.length ? <None {...models} /> : <Picker
       all={models.models} pins={pinned(models.pins, presses)} more={models.loading.length > 0} now={now} chosen={m} bot={bot && { name: bot.name, model: bot.model }}
-      until={until && nameOf(models, until)} goes={where.goes ? where.goes : forBot ? `for everything with ${bot!.name}` : chat ? "only for this chat" : "only for this session"} tunes={!otherwise} onChoose={(c) => void choose(c)} onProblem={onProblem} />} />
+      until={until && nameOf(models, until)} goes={where.goes ? where.goes : forBot ? `for everything with ${bot!.name}` : chat ? "only for this chat" : "only for this session"} tunes={!plain} onChoose={(c) => void choose(c)} onProblem={onProblem} />} />
 }
 
 /** Nothing to choose from, and what to do about it. */

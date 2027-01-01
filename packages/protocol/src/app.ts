@@ -88,6 +88,8 @@ export type Bot = {
   browser: boolean
   /** What it may do with commands. "contained": in a box of its own. "ask": with all that Fenir's owner can, each after a yes. "trusted": the same, without asking. Only the owner's bots can have the last two. */
   commands: (typeof commandLevels)[number]
+  /** What its tasks use. Left out: the model of the chat that each belongs to. */
+  taskModel?: Choice
 }
 export const commandLevels = ["off", "contained", "ask", "trusted"] as const
 export type Look = { shape: (typeof shapes)[number]; color: (typeof faceColors)[number] }
@@ -136,9 +138,9 @@ export type Group = { id: string; from: string; tasks: string[]; most: number | 
 export type Step = { at: number; state: Task["state"]; why: Task["why"]; by: "person" | "bot" | "fenir" }
 /**
  * What Fenir itself says in a chat. "goal": a task began. "part": it goes on, in a new answer so that none gets too long. "check": before it ends, it goes
- * through what the person wrote meanwhile. "how": it ended without saying how it came out, and is asked. "back": the person gave its bot the browser back, which had stopped for that. "told": its bot passed something on to it, `from` a chat. "then": all that a bot started together have ended, as `tasks` says, and it goes on. `early`: not all of them, but something failed that it wanted to know at once. `idle`: so many rounds of tasks in a row brought nothing new, if any did. "limit": a group has used all that it may use together, which is `most` for as long as its tasks wait for that, or what they used if that is more. `now`: what it may use, null for as much as it needs, for as long as any of them is open. "task": what came of one, in the chat it belongs to, and in a task that began after it.
+ * through what the person wrote meanwhile. "how": it ended without saying how it came out, and is asked. "back": the person gave its bot the browser back, which had stopped for that. "told": its bot passed something on to it, `from` a chat. `asked`: what the person had written there, which led to it, if nothing that the bot had before it came from outside. The task has those messages word for word. "then": all that a bot started together have ended, as `tasks` says, and it goes on. `early`: not all of them, but something failed that it wanted to know at once. `idle`: so many rounds of tasks in a row brought nothing new, if any did. "limit": a group has used all that it may use together, which is `most` for as long as its tasks wait for that, or what they used if that is more. `now`: what it may use, null for as much as it needs, for as long as any of them is open. "task": what came of one, in the chat it belongs to, and in a task that began after it.
  */
-export type Card = { kind: "goal" | "part" | "check" | "how" | "back" } | { kind: "told"; from: string } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task" } & Came) | Reminded | Resulted
+export type Card = { kind: "goal" | "part" | "check" | "how" | "back" } | { kind: "told"; from: string; asked?: string[] } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task" } & Came) | Reminded | Resulted
 /** A scheduled task has ended, and its bot acts on what came of it, as `act` says. `schedule`: null once that is gone. `for`: the bot that did the run, by which the answer's rights go. The server says so, never the report. */
 export type Resulted = { kind: "result"; schedule: string | null; for: string; act: string } & Came
 /** A reminder came. `schedule`: null once that is gone. `due`: when it was meant for, on a clock in `zone`. `more` and `done`: see Coming. `again`: it had been put off. */
@@ -302,6 +304,7 @@ export function parseBot(x: unknown): Bot {
   return {
     id: id(b.id), n: integer(b.n, "n"), name: text(b.name, "name"), model: b.model === null ? null : parseChosen(b.model), chat: id(b.chat, "chat"), created: b.created === undefined ? 0 : integer(b.created, "created"),
     personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), notices: b.notices !== false, web: b.web !== false, browser: b.browser === true, commands: commandLevels.find((l) => l === b.commands) ?? "off",
+    ...(b.taskModel ? { taskModel: parseChosen(b.taskModel) } : {}),
   }
 }
 /** Null for one that only a newer server knows. */
@@ -384,7 +387,7 @@ function parseCard(x: unknown): Card | null {
   const c = object(x, "card")
   switch (c.kind) {
     case "goal": case "part": case "check": case "how": case "back": return { kind: c.kind }
-    case "told": return { kind: c.kind, from: id(c.from, "from") }
+    case "told": return { kind: c.kind, from: id(c.from, "from"), ...(c.asked === undefined ? {} : { asked: list(c.asked, "asked", (x) => id(x, "message")) }) }
     case "then": return { kind: c.kind, tasks: list(c.tasks, "tasks", parseCame), ...(c.group === undefined ? {} : { group: id(c.group, "group") }), ...(c.early === true ? { early: true } : {}), ...(c.idle === undefined ? {} : { idle: integer(c.idle, "idle", 1) }) }
     case "limit": return { kind: c.kind, group: id(c.group, "group"), ...(c.most === undefined ? {} : { most: integer(c.most, "most") }), ...(c.now === undefined ? {} : { now: c.now === null ? null : integer(c.now, "now") }) }
     case "task": return { kind: c.kind, ...parseCame(c) }

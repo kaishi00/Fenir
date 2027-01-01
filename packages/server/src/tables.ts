@@ -797,6 +797,8 @@ ALTER TABLE comings ADD COLUMN tried INTEGER NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX comings_task ON comings (task) WHERE task IS NOT NULL;
 CREATE INDEX comings_inbox ON comings (inbox) WHERE inbox = 1;
 ` },
+  // The model of a bot's tasks and how it is to answer, as JSON. Null: that of the chat each belongs to.
+  { name: "task-model", sql: "ALTER TABLE bots ADD COLUMN task_model TEXT" },
   // Where a bot's browser is, if it ever moved: 'here' or the session of an app. `epoch` counts the moves, so that an older copy is known for one. `state`: what it held when it was last seen, sealed.
   { name: "browsers-move", sql: "CREATE TABLE browsers (bot TEXT PRIMARY KEY REFERENCES bots ON DELETE CASCADE, epoch INTEGER NOT NULL, holder TEXT NOT NULL, state TEXT) STRICT;" },
 ]
