@@ -66,3 +66,16 @@ Limits: 1,000 places and 8 series in a chart, 8 parts in a share, 20,000 charact
 Tests: `test/rich.test.ts` (reading), `test/drawn.spec.ts` (the app), `test/weight.spec.ts` (nothing over 50 ms), `e2e/web-drawn.test.ts` (with the real server, and without a connection).
 
 Not tried: how often real models use these well, and Safari and Firefox.
+
+# Part 3: Pictures in answers
+
+A page that a bot reads says where its pictures are, and the bot can show one: `![what it shows](f-1a2b3c4d/2)` is the second picture of that page.
+
+- **`long/html.ts` finds them.** All of them but signs, buttons, what the page marks as decoration, and SVGs, which can hold programs. It goes by its `alt`, the words under it, or the name of its file. In the text stands `[picture 2: A bean]`, and nothing of its address. The bot hears how to show one only with a piece that has some, so other requests cost nothing more.
+- **Fenir gets it from the site,** at `GET /v1/chats/:chat/pictures/:code/:nr`, by the same rules as a page: nothing at home, as large as any file here can be (25 MB), and only JPEG, PNG, GIF and WebP by their bytes. It is loaded when someone looks at it, and kept in `page_pictures` until the chat or the page goes.
+- **A bot can't name an address.** It can only pick a picture that the page had, so it can't put anything private into one. Any other address in an answer stays a link.
+- The app keeps the last ones on the device, like those in files.
+
+Not yet: pictures of pages that only Firecrawl can draw, those in a PDF, and what a task read, in the chat that it came from. Pictures that a bot makes as a file come with the files that bots make.
+
+Tests: `long-html.test.ts`, `web-pages.test.ts`, `gate/cases/web.ts`, `packages/web/test/drawn.spec.ts`, `e2e/web-search.test.ts`.

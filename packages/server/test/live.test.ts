@@ -54,6 +54,7 @@ describe("checks by hand", { concurrency: 2 }, () => {
     l.api = async (method, at, body) => {
       if (at.endsWith("/stop")) stopped.push(at)
       const v = await api(method, at, body)
+      if (method === "POST" && !at.endsWith("/stop")) await new Promise((go) => setTimeout(go, 3000)) // on a busy computer it is over before the first look
       return v.state === "settled" ? { ...v, outcome: { kind: "refused", why: "no /home/ana" } } : v
     }
     await assert.rejects(outOfReach(l, "network"), (e) => e instanceof Broken && e.message === "The command's outcome is refused")

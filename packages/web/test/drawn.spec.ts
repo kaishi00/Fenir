@@ -2,6 +2,7 @@
 import type { Page } from "@playwright/test"
 import { answers, expect, test } from "./app.ts"
 import * as drawn from "./drawn.ts"
+import { painted } from "../../../e2e/paint.ts"
 
 const inChat = { signedIn: true, after: "PATCH /v1/chats/chat-2", path: "/chat/chat-2" }
 const last = (page: Page) => answers(page).last()
@@ -210,4 +211,40 @@ test.describe("drawing", { tag: "@chat.drawn" }, () => {
     await online()
     await expect(last(page).locator(".diagram img").first()).toBeVisible()
   })
+})
+
+test("pictures of a page stand in the answer, open large, and come from Fenir alone", { tag: "@web.picture" }, async ({ page, open }) => {
+  const server = await open("first-chat", inChat), asked: string[] = [], elsewhere: string[] = []
+  page.on("request", (r) => { if (!r.url().startsWith(server.url) && !/^(?:blob|data):/.test(r.url())) elsewhere.push(r.url()) })
+  let lost = true
+  await page.route("**/pictures/**", (r) => { const at = r.request().url().split("/pictures/")[1]!; asked.push(at); return at.endsWith("/9") && lost ? r.fulfill({ status: 409, json: { error: "Gone" } }) : r.fulfill({ contentType: "image/png", body: painted(at.endsWith("/2") ? 900 : 300, 400) }) })
+  drawn.says(server, "Two of them:\n![A bean](f-0a1b2c3d/1)\n![A long bed](f-0a1b2c3d/2)\n\nAnd ![lost](f-0a1b2c3d/9), ![outside](https://example.org/x.png) or ![odd](f-0a1b2c3d/../../x).\n\n![A [red] bean](f-0a1b2c3d/1)")
+  const bean = last(page).getByRole("button", { name: "Open A bean" }), bed = last(page).getByRole("button", { name: "Open A long bed" })
+  await expect(bean.locator("img")).toBeVisible()
+  await expect(bed.locator("img")).toBeVisible()
+  expect((await bean.boundingBox())!.height).toBe((await bed.boundingBox())!.height)
+  await expect(last(page)).toContainText("Picture: lost. It couldn’t be loaded.")
+  await expect(last(page).getByRole("link", { name: "Picture: outside" })).toHaveAttribute("href", "https://example.org/x.png")
+  await expect(last(page)).toContainText("![A [red] bean](f-0a1b2c3d/1)") // what isn't drawn stays there to read
+  lost = false
+  await last(page).getByRole("button", { name: "Try again to load lost" }).click()
+  await expect(last(page).getByRole("button", { name: "Open lost" }).locator("img")).toBeVisible()
+  await bean.click()
+  const large = page.getByRole("dialog", { name: "A bean" })
+  await expect(large.getByRole("img", { name: "A bean" })).toBeVisible()
+  await expect(large.getByRole("link", { name: "Download" })).toHaveAttribute("href", "/v1/chats/chat-2/pictures/f-0a1b2c3d/1")
+  await page.keyboard.press("Escape")
+  await expect(large).toHaveCount(0)
+  await expect(bean).toBeFocused()
+  expect(asked.toSorted()).toEqual(["f-0a1b2c3d/1", "f-0a1b2c3d/2", "f-0a1b2c3d/9", "f-0a1b2c3d/9"])
+  expect(elsewhere).toEqual([])
+  // They are there without a connection too.
+  await page.waitForTimeout(1500) // the saved copy is written once a second
+  server.down = true
+  await page.unrouteAll()
+  await page.reload()
+  await expect(bean.locator("img")).toBeVisible()
+  await expect(bed.locator("img")).toBeVisible()
+  await page.reload()
+  await expect(bean.locator("img")).toBeVisible()
 })

@@ -1,5 +1,5 @@
 // Draws what a model writes. Nothing in it is ever taken for HTML, and no address in it is opened by itself:
-// a picture is a link to it. While an answer comes in, only its last part is read and drawn again.
+// a picture is a link to it, unless it is one of a page that the bot read. While an answer comes in, only its last part is read and drawn again.
 import { isValidElement, memo, useRef, type ReactNode } from "react"
 import { ByCode, isCode } from "./codes.tsx"
 import { Changes } from "./rich/changes.tsx"
@@ -7,6 +7,7 @@ import { Chart } from "./rich/chart.tsx"
 import { Code, Coming } from "./rich/code.tsx"
 import { Diagram } from "./rich/diagram.tsx"
 import { Formula } from "./rich/formula.tsx"
+import { ofPage, Shown } from "./rich/picture.tsx"
 import { Table, type Cell } from "./rich/table.tsx"
 import { cells, fence, formula, item, rule, sides, splitter, written } from "./split.ts"
 
@@ -28,6 +29,7 @@ function words(text: string, live: boolean, depth = 0, linked = false): ReactNod
     if (f1 ?? f2 ?? f3 ?? f4) all.push(<Formula key={key} text={(f1 ?? f2 ?? f3 ?? f4)!.trim()} written={whole} />)
     else if (escaped) plain(escaped)
     else if (code !== undefined) all.push(<code key={key}>{code.replace(/^ (.*) $/s, "$1")}</code>)
+    else if (url !== undefined && whole.startsWith("!") && ofPage.test(url)) all.push(<Shown key={key} at={url} words={label!} written={label!} />)
     else if (url !== undefined) all.push(link(url, whole.startsWith("!") ? `Picture: ${label || url}` : inner(label || url, true), key))
     else if (bold ?? bold2) all.push(<strong key={key}>{inner((bold ?? bold2)!)}</strong>)
     else if (italic ?? italic2) all.push(<em key={key}>{inner((italic ?? italic2)!)}</em>)
@@ -64,6 +66,12 @@ function draw(lines: string[], live: boolean, depth = 0): ReactNode[] {
     }
     const sum = formula(lines, i)
     if (sum && stops(sum)) { all.push(sum.whole ? <Formula key={key} text={sum.text} written={lines.slice(i, sum.next).join("\n")} alone /> : <Coming key={key} what="a formula" />); i = sum.next; continue }
+    if (pictures.test(line)) {
+      const end = lines.findIndex((l, k) => k > i && !pictures.test(l)), j = end < 0 ? lines.length : end
+      all.push(<div key={key} className="pictures">{words(lines.slice(i, j).join(" "), false).filter((w) => typeof w !== "string")}</div>)
+      i = j
+      continue
+    }
     const h = /^ {0,3}(#{1,6})\s+(.*?)\s*#*$/.exec(line)
     // The page has its own title above, so an answer's headings begin below it.
     if (h) { const H = `h${Math.min(6, h[1]!.length + 2)}` as "h3"; all.push(<H key={key}>{words(h[2]!, live)}</H>); i++; continue }
@@ -100,7 +108,7 @@ function draw(lines: string[], live: boolean, depth = 0): ReactNode[] {
       i = j
       continue
     }
-    const j = until((l, k) => l.trim() !== "" && !fence.test(l) && !stops(formula(lines, k)) && !/^ {0,3}(#{1,6}\s|>)/.test(l) && !item.test(l))
+    const j = until((l, k) => l.trim() !== "" && !pictures.test(l) && !fence.test(l) && !stops(formula(lines, k)) && !/^ {0,3}(#{1,6}\s|>)/.test(l) && !item.test(l))
     // A model that breaks a line means it, unlike a book that was typed on narrow pages.
     all.push(<p key={key}>{lines.slice(i, j).flatMap((l, k) => [...(k ? [<br key={`b${k}`} />] : []), <span key={k}>{words(l.trim(), live)}</span>])}</p>)
     i = j
@@ -108,6 +116,8 @@ function draw(lines: string[], live: boolean, depth = 0): ReactNode[] {
   return all
 }
 
+/** Nothing but pictures of pages. */
+const pictures = /^\s*(?:!\[[^[\]\\\n]*\]\(f-[a-f0-9]{8}\/\d{1,6}\)\s*)+$/
 const Part = memo(function Part({ text, live }: { text: string; live: boolean }) { return <>{draw(text.split("\n"), live)}</> })
 export const Markdown = memo(function Markdown({ text, live = false }: { text: string; live?: boolean }) {
   const read = useRef<ReturnType<typeof splitter>>(undefined), parts = (read.current ??= splitter())(text)
