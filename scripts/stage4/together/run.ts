@@ -17,7 +17,9 @@ if (!(most > 0) || !(Number(v["at-once"]) > 0) || !(Number(v.times) > 0)) throw 
 fs.mkdirSync(out, { recursive: true })
 const model = v.dry ? "dry" : v.model!, slow = v.dry ? 0.02 : 1
 // What another model did in the same folder says nothing about this one.
-const results = (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Result) : []).filter((r) => r.model === model)
+const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Result) : []
+if (before.some((r) => !r.model)) throw new Error(`${file} doesn't say which model its results are from. Add "model" to its lines, or take a new folder.`)
+const results = before.filter((r) => r.model === model)
 const account = await counted(v.dry ? player(jobs[0]!, "one") : accountIn(path.resolve(v.dir!), v.account!), { log: path.join(out, "requests.jsonl"), most, atOnce: Number(v["at-once"]) })
 if (!account.models.some((m) => m.id === model)) throw new Error(`There is no model ${model}. There are: ${account.models.map((m) => m.id).join(", ")}`)
 
@@ -25,11 +27,11 @@ for (let n = 1; n <= Number(v.times); n++) for (const [i, job] of jobs.entries()
   if ((only && !only.includes(job.id)) || results.some((r) => r.job === job.id && r.way === way && r.n === n && !r.problem)) continue
   const needs = Math.max(100_000, ...results.map((r) => 1.5 * (r.input + r.output)))
   if (account.spent() + needs > most) { console.log(`${job.id}, ${way}: not tried, since ${most - account.spent()} tokens are left and it could need ${Math.round(needs)}.`); continue }
-  const run = `${job.id} ${way} ${n}`, before = account.spent(), r = await tryJob(job, way, n, { asker: v.dry ? player(job, way) : account.asker(run), model, slow, settle: v.dry ? 600 : 8000, longest: 20 * 60_000 })
+  const run = `${job.id} ${way} ${n}`, had = account.spent(), r = await tryJob(job, way, n, { asker: v.dry ? player(job, way) : account.asker(run), model, slow, settle: v.dry ? 600 : 8000, longest: 20 * 60_000 })
   results.push(r)
   fs.appendFileSync(file, `${JSON.stringify(r)}\n`)
   fs.appendFileSync(path.join(out, "read.md"), `## ${run}: ${r.problem ?? (r.right ? "right" : "WRONG")}\n\n${r.checks.map((c) => `- ${c.ok ? "ok" : "**not**"}: ${c.name}${c.ok || !c.saw ? "" : ` (${c.saw.replace(/\s+/g, " ")})`}`).join("\n")}\n\n${r.script}\n\n`)
-  console.log(`${run}: ${r.problem ?? (r.right ? "right" : `WRONG: ${r.checks.filter((c) => !c.ok).map((c) => c.name).join("; ")}`)}, ${r.seconds} s, ${r.requests} requests, ${account.spent() - before} tokens, ${account.spent()} in all`)
+  console.log(`${run}: ${r.problem ?? (r.right ? "right" : `WRONG: ${r.checks.filter((c) => !c.ok).map((c) => c.name).join("; ")}`)}, ${r.seconds} s, ${r.requests} requests, ${account.spent() - had} tokens, ${account.spent()} in all`)
 }
 const asked: Asked[] = account.asked.filter((q) => q.model === model)
 fs.writeFileSync(path.join(out, "report.md"), report(results, asked, model))
