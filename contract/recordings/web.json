@@ -773,39 +773,6 @@
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 11,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [],
-         "now": {
-          "site": null
-         }
-        }
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-10",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
        "n": 12,
        "created": 1767604740001,
        "text": "I’ll look.",
@@ -815,22 +782,29 @@
         "model": "stand-in"
        },
        "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": []
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "search_web",
+         "of": "sow beans outdoors month, bean sowing calendar",
+         "started": 1767604740000
         }
+       },
+       "said": [
+        0,
+        12
        ]
       }
      }
     },
     {
-     "place": "place-11",
+     "place": "place-10",
      "update": {
       "kind": "message",
       "message": {
@@ -855,50 +829,33 @@
          ],
          "pages": [],
          "now": {
-          "site": "garden.example"
+          "site": null
          }
         }
-       ]
-      }
-     }
-    },
-    {
-     "place": "place-12",
-     "update": {
-      "kind": "message",
-      "message": {
-       "id": "message-2",
-       "chat": "chat-2",
-       "n": 14,
-       "created": 1767604740001,
-       "text": "I’ll look.",
-       "from": "model",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "state": "writing",
-       "did": [
-        {
-         "kind": "web",
-         "searches": [
-          {
-           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
-          }
-         ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "search_web",
+         "of": "sow beans outdoors month, bean sowing calendar",
+         "started": 1767604740000
         }
+       },
+       "said": [
+        0,
+        12
        ]
       }
      }
     },
     {
-     "place": "place-13",
+     "place": "place-11",
      "update": {
       "kind": "message",
       "message": {
@@ -921,19 +878,27 @@
            "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
           }
          ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
+         "pages": []
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        12
        ]
       }
      }
     },
     {
-     "place": "place-14",
+     "place": "place-12",
      "update": {
       "kind": "message",
       "message": {
@@ -956,25 +921,97 @@
            "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
           }
          ],
-         "pages": [
-          {
-           "title": "Drawn",
-           "address": "http://garden.example/app"
-          }
-         ]
+         "pages": []
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         },
+         {
+          "tool": "read",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "read",
+         "of": "http://garden.example/app",
+         "started": 1767604740000
+        }
+       },
+       "said": [
+        0,
+        12
        ]
       }
      }
     },
     {
-     "place": "place-15",
+     "place": "place-13",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-2",
        "chat": "chat-2",
        "n": 17,
+       "created": 1767604740001,
+       "text": "I’ll look.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "web",
+         "searches": [
+          {
+           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
+          }
+         ],
+         "pages": [],
+         "now": {
+          "site": "garden.example"
+         }
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         },
+         {
+          "tool": "read",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "read",
+         "of": "http://garden.example/app",
+         "started": 1767604740000
+        }
+       },
+       "said": [
+        0,
+        12
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-14",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 18,
        "created": 1767604740001,
        "text": "I’ll look.",
        "from": "model",
@@ -998,6 +1035,625 @@
           }
          ]
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         },
+         {
+          "tool": "read",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "read",
+         "of": "http://garden.example/app",
+         "started": 1767604740000
+        }
+       },
+       "said": [
+        0,
+        12
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-15",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 20,
+       "created": 1767604740001,
+       "text": "I’ll look.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "web",
+         "searches": [
+          {
+           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
+          }
+         ],
+         "pages": [
+          {
+           "title": "Drawn",
+           "address": "http://garden.example/app"
+          }
+         ]
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         },
+         {
+          "tool": "read",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        12
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-16",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 21,
+       "created": 1767604740001,
+       "text": "I’ll look.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "web",
+         "searches": [
+          {
+           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
+          }
+         ],
+         "pages": [
+          {
+           "title": "Drawn",
+           "address": "http://garden.example/app"
+          }
+         ]
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         },
+         {
+          "tool": "read",
+          "times": 2
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "read",
+         "of": "http://garden.example/app",
+         "started": 1767604740000
+        }
+       },
+       "said": [
+        0,
+        12
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-17",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 23,
+       "created": 1767604740001,
+       "text": "I’ll look.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "web",
+         "searches": [
+          {
+           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
+          }
+         ],
+         "pages": [
+          {
+           "title": "Drawn",
+           "address": "http://garden.example/app"
+          }
+         ]
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         },
+         {
+          "tool": "read",
+          "times": 2
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        12
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-18",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 24,
+       "created": 1767604740001,
+       "text": "I’ll look.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "web",
+         "searches": [
+          {
+           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
+          }
+         ],
+         "pages": [
+          {
+           "title": "Drawn",
+           "address": "http://garden.example/app"
+          }
+         ]
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         },
+         {
+          "tool": "read",
+          "times": 3
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "read",
+         "of": "http://garden.example/app",
+         "started": 1767604740000
+        }
+       },
+       "said": [
+        0,
+        12
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-19",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 26,
+       "created": 1767604740001,
+       "text": "I’ll look.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "web",
+         "searches": [
+          {
+           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
+          }
+         ],
+         "pages": [
+          {
+           "title": "Drawn",
+           "address": "http://garden.example/app"
+          }
+         ]
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         },
+         {
+          "tool": "read",
+          "times": 3
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        12
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-20",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 27,
+       "created": 1767604740001,
+       "text": "I’ll look.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "web",
+         "searches": [
+          {
+           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
+          }
+         ],
+         "pages": [
+          {
+           "title": "Drawn",
+           "address": "http://garden.example/app"
+          }
+         ]
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         },
+         {
+          "tool": "read",
+          "times": 4
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "read",
+         "of": "http://garden.example/app",
+         "started": 1767604740000
+        }
+       },
+       "said": [
+        0,
+        12
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-21",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 28,
+       "created": 1767604740001,
+       "text": "I’ll look.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "web",
+         "searches": [
+          {
+           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
+          }
+         ],
+         "pages": [
+          {
+           "title": "Drawn",
+           "address": "http://garden.example/app"
+          }
+         ]
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         },
+         {
+          "tool": "read",
+          "times": 4
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        12
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-22",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 29,
+       "created": 1767604740001,
+       "text": "I’ll look.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "web",
+         "searches": [
+          {
+           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
+          }
+         ],
+         "pages": [
+          {
+           "title": "Drawn",
+           "address": "http://garden.example/app"
+          }
+         ]
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         },
+         {
+          "tool": "read",
+          "times": 5
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "read",
+         "of": "http://garden.example/app",
+         "started": 1767604740000
+        }
+       },
+       "said": [
+        0,
+        12
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-23",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 30,
+       "created": 1767604740001,
+       "text": "I’ll look.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "web",
+         "searches": [
+          {
+           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
+          }
+         ],
+         "pages": [
+          {
+           "title": "Drawn",
+           "address": "http://garden.example/app"
+          }
+         ]
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         },
+         {
+          "tool": "read",
+          "times": 5
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        12
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-24",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 31,
+       "created": 1767604740001,
+       "text": "I’ll look.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "web",
+         "searches": [
+          {
+           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
+          }
+         ],
+         "pages": [
+          {
+           "title": "Drawn",
+           "address": "http://garden.example/app"
+          }
+         ]
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         },
+         {
+          "tool": "read",
+          "times": 6
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "read",
+         "of": "http://garden.example/app",
+         "started": 1767604740000
+        }
+       },
+       "said": [
+        0,
+        12
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-25",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 32,
+       "created": 1767604740001,
+       "text": "I’ll look.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "web",
+         "searches": [
+          {
+           "words": "Find out when to sow beans outdoors\nsow beans outdoors month\nbean sowing calendar"
+          }
+         ],
+         "pages": [
+          {
+           "title": "Drawn",
+           "address": "http://garden.example/app"
+          }
+         ]
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         },
+         {
+          "tool": "read",
+          "times": 6
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        12
        ]
       }
      }
@@ -1174,14 +1830,14 @@
      }
     },
     {
-     "place": "place-16",
+     "place": "place-26",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 18,
+       "n": 33,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -1197,13 +1853,13 @@
      }
     },
     {
-     "place": "place-17",
+     "place": "place-27",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 19,
+       "n": 34,
        "created": 1767604740001,
        "text": "I’ll look.\n\nFrom the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)",
        "from": "model",
@@ -1235,6 +1891,23 @@
           }
          ]
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         },
+         {
+          "tool": "read",
+          "times": 6
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        12
        ]
       }
      }
@@ -1260,7 +1933,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 19,
+      "n": 34,
       "created": 1767604740001,
       "text": "I’ll look.\n\nFrom the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)",
       "from": "model",
@@ -1292,6 +1965,23 @@
          }
         ]
        }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "search_web",
+         "times": 1
+        },
+        {
+         "tool": "read",
+         "times": 6
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       12
       ]
      }
     ],
@@ -1343,7 +2033,7 @@
     "message": {
      "id": "message-3",
      "chat": "chat-2",
-     "n": 20,
+     "n": 35,
      "created": 1767604920000,
      "text": "Remember that",
      "from": "person"
@@ -1353,13 +2043,13 @@
   {
    "updates": [
     {
-     "place": "place-18",
+     "place": "place-28",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-3",
        "chat": "chat-2",
-       "n": 20,
+       "n": 35,
        "created": 1767604920000,
        "text": "Remember that",
        "from": "person"
@@ -1367,14 +2057,14 @@
      }
     },
     {
-     "place": "place-19",
+     "place": "place-29",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 22,
+       "n": 37,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -1390,13 +2080,13 @@
      }
     },
     {
-     "place": "place-20",
+     "place": "place-30",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 23,
+       "n": 38,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -1409,13 +2099,46 @@
      }
     },
     {
-     "place": "place-21",
+     "place": "place-31",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 24,
+       "n": 39,
+       "created": 1767604920001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "search_memory",
+         "of": "beans",
+         "started": 1767604920000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-32",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 41,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -1428,18 +2151,69 @@
         {
          "kind": "searched"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-22",
+     "place": "place-33",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 25,
+       "n": 42,
+       "created": 1767604920001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767604920000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-34",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 44,
        "created": 1767604920001,
        "text": "",
        "from": "model",
@@ -1460,19 +2234,507 @@
          "replaces": [],
          "answer": "open"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-23",
+     "place": "place-35",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 45,
+       "created": 1767604920001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-1",
+         "what": "remember",
+         "text": "Sows beans in the middle of May",
+         "replaces": [],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 2
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767604920000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-36",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 46,
+       "created": 1767604920001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-1",
+         "what": "remember",
+         "text": "Sows beans in the middle of May",
+         "replaces": [],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 2
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-37",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 47,
+       "created": 1767604920001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-1",
+         "what": "remember",
+         "text": "Sows beans in the middle of May",
+         "replaces": [],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 3
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767604920000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-38",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 48,
+       "created": 1767604920001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-1",
+         "what": "remember",
+         "text": "Sows beans in the middle of May",
+         "replaces": [],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 3
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-39",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 49,
+       "created": 1767604920001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-1",
+         "what": "remember",
+         "text": "Sows beans in the middle of May",
+         "replaces": [],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 4
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767604920000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-40",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 50,
+       "created": 1767604920001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-1",
+         "what": "remember",
+         "text": "Sows beans in the middle of May",
+         "replaces": [],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 4
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-41",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 51,
+       "created": 1767604920001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-1",
+         "what": "remember",
+         "text": "Sows beans in the middle of May",
+         "replaces": [],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 5
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767604920000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-42",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 52,
+       "created": 1767604920001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-1",
+         "what": "remember",
+         "text": "Sows beans in the middle of May",
+         "replaces": [],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 5
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-43",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 53,
+       "created": 1767604920001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-1",
+         "what": "remember",
+         "text": "Sows beans in the middle of May",
+         "replaces": [],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 6
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767604920000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-44",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 54,
+       "created": 1767604920001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-1",
+         "what": "remember",
+         "text": "Sows beans in the middle of May",
+         "replaces": [],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 6
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-45",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 26,
+       "n": 55,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -1524,14 +2786,14 @@
      }
     },
     {
-     "place": "place-24",
+     "place": "place-46",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 27,
+       "n": 56,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -1547,13 +2809,13 @@
      }
     },
     {
-     "place": "place-25",
+     "place": "place-47",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 28,
+       "n": 57,
        "created": 1767604920001,
        "text": "Shall I keep that?",
        "from": "model",
@@ -1582,7 +2844,20 @@
          "replaces": [],
          "answer": "open"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 6
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     }
@@ -1607,7 +2882,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 19,
+      "n": 34,
       "created": 1767604740001,
       "text": "I’ll look.\n\nFrom the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)",
       "from": "model",
@@ -1639,12 +2914,29 @@
          }
         ]
        }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "search_web",
+         "times": 1
+        },
+        {
+         "tool": "read",
+         "times": 6
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       12
       ]
      },
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 20,
+      "n": 35,
       "created": 1767604920000,
       "text": "Remember that",
       "from": "person"
@@ -1652,7 +2944,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 28,
+      "n": 57,
       "created": 1767604920001,
       "text": "Shall I keep that?",
       "from": "model",
@@ -1681,7 +2973,20 @@
         "replaces": [],
         "answer": "open"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "search_memory",
+         "times": 1
+        },
+        {
+         "tool": "remember",
+         "times": 6
+        }
+       ],
+       "ms": 0
+      }
      }
     ],
     "next": null
@@ -1716,13 +3021,13 @@
      }
     },
     {
-     "place": "place-26",
+     "place": "place-48",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 29,
+       "n": 58,
        "created": 1767604920001,
        "text": "Shall I keep that?",
        "from": "model",
@@ -1751,19 +3056,32 @@
          "replaces": [],
          "answer": "done"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 6
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-27",
+     "place": "place-49",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 30,
+       "n": 59,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -1822,7 +3140,7 @@
     "message": {
      "id": "message-5",
      "chat": "chat-2",
-     "n": 31,
+     "n": 60,
      "created": 1767605160000,
      "text": "Please remember this",
      "from": "person"
@@ -1832,13 +3150,13 @@
   {
    "updates": [
     {
-     "place": "place-28",
+     "place": "place-50",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-5",
        "chat": "chat-2",
-       "n": 31,
+       "n": 60,
        "created": 1767605160000,
        "text": "Please remember this",
        "from": "person"
@@ -1846,14 +3164,14 @@
      }
     },
     {
-     "place": "place-29",
+     "place": "place-51",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 33,
+       "n": 62,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -1869,13 +3187,13 @@
      }
     },
     {
-     "place": "place-30",
+     "place": "place-52",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 34,
+       "n": 63,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -1888,13 +3206,46 @@
      }
     },
     {
-     "place": "place-31",
+     "place": "place-53",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 35,
+       "n": 64,
+       "created": 1767605160001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "search_memory",
+         "of": "beans",
+         "started": 1767605160000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-54",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 66,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -1907,18 +3258,69 @@
         {
          "kind": "searched"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-32",
+     "place": "place-55",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 36,
+       "n": 67,
+       "created": 1767605160001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767605160000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-56",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 69,
        "created": 1767605160001,
        "text": "",
        "from": "model",
@@ -1941,19 +3343,527 @@
          ],
          "answer": "open"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-33",
+     "place": "place-57",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 70,
+       "created": 1767605160001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-2",
+         "what": "correct",
+         "text": "Sows beans in June",
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 2
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767605160000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-58",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 71,
+       "created": 1767605160001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-2",
+         "what": "correct",
+         "text": "Sows beans in June",
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 2
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-59",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 72,
+       "created": 1767605160001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-2",
+         "what": "correct",
+         "text": "Sows beans in June",
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 3
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767605160000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-60",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 73,
+       "created": 1767605160001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-2",
+         "what": "correct",
+         "text": "Sows beans in June",
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 3
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-61",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 74,
+       "created": 1767605160001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-2",
+         "what": "correct",
+         "text": "Sows beans in June",
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 4
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767605160000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-62",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 75,
+       "created": 1767605160001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-2",
+         "what": "correct",
+         "text": "Sows beans in June",
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 4
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-63",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 76,
+       "created": 1767605160001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-2",
+         "what": "correct",
+         "text": "Sows beans in June",
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 5
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767605160000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-64",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 77,
+       "created": 1767605160001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-2",
+         "what": "correct",
+         "text": "Sows beans in June",
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 5
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-65",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 78,
+       "created": 1767605160001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-2",
+         "what": "correct",
+         "text": "Sows beans in June",
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 6
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767605160000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-66",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 79,
+       "created": 1767605160001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-2",
+         "what": "correct",
+         "text": "Sows beans in June",
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 6
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-67",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 37,
+       "n": 80,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -2005,14 +3915,14 @@
      }
     },
     {
-     "place": "place-34",
+     "place": "place-68",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 38,
+       "n": 81,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -2028,13 +3938,13 @@
      }
     },
     {
-     "place": "place-35",
+     "place": "place-69",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 39,
+       "n": 82,
        "created": 1767605160001,
        "text": "Shall I change it?",
        "from": "model",
@@ -2065,7 +3975,20 @@
          ],
          "answer": "open"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 6
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     }
@@ -2090,7 +4013,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 19,
+      "n": 34,
       "created": 1767604740001,
       "text": "I’ll look.\n\nFrom the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)",
       "from": "model",
@@ -2122,12 +4045,29 @@
          }
         ]
        }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "search_web",
+         "times": 1
+        },
+        {
+         "tool": "read",
+         "times": 6
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       12
       ]
      },
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 20,
+      "n": 35,
       "created": 1767604920000,
       "text": "Remember that",
       "from": "person"
@@ -2135,7 +4075,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 29,
+      "n": 58,
       "created": 1767604920001,
       "text": "Shall I keep that?",
       "from": "model",
@@ -2164,12 +4104,25 @@
         "replaces": [],
         "answer": "done"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "search_memory",
+         "times": 1
+        },
+        {
+         "tool": "remember",
+         "times": 6
+        }
+       ],
+       "ms": 0
+      }
      },
      {
       "id": "message-5",
       "chat": "chat-2",
-      "n": 31,
+      "n": 60,
       "created": 1767605160000,
       "text": "Please remember this",
       "from": "person"
@@ -2177,7 +4130,7 @@
      {
       "id": "message-6",
       "chat": "chat-2",
-      "n": 39,
+      "n": 82,
       "created": 1767605160001,
       "text": "Shall I change it?",
       "from": "model",
@@ -2208,7 +4161,20 @@
         ],
         "answer": "open"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "search_memory",
+         "times": 1
+        },
+        {
+         "tool": "remember",
+         "times": 6
+        }
+       ],
+       "ms": 0
+      }
      }
     ],
     "next": null
@@ -2239,13 +4205,13 @@
   {
    "updates": [
     {
-     "place": "place-36",
+     "place": "place-70",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 40,
+       "n": 83,
        "created": 1767605160001,
        "text": "Shall I change it?",
        "from": "model",
@@ -2276,19 +4242,32 @@
          ],
          "answer": "declined"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 6
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-37",
+     "place": "place-71",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 41,
+       "n": 84,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -2319,7 +4298,7 @@
     "message": {
      "id": "message-7",
      "chat": "chat-2",
-     "n": 42,
+     "n": 85,
      "created": 1767605340000,
      "text": "Please forget that",
      "from": "person"
@@ -2329,13 +4308,13 @@
   {
    "updates": [
     {
-     "place": "place-38",
+     "place": "place-72",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-7",
        "chat": "chat-2",
-       "n": 42,
+       "n": 85,
        "created": 1767605340000,
        "text": "Please forget that",
        "from": "person"
@@ -2343,14 +4322,14 @@
      }
     },
     {
-     "place": "place-39",
+     "place": "place-73",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 44,
+       "n": 87,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -2366,13 +4345,13 @@
      }
     },
     {
-     "place": "place-40",
+     "place": "place-74",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 45,
+       "n": 88,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -2385,13 +4364,46 @@
      }
     },
     {
-     "place": "place-41",
+     "place": "place-75",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 46,
+       "n": 89,
+       "created": 1767605340001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "search_memory",
+         "of": "beans",
+         "started": 1767605340000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-76",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 91,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -2404,18 +4416,69 @@
         {
          "kind": "searched"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-42",
+     "place": "place-77",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 47,
+       "n": 92,
+       "created": 1767605340001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 1
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767605340000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-78",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 94,
        "created": 1767605340001,
        "text": "",
        "from": "model",
@@ -2438,19 +4501,527 @@
          ],
          "answer": "open"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 1
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-43",
+     "place": "place-79",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 95,
+       "created": 1767605340001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-3",
+         "what": "forget",
+         "text": null,
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 2
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767605340000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-80",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 96,
+       "created": 1767605340001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-3",
+         "what": "forget",
+         "text": null,
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 2
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-81",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 97,
+       "created": 1767605340001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-3",
+         "what": "forget",
+         "text": null,
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 3
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767605340000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-82",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 98,
+       "created": 1767605340001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-3",
+         "what": "forget",
+         "text": null,
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 3
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-83",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 99,
+       "created": 1767605340001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-3",
+         "what": "forget",
+         "text": null,
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 4
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767605340000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-84",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 100,
+       "created": 1767605340001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-3",
+         "what": "forget",
+         "text": null,
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 4
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-85",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 101,
+       "created": 1767605340001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-3",
+         "what": "forget",
+         "text": null,
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 5
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767605340000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-86",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 102,
+       "created": 1767605340001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-3",
+         "what": "forget",
+         "text": null,
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 5
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-87",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 103,
+       "created": 1767605340001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-3",
+         "what": "forget",
+         "text": null,
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 6
+         }
+        ],
+        "ms": 0,
+        "now": {
+         "tool": "remember",
+         "of": null,
+         "started": 1767605340000
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-88",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 104,
+       "created": 1767605340001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-3",
+         "what": "forget",
+         "text": null,
+         "replaces": [
+          "Sows beans in the middle of May"
+         ],
+         "answer": "open"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 6
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-89",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 48,
+       "n": 105,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -2502,14 +5073,14 @@
      }
     },
     {
-     "place": "place-44",
+     "place": "place-90",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 49,
+       "n": 106,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -2525,13 +5096,13 @@
      }
     },
     {
-     "place": "place-45",
+     "place": "place-91",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 50,
+       "n": 107,
        "created": 1767605340001,
        "text": "Shall I forget it?",
        "from": "model",
@@ -2562,7 +5133,20 @@
          ],
          "answer": "open"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 6
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     }
@@ -2587,7 +5171,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 19,
+      "n": 34,
       "created": 1767604740001,
       "text": "I’ll look.\n\nFrom the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)",
       "from": "model",
@@ -2619,12 +5203,29 @@
          }
         ]
        }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "search_web",
+         "times": 1
+        },
+        {
+         "tool": "read",
+         "times": 6
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       12
       ]
      },
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 20,
+      "n": 35,
       "created": 1767604920000,
       "text": "Remember that",
       "from": "person"
@@ -2632,7 +5233,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 29,
+      "n": 58,
       "created": 1767604920001,
       "text": "Shall I keep that?",
       "from": "model",
@@ -2661,12 +5262,25 @@
         "replaces": [],
         "answer": "done"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "search_memory",
+         "times": 1
+        },
+        {
+         "tool": "remember",
+         "times": 6
+        }
+       ],
+       "ms": 0
+      }
      },
      {
       "id": "message-5",
       "chat": "chat-2",
-      "n": 31,
+      "n": 60,
       "created": 1767605160000,
       "text": "Please remember this",
       "from": "person"
@@ -2674,7 +5288,7 @@
      {
       "id": "message-6",
       "chat": "chat-2",
-      "n": 40,
+      "n": 83,
       "created": 1767605160001,
       "text": "Shall I change it?",
       "from": "model",
@@ -2705,12 +5319,25 @@
         ],
         "answer": "declined"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "search_memory",
+         "times": 1
+        },
+        {
+         "tool": "remember",
+         "times": 6
+        }
+       ],
+       "ms": 0
+      }
      },
      {
       "id": "message-7",
       "chat": "chat-2",
-      "n": 42,
+      "n": 85,
       "created": 1767605340000,
       "text": "Please forget that",
       "from": "person"
@@ -2718,7 +5345,7 @@
      {
       "id": "message-8",
       "chat": "chat-2",
-      "n": 50,
+      "n": 107,
       "created": 1767605340001,
       "text": "Shall I forget it?",
       "from": "model",
@@ -2749,7 +5376,20 @@
         ],
         "answer": "open"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "search_memory",
+         "times": 1
+        },
+        {
+         "tool": "remember",
+         "times": 6
+        }
+       ],
+       "ms": 0
+      }
      }
     ],
     "next": null
@@ -2778,13 +5418,66 @@
   {
    "updates": [
     {
-     "place": "place-46",
+     "place": "place-92",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 111,
+       "created": 1767605340001,
+       "text": "Shall I forget it?",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 160,
+         "output": 40,
+         "cached": 0
+        }
+       },
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "asks",
+         "id": "did-3",
+         "what": "forget",
+         "text": null,
+         "replaces": [],
+         "answer": "done"
+        }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 6
+         }
+        ],
+        "ms": 0
+       }
+      }
+     }
+    },
+    {
+     "place": "place-93",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-2",
        "chat": "chat-2",
-       "n": 51,
+       "n": 113,
        "created": 1767604740001,
        "text": "I’ll look.\n\nFrom the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)",
        "from": "model",
@@ -2816,18 +5509,35 @@
           }
          ]
         }
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_web",
+          "times": 1
+         },
+         {
+          "tool": "read",
+          "times": 6
+         }
+        ],
+        "ms": 0
+       },
+       "said": [
+        0,
+        12
        ]
       }
      }
     },
     {
-     "place": "place-47",
+     "place": "place-94",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 53,
+       "n": 115,
        "created": 1767604920001,
        "text": "Shall I keep that?",
        "from": "model",
@@ -2848,18 +5558,31 @@
         {
          "kind": "searched"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 6
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-48",
+     "place": "place-95",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 55,
+       "n": 117,
        "created": 1767605160001,
        "text": "Shall I change it?",
        "from": "model",
@@ -2880,19 +5603,32 @@
         {
          "kind": "searched"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 6
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-49",
+     "place": "place-96",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 56,
+       "n": 118,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -2914,13 +5650,13 @@
      }
     },
     {
-     "place": "place-50",
+     "place": "place-97",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 57,
+       "n": 119,
        "created": 1767605340001,
        "text": "Shall I forget it?",
        "from": "model",
@@ -2949,19 +5685,32 @@
          "replaces": [],
          "answer": "done"
         }
-       ]
+       ],
+       "work": {
+        "tools": [
+         {
+          "tool": "search_memory",
+          "times": 1
+         },
+         {
+          "tool": "remember",
+          "times": 6
+         }
+        ],
+        "ms": 0
+       }
       }
      }
     },
     {
-     "place": "place-51",
+     "place": "place-98",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 58,
+       "n": 120,
        "title": "use search_web 1 {\"goal\":\"Find out when to sow beans outdoo…",
        "model": {
         "account": "stand-in",
@@ -2997,7 +5746,7 @@
      {
       "id": "message-2",
       "chat": "chat-2",
-      "n": 51,
+      "n": 113,
       "created": 1767604740001,
       "text": "I’ll look.\n\nFrom the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)",
       "from": "model",
@@ -3029,12 +5778,29 @@
          }
         ]
        }
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "search_web",
+         "times": 1
+        },
+        {
+         "tool": "read",
+         "times": 6
+        }
+       ],
+       "ms": 0
+      },
+      "said": [
+       0,
+       12
       ]
      },
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 20,
+      "n": 35,
       "created": 1767604920000,
       "text": "Remember that",
       "from": "person"
@@ -3042,7 +5808,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 53,
+      "n": 115,
       "created": 1767604920001,
       "text": "Shall I keep that?",
       "from": "model",
@@ -3063,12 +5829,25 @@
        {
         "kind": "searched"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "search_memory",
+         "times": 1
+        },
+        {
+         "tool": "remember",
+         "times": 6
+        }
+       ],
+       "ms": 0
+      }
      },
      {
       "id": "message-5",
       "chat": "chat-2",
-      "n": 31,
+      "n": 60,
       "created": 1767605160000,
       "text": "Please remember this",
       "from": "person"
@@ -3076,7 +5855,7 @@
      {
       "id": "message-6",
       "chat": "chat-2",
-      "n": 55,
+      "n": 117,
       "created": 1767605160001,
       "text": "Shall I change it?",
       "from": "model",
@@ -3097,12 +5876,25 @@
        {
         "kind": "searched"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "search_memory",
+         "times": 1
+        },
+        {
+         "tool": "remember",
+         "times": 6
+        }
+       ],
+       "ms": 0
+      }
      },
      {
       "id": "message-7",
       "chat": "chat-2",
-      "n": 42,
+      "n": 85,
       "created": 1767605340000,
       "text": "Please forget that",
       "from": "person"
@@ -3110,7 +5902,7 @@
      {
       "id": "message-8",
       "chat": "chat-2",
-      "n": 57,
+      "n": 119,
       "created": 1767605340001,
       "text": "Shall I forget it?",
       "from": "model",
@@ -3139,7 +5931,20 @@
         "replaces": [],
         "answer": "done"
        }
-      ]
+      ],
+      "work": {
+       "tools": [
+        {
+         "tool": "search_memory",
+         "times": 1
+        },
+        {
+         "tool": "remember",
+         "times": 6
+        }
+       ],
+       "ms": 0
+      }
      }
     ],
     "next": null
