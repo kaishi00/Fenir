@@ -154,7 +154,7 @@ const setAway = (recordDir: string, how?: Away) => {
 }
 /** The server just said that it still may begin. */
 export const letBegin = (recordDir: string): void => { try { fs.writeFileSync(path.join(recordDir, "go.json"), "{}") } catch { /* the server says it again */ } }
-/** So long after the server had it started, or taken up again, a command may begin without asking once more. */
+/** So long after the server had it started, or taken up again, the first try may begin it without asking once more. Every later one asks. */
 const freshMs = 5000
 /** Waits until the server says so, if that was longer ago. What the person allowed can have changed since. */
 async function untilAllowed(recordDir: string, begun: number, over: () => boolean): Promise<void> {
@@ -177,11 +177,12 @@ export async function holdFar(o: Far): Promise<void> {
   if (m.plain) return holdPlain(o, m, known)
   const begun = Date.now()
   setAway(recordDir)
-  let by: By | undefined = stopAsked(recordDir), heard = by !== undefined
+  let by: By | undefined = stopAsked(recordDir), heard = by !== undefined, again = false
   const asked = by ? Promise.resolve(by) : o.asked.then((x) => { if (x === "shutdown") return new Promise<never>(() => {}); by = x; askFarToStop(recordDir); return x })
   void asked.then(() => stopThere(o, m, known))
   for (let tries = 0; ; tries++) {
-    const r = await once(o, m, known, () => by !== undefined, begun)
+    const r = await once(o, m, known, () => by !== undefined, again ? 0 : begun)
+    again = true
     if (r.done) return setAway(recordDir)
     const sent = has(recordDir, "sent.json"), no = whyNot(r.said, m.name)
     if (r.missing) return o.save({ kind: "refused", why: `${noSsh}.` })
@@ -321,7 +322,7 @@ async function holdPlain(o: Far, m: MachineAt, known: string): Promise<void> {
   const stopping = (x: By) => { if (x !== "shutdown") { by ??= x; end() } }, asked = o.asked.then((x) => { stopping(x); return x === "shutdown" ? new Promise<never>(() => {}) : undefined })
   const begun = Date.now()
   for (let tries = 0; ; tries++) {
-    await untilAllowed(o.recordDir, begun, () => by !== undefined)
+    await untilAllowed(o.recordDir, tries ? 0 : begun, () => by !== undefined)
     if (by) return o.save({ kind: "stopped", by: "person" })
     setAway(o.recordDir, tries ? "before" : undefined)
     const outcome = await plainOnce(o, m, known, stopping, () => by, (kill) => { end = kill })

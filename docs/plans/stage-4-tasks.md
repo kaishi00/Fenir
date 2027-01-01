@@ -221,7 +221,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 
 ### Values
 
-Between two tries 1, 2, 4 seconds and so on, at most a minute, without an end. There the machine says something at least every ten seconds, and a connection that is silent for a minute is made anew. What the server allowed counts for the first five seconds, and after that it is asked again before anything begins.
+Between two tries 1, 2, 4 seconds and so on, at most a minute, without an end. There the machine says something at least every ten seconds, and a connection that is silent for a minute is made anew. What the server allowed counts for the first try, within five seconds. Every later one asks it again before anything begins.
 
 ### Left open
 

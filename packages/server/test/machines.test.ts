@@ -255,7 +255,6 @@ describe("other machines", { skip }, () => {
       h.m.cut(true)
       await h.use({ command: tally(h.tally), machine: "nas" })
       await until("it to wait", async () => /begins there/.test((await last())?.why ?? ""))
-      await new Promise((r) => setTimeout(r, 5500))
       // Straight in the database, so that nobody tells the computer before the machine is back.
       h.m.back()
       if (level === "trusted") h.a.db(h.ana).prepare("UPDATE bots SET commands = 'off'").run()
@@ -271,7 +270,6 @@ describe("other machines", { skip }, () => {
     await h.use({ command: tally(h.tally), machine: "nas" })
     await h.say(await h.open(), "once")
     await until("it to wait", async () => /begins there/.test((await h.cards("command"))[0]?.why ?? ""))
-    await new Promise((r) => setTimeout(r, 5500))
     h.m.back()
     await until("its end", async () => (await h.cards("command"))[0]!.state === "ended")
     assert.equal(h.count(), 1)

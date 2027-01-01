@@ -115,8 +115,8 @@ test("one that waited for its machine begins only once the server said again tha
   lets.now = false
   m.cut(true)
   const c = run("c1", tally(file)), stopped = run("c2", tally(file))
-  await new Promise((r) => setTimeout(r, 5500)) // what was said at its start counts no longer
-  m.back()
+  for (const x of [c, stopped]) await until("a try to fail", () => away(x.at) === "before")
+  m.back() // at once: what was said at its start counts for no second try
   for (const x of [c, stopped]) await until("it to ask", () => away(x.at) === "ready")
   await new Promise((r) => setTimeout(r, 1000))
   assert.deepEqual([lines(file).length, fs.existsSync(path.join(c.at, "sent.json"))], [0, false])
