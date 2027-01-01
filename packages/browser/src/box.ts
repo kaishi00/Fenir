@@ -8,6 +8,7 @@ import fs from "node:fs"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
+import { setTimeout as pause } from "node:timers/promises"
 import { promisify } from "node:util"
 import { chromium, selectors, type BrowserContext, type ConnectOverCDPTransport } from "playwright-core"
 import { NoBrowser, type Place } from "./place.ts"
@@ -58,10 +59,17 @@ export async function joinPages(over: ConnectOverCDPTransport, downloads: string
   // They are a person's real pages, so nothing about them is pretended.
   const browser = await chromium.connectOverCDP(over, { artifactsDir: downloads, isLocal: true, noDefaults: true }), [context] = browser.contexts()
   if (!context) throw new NoBrowser("The app's browser didn't start.")
-  const name = `fenir-at-${++joined}`
-  await selectors.register(name, placesIn, { contentScript: true })
-  names.set(context, name)
-  return context
+  // Every browser that is open is told, one after the other, and one that is just ending stops that. It is told no more once it has.
+  for (;;) {
+    const name = `fenir-at-${++joined}`
+    try { await selectors.register(name, placesIn, { contentScript: true }) } catch (e) {
+      if (!/closed/.test((e as Error).message) || !browser.isConnected()) throw e
+      await pause(20)
+      continue
+    }
+    names.set(context, name)
+    return context
+  }
 }
 
 /** `own`: the folder of this one profile. */

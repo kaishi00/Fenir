@@ -682,7 +682,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   /** Whether the page in front asks the person to sign in, or for something like it. A page that doesn't answer may. */
   async function signsIn(c: Chat): Promise<boolean> {
     const tab = front(c)
-    if (!tab || tab.dialog) return !!tab
+    if (!tab || tab.dialog) return false
     const asks = tab.page.frames().map((f) => f.locator(signInFields).filter({ visible: true }).count().then((n) => n > 0, () => false))
     return Promise.race([Promise.all(asks).then((all) => all.includes(true)), pause(1000, true)])
   }
@@ -694,6 +694,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     return true
   }
 
+  /** When the bot goes on by itself if the person does nothing more. What a page asks them is theirs to answer, however long they think about it. */
+  const calmIn = (c: Chat): number | undefined => c.light && !front(c)?.dialog ? Math.max(0, c.touchedAt + calm - Date.now()) : undefined
   /** Whether the person handed it back. It waits for as long as they have it. */
   async function handedBack(b: Browser, c: Chat, signal: AbortSignal | undefined, waits: (on: Waits | null) => void): Promise<boolean> {
     const done = new AbortController(), end = AbortSignal.any([done.signal, over.signal, ...(signal ? [signal] : [])])
@@ -703,9 +705,9 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (c.turn === "person") waits("person")
       show(c)
       while (c.turn === "person" && !end.aborted) {
-        const left = c.light ? Math.max(0, c.touchedAt + calm - Date.now()) : undefined
-        // What a page asks them is theirs to answer, however long they think about it, and so is a sign-in.
-        if (left === 0) { if (!await staysIfSigningIn(c)) await handBack(b.bot, c.id, () => c.light && Date.now() >= c.touchedAt + calm); continue }
+        const left = calmIn(c)
+        // A sign-in is theirs to end too.
+        if (left === 0) { if (!await staysIfSigningIn(c)) await handBack(b.bot, c.id, () => calmIn(c) === 0); continue }
         const soon = left === undefined ? [] : [pause(left, true, { signal: end }).catch(() => true)]
         if (await Promise.race([c.back.promise.then(() => true), given.then(() => false), c.felt.promise, ...soon]) === false) break
       }
@@ -896,6 +898,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (!d) return false
       if (i.text) secretsOf(bot).add(i.text)
       asked.dialog = undefined
+      feel(c)
       await (i.yes ? d.accept(i.text) : d.dismiss()).catch(() => {})
       show(c)
       return true
@@ -965,10 +968,10 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         s.late = false
         const all = await Promise.all(c.tabs.map(async (t) => ({ tab: t, title: t.dialog ? "" : await Promise.race([t.page.title().catch(() => ""), pause(500, "")]), address: t.page.url() })))
         if (!c.standers.has(s)) return
-        const tab = front(c), d = tab?.dialog, at = all.findIndex((t) => t.tab === tab), waits = c.turn === "person" && c.waiting > 0
+        const tab = front(c), d = tab?.dialog, at = all.findIndex((t) => t.tab === tab), waits = c.turn === "person" && c.waiting > 0, goesOn = waits ? calmIn(c) : undefined
         s.send({
           address: all[at]?.address ?? "", title: all[at]?.title ?? "", tab: at + 1, tabs: all.length, all: all.map(({ title, address }) => ({ title, address })), turn: c.turn, waits, paused: c.turn === "person" && !c.light,
-          ...(tab?.target ? { target: tab.target } : {}), ...(waits && c.light ? { goesOn: Math.max(0, c.touchedAt + calm - Date.now()) } : {}),
+          ...(tab?.target ? { target: tab.target } : {}), ...(goesOn === undefined ? {} : { goesOn }),
           ...(d ? { asks: d.message().slice(0, 1000), ...(d.type() === "prompt" ? { words: d.defaultValue().slice(0, 1000) } : {}) } : {}),
         })
       } while (s.late && c.standers.has(s))

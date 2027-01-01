@@ -3,9 +3,10 @@ import assert from "node:assert/strict"
 import dgram from "node:dgram"
 import { once } from "node:events"
 import { describe, test } from "node:test"
+import { setTimeout as pause } from "node:timers/promises"
 import { BaseWindow, webContents } from "electron"
 import { openPages } from "../../src/pages.ts"
-import { filter, folder, lan, ref, site, until } from "../../../browser/test/rig.ts"
+import { filter, folder, lan, person, ref, site, until } from "../../../browser/test/rig.ts"
 
 const counter = `<title>Count</title><button onclick="this.textContent = +this.textContent + 1">0</button><label>Note <input></label>`
 
@@ -60,6 +61,19 @@ describe("the app's pages", { timeout: 60_000 }, () => {
     c.focus()
     c.sendInputEvent({ type: "keyDown", keyCode: "a" })
     await until("the person's own", () => touched.length)
+  })
+
+  test("a browser starts also while others are just ending", async (t) => {
+    const p = await person(t, { "/": "<h1>One</h1>" }), address = "http://site.test/"
+    for (let i = 0; i < 12; i++) {
+      const before = p.open()
+      await before.act("nova", "c1", { do: "open", address })
+      const next = p.open(), opening = next.act("remy", "c1", { do: "open", address })
+      await pause(i * 3) // somewhere in the other's start
+      const ending = before.close(), d = await opening
+      assert.match(d.page?.text ?? JSON.stringify(d), /One/)
+      await Promise.all([ending, next.close()])
+    }
   })
 
   test("nothing that a page does gets around the way out", async (t) => {
