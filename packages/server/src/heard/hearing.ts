@@ -6,7 +6,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import type { HearingState } from "@fenir/protocol"
+import { usualKeeps, type HearingState } from "@fenir/protocol"
 import { Refused } from "../commands.ts"
 import { fetchInto, type File } from "../fetched.ts"
 import type { Server } from "../storage.ts"
@@ -32,7 +32,7 @@ const hour = 3600, second = 32_000
 const stills = { side: 768, points: 8000 * 750 }
 /** One that hears gains little from more than four processors. */
 const threads = Math.min(4, Math.max(1, os.availableParallelism() - 1))
-/** Of each person one recording is heard in any case, and more as long as this much memory is free. One takes about 400 MB, which shows only after a while. */
+/** With less memory free than this, a program can have failed because of that. And what one more recording takes, about 400 MB, shows only after a while. */
 const roomy = 1e9, showsMs = 5000
 /** A program that fails so often at the same part, each time with enough memory, will always fail there: it is the recording. */
 const broken = 3
@@ -125,6 +125,7 @@ type Job = {
 export function openHearing(server: Server, o: Options = {}, changed: () => void = () => {}) {
   const by = o.hears ?? hears, opener = o.opens ?? opens, dir = path.join(server.dir, "hearing"), stop = new AbortController()
   const busy = new Map<Job, Promise<void>>()
+  const keeps = () => JSON.parse(server.setting("hearing keeps", () => String(usualKeeps))) as number | null, owns = (person: string): void => { if (server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change this.") }
   const on = () => server.setting("hearing", () => (o.first ? "on" : "off")) === "on"
   let off = new AbortController(), jobs: Job[] = [], timer: NodeJS.Timeout | undefined, more = -Infinity, gets: Promise<unknown> = Promise.resolve(), fetching: { size: number; got: number } | undefined, problem: string | undefined
 
@@ -204,14 +205,15 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       jobs.push(job)
     }
   }
-  /** What somebody just spoke and waits for begins at once, and so does one recording of each person. The others begin as there is memory. */
+  /** What somebody just spoke and waits for begins at once, and so does one recording of each person. The others begin as there is memory, as much as the owner wants to stay free. */
   function next(): void {
     clearTimeout(timer)
+    if (stop.signal.aborted) return // its database is closed
     let free: number | undefined
-    const now = Date.now(), own = (job: Job) => job.first || ![...busy.keys()].some((j) => !j.first && j.person === job.person)
+    const least = keeps(), now = Date.now(), own = (job: Job) => job.first || ![...busy.keys()].some((j) => !j.first && j.person === job.person)
     for (const job of jobs.filter((j) => j.after <= now)) {
-      if (!own(job)) {
-        if (now - more < showsMs || (free ??= (o.free ?? freeMemory)()) < roomy) continue
+      if (least !== null && !own(job)) {
+        if (now - more < showsMs || (free ??= (o.free ?? freeMemory)()) < least * 1e6) continue
         more = now
       }
       jobs = jobs.filter((j) => j !== job)
@@ -224,7 +226,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   return {
     on,
     /** `languages`: all that there are. `mine`: those that this person speaks, none until they said so. */
-    state: (person: string): HearingState => ({ on: on(), languages: by.languages, mine: mine(person), ...(fetching ? { fetching: { size: fetching.size, got: Math.min(fetching.got, fetching.size) } } : {}), ...(problem === undefined || ![...busy.keys(), ...jobs].some((j) => j.missing) ? {} : { problem }) }),
+    state: (person: string): HearingState => ({ on: on(), languages: by.languages, mine: mine(person), keeps: keeps(), ...(fetching ? { fetching: { size: fetching.size, got: Math.min(fetching.got, fetching.size) } } : {}), ...(problem === undefined || ![...busy.keys(), ...jobs].some((j) => j.missing) ? {} : { problem }) }),
     /** What is said in a file. `first`: somebody waits for it. `later`: hears why it takes longer, and null once it goes on. `save`: keeps what was said, and is tried again like the rest. */
     hear(person: string, from: string, h: { language?: string | undefined; first: boolean; signal: AbortSignal; done: (part: number) => void; later: Job["later"]; look?: Job["look"]; save?: Job["save"] }): Promise<Said> {
       if (!on()) return Promise.reject(new Refused("Hearing was turned off."))
@@ -243,9 +245,16 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       changed()
     },
     knows: (language: string): boolean => by.languages.includes(language),
+    /** Null: as many at once as there are. */
+    keep(person: string, mb: number | null): void {
+      owns(person)
+      server.changeSetting("hearing keeps", JSON.stringify(mb))
+      changed()
+      next()
+    },
     /** Off also deletes what was fetched. */
     async allow(person: string, yes: boolean): Promise<void> {
-      if (server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change this.")
+      owns(person)
       server.changeSetting("hearing", yes ? "on" : "off")
       problem = undefined
       if (!yes) {
