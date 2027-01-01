@@ -101,10 +101,10 @@ describe("a skill", { tags: ["skill.library"] }, () => {
     await a.stop()
     await a.start()
     const now = await get(id)
-    assert.deepEqual([now.version, now.origin, now.versions.map((v) => v.version)], [26, "imported", [...Array.from({ length: 20 }, (_, i) => 26 - i), 1]])
+    assert.deepEqual([now.version, now.origin, now.versions.map((v) => v.version)], [26, "imported", [...Array.from({ length: 5 }, (_, i) => 26 - i), 1]])
     assert.deepEqual(await files(id), [file("trip/SKILL.md", md("trip", "Number 26")), ...first.slice(1).map((f) => ({ ...f, path: `trip/${f.path}` }))])
     // What didn't change is there once, and nothing is left of versions that are gone.
-    assert.equal(a.db(ana).prepare("SELECT count(*) AS n FROM skill_files").get()!.n, 24)
+    assert.equal(a.db(ana).prepare("SELECT count(*) AS n FROM skill_files").get()!.n, 9)
     assert.equal((await a.call(ana, "GET", `/v1/skills/${id}/file?path=SKILL.md&version=5`)).status, 404)
     assert.match((await a.ok(ana, "GET", `/v1/skills/${id}/file?path=SKILL.md&version=1`)).text, /First/)
     assert.deepEqual([(await a.ok(ana, "GET", `/v1/skills/${id}/file?path=assets/pic.png`)).text, (await a.ok(ana, "GET", `/v1/skills/${id}/file?path=references/a%20b.md`)).text], [null, "ü\n"])

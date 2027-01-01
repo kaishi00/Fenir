@@ -25,8 +25,8 @@ export type SkillLook = { name: string; description: string; text: string; compa
 
 /** What the owner lets a skill have. Null: no limit. `files`, `mb`: of one that is imported. `versions`: how many of each are kept, with the one in use. */
 export type SkillLimits = { files: number | null; mb: number | null; versions: number | null }
-/** Until the owner says otherwise. */
-export const usualSkillLimits: SkillLimits = { files: 200, mb: 5, versions: 20 }
+/** Until the owner says otherwise. Five versions are Eric's pick (2027-01-01). */
+export const usualSkillLimits: SkillLimits = { files: 200, mb: 5, versions: 5 }
 /** No setting goes over this. An import comes as one request, is held in memory and read through at once, and the server does nothing else for anyone while it reads. */
 export const largestSkill = 50
 /** The one before is always kept, or what a bot changed couldn't be taken back. */

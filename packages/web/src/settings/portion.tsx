@@ -36,7 +36,7 @@ export function SkillLimitsPart() {
       versions: l.versions === null ? say("Versions of a skill: all are kept") : say("Versions of a skill: the last {n, number} are kept", { n: l.versions }),
     }}
     names={{ files: say("Files in a skill"), mb: say("MB for a skill"), versions: say("Versions of a skill that are kept") }}
-    hint={say("Leave a field empty for no limit. Without one, a skill can have up to {mb, number} MB, because Fenir reads all of it at once and everyone waits meanwhile. The version before the last change always stays, so that it can be taken back. With a lower number nothing goes at once. But from then on each change to a skill that has more removes its oldest version for good, for everyone in the household.", { mb: largestSkill })}
+    hint={say("Leave a field empty for no limit. Without one, a skill can have up to {mb, number} MB, because Fenir reads all of it at once and everyone waits meanwhile. The version before the last change always stays, so that it can be taken back. With a lower number nothing goes at once. But from then on each change to a skill that has more removes its oldest version for good, for everyone in the household. An imported skill always keeps its original.", { mb: largestSkill })}
     wrong={say("These are whole numbers: files from 1 on, MB from 1 to {mb, number}, and versions from {versions, number} on.", { mb: largestSkill, versions: leastVersions })} saved={say("Saved. Skills that are there already stay as they are until they’re changed.")}
     read={parseSkillLimits} save={async (next: SkillLimits) => { const now = parseSkillLimits(await askMine("PUT", "/v1/skill-limits", next)); put("skill-limits", () => now) }} />
 }
