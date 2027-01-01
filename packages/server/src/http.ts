@@ -105,11 +105,11 @@ export type Context = {
   /** Throws unless the browser says that one of Fenir's own pages sent this. */
   ownSite(): void
 }
-export type Route = { name: string; method: string; path: string; handler: (c: Context) => unknown; largest: number; as: "json" | "bytes" }
+export type Route = { name: string; method: string; path: string; handler: (c: Context) => unknown; largest: number | ((c: Omit<Context, "body">) => number); as: "json" | "bytes" }
 export const routes: Route[] = []
 
-/** `largest`: how many bytes a request may bring. `as`: what its body is. Bytes come as a Buffer. */
-export function route(name: string, method: string, path: string, handler: Route["handler"], largest = 1 << 20, as: Route["as"] = "json"): void {
+/** `largest`: how many bytes a request may bring. What that throws is the answer. `as`: what its body is. Bytes come as a Buffer. */
+export function route(name: string, method: string, path: string, handler: Route["handler"], largest: Route["largest"] = 1 << 20, as: Route["as"] = "json"): void {
   routes.push({ name, method, path, handler, largest, as })
 }
 
@@ -128,16 +128,18 @@ function none(): never {
   throw new NotSignedIn("not signed in")
 }
 
-async function read(req: http.IncomingMessage, { largest, as }: Route): Promise<unknown> {
+async function read(req: http.IncomingMessage, { largest, as }: Route, c: Omit<Context, "body">): Promise<unknown> {
+  let most = 0, no: unknown
+  try { most = typeof largest === "number" ? largest : largest(c) } catch (e) { no = e }
   const all = await new Promise<Buffer>((resolve, reject) => {
     const parts: Buffer[] = []
     let size = 0
     // What is too large is read to its end but not kept. Answered sooner, the connection could close with the rest still coming, and the answer be lost.
     req.on("data", (part: Buffer) => {
-      if ((size += part.length) <= largest) parts.push(part)
+      if ((size += part.length) <= most) parts.push(part)
       else parts.length = 0
     })
-    req.on("end", () => (size <= largest ? resolve(Buffer.concat(parts)) : reject(new BadRequest("too large"))))
+    req.on("end", () => (size <= most ? resolve(Buffer.concat(parts)) : reject(no ?? new BadRequest("too large"))))
     req.on("error", reject)
   })
   if (as === "bytes") return all
@@ -175,7 +177,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
     watch: (a, chat, send, signal) => browser.watch(a, chat, (p) => { if (p.turn === "bot") tasks.gaveBack(a, chat); return send(p) }, signal),
   }, o)
   const has = () => new Set(tools.map((t) => t.name).filter((n) => n !== "search_web" || onWeb.on())), use = openSkillUse(chats, has, meaning, { ...o, roomOf: (a, chat) => roomIn(contextOf(a, chat)), could: (a, chat) => answers.could(a, chat) })
-  const skills = openSkills(chats, has, (a) => { updates.tell("skills", a.person); use.changed(a) }, o.now), saves = openSkillSaves(chats, skills, use, meaning)
+  const skills = openSkills(server, chats, has, (a) => { updates.tell("skills", a.person); use.changed(a) }, o.now), saves = openSkillSaves(chats, skills, use, meaning)
   const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now, (person) => updates.tell("tasks", person), (a, model) => models.find(a, model) !== undefined, contextOf), levelsOf = levelsIn(server, chats, pairing), levelOf = (a: Access, chat: string, doer?: string) => narrowest(levelsOf(a, chat, doer))
   const work = openWork(server, chats, commands, runnerAsks, tasks, { ...o, levelOf, home: onWeb.home, changed: (person) => updates.tell("repositories", person) })
   const push = openWebPush(server, o), phones = openPhones(server, push, o), notices = openNotices(server, people, chats, { ...o, transports: [push, phones, ...o.transports ?? []] })
@@ -230,7 +232,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
             headers["set-cookie"] = `fenir=${secret ?? ""}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${secret ? sessionSeconds : 0}${https ? "; Secure" : ""}`
           },
         }
-        const said = await r.handler({ ...c, body: await read(req, r) })
+        const said = await r.handler({ ...c, body: await read(req, r, c) })
         if (ended && said instanceof Stream) { said.drop(); throw new NotSignedIn() } // they were signed out while it was fetched
         return [200, said ?? {}, headers]
       }
