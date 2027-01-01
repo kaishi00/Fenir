@@ -67,6 +67,11 @@ test("a piece that arrives late never shortens an answer", { tags: ["chat.reconn
   assert.equal(run(writing, text(3, " of it")).messages.c![0]!.text, "All of it")
 })
 
+test("between whom changes to code don't go together gets to an app", { tags: ["code.beside"] }, () => {
+  const m: Message = { id: "m3", chat: "c", n: 3, created: 3, text: "Go on", from: "fenir", card: { kind: "then", tasks: [], apart: [{ tasks: ["t1", "t2"], files: ["tea.txt"] }] } }
+  assert.deepEqual(parseMessage(JSON.parse(JSON.stringify(m))), m)
+})
+
 test("a chat can have any ID", () => {
   for (const id of ["constructor", "__proto__"]) {
     const s = run(emptyState, { kind: "chat", chat: { ...chat(1), id } }, { kind: "message", message: { ...question, chat: id } })
