@@ -1,4 +1,4 @@
-# Removes what server.ps1 installed. Run it in an ordinary window of the owner's account. It asks for an administrator's approval:
+# Removes what server.ps1 installed. Run it in an ordinary window of the owner's account, or another. It asks for an administrator's approval:
 #   powershell -ExecutionPolicy Bypass -File scripts\setup\remove.ps1         keeps everyone's chats and files, for installing it again
 #   powershell -ExecutionPolicy Bypass -File scripts\setup\remove.ps1 -Data   removes those too, for good
 # The account that contained commands run as (windows.ps1) stays, since other programs can use it.
@@ -8,8 +8,11 @@ $ErrorActionPreference = 'Stop'
 if (-not $Local) { $Local = Join-Path $env:USERPROFILE '.fenir\local' }
 $programs = Join-Path $env:ProgramFiles 'Fenir'
 $kept = Join-Path $env:ProgramData 'Fenir'
+. (Join-Path $PSScriptRoot 'owner.ps1')
 
 function Remove-Fenir {
+  $owner = Get-Owner
+  $theirs = if ($owner) { Join-Path (Get-Home $owner) '.fenir\local' } else { $Local }
   $ours = Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue
   $ours | Disable-ScheduledTask | Out-Null
   $ours | Stop-ScheduledTask
@@ -43,10 +46,10 @@ function Remove-Fenir {
   $tasks.Connect()
   try { $tasks.GetFolder('\').DeleteFolder('Fenir', 0) } catch { } # none was there
   $first = Join-Path $env:ProgramData 'fenir-runner.json'
-  if ((Test-Path $first) -and "$((Get-Content -Raw $first | ConvertFrom-Json).runner)" -ieq $Local) { Remove-Item -Force $first }
+  if ((Test-Path $first) -and "$((Get-Content -Raw $first | ConvertFrom-Json).runner)" -ieq $theirs) { Remove-Item -Force $first }
   foreach ($folder in @($programs) + $(if ($Data) { $kept })) { if (Test-Path $folder) { Remove-Item -Recurse -Force $folder } }
-  if ($Data) { "Fenir is removed, with everyone's chats and files." }
-  else { "Fenir is removed. Everyone's chats and files are still in $kept, and the files of your bots' commands in $Local." }
+  if ($Data) { "Fenir is removed, with everyone's chats and files."; if ($theirs -ine $Local) { "What the commands of the owner's bots left is still in $theirs, which that account can delete." } }
+  else { "Fenir is removed. Everyone's chats and files are still in $kept, and the files of the commands of the owner's bots in $theirs." }
 }
 
 # With the owner's own rights: ends the commands that still run, and takes back what contained ones were given in the owner's folders.

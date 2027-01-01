@@ -134,6 +134,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     }
     if (where === "/v1/chatgpt") return { allowed: true, signedIn: false, others: false, note: "Each person signs in to their own ChatGPT plan. OpenAI could end a person's access: https://openai.com/policies/sign-in-with-chatgpt-terms/" }
     if (where === "/v1/meaning") return { on: false, ready: false, size: 173_325_567, got: 0 }
+    if (where === "/v1/newer") return { version: null, owner: null }
     if (where === "/v1/claude") return { on: false, signedIn: false, note: "Fenir runs Claude Code, Anthropic's own program. Its Commercial Terms: https://www.anthropic.com/legal/commercial-terms. The rules: https://code.claude.com/docs/en/legal-and-compliance" }
     if (/^\/v1\/bots\/[^/]+\/allowed$/.test(where)) return { allowed: [], browser: false }
     if (where === "/v1/profile") return { text: (steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && !(s.answer as { missing?: true }).missing && (s.ask.path === where || (s.answer as { suggestion?: { to: string } }).suggestion?.to === "profile"))?.answer as { text: string } | undefined)?.text ?? "" }
