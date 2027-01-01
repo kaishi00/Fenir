@@ -300,6 +300,12 @@ export const behaviors: Record<string, Behavior> = {
   "app.tabs": {
     promise: "On a computer, several chats can be open in tabs and beside each other, each with its own message box. Loading the page again brings them back, and nobody who signs in after sees them.",
   },
+  "app.back": {
+    promise: "Back, by a mouse's button, a key or a phone's gesture, closes what was opened last, such as a picture, a menu, the search or a panel, and then leads to the page before. Forward leads there again, and what was being written in a message box or for a new task stays.",
+  },
+  "app.keys": {
+    promise: "On a computer, keys search the chats, bots and pages by their names, start a new session, and open the next bot and the settings, and the settings list them all.",
+  },
   "app.colors": {
     promise: "Each person picks the colors they see, and the words stay readable in all of them.",
   },
@@ -440,6 +446,12 @@ export const behaviors: Record<string, Behavior> = {
   "code.copy": {
     promise: "Each task works in a full copy on a branch of its own, several at once. The repository's own folder isn't touched meanwhile, and only bots in such a task have the tools for it.",
     joined: true,
+  },
+  "code.after": {
+    promise: "A task that waits for others in its repository begins with what they changed, and a helper with what its task has by then. What doesn't go together is left out, and the task hears whose changes those are and in which files before it does anything else.",
+  },
+  "code.beside": {
+    promise: "Tasks in one repository hear once when they work on the same file, and when one ends, whether its changes still go together with the others'. Changes come into a repository one after the other, each looked at again on top of the one before.",
   },
   "code.files": {
     promise: "In its copy a bot reads, searches and changes files without a question, and never one outside it, also not through a link that leads there.",
