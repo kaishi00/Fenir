@@ -2,6 +2,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { away, move } from "../motion.ts"
 import { forBack, useOver } from "../steps.ts"
+import { rectOf, room as windowRoom } from "../look/size.ts"
 
 type Opener = {
   /** What the button shows. `label`: its name, which starts with that. */
@@ -29,10 +30,10 @@ export function Pop({ button, label, side, kind, title, look, most = 520, onClos
     function place(p: HTMLElement): void {
       p.style[side] = "0"
       // Where it is without the scale that it opens with.
-      const b = from.current!.getBoundingClientRect(), h = holds.getBoundingClientRect(), left = () => h.left + holds.clientLeft + p.offsetLeft, right = () => left() + p.offsetWidth, room = { left: 0, right: innerWidth, top: 0, bottom: innerHeight }
+      const all = windowRoom(), b = rectOf(from.current!), h = rectOf(holds), left = () => h.left + holds.clientLeft + p.offsetLeft, right = () => left() + p.offsetWidth, room = { left: 0, right: all.width, top: 0, bottom: all.height }
       // Whatever holds it and scrolls or hides would cut it off.
       for (let e = p.offsetParent; e; e = e.parentElement) if (getComputedStyle(e).overflow !== "visible") {
-        const { left, right, top, bottom } = e.getBoundingClientRect()
+        const { left, right, top, bottom } = rectOf(e)
         Object.assign(room, { left: Math.max(room.left, left), right: Math.min(room.right, right), top: Math.max(room.top, top), bottom: Math.min(room.bottom, bottom) })
       }
       // In a narrow panel it is narrower too, and not cut off.

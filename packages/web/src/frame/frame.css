@@ -138,6 +138,12 @@
 .page { display: flex; flex-direction: column; min-height: 0; container: page / inline-size; }
 .wide-in { max-width: 1104px !important; }
 .in { width: 100%; max-width: 780px; margin: 0 auto; padding: 0 28px; }
+/* A chat follows its page, up to where a line gets hard to read, which is further off with larger words. Tables, code and
+   pictures go on to the edge of it. In the settings one can have it narrow, or as wide as its page. */
+:root { --column: max(780px, min(72cqi, 70rem)); --line: max(68ch, min(100%, 56rem)); }
+:root[data-chat="narrow"] { --column: 780px; --line: 68ch; }
+:root[data-chat="full"] { --column: none; --line: none; }
+:is(.page:is([data-page="chat"], [data-page="new"]), .side-task) .in { max-width: var(--column); }
 .top { flex: none; display: flex; align-items: center; min-height: 72px; }
 .top .in { display: flex; align-items: center; gap: 10px; }
 .top .back { display: none; margin-inline-start: -10px; }
@@ -256,7 +262,7 @@
   .bar .count { position: absolute; top: 3px; inset-inline-start: calc(50% + 5px); min-width: 16px; height: 16px; padding: 0 4px; font-size: 0.6875rem; box-shadow: 0 0 0 2px var(--bg); }
 }
 /* The search over every page. */
-.finder { width: min(560px, 100vw - 24px); max-height: min(560px, 100dvh - max(16px, 12dvh) - 16px); margin: max(16px, 12dvh) auto auto; padding: 0; border: 0; border-radius: calc(18px * var(--k)); background: var(--raised); color: var(--ink); overflow: hidden; }
+.finder { width: min(560px, 100vw / var(--zoom) - 24px); max-height: min(560px, 100dvh / var(--zoom) - max(16px, 12dvh / var(--zoom)) - 16px); margin: max(16px, 12dvh / var(--zoom)) auto auto; padding: 0; border: 0; border-radius: calc(18px * var(--k)); background: var(--raised); color: var(--ink); overflow: hidden; }
 .finder[open] { display: flex; }
 .finder::backdrop { background: color-mix(in srgb, var(--bg) 70%, transparent); }
 .finder > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 12px; }

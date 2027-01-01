@@ -7,6 +7,7 @@ import { useStore } from "../store.ts"
 import { number, say } from "../words.ts"
 import { make, open, smooth, Unusable, type Crop, type Source } from "./make.ts"
 import { give, given, letGo, unkept, useHasPicture } from "./pictures.ts"
+import { pointOf } from "../look/size.ts"
 
 /** `held`: the bot isn't made yet. Called once it has one. `making`: gets the one that is being made, which gives false if that didn't work. */
 export function OwnPicture({ bot, held, making }: { bot: Pick<Bot, "id" | "name" | "picture">; held?: () => void; making?: RefObject<Promise<boolean> | undefined> }) {
@@ -54,7 +55,7 @@ function Cut({ source: s, name, making, onBack, onMade }: { source: Source; name
   function drag(e: React.PointerEvent<HTMLDivElement>) {
     const f = fingers.current, was = f.get(e.pointerId), wide = e.currentTarget.clientWidth
     if (!was) return
-    const other = [...f].find(([k]) => k !== e.pointerId)?.[1], now = { x: e.clientX, y: e.clientY }, apart = (p: typeof now) => Math.hypot(p.x - other!.x, p.y - other!.y)
+    const other = [...f].find(([k]) => k !== e.pointerId)?.[1], now = pointOf(e), apart = (p: typeof now) => Math.hypot(p.x - other!.x, p.y - other!.y)
     f.set(e.pointerId, now)
     const n = other ? 2 : 1 // of two fingers, each moves it half as far
     shift((was.x - now.x) / wide / n, (was.y - now.y) / wide / n, other && apart(was) > 0 ? apart(now) / apart(was) : 1)
@@ -96,7 +97,7 @@ function Cut({ source: s, name, making, onBack, onMade }: { source: Source; name
   const style = { width: `${(s.wide / size) * 100}%`, height: `${(s.high / size) * 100}%`, insetInlineStart: `${(-x / size) * 100}%`, top: `${(-y / size) * 100}%` }
   const slider = (label: string, value: number, least: number, most: number, step: number, says: string, set: (n: number) => void) => <div className="slider small"><label htmlFor={`${id}${label}`}>{label}</label><input id={`${id}${label}`} type="range" min={least} max={most} step={step} value={value} disabled={busy} aria-valuetext={says} onChange={(e) => set(Number(e.target.value))} /><span className="muted">{says}</span></div>
   return <div className="crop" ref={all} role="group" aria-label={name ? say("Picture for {name}", { name }) : say("Picture for your bot")} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onBack() } }}>
-    <div className="stage" dir="ltr" /* what is in a picture doesn't turn around */ ref={stage} tabIndex={0} role="group" aria-label={say("What shows of it. Drag it, or move it with the arrow keys.")} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY }) }} onPointerMove={drag} onPointerUp={lift} onPointerCancel={lift}
+    <div className="stage" dir="ltr" /* what is in a picture doesn't turn around */ ref={stage} tabIndex={0} role="group" aria-label={say("What shows of it. Drag it, or move it with the arrow keys.")} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); fingers.current.set(e.pointerId, pointOf(e)) }} onPointerMove={drag} onPointerUp={lift} onPointerCancel={lift}
       onKeyDown={(e) => { const to = { ArrowLeft: [-.05, 0], ArrowRight: [.05, 0], ArrowUp: [0, -.05], ArrowDown: [0, .05] }[e.key]; if (to) { e.preventDefault(); shift(to[0]!, to[1]!) } }}>
       {s.kind === "video" ? <video ref={film} src={s.url} muted playsInline preload="auto" style={style} /> : <img src={calm && s.first ? s.first : s.url} alt="" draggable={false} style={style} />}
     </div>

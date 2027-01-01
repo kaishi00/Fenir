@@ -1,7 +1,7 @@
 /* What every screen is made of. Colors are in look/colors.css. */
 * { box-sizing: border-box; min-width: 0; }
 /* Which way people read. Whatever moves or points sideways goes by it, and all else is laid out by start and end. */
-:root { --way: 1; }
+:root { --way: 1; --zoom: 1; }
 :root[dir="rtl"] { --way: -1; }
 html, body, #app { height: 100%; }
 body {

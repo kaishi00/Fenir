@@ -7,6 +7,7 @@ import { useStore } from "../../store.ts"
 import { Code, Coming, CopyIt } from "./code.tsx"
 import type { Picture } from "./mermaid.ts"
 import { useLoaded } from "./load.ts"
+import { room as windowRoom } from "../../look/size.ts"
 
 const mermaid = () => import("./mermaid.ts")
 const names = ["--bg", "--raised", "--raised-more", "--edge", "--ink", "--muted", "--turn", "--work", ...Array.from({ length: 8 }, (_, i) => `--series-${i + 1}`)]
@@ -57,7 +58,7 @@ export function Diagram({ text }: { text: string }) {
     const d = large.current!
     d.showModal()
     setOpened(true)
-    const img = d.querySelector("img")!, k = Math.max(1, Math.min((innerWidth - 32) / p!.width, (innerHeight - 96) / p!.height))
+    const { width, height } = windowRoom(), img = d.querySelector("img")!, k = Math.max(1, Math.min((width - 32) / p!.width, (height - 96) / p!.height))
     img.width = p!.width * k
     img.height = p!.height * k
     move(d, [{ transform: "scale(.94)", opacity: 0 }, { transform: "none", opacity: 1 }], 220)

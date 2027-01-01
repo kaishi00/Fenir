@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from "react"
 import { media } from "./store.ts"
 import { forward } from "./words.ts"
+import { rectOf } from "./look/size.ts"
 
 export const out = "cubic-bezier(.2,.9,.25,1)", away = "cubic-bezier(.5,0,.8,.4)", spring = "cubic-bezier(.25,1.25,.4,1)"
 
@@ -27,7 +28,7 @@ export const arrive = (e: Element | null | undefined, x = 20) => move(e, [{ tran
 type Place = { x: number; y: number; width: number; height: number }
 /** Where it is in `frame`, whatever is scrolled. */
 function within(frame: Element, e: Element): Place {
-  const a = frame.getBoundingClientRect(), b = e.getBoundingClientRect()
+  const a = rectOf(frame), b = rectOf(e)
   return { x: b.x - a.x + frame.scrollLeft, y: b.y - a.y + frame.scrollTop, width: b.width, height: b.height }
 }
 
