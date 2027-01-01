@@ -105,8 +105,14 @@ export const isColor = (x: unknown): x is string => typeof x === "string" && /^#
  *  connection. The app makes whatever a person picks fit into this, so nobody is refused for it. */
 export const largestStill = 2 ** 19, largestMoving = 2 ** 21
 export const faceColors = ["iris", "ice", "blue", "mint", "lime", "amber", "rose", "orchid"] as const
-/** How many characters fit into each. All but the name are paid for in every request. */
-export const most = { name: 40, personality: 2500, instructions: 8000, profile: 2000, line: 300, memory: 300 } as const
+/** How many characters fit into what is one line. Who a bot is, what it is for and what a person wrote about themselves can be as long as they need to be: see `Carried`. */
+export const most = { name: 40, line: 300, memory: 300 } as const
+/**
+ * What goes with each message to a bot beside what its person wrote for it. `bot`: null for one that isn't made yet.
+ * `rest`: Fenir's estimate of its own instructions and of the descriptions of tools, in tokens. `rate`: what the provider counted for each token that Fenir estimates,
+ * null before it counted any. `room`: how many tokens the model can read, null if nobody said.
+ */
+export type Carried = { bot: string | null; model: ModelRef; name: string; rest: number; rate: number | null; room: number | null }
 /** A text that was there before, and until when. */
 export type Version = { text: string; until: number }
 const senders = ["person", "model", "fenir"] as const
@@ -343,6 +349,10 @@ function parseMakeup(x: unknown, { final }: Totals): Makeup {
   return { parts: Object.fromEntries(inputParts.flatMap((k) => (p[k] === undefined ? [] : [[k, integer(p[k], k)]]))), split: integer(m.split, "split"), told: integer(m.told, "told"), thought: integer(m.thought, "thought") }
 }
 
+export const parseCarried = (x: unknown): Carried[] => list(object(x, "answer").bots, "bots", (y) => {
+  const b = object(y, "bot")
+  return { bot: b.bot === null ? null : id(b.bot), model: parseModel(b.model), name: text(b.name, "name"), rest: integer(b.rest, "rest"), rate: typeof b.rate === "number" && b.rate > 0 ? b.rate : null, room: b.room === null ? null : integer(b.room, "room") }
+})
 export function parseBot(x: unknown): Bot {
   const b = object(x, "bot")
   const like = (x: unknown) => (x === undefined ? "" : text(x, "text")) // an older server has none of these

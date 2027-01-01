@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
-import { most, personalities, shapes, type Bot, type Message, type Version } from "@fenir/protocol"
+import { personalities, shapes, type Bot, type Carried, type Message, type Version } from "@fenir/protocol"
 import { DatabaseSync } from "node:sqlite"
 import path from "node:path"
 import { folder, until } from "../../runner/test/helpers.ts"
@@ -39,9 +39,48 @@ describe("a person's own bots", { tags: ["bot.make"] }, () => {
     assert.ok((await told(a, ana, plain.chat)).endsWith("\n\nYour name is Kiki."))
   })
 
+  test("its texts can be as long as they need to be, and the model gets all of them", { tags: ["bot.texts"] }, async (t) => {
+    const { a, ana } = await setup(t), long = (word: string, n: number) => Array.from({ length: n }, (_, i) => `${word} ${i}.`).join(" ")
+    const texts = { personality: long("Kind", 2000), instructions: long("Plan", 9000) }, profile = long("Fact", 4000)
+    const big = (await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Kiki", face: null, model: { account: "stand-in", model: "stand-in" }, ...texts })).bot as Bot
+    await a.ok(ana, "PUT", "/v1/profile", { text: profile })
+    assert.deepEqual([big.personality, big.instructions], [texts.personality, texts.instructions])
+    const sent = await told(a, ana, big.chat)
+    for (const text of [texts.personality, texts.instructions, profile]) assert.ok(sent.includes(text))
+  })
+
+  test("texts that leave a model no room say so, and say what to do, and nothing of them is cut", { tags: ["bot.texts"] }, async (t) => {
+    const { a, ana, fenir } = await setup(t), instructions = "Plan our meals. ".repeat(600).trim()
+    await a.ok(ana, "PATCH", `/v1/bots/${fenir.id}`, { instructions, model: { account: "stand-in", model: "stand-in-small" } })
+    const sent = await a.call(ana, "POST", `/v1/chats/${fenir.chat}/messages`, { id: randomUUID(), text: "Hi" })
+    assert.equal(sent.status, 409)
+    assert.match(JSON.stringify(sent.body), /What Fenir is told about itself and about you takes about [\d,]+ tokens, and Small stand-in has room for 1,320\. Make those texts shorter, or choose a model with more room\./)
+    assert.equal(a.ai.asked.length, 0)
+    await a.ok(ana, "PATCH", `/v1/bots/${fenir.id}`, { model: { account: "stand-in", model: "stand-in" } })
+    assert.ok((await told(a, ana, fenir.chat)).includes(instructions))
+  })
+
+  test("what goes with each message beside its texts is said for each bot, in the provider's own measure once it counted", { tags: ["bot.texts"] }, async (t) => {
+    const { a, ana, fenir } = await setup(t), room = async (query = "") => (await a.ok(ana, "GET", `/v1/room${query}`)).bots as Carried[]
+    assert.deepEqual(await room(), [], "without a model there is nothing to say")
+    await a.ok(ana, "PATCH", `/v1/bots/${fenir.id}`, { model: { account: "stand-in", model: "stand-in" } })
+    const [one] = await room()
+    assert.deepEqual([one!.bot, one!.rate, one!.rest > 300], [fenir.id, null, true])
+    await a.send(ana, fenir.chat, "say Hi")
+    await a.answered(ana, fenir.chat)
+    a.db(ana).prepare("UPDATE requests SET raw = 1000, input = 1300, counted = 'final'").run()
+    assert.equal((await room())[0]!.rate, 1.3)
+    await a.ok(ana, "PATCH", `/v1/bots/${fenir.id}`, { instructions: "Plan our meals. ".repeat(50), model: { account: "stand-in", model: "stand-in-small" } })
+    const [small] = await room()
+    assert.deepEqual([small!.room, small!.rate, small!.rest], [1320, null, one!.rest], "its own texts aren't in the rest, and another model wasn't counted yet")
+    assert.deepEqual((await room("?account=stand-in&model=stand-in-small")).map((b) => [b.bot, b.room]), [[null, 1320]], "for one that isn't made yet")
+    const ben = a.person("Ben")
+    assert.equal((await a.ok(ben, "GET", "/v1/room")).bots.some((b: Carried) => b.bot === fenir.id), false)
+  })
+
   test("what isn't valid is refused, and changes nothing", async (t) => {
     const { a, ana, fenir } = await setup(t), make = (o: object) => a.call(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Kiko", ...o })
-    for (const [o, status] of [[{ name: " " }, 409], [{ name: "a\nb" }, 409], [{ name: "x".repeat(41) }, 409], [{ name: undefined }, 400], [{ personality: "x".repeat(most.personality + 1) }, 409], [{ instructions: "x".repeat(most.instructions + 1) }, 409],
+    for (const [o, status] of [[{ name: " " }, 409], [{ name: "a\nb" }, 409], [{ name: "x".repeat(41) }, 409], [{ name: undefined }, 400], [{ personality: "a\npassword: letmein" }, 409], [{ instructions: 5 }, 400],
       [{ face: { shape: "dragon", color: "ice" } }, 400], [{ face: { shape: "wolf" } }, 400], [{ face: { shape: "fox", color: "amber" } }, 400], [{ notices: 1 }, 400], [{ id: "../up" }, 400]] as const) {
       assert.equal((await make(o)).status, status, JSON.stringify(o).slice(0, 60))
       if (!("id" in o)) assert.equal((await a.call(ana, "PATCH", `/v1/bots/${fenir.id}`, o)).status, "name" in o && o.name === undefined ? 400 : status, JSON.stringify(o).slice(0, 60))
@@ -186,7 +225,7 @@ describe("a bot's personality", { tags: ["bot.personality"] }, () => {
 
   test("the starting points fit, and look alike", () => {
     for (const { id, text } of personalities) if (id !== "blank") {
-      assert.ok(text.length <= most.personality && Buffer.byteLength(text) / 4 <= 300, `${id}: ${Buffer.byteLength(text) / 4} tokens`)
+      assert.ok(Buffer.byteLength(text) / 4 <= 300, `${id}: ${Buffer.byteLength(text) / 4} tokens`)
       assert.match(text, /^You are [^\n]+\n(\n- [^\n]+)(\n- [^\n]+){8}$/, id)
     }
   })

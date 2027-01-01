@@ -195,14 +195,38 @@ test("what a person wrote about themselves is there at once, and theirs to chang
   const server = await open("profile", { signedIn: true, path: "/settings/about" })
   await expect(about(page)).toHaveValue("")
   await about(page).fill("- I live in Lyon.\n- I teach maths.")
-  await expect(page.getByText("Room for 1,966 more characters")).toBeVisible()
+  await expect(page.getByText("Adds about 9 tokens to every message.")).toBeVisible()
   await button(page, "Save").click()
   await expect(page.getByText("Saved", { exact: true })).toBeVisible()
   server.slowMs = 3000
   await page.reload()
   await expect(about(page)).toHaveValue("- I live in Lyon.\n- I teach maths.", { timeout: 2000 })
-  await about(page).fill("x".repeat(2003))
-  await expect(page.getByText("3 characters too long")).toBeVisible()
+})
+
+/** What the server says of each bot, with room for so many tokens. */
+const room = (page: Page, room: number, bot: string | null = "bot-1") => page.route("**/v1/room*", (r) => r.fulfill({ json: { bots: [{ bot, model: { account: "stand-in", model: "stand-in" }, name: "Stand-in", rest: 1000, rate: 1.5, room }] } }))
+test("texts can be as long as they need to be, and say what they add and when they leave a model too little room", { tag: "@bot.texts" }, async ({ page, open }) => {
+  await room(page, 10_000)
+  const saved: string[] = []
+  await page.route("**/v1/profile", (r) => { if (r.request().method() !== "PUT") return r.fallback(); saved.push(r.request().postDataJSON().text); return r.fulfill({ json: { text: saved.at(-1) } }) })
+  await open("profile", { signedIn: true, path: "/settings/about" })
+  await about(page).fill("x".repeat(4000))
+  await expect(page.getByText("Adds about 1,500 tokens to every message, as Stand-in counts them.")).toBeVisible()
+  await expect(page.getByText(/With all else that goes along, that is 3\d% of what Stand-in can read\./)).toBeVisible()
+  await about(page).fill("x".repeat(12_000))
+  await expect(page.getByText(/^That leaves Stand-in little room to work: Fenir starts with about 6,\d+ of the 10,000 tokens/)).toBeVisible()
+  await about(page).fill("x".repeat(40_000))
+  await expect(page.getByText(/^Stand-in can’t answer like this: .* Nothing is cut off\./)).toBeVisible()
+  await button(page, "Save").click() // it is theirs to decide
+  await expect.poll(() => saved.map((x) => x.length)).toEqual([40_000])
+})
+
+test("a new bot says what its texts add for the model that it gets", { tag: "@bot.texts" }, async ({ page, open }) => {
+  await room(page, 8000, null)
+  await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-1" })
+  await (await lists(page)).getByRole("link", { name: "New bot" }).click()
+  await field(page, "What it’s for").fill("Plan our meals. ".repeat(1500))
+  await expect(page.getByText(/little room to work|can’t answer like this/)).toBeVisible()
 })
 
 test("a bot's suggestion changes nothing until the person adds it, as it is or changed first", { tag: ["@profile.everywhere", "@bot.personality"] }, async ({ page, open }) => {

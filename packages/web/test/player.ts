@@ -99,6 +99,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
   const until0 = () => { const i = steps.findIndex((s, i) => i > at && changes(s)); return i < 0 ? steps.length : i }
   function read(where: string): unknown {
     const [, chat, before] = /^\/v1\/chats\/([^/]+)\/messages(?:\?before=(.+))?$/.exec(where) ?? []
+    if (where.startsWith("/v1/room")) return { bots: [] }
     if (where === "/v1/bots") return { bots: Object.values(now().bots) }
     const one = /^\/v1\/chats\/([^/]+)$/.exec(where)?.[1]
     if (one) { const said = steps.slice(0, told).filter(isAsked).findLast((s) => what(s) === `GET ${where}`)?.answer as { memories?: number; files?: unknown[] } | undefined; return { chat: now().chats[one], memories: said?.memories ?? 0, files: said?.files ?? [] } }

@@ -64,6 +64,12 @@ route("bot-remove", "DELETE", "/v1/bots/:bot", async (c) => {
   c.tasks.next(a) // another bot's can have waited for one of its own
   if (browsed) c.browser.gone(a, true) // its profile has sign-ins
 })
+/** What each message to a bot carries beside its own texts, so that an app can say what those add and how much room they leave. `account` and `model`: for a bot that isn't made yet. */
+route("room", "GET", "/v1/room", (c) => {
+  const a = account(c), to = c.query.get("account"), model = c.query.get("model")
+  if (to === null || model === null) return { bots: c.answers.carried(a) }
+  return { bots: c.answers.carried(a, { account: to, model }) } // nothing, if they have no such model
+})
 route("bot-versions", "GET", "/v1/bots/:bot/versions", (c) => c.chats.versions(account(c), c.params.bot!))
 
 route("profile", "GET", "/v1/profile", (c) => ({ text: c.profile.get(account(c)) }))

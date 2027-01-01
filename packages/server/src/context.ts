@@ -450,6 +450,8 @@ function partsOf(front: Parts, items: Item[]): Parts {
   return all
 }
 
+/** What goes with every message beside what the person wrote for the bot and about themselves. */
+export const besideTexts = ({ bot: { name }, tools = [] }: For): number => systemSize(systemOf({ name }, undefined), tools)
 const systemSize = (system: string, tools: Tool[]) => estimate(system, ...(tools.length ? [JSON.stringify(tools)] : []))
 
 /**
