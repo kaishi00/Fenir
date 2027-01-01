@@ -431,9 +431,10 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   const noRoom = () => new Refused("There is no room left for this person's files. They can delete some, or ask the owner of this Fenir for more room.")
 
   /** The videos of a chat, the newest first: those that a person added, those that came with its work, and those that its bot got or gave. */
-  /** The recordings of a chat that a bot may hear. Not one of which it was made to forget something, since nobody can take that out of the sound. */
-  const soundsIn = (db: Db, chat: string) => db.prepare(`SELECT f.name, f.disk, s.seconds, EXISTS (SELECT 1 FROM message_files x JOIN messages m ON m.id = x.message WHERE x.file = f.id AND m.chat = ?1) AS here FROM files f LEFT JOIN sounds s ON s.file = f.id WHERE f.state = 'ready' AND (f.type LIKE 'video/%' OR f.type LIKE 'audio/%') AND f.heard IS NOT 'waits' AND NOT ${keepsQuiet("f.id")}
-    AND (f.id IN (SELECT x.file FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat = ?1) OR f.id IN (SELECT file FROM handed_files WHERE chat = ?1) OR f.made IN (SELECT id FROM messages WHERE chat = ?1)) ORDER BY f.rowid DESC`).all({ 1: chat }) as { name: string; disk: string; seconds: number | null; here: number }[]
+  /** The recordings of a chat that a bot may hear, for a task also those of the messages that it came from. `here`: how often it comes with a message that models still get. Not one of which it was made to forget something, since nobody can take that out of the sound. */
+  const soundsIn = (db: Db, chat: string) => db.prepare(`SELECT f.name, f.disk, s.seconds, (SELECT count(*) FROM message_files x JOIN messages m ON m.id = x.message WHERE x.file = f.id AND m.chat = ?1 AND m.created > coalesce((SELECT max(upto) FROM summaries WHERE chat = ?1 AND used IS NOT NULL), -1)) AS here FROM files f LEFT JOIN sounds s ON s.file = f.id WHERE f.state = 'ready' AND (f.type LIKE 'video/%' OR f.type LIKE 'audio/%') AND f.heard IS NOT 'waits' AND NOT ${keepsQuiet("f.id")}
+    AND (f.id IN (SELECT x.file FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat = ?1) OR f.id IN (SELECT file FROM handed_files WHERE chat = ?1) OR f.made IN (SELECT id FROM messages WHERE chat = ?1)
+      OR f.id IN (SELECT x.file FROM tasks t, json_each(t.asked) q JOIN message_files x ON x.message = q.value WHERE t.chat = ?1)) ORDER BY f.rowid DESC`).all({ 1: chat }) as { name: string; disk: string; seconds: number | null; here: number }[]
   const filmsIn = (db: Db, chat: string) => db.prepare("SELECT f.name, f.disk FROM files f WHERE f.state = 'ready' AND f.type LIKE 'video/%' AND (f.id IN (SELECT x.file FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat = ?1) OR f.id IN (SELECT file FROM handed_files WHERE chat = ?1) OR f.made IN (SELECT id FROM messages WHERE chat = ?1)) ORDER BY f.rowid DESC").all({ 1: chat }) as { name: string; disk: string }[]
   /** The bot that got it from a page or its folder, if its answer is still there. */
   const gotBy = (db: Db, f: Row): unknown => db.prepare("SELECT c.bot FROM files f JOIN messages m ON m.id = f.made JOIN chats c ON c.id = m.chat WHERE f.id = ? AND f.first IS NULL").get(f.id)?.bot
@@ -613,7 +614,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     plays(a: Access, chat: string): boolean {
       if (!hearing?.sounds()) return false
       const all = soundsIn(chats.open(a), chat)
-      return all.some((s) => s.seconds === null || !s.here) || all.reduce((n, s) => n + s.seconds!, 0) > soundMost
+      return all.some((s) => s.seconds === null || !s.here) || all.reduce((n, s) => n + s.seconds! * s.here, 0) > soundMost
     },
     /** So many seconds of a recording in this chat, from `start` on. `which`: its name. */
     async listen(a: Access, chat: string, which: string, start: number, seconds: number, stopped: AbortSignal): Promise<{ mp3: string; seconds: number }> {

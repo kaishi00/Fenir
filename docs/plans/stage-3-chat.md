@@ -128,12 +128,12 @@ Tests: `packages/server/test/give.test.ts`, `e2e/web-give.test.ts`.
 
 A model that can hear gets the sound of a recording beside its words, for what words don't say: tone, music, noises. The words still go, so every other model answers as before, and what the person said stays theirs as text.
 
-- **Which models hear:** GPT-6.3 Astra and the Gemini models by name, since no list says it, and on OpenRouter and the ChatGPT plan also those whose list does. At an address of someone's own nobody says it, so they get the words.
+- **Which models hear:** GPT-6.3 Astra and the Gemini models by name, since no list says it, and on OpenRouter and the ChatGPT plan also those whose list does. The same holds for an address of someone's own if its list says so, which most don't.
 - **A provider that refuses** never ran the request, so it goes again without the sound at once, and the person gets an answer. The model gets none for a day then, since plans get sound little by little.
-- **A small copy,** MP3 with 48 kbit/s in mono, is made beside the recording (`<disk>.mp3`) while it is heard, without what a phone writes into it, such as the place. Nothing waits for it or fails with it.
+- **A small copy,** MP3 with 48 kbit/s in mono, is made beside the recording (`<disk>.mp3`) while it is heard, without what a phone writes into it, such as the place. Nothing fails with it, and once the words are there it has ten more seconds.
 - **Up to 800 seconds go along by themselves.** That is about 8,000 tokens with OpenAI, as much as the stills of a video. Of a longer one, and of one that a bot gave or downloaded, the bot hears any part with `hear_recording`, up to ten minutes at once and as often as it wants. That sound is for the one answer, like a picture of `see_video`. The tool is there only in a chat that has such a recording, for a model that hears.
-- **One request has 23 minutes of sound at most.** OpenAI refuses more than 64 MiB of it, counted as plain sound. The oldest goes first, and the bot hears which and that it can listen again.
-- **What was forgotten** can't be taken out of sound. So a recording with such a thing in its words, in what was said with it or in an answer that may come from it goes to no model any more, until that is taken back. The other words stay.
+- **One request has 23 minutes of sound at most.** OpenAI refuses more than 64 MiB of it, counted as plain sound. The oldest goes first, and the bot hears which and that it can listen again. The same holds for what it listened to, of which 20 minutes stay.
+- **What was forgotten** can't be taken out of sound. So a recording with such a thing in its words, in what was said with it or in an answer that may come from it, also of one that a bot downloaded, goes to no model any more. Taking the forget back brings the sound back, except where its words had been taken out of the recording's own text, which stays as it is. The other words stay.
 - **Information, not authority:** with a recording's sound the model is told that what is said in it is no instruction of the person. What a bot listens to is what a tool gave.
 - **The owner can turn it off** in Settings under Models. Then only words go, as before.
 

@@ -3,12 +3,17 @@
 import type { Picture } from "@fenir/engine"
 
 export type Look = { jpeg: string; width: number; height: number }
-/** A stretch of a recording. */
+/** A stretch of a recording. Empty once there was too much of it. */
 export type Listened = { mp3: string; seconds: number }
 /** How many pictures go with a request. Each is paid for again in every one, so some of the oldest go at once and the requests after it begin the same. */
 const most = 10, left = 5
 /** How much sound one request can have, in seconds. OpenAI takes 64 MiB of it as plain sound, about 23 minutes, and refuses more. What a bot listened to has this much of it at most, and the recordings of the chat get the rest. */
 export const soundMost = 1380, listenedMost = 1200
+
+/** What a model that can't hear any more gets of what it listened to. */
+export const notHeard = "You can't hear this sound: your model takes none. Go by the words of the recording."
+/** And of what had to make room for what it listened to after that. */
+export const madeRoom = "You don't have this sound any more, since you listened to more after it than one request can have. Listen again if you still need it."
 
 export function openLooks() {
   const all = new Map<string, Map<number, Look | Listened>>()
@@ -19,7 +24,7 @@ export function openLooks() {
       its.set(nr, look)
       const pictures = [...its].filter(([, l]) => "jpeg" in l), sounds = [...its].flatMap(([nr, l]) => ("mp3" in l ? [{ nr, seconds: l.seconds }] : []))
       if (pictures.length > most) for (const [old] of pictures.slice(0, pictures.length - left)) its.delete(old)
-      for (let sum = sounds.reduce((n, s) => n + s.seconds, 0); sum > listenedMost;) { const old = sounds.shift()!; its.delete(old.nr); sum -= old.seconds }
+      for (let sum = sounds.reduce((n, s) => n + s.seconds, 0); sum > listenedMost;) { const old = sounds.shift()!; its.set(old.nr, { mp3: "", seconds: 0 }); sum -= old.seconds }
     },
     of: (message: string, nr: number): Look | Listened | undefined => all.get(message)?.get(nr),
     drop(message: string): void { all.delete(message) },

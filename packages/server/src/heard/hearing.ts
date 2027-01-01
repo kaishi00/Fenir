@@ -2,6 +2,7 @@
 // anything of Fenir's: one opens the recording, and another one hears the plain sound. As many recordings at once as there is
 // memory for, behind everything else that the computer does. What somebody just spoke waits for none. Everything works without it, and then a bot only gets a recording's name.
 import { spawn } from "node:child_process"
+import { setTimeout as pause } from "node:timers/promises"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -37,6 +38,8 @@ const closer = 1280, each = 512
 export const alongMost = 800
 /** Of an MP3 for models, for each second. Music is still music with it. */
 export const soundBytes = 6000
+/** Once the words are there, its sound has so long to come too. It takes a second for each three minutes. */
+const copyMs = 10_000
 /** One that hears gains little from more than four processors. */
 const threads = Math.min(4, Math.max(1, os.availableParallelism() - 1))
 /** With less memory free than this, a program can have failed because of that. And what one more recording takes, about 400 MB, shows only after a while. */
@@ -103,7 +106,7 @@ const opens: Opening = {
     let said: { ok?: boolean; silent?: boolean } = {}
     await opened(dir, from, to, { start, seconds, small: soundBytes }, signal, (l) => { if (!("works" in (l as object))) said = l as typeof said })
     if (!said.ok && !said.silent) throw new Refused("Its sound couldn't be opened.")
-    return said.ok ? fs.statSync(to).size / soundBytes : 0
+    return said.ok ? Math.min(seconds, fs.statSync(to).size / soundBytes) : 0 // the encoder fills its last piece up
   },
 }
 const packOf = (language: string): Pack | undefined => packsOfSpeech.find((p) => p.languages.includes(language))
@@ -176,7 +179,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   /** What was made of a recording is kept until it is saved. That it couldn't be says nothing about the recording. */
   const unsaved = (e: unknown): unknown => e instanceof Refused ? e : new Passes(`What was made of it isn't saved: ${whatFailed(e)}`)
   const saves = (f: () => void): void => { try { f() } catch (e) { throw unsaved(e) } }
-  /** The sound for models that hear. Without it they have the words, so nothing waits for it or fails with it. */
+  /** The sound for models that hear. Without it they have the words, so nothing fails with it. */
   async function copied({ copy }: Job, from: string, all: AbortSignal): Promise<void> {
     if (!copy) return
     try {
@@ -204,9 +207,9 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       if (start && !size) return true
       await have(needs)
       const total = long === true ? (size < (hour - 1) * second ? start + size / second : undefined) : Math.max(long, start + size / second) // of some nobody knows before their end
-      const copies = !start && total !== undefined && total <= alongMost ? copied(job, at, all) : undefined // beside the hearing, since somebody may wait for what they just spoke
+      const late = new AbortController(), copies = !start && total !== undefined && total <= alongMost ? copied(job, at, AbortSignal.any([all, late.signal])) : undefined // beside the hearing, since somebody may wait for what they just spoke
       job.copy = undefined
-      const heard = await by.hear(fs.realpathSync(dir), sound, said.language === undefined ? languages : [said.language], all, (n) => { if (total) done(Math.min(1, (start + n * (size / second)) / total)) }).finally(() => copies)
+      const heard = await by.hear(fs.realpathSync(dir), sound, said.language === undefined ? languages : [said.language], all, (n) => { if (total) done(Math.min(1, (start + n * (size / second)) / total)) }).finally(() => Promise.race([copies, pause(copyMs, undefined, { ref: false })]).then(() => late.abort()))
       if (heard.language !== undefined) said.language ??= heard.language
       said.lines.push(...heard.lines.map((l) => ({ ...l, at: l.at + start })))
       job.start += hour

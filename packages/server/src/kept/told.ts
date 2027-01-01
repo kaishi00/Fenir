@@ -31,7 +31,6 @@ export function shares(needs: number[], all: number): number[] {
 /** 0:07, or 1:02:07. */
 export const clock = (s: number) => `${s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}` : Math.floor(s / 60)}:${String(Math.floor(s) % 60).padStart(2, "0")}`
 const stillsOf = (db: Db, file: string | null): number[] => db.prepare("SELECT at FROM stills WHERE file = ? ORDER BY at").all(file).map((r) => r.at as number)
-const heardOf = (db: Db, file: string | null): boolean => db.prepare("SELECT 1 FROM sounds WHERE file = ?").get(file) !== undefined
 const kindOf = (type: string) => (isVideo(type) ? "video" : "sound recording")
 /** The names and codes of the files of a message, for a task that came from it. It reads them itself. Pictures it gets with its first message. */
 export const codesOf = (db: Db, message: string): string[] => db.prepare(`SELECT x.name, f.type, l.id, EXISTS (SELECT 1 FROM stills WHERE file = f.id) AS seen, EXISTS (SELECT 1 FROM sounds WHERE file = f.id) AS sounds FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat JOIN files f ON f.id = x.file LEFT JOIN long l ON l.file = x.file AND l.bot = c.bot AND l.whole = 1 WHERE x.message = ? AND (l.id IS NOT NULL OR (f.state = 'ready' AND f.voice = 0 AND NOT (${withText}))) ORDER BY x.nr`).all(message)
@@ -77,7 +76,7 @@ export function tell(db: Db, chat: string, { before, reads, room }: { before: st
       const known = r.heard === "done" ? ` It is ${what}, and this is what a program heard in it, with the time of each line. A word can be wrong${isVideo(r.type) && !seen ? ", and you can't see the pictures" : ""}.${seen}` : ""
       if (seen && !known) { put(`${name}: a video. ${r.heard === "none" ? "Nobody speaks in it" : "You can't hear what is said in it"}.${seen}`); continue }
       // Which model answers can change, so this says what holds for each.
-      if (r.state === "ready" && isMedia(r.type) && !known && heardOf(db, r.file)) { put(`${name}: ${what}. ${r.heard === "none" ? "Nobody speaks in it. " : ""}You can't ${isVideo(r.type) ? "watch it, and you can hear it only" : "hear it, except"} if its sound comes with this message. If you can't, say that if they ask what is in it.`); continue }
+      if (r.state === "ready" && isMedia(r.type) && !known && r.heard !== null) { put(`${name}: ${what}. ${r.heard === "none" ? "Nobody speaks in it. " : ""}You can't ${isVideo(r.type) ? "watch it, and you can hear it only" : "hear it, except"} if its sound comes with this message or a tool plays it to you. If you can't, say that if they ask what is in it.`); continue }
       if (r.state === "ready" && isMedia(r.type) && !known) { put(`${name}: ${what}. ${r.heard === "none" ? `Nobody speaks in it. You can't ${isVideo(r.type) ? "watch" : "hear"} it` : "You can't hear or watch it"}, so say that if they ask what is in it.`); continue }
       if (r.long === null) {
         put(`${name}: ${r.file === null ? "the person deleted it before you got it." : r.state === "failed" ? `you didn't get it. ${r.problem}` : "it hadn't arrived when they wanted an answer."}`)

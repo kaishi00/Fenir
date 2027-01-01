@@ -59,7 +59,8 @@ export const picturesWith = (db: Db) => {
 /** `bytes`: how many it has at most. `start`: where it begins in a file that has several. */
 export type Shown = { file: string; wide: number; high: number; bytes: number; start?: number }
 /** Whether something in this recording was forgotten: in its words, in what the person said with it, or in an answer that may come from its sound. Then no model gets the sound, which nobody can take it out of. */
-export const keepsQuiet = (file: string) => `EXISTS (SELECT 1 FROM message_files x WHERE x.file = ${file} AND (${isEmptied} OR EXISTS (SELECT 1 FROM unseen WHERE message = x.message AND nr = x.nr) OR EXISTS (SELECT 1 FROM hidden WHERE message = x.message)))`
+export const keepsQuiet = (file: string) => `(EXISTS (SELECT 1 FROM message_files x WHERE x.file = ${file} AND (${isEmptied} OR EXISTS (SELECT 1 FROM unseen WHERE message = x.message AND nr = x.nr) OR EXISTS (SELECT 1 FROM hidden WHERE message = x.message)))
+  OR EXISTS (SELECT 1 FROM hidden h JOIN messages n ON n.id = h.message JOIN files g ON g.id = ${file} JOIN messages o ON o.id = g.made WHERE n.created >= o.created AND (n.chat = o.chat OR n.chat IN (SELECT chat FROM handed_files WHERE file = g.id))))`
 /** The sound of a message's recordings, for models that hear. `voice`: the person speaking to the bot. */
 export type Played = { file: string; name: string; voice: boolean; seconds: number; bytes: number }
 export const soundsWith = (db: Db) => {

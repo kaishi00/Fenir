@@ -14,6 +14,7 @@ import { parseFile, parseHearing, type KeptFile, type Message } from "@fenir/pro
 import { clip as media } from "../../../e2e/clips.ts"
 import { until } from "../../runner/test/helpers.ts"
 import { EngineError } from "@fenir/engine"
+import type { Tool } from "../src/answers.ts"
 import type { Hears, Options, Said } from "../src/heard/hearing.ts"
 import { freeMemory, freeOnMac } from "../src/heard/memory.ts"
 import { emptied, handOn, tell } from "../src/kept/told.ts"
@@ -32,8 +33,8 @@ function ears() {
   const o: Options = { first: true, free: () => 0, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent && (state.long ?? true) }, async copy(_, from, to, __, start, seconds) { state.parts.push([start, seconds]); fs.writeFileSync(to, `mp3 of ${start}`); return Math.max(0, Math.min(seconds, (state.long ?? 10) - start)) }, async look(_, from, to, __, at) { if (at) state.asked.push(at); fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
   return { o, all, opened, state }
 }
-async function home(t: TestContext, more: Options = {}) {
-  const e = ears(), a = await app(t, { memory: true, hearing: { ...e.o, ...more }, more: [{ id: "seeing", name: "Seeing", sees: true, efforts: [] }, { id: "hearing", name: "Hearing", hears: true, efforts: [] }] }), ana = a.person("Ana", "owner"), bot = a.bot(ana, "Fern")
+async function home(t: TestContext, more: Options = {}, tools: Tool[] = []) {
+  const e = ears(), a = await app(t, { memory: true, tools, hearing: { ...e.o, ...more }, more: [{ id: "seeing", name: "Seeing", sees: true, efforts: [] }, { id: "hearing", name: "Hearing", hears: true, efforts: [] }] }), ana = a.person("Ana", "owner"), bot = a.bot(ana, "Fern")
   const get = async (id: string, d: Device = ana): Promise<KeptFile> => parseFile((await a.ok(d, "GET", `/v1/files/${id}`)).file)
   async function add(name: Parameters<typeof media>[0], voice = false, d: Device = ana): Promise<string> {
     const id = randomUUID(), bytes = media(name)
@@ -384,8 +385,8 @@ describe("a video that is sent", { tags: ["file.seen"] }, () => {
 
 describe("a model that hears", { tags: ["file.listened"] }, () => {
   const mp3 = (start = 0) => Buffer.from(`mp3 of ${start}`).toString("base64")
-  async function listening(t: TestContext) {
-    const h = await home(t), chat = await h.open(), use = (model: string, of = chat) => h.a.ok(h.ana, "PATCH", `/v1/chats/${of}`, { model: { account: "stand-in", model } }), heard = () => h.a.ai.sounds.at(-1)!
+  async function listening(t: TestContext, tools?: Tool[]) {
+    const h = await home(t, {}, tools), chat = await h.open(), use = (model: string, of = chat) => h.a.ok(h.ana, "PATCH", `/v1/chats/${of}`, { model: { account: "stand-in", model } }), heard = () => h.a.ai.sounds.at(-1)!
     let n = 0
     /** Sends a recording in which this is said, and waits for the answer. */
     const say = async (words: string, { voice = false, name = "voice.m4a" as Parameters<typeof media>[0], text = "" } = {}) => {
@@ -450,6 +451,40 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     assert.equal((await h.ask("say Fine")).text, "Fine")
     assert.equal(refused, 1)
   })
+  test("one that is refused while it listens hears that it can't, and goes on", async (t) => {
+    const h = await listening(t), { ask } = h.a.ai
+    h.e.state.long = 3000
+    await h.say("We begin.")
+    t.mock.method(h.a.ai, "ask", async (r: Parameters<typeof ask>[0]) => {
+      if (r.messages.some((m) => "sounds" in m)) throw new EngineError("refused", "Audio input is not supported by this model.")
+      return ask(r)
+    })
+    h.a.ai.next.push({ name: "hear_recording", input: { name: "voice.m4a", from: 0 } })
+    assert.match((await h.ask("Listen closer")).text, /You can't hear this sound/)
+    await h.ask("And now?")
+    assert.ok(!h.has())
+  })
+  test("a task hears the recording of the message that it came from, and one that a bot got is quiet once something of it is forgotten", async (t) => {
+    const note: Tool = { name: "note", description: "Notes it.", input: { type: "object", properties: {} }, work: true, run: async () => ({ text: "Noted" }) } // without one that works, there are no tasks
+    const h = await listening(t, [note]), db = h.db(), id = await h.add("voice.m4a")
+    h.a.ai.next.push({ name: "start_task", input: { title: "Listen", goal: "say Done" } })
+    await h.send(h.chat, "Listen to it in a task", [id])
+    ;(await h.nth(1)).end.resolve(lines([0, "We begin."]))
+    const inTask = () => h.a.ai.asked.find((r) => r.tools.some((x) => x.name === "end_task"))
+    await until("the task", () => inTask() !== undefined)
+    assert.ok(inTask()!.tools.some((x) => x.name === "hear_recording"))
+    await until("its end", async () => (await h.a.messages(h.ana, h.chat)).at(-1)?.from === "fenir")
+    // As if the bot had downloaded it.
+    const answer = db.prepare("SELECT id FROM messages WHERE chat = ? AND sender = 'model' ORDER BY created LIMIT 1").get(h.chat)!.id as string
+    db.prepare("DELETE FROM message_files").run()
+    db.prepare("UPDATE files SET made = ? WHERE id = ?").run(answer, id)
+    await h.ask("Hello")
+    assert.ok(h.has())
+    db.prepare("INSERT INTO forgets (id, bot, at) VALUES ('f', ?, 1)").run(h.bot.id)
+    db.prepare("INSERT INTO hidden (message, start, length, forget) VALUES (?, 0, 2, 'f')").run(answer)
+    await h.ask("Hello")
+    assert.ok(!h.has())
+  })
   test("a longer one it hears in the parts that it asks for, for that answer only", async (t) => {
     const h = await listening(t)
     h.e.state.long = 3000
@@ -475,6 +510,41 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     await h.ask("Hello")
     assert.ok(!h.has())
     assert.match(h.got(), /We begin\./) // the words have their own way
+  })
+  test("what it listened to earlier makes room, and it hears that", async (t) => {
+    const h = await listening(t)
+    h.e.state.long = 3000
+    await h.say("We begin.")
+    h.a.ai.next.push(...[0, 600, 1200].map((from) => ({ name: "hear_recording", input: { name: "voice.m4a", from, to: from + 600 } })))
+    await h.ask("Listen to all of it")
+    assert.equal(h.heard().length, 2)
+    assert.deepEqual(h.a.ai.asked.at(-1)!.messages.flatMap((m) => (m.from === "tool" ? [/You don't have this sound any more/.test(m.text)] : [])), [true, false, false])
+  })
+  test("the same recording sent twice counts twice, so what makes room can be heard with the tool", async (t) => {
+    const h = await listening(t)
+    h.e.state.long = 700
+    const { id } = await h.say("One.")
+    await h.send(h.chat, "Again", [id])
+    await h.a.answered(h.ana, h.chat)
+    assert.deepEqual([h.heard().length, h.has()], [1, true])
+  })
+  test("another person's recording with the same name is never heard, by itself or with the tool", async (t) => {
+    const h = await listening(t), ben = h.a.person("Ben", "member"), theirs = h.a.bot(ben, "Moss"), chat = await h.a.chat(ben, theirs.id)
+    h.e.state.long = 3000
+    await h.say("This is Ana's.")
+    const files = path.dirname(h.e.opened[0]!), copy = t.mock.method(h.e.o.opens!, "copy")
+    await h.a.ok(ben, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "hearing" } })
+    const ask = async () => { h.a.ai.next.push({ name: "hear_recording", input: { name: "voice.m4a", from: 0 } }); await h.a.send(ben, chat, "Listen"); return (await h.a.answered(ben, chat)).text }
+    await ask()
+    assert.deepEqual([h.heard(), h.has(), copy.mock.callCount()], [[], false, 0])
+    const id = await h.add("voice.m4a", false, ben)
+    await h.a.call(ben, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "Here is mine", files: [id] })
+    ;(await h.nth(2)).end.resolve(lines([0, "This is Ben's."]))
+    await until("the answer", async () => (await h.a.messages(ben, chat)).some((m) => m.from === "person" && m.text === "Here is mine") && (await h.a.answered(ben, chat)).state === "done")
+    await ask()
+    assert.equal(copy.mock.callCount(), 1)
+    assert.notEqual(path.dirname(copy.mock.calls[0]!.arguments[1]), files) // from their own folder
+    assert.equal(h.heard().length, 1)
   })
   test("when there is more than a request can have, the oldest goes, and the bot hears which", async (t) => {
     const h = await listening(t)

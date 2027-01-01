@@ -1,5 +1,6 @@
 // The models each person can use. Which there are is saved, so nobody waits for
 // a provider to see them. Each look at the list brings it up to date beside it.
+import { notHeard } from "./looks.ts"
 import { EngineError, efforts, type Answer, type Asker, type AskRequest, type Model, type Wait } from "@fenir/engine"
 import type { Account, Choice, Count, ModelRef, Models as Listed, Offered } from "@fenir/protocol"
 import { saveList, savedList, type Accounts } from "./accounts.ts"
@@ -51,7 +52,7 @@ class NoPictures extends EngineError {
   constructor(status?: number) { super("refused", "This model can't see pictures, so it didn't answer. Ask again, and it answers without them.", status) }
 }
 /** Without what it can't hear. The words of a recording are in the message anyway. */
-const silent = (r: AskRequest): AskRequest => ({ ...r, messages: r.messages.map((m) => { if (!("sounds" in m)) return m; const { sounds: _, ...rest } = m; return rest }) })
+const silent = (r: AskRequest): AskRequest => ({ ...r, tools: r.tools.filter((t) => t.name !== "hear_recording"), messages: r.messages.map((m) => { if (!("sounds" in m)) return m; const { sounds: _, ...rest } = m; return rest.from === "tool" ? { ...rest, text: notHeard } : rest }) })
 /** `problem`: what the last try ended with. */
 type Look = { at: number; busy: boolean; problem?: string | undefined }
 

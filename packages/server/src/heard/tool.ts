@@ -22,7 +22,7 @@ export const soundTool = (kept: () => Pick<Kept, "plays" | "listen">): Tool => (
   there: (a, chat) => kept().plays(a, chat),
   async run(a, chat, { name, from, to }, signal) {
     if (typeof name !== "string" || !name.trim()) throw new Refused("`name` is the name of the recording.")
-    const start = momentOf(from), end = to === undefined || to === null || to === "" ? start + usual : momentOf(to)
+    const start = Math.floor(momentOf(from)), end = to === undefined || to === null || to === "" ? start + usual : Math.ceil(momentOf(to))
     if (end <= start) throw new Refused("`to` comes after `from`.")
     const sound = await kept().listen(a, chat, name, start, Math.min(end - start, atOnce), signal), until = start + sound.seconds, more = end - start > atOnce && sound.seconds > atOnce - 1
     return { text: `The sound is the recording from ${clock(start)} to ${clock(until)}.${more ? ` For what comes after it, listen again from ${clock(until)}.` : ""} You have it only for a while, so note what matters.`, sound }

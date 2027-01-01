@@ -248,7 +248,7 @@ function dropThoughts(db: Db, chat: string, created: number): void {
  * the ones that the answer was about, and all before it too if nothing else in the chat had said it by then.
  * The same picture in another of the bot's chats goes with it. `given`: whether a memory of it was. Gives the messages that they came with.
  */
-const shown = (x: string) => `(${x}.seen = 1 OR EXISTS (SELECT 1 FROM sounds WHERE file = ${x}.file))`
+const shown = (x: string) => `(${x}.seen = 1 OR EXISTS (SELECT 1 FROM files WHERE id = ${x}.file AND (type LIKE 'audio/%' OR type LIKE 'video/%')))`
 function hidePictures(db: Db, forget: string, answer: string, given: (chat: string, created: number) => boolean = () => false): { chat: string; created: number }[] {
   const a = db.prepare("SELECT chat, created FROM messages WHERE id = ? AND sender = 'model'").get(answer) as { chat: string; created: number } | undefined
   if (!a) return []
