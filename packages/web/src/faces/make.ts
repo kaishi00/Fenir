@@ -1,6 +1,7 @@
 // Makes a bot's picture out of what a person picked: a photo, a GIF or another moving picture, or a part of a video.
 // All of it happens in the browser, so the server only ever gets two small pictures, without where or when they were taken.
 import { largestMoving } from "@fenir/protocol"
+import { strongest } from "./color.ts"
 import { gif } from "./gif.ts"
 import { say } from "../words.ts"
 import { png, webp, type Part } from "./files.ts"
@@ -23,7 +24,8 @@ export type Source = {
 }
 /** Which part of it, in its own pixels. */
 export type Crop = { x: number; y: number; size: number }
-export type Made = { still: Blob; moving: Blob | null }
+/** `color`: its strongest one. */
+export type Made = { still: Blob; moving: Blob | null; color?: string }
 /** It can't be used. The message is for the person. */
 export class Unusable extends Error {}
 
@@ -184,8 +186,8 @@ export async function make(s: Source, crop: Crop, part: { from: number; long: nu
         draw(v); await keep((part.long * 1000) / n); far(((i + 1) / n) * .6)
       } } finally { v.removeAttribute("src"); v.load() }
     }
-    const still = await stillOf(frames[0]!.image)
-    if (frames.length < 2) return { still, moving: null }
+    const still = await stillOf(frames[0]!.image), color = colorIn(frames[0]!.image)
+    if (frames.length < 2) return { still, moving: null, color }
     const type = (await written(canvas(1), "image/webp")).type === "image/webp" ? "webp" : "png"
     // If not even the smallest will do, half as many of those, until they do. So nothing is too long.
     const seconds = frames.reduce((n, f) => n + f.ms, 0) / 1000, all: (readonly [number, number, (number | undefined)?])[] = [...tries[type]], [size, perSecond, quality] = all.at(-1)!
@@ -204,10 +206,15 @@ export async function make(s: Source, crop: Crop, part: { from: number; long: nu
       }
       const all = parts.length === some.length ? (type === "webp" ? webp : png)(parts, size) : undefined
       signal.throwIfAborted()
-      if (all && all.size <= largest) return { still, moving: all }
+      if (all && all.size <= largest) return { still, moving: all, color }
     }
     throw new Error("too-large")
   } finally { for (const f of frames) f.image.close() }
+}
+function colorIn(image: ImageBitmap): string {
+  const d = canvas(32)
+  d.drawImage(image, 0, 0, 32, 32)
+  return strongest(d.getImageData(0, 0, 32, 32).data)
 }
 async function stillOf(image: ImageBitmap): Promise<Blob> {
   const d = canvas(edge)
