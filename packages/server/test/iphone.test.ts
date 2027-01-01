@@ -157,13 +157,16 @@ describe("when something is in the way, an iPhone", { tags: ["notify.iphone"] },
     await a.send(ana, chat, "say One")
     await until("the first", () => p.got().length === 1)
     await a.answered(ana, chat)
-    relay.how = "cut"
+    // Each try to tell of the second may have arrived. What is taken away surely didn't, or two tries would be all for this hour.
+    let down = true
+    relay.how = (headers) => (headers.urgency !== "very-low" ? "cut" : { status: down ? 503 : 201 })
     await a.send(ana, chat, "say Two")
     await until("the second", () => p.got().some((g) => g.preview === "Two"))
     await read(chat)
-    relay.how = { status: 201 }
-    const ids = [...new Set(p.got().filter((g) => g.id).map((g) => g.id))]
-    await until("both to go", () => ids.length === 2 && ids.every((id) => p.got().at(-1)!.gone?.includes(id)))
+    const ids = [...new Set(p.got().flatMap((g) => g.id ?? []))], before = p.got().length
+    down = false
+    assert.equal(ids.length, 2)
+    await until("both to go", () => ids.every((id) => p.got().slice(before).some((g) => g.gone?.includes(id))))
   })
 
   test("has one taken away that was on its way when the server stopped, and was read by then", async (t) => {
@@ -186,8 +189,8 @@ describe("when something is in the way, an iPhone", { tags: ["notify.iphone"] },
     await a.send(ana, chat, "say One")
     await until("a second try", () => p.got().length >= 2)
     await read(chat)
-    relay.how = { status: 201 }
     await until("nothing to be left", () => a.db(ana).prepare("SELECT 1 FROM notices_shown UNION ALL SELECT 1 FROM notices").get() === undefined)
+    relay.how = { status: 201 } // not before, or a try that is on its way would arrive after all
     await pause(300)
     assert.ok(p.got().every((g) => !g.gone))
   })
