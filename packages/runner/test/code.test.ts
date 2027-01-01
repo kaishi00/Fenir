@@ -30,11 +30,11 @@ function kitchen(t: TestContext, o: { shared?: boolean } = {}) {
   g(at, "commit", "-q", "-m", "Begin")
   const code = openCode({ dir, idleMs: 60_000, ...o }), repository = { id: "r1", folder: at, base: "main", files: [".env"] }
   t.after(() => code.close())
-  const run = (what: object) => code.doing("s-ana", { repository, ...what }, { signal, part: async () => {} }) as Promise<Any>
+  const run = (what: object, until = signal) => code.doing("s-ana", { repository, ...what }, { signal: until, part: async () => {} }) as Promise<Any>
   const h = {
     at, dir, marks, run, repository, code,
     make: (chat: string, nr = 1, begin = "new") => run({ do: "make", chat, nr, branch: `fenir/${chat}`, begin }),
-    file: (chat: string, x: object) => run({ do: "file", chat, file: x }),
+    file: (chat: string, x: object, until?: AbortSignal) => run({ do: "file", chat, file: x }, until),
     work: (chat: string) => path.join(dir, "jobs", "s-ana", chat, "work"),
   }
   return h
@@ -251,6 +251,19 @@ describe("what a task made", () => {
     const all = await h.file("t1", { do: "search", text: "^tea" })
     assert.deepEqual([all.found, all.shown], [400_000, 100])
     assert.equal((await h.file("t1", { do: "search", text: "nowhere to be found" })).found, 0)
+  })
+
+  test("a search that nobody waits for any more ends, and the next one has its turn", { tags: ["code.files"] }, async (t) => {
+    const h = kitchen(t), stop = new AbortController()
+    await h.make("t1")
+    fs.writeFileSync(path.join(h.work("t1"), "slow.txt"), `${"x".repeat(5000)}\n`.repeat(20_000))
+    const slow = h.file("t1", { do: "search", text: "(x+x+)+\\1y" }, stop.signal), began = Date.now()
+    slow.catch(() => {})
+    await new Promise((f) => setTimeout(f, 1000))
+    stop.abort()
+    await assert.rejects(slow, { name: "AbortError" })
+    assert.equal((await h.file("t1", { do: "read", path: "src/tea.txt" })).total, 3)
+    assert.ok(Date.now() - began < 20_000)
   })
 
   test("a line that is too long for one answer is read in parts", { tags: ["code.copy"] }, async (t) => {
