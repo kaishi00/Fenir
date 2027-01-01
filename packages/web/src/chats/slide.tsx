@@ -10,7 +10,7 @@ export function Slide({ open, onOpen, children, id }: { open: boolean; onOpen?: 
     was.current = open
     const s = slide.current!, end = () => { if (open) onOpen?.(); else setShown(false) }, height = s.scrollHeight
     if (calm()) { end(); return }
-    const a = s.animate([{ height: open ? "0px" : `${height}px` }, { height: open ? `${height}px` : "0px" }], { duration: 260, easing: out })
+    const a = s.animate([{ height: open ? "0px" : `${height}px`, overflow: "clip" }, { height: open ? `${height}px` : "0px", overflow: "clip" }], { duration: 260, easing: out })
     a.onfinish = end
     return () => a.cancel()
   }, [open])

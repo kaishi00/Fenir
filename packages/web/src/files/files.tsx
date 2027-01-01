@@ -6,6 +6,7 @@ import type { Attached, Upload } from "../chats/saves.ts"
 import { app } from "../chats/state.ts"
 import { Icon } from "../icon.tsx"
 import { move, out, useGlide } from "../motion.ts"
+import { useOver } from "../steps.ts"
 import { useStore } from "../store.ts"
 import { say } from "../words.ts"
 import { writingOut } from "./heard.tsx"
@@ -102,6 +103,7 @@ export function Large({ name, seen, from, save, onClose }: { name: string; seen:
     box.current?.close()
     from.focus({ preventScroll: true })
   }
+  useOver(true, () => void close(), () => from.click())
   return <dialog className="viewer" ref={box} aria-label={name} onClose={onClose} onCancel={(e) => { e.preventDefault(); void close() }} onClick={(e) => { if (e.target !== picture.current && !(e.target as Element).closest("a, button")) void close() }}>
     <div className="viewer-top"><p className="cut">{name}</p>{save && <a className="button" href={save} download={name}>Download</a>}<button type="button" className="tool" aria-label="Close" title="Close" onClick={() => void close()}><Icon name="close" /></button></div>
     <div className="viewer-in"><img ref={picture} src={seen.url} alt={name} width={seen.wide} height={seen.high} /></div>

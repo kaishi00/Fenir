@@ -49,6 +49,19 @@ describe("the app's pages", { timeout: 120_000 }, () => {
     await until("the key", () => web.seen.includes("/pressed"), 2000)
   })
 
+  test("the mouse's buttons go back and forward in the page that they are pressed in", { tags: ["app.back"] }, async (t) => {
+    const dir = folder(t), web = await site(t, (q, r) => r.end(`<h1>${q.url}</h1>`)), f = await filter(t, dir, { "site.test": web.port }), p = openPages({ folder: dir, wayOut: f.at })
+    t.after(() => p.close())
+    const { page } = await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/one" })
+    await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/two", page: page!.number })
+    const c = webContents.getAllWebContents().find((c) => c.getURL() === "http://site.test/two")!
+    if (!c.debugger.isAttached()) c.debugger.attach()
+    for (const [button, to] of [["back", "one"], ["forward", "two"]] as const) {
+      for (const type of ["mousePressed", "mouseReleased"]) await c.debugger.sendCommand("Input.dispatchMouseEvent", { type, x: 300, y: 300, button, clickCount: 1 })
+      await until(`page ${to}`, () => c.getURL() === `http://site.test/${to}`, 5000)
+    }
+  })
+
   test("a filter that is away for a moment is asked again", async (t) => {
     const early = http.createServer(), late = http.createServer((_, r) => { r.setHeader("content-type", "text/html"); r.end("<h1>One</h1>") }).on("connect", (_, c) => c.destroy())
     early.listen(0, "127.0.0.1")

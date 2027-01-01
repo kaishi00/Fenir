@@ -44,9 +44,7 @@ function nameOf(x: string): string {
 }
 const called = { personality: "A personality", instructions: "What a bot is for", profile: "What you write about yourself" }
 export function textOf(field: keyof typeof called, x: string): string {
-  const text = x.normalize("NFC").replace(/\r\n?/g, "\n").trim()
-  if (text.length > most[field]) throw new Refused(`${called[field]} takes at most ${most[field].toLocaleString("en-US")} characters. This has ${text.length.toLocaleString("en-US")}.`)
-  return text
+  return x.normalize("NFC").replace(/\r\n?/g, "\n").trim()
 }
 
 /** It would go to the model with every message. What was there before doesn't stand in the way of another change. */

@@ -206,11 +206,13 @@ const does: Record<string, (x: Asked) => unknown> = {
     if (come.length) try { fs.writeFileSync(names, come.join("\0")); await git(["--literal-pathspecs", "restore", `--source=${x.now}`, "--worktree", `--pathspec-from-file=${names}`, "--pathspec-file-nul"]) } finally { fs.rmSync(names, { force: true }) }
     return { files: files.slice(0, 20), more: Math.max(0, files.length - 20) }
   },
-  /** The newest state of the branch that this one began from, as a file that was put here. */
+  /** The newest state of the branch that this one began from, and of other tasks, as a file that was put here. */
   async update(x) {
     const file = path.join(temporary, String(x.file))
-    try { await git(["fetch", "-q", "--no-write-fetch-head", file, `+refs/base/*:refs/remotes/origin/*`]) } finally { fs.rmSync(file, { force: true }) }
-    return { behind: Number((await git(["rev-list", "--count", `HEAD..refs/remotes/origin/${x.base}`])).trim()) }
+    try { await git(["fetch", "-q", "--no-write-fetch-head", file, "+refs/base/*:refs/remotes/origin/*", `+${x.refs}/*:refs/remotes/*`]) } finally { fs.rmSync(file, { force: true }) }
+    const behind = async (name: string) => Number((await git(["rev-list", "--count", `HEAD..refs/remotes/${name}`])).trim())
+    // What was all here before isn't in the file.
+    return { behind: await behind(`origin/${x.base}`), also: await Promise.all((x.also as string[]).map((name) => behind(name).catch(() => 0))) }
   },
 }
 

@@ -30,10 +30,14 @@ test("the saved copy is there at once with a server that takes 3 seconds, and wh
 test("a message is in the chat at once, waits without a connection, and arrives once", { tag: "@app.slow-connection" }, async ({ page, open }) => {
   const server = await open("first-chat", { ...inChat, after: "PATCH /v1/chats/chat-2" })
   await expect(answers(page)).toHaveCount(1)
-  server.slowMs = 1500
+  // The server has it only once both were seen, so neither can come from its answer.
+  const seen = Promise.withResolvers<void>()
+  await page.route("**/v1/chats/chat-2/messages", async (r) => { await seen.promise; await r.fallback() })
   await write(page, "And again?")
-  await expect(chat(page).getByText("Sending")).toBeVisible({ timeout: 500 })
   await expect(chat(page).getByText("And again?").first()).toBeVisible()
+  await expect(chat(page).getByText("Sending")).toBeVisible()
+  expect(server.asked).not.toContain("POST /v1/chats/chat-2/messages")
+  seen.resolve()
   await expect(answers(page)).toHaveCount(2)
   expect(server.asked.filter((a) => a === "POST /v1/chats/chat-2/messages")).toHaveLength(1)
   expect(server.zones).toEqual([await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)]) // so the model knows which day it is there

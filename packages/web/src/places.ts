@@ -2,6 +2,7 @@
 import { isId } from "@fenir/protocol"
 import type { MouseEvent } from "react"
 import type { IconName } from "./icon.tsx"
+import { onBack, toPage } from "./steps.ts"
 import { store } from "./store.ts"
 import { say } from "./words.ts"
 
@@ -16,7 +17,7 @@ export const places = [
   { id: "skills", get name() { return say("Skills", "the page, and the list of them") }, path: "/skills", icon: "skill" },
   { id: "settings", get name() { return say("Settings", "the page with all of them") }, path: "/settings", icon: "gear", tabs: [
     { id: "about", get name() { return say("About you") }, icon: "person", under: "" }, { id: "account", get name() { return say("Devices & password") }, icon: "phone", under: "" },
-    { id: "notify", get name() { return say("Notifications", "a page of the settings") }, icon: "bell", get under() { return say("Preferences", "over some of the settings") } }, { id: "look", get name() { return say("Appearance", "a page of the settings") }, icon: "drop", get under() { return say("Preferences", "over some of the settings") } }, { id: "writing", get name() { return say("Default send action") }, icon: "send", get under() { return say("Preferences", "over some of the settings") } },
+    { id: "notify", get name() { return say("Notifications", "a page of the settings") }, icon: "bell", get under() { return say("Preferences", "over some of the settings") } }, { id: "look", get name() { return say("Appearance", "a page of the settings") }, icon: "drop", get under() { return say("Preferences", "over some of the settings") } }, { id: "keys", get name() { return say("Keyboard shortcuts") }, icon: "keys", get under() { return say("Preferences", "over some of the settings") } }, { id: "writing", get name() { return say("Default send action") }, icon: "send", get under() { return say("Preferences", "over some of the settings") } },
     { id: "models", get name() { return say("Model accounts") }, icon: "chip", get under() { return say("AI & usage") } }, { id: "web", get name() { return say("Web search") }, icon: "globe", get under() { return say("AI & usage") } }, { id: "repositories", get name() { return say("Repositories", "a page of the settings") }, icon: "code", get under() { return say("AI & usage") } }, { id: "tokens", get name() { return say("Token usage") }, icon: "bars", get under() { return say("AI & usage") } },
     { id: "people", get name() { return say("People", "a page of the settings") }, icon: "people", get under() { return say("Household & connection") } }, { id: "updates", get name() { return say("Updates", "a page of the settings") }, icon: "get", get under() { return say("Household & connection") } },
   ] },
@@ -55,10 +56,10 @@ export const pathOf = (p: Place) => {
 export const place = store<Place>(placeOf(location.pathname))
 export function go(p: Place): void {
   const to = placeOf(pathOf(p))
-  if (pathOf(to) !== location.pathname) history.pushState(null, "", pathOf(to))
+  if (pathOf(to) !== location.pathname) toPage(pathOf(to))
   if (pathOf(to) !== pathOf(place.get())) place.set(to)
 }
-addEventListener("popstate", () => place.set(placeOf(location.pathname)))
+onBack(() => { const to = placeOf(location.pathname), other = pathOf(to) !== pathOf(place.get()); if (other) place.set(to); return other })
 /** Opens it in a tab of Fenir's own, where there is room for them. False if there isn't. */
 export const elsewhere: { open: (to: Place) => boolean } = { open: () => false }
 /** Whether that click is for another tab. With Shift it is the browser's. */
