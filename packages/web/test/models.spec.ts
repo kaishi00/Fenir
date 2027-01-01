@@ -322,3 +322,26 @@ test("the last model that was picked for that work counts, also if one before it
   await expect(part.getByRole("alert")).toContainText("It may not be saved")
   await expect(part.getByRole("button", { name: "GPT-4.1, model" })).toBeVisible() // it was
 })
+
+test("a Grok plan is signed in to with a code on xAI's page, and goes on by itself", { tag: "@grok.sign-in" }, async ({ page, open }) => {
+  let now: object = { id: "s1", problem: null }, signedIn = false, n = 0
+  await page.route("**/v1/grok", (r) => r.fulfill({ json: { allowed: true, signedIn, others: true, note: "Each person signs in to their own." } }))
+  await page.route("**/v1/grok/sign-in", (r) => r.fulfill({ json: r.request().method() === "POST" ? { id: `s${++n}`, url: `https://accounts.x.ai/oauth2/device?user_code=CODE-${n}`, code: `CODE-${n}` } : { signedIn, now } }))
+  await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/models" })
+  await page.getByRole("button", { name: /^Grok plan/ }).click()
+  await button(page, "Sign in at xAI").click()
+  const link = page.getByRole("link", { name: "Open xAI’s page" })
+  await expect(link).toBeFocused()
+  await expect(link).toHaveAttribute("href", "https://accounts.x.ai/oauth2/device?user_code=CODE-1")
+  await expect(page.getByText("CODE-1")).toBeVisible()
+  // It was refused there, so it starts again with another code.
+  now = { id: "s1", problem: "The sign-in didn't work: it was refused on Grok's page. Start again." }
+  await expect(problem(page).first()).toContainText("refused on Grok's page")
+  now = { id: "s2", problem: null }
+  await button(page, "Sign in at xAI").click()
+  await expect(page.getByText("CODE-2")).toBeVisible()
+  signedIn = true
+  await expect(page.getByText("You’re signed in to your Grok plan.")).toBeVisible()
+  await expect(page.getByRole("listitem").filter({ hasText: "Grok plan" })).toContainText("Only your own chats can use it.")
+  await expect(page.getByRole("switch", { name: "Others may use their own Grok plan" })).toBeChecked()
+})

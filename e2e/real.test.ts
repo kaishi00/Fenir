@@ -9,7 +9,7 @@ import { openClaude } from "../packages/server/src/claude.ts"
 import { open, openServer, type Server } from "../packages/server/src/storage.ts"
 import { folder, until } from "../packages/runner/test/helpers.ts"
 import { Answered, Broken, type Api } from "../scripts/checks.ts"
-import { account, accounts, chatgpt, claudePlans, mobile, notified, reconnect, reuse, search, together, type Live } from "../scripts/stage2/live.ts"
+import { account, accounts, claudePlans, mobile, notified, plans, reconnect, reuse, search, together, type Live } from "../scripts/stage2/live.ts"
 import { house, type Client } from "./house.ts"
 import { keeps } from "./keeps.ts"
 import { provider } from "./provider.ts"
@@ -31,7 +31,7 @@ test("the checks of keys, addresses and two people at once pass when all is well
   await assert.rejects(account({ ...l, model: "nothing like it" }, key!), (e) => !(e instanceof Broken) && /has no model called/.test((e as Error).message))
 
   await assert.rejects(together(l), /has no model that Ana shares/)
-  await assert.rejects(account(l, chatgpt), /ChatGPT has no model/)
+  await assert.rejects(account(l, plans[0]), /ChatGPT has no model/)
   await ana.ok("PUT", `/v1/accounts/${home}/share`, { on: true, limits: [] })
   const log = path.join(folder(t), "log")
   fs.writeFileSync(log, h.log())

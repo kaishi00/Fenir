@@ -23,7 +23,7 @@ export const cases: Cases = {
     const { ana, ben, gia } = h.people
     for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "GET", "/v1/models")).status, 401)
     // Gia has no plan, and nobody else's plan or address shows up in her list.
-    for (const [p, has] of [[ana, ["chatgpt", "claude", h.address, h.family]], [ben, ["chatgpt", "claude", h.family]], [gia, [h.family]]] as const) {
+    for (const [p, has] of [[ana, ["chatgpt", "grok", "claude", h.address, h.family]], [ben, ["chatgpt", "grok", "claude", h.family]], [gia, [h.family]]] as const) {
       const before = h.ai.sent.length
       let accounts: string[] = []
       await until("the list", async () => {

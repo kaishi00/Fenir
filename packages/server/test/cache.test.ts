@@ -71,6 +71,18 @@ test("as a chat goes on, its provider finds nearly all of it: a ChatGPT plan", {
   await check(t, a, ana, [one, two])
 })
 
+test("as a chat goes on, its provider finds nearly all of it: a Grok plan", { tags: ["tokens.reuse"] }, async (t) => {
+  const reads = keeps({ chat: "key" })
+  openai(t, { model(body, n) {
+    const { input, cached } = reads({ body }), last = body.input.at(-1), uses = last.role === "user" && JSON.stringify(last).includes("use search_memory")
+    return says([uses ? call("search_memory", look) : { ...words(`Answer ${n}`), id: `m${n}` }], { input_tokens: input, output_tokens: 5, total_tokens: input + 5, input_tokens_details: { cached_tokens: cached } })
+  } })
+  const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), chats = [await a.chat(ana), await a.chat(ana)]
+  a.server.space(a.server.access(ana.person, ana.space)).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('xai', ?)").run(a.server.secrets.seal(JSON.stringify({ type: "oauth", access: "grok-access-secret", refresh: "grok-refresh-secret", expires: Date.now() + 1e9 }), `sign-in/${ana.space}/xai`))
+  for (const chat of chats) await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "grok", model: "grok-4.7" } })
+  await check(t, a, ana, chats)
+})
+
 test("the stand-in finds a chat only as its provider would", () => {
   const says = (...texts: string[]) => texts.map((content) => ({ role: "user", content })), marked = { type: "text", text: long, cache_control: { type: "ephemeral" } }
   const second = (finds: Finds, one: object, two: object, sessions: (string | undefined)[] = []) => { const read = keeps(finds); read({ body: one, session: sessions[0] }); return read({ body: two, session: sessions[1] }).cached }

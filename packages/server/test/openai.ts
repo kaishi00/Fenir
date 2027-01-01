@@ -1,4 +1,4 @@
-// OpenAI's sign-in and model service, played by the test. Every token it gives
+// OpenAI's and xAI's sign-in and model services, played by the test. Every token it gives
 // out holds the word "secret", so a test can look for one anywhere.
 import assert from "node:assert/strict"
 import type { TestContext } from "node:test"
@@ -41,12 +41,17 @@ export const call = (name: string, input: object) => ({ type: "function_call", i
 /** What the plan offers. One is hidden, and one is too new for Pi. */
 export const offered = [["gpt-6.3-astra", "list"], ["gpt-5.5", "hide"], ["gpt-99", "list"], ["gpt-6.2-sol", "list"]].map(([slug, visibility]) => ({ slug, visibility, display_name: slug!.toUpperCase() }))
 
-export function openai(t: TestContext, change: { token?: (body: URLSearchParams, n: number) => Reply; model?: (body: any, n: number) => Reply; models?: () => Reply; revoke?: () => Reply; endpoint?: string } = {}) {
+/** `token`: what it says when it is asked whether the person agreed, or for a new token. */
+type Xai = { code?: () => Reply; token?: (body: Record<string, string>, n: number) => Reply; model?: (body: any) => Reply; models?: () => Reply }
+/** What xAI lists, with one that only draws. */
+export const grokOffered = ["grok-4.7", "grok-imagine-image", "grok-4.3"].map((id) => ({ id, object: "model" }))
+
+export function openai(t: TestContext, change: { token?: (body: URLSearchParams, n: number) => Reply; model?: (body: any, n: number) => Reply; models?: () => Reply; revoke?: () => Reply; endpoint?: string; xai?: Xai } = {}) {
   const sent: Sent[] = []
   const renewals: string[] = []
   /** Held as the real fetch does. Nothing else keeps a request, and once it is cleaned up, its signal never says that it was given up on. */
   const waiting = new Set<Request>()
-  let made = 0, asked = 0
+  let made = 0, asked = 0, codes = 0, tokens = 0
   const real = globalThis.fetch
   t.mock.method(globalThis, "fetch", async (input: any, init: any) => {
     const url = input instanceof Request ? input.url : String(input)
@@ -54,10 +59,19 @@ export function openai(t: TestContext, change: { token?: (body: URLSearchParams,
     const request = new Request(input, init)
     const raw = await request.text()
     const token = request.headers.get("authorization")?.replace("Bearer ", "")
-    const body = url.includes("/oauth/") ? Object.fromEntries(new URLSearchParams(raw)) : raw ? JSON.parse(raw) : undefined
+    const body = /\/oauth2?\//.test(url) ? Object.fromEntries(new URLSearchParams(raw)) : raw ? JSON.parse(raw) : undefined
     sent.push({ url, body, ...(token ? { token } : {}), ...(request.headers.has("session-id") ? { session: request.headers.get("session-id")! } : {}) })
-    if (url.endsWith("/openid-configuration")) return json({ revocation_endpoint: change.endpoint ?? "https://auth.openai.com/api/accounts/oauth/revoke" })
-    if (url.endsWith("/oauth/revoke")) return change.revoke?.() ?? json({})
+    if (url.endsWith("/openid-configuration")) return json({ revocation_endpoint: change.endpoint ?? (url.startsWith("https://auth.x.ai/") ? "https://auth.x.ai/oauth2/revoke" : undefined) ?? "https://auth.openai.com/api/accounts/oauth/revoke" })
+    if (url === "https://auth.x.ai/oauth2/device/code") {
+      const n = ++codes
+      return change.xai?.code?.() ?? json({ device_code: `device-secret-${n}`, user_code: `CODE-${n}`, verification_uri: "https://accounts.x.ai/oauth2/device", verification_uri_complete: `https://accounts.x.ai/oauth2/device?user_code=CODE-${n}`, expires_in: 1800, interval: 1 })
+    }
+    if (url === "https://auth.x.ai/oauth2/token") {
+      if (body.grant_type === "refresh_token") renewals.push(body.refresh_token)
+      const n = ++tokens
+      return change.xai?.token?.(body, n) ?? json({ access_token: `grok-access-secret-${n}`, refresh_token: `grok-refresh-secret-${n}`, expires_in: 3600 })
+    }
+    if (/\/oauth2?\/revoke$/.test(url)) return change.revoke?.() ?? json({})
     if (url.endsWith("/oauth/token")) {
       if (body.grant_type === "refresh_token") renewals.push(body.refresh_token)
       const n = ++made
@@ -71,6 +85,8 @@ export function openai(t: TestContext, change: { token?: (body: URLSearchParams,
     const answered = (r: Reply) => { waiting.add(request); return Promise.race([r, given.promise]).finally(() => waiting.delete(request)) }
     if (url === "https://api.openai.com/v1/responses") return answered(change.model?.(body, ++asked) ?? says([words("Hello")]))
     if (url === "https://api.openai.com/v1/models") return answered(change.models?.() ?? json({ models: offered }))
+    if (url === "https://api.x.ai/v1/responses") return answered((change.xai?.model ?? change.model)?.(body, ++asked) ?? says([words("Hello")]))
+    if (url === "https://api.x.ai/v1/models") return answered(change.xai?.models?.() ?? json({ object: "list", data: grokOffered }))
     assert.fail(`The test has no answer for ${url}`)
   })
   return { sent, renewals, asks: () => sent.filter((s) => s.url.endsWith("/responses")) }

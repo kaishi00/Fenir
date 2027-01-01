@@ -56,6 +56,7 @@ type Given = Gave & { did?: DidId; skill?: SkillRef; picture?: { jpeg: string; w
 const waits: Record<Wait["wait"], string> = {
   "plan-limit": "Your ChatGPT plan has reached its limit. Try again later, or choose another model.",
   "plan-unavailable": "Your ChatGPT plan can't be used right now. Try again later, or choose another model.",
+  "grok-limit": "xAI says that your Grok plan is used up or doesn't cover this. Try again later, or choose another model.",
 }
 
 /** A task that has to wait, or was stopped, ends its loop with this. Nothing went wrong. */

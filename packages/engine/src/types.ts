@@ -65,7 +65,9 @@ export type Answer = {
   kept: string
 }
 /** Not a failure: the same request can work later. `until`: when, in milliseconds since 1970, if the provider said so. */
-export type Wait = { wait: "plan-limit" | "plan-unavailable"; until?: number }
+export type Wait = { wait: "plan-limit" | "plan-unavailable" | "grok-limit"; until?: number }
+/** The plans that people pay for themselves and sign in to through Fenir. */
+export type PlanId = "chatgpt" | "grok"
 
 /** Where sign-ins are saved. Each value is a secret. */
 export type SignIns = {
@@ -81,9 +83,9 @@ export type SignIn = {
   /** This server's own random UUID, always the same. */
   host: string
   signal: AbortSignal
-  /** Called once, with the address the person opens. */
-  open(url: string): void
-  /** The address their browser ended at, if they paste it. */
+  /** Called once, with the address the person opens. `code`: what that page shows, where nothing has to be brought back from it. */
+  open(url: string, code?: string): void
+  /** The address their browser ended at, if they paste it. Only ChatGPT's page needs that. */
   pasted: Promise<string>
 }
 

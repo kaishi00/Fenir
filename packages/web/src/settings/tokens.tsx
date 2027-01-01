@@ -39,7 +39,7 @@ export function TokensPage() {
   const days = far ? lastMonths(months!, range === "year" ? 12 : undefined) : lastDays(all, Number(range)), day = days.find((d) => d.at === picked), shown = day ? day.of : days.flatMap((d) => d.of), sum = together(shown), made = makeupOf(shown), { input } = sum.final, first = days[0]!.at
   const when = day ? (far ? say("in {month}", { month: monthOf(day.at) }) : say("on {date}", { date: dateOf(day.at) })) : range === "all" ? say("since {month}", { month: monthOf(first) }) : far ? say("{n, plural, one {in # month} other {in # months}}", { n: days.length }) : say("{days, plural, one {in # day} other {in # days}}", { days: days.length })
   const from = (id: string) => { const m = models?.models.find((m) => m.ref.account === id); return m && accountOf(m) }
-  const nameOf = (id: string) => (id === "chatgpt" ? say("ChatGPT plan") : id === "claude" ? say("Claude plan") : accounts?.find((a) => a.id === id)?.name ?? from(id) ?? (accounts && models ? say("An account that was removed") : say("Loading its name")))
+  const nameOf = (id: string) => (id === "chatgpt" ? say("ChatGPT plan") : id === "grok" ? say("Grok plan") : id === "claude" ? say("Claude plan") : accounts?.find((a) => a.id === id)?.name ?? from(id) ?? (accounts && models ? say("An account that was removed") : say("Loading its name")))
   return <div className="usage">
     <section className="part">
       <div className="amounts">

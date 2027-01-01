@@ -247,7 +247,7 @@ export function openAccounts(server: Server, shares: Shares, o: {
       return (server.space(a).prepare("SELECT * FROM accounts ORDER BY created, rowid").all() as Row[]).map((row) => shown(a, row))
     },
     async add(a, id, kind, given, signal) {
-      if (["chatgpt", "claude", "stand-in"].includes(id)) throw new Refused("This ID belongs to something else.")
+      if (["chatgpt", "grok", "claude", "stand-in"].includes(id)) throw new Refused("This ID belongs to something else.")
       const known = find(a, id)
       if (known) return shown(a, known)
       const { row, models } = await (kind === "key" ? triedKey : tried)(a, id, undefined, given, signal), db = server.space(a)

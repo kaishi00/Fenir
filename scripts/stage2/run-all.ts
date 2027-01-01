@@ -1,5 +1,5 @@
 // Tries stage 2 with real models, real plans and a real phone, and saves what happened in contract/checks.json.
-//   node scripts/stage2/run-all.ts models              the owner's ChatGPT plan, keys and addresses, one after the other
+//   node scripts/stage2/run-all.ts models              the owner's ChatGPT and Grok plans, keys and addresses, one after the other
 //   node scripts/stage2/run-all.ts cache               how much of a chat each of those reads again at its lower price
 //   node scripts/stage2/run-all.ts together            two people at once, with models of their own, if they have any, and a shared one
 //   node scripts/stage2/run-all.ts reconnect | mobile  with a phone
@@ -15,7 +15,7 @@ import type { System } from "../../contract/behaviors.ts"
 import { openClaude } from "../../packages/server/src/claude.ts"
 import { openServer } from "../../packages/server/src/storage.ts"
 import { keep, signIn } from "../checks.ts"
-import { account, accounts, chatgpt, claudePlans, mobile, notified, reconnect, reuse, together, type Live } from "./live.ts"
+import { account, accounts, claudePlans, mobile, notified, plans, reconnect, reuse, together, type Live } from "./live.ts"
 
 const names = { openai: "OpenAI", anthropic: "Anthropic", google: "Google", openrouter: "OpenRouter" }
 const { values, positionals: [check] } = parseArgs({ allowPositionals: true, options: {
@@ -38,9 +38,9 @@ try {
   if (check === "models" || check === "cache") {
     const cache = check === "cache", titled = (what: string) => (cache ? `What is read again: ${what}` : what)
     const all = await accounts(owner)
-    const plan = parseModels(await owner.api("GET", "/v1/models")).models.some((m) => m.ref.account === chatgpt.id)
-    if (plan) await keep(values.results, "Server", titled("A ChatGPT plan"), () => (cache ? reuse : account)(l, chatgpt), () => (cache ? ["tokens.reuse"] : ["chat.reply", "tokens.every-request"]))
-    if (!all.length && !plan) {
+    const { models } = parseModels(await owner.api("GET", "/v1/models")), theirs = plans.filter((p) => models.some((m) => m.ref.account === p.id))
+    for (const plan of theirs) await keep(values.results, "Server", titled(`A ${plan.name} plan`), () => (cache ? reuse : account)(l, plan), () => (cache ? ["tokens.reuse"] : ["chat.reply", "tokens.every-request", ...(plan.id === "grok" ? ["grok.sign-in" as const] : [])]))
+    if (!all.length && !theirs.length) {
       console.log("There is no key or address yet. Add one in Fenir under Settings, Models.")
       process.exitCode = 1
     }
