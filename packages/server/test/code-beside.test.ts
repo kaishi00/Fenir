@@ -51,6 +51,8 @@ describe("a task that waits for others in its repository", { tags: ["code.after"
     const [first] = h.gave("D")
     assert.match(first!, /^Your copy begins with the changes of "A" and "C"\.\nThe changes of "B" aren't in it, because the same places were changed in tea\.txt\. Do this first: merge fenir\/b-\w+, which is in your copy, and keep what both are for\.\n\nMade d\.txt/)
     assert.equal(h.gave("D").filter((x) => x.includes("Your copy begins")).length, 1)
+    // Its person sees that too, and nothing where all of it went together.
+    assert.deepEqual([(await h.changes(h.id("D"))).apart, (await h.changes(h.id("E"))).apart], [[{ title: "B", files: ["tea.txt"] }], []])
     assert.match(h.gave("E")[0]!, /^Your copy begins with the changes of "D"\.\n\n/)
     assert.deepEqual(["a", "b", "c", "d", "e"].map((x) => fs.existsSync(path.join(h.at("E"), `${x}.txt`))), [true, true, true, true, true])
     assert.ok(!fs.existsSync(path.join(h.dir, "a.txt")))

@@ -14,7 +14,7 @@ import { OutcomeUnknown, reach, type RunnerAsks } from "../runner-asks.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import type { Tasks } from "../tasks.ts"
 import { mayUseWeb, writingIn } from "../web/pages.ts"
-import { beforeEnd, beginsWith, begunWith, news, reachable, toCompare, type Begun, type Compared } from "./beside.ts"
+import { beforeEnd, beginsWith, begunWith, news, reachable, toCompare, leftOut, type Begun, type Compared } from "./beside.ts"
 
 /** Where the languages that people use most get their packages from. A repository begins with these, and its person can change them. */
 export const usualSites = ["registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org", "crates.io", "index.crates.io", "static.crates.io", "proxy.golang.org", "sum.golang.org", "rubygems.org", "index.rubygems.org", "repo.maven.apache.org"]
@@ -143,7 +143,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     const { db, c, r } = mine(a, chat)
     const x = parseChanges({ ...object(await ask(a, { do: "changes", ...about(r), chat }, { signal, most: 4 << 20 }), "changes"), url: c.url, end: null, can: can(a, r) })
     const end = c.ended !== null && (c.now === x.now || x.now === null) ? c.ended : null
-    return { ...x, end, also: x.now === null || end ? [] : await within(a, chat, signal).then((all) => all.map((o) => { const { id, title } = titled(db, o); return { chat: id, title } }), (e) => { signal?.throwIfAborted(); if (!(e instanceof Refused || e instanceof NotFound || e instanceof OutcomeUnknown)) throw e; return null }) }
+    return { ...x, end, apart: leftOut(db, c.begun), also: x.now === null || end ? [] : await within(a, chat, signal).then((all) => all.map((o) => { const { id, title } = titled(db, o); return { chat: id, title } }), (e) => { signal?.throwIfAborted(); if (!(e instanceof Refused || e instanceof NotFound || e instanceof OutcomeUnknown)) throw e; return null }) }
   }
   /** Those whose changes are in its own, and didn't come in yet. */
   async function within(a: Access, chat: string, signal?: AbortSignal): Promise<string[]> {

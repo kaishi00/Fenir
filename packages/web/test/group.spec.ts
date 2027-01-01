@@ -44,7 +44,7 @@ test("one message goes to some of them or all, and asking again after no answer 
   await button(page, "Send").last().click()
   await expect(form.getByRole("alert")).not.toBeEmpty()
   await button(page, "Send").last().click()
-  await expect(panel(page).getByRole("status").filter({ hasText: "Sent to “Choose the food” and “Write the invitation”." })).toBeVisible()
+  await expect(panel(page).getByRole("status").filter({ hasText: "Sent to these: Choose the food and Write the invitation." })).toBeVisible()
   expect(sent[1]).toEqual(sent[0])
   expect(sent[0]!.to.map((t) => t.task)).toEqual(["chat-7", "chat-8"])
 })

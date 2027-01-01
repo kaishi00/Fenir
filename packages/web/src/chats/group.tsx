@@ -17,7 +17,6 @@ import { app, askMine, type App } from "./state.ts"
 import { Budget, isOpen, isTask, many, useAsk, type Has } from "./tasks.tsx"
 import { dayOf, sameDay, timeOf, zoneHere } from "./when.ts"
 
-const named = (name: string) => say("“{name}”", { name })
 /** One that helps another of them counts with that one. */
 const helps = (c: Has, all: Has[]) => all.some((x) => x.id === c.task.from)
 /** In the same order, and those of one group together where the first of them stands, in the order in which they were started. A helper comes right after the one that it helps. */
@@ -69,21 +68,21 @@ function Inside({ id, all, own, row }: { id: string; all: Has[]; own: Has[]; row
     <p className="small muted" role="status">{sent}</p>
   </div>
 }
-const nameOf = (all: Has[], id: string) => named(all.find((c) => c.id === id)?.title ?? say("Another task"))
+const nameOf = (all: Has[], id: string) => all.find((c) => c.id === id)?.title ?? say("Another task")
 const said = {
-  finding: (from: string, to: string) => say("{from} told {to}", { from, to }),
-  question: (from: string, to: string) => say("{from} asked {to}", { from, to }),
-  answer: (from: string, to: string) => say("{from} answered {to}", { from, to }),
+  finding: (from: string, to: string) => say("“{from}” told “{to}”", { from, to }),
+  question: (from: string, to: string) => say("“{from}” asked “{to}”", { from, to }),
+  answer: (from: string, to: string) => say("“{from}” answered “{to}”", { from, to }),
 }
 
 /** What one of them waits for, and how the rest goes on without that. */
 function Needs({ chat, helps: of }: { chat: Has; helps: Has | undefined }) {
-  const { task: t } = chat, { busy, problem, ask } = useAsk(), on = useStore(app, (a) => listed((t.waits ?? []).map((id) => named(a.data.chats[id]?.title ?? say("Another task"))))), person = t.state === "waiting" && t.why === "person", others = t.state === "waiting" && t.why === "others"
-  const press = (what: "begin" | "without", words: string) => <button type="button" className="text-button" aria-disabled={!!busy} aria-label={say("{button}: {name}", { button: words, name: named(chat.title) })} onClick={() => void ask(what, () => askMine("POST", `/v1/tasks/${chat.id}/${what}`))}>{words}</button>
+  const { task: t } = chat, { busy, problem, ask } = useAsk(), on = useStore(app, (a) => listed((t.waits ?? []).map((id) => a.data.chats[id]?.title ?? say("Another task")))), person = t.state === "waiting" && t.why === "person", others = t.state === "waiting" && t.why === "others"
+  const press = (what: "begin" | "without", words: string) => <button type="button" className="text-button" aria-disabled={!!busy} aria-label={say("{button}: “{name}”", { button: words, name: chat.title })} onClick={() => void ask(what, () => askMine("POST", `/v1/tasks/${chat.id}/${what}`))}>{words}</button>
   if (!of && !person && !others && !problem) return null
   return <div className="needs small muted">
-    {of && <span>{say("Helps {name}", { name: named(of.title) })}</span>}
-    {others && <><span>{say("Waits for {names}", { names: on })}</span>{press("begin", t.begun ? say("Go on without them") : say("Begin now"))}</>}
+    {of && <span>{say("Helps “{name}”", { name: of.title })}</span>}
+    {others && <><span>{say("{n, plural, one {Waits for “{names}”} other {Waits for these: {names}}}", { n: t.waits?.length ?? 1, names: on })}</span>{press("begin", t.begun ? say("Go on without them") : say("Begin now"))}</>}
     {person && !of && press("without", say("Go on without it"))}
     <span className="problem" role="alert">{problem}</span>
   </div>
@@ -99,7 +98,7 @@ function Write({ id, all, onClose }: { id: string; all: Has[]; onClose: (said?: 
     e.preventDefault()
     if (!text.trim() || !chosen.length) return
     const idOf = (task: string) => { const has = ids.current.get(task) ?? newId(); ids.current.set(task, has); return has }
-    if (await ask("sending", async () => { await askMine("POST", `/v1/groups/${id}/messages`, { text, zone: zoneHere(), to: chosen.map((c) => ({ task: c.id, id: idOf(c.id) })) }) })) close(say("Sent to {names}.", { names: listed(chosen.map((c) => named(c.title))) }))
+    if (await ask("sending", async () => { await askMine("POST", `/v1/groups/${id}/messages`, { text, zone: zoneHere(), to: chosen.map((c) => ({ task: c.id, id: idOf(c.id) })) }) })) close(say("{n, plural, one {Sent to “{names}”.} other {Sent to these: {names}.}}", { n: chosen.length, names: listed(chosen.map((c) => c.title)) }))
   }
   return <form className="fact" ref={form} onSubmit={(e) => void send(e)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close() } }}>
     <label htmlFor={name} className="label">{say("Message to several tasks")}</label>

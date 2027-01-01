@@ -65,10 +65,11 @@ test("whoever may not push gets the changes as a file, and nothing that would be
 })
 
 test("whose changes come along is said beside \"Looks good\", with the way to each, and also that nobody can say it", { tag: "@code.good" }, async ({ page, open }) => {
-  const s = await coding(page, open, { changes: { also: [{ chat: "chat-5", title: "Offer oat milk" }] } })
+  const s = await coding(page, open, { changes: { also: [{ chat: "chat-5", title: "Offer oat milk" }], apart: [{ title: null, files: ["tea.txt"] }] } })
   await button(page, "Changes").click()
   await expect(s.panel.getByText("The changes of another task come along, since this one builds on them: Offer oat milk")).toBeVisible()
   await expect(s.panel.getByRole("link", { name: "Offer oat milk" })).toHaveAttribute("href", "/chat/chat-5")
+  await expect(s.panel.getByText("When it began, the newest code of main didn’t go together with what it builds on, in tea.txt.")).toBeVisible()
   s.has.also = null
   await button(s.panel, "Look again").click()
   await expect(s.panel.getByText("Fenir can’t tell now whether changes of other tasks come along.")).toBeVisible()

@@ -7,7 +7,7 @@ import { rise } from "../motion.ts"
 import { NoAnswer } from "../server.ts"
 import { useList } from "../settings/lists.ts"
 import { useStore } from "../store.ts"
-import { allOf, rich, say } from "../words.ts"
+import { all as allNames, allOf, rich, say } from "../words.ts"
 import { look, looked, patch, type Looked } from "./looked.ts"
 import { Lines } from "./rich/changes.tsx"
 import { readChanges } from "./rich/diff.ts"
@@ -34,7 +34,9 @@ export function CodeChanges({ chat }: { chat: Has }) {
   if (code.repository === null) return <div className="about"><p>{code.name} was removed from Fenir, and with it what this task changed there and nobody brought in.</p></div>
   return <div className="about">
     <section><p>{code.name}, on the branch <code className="branch">{code.branch}</code></p>
-      <p className="small muted">It works in a copy. {repository?.folder ? "Your own folder" : "The repository"} stays as it is until you say so here.</p></section>
+      <p className="small muted">It works in a copy. {repository?.folder ? "Your own folder" : "The repository"} stays as it is until you say so here.</p>
+      {c?.apart.map((x, i) => <p key={i} className="small">{x.title === null ? say("When it began, the newest code of {branch} didn’t go together with what it builds on, in {files}. So it began without that, and was told to bring both together first.", { branch: repository?.base ?? code.name, files: allNames(x.files) })
+        : say("When it began, the changes of “{task}” didn’t go together with the rest, in {files}. So it began without them, and was told to bring both together first.", { task: x.title, files: allNames(x.files) })}</p>)}</section>
     <section aria-label="Files">
       {c && <div className="changes-top"><p className="muted" role="status">{c.now === null || !c.files.length ? (state === "running" ? "Nothing is changed yet." : "Nothing is changed.") : <>{count(c.files.length + c.more, "file")} <span className="changed"><span className="added">+{lines![0]}<span className="unseen"> lines</span></span> <span className="removed">−{lines![1]}<span className="unseen"> lines</span></span></span></>}</p>
         <button type="button" className="text-button small" aria-disabled={of?.busy} onClick={() => void look(chat.id)}>{of?.busy ? "Looking" : "Look again"}</button></div>}

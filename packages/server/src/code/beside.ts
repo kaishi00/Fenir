@@ -1,6 +1,7 @@
 // What tasks that work in one repository have to do with each other: with whose changes one
 // begins, what it hears of the others, and what it is told before it ends. Each has a copy of
 // its own, so nothing here keeps anybody from working. Git itself is asked by work.ts.
+import type { Changes } from "@fenir/protocol"
 import { peersOf, titled } from "../between.ts"
 import { untagged } from "../outside.ts"
 import { transaction, type Db } from "../storage.ts"
@@ -40,6 +41,8 @@ const calls = (db: Db, chat: string) => `"${untagged(titled(db, chat).title)}"`
 const names = (all: string[]) => (all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`)
 const shown = 20
 const filesIn = (all: string[]) => untagged(`${all.slice(0, shown).join(", ")}${all.length > shown ? ` and ${all.length - shown} more` : ""}`)
+/** What a copy began without, since it didn't go together with the rest: for its person, who sees it beside what was changed. */
+export const leftOut = (db: Db, begun: string | null): Changes["apart"] => (JSON.parse(begun ?? "[]") as Begun).flatMap((b) => (!b.files.length || b.chat !== null && branchOf(db, b.chat) === undefined ? [] : [{ title: b.chat === null ? null : titled(db, b.chat).title, files: b.files }]))
 /** What a bot has to know of what its copy began with, in words. */
 export function begunWith(db: Db, chat: string, begun: Begun, base: string): string {
   const there = begun.filter((b) => b.chat === null || branchOf(db, b.chat) !== undefined), its = there.filter((b) => b.chat !== null && !b.files.length), out = there.filter((b) => b.files.length)
