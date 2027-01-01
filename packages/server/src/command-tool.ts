@@ -214,7 +214,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
         const later: Later = { part, what: x, command }, open = wants.filter((h) => !approvals.allowed(a, chat, "site", h))
         x.asked = open
         const q: Question | undefined = level === "ask" ? { of: "command", value: command, title: `${bot.name} wants to run a command on Fenir’s computer.`, may: ["once", "chat", "always"], later }
-          : open.length ? { of: "site", value: open.join(" "), title: `${bot.name} wants to run a command that reaches ${open.length === 1 ? open[0] : `${open.length} sites`}.`, may: ["once", "chat", "always"], later } : undefined
+          : open.length ? { of: "site", value: open.join(" "), title: `${bot.name} wants to run a command that reaches ${open.length === 1 ? open[0] : `${open.length} sites`}${x.web ? " and can reach any public site" : ""}.`, may: ["once", "chat", "always"], later } : undefined
         id = x.id
         const begin = (said: Said) => { if (yes(said)) { start(a, chat, message, part, x); chats.saved(a.space) } }
         if (q) {

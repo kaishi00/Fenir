@@ -49,7 +49,7 @@ function idsOf(text: string): Map<string, string> {
 const same = (a: string, b: string) => a === b || (/^\d{7,}$/.test(a) && /^\d{7,}$/.test(b) && (a.endsWith(b) || b.endsWith(a)))
 
 /** Whether this chat has anything in it that a stranger can have written. What the person's own files say isn't that, nor what Fenir says of a command that printed nothing. */
-const hasStrangers = (db: Db, chat: string, chats: string): boolean => markOf(db, writingIn(db, chat)) > 0 && db.prepare(`SELECT EXISTS (SELECT 1 FROM long WHERE chat IN (SELECT value FROM json_each(?1)) AND kind IN ('page', 'search'))
+const hasStrangers = (db: Db, chat: string, chats: string): boolean => markOf(db, writingIn(db, chat)) > 0 && db.prepare(`SELECT EXISTS (SELECT 1 FROM long WHERE chat IN (SELECT value FROM json_each(?1)) AND kind IN ('page', 'search', 'output'))
   OR EXISTS (SELECT 1 FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat IN (SELECT value FROM json_each(?1)) AND p.result IS NOT NULL AND ((p.outside = 1 AND p.name <> 'read' AND (p.name <> 'run' OR instr(p.result, '<outside>') > 0)) OR (p.name IN ('tasks', 'search_memory') AND m.outside = 2)))
   OR EXISTS (SELECT 1 FROM messages WHERE chat IN (SELECT value FROM json_each(?1)) AND sender = 'fenir' AND outside > 0)
   OR EXISTS (SELECT 1 FROM summaries WHERE chat IN (SELECT value FROM json_each(?1)) AND outside > 0)
