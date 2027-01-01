@@ -17,6 +17,7 @@ import { openMemory } from "../packages/server/src/memory/store.ts"
 import { openPeople } from "../packages/server/src/people.ts"
 import { openPairing } from "../packages/server/src/pairing.ts"
 import { openRunnerAsks } from "../packages/server/src/runner-asks.ts"
+import { openKeeper } from "../packages/server/src/newer/keeper.ts"
 import { openProfile } from "../packages/server/src/profile.ts"
 import { serve } from "../packages/server/src/routes.ts"
 import { add } from "../packages/server/src/reader/summaries.ts"
@@ -39,6 +40,7 @@ import * as follows from "./cases/follows.ts"
 import * as files from "./cases/files.ts"
 import * as memory from "./cases/memory.ts"
 import * as models from "./cases/models.ts"
+import * as newer from "./cases/newer.ts"
 import * as notices from "./cases/notices.ts"
 import * as people from "./cases/people.ts"
 import * as runners from "./cases/runners.ts"
@@ -79,7 +81,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chats, tasks, schedules, follows, files, bots, browser, memory, skills, notices, tokens, models, web, away, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, newer, people, commands, chats, tasks, schedules, follows, files, bots, browser, memory, skills, notices, tokens, models, web, away, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -99,7 +101,9 @@ export async function household(t: TestContext) {
   /** What each person's devices were told, by the name in their address. */
   const told: Captured[] = [], post = carrier((s) => { told.push({ person: s.to.slice(3), from: "a notification", text: JSON.stringify(s.told) }); return "handed-over" })
   // The computers here report once and not all the time, so none counts as gone while a slow run lasts.
-  const searching = await services(t), house = openPeople(server), runnerAsks = openRunnerAsks(server), web = serve(server, { goneAfterMs: 3_600_000,  people: house, runnerAsks, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t), parallelAt: searching.parallelAt, openAt: { address: "127.0.0.1", port: Number(new URL(searching.base).port) } })
+  const keeper = openKeeper(server, { than: { version: "0.1.0", system: "none" }, looks: false, folder: folder(t), install: () => {} })
+  t.after(() => keeper.close())
+  const searching = await services(t), house = openPeople(server), runnerAsks = openRunnerAsks(server), web = serve(server, { goneAfterMs: 3_600_000,  people: house, runnerAsks, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t), parallelAt: searching.parallelAt, openAt: { address: "127.0.0.1", port: Number(new URL(searching.base).port) }, newer: keeper })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   t.after(() => { web.closeAllConnections(); web.close(); server.close() })

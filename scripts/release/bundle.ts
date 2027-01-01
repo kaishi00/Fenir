@@ -7,8 +7,8 @@ import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { sumOf } from "../setup/release.ts"
 import server from "../../packages/server/package.json" with { type: "json" }
+import { sumOf } from "../../packages/server/src/newer/release.ts"
 import node from "./node.json" with { type: "json" }
 
 /** Node's own name for each, and what pnpm calls it. */
