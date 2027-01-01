@@ -257,13 +257,16 @@ test("what can’t be opened says so, and one can leave without choosing", { tag
 test("without a connection it shows, survives a reload, and goes out by itself", { tag: "@bot.picture" }, async ({ page, open }) => {
   await open("own-bots", kiko)
   await page.waitForTimeout(1500) // until the page's own copy is saved
-  const s = await start(page)
+  const s = await start(page), colorOf = () => page.locator(".app").evaluate((e: HTMLElement) => e.style.getPropertyValue("--c")) /* not on its way there */, before = await colorOf()
   s.fail = true
   await pick(page, photo())
   await button(page, "Use it").click()
   await expect(profile(page).getByText("Not saved yet.")).toBeVisible()
+  const its = await colorOf()
+  expect(its).not.toBe(before) // the chat has the picture's color already
   await page.reload()
   await expect(page.locator(".own-picture img").filter({ visible: true }).first()).toBeVisible()
+  expect(await colorOf()).toBe(its)
   s.fail = false
   await expect.poll(() => s.given.length, { timeout: 15_000 }).toBe(1)
 })

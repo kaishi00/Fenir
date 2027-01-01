@@ -310,3 +310,18 @@ test("a chat has the color that its bot's face brings, until one picks another",
   expect(sent).toMatchObject({ face: { shape: "frog", color: "rose" } })
   await expect(top.locator(".face img")).toBeVisible() // still the frog
 })
+
+test("a face that was chosen without a connection and is gone since doesn’t take away the one that the bot has", { tag: "@bot.make" }, async ({ page, open }) => {
+  await open("own-bots", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" })
+  const bot = (await page.evaluate(async () => (await (await fetch("/v1/bots")).json()).bots)).find((b: { name: string }) => b.name === "Kiko")
+  const edit = (to: string) => page.evaluate(([id, to]) => localStorage.setItem("fenir.edits", JSON.stringify({ person: JSON.parse(localStorage.getItem("fenir.me")!).person, edits: { [`${id} face`]: { was: "", text: to, how: "waits" }, [`${id} name`]: { was: "Kiko", text: "Kiki", how: "waits" } } })), [bot.id, to] as const)
+  const sent: object[] = []
+  await page.route("**/v1/bots/*", async (r) => { const b = r.request().postDataJSON(); sent.push(b); await r.fulfill({ json: { bot: { ...bot, n: 1e6 + sent.length, ...b } } }) })
+  await edit("owl amber")
+  await page.reload()
+  await expect.poll(() => sent).toContainEqual({ name: "Kiki" })
+  expect(sent).toHaveLength(1)
+  await edit("teapot")
+  await page.reload()
+  await expect.poll(() => sent).toContainEqual({ face: { shape: "teapot", color: null } })
+})

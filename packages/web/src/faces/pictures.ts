@@ -189,6 +189,8 @@ app.on(() => {
 /** Which one shows: what was chosen here last, or else the server's. */
 const now = (g: saves.Given | undefined, bot: Who | undefined): Bot["picture"] => (g && g.how !== "refused" ? (g.made ? { id: g.id, moves: g.made.moving !== null, ...(g.made.color ? { color: g.made.color } : {}) } : undefined) : bot?.picture)
 export const useHasPicture = (bot: Who): boolean => { const g = useStore(given, (all) => all[bot.id]); return now(g, bot) !== undefined }
+/** The same for any bot, for who shows several. */
+export const usePictureOf = (): ((bot: Who) => Bot["picture"]) => { const all = useStore(given); return (bot) => now(all[bot.id], bot) }
 /** What its own picture brings, if it has one. */
 export const usePictureColor = (bot: Who): string | undefined => { const g = useStore(given, (all) => all[bot.id]); return now(g, bot)?.color }
 /** Undefined if it has none, or it isn't here yet: then its face shows. `news`: it has just come. */

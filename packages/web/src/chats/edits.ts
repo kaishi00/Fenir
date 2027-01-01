@@ -26,7 +26,9 @@ function set(key: Key, e: Edit | undefined): void {
 /** Whoever is here now goes on with their own. */
 export function beginEdits(): void {
   // Whether what was on its way arrived isn't known, and sending it again changes nothing if it did.
-  edits.set(Object.fromEntries(Object.entries(read()).map(([k, e]) => [k, e.how === "saving" ? { ...e, how: "waits" } : e])))
+  // A face that there isn't any more would take away the one that the bot has now.
+  const of = Object.entries(read()).filter(([k, e]) => !(k.endsWith(" face") && e.text && !faceIn(e.text)))
+  edits.set(Object.fromEntries(of.map(([k, e]) => [k, e.how === "saving" ? { ...e, how: "waits" } : e])))
   running.clear()
 }
 export const endEdits = (): void => { edits.set({}); running.clear(); clearTimeout(later) }

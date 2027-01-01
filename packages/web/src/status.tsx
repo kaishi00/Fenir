@@ -71,7 +71,7 @@ const seen = new IntersectionObserver((all) => { for (const e of all) e.target.t
 document.addEventListener("visibilitychange", () => document.documentElement.classList.toggle("unwatched", document.hidden))
 
 /** Gives what ends it. */
-export const whileSeen = (e: Element) => { seen.observe(e); return () => seen.unobserve(e) }
+export const whileSeen = (e: Element) => { seen.observe(e); return () => { seen.unobserve(e); e.removeAttribute("data-off") /* the element can go on with something else in it */ } }
 
 export function Sign({ of }: { of: Doing }) {
   const sign = useRef<HTMLSpanElement>(null), [first] = useState(of)

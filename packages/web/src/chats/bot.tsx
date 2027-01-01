@@ -2,7 +2,7 @@
 import { faceColors, shapes, type Bot, type Look, type Picture } from "@fenir/protocol"
 import { useEffect, useRef, type CSSProperties } from "react"
 import { drawings, stillOf } from "../faces/drawn.ts"
-import { usePicture, usePictureColor } from "../faces/pictures.ts"
+import { usePicture, usePictureColor, usePictureOf } from "../faces/pictures.ts"
 import { useGlide } from "../motion.ts"
 import { arrows } from "../settings/settings.tsx"
 import { useDoing, whileSeen, type Doing } from "../status.tsx"
@@ -18,7 +18,10 @@ export function colorOf(bot: Shown | undefined): string {
   return color ? named[color] : bot?.picture?.color ?? (shape === "letter" ? colors[n % colors.length]! : drawings[shape].color)
 }
 /** Makes a place this bot's: what is in it can take its color, and has one for words on that. See `.its` in frame.css. */
-export const inColorOf = (bot: Shown | undefined) => ({ "--c": colorOf(bot), "--on-c": "#080b14" }) as CSSProperties
+export function useInColorOf(): (bot: Shown | undefined) => CSSProperties {
+  const picture = usePictureOf() // one that was just chosen counts before the server has it, as it does in the face
+  return (bot) => ({ "--c": colorOf(bot && { ...bot, picture: picture(bot) }), "--on-c": "#080b14" }) as CSSProperties
+}
 const moving: readonly (Doing | undefined)[] = ["thinking", "writing", "working", "attention"]
 /** `does`: what it is doing, which a drawn one goes along with. It sleeps when that is "idle", and is awake without it. In small places it moves only then.
  * `moves`: where it is what one looks at. Everywhere else a picture of the person's own that moves stands still. */

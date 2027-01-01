@@ -1,7 +1,7 @@
 // The app around every page: the list on the left, one header, and the page. On a phone, a bar at the bottom.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { About } from "../chats/about.tsx"
-import { BusyFace, Face, inColorOf } from "../chats/bot.tsx"
+import { BusyFace, Face, useInColorOf } from "../chats/bot.tsx"
 import { BotBrowser, Taken } from "../chats/browser.tsx"
 import { Chat, useGone } from "../chats/chat.tsx"
 import { Composer } from "../chats/composer.tsx"
@@ -68,7 +68,7 @@ export function Frame({ me }: { me: Me }) {
   // Nobody who comes after may read it, so it goes with the page.
   useEffect(() => { document.title = chat ? `${titleOf(chat, bot)}, Fenir` : "Fenir"; return () => { document.title = "Fenir" } }, [chat, bot])
 
-  const gone = useGone(chatId), writes = now.id === "home" || (now.id === "chat" && !gone) || now.id === "new", covered = usePhone() && about
+  const gone = useGone(chatId), inColorOf = useInColorOf(), writes = now.id === "home" || (now.id === "chat" && !gone) || now.id === "new", covered = usePhone() && about
   return <div className={`app${collapsed ? " collapsed" : ""}${about ? " with-about" : ""}`} ref={frame} style={{ "--list": `${width}px`, "--about": about ? `${aboutWidth}px` : "0px", ...(its ? inColorOf(its) : {}) }}>
     <List me={me} now={now} />
     <ListEdge />
