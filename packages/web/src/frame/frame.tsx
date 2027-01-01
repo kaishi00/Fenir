@@ -14,6 +14,7 @@ import { Icon } from "../icon.tsx"
 import { Mark, Word } from "../mark/mark.tsx"
 import type { Me } from "../me.ts"
 import { move, onPhone, useGlide, usePhone } from "../motion.ts"
+import { Old } from "../old.tsx"
 import { linkTo, placeOf, places, type Place } from "../places.ts"
 import { useStore } from "../store.ts"
 import { forward, rich, say } from "../words.ts"
@@ -53,7 +54,7 @@ export function Frame({ me }: { me: Me }) {
   // Nobody who comes after may read it, so it goes with the page.
   useEffect(() => { document.title = chat ? `${titleOf(chat, bot)}, Fenir` : "Fenir"; return () => { document.title = "Fenir" } }, [chat, bot])
 
-  const inColorOf = useInColorOf(), covered = phone && about, told = <><Told /><Left /></>, { zone, ...drag } = useDrag(all)
+  const inColorOf = useInColorOf(), covered = phone && about, told = <><Told /><Old /><Left /></>, { zone, ...drag } = useDrag(all)
   return <div className={`app${collapsed ? " collapsed" : ""}${about ? ` with-about${own ? " own-side" : ""}${over ? " over" : ""}` : ""}${tabbed ? " tabbed" : ""}`} ref={frame} style={{ "--list": `${width}px`, "--about": about ? `${aboutWidth}px` : "0px", ...(its ? inColorOf(its) : {}) }} {...drag}
     onContextMenu={(e) => { const row = phone || e.shiftKey ? null : (e.target as Element).closest<HTMLAnchorElement>(".list-in a"); if (row) { e.preventDefault(); openMenu({ kind: "place", from: row, place: placeOf(row.pathname) }) } }}>
     <List me={me} now={now} />
