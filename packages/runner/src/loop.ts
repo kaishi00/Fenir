@@ -154,7 +154,10 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
       try { await askToStop(records.folder(id), "person") } catch (e) { o.log(`Couldn't stop a command yet: ${(e as Error).message}`) }
     }
     records.confirm(a.notFound) // those that have ended. The rest are asked about again
-    for (const id of a.go?.length ? records.open() : []) if (records.stage(id) === "claimed" && a.go!.includes(asks(records.folder(id)) ?? "")) letBegin(records.folder(id), asks(records.folder(id))!)
+    for (const id of a.go?.length ? records.open() : []) {
+      const ask = asks(records.folder(id)) // read once, since the next connection can ask meanwhile
+      if (ask && a.go!.includes(ask) && records.stage(id) === "claimed") letBegin(records.folder(id), ask)
+    }
     for (const id of unsure) if (records.stage(id) === "claimed") await takeUp(id)
     let later = false
     for (const c of a.run) {
