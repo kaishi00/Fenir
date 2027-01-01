@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test"
 import * as drawn from "./drawn.ts"
 import { browser } from "./notify-browser.ts"
 import { painted } from "../../../e2e/paint.ts"
+import * as recordings from "./recordings.ts"
 import { blind, button, expect, invite, password, secret, settings, signIn, taken, test, tab, signOut } from "./app.ts"
 import { newer } from "./updates.ts"
 import { switched, watched, type Open } from "./browsing.ts"
@@ -49,6 +50,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "what a bot forgot in a chat": async (page, open) => { await open("forget", { signedIn: true, after: "POST /v1/chats/chat-2/messages #5", path: "/chat/chat-2" }); await button(page, "Undo: forgetting this").waitFor() },
   "files in the message box": async (page, open) => { await open("files", { signedIn: true, after: "POST /v1/chats/chat-2/messages #1", path: "/chat/chat-2" }); await page.route("**/bytes?at=0", async (r) => (r.request().postData()?.startsWith("MZ") ? r.fallback() : new Promise(() => {}))); await page.locator("input[type=file]").setInputFiles([{ name: "setup.exe", mimeType: "", buffer: Buffer.from("MZ\0\0\0 a program") }]); await page.getByText(/^Fenir can't read/).waitFor(); await page.route("**/v1/files", (r) => r.abort()); await page.locator("input[type=file]").setInputFiles([{ name: "A long name of a file with everything about the garden in it.txt", mimeType: "", buffer: Buffer.from("Beans") }]); await page.getByText("Sending, 0%").waitFor() },
   "files in messages": async (page, open) => { const server = await open("files", { signedIn: true, after: "DELETE /v1/files/file-3", path: "/chat/chat-2" }); await page.getByText("Deleted").waitFor(); server.tell({ kind: "message", message: { id: "late", chat: "chat-2", n: 100, created: 1767704620000, text: "And these?", from: "person", files: [{ id: "f-1", name: "plan.txt", type: null, size: 9_300_000, state: "arriving" }, { id: "f-2", name: "letter.txt", type: null, size: 900, state: "failed", problem: "Not all of it arrived. Add the file again." }, { id: "f-3", name: "book.txt", type: "text/plain", size: 2_300_000, state: "ready", part: { tokens: 3000, of: 12_400 } }] } }); await page.getByText("plan.txt").waitFor() },
+  "sound and video in a message": async (page, open) => { await recordings.say(page, await open("files", { signedIn: true, after: "POST /v1/chats", path: "/chat/chat-2" })); await page.getByText("This browser couldn’t play it.").waitFor() },
   "a picture in a message": async (page, open) => { await open("pictures", { signedIn: true, after: "GET /v1/files", path: "/chat/chat-2" }); await button(page, "Open IMG_2041.HEIC").locator("img").waitFor() },
   "a picture, large": async (page, open) => { await open("pictures", { signedIn: true, after: "GET /v1/files", path: "/chat/chat-2" }); await button(page, "Open IMG_2041.HEIC").locator("img").waitFor(); await button(page, "Open IMG_2041.HEIC").click(); await page.getByRole("dialog").waitFor(); await page.waitForTimeout(350) },
   "a picture for a model that can’t see": async (page, open) => { await open("pictures", { signedIn: true, after: "POST /v1/chats", path: "/chat/chat-2" }); await blind(page); await taken(page); await page.locator("input[type=file]").setInputFiles({ name: "bean.png", mimeType: "", buffer: painted(900, 600) }); await page.getByText(/can’t see pictures/).waitFor() },
@@ -83,6 +85,8 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
       server.tell({ kind: "message", message: { id: `message-9${i}`, chat: c.id, n: 9100 + i, created: 1767604500000, text: "", from: "model", model: { account: "account-1", model: "stand-in" }, state: "writing", did: [{ kind: "approval", id: `approval-${i}`, of: "command", value: "git push origin a-branch-with-a-long-name", title: "Sends the fix to GitHub.", may: ["once", "chat", "always"], answer: "open" }] } } as never, { kind: "chat", chat: { ...c, n: 9200 + i, doing: "asks" } } as never)
     await expect(page.getByRole("article")).toHaveCount(2)
   },
+  "a task beside its chat": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-2" }); await page.getByRole("link", { name: "Open the task" }).first().click(); await expect(page.getByText("Done", { exact: true }).last()).toBeVisible() },
+  "a task beside Home": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }); await page.getByRole("link", { name: /Find a plumber/ }).click(); await expect(page.getByText("Needs you", { exact: true }).last()).toBeVisible() },
   "Home with tasks": (_, open) => open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }),
   "messages that wait": async (page, open) => {
     const server = await open("while-working", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/chat/chat-2" })

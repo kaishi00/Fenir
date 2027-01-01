@@ -7,7 +7,7 @@ For whoever builds a part. The [plan](https://claude.ai/artifact/5AJY4RY8s2UMoeB
 | 1. Steer, Interrupt and Queue in every chat | After tasks brought the core of Steer to main. Below |
 | 2. Drawing | First, below |
 | 3. Pictures in answers | After pictures in files and page reading in web search |
-| 4. Sound and video | After files |
+| 4. Sound and video | After files. First step below |
 | 5. Files from a bot's working folder | After files that bots make |
 | 6. Recordings sent to a model as sound | After 4. The first try on Eric's plan needs a separate yes |
 | 7. Pages one can touch | Off until leak tests pass in Safari, Firefox and Chromium, WebRTC included |
@@ -79,3 +79,16 @@ A page that a bot reads says where its pictures are, and the bot can show one: `
 Not yet: pictures of pages that only Firecrawl can draw, those in a PDF, and what a task read, in the chat that it came from. Pictures that a bot makes as a file come with the files that bots make.
 
 Tests: `long-html.test.ts`, `web-pages.test.ts`, `gate/cases/web.ts`, `packages/web/test/drawn.spec.ts`, `e2e/web-search.test.ts`.
+
+# Part 4: Sound and video
+
+First step, sending and playing. What a bot gets of a recording comes next, and until then it gets the name and hears that it can't hear it. The message box says so before one sends.
+
+- **Told by the first bytes,** in `packages/protocol/src/media.ts`, by the app and the server alike. As large as the owner allows (`/v1/largest`, in the settings under People; 500 MB at first, or no limit), where other files stay at 25 MB, so a large file has to show what it is with its first piece. Once all is there, `played` in `kept/types.ts` looks whether an MP4 or WebM has a picture or only sound, and reads at most 4 MB for that.
+- **Played from `GET /v1/files/:file/content`,** which answers with the part that is asked for (`Range`). So it plays before all of it has loaded, and one can jump. Nobody but its owner gets any of it, as with every file.
+- **The player is the browser's own.** Only one that is near the screen asks for its length and first picture, and one that starts stops the others.
+- **A file with the least left goes first** when several upload, so a photo doesn't wait for a video. Those of a message that was sent go before the others.
+
+Not yet: what is said in it as text, stills from a video, voice messages. Not tried: Safari and an iPhone, and a real 500 MB file. A browser that can't play a kind offers to download it.
+
+Tests: `files.test.ts` ("sound and video"), `packages/web/test/files.spec.ts`, `e2e/web-play.test.ts`. The recordings are in `e2e/media/`.
