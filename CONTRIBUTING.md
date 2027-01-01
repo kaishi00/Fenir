@@ -189,6 +189,9 @@ second reviewer runs only when the first finds no blockers. A PR that only
 touches docs and config gets the first reviewer alone. The workflow runs main's
 copy, so a change to it is first exercised by the review after it merges.
 
+Editing a PR's description starts no review. After adding the link to Eric's
+approval of a restriction, run the workflow by hand with the PR's number.
+
 A PR from a fork is reviewed after a maintainer reads it and adds the
 `run-review` label, and then on every push while it has the label.
 
