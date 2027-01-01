@@ -159,6 +159,8 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a scheduled task and what came of it": (_, open) => open("scheduled", { ...ran, path: "/coming-up/schedule-1" }),
   "a scheduled task being set": async (page, open) => { await open("scheduled", { ...ran, path: "/coming-up" }); await button(page, "Add a scheduled task").click(); await page.getByLabel("Let Fenir act").check() },
   "what a bot does with what came of one": (_, open) => open("scheduled", { ...ran, path: "/chat/chat-1" }),
+  "Keyboard shortcuts": (_, open) => open("sign-in", { ...inside, path: "/settings/keys" }),
+  "the search": async (page, open) => { await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" }); await box(page).waitFor(); await page.keyboard.press("Control+k"); await page.getByRole("searchbox").fill("s"); await page.getByRole("dialog", { name: "Search" }).getByRole("link").first().waitFor() },
   "Look": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/look" }); await page.getByRole("radio", { name: "Your own" }).click(); await page.getByText("Share this theme").click() },
 }
 

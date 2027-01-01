@@ -300,6 +300,12 @@ export const behaviors: Record<string, Behavior> = {
   "app.tabs": {
     promise: "On a computer, several chats can be open in tabs and beside each other, each with its own message box. Loading the page again brings them back, and nobody who signs in after sees them.",
   },
+  "app.back": {
+    promise: "Back, by a mouse's button, a key or a phone's gesture, closes what was opened last, such as a picture, a menu, the search or a panel, and then leads to the page before. Forward leads there again, and what was being written in a message box or for a new task stays.",
+  },
+  "app.keys": {
+    promise: "On a computer, keys search the chats, bots and pages by their names, start a new session, and open the next bot and the settings, and the settings list them all.",
+  },
   "app.colors": {
     promise: "Each person picks the colors they see, and the words stay readable in all of them.",
   },
