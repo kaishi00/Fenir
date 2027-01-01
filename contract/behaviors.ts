@@ -138,7 +138,7 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "web.read": {
-    promise: "A bot reads a page that the person links to or a search found, and never opens an address inside the home.",
+    promise: "A bot reads any public page, also at an address that it works out, and never opens one inside the home. After it read what others wrote, an address that carries something from its memories or the person's files is opened only on a site that the person named.",
     joined: true,
   },
   "web.picture": {

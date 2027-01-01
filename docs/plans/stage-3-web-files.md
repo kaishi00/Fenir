@@ -182,7 +182,8 @@ CREATE TABLE pieces (
 
 `web/open.ts`: one function that takes an address and gives bytes, type and final address. Nothing else on the server opens an address that a model named. Node's own `http` and `https`, with a `lookup` that checks the address it connects to.
 
-- **Which addresses:** ones in the person's own messages of this chat, found by a search of this chat, or linked from a page that this chat read. They have to be the same but for the part after `#`. The person's are looked up in `readable`, not kept apart. The others are in `links`, which belongs to the page or search in `long` that gave them. So they are gone with it, also after a forget.
+- **Which addresses:** any public one, also one that the bot worked out (Eric, 2027-01-01: not by who made the address up, but by where it leads and what it carries). One that the person wrote, or that a search or a page here gave, opens without another look. Any other is looked at by `web/carries.ts` if the chat holds something from a page, a search or another tool that reads outside: it isn't opened if it carries something from a memory, About you or a file that this chat's models got, to a site that the person didn't name here. The bot is told which site, and asks. Once the person names the site, it opens. Something is two telling words of one memory, or all that it has; five of a file close together; an e-mail address, a long number or a code of either. What the person wrote in the chat themselves doesn't count, and what a bot disguises first isn't noticed. A browser's `open` isn't looked at.
+  The given ones are compared but for the part after `#`. The person's are looked up in `readable`, not kept apart. The others are in `links`, which belongs to the page or search in `long` that gave them. So they are gone with it, also after a forget.
 - **Never inside the home:** loopback, private, link-local, shared (100.64.0.0/10), multicast and reserved ranges, for IPv4, IPv6 and IPv4 written as IPv6 (`::ffff:`, 64:ff9b::/96, 2002::/16). Nor Fenir's own names and addresses. The check is on the address that the connection really goes to, and again at each redirect.
 - **The home is where the network says it is, not only those ranges** (Eric, 2026-12-30). Devices at home can have public IPv6 addresses. So these are refused too, looked up anew for each connection, since a VPN can come up at any time:
   1. Every network that the server is attached to: all of `os.networkInterfaces()`, IPv4 and IPv6, with their prefixes.
@@ -201,7 +202,7 @@ CREATE TABLE pieces (
 
 - [x] Each range above, as a number, as a name that leads there, as a redirect, and as a name that gives a good address first and a bad one second. A server that listens there sees no connection.
 - [x] A public IPv4 and a public IPv6 address in a network that the server is attached to, one in another /64 of its /48, one behind another interface, and one in the owner's list: refused, also when the network came up after the server started.
-- [x] An address that the model changed by one letter, or added `?q=` to, is refused.
+- [x] An address that the model worked out is opened. One that carries something from a memory or a file isn't, after a page was read, until the person names the site.
 - [x] 1 KB that unpacks to 1 GB, a page that never ends, and one that sends a byte a second.
 
 ## B2: From a page to text
@@ -260,7 +261,7 @@ A page goes through `long/html.ts` in A5's separate process.
 - Counts for each person and day are on the server without words. There is no limit unless the owner sets one.
 - `Did` gets `{ kind: "web"; searches: { words: string | null }[]; pages: { title: string; address: string }[] }`. The server makes it from what was really done, and `words` has exactly what was sent of a search: the goal and the words for Parallel, the one text for SearXNG. A forget takes out the words of searches, and the titles and addresses, that are about what was forgotten.
 
-**Behaviors:** `web.search`: "A bot can search the web, and the person sees what it searched for and which pages it read." `web.read`: "A bot reads a page that the person links to or a search found, and never opens an address inside the home." `web.outside`: "What a bot read on the web or in a file can't make it save or forget anything without the person." All joined.
+**Behaviors:** `web.search`: "A bot can search the web, and the person sees what it searched for and which pages it read." `web.read`: "A bot reads any public page, also at an address that it works out, and never opens one inside the home. After it read what others wrote, an address that carries something from its memories or the person's files is opened only on a site that the person named." `web.outside`: "What a bot read on the web or in a file can't make it save or forget anything without the person." All joined.
 
 - [x] A gate case for each route, and one person's searches and pages are nowhere in another's.
 - [x] A bot that may not use the web gets a link from the person: nothing is opened, and it says why.

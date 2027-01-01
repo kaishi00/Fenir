@@ -275,7 +275,7 @@ test("a sign-in that ended says so, and one that can't be renewed now is kept", 
     : json({ access_token: `access-secret-${n}`, refresh_token: "refresh-secret", id_token: "id-secret", expires_in: 3600, scope: "chatgpt.tokens.use.direct" }) })
   await signIn()
   expire()
-  await assert.rejects(chatgpt.ask(ana, asks()), (e: any) => e.reason === "failed" && /503/.test(e.message))
+  await assert.rejects(chatgpt.ask(ana, asks()), (e: any) => e.reason === "refused" && e.passes && /503/.test(e.message)) // no model was asked
   assert.equal(chatgpt.signedIn(ana), true)
   status = 400
   await assert.rejects(chatgpt.ask(ana, asks()), because("sign-in-ended"))
