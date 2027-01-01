@@ -109,7 +109,10 @@ test("what an older server doesn't say of a bot, and a face only a newer one kno
   const { personality: _, instructions: __, face: ___, notices: ____, created: _____, ...old } = bot
   assert.deepEqual(parseUpdate({ kind: "bot", bot: old }), { kind: "bot", bot: { ...bot, created: 0 } })
   const seen = (face: unknown) => (parseUpdate({ kind: "bot", bot: { ...bot, face } }) as { bot: Bot }).bot.face
-  assert.deepEqual([seen({ shape: "wolf", color: "ice" }), seen({ shape: "dragon", color: "ice" }), seen({ shape: "wolf", color: "beige" })], [{ shape: "wolf", color: "ice" }, null, null])
+  assert.deepEqual([seen({ shape: "wolf", color: "ice" }), seen({ shape: "dragon", color: "ice" }), seen({ shape: "wolf", color: "beige" }), seen({ shape: "wolf", color: null }), seen({ shape: "letter", color: "beige" })],
+    [{ shape: "wolf", color: "ice" }, null, { shape: "wolf", color: null }, { shape: "wolf", color: null }, { shape: "letter", color: null }])
+  const picture = (p: object) => (parseUpdate({ kind: "bot", bot: { ...bot, picture: { id: "p", moves: false, ...p } } }) as { bot: Bot }).bot.picture
+  assert.deepEqual([picture({ color: "#a9b6ff" }), picture({ color: "red;}" }), picture({})], [{ id: "p", moves: false, color: "#a9b6ff" }, { id: "p", moves: false }, { id: "p", moves: false }])
 })
 
 test("loading older messages doesn't stand for loading the latest", { tags: ["chat.reconnect"] }, () => {

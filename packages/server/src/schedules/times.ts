@@ -2,6 +2,7 @@
 // A clock time that a change to summer time leaves out counts as the one an hour later, and one that comes twice as the first.
 import type { Repeat } from "@fenir/protocol"
 import { Refused } from "../commands.ts"
+import { timesAs } from "../days.ts"
 
 const { Instant, PlainDate, PlainDateTime } = Temporal
 type PlainDate = Temporal.PlainDate
@@ -75,8 +76,9 @@ export function lastBy(w: When, due: number, now: number): { due: number; before
 }
 
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+const moments = timesAs("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })
 /** For models, which write to the person in their own language. */
-export const momentInWords = (ms: number, zone: string): string => `${new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }).format(ms).replace(/[\u202f\u00a0]/g, " ")} (${zone})`
+export const momentInWords = (ms: number, zone: string): string => `${moments(zone, ms).replace(/[\u202f\u00a0]/g, " ")} (${zone})`
 export function repeatInWords(r: Repeat): string {
   const often = r.every === 1 ? `every ${r.unit}` : `every ${r.every} ${r.unit}s`
   const on = r.nth !== undefined ? ` on the ${r.nth < 0 ? "last" : ["first", "second", "third", "fourth"][r.nth - 1]} ${weekdays[r.days![0]! - 1]}` : r.days ? ` on ${r.days.map((d) => weekdays[d - 1]).join(", ")}` : ""

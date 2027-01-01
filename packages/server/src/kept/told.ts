@@ -4,7 +4,9 @@
 import { codeOf, mostInResult, plain, short } from "../long/store.ts"
 import { roomUnknown } from "../tokens.ts"
 import { fits } from "../long/pieces.ts"
+import { isMedia, isVideo } from "@fenir/protocol"
 import type { Db } from "../storage.ts"
+import { withText } from "./types.ts"
 
 const between = (text: string) => `<from-file>\n${text}\n</from-file>`
 const nameOf = (name: string) => `"${short(name, 200)}"`
@@ -21,9 +23,10 @@ export function shares(needs: number[], all: number): number[] {
   return given
 }
 
+const kindOf = (type: string) => (isVideo(type) ? "video" : "sound recording")
 /** The names and codes of the files of a message, for a task that came from it. It reads them itself. Pictures it gets with its first message. */
-export const codesOf = (db: Db, message: string): string[] => db.prepare("SELECT x.name, f.type, l.id FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat JOIN files f ON f.id = x.file LEFT JOIN long l ON l.file = x.file AND l.bot = c.bot AND l.whole = 1 WHERE x.message = ? AND (l.id IS NOT NULL OR f.type LIKE 'image/%') ORDER BY x.nr").all(message)
-  .map((f) => (f.id === null ? `[With it came the picture ${nameOf(f.name as string)}]` : `[With it came the file ${nameOf(f.name as string)}, ${codeOf(f.id as string)}]`))
+export const codesOf = (db: Db, message: string): string[] => db.prepare(`SELECT x.name, f.type, l.id FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat JOIN files f ON f.id = x.file LEFT JOIN long l ON l.file = x.file AND l.bot = c.bot AND l.whole = 1 WHERE x.message = ? AND (l.id IS NOT NULL OR (f.state = 'ready' AND NOT (${withText}))) ORDER BY x.nr`).all(message)
+  .map((f) => (f.id === null ? `[With it came ${isMedia(f.type as string) ? `the ${kindOf(f.type as string)} ${nameOf(f.name as string)}, which you can't hear or watch` : `the picture ${nameOf(f.name as string)}`}]` : `[With it came the file ${nameOf(f.name as string)}, ${codeOf(f.id as string)}]`))
 
 /** Puts what a task can't read with a tool at its first message: the pictures of the messages in this chat that it came from, and what didn't come or isn't there yet. What a forget took from models stays away until that is taken back. In the caller's transaction. */
 export function handOn(db: Db, chat: string, from: string[], to: string): void {
@@ -56,6 +59,7 @@ export function tell(db: Db, chat: string, { reads, room }: { reads: boolean; ro
         db.prepare("UPDATE message_files SET seen = 1 WHERE message = ? AND nr = ?").run(r.message, r.nr)
         continue
       }
+      if (r.state === "ready" && isMedia(r.type)) { put(`${name}: ${isVideo(r.type) ? "a video" : "a sound recording"}. You can't hear or watch it, so say that if they ask what is in it.`); continue }
       if (r.long === null) {
         put(`${name}: ${r.file === null ? "the person deleted it before you got it." : r.state === "failed" ? `you didn't get it. ${r.problem}` : "it hadn't arrived when they wanted an answer."}`)
         continue

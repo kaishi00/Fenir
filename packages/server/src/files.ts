@@ -13,7 +13,7 @@ const types: Record<string, string> = {
 const loose = new Set([".html", ".js", ".css", ".json", ".webmanifest", ".svg", ".txt"])
 /** What an answer of a model holds can't run or load anything, whatever the app does with it. */
 const headers = {
-  "content-security-policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "content-security-policy": "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
 }

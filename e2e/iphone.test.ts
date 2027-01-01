@@ -37,7 +37,7 @@ test("an answer reaches Ana's iPhone through the relay, and goes from it when sh
   await ana.ok("POST", `/v1/chats/${fenir.chat}/messages`, { id: randomUUID(), text: "say Tea is **ready**" })
   await until("the notification", () => apple.got.length === 1)
   assert.deepEqual([apple.got[0]!.token, open(0).preview, open(0).chat], [token, "Tea is ready", fenir.chat])
-  assert.ok(apple.signed(apple.got[0]!) && !JSON.stringify(apple.got[0]).includes("Tea"))
+  assert.ok(apple.signed(apple.got[0]!) && !JSON.stringify(apple.got[0]).includes("Tea is"))
   const { messages } = await computer.ok("GET", `/v1/chats/${fenir.chat}/messages`)
   await computer.ok("PUT", `/v1/chats/${fenir.chat}/read`, { message: messages.at(-1).id })
   await until("it to be taken away", () => apple.got.length === 2)

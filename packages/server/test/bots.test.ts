@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
-import { most, personalities, type Bot, type Message, type Version } from "@fenir/protocol"
+import { most, personalities, shapes, type Bot, type Message, type Version } from "@fenir/protocol"
 import { DatabaseSync } from "node:sqlite"
 import path from "node:path"
 import { folder, until } from "../../runner/test/helpers.ts"
@@ -25,7 +25,7 @@ describe("a person's own bots", { tags: ["bot.make"] }, () => {
   test("one is made once, with what was asked for, and answers as that", async (t) => {
     const { a, ana, fenir } = await setup(t), id = randomUUID()
     await change(a, ana, fenir.id, { model: { ...model, effort: "low" } })
-    const want = { id, name: "  Kiko ", personality: "You are a fox.\r\n\r\n- Be sly.\n", instructions: "Help with the garden.", face: { shape: "fox", color: "amber" } }
+    const want = { id, name: "  Kiko ", personality: "You are a fox.\r\n\r\n- Be sly.\n", instructions: "Help with the garden.", face: { shape: "frog", color: null } }
     const { bot } = await a.ok(ana, "POST", "/v1/bots", want)
     assert.deepEqual({ ...bot, n: 0, chat: "", created: 0 }, { id, n: 0, name: "Kiko", model: { ...model, effort: "low" }, chat: "", created: 0, personality: "You are a fox.\n\n- Be sly.", instructions: "Help with the garden.", face: want.face, notices: true, web: true, browser: false, commands: "contained", administers: false })
     await change(a, ana, id, { name: "Kiki" })
@@ -42,7 +42,7 @@ describe("a person's own bots", { tags: ["bot.make"] }, () => {
   test("what isn't valid is refused, and changes nothing", async (t) => {
     const { a, ana, fenir } = await setup(t), make = (o: object) => a.call(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Kiko", ...o })
     for (const [o, status] of [[{ name: " " }, 409], [{ name: "a\nb" }, 409], [{ name: "x".repeat(41) }, 409], [{ name: undefined }, 400], [{ personality: "x".repeat(most.personality + 1) }, 409], [{ instructions: "x".repeat(most.instructions + 1) }, 409],
-      [{ face: { shape: "dragon", color: "ice" } }, 400], [{ face: { shape: "wolf" } }, 400], [{ notices: 1 }, 400], [{ id: "../up" }, 400]] as const) {
+      [{ face: { shape: "dragon", color: "ice" } }, 400], [{ face: { shape: "wolf" } }, 400], [{ face: { shape: "fox", color: "amber" } }, 400], [{ notices: 1 }, 400], [{ id: "../up" }, 400]] as const) {
       assert.equal((await make(o)).status, status, JSON.stringify(o).slice(0, 60))
       if (!("id" in o)) assert.equal((await a.call(ana, "PATCH", `/v1/bots/${fenir.id}`, o)).status, "name" in o && o.name === undefined ? 400 : status, JSON.stringify(o).slice(0, 60))
     }
@@ -54,7 +54,7 @@ describe("a person's own bots", { tags: ["bot.make"] }, () => {
     await change(a, ana, fenir.id, { model })
     for (const chat of [fenir.chat, session, other.chat]) await told(a, ana, chat)
     const bot = await change(a, ana, fenir.id, { personality: "Talk like a pirate.", instructions: "Plan the boat." })
-    assert.deepEqual([bot.personality, bot.instructions, bot.model, bot.face], ["Talk like a pirate.", "Plan the boat.", { ...model }, { shape: "wolf", color: "blue" }])
+    assert.deepEqual([bot.personality, bot.instructions, bot.model, bot.face], ["Talk like a pirate.", "Plan the boat.", { ...model }, { shape: "wolf", color: null }])
     for (const chat of [fenir.chat, session]) {
       const system = await told(a, ana, chat)
       assert.deepEqual([count(system, "Talk like a pirate."), count(system, "Plan the boat."), count(system, "You are calm")], [1, 1, 0])
@@ -199,6 +199,19 @@ describe("a bot's personality", { tags: ["bot.personality"] }, () => {
     db.exec(spaceSteps[step]!.sql)
     assert.deepEqual(db.prepare("SELECT n, personality, shape, notices FROM bots").all().map((r) => Object.values(r)), [[8, personalities[0].text, "wolf", 1], [9, "", null, 1]])
     assert.equal(db.prepare("SELECT n FROM counter").get()!.n, 9)
+    db.close()
+  })
+
+  test("a flat shape from before becomes the nearest drawn face, a letter keeps its color, and apps hear of it", (t) => {
+    const db = new DatabaseSync(path.join(folder(t), "old.db")), step = spaceSteps.findIndex((s) => s.name === "drawn-faces"), before = ["wolf", "fox", "cat", "owl", "bear", "hare", "fish", "leaf", "flame", "moon", "peak"]
+    for (const s of spaceSteps.slice(0, step)) db.exec(s.sql)
+    for (const [i, shape] of [...before, "letter", null].entries()) db.prepare("INSERT INTO bots (id, n, name, created, shape, color) VALUES (?, 1, 'Kiko', 1, ?, ?)").run(`b${i}`, shape, shape && "amber")
+    db.exec("UPDATE counter SET n = 7")
+    db.exec(spaceSteps[step]!.sql)
+    const all = db.prepare("SELECT n, shape, color FROM bots ORDER BY rowid").all() as { n: number; shape: string | null; color: string | null }[]
+    assert.ok(all.slice(0, before.length).every((b) => (shapes as readonly (string | null)[]).includes(b.shape) && b.shape !== "letter" && b.color === null), JSON.stringify(all))
+    assert.deepEqual(all.slice(before.length).map((b) => [b.n, b.shape, b.color]), [[1, "letter", "amber"], [1, null, null]])
+    assert.deepEqual([all.slice(0, before.length).map((b) => b.n), db.prepare("SELECT n FROM counter").get()!.n], [before.map((_, i) => 8 + i), 7 + before.length])
     db.close()
   })
 

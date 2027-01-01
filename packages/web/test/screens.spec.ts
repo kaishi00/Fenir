@@ -1,10 +1,13 @@
 // What holds on every screen: it fits, it works without a mouse, and a screen reader can use it.
+import path from "node:path"
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
 import * as drawn from "./drawn.ts"
 import { browser } from "./notify-browser.ts"
 import { painted } from "../../../e2e/paint.ts"
+import * as recordings from "./recordings.ts"
 import { blind, button, expect, invite, password, secret, settings, signIn, taken, test, tab, signOut } from "./app.ts"
+import { newer } from "./updates.ts"
 import { switched, watched, type Open } from "./browsing.ts"
 
 const inside = { after: "PUT /v1/me/password", signedIn: true }
@@ -36,6 +39,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "what a bot asks first": async (page, open) => { const s = await switched(page, open); s.asks(); await page.getByRole("group", { name: /asks first$/ }).waitFor() },
   "a new bot": (_, open) => open("own-bots", { signedIn: true, path: "/bot/new" }),
   "a bot's personality and face": async (page, open) => { await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-2 #2", path: "/chat/chat-2" }); await button(page, "Profile").click(); await page.getByRole("button", { name: /^What it’s for/ }).click(); await button(page, "Older versions").click(); await page.getByRole("button", { name: /^Change .* face$/ }).click(); await page.getByRole("textbox", { name: "What it’s for" }).fill("Something else") },
+  "a bot's own picture": async (page, open) => { await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-2 #2", path: "/chat/chat-2" }); await button(page, "Profile").click(); await page.getByRole("button", { name: /^Change Kiki’s face/ }).click(); await page.locator(".own-face input").setInputFiles(path.join(import.meta.dirname, "pictures", "video.webm")); await page.getByRole("slider", { name: "Begins at" }).waitFor() },
   "deleting a bot": async (page, open) => { await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-2 #2", path: "/chat/chat-2" }); await button(page, "Profile").click(); await button(page, "Delete Kiki").click() },
   "a bot's suggestion": async (page, open) => { await open("profile", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/chat/chat-2" }); await page.getByRole("group", { name: /suggestion$/ }).getByRole("button", { name: "Edit" }).click() },
   "About you": async (page, open) => { await open("profile", { signedIn: true, after: "PUT /v1/profile", path: "/settings/about" }); await button(page, "Older versions").click(); await page.getByRole("textbox", { name: "About you" }).fill("Something else") },
@@ -46,6 +50,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "what a bot forgot in a chat": async (page, open) => { await open("forget", { signedIn: true, after: "POST /v1/chats/chat-2/messages #5", path: "/chat/chat-2" }); await button(page, "Undo: forgetting this").waitFor() },
   "files in the message box": async (page, open) => { await open("files", { signedIn: true, after: "POST /v1/chats/chat-2/messages #1", path: "/chat/chat-2" }); await page.route("**/bytes?at=0", async (r) => (r.request().postData()?.startsWith("MZ") ? r.fallback() : new Promise(() => {}))); await page.locator("input[type=file]").setInputFiles([{ name: "setup.exe", mimeType: "", buffer: Buffer.from("MZ\0\0\0 a program") }]); await page.getByText(/^Fenir can't read/).waitFor(); await page.route("**/v1/files", (r) => r.abort()); await page.locator("input[type=file]").setInputFiles([{ name: "A long name of a file with everything about the garden in it.txt", mimeType: "", buffer: Buffer.from("Beans") }]); await page.getByText("Sending, 0%").waitFor() },
   "files in messages": async (page, open) => { const server = await open("files", { signedIn: true, after: "DELETE /v1/files/file-3", path: "/chat/chat-2" }); await page.getByText("Deleted").waitFor(); server.tell({ kind: "message", message: { id: "late", chat: "chat-2", n: 100, created: 1767704620000, text: "And these?", from: "person", files: [{ id: "f-1", name: "plan.txt", type: null, size: 9_300_000, state: "arriving" }, { id: "f-2", name: "letter.txt", type: null, size: 900, state: "failed", problem: "Not all of it arrived. Add the file again." }, { id: "f-3", name: "book.txt", type: "text/plain", size: 2_300_000, state: "ready", part: { tokens: 3000, of: 12_400 } }] } }); await page.getByText("plan.txt").waitFor() },
+  "sound and video in a message": async (page, open) => { await recordings.say(page, await open("files", { signedIn: true, after: "POST /v1/chats", path: "/chat/chat-2" })); await page.getByText("This browser couldn’t play it.").waitFor() },
   "a picture in a message": async (page, open) => { await open("pictures", { signedIn: true, after: "GET /v1/files", path: "/chat/chat-2" }); await button(page, "Open IMG_2041.HEIC").locator("img").waitFor() },
   "a picture, large": async (page, open) => { await open("pictures", { signedIn: true, after: "GET /v1/files", path: "/chat/chat-2" }); await button(page, "Open IMG_2041.HEIC").locator("img").waitFor(); await button(page, "Open IMG_2041.HEIC").click(); await page.getByRole("dialog").waitFor(); await page.waitForTimeout(350) },
   "a picture for a model that can’t see": async (page, open) => { await open("pictures", { signedIn: true, after: "POST /v1/chats", path: "/chat/chat-2" }); await blind(page); await taken(page); await page.locator("input[type=file]").setInputFiles({ name: "bean.png", mimeType: "", buffer: painted(900, 600) }); await page.getByText(/can’t see pictures/).waitFor() },
@@ -80,6 +85,15 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
       server.tell({ kind: "message", message: { id: `message-9${i}`, chat: c.id, n: 9100 + i, created: 1767604500000, text: "", from: "model", model: { account: "account-1", model: "stand-in" }, state: "writing", did: [{ kind: "approval", id: `approval-${i}`, of: "command", value: "git push origin a-branch-with-a-long-name", title: "Sends the fix to GitHub.", may: ["once", "chat", "always"], answer: "open" }] } } as never, { kind: "chat", chat: { ...c, n: 9200 + i, doing: "asks" } } as never)
     await expect(page.getByRole("article")).toHaveCount(2)
   },
+  "a task beside its chat": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-2" }); await page.getByRole("link", { name: "Open the task" }).first().click(); await expect(page.getByText("Done", { exact: true }).last()).toBeVisible() },
+  "a task beside Home": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }); await page.getByRole("link", { name: /Find a plumber/ }).click(); await expect(page.getByText("Needs you", { exact: true }).last()).toBeVisible() },
+  "two chats beside each other": async (page, open) => {
+    await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" })
+    if (page.viewportSize()!.width <= 760) return // there is one thing at a time
+    await page.getByRole("link", { name: /^Fenir/ }).click({ modifiers: ["ControlOrMeta"] })
+    await button(page, "Open something beside this").click()
+    await page.getByRole("menuitem", { name: "Home" }).click()
+  },
   "Home with tasks": (_, open) => open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }),
   "messages that wait": async (page, open) => {
     const server = await open("while-working", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/chat/chat-2" })
@@ -110,6 +124,8 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "Web": async (page, open) => { await open("web", { signedIn: true, after: "PUT /v1/web #7", path: "/settings/web" }); await button(page, "Change Firecrawl").click(); await button(page, "Change the limit").click(); await button(page, "Add a network").click() },
   "what was looked up for an answer": async (page, open) => { await open("web", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }); await button(page, "Searched once, read one page").click() },
   "a bot that asks before it changes what it remembers": async (page, open) => { await open("web", { signedIn: true, after: "POST /v1/chats/chat-2/messages #3", path: "/chat/chat-2" }); await page.getByRole("group", { name: /asks to change/ }).waitFor() },
+  "Updates": async (page, open) => { await newer(page, { asked: true, waits: "work", work: { tasks: 8, answers: 1, commands: 0, browsers: 0 } }); await open("sign-in", { ...inside, path: "/settings/updates" }); await button(page, "Change the hours and how long copies stay").click() },
+  "an update that went back": async (page, open) => { await newer(page, { failed: "back" }); await open("sign-in", { ...inside, path: "/settings/updates" }); await expect(page.getByText("didn’t start")).toBeVisible() },
   "Tokens": async (page, open) => { await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12)); await open("tokens", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/settings/tokens" }); await page.getByRole("slider").press("ArrowLeft") },
   "People": async (page, open) => { await open("invite-and-join", { signedIn: true, path: "/settings/people" }); await invite(page, "Ben"); await button(page, "Invite someone").click() },
   "Home with what is coming up": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/schedules/schedule-2/answer" }),
@@ -341,6 +357,21 @@ test("in a narrow chat beside a panel, what its header says stays clear of its b
   }
 })
 
+test("a window that gets narrower or wider keeps the focus in the settings", async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "its width stays")
+  const wide = page.viewportSize()!, narrow = { width: 500, height: wide.height }, look = page.getByRole("link", { name: "Appearance" })
+  await open("sign-in", { ...inside, path: "/settings" })
+  await page.locator(".set-page").getByRole("textbox").first().focus()
+  await page.setViewportSize(narrow)
+  await expect(page.getByRole("link", { name: "About you" })).toBeFocused()
+  await page.setViewportSize(wide)
+  await look.click()
+  await look.focus()
+  await page.setViewportSize(narrow)
+  await expect(page.getByRole("link", { name: "Back to the settings" })).toBeFocused()
+  await page.setViewportSize(wide)
+  await expect(look).toBeFocused()
+})
 test("where only the list or one of the settings fits, the focus goes along, and only what is there is the chosen one", async ({ page, open }, { project }) => {
   await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/settings" })
   if (project.name === "computer") {

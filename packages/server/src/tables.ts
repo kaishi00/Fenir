@@ -1,6 +1,7 @@
 // The tables of every database, as steps. Each runs once per database, in order,
 // inside a transaction, and the table `steps` says which have run. A step that
-// was merged never changes: a new one goes at the end.
+// was merged never changes: a new one goes at the end. What is saved can also get another meaning that an older Fenir
+// would read wrongly. Then a step says so too, if need be with no SQL, or going back to that Fenir would keep the data.
 export type Step = { name: string; sql: string }
 
 /** server.db */
@@ -825,6 +826,32 @@ CREATE TABLE notices_shown (device TEXT NOT NULL, place TEXT NOT NULL, notice TE
 ` },
   // `heard`: for a question, the one that asked has the answer. `gone`: what a task's helpers that were deleted had used. From here on `wakes` can be 2 and 3 too, see `fenirSays` in chats.ts.
   { name: "questions", sql: "ALTER TABLE waits ADD COLUMN heard INTEGER NOT NULL DEFAULT 0; ALTER TABLE tasks ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;" },
+  // A bot's own picture, made small by the app: one that stands still, and one that moves if the person gave a GIF or a video. `id`: which one it is. `bot_picture_changes`: every time one was given or taken away, by the ID that the app gave it, so that none is done twice.
+  { name: "bot-pictures", sql: `
+CREATE TABLE bot_pictures (bot TEXT PRIMARY KEY REFERENCES bots ON DELETE CASCADE, id TEXT NOT NULL, still BLOB NOT NULL, moving BLOB) STRICT;
+CREATE TABLE bot_picture_changes (bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, id TEXT NOT NULL, PRIMARY KEY (bot, id)) STRICT, WITHOUT ROWID;
+` },
+  // From here on the `type` of a file can be of sound or video, which has no text. An older Fenir would look for one.
+  { name: "sound-and-video", sql: "" },
+  // The drawn faces took the place of the flat shapes. Each brings its own color, so what there was becomes the nearest one without.
+  { name: "drawn-faces", sql: `
+UPDATE bots SET color = NULL, shape = CASE shape WHEN 'fox' THEN 'cat' WHEN 'owl' THEN 'ghost' WHEN 'bear' THEN 'cabin' WHEN 'hare' THEN 'frog' WHEN 'fish' THEN 'octopus'
+  WHEN 'leaf' THEN 'cactus' WHEN 'flame' THEN 'volcano' WHEN 'peak' THEN 'lighthouse' ELSE shape END WHERE shape <> 'letter';
+UPDATE bots SET n = (SELECT n FROM counter) + (SELECT count(*) FROM bots b WHERE b.shape <> 'letter' AND b.rowid <= bots.rowid) WHERE shape <> 'letter';
+UPDATE counter SET n = n + (SELECT count(*) FROM bots WHERE shape <> 'letter');
+` },
+  // The strongest color of a bot's own picture. Null: an app that doesn't say gave it.
+  { name: "picture-colors", sql: "ALTER TABLE bot_pictures ADD COLUMN color TEXT" },
+  // What a bot set while it acted on the result of another one, `parent`. Null once the person changes it, since it is theirs then.
+  // `agreed`: what the person had agreed to, as JSON, where a bot changed it since on a result. `ended`: they paused or canceled it, not a result.
+  { name: "schedule-parents", sql: `
+ALTER TABLE schedules ADD COLUMN parent TEXT REFERENCES schedules ON DELETE SET NULL;
+ALTER TABLE schedules ADD COLUMN agreed TEXT;
+ALTER TABLE schedules ADD COLUMN ended INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX schedules_parent ON schedules (parent) WHERE parent IS NOT NULL;
+` },
+  // After how many failures in a row the person wants a scheduled task paused. 0: never.
+  { name: "schedule-fails", sql: "ALTER TABLE clock ADD COLUMN fails INTEGER NOT NULL DEFAULT 3;" },
   // In `bots`: whether it may administer Fenir. `admin_changes`: what one changed of Fenir's settings, in which answer. `bot`: whose setting, if it is a bot's. `was` and `became`: as they read.
   { name: "administers", sql: `
 ALTER TABLE bots ADD COLUMN administers INTEGER NOT NULL DEFAULT 0;

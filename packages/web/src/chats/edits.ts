@@ -26,13 +26,15 @@ function set(key: Key, e: Edit | undefined): void {
 /** Whoever is here now goes on with their own. */
 export function beginEdits(): void {
   // Whether what was on its way arrived isn't known, and sending it again changes nothing if it did.
-  edits.set(Object.fromEntries(Object.entries(read()).map(([k, e]) => [k, e.how === "saving" ? { ...e, how: "waits" } : e])))
+  // A face that there isn't any more would take away the one that the bot has now.
+  const of = Object.entries(read()).filter(([k, e]) => !(k.endsWith(" face") && e.text && !faceIn(e.text)))
+  edits.set(Object.fromEntries(of.map(([k, e]) => [k, e.how === "saving" ? { ...e, how: "waits" } : e])))
   running.clear()
 }
 export const endEdits = (): void => { edits.set({}); running.clear(); clearTimeout(later) }
 
-export const faceIn = (x: string): Look | null => { const [shape, color] = x.split(" "), s = shapes.find((s) => s === shape), c = faceColors.find((c) => c === color); return s && c ? { shape: s, color: c } : null }
-export const faceAs = (f: Look | null): string => (f ? `${f.shape} ${f.color}` : "")
+export const faceIn = (x: string): Look | null => { const [shape, color] = x.split(" "), s = shapes.find((s) => s === shape), c = faceColors.find((c) => c === color); return s ? { shape: s, color: c ?? null } : null }
+export const faceAs = (f: Look | null): string => (f ? [f.shape, ...(f.color ? [f.color] : [])].join(" ") : "")
 /** Nothing: none of its own. */
 export const modelIn = (x: string): Choice | null => (x ? JSON.parse(x) as Choice : null)
 export const modelAs = (c: Choice | null | undefined): string => (c ? JSON.stringify({ account: c.account, model: c.model, effort: c.effort, fast: c.fast }) : "")

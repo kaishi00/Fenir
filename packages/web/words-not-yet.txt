@@ -3,7 +3,6 @@
 packages/web/src/chats/about.tsx
 packages/web/src/chats/approval.tsx
 packages/web/src/chats/asks.tsx
-packages/web/src/chats/bot.tsx
 packages/web/src/chats/browser.tsx
 packages/web/src/chats/chat.tsx
 packages/web/src/chats/chats.css
@@ -31,7 +30,6 @@ packages/web/src/chats/rich/diagram.tsx
 packages/web/src/chats/rich/diff.ts
 packages/web/src/chats/rich/formula.tsx
 packages/web/src/chats/rich/katex.ts
-packages/web/src/chats/rich/picture.tsx
 packages/web/src/chats/rich/scale.ts
 packages/web/src/chats/rich/table.tsx
 packages/web/src/chats/schedule.tsx
@@ -42,11 +40,6 @@ packages/web/src/chats/texts.tsx
 packages/web/src/chats/tune.tsx
 packages/web/src/chats/waits.tsx
 packages/web/src/chats/watching.ts
-packages/web/src/faces/chooser.tsx
-packages/web/src/faces/files.ts
-packages/web/src/faces/gif.ts
-packages/web/src/faces/make.ts
-packages/web/src/faces/pictures.ts
 packages/web/src/files/files.tsx
 packages/web/src/files/made.tsx
 packages/web/src/files/page.tsx

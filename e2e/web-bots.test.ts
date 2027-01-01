@@ -1,9 +1,11 @@
 // Ana makes a bot in the app, and it is who she says it is in what really goes to the model, with the real server and real browsers.
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
+import path from "node:path"
 import { test, type TestContext } from "node:test"
 import { parseModels } from "@fenir/protocol"
 import { answers, asked, expect, home, house, write, type Page } from "./house.ts"
+import { painted } from "./paint.ts"
 import { provider } from "./provider.ts"
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true })
@@ -35,7 +37,7 @@ test("Ana makes a bot in the app, changes it, and deletes it, and each counts fr
   const { client, enter, last } = await start(t), [page, other] = [await enter("computer"), await enter("computer")]
   await bot(page, "New bot").click()
   await field(page, "Name").fill("Nova")
-  await page.getByRole("radio", { name: "Owl" }).click()
+  await page.getByRole("radio", { name: "Ghost" }).click()
   await field(page, "What it’s for").fill("Help with the greenhouse.")
   await page.getByRole("radio", { name: /^Blank/ }).click()
   await field(page, "Personality, in words").fill("You speak like a lighthouse keeper.")
@@ -190,4 +192,48 @@ test("what Ana forgets on its page is gone from what the model gets in every cha
   await bot(page, "Fenir").click()
   await says(page, "Any music")
   assert.doesNotMatch(JSON.stringify(p.asked.slice(before).map((r) => r.body)), /cello/)
+})
+
+test("a picture that Ana gives a bot is there on her other devices, and stays with her", { tags: ["bot.picture"] }, async (t) => {
+  const { h, client, fenir, enter } = await start(t), [page, phone] = [await enter("computer"), await enter("phone")]
+  const own = (p: Page) => p.locator(".own-picture img").filter({ visible: true }).first(), files = path.join(import.meta.dirname, "..", "packages", "web", "test", "pictures")
+  await bot(page, "Fenir").click()
+  await phone.goto(`${h.base}/chat/${fenir.chat}`)
+  if (!await page.getByRole("button", { name: "Change Fenir’s face" }).isVisible()) await button(page, "Profile").click()
+  await page.getByRole("button", { name: "Change Fenir’s face" }).click()
+  await page.locator(".own-face input[type=file]").setInputFiles(path.join(files, "moving.gif"))
+  await button(page, "Use it").click()
+  await expect(own(page)).toBeVisible()
+  await expect(own(phone)).toBeVisible()
+  const { picture } = (await client.ok("GET", "/v1/bots")).bots[0]
+  assert.equal(picture.moves, true)
+  // What the server gives is what plays: it is a picture that moves, and as wide as it was made.
+  const wide = (moving: boolean) => page.evaluate(async (at) => { const r = await fetch(at); return r.ok ? (await createImageBitmap(await r.blob())).width : r.status }, `/v1/bots/${fenir.id}/picture/${picture.id}${moving ? "?moving=true" : ""}`)
+  assert.deepEqual([await wide(false), await wide(true)], [256, 256])
+
+  // It is kept on the device: there without a server, and gone with whoever signs out.
+  await page.waitForTimeout(1500) // until the page's own copy is saved
+  await page.route("**/picture/**", (r) => r.abort())
+  await page.reload()
+  await expect(own(page)).toBeVisible()
+  await button(phone, "Profile").click()
+  await phone.getByRole("button", { name: "Change Fenir’s face" }).click()
+  await button(phone, "Go back to a drawn face").click()
+  await expect(page.locator(".own-picture")).toHaveCount(0)
+  assert.equal((await client.ok("GET", "/v1/bots")).bots[0].picture, undefined)
+})
+
+test("a new bot begins with the picture that it was given before it was made", { tags: ["bot.picture"] }, async (t) => {
+  const { client, enter } = await start(t), page = await enter("computer")
+  await bot(page, "New bot").click()
+  await page.locator(".own-face input[type=file]").setInputFiles({ name: "Nova.png", mimeType: "image/png", buffer: painted(400, 300) })
+  await button(page, "Use it").click()
+  await expect(page.locator(".make .own-picture img")).toBeVisible()
+  await page.reload()
+  await expect(page.locator(".make .own-picture img")).toBeVisible()
+  await field(page, "Name").fill("Nova")
+  await button(page, "Make Nova").click()
+  await expect(page.getByRole("heading", { level: 1, name: "Nova" })).toBeVisible()
+  await expect(bot(page, "Nova").locator(".own-picture img")).toBeVisible()
+  await expect.poll(async () => (await client.ok("GET", "/v1/bots")).bots.find((b: { name: string }) => b.name === "Nova").picture?.moves).toBe(false)
 })

@@ -1,5 +1,5 @@
 import type { Web } from "@fenir/protocol"
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react"
 import { useUsual, ways } from "../chats/ways.ts"
 import { Icon } from "../icon.tsx"
 import { look } from "../look/look.ts"
@@ -18,11 +18,12 @@ import { Notify } from "./notify.tsx"
 import { People } from "./people.tsx"
 import { lastDays, TokensPage } from "./tokens.tsx"
 import { both, inShort } from "./totals.ts"
+import { UpdatesPage } from "./updates.tsx"
 import { WebPage } from "./web.tsx"
 
 const tabs = places.find((p) => p.id === "settings")!.tabs
 type Id = (typeof tabs)[number]["id"]
-const pages: Record<Id, (p: { me: Me }) => ReactNode> = { about: AboutYou, account: Account, notify: Notify, look: LookPage, writing: Writing, models: ModelsPage, web: WebPage, tokens: TokensPage, people: People }
+const pages: Record<Id, (p: { me: Me }) => ReactNode> = { about: AboutYou, account: Account, notify: Notify, look: LookPage, writing: Writing, models: ModelsPage, web: WebPage, tokens: TokensPage, people: People, updates: UpdatesPage }
 
 /** Whether only one of the two fits, which the styles decide at the same width. */
 function useNarrow(of: React.RefObject<HTMLElement | null>): boolean {
@@ -35,6 +36,7 @@ function useNarrow(of: React.RefObject<HTMLElement | null>): boolean {
   }, [of])
   return narrow
 }
+const shows = (e: Element) => e.getClientRects().length > 0
 /** The list of them, and the one that is open. Where both don't fit, there is only the list until one is picked. */
 export function Settings({ tab, me }: { tab: string | undefined; me: Me }) {
   const all = useRef<HTMLDivElement>(null), page = useRef<HTMLDivElement>(null), was = useRef(tab), narrow = useNarrow(all), shown = tabs.find((t) => t.id === tab) ?? tabs[0]!, Page = pages[shown.id]
@@ -47,7 +49,12 @@ export function Settings({ tab, me }: { tab: string | undefined; me: Me }) {
     if (narrow && (!now || now === document.body || all.current!.parentElement!.contains(now))) (tab ? page.current!.querySelector<HTMLElement>(".set-back") : all.current!.querySelector<HTMLElement>(`[data-tab="${from}"]`))?.focus({ preventScroll: true })
     arrive(page.current)
   }, [tab, narrow])
-  return <div className={`set${tab ? " deep" : ""}`}>
+  // In a window that gets narrower or wider, what had the focus can be in the one that no longer fits. It goes on in the other.
+  const left = (e: FocusEvent<HTMLElement>) => {
+    const part = e.target.closest(".set-back, .set-list, .set-page"), both = e.currentTarget
+    if (part?.isConnected && !shows(part)) requestAnimationFrame(() => { if (document.activeElement === document.body) [...both.querySelectorAll<HTMLElement>(`.set-back, [data-tab="${shown.id}"]`)].find(shows)?.focus({ preventScroll: true }) })
+  }
+  return <div className={`set${tab ? " deep" : ""}`} onBlur={left}>
     <div className="set-list" ref={all}>
       <div className="myself"><span className="person" data-letter={[...me.name][0]} /><div><p className="its-name">{me.name}</p><p className="muted">{roles[me.role]?.() ?? me.role}</p></div></div>
       <nav aria-label={say("Settings", "the page with all of them")}>{[...new Set(tabs.map((t) => t.under))].map((under) => <section key={under}>{under && <h2>{under}</h2>}
@@ -87,6 +94,7 @@ const values: Partial<Record<Id, () => ReactNode>> = {
     if (!most) return null // nothing, or nothing that a provider counted, which is no zero
     return <><i className="spark-line">{days.map((n, i) => <i key={i} style={n ? { height: `${n / most * 100}%` } : { visibility: "hidden" }} />)}</i>{inShort(days.reduce((a, b) => a + b))}</>
   },
+  updates: () => { const s = useList("newer"); return s && (s.owner?.newest ? say("{version} is ready", { version: s.owner.newest }) : s.version) },
   people: () => { const all = useList("people"); return all && (all.length > 4 ? all.length : <i className="initials">{all.map((p) => <span key={p.id} className="person" data-letter={[...p.name][0]} />)}</i>) },
 }
 const services: Record<Web["service"], string> = { parallel: "Parallel", searxng: "SearXNG" }

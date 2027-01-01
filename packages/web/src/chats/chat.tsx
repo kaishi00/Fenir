@@ -4,6 +4,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type R
 import { Icon } from "../icon.tsx"
 import { calm, move, rise } from "../motion.ts"
 import { go, pathOf } from "../places.ts"
+import { keepSpot, spotOf } from "../frame/tabs.ts"
 import { useStore } from "../store.ts"
 import { toNew } from "./back.ts"
 import { InChat } from "./codes.tsx"
@@ -12,16 +13,19 @@ import { plain } from "./split.ts"
 import { Recap } from "./recap.tsx"
 import { Reply, Said, Told, Unanswered, Way } from "./message.tsx"
 import type { Unsent } from "./saves.ts"
-import { app, chatIn, messagesIn, shown, waitsFor } from "./state.ts"
+import { app, chatIn, messagesIn, onScreen, waitsFor } from "./state.ts"
 import { WithIt } from "../files/files.tsx"
 import { putInto } from "../files/uploads.ts"
 import { draft } from "./drafts.ts"
 import { staysOut } from "./ways.ts"
 import { useReading } from "./read.ts"
+import { resize } from "../frame/panels.ts"
 import { firstWord, letGo, sentAt } from "./send.ts"
 import { dayOf, sameDay } from "./when.ts"
 
 const step = 50
+/** Where someone was reading: that message, so far from the top. `top`: the first one that was drawn, `last`: the newest. `fresh`: whether there was something new that they hadn't seen. */
+type Spot = { row: string; y: number; top: string | undefined; last: string | undefined; fresh: boolean }
 /** Whether it was deleted, or was never this person's. */
 export const useGone = (id: string | undefined): boolean => {
   const none = useStore(missing, (m) => id !== undefined && m.includes(id)), deleted = useStore(app, (a) => id !== undefined && a.data.gone.includes(id))
@@ -29,7 +33,8 @@ export const useGone = (id: string | undefined): boolean => {
 }
 type Row = { at: Message | { id: string; created: number; from: "me"; text: string; files: Unsent["files"] }; day: string | undefined }
 
-export function Chat({ id }: { id: string }) {
+/** `beside`: in the panel, and not the page. */
+export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
   const flow = useRef<HTMLDivElement>(null)
   const chat = useStore(app, (a) => chatIn(a, id)), all = useStore(app, (a) => messagesIn(a, id)), bot = useStore(app, (a) => (chat ? a.data.bots[chat.bot] : undefined))
   const unsent = useStore(app, (a) => a.unsent), models = useStore(app, (a) => a.models), next = useStore(app, (a) => a.older[id])
@@ -38,13 +43,13 @@ export function Chat({ id }: { id: string }) {
   const mine = useMemo(() => left.filter((u) => !out.includes(u.id)), [left, out]) // the others stand above the message box
 
   useEffect(() => {
-    shown.chat = id
+    const done = onScreen(id)
     void load(id)
     void details(id)
-    return () => { if (shown.chat === id) shown.chat = undefined }
+    return done
   }, [id])
   useReading(flow, id)
-  const last = all.at(-1), said = all.findLast((m) => m.from !== "fenir" || forBot(m.card))
+  const last = all.at(-1), newest = all.findLast((m) => m.from === "model"), said = all.findLast((m) => m.from !== "fenir" || forBot(m.card))
   const onItsWay = mine.some((u) => u.how !== "refused")
   // Not when `mine` changes: a message leaves it a moment before it is in the chat, and then `last` is still the answer before.
   useEffect(() => { if (last?.from !== "model" || onItsWay) return; if (last.text && sentAt.has(id)) firstWord(id); else if (last.state !== "writing") sentAt.delete(id) }, [id, last?.id, last?.from === "model" && last.state, !last?.text])
@@ -52,7 +57,8 @@ export function Chat({ id }: { id: string }) {
   // More of what is saved first, and then from the server.
   // `top`: the first one drawn. It stays that when new ones come, so that nobody loses the one they are reading.
   // Only once the chat is loaded: one's own message can be there sooner, and what was said before it isn't further up.
-  const [top, setTop] = useState<string>(), [wants, setWants] = useState(false), at = all.findIndex((m) => m.id === top), from = at < 0 ? Math.max(0, all.length - step) : at, up = from > 0 || !!next
+  const [spot] = useState(() => spotOf<Spot>({ id: "chat", chat: id }))
+  const [top, setTop] = useState(spot?.top), [wants, setWants] = useState(false), at = all.findIndex((m) => m.id === top), from = at < 0 ? Math.max(0, all.length - step) : at, up = from > 0 || !!next
   const show = () => setTop(all[Math.max(0, from - step)]!.id), more = () => { if (from > 0) show(); else if (next) { setWants(true); void older(id) } }
   useLayoutEffect(() => {
     if (wants && from > 0) { setWants(false); show() } else if (at < 0 && all.length && next !== undefined) setTop(all[from]!.id)
@@ -61,9 +67,9 @@ export function Chat({ id }: { id: string }) {
   const goal = useStore(target, (t) => (t?.chat === id ? t.message : undefined)), found = goal === undefined ? -1 : all.findIndex((m) => m.id === goal)
   useLayoutEffect(() => { if (found >= 0 && found < from) setTop(all[Math.max(0, found - 5)]!.id) })
   useEffect(() => { if (goal === undefined || found >= 0 || next === undefined) return; if (next) void older(id); else target.set(undefined) }, [goal, found, next, id])
-  const button = useScroll(flow, id, last?.id ?? mine.at(-1)?.id, mine.at(-1)?.id, more, found >= from && found >= 0 ? goal : undefined)
+  const button = useScroll(flow, id, last?.id ?? mine.at(-1)?.id, mine.at(-1)?.id, more, found >= from && found >= 0 ? goal : undefined, spot, all[from]?.id)
 
-  if (gone) return <Gone id={id} unsent={left} bot={chat?.bot} />
+  if (gone) return <Gone id={id} unsent={left} bot={chat?.bot} beside={beside} />
   const writing = all.findLast((m) => m.from === "model" && m.state === "writing")
   const rows: Row[] = [], shownRows = all.slice(from)
   let before = from > 0 ? all[from - 1]!.created : undefined
@@ -91,7 +97,7 @@ export function Chat({ id }: { id: string }) {
       {at.id === since && <p className="note small muted">This chat is longer than the model can read. {bot?.name ?? "Fenir"} answers from the messages below, and you still see everything.</p>}
       {at.id === onward && <Recap key={upto} chat={id} name={bot?.name ?? "Fenir"} />}
       <div className="row" data-row={at.id}>
-        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === said && !mine.length} task={chat && chat.kind === "task"} /> : at.from === "fenir" ? <Told of={at} /> : <Said id={at.id} text={at.text} files={at.files} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
+        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === said && !mine.length} newest={at === newest} task={chat && chat.kind === "task"} /> : at.from === "fenir" ? <Told of={at} /> : <Said id={at.id} text={at.text} files={at.files} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
         {at.from === "person" && writing && at.created > writing.created && <p className="way small muted">{bot?.name ?? "Fenir"} reads this at the next step, or right after this answer</p>}
         {at.from === "me" && <Way of={mine.find((u) => u.id === at.id)!} />}
       </div>
@@ -105,7 +111,7 @@ export function Chat({ id }: { id: string }) {
 /** What Fenir says in between answers nothing. These are there for the bot, and are answered as a person is, so nothing before them can be asked again. */
 const forBot = (card: Card | null) => card !== null && card.kind !== "reminder" && card.kind !== "task" && card.kind !== "limit"
 
-function Gone({ id, unsent, bot }: { id: string; unsent: Unsent[]; bot: string | undefined }) {
+function Gone({ id, unsent, bot, beside }: { id: string; beside: boolean; unsent: Unsent[]; bot: string | undefined }) {
   const from = pathOf({ id: "chat", chat: id }), text = [...unsent.map((u) => u.text), draft(from)].filter((t) => t.trim()).join("\n\n")
   const uploads = useStore(app, (a) => a.uploads), sent = unsent.flatMap((u) => u.files ?? []), files = [...sent, ...uploads.filter((u) => u.where === from)]
   function move() {
@@ -114,7 +120,7 @@ function Gone({ id, unsent, bot }: { id: string; unsent: Unsent[]; bot: string |
     toNew(bot, text, from)
   }
   return <div className="empty"><h2 className="lead">This chat isn’t here</h2><p className="muted">It may have been deleted on another device, or the link is to someone else’s chat.</p>
-    {(text || files.length > 0) && <><p>What you {text ? "wrote" : "added"} here wasn’t sent, and is still on this device:</p>{files.length > 0 && <WithIt files={files.map(({ id, name, size }) => ({ id, name, size }))} />}{text && <p className="said">{text}</p>}<button className="button first" onClick={move}>Put it in a new session</button></>}<button className="button" onClick={() => go({ id: "home" })}>Go to Home</button></div>
+    {(text || files.length > 0) && <><p>What you {text ? "wrote" : "added"} here wasn’t sent, and is still on this device:</p>{files.length > 0 && <WithIt files={files.map(({ id, name, size }) => ({ id, name, size }))} />}{text && <p className="said">{text}</p>}<button className="button first" onClick={move}>Put it in a new session</button></>}{beside ? <button className="button" onClick={() => resize({ open: "" }, false)}>Close the task</button> : <button className="button" onClick={() => go({ id: "home" })}>Go to Home</button>}</div>
 }
 
 /** Says an answer once, when it is finished. What streams isn't said, and neither is what was here already. */
@@ -134,10 +140,13 @@ function Finished({ of: m, name, here }: { of: Extract<Message, { from: "model" 
  * The only one that moves the page. At the end it stays at the end. Anywhere else, what is being read stays
  * where it is, whatever changes above it, and a button says that there is something new.
  */
-function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: string | undefined, sent: string | undefined, more: () => void, goal: string | undefined) {
+function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: string | undefined, sent: string | undefined, more: () => void, goal: string | undefined, spot: Spot | undefined, top: string | undefined) {
+  const first = useRef(top)
+  first.current = top
   const end = useRef(true), reading = useRef<{ row: Element; y: number }>(undefined), was = useRef<{ id: string; last: string | undefined; sent: string | undefined }>(undefined)
-  const [fresh, setFresh] = useState(false), load = useRef(more), dock = useRef<HTMLButtonElement>(null)
+  const [fresh, draw] = useState(false), isFresh = useRef(false), load = useRef(more), dock = useRef<HTMLButtonElement>(null)
   load.current = more
+  const setFresh = (is: boolean) => { isFresh.current = is; draw(is) }
   const scroller = () => flow.current?.closest<HTMLElement>(".scroll")
   const remember = () => {
     const s = scroller()
@@ -145,7 +154,9 @@ function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: str
     const top = s.getBoundingClientRect().top, rows = s.getElementsByClassName("row")
     let low = 0, high = rows.length - 1
     while (low < high) { const mid = (low + high) >> 1; if (rows[mid]!.getBoundingClientRect().bottom > top) high = mid; else low = mid + 1 }
-    reading.current = rows[low] && { row: rows[low]!, y: rows[low]!.getBoundingClientRect().top - top }
+    const row = rows[low] as HTMLElement | undefined, r = row && { row, y: row.getBoundingClientRect().top - top }
+    reading.current = r
+    keepSpot({ id: "chat", chat: id }, !end.current && r?.row.dataset.row ? { row: r.row.dataset.row, y: r.y, top: first.current, last: was.current?.last, fresh: isFresh.current } satisfies Spot : undefined)
   }
   const settle = () => {
     const s = scroller(), r = reading.current
@@ -157,7 +168,12 @@ function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: str
     const s = scroller(), before = was.current?.id === id ? was.current : undefined
     if (!s) return
     was.current = { id, last, sent }
-    if (!before) { end.current = true; setFresh(false) }
+    if (!before) {
+      const row = spot && s.querySelector(`[data-row="${CSS.escape(spot.row)}"]`)
+      end.current = !row
+      if (row) reading.current = { row, y: spot.y }
+      setFresh(!!row && (spot.fresh || spot.last !== last))
+    }
     const mine = !!before && sent !== undefined && sent !== before.sent, top = s.scrollTop
     if (mine) end.current = true
     settle()
@@ -193,7 +209,10 @@ function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: str
     sized.observe(s)
     if (s.firstElementChild) sized.observe(s.firstElementChild)
     s.addEventListener("scroll", scrolled, { passive: true })
-    return () => { sized.disconnect(); s.removeEventListener("scroll", scrolled) }
+    return () => {
+      sized.disconnect()
+      s.removeEventListener("scroll", scrolled)
+    }
   }, [id])
   useLayoutEffect(() => { if (fresh) rise(dock.current) }, [fresh])
   return fresh && <button className="button newer" ref={dock} onClick={() => { const s = scroller(); s?.scrollTo({ top: s.scrollHeight, behavior: calm() ? "auto" : "smooth" }) }}>New messages<Icon name="down" size={16} /></button>

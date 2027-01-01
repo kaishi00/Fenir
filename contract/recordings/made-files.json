@@ -61,7 +61,7 @@
       "instructions": "",
       "face": {
        "shape": "wolf",
-       "color": "blue"
+       "color": null
       },
       "notices": true,
       "web": true,
@@ -1551,6 +1551,12 @@
       "chats": [
        "chat-2"
       ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
+      ],
       "made": {
        "source": "markdown",
        "versions": [
@@ -1580,6 +1586,12 @@
       "chats": [
        "chat-2"
       ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
+      ],
       "made": {
        "source": "page",
        "versions": [
@@ -1602,6 +1614,12 @@
       "state": "ready",
       "chats": [
        "chat-2"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
       ],
       "made": {
        "source": "table",
@@ -1636,6 +1654,12 @@
      "state": "ready",
      "chats": [
       "chat-2"
+     ],
+     "bots": [
+      {
+       "id": "bot-1",
+       "given": false
+      }
      ],
      "made": {
       "source": "markdown",
@@ -1686,6 +1710,12 @@
      "chats": [
       "chat-2"
      ],
+     "bots": [
+      {
+       "id": "bot-1",
+       "given": false
+      }
+     ],
      "made": {
       "source": "markdown",
       "versions": [
@@ -1734,6 +1764,12 @@
      "state": "ready",
      "chats": [
       "chat-2"
+     ],
+     "bots": [
+      {
+       "id": "bot-1",
+       "given": false
+      }
      ],
      "made": {
       "source": "table",
@@ -2183,6 +2219,12 @@
       "chats": [
        "chat-2"
       ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
+      ],
       "made": {
        "source": "page",
        "versions": [
@@ -2205,6 +2247,12 @@
       "state": "ready",
       "chats": [
        "chat-2"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
       ],
       "made": {
        "source": "table",

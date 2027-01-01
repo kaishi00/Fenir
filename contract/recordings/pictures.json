@@ -61,7 +61,7 @@
       "instructions": "",
       "face": {
        "shape": "wolf",
-       "color": "blue"
+       "color": null
       },
       "notices": true,
       "web": true,
@@ -179,7 +179,8 @@
      "has": 0,
      "created": 1767603960000,
      "state": "arriving",
-     "chats": []
+     "chats": [],
+     "bots": []
     }
    }
   },
@@ -299,6 +300,12 @@
      "state": "reading",
      "chats": [
       "chat-2"
+     ],
+     "bots": [
+      {
+       "id": "bot-1",
+       "given": false
+      }
      ]
     }
    }
@@ -432,7 +439,8 @@
      "has": 0,
      "created": 1767604140000,
      "state": "arriving",
-     "chats": []
+     "chats": [],
+     "bots": []
     }
    }
   },
@@ -451,7 +459,8 @@
      "has": 47,
      "created": 1767604140000,
      "state": "reading",
-     "chats": []
+     "chats": [],
+     "bots": []
     }
    }
   },
@@ -822,6 +831,12 @@
       "state": "ready",
       "chats": [
        "chat-2"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
       ]
      }
     ],

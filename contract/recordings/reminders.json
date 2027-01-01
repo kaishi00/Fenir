@@ -61,7 +61,7 @@
       "instructions": "",
       "face": {
        "shape": "wolf",
-       "color": "blue"
+       "color": null
       },
       "notices": true,
       "web": true,
@@ -196,7 +196,8 @@
     "zone": {
      "own": "America/New_York",
      "here": null
-    }
+    },
+    "fails": 3
    }
   },
   {
@@ -633,7 +634,8 @@
     "zone": {
      "own": "America/New_York",
      "here": null
-    }
+    },
+    "fails": 3
    }
   },
   {
@@ -1201,7 +1203,8 @@
     "zone": {
      "own": "America/New_York",
      "here": null
-    }
+    },
+    "fails": 3
    }
   },
   {
@@ -1382,7 +1385,8 @@
     "zone": {
      "own": "America/New_York",
      "here": null
-    }
+    },
+    "fails": 3
    }
   },
   {
@@ -1545,7 +1549,8 @@
     "zone": {
      "own": "America/New_York",
      "here": null
-    }
+    },
+    "fails": 3
    }
   },
   {
@@ -1645,7 +1650,8 @@
     "zone": {
      "own": "America/New_York",
      "here": null
-    }
+    },
+    "fails": 3
    }
   },
   {
@@ -1734,7 +1740,8 @@
     "zone": {
      "own": "America/New_York",
      "here": null
-    }
+    },
+    "fails": 3
    }
   },
   {
@@ -1888,7 +1895,8 @@
     "zone": {
      "own": "America/New_York",
      "here": null
-    }
+    },
+    "fails": 3
    }
   }
  ]

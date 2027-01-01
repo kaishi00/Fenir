@@ -13,10 +13,10 @@ const yes = (x: unknown, what: string): boolean => (typeof x === "boolean" ? x :
 const maybe = <K extends string>(b: Fields, ...names: K[]): { [N in K]?: string } => Object.fromEntries(names.flatMap((n) => (b[n] === undefined ? [] : [[n, text(b[n], n)]]))) as { [N in K]?: string }
 
 function aboutIn(b: Fields): About {
-  const face = b.face === undefined || b.face === null ? b.face : object(b.face, "face")
+  const face = b.face === undefined || b.face === null ? b.face : object(b.face, "face"), shape = face && oneOf(face.shape, "shape", shapes)
   return {
     ...maybe(b, "name", "personality", "instructions"),
-    ...(face === undefined ? {} : { face: face && { shape: oneOf(face.shape, "shape", shapes), color: oneOf(face.color, "color", faceColors) } }),
+    ...(face === undefined ? {} : { face: face && { shape: shape!, color: face.color === null ? null : oneOf(face.color, "color", faceColors) } }),
     ...(b.notices === undefined ? {} : { notices: yes(b.notices, "notices") }),
     ...(b.web === undefined ? {} : { web: yes(b.web, "web") }),
     ...(b.browser === undefined ? {} : { browser: yes(b.browser, "browser") }),
