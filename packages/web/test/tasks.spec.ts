@@ -1,14 +1,14 @@
 // What a chat shows of a task it had done, and the task itself, against what a real server was recorded saying.
 import type { Locator, Page } from "@playwright/test"
-import { button, expect, problem, recording, settings, signOut, test, write } from "./app.ts"
+import { button, expect, problem, recording, settings, signOut, test, write, toTask, limits } from "./app.ts"
 
 test("what came of a task stands in the chat it came from, and leads to the task and what it was asked", { tag: "@task.run" }, async ({ page, open }) => {
   const server = await open("task", { signedIn: true, after: "PUT /v1/chats/chat-2/read", path: "/chat/chat-2" })
-  const report = page.getByRole("article").filter({ has: page.getByRole("link", { name: "Open the task" }) })
+  const report = page.locator(".came-of")
   await expect(report).toHaveCount(1)
   await expect(report).toContainText("Compare boilers")
   await expect(report).toContainText("The first one is cheaper to run.")
-  await report.getByRole("link", { name: "Open the task" }).click()
+  await report.getByRole("link", { name: "Compare boilers" }).click()
   await expect(page).toHaveURL(onPhone(page) ? /\/chat\/chat-3$/ : /\/chat\/chat-2$/) // beside the chat, where there is room
   await expect(page.getByRole("article").filter({ hasText: "The task" }).first()).toContainText("The first one is cheaper to run.")
   expect(server.unknown).toEqual([])
@@ -16,7 +16,8 @@ test("what came of a task stands in the chat it came from, and leads to the task
 
 test("a finished task is saved as a workflow with one press, which asks its bot in the task", { tag: "@skill.save" }, async ({ page, open }) => {
   const server = await open("task", { signedIn: true, after: "PUT /v1/chats/chat-2/read", path: "/chat/chat-2" })
-  await button(page, "Save as workflow: Compare boilers").click()
+  await button(page, "More for “Compare boilers”").click()
+  await page.getByRole("menuitem", { name: "Save as workflow" }).click()
   await expect(page).toHaveURL(onPhone(page) ? /\/chat\/chat-3$/ : /\/chat\/chat-2$/) // beside the chat, where there is room
   await expect(page.getByRole("article").last()).toContainText("/learn") // the stand-in says what it was asked
   expect(server.unknown).toEqual([])
@@ -30,7 +31,7 @@ test("a task whose answer was cut off says how it goes on, and offers nothing th
   let go = () => {}
   const held = new Promise<void>((r) => (go = r))
   await page.route((u) => u.pathname === "/v1/chats/chat-3", async (r) => { await held; await r.fallback() })
-  await page.getByRole("link", { name: "Open the task" }).first().click()
+  await toTask(page).click()
   try {
     await expect(page.getByText("There’s no answer.").last()).toBeVisible()
     await expect(button(page, "Ask again")).toHaveCount(0)
@@ -224,12 +225,14 @@ test("another device's number shows here when it came while the tasks were still
   server.tell({ kind: "changed", what: "tasks" })
   await page.waitForTimeout(300)
   go()
+  await limits(page).click()
   await expect(button(page, "6 at once, change")).toBeVisible()
 })
 
 test("another device's number shows here, and one that ended or went meanwhile isn't open here any more", { tag: ["@task.find", "@task.start"] }, async ({ page, open }) => {
   const server = await open("tasks", beside)
   await theTasks(page).click()
+  await limits(page).click()
   await expect(button(page, "1 at once, change")).toBeVisible()
   await page.route("**/v1/tasks?*", async (r) => { const x = await (await r.fetch()).json(); await r.fulfill({ json: { ...x, atOnce: 6 } }) })
   server.tell({ kind: "changed", what: "tasks" })
@@ -307,6 +310,7 @@ test("what tasks may use is changed for all of them, or has no limit", { tag: "@
   const asked: unknown[] = []
   await page.route("**/v1/tasks/budget", (r) => { asked.push(r.request().postDataJSON()); return asked.length === 3 ? r.fulfill({ status: 409, json: { error: "Not now." } }) : r.fulfill({ json: {} }) })
   await theTasks(page).click()
+  await limits(page).click()
   await button(page, "4 million tokens, change for tasks that belong together").click()
   await page.getByRole("menuitemradio", { name: "No limit" }).click()
   await button(page, "No limit, change for tasks that belong together").click()
@@ -322,6 +326,7 @@ test("what tasks may use is changed for all of them, or has no limit", { tag: "@
 test("a number that changes again while the app asks for it isn't missed", { tag: "@task.start" }, async ({ page, open }) => {
   const server = await open("tasks", beside)
   await theTasks(page).click()
+  await limits(page).click()
   await expect(button(page, "1 at once, change")).toBeVisible()
   let asked = 0, go = () => {}
   const held = new Promise<void>((r) => (go = r))
@@ -456,7 +461,7 @@ test("the keyboard goes on where it was in the panel, and a task that is gone ta
 test("the browser of a task in the panel opens beside the task, which then is the page", { tag: "@task.steer" }, async ({ page, open }) => {
   test.skip(onPhone(page), "a phone shows it as a page")
   const server = await open("tasks", beside), side = page.getByRole("complementary", { name: "Task" })
-  await page.getByRole("link", { name: "Open the task" }).first().click()
+  await toTask(page).click()
   await page.setViewportSize({ width: 700, height: 800 })
   const path = (await side.getByRole("link", { name: "Open it in a tab" }).getAttribute("href"))!, task = path.split("/").at(-1)!
   const [bot, last] = await page.evaluate(async (task) => [(await (await fetch("/v1/bots")).json()).bots[0], (await (await fetch(`/v1/chats/${task}/messages`)).json()).messages.findLast((m: { from: string }) => m.from === "model")], task)
@@ -470,7 +475,7 @@ test("the browser of a task in the panel opens beside the task, which then is th
 test("a task that went from the panel to the page is kept up to date there", { tag: "@task.find" }, async ({ page, open }) => {
   test.skip(onPhone(page), "a phone shows it as a page")
   const server = await open("tasks", beside), side = page.getByRole("complementary", { name: "Task" })
-  await page.getByRole("link", { name: "Open the task" }).first().click()
+  await toTask(page).click()
   await side.getByRole("link", { name: "Open it in a tab" }).click()
   await expect(side).toHaveCount(0)
   // It was in both for a moment, and still counts as shown when the app starts over.
@@ -482,7 +487,7 @@ test("a task that went from the panel to the page is kept up to date there", { t
 test("a task beside the page is gone with whoever signs out, and isn't kept on the device", { tag: "@task.find" }, async ({ page, open }) => {
   test.skip(onPhone(page), "a phone shows it as a page")
   await open("tasks", beside)
-  await page.getByRole("link", { name: "Open the task" }).first().click()
+  await toTask(page).click()
   await expect(page.getByRole("complementary", { name: "Task" })).toBeVisible()
   await page.getByRole("separator", { name: "Width of the panel" }).press("ArrowLeft")
   const kept = await page.evaluate(() => localStorage.getItem("fenir.panels"))

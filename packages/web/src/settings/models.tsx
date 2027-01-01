@@ -2,6 +2,7 @@ import { parseAccount, object, type Account } from "@fenir/protocol"
 import { useId, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { app } from "../chats/state.ts"
+import { Why } from "../chats/why.tsx"
 import { timeOf } from "../chats/when.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import { Icon } from "../icon.tsx"
@@ -9,6 +10,7 @@ import type { Me } from "../me.ts"
 import { useGlide } from "../motion.ts"
 import { ask, NoAnswer, Refused } from "../server.ts"
 import { useStore } from "../store.ts"
+import { say } from "../words.ts"
 import { AddressForm, Adder, offer, unfolds, unknown } from "./adder.tsx"
 import { put, refresh, useList } from "./lists.ts"
 import { Hearing } from "./hearing.tsx"
@@ -27,6 +29,12 @@ function about(a: Account): string {
 }
 const replaced = (a: Account) => put("accounts", (all) => (all.some((x) => x.id === a.id) ? all.map((x) => (x.id === a.id ? a : x)) : [...all, a]))
 
+/** What can go wrong with a plan that others bring, in sight beside its switch. */
+const briefs = {
+  chatgpt: () => say("Others may use their own plan. OpenAI could end a person’s access."),
+  grok: () => say("Others may use their own plan. xAI’s terms don’t mention home servers."),
+}
+
 export function ModelsPage({ me }: { me: Me }) {
   const owner = me.role === "owner", accounts = useList("accounts"), gpt = useList("chatgpt"), grok = useList("grok"), claude = useList("claude"), models = useStore(app, (a) => a.models)
   const rows = useRef<HTMLUListElement>(null), opener = useRef<HTMLButtonElement>(null)
@@ -42,7 +50,7 @@ export function ModelsPage({ me }: { me: Me }) {
 
   return <>
     <section className="part">
-      <p className="muted">{!none ? "Who can answer you." : models && !models.models.length && !models.loading.length ? "Nobody can answer you yet. Add the first one." : "None of your own yet."}</p>
+      {none && <p className="muted">{models && !models.models.length && !models.loading.length ? "Nobody can answer you yet. Add the first one." : "None of your own yet."}</p>}
       {accounts || planIn || claude?.signedIn ? <ul className="lines" ref={rows}>
         {plans.map(([id, name, plan]) => plan?.signedIn && <Line key={id} id={id} name={`${name} plan`} what={plan.allowed ? "Signed in. Only your own chats can use it." : "Signed in, but plans of your own are turned off here."} state={plan.allowed ? "" : "Turned off"} why={why(id)} open={open === id} onOpen={change}>
           <Remove name={`your ${name} plan`} verb="Sign out" path={`/v1/${id}`} onGone={(x) => { put(id, (p) => ({ ...p, signedIn: false })); const { note } = object(x, "answer"); gone(typeof note === "string" ? note : `You’re signed out of ${name}.`) }} />
@@ -70,9 +78,9 @@ export function ModelsPage({ me }: { me: Me }) {
       <Said>{said}</Said>
     </section>
     <Beside />
-    {owner && (gpt || grok || claude) && <section className="part"><h2>Plans that people pay for themselves</h2>
-      {plans.map(([id, name, plan]) => plan && <Allow key={id} name={`Others may use their own ${name} plan`} note={plan.note} on={plan.others} path={`/v1/${id}/others`} onLost={() => refresh(id)} onDone={(on) => put(id, (p) => ({ ...p, others: on }))} />)}
-      {claude && <Allow name="People here may use their own Claude plan" note={claude.note} on={claude.on} path="/v1/claude/plans" onLost={() => refresh("claude")} onDone={(on) => put("claude", (c) => ({ ...c, on }))} />}
+    {owner && (gpt || grok || claude) && <section className="part"><h2>{say("People’s own plans")}</h2>
+      {plans.map(([id, name, plan]) => plan && <Allow key={id} name={name} brief={briefs[id]()} note={plan.note} on={plan.others} path={`/v1/${id}/others`} onLost={() => refresh(id)} onDone={(on) => put(id, (p) => ({ ...p, others: on }))} />)}
+      {claude && <Allow name="Claude" brief={say("It runs in Claude Code, Anthropic’s own program. Anthropic could end a person’s access.")} note={claude.note} on={claude.on} path="/v1/claude/plans" onLost={() => refresh("claude")} onDone={(on) => put("claude", (c) => ({ ...c, on }))} />}
     </section>}
     {owner && <Meaning />}
     {owner && <Hearing />}
@@ -124,7 +132,7 @@ function Remove({ name, shared = false, verb, path, onGone }: { name: string; sh
 }
 
 /** A switch that the owner turns for everyone, with what the server says about the risk. `trying`: said while it is being turned on, if that takes a moment. */
-export function Allow({ name, note, on: was, path, trying, onLost, onDone, body = (on) => ({ on }) }: { /** What is sent, if not only `on`. */ body?: (on: boolean) => Record<string, unknown>; trying?: string; name: string; note: string; on: boolean; path: string; onLost: () => void; onDone: (on: boolean) => void }) {
+export function Allow({ name, note, brief, on: was, path, trying, onLost, onDone, body = (on) => ({ on }) }: { /** What is sent, if not only `on`. */ body?: (on: boolean) => Record<string, unknown>; trying?: string; /** In place of `note`, which then opens beside the name. */ brief?: string; name: string; note: string; on: boolean; path: string; onLost: () => void; onDone: (on: boolean) => void }) {
   const [asked, setAsked] = useState<boolean>(), [problem, setProblem] = useState(""), on = asked ?? was, id = useId()
   async function turn() {
     if (asked !== undefined) return
@@ -132,8 +140,9 @@ export function Allow({ name, note, on: was, path, trying, onLost, onDone, body 
     setProblem("")
     try { await ask("PUT", path, body(!on)); onDone(!on) } catch (e) { if (e instanceof NoAnswer) onLost(); setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? "Whether it changed isn’t known yet." : "It stays as it was."}`) } finally { setAsked(undefined) }
   }
-  return <div><div className="turn"><div><b id={id}>{name}</b><p className="small muted">{note.split(/(https:\/\/\S*[^\s.,])/).map((x, i) => (i % 2 ? <a key={i} className="text-button" href={x} target="_blank" rel="noopener noreferrer">{new URL(x).hostname}</a> : x))}</p></div>
-      <button className="switch" role="switch" aria-checked={on} aria-disabled={asked !== undefined} aria-labelledby={id} onClick={() => void turn()} /></div>
+  const all = note.split(/(https:\/\/\S*[^\s.,])/).map((x, i) => (i % 2 ? <a key={i} className="text-button" href={x} target="_blank" rel="noopener noreferrer">{new URL(x).hostname}</a> : x))
+  return <div><div className="turn"><div><div className="with-why"><b id={id}>{name}</b>{brief !== undefined && <Why about={name}>{all}</Why>}</div><p className="small muted" id={`${id}more`}>{brief ?? all}</p></div>
+      <button className="switch" role="switch" aria-checked={on} aria-disabled={asked !== undefined} aria-labelledby={id} aria-describedby={`${id}more`} onClick={() => void turn()} /></div>
     {trying && <p className="small muted" role="status">{asked ? trying : ""}</p>}
     <p className="problem" role="alert">{problem}</p></div>
 }

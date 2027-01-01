@@ -163,7 +163,7 @@ test("the owner decides whether others may use plans of their own", async ({ pag
   let answers = false
   await page.route("**/v1/chatgpt/others", (r) => { asked.push(r.request().postDataJSON()); return answers ? r.fulfill({ json: {} }) : r.abort() })
   await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/models" })
-  const others = page.getByRole("switch", { name: "Others may use their own ChatGPT plan" })
+  const others = page.getByRole("switch", { name: "ChatGPT", exact: true })
   await others.click()
   await expect(page.getByText("Whether it changed isn’t known yet.")).toBeVisible()
   await expect(others).not.toBeChecked()
@@ -181,8 +181,9 @@ test("a Claude plan is signed in to in Claude Code's own words, once the owner a
   const offers = page.getByRole("button", { name: /^Claude plan/ })
   await expect(page.getByRole("button", { name: /^ChatGPT plan/ })).toBeVisible()
   await expect(offers).toHaveCount(0)
+  await button(page, "More about “Claude”").click()
   await expect(page.getByRole("link", { name: "code.claude.com" })).toHaveAttribute("href", "https://code.claude.com/docs/en/legal-and-compliance")
-  await page.getByRole("switch", { name: "People here may use their own Claude plan" }).click()
+  await page.getByRole("switch", { name: "Claude", exact: true }).click()
   await offers.click()
   const first = "If the browser didn't open, visit:\nhttps://claude.example/authorize?state=1\nPaste code here if prompted > ", typed: string[] = []
   await page.route("**/v1/claude/sign-in", (r) => r.fulfill({ json: { id: "s1", said: r.request().method() === "GET" ? `${first}\nOne more line.` : first, open: true, signedIn: false } }))
@@ -251,7 +252,7 @@ test("search by meaning says how large it is, how far it is, and why it isn't th
   await open("sign-in", { signedIn: true, after: "GET /v1/bots", path: "/settings/models" })
   const meaning = page.getByRole("switch", { name: "Find memories by meaning" })
   await expect(meaning).not.toBeChecked()
-  await expect(page.getByText("a download of 173 MB")).toBeVisible()
+  await expect(page.getByText("A download of 173 MB")).toBeVisible()
   await meaning.click()
   await expect(meaning).toBeChecked()
   await expect(page.getByText("Downloading, 12 of 173 MB.")).toBeVisible()
@@ -269,7 +270,7 @@ test("search by meaning says how large it is, how far it is, and why it isn't th
 
 test("the work beside the chats gets a model of its own, and goes back to each chat's", async ({ page, open }) => {
   const server = await open("reader", { signedIn: true, after: "POST /v1/accounts", path: "/settings/models" })
-  const part = page.locator("section").filter({ has: page.getByRole("heading", { name: "Work beside your chats" }) }), again = button(page, "Use each chat’s own model again")
+  const part = page.locator("section").filter({ has: page.getByRole("heading", { name: "Model for summaries and memory" }) }), again = button(page, "Use each chat’s own model again")
   await part.getByRole("button", { name: "Each chat’s own model, model" }).click()
   const picker = page.getByRole("dialog", { name: "Model" })
   await picker.getByRole("textbox").fill("gpt-5.5")
@@ -298,7 +299,7 @@ test("the work beside the chats gets a model of its own, and goes back to each c
 
 test("the last model that was picked for that work counts, also if one before it failed or an answer is lost", async ({ page, open }) => {
   const server = await open("reader", { signedIn: true, after: "POST /v1/accounts", path: "/settings/models" }), go = Promise.withResolvers<void>()
-  const part = page.locator("section").filter({ has: page.getByRole("heading", { name: "Work beside your chats" }) }), picker = page.getByRole("dialog", { name: "Model" })
+  const part = page.locator("section").filter({ has: page.getByRole("heading", { name: "Model for summaries and memory" }) }), picker = page.getByRole("dialog", { name: "Model" })
   let failed = 0
   const pick = async (model: string) => {
     await part.getByRole("button", { name: "Each chat’s own model, model" }).click()
@@ -343,5 +344,5 @@ test("a Grok plan is signed in to with a code on xAI's page, and goes on by itse
   signedIn = true
   await expect(page.getByText("You’re signed in to your Grok plan.")).toBeVisible()
   await expect(page.getByRole("listitem").filter({ hasText: "Grok plan" })).toContainText("Only your own chats can use it.")
-  await expect(page.getByRole("switch", { name: "Others may use their own Grok plan" })).toBeChecked()
+  await expect(page.getByRole("switch", { name: "Grok", exact: true })).toBeChecked()
 })
