@@ -56,18 +56,24 @@ function pieceOf(text: string, bytes: number): string {
   const to = at.index > half ? at.index + 1 : space.index > half ? space.index + 1 : some.length
   return some.slice(0, to)
 }
-/** What wasn't read yet in these chats, the oldest first, as much as so many tokens hold. `from`: only the rest of that one message. */
-export function unread(db: Db, chats: string[], tokens: number, from?: From): Unread {
+/** What is around one message in a request, in bytes, beside the end of the answer before it. */
+const around = 120
+/** How much of the room these take, in tokens. */
+export const sizeIn = (messages: Heard[]) => Math.ceil(messages.reduce((n, m) => n + Buffer.byteLength(m.text) + Buffer.byteLength(m.answer) + around, 0) / 4)
+/** When the last message in these chats was written. */
+export const lastIn = (db: Db, chats: string[]) => (db.prepare("SELECT max(created) AS at FROM messages WHERE chat IN (SELECT value FROM json_each(?))").get(JSON.stringify(chats))!.at ?? 0) as number
+/** What wasn't read yet in these chats, the oldest first, as much as so many tokens hold. `from`: only the rest of that one message. `until`: nothing that was written later. */
+export function unread(db: Db, chats: string[], tokens: number, from?: From, until = Number.MAX_SAFE_INTEGER): Unread {
   const messages: Heard[] = [], last: Upto = new Map(), upto: Upto = new Map(), clean = readable(db)
   let left = tokens * 4, more: From | undefined
   for (const r of db.prepare(`
     SELECT m.id, m.chat, m.created, m.day, m.text, CASE b.outside WHEN 0 THEN b.id END AS answer, CASE b.outside WHEN 0 THEN b.text END AS before FROM messages m JOIN chats c ON c.id = m.chat
-    LEFT JOIN messages b ON b.chat = m.chat AND b.created = (SELECT max(created) FROM messages WHERE chat = m.chat AND created < m.created AND created > c.unheard AND sender = 'model') WHERE c.id IN (SELECT value FROM json_each(?1)) AND m.sender = 'person' AND m.created > c.noticed AND (?2 IS NULL OR m.id = ?2) ORDER BY m.created`).iterate({ 1: JSON.stringify(chats), 2: from?.id ?? null }) as Iterable<Row>) {
+    LEFT JOIN messages b ON b.chat = m.chat AND b.created = (SELECT max(created) FROM messages WHERE chat = m.chat AND created < m.created AND created > c.unheard AND sender = 'model') WHERE c.id IN (SELECT value FROM json_each(?1)) AND m.sender = 'person' AND m.created > c.noticed AND (?2 IS NULL OR m.id = ?2) AND m.created <= ?3 ORDER BY m.created`).iterate({ 1: JSON.stringify(chats), 2: from?.id ?? null, 3: until }) as Iterable<Row>) {
     const whole = plain(withoutSecrets(clean(r.id, r.text))), said = r.before ? plain(withoutSecrets(clean(r.answer!, r.before))).trim() : ""
-    const answer = said.length > before ? `…${said.slice(-before)}` : said, around = Buffer.byteLength(answer) + 120
-    const at = from?.at ?? 0, rest = whole.slice(at), size = Buffer.byteLength(rest) + around
+    const answer = said.length > before ? `…${said.slice(-before)}` : said, beside = Buffer.byteLength(answer) + around
+    const at = from?.at ?? 0, rest = whole.slice(at), size = Buffer.byteLength(rest) + beside
     if (size > left && messages.length) break
-    const some = size > left ? pieceOf(rest, Math.max(200, left - around)) : rest
+    const some = size > left ? pieceOf(rest, Math.max(200, left - beside)) : rest
     last.set(r.chat, r.created)
     if (some.length < rest.length) more = { id: r.id, at: at + some.length }
     else upto.set(r.chat, r.created)

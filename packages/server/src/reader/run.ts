@@ -16,7 +16,7 @@ import { NotFound, transaction, type Access, type Db, type Server } from "../sto
 import { estimate, settle, type How } from "../tokens.ts"
 import { askAfter, askWith, bytesOf, draftOf, parse, transcript, type Beside, type Draft, type Mark } from "./ask.ts"
 import { limitsOf } from "./next.ts"
-import { besideWith, known, notices, noticedIn, noticeSystem, noticeText, read, save, unread, unreadChats, type From, type Unread as Part, type Talk } from "./notice.ts"
+import { besideWith, known, notices, noticedIn, noticeSystem, noticeText, read, save, lastIn, sizeIn, unread, unreadChats, type From, type Unread as Part, type Talk } from "./notice.ts"
 import { mostScoped, scopeSystem, scopesIn, scopeText } from "./scope.ts"
 import { add, exchanges, inUse, older, sizeOf, waiting, type Exchange, type Summary } from "./summaries.ts"
 import { againAfter, dueAt, type Limits } from "./when.ts"
@@ -26,8 +26,8 @@ const day = 24 * 3600_000
 const mostTries = 3
 /** What a model that was chosen to read has room for at least, to be asked for a summary: the last one, all rules and some of the chat. */
 const leastRoom = 10_000
-/** Of what a person said, in tokens, in one request at least. */
-const leastRead = 100
+/** Of one message, in tokens, in one request at least. */
+const leastRead = 50
 
 export interface Reader {
   /** Something changed in this chat, or it is new. It and what else its bot has to read are looked at right after, never at once. */
@@ -146,6 +146,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     const goneOn = db.prepare("SELECT 1 FROM messages WHERE chat IN (SELECT value FROM json_each(?)) AND sender = 'person' AND created > ? LIMIT 1").get(JSON.stringify(chats), r!.started)
     if (r!.state === "lost" && goneOn) return 0
     if (r!.counted === "none" || goneOn) return (r!.ended ?? r!.started) + againAfter(n)
+    if (r!.counted === "final") return (r!.ended ?? r!.started) + n * day // it answered, only not with all of it
     return n > 1 && last[1]!.counted !== "none" ? Infinity : (r!.ended ?? r!.started) + day
   }
 
@@ -226,7 +227,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     /** Saves what was noticed beside it, in messages up to `last`, of which those up to `upto` are whole. If the answer says nothing about that, those messages are read by themselves later. */
     const noticed = (text: string, beside: ReturnType<typeof besideOf>, last: number, upto: number) => {
       const found = beside && notices(db, bot) ? noticedIn(text) : undefined
-      if (!found || !save({ memory, talk }, a, db, bot, { shown: beside!.shown, given: found, last: new Map([[chat, last]]), forgot }, now())) { whole = !beside; return }
+      if (!found || !save({ memory, talk }, a, db, bot, { shown: beside!.shown, given: found, last: new Map([[chat, last]]), forgot }, now())) { if (beside) whole = false; return }
       read(db, new Map([[chat, upto]]))
     }
     /** Saves it, if all that it was made from is still there, and nothing was forgotten since. */
@@ -289,14 +290,16 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
   /** Reads what one request holds, or one message that is too long for that in pieces. Where the answer has no room for all that is worth remembering, it is read in smaller parts. The rest is looked at again right after. */
   async function notice(a: Access, bot: string, news: Unread, signal: AbortSignal): Promise<void> {
     const { db, ref } = news, { room } = limitsOf(db, ref, models.known(a, ref)), rest = estimate(noticeSystem, noticeText([], "", talks(a, bot, room))) + Math.min(1000, Math.floor(room / 16))
-    let from: From | undefined, tokens = Math.max(leastRead, Math.floor(room / 2) - rest), smaller = false
+    // What comes in meanwhile waits until its chat is quiet. And if something is forgotten, where a piece ended isn't right any more.
+    const until = lastIn(db, news.chats), forgot = memory.forgot(a, bot)
+    let from: From | undefined, tokens = Math.max(100, Math.floor(room / 2) - rest), smaller = false
     do {
-      const part = unread(db, news.chats, tokens, from)
-      if (!part.last.size) return
+      const part = unread(db, news.chats, tokens, from, until)
+      if (!part.last.size || memory.forgot(a, bot) !== forgot) return
       if (!part.messages.length) read(db, part.upto) // there is nothing in them that may be sent
       else {
-        const saved = await remember(a, bot, news, part, signal, () => read(db, part.upto)), size = Math.min(tokens, estimate(...part.messages.map((m) => m.text)))
-        if (saved === "cut" && size > leastRead) { tokens = Math.max(leastRead, Math.ceil(size / 2)); smaller = true; continue }
+        const saved = await remember(a, bot, news, part, signal, () => read(db, part.upto)), { messages } = part
+        if (saved === "cut" && (messages.length > 1 || estimate(messages[0]!.text) > leastRead)) { tokens = Math.ceil(Math.min(tokens, sizeIn(messages)) / 2); smaller = true; continue }
         if (saved !== true) return
       }
       from = part.more
