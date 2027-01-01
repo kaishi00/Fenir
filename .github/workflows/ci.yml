@@ -46,9 +46,14 @@ jobs:
       - id: changed
         if: github.event_name == 'push' || github.event_name == 'pull_request' && github.base_ref == 'main'
         continue-on-error: true
+        env:
+          # What main was before this push, which can bring several commits. A PR is always compared with main, all of it: what GitHub
+          # calls `before` there is only the PR's last push.
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
         run: |
           set -euo pipefail
-          changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
+          if [ -n "$BEFORE" ]; then git fetch --quiet --no-tags --depth=1 origin "$BEFORE"; fi
+          changed=$(git diff --no-renames --name-only "${BEFORE:-HEAD^1}" HEAD)
           other=$(grep -vE '^(README|CONTRIBUTING|CLAUDE|SECURITY)\.md$|^docs/.+\.md$|^opencode\.json$|^\.github/(pull_request_template\.md|workflows/(ci-rerun|contributor-label|opencode-review)\.yml)$' <<<"$changed" || true)
           if [ -n "$changed" ] && [ -z "$other" ]; then
             echo "tests=no" >> "$GITHUB_OUTPUT"
@@ -153,6 +158,7 @@ jobs:
           if PATH=/usr/bin:/bin:/usr/sbin:/sbin sudo sh -c 'command -v node'; then echo "A Node is in reach, so this wouldn't show that Fenir brings its own"; exit 1; fi
           said=$(cd / && PATH=/usr/bin:/bin:/usr/sbin:/sbin FENIR_FROM="file://$RUNNER_TEMP/files" sh < "$RUNNER_TEMP/files/install.sh")
           fenir status | grep "Fenir 0.0.1 runs"
+          { fenir admin status 2>&1 || true; } | grep "allowed that bot to administer Fenir"
           if [ "$RUNNER_OS" = Linux ]; then sudo -u fenir-home PLAYWRIGHT_BROWSERS_PATH=/opt/fenir-browsers /opt/fenir/node --input-type=module -e '
             const { chromium } = await import("/opt/fenir/node_modules/playwright-core/index.mjs"), { checkBox } = await import("/opt/fenir/packages/browser/src/box.ts")
             const why = await checkBox(chromium.executablePath())

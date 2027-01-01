@@ -1,5 +1,5 @@
 // Importing a skill that someone made: a SKILL.md, a zip file or a folder. It is only looked at until the person says so.
-import { object, parseSkillLook, type Skill, type SkillLook } from "@fenir/protocol"
+import { largestSkill, object, parseSkillLook, type Skill, type SkillLimits, type SkillLook } from "@fenir/protocol"
 import { useId, useLayoutEffect, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { useBots } from "../chats/lists.tsx"
@@ -17,20 +17,19 @@ import { base64, bodyOf, costs, needsOf, putSkill, size, skillIn } from "./skill
 import { BotSwitches } from "./write.tsx"
 
 type Given = { zip: string } | { text: string } | { files: { path: string; data: string }[] }
-/** As much as the server takes. */
-const most = 5 * 2 ** 20, mostFiles = 200
 class TooMuch extends Error {}
-/** What was chosen, as the server takes it. The rubbish that computers leave in folders isn't even read. */
-async function read(all: File[], folder: boolean): Promise<Given> {
+/** What was chosen, as the server takes it. It checks all of this again, also when what it allows hasn’t come yet. The rubbish that computers leave in folders isn't even read. */
+async function read(all: File[], folder: boolean, most: SkillLimits | undefined): Promise<Given> {
   const files = folder ? all.filter((f) => !/(?:^|\/)(?:\.git|node_modules)\/|\.DS_Store$|Thumbs\.db$/.test(f.webkitRelativePath)) : all
-  if (files.length > mostFiles) throw new TooMuch(say("A skill has at most {most, number} files. This folder has {n, number}.", { most: mostFiles, n: files.length }))
-  if (files.reduce((n, f) => n + f.size, 0) > most) throw new TooMuch(say("A skill has at most {most, number} MB. This is larger.", { most: most / 2 ** 20 }))
+  if (most && most.files !== null && files.length > most.files) throw new TooMuch(say("A skill has at most {most, number} files. This folder has {n, number}.", { most: most.files, n: files.length }))
+  if (files.reduce((n, f) => n + f.size, 0) > (most?.mb ?? largestSkill) * 2 ** 20) throw new TooMuch(say("A skill has at most {most, number} MB. This is larger.", { most: most?.mb ?? largestSkill }))
   if (folder) return { files: await Promise.all(files.map(async (f) => ({ path: f.webkitRelativePath, data: await base64(f) }))) }
   const [one] = files
   return /\.(?:md|markdown|txt)$/i.test(one!.name) ? { files: [{ path: "SKILL.md", data: await base64(one!) }] } : { zip: await base64(one!) }
 }
 
 export function Import() {
+  const most = useList("skill-limits")
   const [look, setLook] = useState<{ of: SkillLook; given: Given; id: string }>(), [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), [over, setOver] = useState(false), file = useRef<HTMLInputElement>(null), folder = useRef<HTMLInputElement>(null), turn = useRef(0)
   async function take(all: File[], asFolder: boolean) {
     if (!all.length) return
@@ -38,7 +37,7 @@ export function Import() {
     setBusy(true)
     setProblem("")
     try {
-      const given = await read(all, asFolder), of = parseSkillLook(object(await askMine("POST", "/v1/skills/look", given), "answer").look)
+      const given = await read(all, asFolder, most), of = parseSkillLook(object(await askMine("POST", "/v1/skills/look", given), "answer").look)
       if (turn.current === mine) setLook({ of, given, id: newId() })
     } catch (e) { if (turn.current === mine && !(e instanceof Over)) setProblem((e as Error).message) } finally { if (turn.current === mine) setBusy(false) }
   }
@@ -49,7 +48,7 @@ export function Import() {
     <div className="skill-drop" data-over={over || undefined} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); const all = [...e.dataTransfer.files]; if (all.length > 1) setProblem(say("One skill at a time. For one with several files, use Choose a folder or a zip file.")); else void take(all, false) }}>
       <Icon name="skill" size={28} />
       <div className="buttons"><button type="button" className="button first" aria-disabled={busy} onClick={() => { if (!busy) file.current?.click() }}>{busy ? say("Looking at it") : say("Choose a file")}</button><button type="button" className="button" aria-disabled={busy} onClick={() => { if (!busy) folder.current?.click() }}>{say("Choose a folder")}</button></div>
-      <p className="small muted">{say("A zip file, a .skill file or the SKILL.md alone, up to {most, number} MB.", { most: most / 2 ** 20 })}</p>
+      <p className="small muted">{most ? say("A zip file, a .skill file or the SKILL.md alone, up to {most, number} MB.", { most: most.mb ?? largestSkill }) : say("A zip file, a .skill file or the SKILL.md alone.")}</p>
       <input ref={file} type="file" hidden aria-label={say("A skill’s file")} accept=".zip,.skill,.md,.markdown,.txt,application/zip,text/markdown" onChange={(e) => chosen(e, false)} />
       <input ref={folder} type="file" hidden aria-label={say("A skill’s folder")} {...{ webkitdirectory: "" }} onChange={(e) => chosen(e, true)} />
     </div>

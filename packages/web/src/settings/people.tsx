@@ -12,7 +12,7 @@ import { NoAnswer, Refused } from "../server.ts"
 import { dateOf } from "../chats/when.ts"
 import { unfolds, useSend } from "./adder.tsx"
 import { put, refresh, useList, type Invite } from "./lists.ts"
-import { PortionPart } from "./portion.tsx"
+import { PortionPart, SkillLimitsPart } from "./portion.tsx"
 import { Choice, Said } from "./settings.tsx"
 import { say } from "../words.ts"
 
@@ -72,6 +72,7 @@ export function People({ me }: { me: Me }) {
       <Said>{said}</Said>
     </section>
     {owner && <Room />}
+    {owner && <SkillLimitsPart />}
     {owner && others.length > 0 && <PortionPart />}
     {owner && <section className="part"><details>
       <summary>Someone forgot their password</summary>

@@ -117,10 +117,11 @@ async function plan(c: Command, runner: string, work: string, output: string): P
   // Tried each time, by the account that the command would have.
   const open = serverFolder(runner).find((at) => { try { fs.readdirSync(at); return true } catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" } })
   if (open !== undefined) return { why: "Fenir's server has the same account here as its commands, which could read everyone's data. So they have to be contained" }
+  const { address: at } = identity(runner)
   return {
     cwd: work,
     ...(windows ? { file: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command", command] } : { file: "/bin/bash", args: ["-c", command] }),
-    env: process.env as Record<string, string>,
+    env: { ...process.env as Record<string, string>, ...(c.key && at ? { FENIR_ADDRESS: at, FENIR_KEY: c.key } : {}) },
   }
 }
 
@@ -148,7 +149,7 @@ function serverFolder(runner: string): string[] {
   return server ? [server] : []
 }
 /** `room`: how many bytes each person's files may take, if several use this computer. `out`: the filter that stands outside this computer, if it is a machine inside another. */
-function identity(runner: string): { server?: string; containedOnly?: true; room?: number; out?: string } {
+function identity(runner: string): { address?: string; server?: string; containedOnly?: true; room?: number; out?: string } {
   const file = path.join(runner, "identity.json")
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {}
 }

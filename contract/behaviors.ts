@@ -300,6 +300,12 @@ export const behaviors: Record<string, Behavior> = {
   "app.tabs": {
     promise: "On a computer, several chats can be open in tabs and beside each other, each with its own message box. Loading the page again brings them back, and nobody who signs in after sees them.",
   },
+  "app.back": {
+    promise: "Back, by a mouse's button, a key or a phone's gesture, closes what was opened last, such as a picture, a menu, the search or a panel, and then leads to the page before. Forward leads there again, and what was being written in a message box or for a new task stays.",
+  },
+  "app.keys": {
+    promise: "On a computer, keys search the chats, bots and pages by their names, start a new session, and open the next bot and the settings, and the settings list them all.",
+  },
   "app.colors": {
     promise: "Each person picks the colors they see, and the words stay readable in all of them.",
   },
@@ -423,6 +429,12 @@ export const behaviors: Record<string, Behavior> = {
   },
   "commands.doubt": {
     promise: "When nobody knows how a bot's command ended and it could have done anything, the person says whether it happened, and it runs again only if they want that.",
+  },
+  "admin.allow": {
+    promise: "Only Fenir's owner lets a bot administer Fenir, for each bot by itself, and it counts from its next step on, both ways. Nothing a bot does or reads turns that on, and it never asks for a yes each time.",
+  },
+  "admin.do": {
+    promise: "A bot that may administer Fenir sees how it is, what went wrong and its log, and changes its settings, in a chat or with a documented command. The person sees each change. What bots may do, home networks, people, sign-ins and keys stay the person's.",
   },
   "code.repository": {
     promise: "A person adds a repository once, by its folder on Fenir's computer or by its address, and says how a fresh copy is made ready. From then on they and their bots can start tasks in it.",

@@ -13,6 +13,7 @@ import { place } from "../places.ts"
 import { useStore } from "../store.ts"
 import { line } from "./connection.ts"
 import { worksInCode } from "./code.tsx"
+import { draft, keep } from "./drafts.ts"
 import { limitAll, moreTasks, tasks as load, taskPages, type Limits } from "./load.ts"
 import { plain } from "./split.ts"
 import { fits, Menu } from "./menu.tsx"
@@ -61,7 +62,7 @@ export function TaskRow({ chat, by, here = false }: { chat: Has; by?: string | u
 
 /** Beside a chat: all of its bot's, whichever chat they came from, also what another bot does for it. */
 export function Tasks({ chat, bot }: { chat: Chat; bot: Bot }) {
-  const all = useTasks(bot.id), bots = useStore(app, (a) => a.data.bots), page = useStore(taskPages, (p) => p[bot.id]), told = useStore(line, (l) => l.told), [words, setWords] = useState(""), [adds, setAdds] = useState(false), [getting, setGetting] = useState(false), adder = useRef<HTMLButtonElement>(null)
+  const all = useTasks(bot.id), bots = useStore(app, (a) => a.data.bots), page = useStore(taskPages, (p) => p[bot.id]), told = useStore(line, (l) => l.told), [words, setWords] = useState(""), [adds, setAdds] = useState(() => !!draft(startOf(bot))), [getting, setGetting] = useState(false), adder = useRef<HTMLButtonElement>(null)
   useEffect(() => { if (!page) void load(bot.id) }, [bot.id, !page])
   const find = words.trim(), found = useFound(bot.id, find), here = all.filter((c) => fits(find, `${c.title} ${c.task.goal} ${c.task.last ?? ""}`)).map((c) => c.id)
   const shown = find ? all.filter((c) => found?.all.includes(c.id) || here.includes(c.id)) : all, open = shown.filter(isOpen), ended = shown.filter((c) => !isOpen(c))
@@ -122,19 +123,30 @@ function LimitsOfAll({ now }: { now: Limits }) {
     <p className="problem small" role="alert">{problem}</p></section>
 }
 
+/** What is written for a new task is kept on this device, so that Back or another chat takes nothing of it away. */
+const startOf = (bot: Bot) => `new task ${bot.id}`, restOf = (bot: Bot) => `${startOf(bot)}, the rest`
+/** What goes with it. The ID too, since it can be on its way already when its form closes, and is no second one then. */
+type Rest = { id: string; from: string; repository: string }
+function rest(bot: Bot, here: string): Rest {
+  try { if (draft(startOf(bot))) { const { id, from, repository } = JSON.parse(draft(restOf(bot))) as Rest; return { id, repository, from: app.get().data.chats[from] ? from : here } } } catch { /* nothing was kept */ }
+  return { id: newId(), from: here, repository: "" }
+}
 /** What a person starts themselves. The ID is made once, so that asking again after no answer starts no second one. */
-function Start({ from: here, bot, onClose }: { from: string; bot: Bot; onClose: () => void }) {
-  const [from] = useState(here), [goal, setGoal] = useState(""), [task, setTask] = useState(newId), { busy, problem, ask } = useAsk(), repositories = useList("repositories"), [picked, setPicked] = useState(""), repository = repositories?.find((r) => r.id === picked), id = useId(), box = useRef<HTMLFormElement>(null), input = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => { rise(box.current); input.current?.focus() }, [])
+function Start({ from: here, bot, onClose: shut }: { from: string; bot: Bot; onClose: () => void }) {
+  const [was] = useState(() => rest(bot, here)), { from } = was, [goal, setGoal] = useState(() => draft(startOf(bot))), [task, setTask] = useState(was.id), { busy, problem, ask } = useAsk(), repositories = useList("repositories"), [picked, setPicked] = useState(was.repository), repository = repositories?.find((r) => r.id === picked), id = useId(), box = useRef<HTMLFormElement>(null), input = useRef<HTMLTextAreaElement>(null)
+  const inWhich = repository?.name ?? (!picked ? "No repository" : repositories ? "One that was removed" : "Loading")
+  const onClose = () => { keep(startOf(bot), ""); keep(restOf(bot), ""); shut() }
+  const save = (goal: string, repository: string, id: string) => { setTask(id); keep(startOf(bot), goal); keep(restOf(bot), goal && JSON.stringify({ id, from, repository } satisfies Rest)) }
+  useEffect(() => { if (goal) save(goal, picked, task); rise(box.current); input.current?.focus() }, [])
   async function start(e?: React.FormEvent) {
     e?.preventDefault()
-    if (goal.trim() && await ask("starting", () => askMine("POST", "/v1/tasks", { id: task, from, goal, ...(repository ? { repository: repository.id } : {}) }))) onClose()
+    if (goal.trim() && await ask("starting", () => askMine("POST", "/v1/tasks", { id: task, from, goal, ...(picked ? { repository: picked } : {}) /* the server says so if it is gone */ })) && rest(bot, here).id === task /* or something else is written there by now */) onClose()
   }
   return <form className="fact" ref={box} onSubmit={(e) => void start(e)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose() } }}>
     <label htmlFor={id} className="label">What {bot.name} should do</label>
-    <textarea id={id} ref={input} className="input" rows={3} maxLength={8000} readOnly={!!busy} value={goal} placeholder="Find a week in Portugal in May that fits our budget" aria-describedby={`${id}more`} onChange={(e) => { setGoal(e.target.value); setTask(newId()) }} />
-    <p className="small muted" id={`${id}more`}>It gets only what you write here, and none of this chat.{repository && " It works in a copy, on a branch of its own."}</p>
-    {!!repositories?.length && <div className="in-repository"><span className="small muted">Works in</span><Menu side="left" label={`${repository?.name ?? "No repository"}, change`} button={<><b>{repository?.name ?? "No repository"}</b><Icon name="down" size={15} /></>} items={[{ id: "", name: "No repository" }, ...repositories.map((r) => ({ id: r.id, name: r.name }))]} chosen={repository?.id ?? ""} onChoose={(x) => { setPicked(x); if (!busy) setTask(newId()) }} /></div>}
+    <textarea id={id} ref={input} className="input" rows={3} maxLength={8000} readOnly={!!busy} value={goal} placeholder="Find a week in Portugal in May that fits our budget" aria-describedby={`${id}more`} onChange={(e) => { setGoal(e.target.value); save(e.target.value, picked, newId()) }} />
+    <p className="small muted" id={`${id}more`}>It gets only what you write here, and none of this chat.{picked && " It works in a copy, on a branch of its own."}</p>
+    {(!!repositories?.length || picked) && <div className="in-repository"><span className="small muted">Works in</span><Menu side="left" label={`${inWhich}, change`} button={<><b>{inWhich}</b><Icon name="down" size={15} /></>} items={[{ id: "", name: "No repository" }, ...(repositories ?? []).map((r) => ({ id: r.id, name: r.name }))]} chosen={picked} onChoose={(x) => { if (busy) return; /* as with the words: it is on its way with what was chosen */ setPicked(x); save(goal, x, newId()) }} /></div>}
     <div className="buttons"><button className="button first" aria-disabled={!goal.trim() || !!busy}>{busy ? "Starting" : "Start"}</button><button type="button" className="button quiet-button" onClick={onClose}>Cancel</button></div>
     <p className="problem small" role="alert">{problem}</p>
   </form>
