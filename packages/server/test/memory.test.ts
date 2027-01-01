@@ -7,6 +7,7 @@ import { folder, until } from "../../runner/test/helpers.ts"
 import { alsoTold, cases } from "../../../scripts/stage3/cases.ts"
 import { openChats } from "../src/chats.ts"
 import { Refused } from "../src/commands.ts"
+import { indexSome } from "../src/memory/queue.ts"
 import { openSearch } from "../src/memory/search.ts"
 import { openMemory, type NewMemory } from "../src/memory/store.ts"
 import { openServer, openToRead, NotFound, transaction, type Access } from "../src/storage.ts"
@@ -349,6 +350,19 @@ test("a chat and a bot are deleted while their messages are being indexed", asyn
   await until("a clean disk", () => { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); return ["", "-wal"].every((end) => !/persimmons/i.test(fs.readFileSync(h.file(a) + end, "latin1"))) })
   await assert.rejects(h.memory.search(a, second.id, "persimmons"), NotFound)
   assert.deepEqual((await h.memory.search(a, first.id, "persimmons")).passages, [])
+})
+
+test("what was deleted leaves the index before anything else goes in", async (t) => {
+  const h = home(t), { a, first } = h.person("Ana"), db = h.chats.open(a), chat = randomUUID(), old = randomUUID(), left = (of: string) => Number(db.prepare(`SELECT count(*) AS n FROM ${of}`).get()!.n)
+  for (const id of [chat, old]) h.chats.make(a, id, first.id)
+  for (let i = 0; i < 10; i++) h.say(a, old, `Persimmons number${i}`)
+  await until("the index", () => !left("to_index"))
+  for (let i = 0; i < 1500; i++) h.say(a, chat, `Medlars number${i}`)
+  h.chats.remove(a, old)
+  assert.equal(left("to_unindex"), 10)
+  for (let i = 0; i < 10 && left("to_unindex"); i++) indexSome(db)
+  assert.deepEqual([left("to_unindex"), left("to_index") > 0], [0, true])
+  assert.equal(db.prepare("SELECT count(*) AS n FROM message_words WHERE message_words MATCH 'persimmons'").get()!.n, 0)
 })
 
 test("an error while old messages are indexed ends nothing, and they go in later", async (t) => {
