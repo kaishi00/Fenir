@@ -5,6 +5,7 @@ import { through } from "../chats/menu.tsx"
 import { Icon, type IconName } from "../icon.tsx"
 import { move } from "../motion.ts"
 import { go, pathOf, type Place } from "../places.ts"
+import { forBack, useOver } from "../steps.ts"
 import { store, useStore } from "../store.ts"
 import { forward, say } from "../words.ts"
 import { Before, useName } from "./named.tsx"
@@ -35,11 +36,12 @@ function Shown({ asked: a }: { asked: Asked }) {
   }, [])
   const close = (back: boolean) => { asked.set(undefined); if (back) a.from.focus({ preventScroll: true }) }
   useEffect(() => {
-    const outside = (e: Event) => { if (!(e.target instanceof Node && (menu.current?.contains(e.target) || a.from.contains(e.target)))) close(false) }
+    const outside = (e: Event) => { if (!forBack(e) && !(e.target instanceof Node && (menu.current?.contains(e.target) || a.from.contains(e.target)))) close(false) }
     addEventListener("pointerdown", outside, true)
     addEventListener("resize", outside)
     return () => { removeEventListener("pointerdown", outside, true); removeEventListener("resize", outside) }
   })
+  useOver(true, () => close(true))
   const label = a.kind === "place" ? say("Ways to open it") : a.kind === "tab" ? say("Open in a new tab") : say("Open beside this")
   const choose = (f: () => void) => { close(false); f(); focusPage() }
   return <div className="menu open-menu" ref={menu} role="menu" aria-label={label} onKeyDown={(e) => {

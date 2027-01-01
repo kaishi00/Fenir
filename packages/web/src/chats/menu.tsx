@@ -1,6 +1,7 @@
 // What a button opens. It grows out of that button, and goes back when one presses elsewhere.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { away, move } from "../motion.ts"
+import { forBack, useOver } from "../steps.ts"
 
 type Opener = {
   /** What the button shows. `label`: its name, which starts with that. */
@@ -58,7 +59,7 @@ export function Pop({ button, label, side, kind, title, look, most = 520, onClos
   })
   useEffect(() => {
     if (!open) return
-    const outside = (e: PointerEvent) => { if (!pop.current?.contains(e.target as Node) && !from.current?.contains(e.target as Node)) close(false) }
+    const outside = (e: PointerEvent) => { if (!forBack(e) && !pop.current?.contains(e.target as Node) && !from.current?.contains(e.target as Node)) close(false) }
     addEventListener("pointerdown", outside, true)
     return () => removeEventListener("pointerdown", outside, true)
   })
@@ -76,6 +77,7 @@ export function Pop({ button, label, side, kind, title, look, most = 520, onClos
     onClose?.()
     if (back) from.current?.focus()
   }
+  useOver(open, close)
   return <span className="menu-from" onBlur={(e) => { if (open && kind === "dialog" && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) close(false) }}>
     <button type="button" className="quiet" ref={from} aria-label={label} aria-haspopup={kind} aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => (open ? close() : setOpen(true))}>{button}</button>
     {open && <div className={look ? `menu ${look}` : "menu"} id={id} tabIndex={-1} ref={pop} style={{ [side]: 0 }} {...(kind === "dialog" ? { role: kind, "aria-label": title } : {})}

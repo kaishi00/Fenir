@@ -98,7 +98,7 @@ test("in the panel beside a chat, what a task changed takes the task's place, an
   await page.reload()
   await button(side, "Changes").click()
   await expect(s.panel.getByRole("button", { name: /^tea\.ts/ })).toBeVisible()
-  await page.evaluate(() => { history.pushState(null, "", "/chat/chat-3"); dispatchEvent(new PopStateEvent("popstate")) })
+  await page.evaluate(() => { history.pushState(history.state, "", "/chat/chat-3"); dispatchEvent(new PopStateEvent("popstate")) })
   await expect(button(page, "Changes")).toHaveAttribute("aria-expanded", "true")
   await expect(s.panel.getByRole("button", { name: /^tea\.ts/ })).toBeVisible()
   await expect(back).toHaveCount(0)

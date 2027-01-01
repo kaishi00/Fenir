@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { isLight, look } from "../../look/look.ts"
 import { move } from "../../motion.ts"
+import { useOver } from "../../steps.ts"
 import { useStore } from "../../store.ts"
 import { Code, Coming, CopyIt } from "./code.tsx"
 import type { Picture } from "./mermaid.ts"
@@ -27,7 +28,8 @@ function useColors(): string {
 
 export function Diagram({ text }: { text: string }) {
   const m = useLoaded("mermaid", mermaid), colors = useColors(), light = useStore(look, isLight), box = useRef<HTMLElement>(null), large = useRef<HTMLDialogElement>(null)
-  const [room, setRoom] = useState(0), [got, setGot] = useState<{ of: string; picture: Picture | undefined }>(), [words, setWords] = useState(false), [tries, setTries] = useState(0)
+  const [room, setRoom] = useState(0), [got, setGot] = useState<{ of: string; picture: Picture | undefined }>(), [words, setWords] = useState(false), [tries, setTries] = useState(0), [opened, setOpened] = useState(false)
+  useOver(opened, () => large.current?.close())
   // In steps, so that dragging an edge doesn't draw it again for every pixel.
   useLayoutEffect(() => {
     const e = box.current
@@ -54,6 +56,7 @@ export function Diagram({ text }: { text: string }) {
   const open = () => {
     const d = large.current!
     d.showModal()
+    setOpened(true)
     const img = d.querySelector("img")!, k = Math.max(1, Math.min((innerWidth - 32) / p!.width, (innerHeight - 96) / p!.height))
     img.width = p!.width * k
     img.height = p!.height * k
@@ -64,7 +67,7 @@ export function Diagram({ text }: { text: string }) {
     {p ? <><button type="button" className="diagram-open" aria-label="Open the diagram large" onClick={open}><img src={p.src} width={p.width} height={p.height} alt="" /></button>
       <div className="does"><button type="button" className="text-button small" aria-expanded={words} onClick={() => setWords(!words)}>{words ? "Hide the text" : "Show as text"}</button><CopyIt text={text} what="the diagram as text" /></div>
       {words && <pre className="as-text" tabIndex={0} role="region" aria-label="The diagram as text"><code>{text}</code></pre>}
-      <dialog className="unfolded" ref={large} aria-label="Diagram" onClick={(e) => { if (e.target === e.currentTarget) large.current!.close() }}>
+      <dialog className="unfolded" ref={large} aria-label="Diagram" onClose={() => setOpened(false)} onClick={(e) => { if (e.target === e.currentTarget) large.current!.close() }}>
         <form method="dialog"><button className="button">Close</button></form>
         <div className="unfolded-in" tabIndex={0} role="region" aria-label="The diagram, large"><img src={p.src} alt="Diagram" /></div>
       </dialog></>
