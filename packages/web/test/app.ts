@@ -54,6 +54,7 @@ export const tab = (page: Page, name: string) => page.getByRole("navigation", { 
 /** From any of them. On a phone the list is a page of its own. */
 export async function signOut(page: Page): Promise<void> {
   const back = page.getByRole("link", { name: "Back to the settings" })
+  await expect(back.or(button(page, "Sign out")).filter({ visible: true }).first()).toBeVisible()
   if (await back.isVisible()) await back.click()
   await button(page, "Sign out").click()
 }
