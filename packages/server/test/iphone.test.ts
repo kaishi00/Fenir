@@ -7,7 +7,11 @@ import { pushService, topicOf } from "../../../e2e/push.ts"
 import type { Tool } from "../src/answers.ts"
 import type { Question } from "../src/approvals.ts"
 import { writingIn } from "../src/web/pages.ts"
+import { openPhones } from "../src/notices/iphone.ts"
 import { seal } from "../src/notices/seal.ts"
+import type { Told } from "../src/notices/send.ts"
+import type { WebPush } from "../src/notices/webpush.ts"
+import { openServer } from "../src/storage.ts"
 import examples from "../../../contract/iphone.json" with { type: "json" }
 import { app, type App, type Device } from "./app.ts"
 
@@ -130,6 +134,72 @@ describe("an iPhone", { tags: ["notify.iphone"] }, () => {
   })
 })
 
+describe("when something is in the way, an iPhone", { tags: ["notify.iphone"] }, () => {
+  test("hears after a restart of a question only if it can still be answered", async (t) => {
+    for (const later of [{ part: 0, what: {}, command: "curl a.example" }, undefined]) {
+      const { a, ana, phone, chat } = await setting(t, { question: { ...asks, ...(later ? { later } : {}) } }), p = await phone(ana)
+      await a.send(ana, chat, "use try 1 {}")
+      await until("the question", () => p.got().length === 1)
+      await a.stop()
+      // A crash leaves it open, as nobody was there to close it.
+      const s = openServer(a.dir)
+      s.space(s.access(ana.person, ana.space)).prepare("UPDATE approvals SET answer = NULL").run()
+      s.close()
+      await a.start()
+      await until("what came of it", () => p.got().some((g) => g.id && g.id !== p.got()[0]!.id))
+      const g = p.got().findLast((x) => x.id)!
+      assert.deepEqual([g.why, g.preview === asks.title, "asks" in g], later ? ["question", true, true] : ["needs-you", false, false])
+    }
+  })
+
+  test("has the earlier one taken away too, if the newer one may not have arrived", async (t) => {
+    const { relay, a, ana, phone, read, chat } = await setting(t), p = await phone(ana)
+    await a.send(ana, chat, "say One")
+    await until("the first", () => p.got().length === 1)
+    await a.answered(ana, chat)
+    relay.how = "cut"
+    await a.send(ana, chat, "say Two")
+    await until("the second", () => p.got().some((g) => g.preview === "Two"))
+    await read(chat)
+    relay.how = { status: 201 }
+    const ids = [...new Set(p.got().filter((g) => g.id).map((g) => g.id))]
+    await until("both to go", () => ids.length === 2 && ids.every((id) => p.got().at(-1)!.gone?.includes(id)))
+  })
+
+  test("isn't kept waiting for an hour because the relay was down", async (t) => {
+    const { relay, a, ana, phone, read, chat } = await setting(t), p = await phone(ana)
+    await a.send(ana, chat, "say One")
+    await until("it", () => p.got().length === 1)
+    relay.how = { status: 503 }
+    await read(chat)
+    await until("a third try", () => p.got().filter((g) => g.gone).length >= 3)
+    relay.how = { status: 201 }
+    await until("nothing left", () => a.db(ana).prepare("SELECT 1 FROM notices_shown").get() === undefined)
+  })
+
+  test("that was removed leaves nothing behind", async (t) => {
+    const { a, ana, phone, chat } = await setting(t), p = await phone(ana), shown = () => a.db(ana).prepare("SELECT 1 FROM notices_shown").get() !== undefined
+    await a.send(ana, chat, "say One")
+    await until("it", shown)
+    await a.ok(ana, "DELETE", `/v1/notices/device/${p.id}`)
+    await a.send(ana, await a.chat(ana), "say Two")
+    await until("nothing left", () => !shown())
+  })
+
+  test("gets a whole question before what is to go, which then goes later", async (t) => {
+    const { a, relay } = await setting(t), posted: string[] = [], address = JSON.stringify(relay.subscriber().subscription)
+    const push = { post: async (_: string, text: string) => { posted.push(text); return "handed-over" } } as unknown as WebPush, phones = openPhones(a.server, push, { relayAt: [relay.origin] })
+    const told: Told = { id: "n", chat: "c", slot: null, at: 1, bot: "Fenir", why: "question", preview: null }, q = { id: "q", of: "command", title: "t", sites: null, may: [] }
+    const send = async (what: string) => { const gone = Array.from({ length: 10 }, () => randomUUID()); await phones.send({ id: "d", address }, told, 1, AbortSignal.timeout(1000), { asks: { ...q, what }, gone }); return [gone.length, JSON.parse(posted.at(-1)!).gone?.length, JSON.parse(posted.at(-1)!).asks.what.length] }
+    assert.deepEqual(await send("ls"), [10, 10, 2])
+    assert.deepEqual(await send("x".repeat(2450)), [0, undefined, 2450])
+    assert.equal(phones.reaches!(address), true)
+    // The option that allowed a relay without https is gone.
+    assert.equal(openPhones(a.server, push).state().relay, null)
+    assert.equal(openPhones(a.server, push).reaches!(address), false)
+  })
+})
+
 test("the examples that the app is tested with are sealed as the server does it", { tags: ["notify.iphone"] }, () => {
   for (const x of examples.examples) assert.equal(seal(x.opens, examples.phone, examples.server).toString("base64"), x.sealed, x.name)
 })
@@ -147,7 +217,7 @@ describe("the relay", () => {
     assert.deepEqual(relay.got, [], "it hears of nobody before there is something to tell")
     assert.equal((await a.ok(ana, "PUT", at, { relay: null })).relay, null)
     await a.send(ana, chat, "say Nobody")
-    await until("the address to be dropped", async () => (await a.call(ana, "DELETE", `/v1/notices/device/${p.id}`)).status === 404)
+    await until("the address to be dropped", () => a.server.db.prepare("SELECT 1 FROM targets WHERE id = ?").get(p.id) === undefined)
     assert.deepEqual(relay.got, [])
     assert.equal(await put(relay.subscriber().subscription), 409)
     await a.stop()

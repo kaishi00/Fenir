@@ -13,16 +13,16 @@ The [plan](https://claude.ai/artifact/CnTahPJLxRH617Y6tMKL3A) says what people s
 | Route | |
 | --- | --- |
 | `POST /v1/addresses` | `{ token, key }`: the phone's token from Apple and the public key of the server that may send. Answers `{ endpoint }` |
-| `POST /p/:pass` | One notification, as RFC 8030 has it. `201`, `404`, `410`, `413`, `429` or `503` |
+| `POST /p/:pass` | One notification, as RFC 8030 has it. `201`, `404`, `410`, `413`, `429`, `503` or `504` |
 | `GET /health` | Whether it runs |
 
 - **It saves nothing.** The pass is the token and the key, sealed with the relay's own key. A pass that it can't open is a `404`, so after a lost relay key the server drops the address and the app asks for a new one.
 - A request has to be signed by the key in the pass, for this relay's origin and not run out. So a pass alone is worth nothing.
 - To Apple: `mutable-content`, a fixed text without anything of the household, by its key (`loc-key`) so that the phone can translate it, the sealed bytes in base64, `apns-collapse-id` from `Topic`, `apns-expiration` from `TTL`, production only. All of it has to fit in 4,096 bytes, else `413`.
 - `Urgency: very-low` marks a silent update (I2). It goes as `background` with priority 5.
-- Apple's `410`, and `400` with `BadDeviceToken`, are `410`. `429` and `5xx` are passed on with `Retry-After`. A connection that broke, and trouble with the publisher's own key, are `503`, so that no phone loses its address or a notification over them.
+- Apple's `410`, and `400` with `BadDeviceToken`, are `410`. `429` and `5xx` are passed on with `Retry-After`. Trouble with the publisher's own key or topic is `503`, so that no phone loses its address or a notification over it. No answer from Apple is `504`: the phone may have it, so the server tries again and later takes it back either way.
 - One provider token for all, renewed every 40 minutes, and one connection that is kept.
-- Limits are counted in memory, by phone and by sender's address, and only to keep Apple from blocking the key. Over a limit is `429`, and the server tries again later, so no notification is lost. Both are 60 a minute. `RELAY_PER_PHONE` and `RELAY_PER_ASKER` change them, and 0 takes one away.
+- Limits are counted in memory, and only to keep Apple from blocking the key: notifications to one phone, and new addresses for one asker. How many phones a server tells isn't counted. Over a limit is `429`, and the server tries again later, so no notification is lost. Both are 60 a minute. `RELAY_PER_PHONE` and `RELAY_PER_ASKER` change them, and 0 takes one away.
 - It logs counts and status codes. No token, pass, address or key, and the proxy in front of it logs none either.
 
 - [x] The stand-in gets exactly the bytes that the server sealed, and opens them with the phone's keys and no others.

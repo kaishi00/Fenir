@@ -56,24 +56,31 @@ export function notice(db: Db, id: string): Notice | undefined {
   const n = one(db, id)
   return n && { ...n, asks: asking(db, n.message) }
 }
+/** Of an approval: it still waits. One that nothing can be done after any more, once its answer is over, doesn't. */
+const open = "answer IS NULL AND (later IS NOT NULL OR (SELECT state FROM messages WHERE id = approvals.message) = 'writing')"
 /** The newest question in a message that is still open. */
 function asking(db: Db, message: string): Asks | null {
-  const r = db.prepare("SELECT id, of, value, title, may, later FROM approvals WHERE message = ? AND answer IS NULL ORDER BY rowid DESC LIMIT 1").get(message) as { id: string; of: string; value: string; title: string; may: string; later: string | null } | undefined
+  const r = db.prepare(`SELECT id, of, value, title, may, later FROM approvals WHERE message = ? AND ${open} ORDER BY rowid DESC LIMIT 1`).get(message) as { id: string; of: string; value: string; title: string; may: string; later: string | null } | undefined
   if (!r) return null
   const command = r.later === null ? undefined : (JSON.parse(r.later) as { command: string }).command
   return { id: r.id, of: r.of, title: r.title, what: r.of === "command" ? r.value : command ?? "", sites: r.of === "site" ? r.value : null, may: JSON.parse(r.may) as string[] }
 }
 const one = (db: Db, id: string) => db.prepare(`
-  SELECT n.id, n.message, n.chat, n.slot, m.created AS at, b.name AS bot, n.why, m.text, coalesce(m.problem, (SELECT title FROM approvals WHERE message = m.id AND answer IS NULL)) AS problem, n.created FROM notices n JOIN messages m ON m.id = n.message JOIN chats c ON c.id = n.chat JOIN bots b ON b.id = c.bot WHERE n.id = ?`).get(id) as (Omit<Notice, "asks"> & { message: string }) | undefined
+  SELECT n.id, n.message, n.chat, n.slot, m.created AS at, b.name AS bot, n.why, m.text, m.problem, n.created FROM notices n JOIN messages m ON m.id = n.message JOIN chats c ON c.id = n.chat JOIN bots b ON b.id = c.bot WHERE n.id = ?`).get(id) as (Omit<Notice, "asks"> & { message: string }) | undefined
 export const over = (db: Db, d: Delivery): void => transaction(db, () => { db.prepare("DELETE FROM deliveries WHERE notice = ? AND device = ?").run(d.notice, d.device); drop(db) })
 export const later = (db: Db, d: Delivery, again: number): void => { db.prepare("UPDATE deliveries SET tries = tries + 1, again = ? WHERE notice = ? AND device = ?").run(again, d.notice, d.device) }
 
-/** What stands on a device now, in the place of the one that was there for the same. */
-export const stands = (db: Db, device: string, n: Notice): void => { db.prepare("INSERT OR REPLACE INTO notices_shown (device, place, notice, chat, at, asks) VALUES (?, ?, ?, ?, ?, ?)").run(device, n.slot ?? n.chat, n.id, n.chat, n.at, n.asks?.id ?? null) }
+/** What stands on a device now, in the place of the one that was there for the same. Unless it is `sure` to have arrived, that one may still be there. */
+export const stands = (db: Db, device: string, n: Notice, sure: boolean): void => transaction(db, () => {
+  if (sure) db.prepare("DELETE FROM notices_shown WHERE device = ? AND place = ?").run(device, n.slot ?? n.chat)
+  db.prepare("INSERT OR REPLACE INTO notices_shown (device, place, notice, chat, at, asks) VALUES (?, ?, ?, ?, ?, ?)").run(device, n.slot ?? n.chat, n.id, n.chat, n.at, n.asks?.id ?? null)
+})
+/** Forgets devices that aren't there any more. */
+export const only = (db: Db, devices: string[]): void => { db.prepare("DELETE FROM notices_shown WHERE device NOT IN (SELECT value FROM json_each(?))").run(JSON.stringify(devices)) }
 /** What stands on devices and is no news any more: it was read, its question was answered or taken back, or its chat is gone. */
 export const outdated = (db: Db): { device: string; notice: string }[] => db.prepare(`
   SELECT s.device, s.notice FROM notices_shown s LEFT JOIN chats c ON c.id = s.chat
-  WHERE c.id IS NULL OR c.read >= s.at OR (s.asks IS NOT NULL AND NOT EXISTS (SELECT 1 FROM approvals WHERE id = s.asks AND answer IS NULL)) ORDER BY s.rowid`).all() as { device: string; notice: string }[]
+  WHERE c.id IS NULL OR c.read >= s.at OR (s.asks IS NOT NULL AND NOT EXISTS (SELECT 1 FROM approvals WHERE id = s.asks AND ${open})) ORDER BY s.rowid`).all() as { device: string; notice: string }[]
 export const takenBack = (db: Db, device: string, notices?: string[]): void => transaction(db, () => {
   if (!notices) db.prepare("DELETE FROM notices_shown WHERE device = ?").run(device)
   else for (const n of notices) db.prepare("DELETE FROM notices_shown WHERE device = ? AND notice = ?").run(device, n)

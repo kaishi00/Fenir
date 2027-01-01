@@ -17,7 +17,7 @@ export type Options = { own: Buffer; origin: string; apple: Pick<Apple, "send">;
 
 export function relay(o: Options): http.Server {
   const { own, apple, now = Date.now, perPhone = 60, perAsker = 60, say = console.log } = o, origin = new URL(o.origin).origin
-  // How much each asked for within this minute, only here in memory. It keeps one phone or sender from getting the publisher's key blocked.
+  // How much each asked for within this minute, only here in memory. It keeps one phone from getting the publisher's key blocked, and one asker from having addresses made without end. How many phones a server tells is its own matter.
   let counted = new Map<string, number>(), since = now()
   const tooMany = (who: string, most: number): boolean => {
     if (now() - since >= 60_000) { counted = new Map(); since = now() }
@@ -31,7 +31,7 @@ export function relay(o: Options): http.Server {
   async function read(req: http.IncomingMessage, most: number): Promise<Buffer | undefined> {
     const parts: Buffer[] = []
     let n = 0
-    for await (const part of req) {
+    for await (const part of req.iterator({ destroyOnReturn: false })) { // or the answer would have no connection left
       n += (part as Buffer).length
       if (n > most) return undefined
       parts.push(part as Buffer)
@@ -63,10 +63,11 @@ export function relay(o: Options): http.Server {
     if (payload.length > applesMost) return { status: 413 }
     const { status, why } = await apple.send({ token: pass.token, payload, silent, ...(topic === undefined ? {} : { collapse: topic }), until: now() + Math.min(Number(ttl), longestTtl) * 1000 })
     if (status === 200) return { status: 201 }
-    if (status === 410 || (status === 400 && (why === "BadDeviceToken" || why === "DeviceTokenNotForTopic"))) return { status: 410 }
+    if (status === 410 || (status === 400 && why === "BadDeviceToken")) return { status: 410 }
     if (status === 429) return { status: 429, headers: { "retry-after": "60" } }
-    // Something between this relay and Apple is wrong, never what the server sent. So it tries again later.
+    // Something between this relay and Apple is wrong, never what the server sent. So it tries again later. That holds for a wrong topic too, or every phone would lose its address over one wrong setting.
     say(`Apple: ${status || "no answer"} ${why}`.trimEnd())
+    if (!status) return { status: 504 } // Apple may have it
     return { status: 503, headers: { "retry-after": "60" } }
   }
   async function reply(req: http.IncomingMessage): Promise<Reply> {

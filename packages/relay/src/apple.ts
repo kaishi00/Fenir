@@ -33,8 +33,8 @@ export function openApple(who: Publisher, o: { at?: string; longestMs?: number; 
     send(n: Note): Promise<Answer> {
       return new Promise((done) => {
         const l = open(), end = (a: Answer) => { clearTimeout(timer); done(a) }
-        // A connection can be dead without anyone saying so. The next one starts anew.
-        const timer = setTimeout(() => { if (link === l) link = undefined; l.destroy(); end({ status: 0, why: "" }) }, longestMs)
+        // A connection can be dead without anyone saying so. The next one starts anew, and what else is on its way here still has its own time.
+        const timer = setTimeout(() => { if (link === l) link = undefined; setTimeout(() => l.destroy(), longestMs).unref(); end({ status: 0, why: "" }) }, longestMs)
         let status = 0, body = ""
         try {
           const s = l.request({

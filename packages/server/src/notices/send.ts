@@ -8,14 +8,14 @@ import { Refused } from "../commands.ts"
 import { TooSoon, type People } from "../people.ts"
 import { NotFound, type Access, type Db, type Server } from "../storage.ts"
 import * as policy from "./policy.ts"
-import { deliveries, later, notice, openTargets, outdated, over, share, stands, takenBack, waiting, type Asks, type Delivery, type Target } from "./store.ts"
+import { deliveries, later, notice, only, openTargets, outdated, over, share, stands, takenBack, waiting, type Asks, type Delivery, type Target } from "./store.ts"
 
 /** What one device is told. `id`: the same however often it is sent. `preview`: null if the device hides it. A test has no chat. */
 /** `at`: when the answer was made, so that a device can tell which of two is newer, and whether it was read. */
 /** `why`: what happened, which a device says in its person's language. "question": the answer waits for theirs. `preview` can be the server's English. */
 /** `slot`: whose place it takes on a device, if not that of its chat. */
 export type Told = { id: string; chat: string | null; slot: string | null; at: number | null; bot: string; why: policy.Why | "question" | "test"; preview: string | null }
-/** What only some devices can use. `asks`: a question they can answer there. `gone`: notices that are no news any more. */
+/** What only some devices can use. `asks`: a question they can answer there. `gone`: notices that are no news any more. A transport that has no room for them empties it. */
 export type More = { asks: Asks | null; gone: string[] }
 /** "handed-over": the service has it, which says nothing about the device. "gone": the address is no more. "again": in so many milliseconds. */
 export type Result = "handed-over" | "gone" | "refused" | "unknown" | { again: number }
@@ -23,6 +23,8 @@ export interface Transport {
   kind: string
   /** The address as it is saved. Throws a Refused that says why, if it isn't one that this may send to. */
   check(address: unknown): string
+  /** Whether an address that was saved can still be told. Without it, each can. */
+  reaches?(address: string): boolean
   /** `until`: when it is no news any more. */
   /** `more`: only for one that has `takeBack`. */
   send(device: { id: string; address: string }, told: Told, until: number, signal: AbortSignal, more?: More): Promise<Result>
@@ -67,13 +69,13 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
     const n = notice(db, d.notice), t = targets.find(a.person, d.device)
     if (!n) return
     if (!t || !signedIn(a.person, t)) return over(db, d)
-    const words = n.why !== "needs-you" ? n.text : n.problem ?? n.text // what came of a task has no problem
+    const words = n.why !== "needs-you" ? n.text : n.asks?.title ?? n.problem ?? n.text // what came of a task has no problem
     const takesBack = transportOf(t)?.takeBack !== undefined, gone = takesBack ? outdated(db).filter((x) => x.device === t.id).slice(0, mostGone).map((x) => x.notice) : []
     const told: Told = { id: n.id, chat: n.chat, slot: n.slot, at: n.at, bot: n.bot, why: n.why === "needs-you" && n.asks ? "question" : n.why, preview: t.preview ? policy.preview(nameDrawings(words)) : null }
     const result = await send(t, (x, signal) => x.send(t, told, n.created + policy.lastsMs, signal, takesBack ? { asks: t.preview ? n.asks : null, gone } : undefined))
     if (stop.signal.aborted) return // the next start does it
     if (result === "gone") targets.gone(a.person, t)
-    if (takesBack && (result === "handed-over" || result === "unknown")) stands(db, t.id, n) // it may well stand there
+    if (takesBack && (result === "handed-over" || result === "unknown")) stands(db, t.id, n, result === "handed-over") // it may well stand there
     if (result === "handed-over") takenBack(db, t.id, gone)
     if (result === "unknown" || typeof result === "object") later(db, d, now() + Math.max(policy.againMs(d.tries, o.againMs), typeof result === "object" ? result.again : 0))
     else over(db, d)
@@ -84,6 +86,7 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
   /** Has devices take away what is no news any more. Gives when to look again, if there is more. */
   function tidy(a: Access, db: Db, going: Set<string>): number | undefined {
     let next: number | undefined
+    only(db, targets.all(a.person))
     for (const [device, all] of Map.groupBy(outdated(db), (x) => x.device)) {
       const t = targets.find(a.person, device), key = `back ${device}`, id = `${a.person} ${device}`
       if (going.has(key)) continue
@@ -93,12 +96,13 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
       q.times = q.times.filter((x) => x > now() - hour)
       const at = Math.max(q.next, q.times.length < quietly ? 0 : q.times[0]! + hour)
       if (at > now()) { next = Math.min(next ?? at, at); continue }
-      const gone = all.slice(0, mostGone).map((x) => x.notice)
-      q.times.push(now())
+      const gone = all.slice(0, mostGone).map((x) => x.notice), time = now()
+      q.times.push(time)
       going.add(key)
       void send(t, (x, signal) => x.takeBack?.(t, gone, now() + policy.lastsMs, signal)).then((result) => {
         if (stop.signal.aborted) return
         if (result === "gone") targets.gone(a.person, t)
+        if (typeof result === "object") q.times.splice(q.times.indexOf(time), 1) // Apple never had it
         if (result === "unknown" || typeof result === "object") q.next = now() + Math.max(policy.againMs(0, o.againMs), typeof result === "object" ? result.again : 0)
         else takenBack(db, device, gone)
       }).catch(failed).finally(() => { going.delete(key); look(a.person) })
@@ -140,7 +144,7 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
     /** Sends what waits for nothing. */
     now: (person: string): void => { if (!stop.signal.aborted) lookIn(person, 0) },
     /** Whether they have a device that can be told. */
-    reaches: (person: string): boolean => targets.all(person).some((id) => { const t = targets.find(person, id); return t !== undefined && signedIn(person, t) }),
+    reaches: (person: string): boolean => targets.all(person).some((id) => { const t = targets.find(person, id); return t !== undefined && signedIn(person, t) && (transportOf(t)?.reaches?.(t.address) ?? true) }),
     /** Opens each person's space, one after the other. That finds the answers that broke off when the server stopped, and what wasn't sent yet. */
     async start(): Promise<void> {
       for (const { id } of people.all()) {

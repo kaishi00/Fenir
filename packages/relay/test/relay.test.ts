@@ -4,7 +4,7 @@ import { spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { once } from "node:events"
 import fs from "node:fs"
-import type http from "node:http"
+import http from "node:http"
 import net, { type AddressInfo } from "node:net"
 import os from "node:os"
 import path from "node:path"
@@ -67,10 +67,28 @@ test("what each answer of Apple's means for the server", async (t) => {
   // The publisher's own trouble. No phone may lose its address, or a notice, over that.
   assert.deepEqual(await send({ status: 403, reason: "InvalidProviderToken" }), later)
   assert.deepEqual(await send({ status: 500, reason: "InternalServerError" }), later)
-  assert.deepEqual(await send("cut"), later)
-  assert.deepEqual(await send("silent"), later)
+  assert.deepEqual(await send({ status: 400, reason: "DeviceTokenNotForTopic" }), later)
+  // Apple may have it.
+  assert.equal(await send("cut"), "unknown")
+  assert.equal(await send("silent"), "unknown")
   assert.equal(await send({ status: 200 }), "handed-over") // on a new connection
-  assert.deepEqual(said, ["Apple: 403 InvalidProviderToken", "Apple: 500 InternalServerError", "Apple: no answer", "Apple: no answer"])
+  assert.deepEqual(said, ["Apple: 403 InvalidProviderToken", "Apple: 500 InternalServerError", "Apple: 400 DeviceTokenNotForTopic", "Apple: no answer", "Apple: no answer"])
+})
+
+test("one that Apple doesn't answer cuts off no other", async (t) => {
+  const { apple, push, endpoint } = await rig(t), address = push.check(subscriber(await endpoint()).subscription)
+  const send = () => push.send({ id: "d", address }, told, Date.now() + 1e6, AbortSignal.timeout(5000))
+  apple.how = { status: 200 }
+  await send() // so both share a connection
+  apple.how = "silent"
+  const first = send()
+  await until("the first", () => apple.got.length === 2)
+  await new Promise((go) => setTimeout(go, 200))
+  apple.how = { status: 200, afterMs: 300 } // it ends after the first one's time is over, and within its own
+  const second = send()
+  assert.equal(await first, "unknown")
+  assert.equal(await second, "handed-over")
+  assert.equal(apple.got.length, 3)
 })
 
 test("nothing gets through without the signature of the server that the phone named", async (t) => {
@@ -119,6 +137,12 @@ test("everything that it takes fits into what Apple takes, and a silent one wake
   assert.equal(await raw(mostBytes), 201)
   assert.ok(JSON.stringify(apple.got.at(-1)!.payload).length <= 4096)
   assert.equal(await raw(mostBytes + 1), 413)
+  // Also when it comes in parts, and more would follow.
+  const long = http.request(at, { method: "POST", headers: { authorization, ttl: "60", "content-encoding": "aes128gcm" } })
+  long.on("error", () => {}).write(Buffer.alloc(mostBytes + 1))
+  const [refused] = (await once(long, "response")) as [http.IncomingMessage]
+  assert.equal(refused.statusCode, 413)
+  long.destroy()
   assert.equal(await raw(10, { ttl: "soon" }), 400)
   assert.equal(await raw(10, { topic: "a/b" }), 400)
   assert.equal(await raw(10, { "content-encoding": "gzip" }), 400)

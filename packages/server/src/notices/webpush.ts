@@ -88,6 +88,7 @@ export function openWebPush(server: Server, o: { pushAt?: string[]; now?: () => 
       }
       if (res.ok) return "handed-over"
       if (res.status === 404 || res.status === 410) return "gone"
+      if (res.status === 504) return "unknown" // it heard nothing from who comes after it, which may have it
       if (res.status === 429 || res.status >= 500) return { again: wait(res.headers.get("retry-after")) }
       console.error(`${hostname} refused a notification with ${res.status}`)
       return "refused"

@@ -11,7 +11,7 @@ export async function appleService() {
     at: "", got, links,
     publisher: { key: privateKey.export({ type: "pkcs8", format: "pem" }) as string, keyId: "KEY1234567", team: "TEAM123456", topic: "com.example.fenir" },
     /** What it answers with. "cut": it takes the request and closes. "silent": it says nothing. */
-    how: { status: 200 } as { status: number; reason?: string } | "cut" | "silent",
+    how: { status: 200 } as { status: number; reason?: string; afterMs?: number } | "cut" | "silent",
     /** Whether the relay signed with the publisher's key. */
     signed(h: Handed): boolean {
       const [head, claims, signature] = String(h.headers.authorization).replace(/^bearer /, "").split(".") as [string, string, string]
@@ -29,8 +29,11 @@ export async function appleService() {
     got.push({ token: String(headers[":path"]).replace("/3/device/", ""), headers, payload: JSON.parse(body) })
     if (a.how === "silent") return
     if (a.how === "cut") return void s.session?.destroy()
-    s.respond({ ":status": a.how.status })
-    s.end(a.how.reason ? JSON.stringify({ reason: a.how.reason }) : undefined)
+    const { status, reason, afterMs } = a.how
+    if (afterMs) await new Promise((go) => setTimeout(go, afterMs))
+    if (s.destroyed) return
+    s.respond({ ":status": status })
+    s.end(reason ? JSON.stringify({ reason }) : undefined)
   })
   server.listen(0, "127.0.0.1")
   await once(server, "listening")
