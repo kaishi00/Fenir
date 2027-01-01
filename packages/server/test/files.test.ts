@@ -213,6 +213,17 @@ describe("a message with files", { tags: ["file.add"] }, () => {
     const now = await h.a.messages(h.ana, chat)
     assert.ok([about, after].every((m) => now.find((x) => x.id === m.id)!.n > m.n) && now.find((x) => x.id === before.id)!.n === before.n)
   })
+  test("nor is anything saved of what it thinks about one that is deleted while it still works", { tags: ["chat.steps"] }, async (t) => {
+    const at = Promise.withResolvers<void>(), go = Promise.withResolvers<void>()
+    const h = await home(t, { thinks: (_, n) => `Thought ${n}`, tools: [{ name: "note", description: "Writes something down.", input: { type: "object", properties: {} }, run: async () => { at.resolve(); await go.promise; return { text: "noted" } } }] }), chat = await h.open(), id = await h.add("list.txt", "Milk, eggs")
+    h.a.ai.next.push({ name: "note", input: {} })
+    await h.send(chat, "Go on", [id])
+    await at.promise
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${id}`)
+    go.resolve()
+    const m = await h.a.answered(h.ana, chat)
+    assert.deepEqual(parseSteps(await h.a.ok(h.ana, "GET", `/v1/chats/${chat}/messages/${m.id}/steps`)).filter((s) => s.kind === "thought"), [])
+  })
   test("if its file is deleted, nothing is sent until the person says so", async (t) => {
     const h = await waits(t)
     await h.a.ok(h.ana, "DELETE", `/v1/files/${h.id}`)

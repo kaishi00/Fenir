@@ -297,6 +297,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     } finally { clearTimeout(saving); signal.removeEventListener("abort", stop); delete chats.live.get(b.message)?.thinking }
   }
 
+  const thought = (db: Db, b: Begun) => { if (!chats.live.get(b.message)?.private) keepThought(db, b.message, b.thought) }
   /** Saves how an answer ended, and its last request if that is still open. */
   function finish(db: Db, a: Access, chat: string, b: Begun, how: How, end: Parameters<typeof close>[2] & Pick<End, "wait" | "pause" | "stray">): void {
     transaction(db, () => {
@@ -304,7 +305,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       if (b.sent) settled(db, b.id, addedTo(b.before, end.text), how)
       // One that was written while something was forgotten can have that in its thoughts and in what its tools gave. So only what the person sees of it stays, without that.
       const clean = forgotIn(db, chat) === b.began, said = tasks.saidIn(db, chat, b.message)
-      if (clean) keepThought(db, b.message, b.thought)
+      if (clean) thought(db, b)
       else dropSteps(db, b.message)
       close(db, b.message, clean ? end : { ...end, kept: undefined })
       forgetMade(db, b.message)
@@ -381,7 +382,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       if (said.text) db.prepare("UPDATE messages SET text = ?1, said = json_insert(coalesce(said, json_array(?2)), '$[#]', ?3), n = ?4 WHERE id = ?5").run({ 1: text, 2: text.length - said.text.length, 3: text.length + 2, 4: nextN(db), 5: b.message })
       if (tasks.is(db, chat)) touch(db, chat) // the list of tasks says what each said last
       if (forgotIn(db, chat) !== b.forgot) return // none of them runs, and the model is asked anew
-      keepThought(db, b.message, b.thought)
+      thought(db, b)
       let nr = Number(db.prepare("SELECT coalesce(max(nr), 0) AS nr FROM parts WHERE message = ?").get(b.message)!.nr)
       db.prepare("INSERT INTO parts (message, nr, kept, text) VALUES (?, ?, ?, ?)").run(b.message, ++nr, said.kept, said.text)
       for (const c of calls) {

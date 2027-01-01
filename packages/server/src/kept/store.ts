@@ -129,6 +129,10 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
 
   /** What models showed of their thinking from there on in its chat can quote a file that was there. In a transaction. */
   function dropThinking(db: Db, message: string): void {
+    for (const m of db.prepare("SELECT m.id FROM messages s JOIN messages m ON m.chat = s.chat AND m.created >= s.created WHERE s.id = ? AND m.state = 'writing'").all(message)) {
+      const live = chats.live.get(m.id as string)
+      if (live) live.private = true
+    }
     const all = db.prepare("SELECT DISTINCT m.id, m.chat FROM messages s JOIN messages m ON m.chat = s.chat AND m.created >= s.created JOIN thoughts t ON t.message = m.id WHERE s.id = ?").all(message) as { id: string; chat: string }[]
     for (const m of all) {
       db.prepare("DELETE FROM thoughts WHERE message = ?").run(m.id)

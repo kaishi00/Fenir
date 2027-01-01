@@ -99,10 +99,10 @@ describe("how an answer came about", { tags: ["chat.steps"] }, () => {
 
   test("a name and a password in an address aren't shown", async (t) => {
     const { a, ana, chat } = await setup(t, { tools: [{ ...tool(), name: "browser" }, { ...tool(), name: "read" }] }), given = ["https://ana:hunter2@example.com/a?to=x@y.z", "ana:hunter2@example.com", "https://hunter2@example.com", "https://example.com/@ana"], file = "Re: invoice from a@b.com.pdf"
-    a.ai.next.push([...given.map((address) => ({ name: "browser", input: { do: "open", address } })), ...[given[0]!, file].map((what) => ({ name: "read", input: { what } }))])
+    a.ai.next.push([...given.map((address) => ({ name: "browser", input: { do: "open", address } })), ...[given[0]!, "https://ana:hunter2@example.com/search?q=two words", file].map((what) => ({ name: "read", input: { what } }))])
     await a.send(ana, chat, "Go on")
     const m = await a.answered(ana, chat) as Answer
-    assert.deepEqual((await steps(a, ana, chat, m.id)).map((s) => s.kind === "tool" && s.of), ["https://example.com/a?to=x@y.z", "example.com", "https://example.com", "https://example.com/@ana", "https://example.com/a?to=x@y.z", file])
+    assert.deepEqual((await steps(a, ana, chat, m.id)).map((s) => s.kind === "tool" && s.of), ["https://example.com/a?to=x@y.z", "example.com", "https://example.com", "https://example.com/@ana", "https://example.com/a?to=x@y.z", "https://example.com/search?q=two words", file])
   })
 
   test("no other model ever gets what one thought, and what it types into a page isn't shown", async (t) => {
