@@ -106,15 +106,19 @@ server_pid() {
   else launchctl print system/dev.fenir.server 2>/dev/null | sed -n 's/^[[:space:]]*pid = //p' | head -n 1
   fi
 }
+# What it has done so far, as time of the processor.
+server_work() { if [ "$system" = Linux ]; then cut -d ' ' -f 14,15 "/proc/$1/stat" 2>/dev/null; else ps -o time= -p "$1" 2>/dev/null; fi; }
 # Whether it answers. It has a minute, and longer while the same program goes on, as when it changes large databases: one that
-# doesn't start ends and is started again. Half an hour is for one that hangs, which looks the same.
+# doesn't start ends and is started again, and one that hangs does nothing for five minutes.
 answers() {
-  began=$(date +%s) since=$began pid=
+  began=$(date +%s) since=$began moved=$began pid='' did=''
   until "$app/node" --input-type=module -e 'process.exit(await fetch(`${process.argv[1]}/v1/house`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false) ? 0 : 1)' "$at"; do
     now=$(date +%s) is=$(server_pid || true)
     if [ "$is" != "$pid" ]; then pid=$is since=$now; fi
+    is=$(server_work "${pid:-0}" || true)
+    if [ "$is" != "$did" ]; then did=$is moved=$now; fi
     if [ $((now - began)) -ge 60 ] && { [ "${pid:-0}" = 0 ] || [ $((now - since)) -lt 20 ]; }; then return 1; fi
-    if [ $((now - began)) -ge 1800 ]; then return 1; fi
+    if [ $((now - moved)) -ge 300 ]; then return 1; fi
     sleep 1
   done
 }

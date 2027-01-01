@@ -130,7 +130,7 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "web.read": {
-    promise: "A bot reads a page that the person links to or a search found, and never opens an address inside the home.",
+    promise: "A bot reads any public page, also at an address that it works out, and never opens one inside the home. After it read what others wrote, an address that carries something from its memories or the person's files is opened only on a site that the person named.",
     joined: true,
   },
   "web.picture": {
@@ -239,6 +239,12 @@ export const behaviors: Record<string, Behavior> = {
     promise: "When an answer ends and isn't read, Fenir tells each device the person chose, as far as its delivery service gets it there, and a tap opens that chat.",
     real: ["Phone"],
     joined: true,
+  },
+  "notify.iphone": {
+    promise: "An iPhone is told without anyone between it and the household's server being able to read it, a question comes with all that a yes would allow, and what was read or answered elsewhere is taken away again.",
+    real: ["Phone"],
+    joined: true,
+    open: "The app can't sign in to a server yet, and the relay isn't online.",
   },
   "app.saved-copy": {
     promise: "Opening Fenir, a bot or a chat shows the saved copy at once, and what changed since follows.",

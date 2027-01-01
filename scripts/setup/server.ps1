@@ -31,17 +31,19 @@ function Stop-Fenir {
 $before = $null
 $trying = Join-Path $programs 'trying.json'
 # It has a minute, and longer while the same program goes on, as when it changes large databases: one that doesn't start ends
-# and can be started again. Half an hour is for one that hangs, which looks the same.
+# and can be started again, and one that hangs does nothing for five minutes.
 function Test-Answers {
-  $began = $since = Get-Date
-  $was = ''
+  $began = $since = $moved = Get-Date
+  $was = $did = ''
   while ($true) {
     try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "$at/v1/house" | Out-Null; return $true } catch { Start-Sleep 1 }
     $now = Get-Date
     $is = "$((Get-Ours | Where-Object { $_.CommandLine -match '\\server\\src\\main\.ts"? serve ' }).ProcessId)"
     if ($is -ne $was) { $was = $is; $since = $now }
+    $does = "$(if ($is) { (Get-Process -Id ($is -split ' ')[0] -ErrorAction SilentlyContinue).CPU })"
+    if ($does -ne $did) { $did = $does; $moved = $now }
     if (($now - $began).TotalSeconds -ge 60 -and (-not $is -or ($now - $since).TotalSeconds -lt 20)) { return $false }
-    if (($now - $began).TotalMinutes -ge 30) { return $false }
+    if (($now - $moved).TotalMinutes -ge 5) { return $false }
   }
 }
 function Restore-Before {
