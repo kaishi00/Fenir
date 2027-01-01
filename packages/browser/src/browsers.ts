@@ -277,7 +277,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (tab.shut || at && !at.bot) { for (const r of at?.coming ?? []) { at!.coming.delete(r); break } return void discard(d) }
       if (!at?.coming.size) return load(b, c, d)
       // Both asked for one from the same address. Nothing says whose this is, so the bot hears how it gets its own. Another tab knows nothing of the person's.
-      if (c.turn === "bot" && !c.notes.includes(whose)) c.notes.push(whose)
+      if (!c.notes.includes(whose)) c.notes.push(whose)
       void discard(d)
     })
     page.on("dialog", (d) => {
