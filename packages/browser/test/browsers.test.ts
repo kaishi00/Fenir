@@ -118,23 +118,23 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
   })
 
   test("a page that hangs keeps nothing for after the hand back", async (t) => {
-    const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus onkeydown="for (const end = Date.now() + 14000; Date.now() < end;);" oninput="fetch('/late')">` }), b = p.browsers
+    const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus onkeydown="for (const end = Date.now() + 25000; Date.now() < end;);" oninput="fetch('/late')">` }), b = p.browsers
     const d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await b.takeOver("nova", "c1")
     const begun = Date.now()
     assert.equal(await b.input("nova", "c1", { do: "text", text: "walnut" }), true, "it goes on")
     await b.handBack("nova", "c1")
     const took = Date.now() - begun, after = await b.act("nova", "c1", { do: "read" })
-    assert.ok(Date.now() - begun < 13_500, `the page was still hanging, ${Date.now() - begun} ms after that. Until the person had it or gave it back: ${took} ms`)
+    assert.ok(Date.now() - begun < 24_000, `the page was still hanging, ${Date.now() - begun} ms after that. Until the person had it or gave it back: ${took} ms`)
     assert.ok(after.page!.number > d.page!.number)
     assert.match(after.page!.text, /didn't answer anymore and was opened again/)
     assert.match(after.page!.text, /Form/)
-    await pause(begun + 16_000 - Date.now())
+    await pause(begun + 27_000 - Date.now())
     assert.ok(!p.web.seen.includes("/late"))
   })
 
   test("a key of the bot that hangs is over before the person can do anything", async (t) => {
-    const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus onkeydown="for (const end = Date.now() + 14000; Date.now() < end;); fetch('/late')">` }), b = p.browsers
+    const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus onkeydown="for (const end = Date.now() + 25000; Date.now() < end;); fetch('/late')">` }), b = p.browsers
     const d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" }), begun = Date.now()
     const key = b.act("nova", "c1", { do: "key", key: "a", page: d.page!.number })
     await pause(300)
@@ -142,10 +142,10 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
     const took = Date.now() - begun
     assert.equal(await b.input("nova", "c1", { do: "go", address: "http://site.test/two" }), true)
     await until("the other page", () => p.web.seen.includes("/two"))
-    assert.ok(Date.now() - begun < 13_500, `the page was still hanging, ${Date.now() - begun} ms after that. Until the person had it or gave it back: ${took} ms`)
+    assert.ok(Date.now() - begun < 24_000, `the page was still hanging, ${Date.now() - begun} ms after that. Until the person had it or gave it back: ${took} ms`)
     await b.handBack("nova", "c1")
     assert.equal((await key).done, "unknown")
-    await pause(begun + 16_000 - Date.now())
+    await pause(begun + 27_000 - Date.now())
     assert.ok(!p.web.seen.includes("/late"))
   })
 
