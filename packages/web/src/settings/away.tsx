@@ -20,8 +20,8 @@ const ways = (): Record<Way, { name: string; what: string }> => ({
 })
 /** What has to be typed for a way. */
 const typed = () => ({
-  relay: { label: say("The relay’s address"), placeholder: "https://relay.example.com", done: say("Phones use your relay now.") },
-  address: { label: say("Fenir’s address"), placeholder: "https://fenir.example.com", done: say("Phones use this address now.") },
+  relay: { label: say("The relay’s address"), placeholder: "https://relay.example.com", done: say("The relay’s address is saved.") },
+  address: { label: say("Fenir’s address"), placeholder: "https://fenir.example.com", done: say("Fenir’s address is saved.") },
 })
 const needs = (w: Way | undefined): w is "relay" | "address" => w === "relay" || w === "address"
 
@@ -46,8 +46,9 @@ function Now({ of: a }: { of: Away }) {
 }
 
 function Ways({ of: a }: { of: Away }) {
-  const group = useRef<HTMLUListElement>(null), [open, setOpen] = useState<Way>(), [to, setTo] = useState<Way>(), [said, setSaid] = useState("")
+  const group = useRef<HTMLUListElement>(null), [open, setOpen] = useState<Way>(), opened = useRef(open), [to, setTo] = useState<Way>(), [said, setSaid] = useState("")
   const { busy, problem, setProblem, send } = useSend(() => change({ way: next.current! }), () => { setOpen(undefined); setSaid(next.current === "home" ? say("Phones reach Fenir only at home now.") : say("That’s how phones reach Fenir now.")) }), next = useRef<Way>(undefined)
+  opened.current = open
   useGlide(group)
   const texts = ways(), all = (Object.keys(texts) as Way[]), chosen = a.way ?? undefined, first = open ?? chosen ?? all.find((w) => w !== "fenir" || a.ready)
   function choose(w: Way): void {
@@ -72,13 +73,14 @@ function Ways({ of: a }: { of: Away }) {
   const back = (w: Way) => requestAnimationFrame(() => group.current?.querySelector<HTMLElement>(`[data-way="${w}"]`)?.focus())
   return <section className="part">
     <p className="muted">{a.way === null ? say("How phones reach Fenir when they aren’t at home. Until you choose, they reach it only in your own network.") : say("How phones reach Fenir when they aren’t at home.")}</p>
+    {!chosen && <Now of={a} />}
     <ul className="ways" role="radiogroup" aria-label={say("How phones reach Fenir")} ref={group} onKeyDown={key}>
       {all.map((w) => { const off = w === "fenir" && !a.ready; return <li key={w} role="none">
         <button type="button" className="pick" role="radio" data-way={w} aria-checked={w === chosen} aria-disabled={off || busy} tabIndex={w === first ? 0 : -1} {...(w === chosen ? { "data-chosen": "" } : {})} onClick={() => choose(w)}>
           <b>{texts[w].name}</b>{busy && to === w && <span className="small">{say("Saving", "what Fenir is doing")}</span>}<span className="small muted">{off ? say("This comes with Fenir’s own relay, which isn’t there yet.") : texts[w].what}</span>
         </button>
         {w === chosen && <Now of={a} />}
-        {needs(w) && (open === w ? <Address way={w} now={w === chosen ? a[w] : null} onDone={() => { setOpen(undefined); setSaid(typed()[w].done); back(w) }} onClose={() => { setOpen(undefined); back(w) }} />
+        {needs(w) && (open === w ? <Address way={w} now={w === chosen ? a[w] : null} onDone={() => { if (opened.current !== w) return; setOpen(undefined); setSaid(typed()[w].done); back(w) }} onClose={() => { setOpen(undefined); back(w) }} />
           : w === chosen && a[w] && <p className="small">{a[w]} <button type="button" className="text-button" onClick={() => choose(w)}>{say("Change the address")}</button></p>)}
       </li> })}
     </ul>

@@ -246,10 +246,12 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   }
   const web = http.createServer(heard)
   /** What comes by iroh. An app there ends its side once it has asked, and still waits for the answer. */
-  const far = http.createServer(heard)
+  const headersMs = o.away?.headersMs ?? 60_000
+  const far = http.createServer({ headersTimeout: headersMs, requestTimeout: 0, connectionsCheckingInterval: headersMs / 2 }, heard) // a large file may take long over a phone's connection
   Object.assign(far, { httpAllowHalfOpen: true }) // which its types leave out
+  far.emit("listening") // it never does, and only then looks at what takes too long
   const lookUps = openLookUps(server, chats, models, { ...o, counted: tasks.next })
   web.on("listening", () => { void away.start(); void notices.start(); void schedules.start(); void tasks.resume(); void reader.start(); void kept.start() })
-  web.on("close", () => { void away.close(); views.close(); runnerAsks.close(); schedules.close(); notices.close(); lookUps.close(); tasks.close(); kept.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
+  web.on("close", () => { void away.close(); far.close(); views.close(); runnerAsks.close(); schedules.close(); notices.close(); lookUps.close(); tasks.close(); kept.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
   return web
 }

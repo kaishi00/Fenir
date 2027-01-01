@@ -242,7 +242,7 @@ describe("keeping up", { tags: ["chat.reconnect"], concurrency: 2 }, () => {
     await a.ok(ana, "DELETE", `/v1/chats/${gone}`)
     for (let i = 0; i < 30; i++) { await a.send(ana, chat, `say ${i}`); await a.answered(ana, chat) }
     const far = a.follow(ana, { after: f.place!, state: f.state })
-    await until("what has no place", () => far.got.length >= 12)
+    await until("what has no place", () => far.got.length >= 13)
     assert.deepEqual(far.got.map((u) => u.kind === "changed" ? u.what : u.kind), ["far-behind", "me", "devices", "people", "profile", "models", "memory", "schedules", "tasks", "files", "skills", "web", "away"])
     assert.deepEqual(far.state.messages, Object.fromEntries(Object.entries(saved.messages).filter(([c]) => c !== gone)), "the saved copy stays, but for the deleted chat")
     await a.send(ana, chat, "say After")

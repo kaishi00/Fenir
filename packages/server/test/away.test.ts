@@ -1,8 +1,11 @@
 import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
+import fs from "node:fs"
 import os from "node:os"
+import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
-import { until } from "../../runner/test/helpers.ts"
+import { folder, until } from "../../runner/test/helpers.ts"
 import { announce, type Announced } from "../src/away/announce.ts"
 import { binds, type Bind } from "../src/away/wire.ts"
 import { app, type App, type Device } from "./app.ts"
@@ -15,7 +18,7 @@ function relays() {
     const end = await binds({ ...o, relay: null, router: false })
     router.push(o.router)
     if (o.relay !== null) open.push(o.relay)
-    return { ...end, close: async () => { if (o.relay !== null) open.splice(open.indexOf(o.relay), 1); await end.close() } }
+    return { ...end, close: async () => { await end.close(); if (o.relay !== null) open.splice(open.indexOf(o.relay), 1) } }
   }
   return { open, router, bind }
 }
@@ -120,7 +123,7 @@ describe("from anywhere", { tags: ["away.reach"] }, () => {
   test("only the owner chooses, and what can't be used is refused", async (t) => {
     const { s, ana } = await home(t), ben = s.person("Ben"), before = await s.ok(ana, "GET", "/v1/away")
     assert.equal((await s.call(ben, "PUT", "/v1/away", { way: "home" })).status, 409)
-    for (const body of [{ way: "relay" }, { way: "relay", relay: "not one" }, { way: "relay", relay: "ftp://a.example.org" }, { way: "relay", relay: "https://a:b@example.org" }, { way: "address" }, { way: "address", address: "ftp://x" }, { way: "fenir" }])
+    for (const body of [{ way: "relay" }, { way: "relay", relay: "not one" }, { way: "relay", relay: "ftp://a.example.org" }, { way: "relay", relay: "https://a:b@example.org" }, { way: "address" }, { way: "address", address: "ftp://x" }, { way: "address", address: "https://fenir.example.org/under" }, { way: "fenir" }])
       assert.equal((await s.call(ana, "PUT", "/v1/away", body)).status, 409, JSON.stringify(body))
     assert.equal((await s.call(ana, "PUT", "/v1/away", { way: "other" })).status, 400)
     assert.deepEqual(await s.ok(ben, "GET", "/v1/away"), before)
@@ -143,6 +146,65 @@ describe("from anywhere", { tags: ["away.reach"] }, () => {
     s.server.db.prepare("UPDATE sessions SET phone = ? WHERE id = ?").run(phones[1].key, ben.session)
     assert.equal((await phones[1].call("GET", "/v1/away", { secret: ben.secret })).body.relay, two)
     await until("only the new one", () => r.open.join() === two)
+  })
+
+  test("the relay from before closes once nobody can look for it there any more", async (t) => {
+    const r = relays(), s = await app(t, { away: { bind: r.bind } }), ana = s.person("Ana", "owner"), ben = s.person("Ben")
+    const [one, two, three] = ["https://one.example.org/", "https://two.example.org/", "https://three.example.org/"]
+    const use = (relay: string) => s.ok(ana, "PUT", "/v1/away", { way: "relay", relay })
+    await use(one)
+    const his = await phone(t, await where(s, ana))
+    assert.equal((await his.call("GET", "/v1/away", { secret: ben.secret })).status, 200)
+    await use(two)
+    await s.ok(ana, "GET", "/v1/away")
+    assert.deepEqual(r.open.toSorted(), [one, two])
+    await s.ok(s.device(ben.person), "DELETE", `/v1/devices/${ben.session}`)
+    await until("only the second", () => r.open.join() === two)
+    // An invitation has the relay in it that there was when it was made.
+    await s.ok(ana, "POST", "/v1/invites", { name: "Cleo", role: "member" })
+    await use(three)
+    await new Promise((f) => setTimeout(f, 700))
+    assert.deepEqual(r.open.toSorted(), [three, two])
+    s.server.db.prepare("UPDATE invites SET expires = ?").run(Date.now())
+    await s.ok(ana, "GET", "/v1/away")
+    await until("only the third", () => r.open.join() === three)
+  })
+
+  test("two choices at once happen one after the other, and each is answered with its own", async (t) => {
+    const r = relays(), s = await app(t, { away: { bind: r.bind } }), ana = s.person("Ana", "owner"), all = ["https://one.example.org/", "https://two.example.org/", "https://three.example.org/"]
+    const said = await Promise.all(all.map((relay) => s.ok(ana, "PUT", "/v1/away", { way: "relay", relay })))
+    assert.deepEqual(said.map((x: any) => [x.relay, x.at.length > 0]), all.map((x) => [x, true]))
+  })
+
+  test("the port of the way that counts is the one that is kept", async (t) => {
+    const r = relays(), s = await app(t, { away: { bind: r.bind } }), ana = s.person("Ana", "owner"), [one, two] = ["https://one.example.org/", "https://two.example.org/"]
+    const use = async (relay: string) => { await s.ok(ana, "PUT", "/v1/away", { way: "relay", relay }); return (await where(s, ana)).at }
+    await s.people.invite(ana.person, "Cleo", "member") // so that the one from before stays
+    const first = await use(one)
+    await use(two)
+    assert.deepEqual(await use(one), first)
+    // Iroh lets go of a port only when the program ends, so what it would have then is read here.
+    assert.equal(`127.0.0.1:${JSON.parse(s.server.db.prepare("SELECT value FROM settings WHERE name = 'away'").get()!.value as string).port}`, first[0])
+  })
+})
+
+describe("what is given up on", () => {
+  test("a request that doesn't get to its end ends, and others go on", async (t) => {
+    const { to } = await home(t, { away: { headersMs: 400 } }), p = await phone(t, await to()), s = await (await p.connect()).openBi()
+    await s.send.writeAll(Buffer.from("GET /v1/house HTTP/1.1\r\nhost: fen"))
+    await assert.rejects(s.recv.readToEnd(1000), /Reset/)
+    assert.equal((await p.call("GET", "/v1/house")).status, 200)
+  })
+
+  test("what says it on a Mac ends with Fenir, also when that is killed", { skip: process.platform === "win32" }, async (t) => {
+    const file = path.join(folder(t), "pid"), at = new URL("../src/away/announce.ts", import.meta.url).href
+    const fenir = spawn(process.execPath, ["--input-type=module", "-e", `import { withUs } from ${JSON.stringify(at)}; withUs("/bin/sh", ["-c", 'echo $$ > "$0"; exec sleep 600', ${JSON.stringify(file)}]); setInterval(() => {}, 1000)`])
+    t.after(() => fenir.kill("SIGKILL"))
+    const pid = () => Number(fs.existsSync(file) && fs.readFileSync(file, "utf8")), runs = () => { try { return process.kill(pid(), 0) } catch { return false } }
+    await until("its start", () => pid() > 0)
+    assert.ok(runs())
+    fenir.kill("SIGKILL")
+    await until("its end", () => !runs())
   })
 })
 

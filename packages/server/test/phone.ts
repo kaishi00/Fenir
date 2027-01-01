@@ -17,6 +17,7 @@ export async function phone(t: TestContext, to: { key: string; at: string[] }) {
   const b = Endpoint.builder()
   presetMinimal(b)
   b.relayMode(RelayMode.disabled())
+  ;(b as typeof b & { portmapper?: (on: boolean) => void }).portmapper?.(false) // a test asks no router for anything
   const own = await b.bind()
   t.after(() => own.close())
   let c: Connection | undefined

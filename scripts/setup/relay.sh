@@ -21,6 +21,10 @@ if [ "${1:-}" = --remove ]; then
   systemctl disable --now fenir-relay 2>/dev/null || true
   rm -rf "$unit" "$config" "$program" /var/lib/private/fenir-relay "$home"
   systemctl daemon-reload
+  # They may have been open before, or something else may need them by now.
+  if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
+    echo "The firewall still lets TCP 80 and 443 and UDP 7842 in. If nothing else here needs them: ufw delete allow 80/tcp, ufw delete allow 443/tcp, ufw delete allow 7842/udp"
+  fi
   echo "The relay is gone from this server. Phones that only knew this way need another one: Fenir, Settings, Remote access."
   exit 0
 fi

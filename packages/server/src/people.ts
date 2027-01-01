@@ -40,8 +40,12 @@ export interface People {
   /** Makes the owner, or gives an owner without a password a name and one. */
   setUp(code: string, name: string, password: string, device: string, phone?: string): Promise<SignedIn>
   signIn(name: string, password: string, device: string, phone?: string): Promise<SignedIn>
-  /** `phone`: the key of the phone that shows it. The first one a session comes from is the only one from then on. */
+  /** `phone`: the key of the phone that shows it, if it came by iroh. The first one a session comes from that way is the only one from then on. At an address nobody shows a key, and a phone that goes on there keeps its session. */
   check(secret: string, phone?: string): Session | undefined
+  /** Whether someone is signed in on the phone with this key. */
+  knows(phone: string): boolean
+  /** Whether an app that is signed in, or an invitation, may still go by another relay than this one. */
+  behind(relay: string | null): boolean
   sessions(person: string): Device[]
   end(person: string, session: string): void
   /** Ends every other session of that person. */
@@ -221,6 +225,8 @@ export function openPeople(server: Server, now: () => number = Date.now): People
       return start(p.id, device, phone)
     },
 
+    knows: (phone) => db.prepare("SELECT 1 FROM sessions WHERE phone = ? AND seen > ?").get(phone, now() - sessionMs) !== undefined,
+    behind: (relay) => db.prepare("SELECT 1 FROM sessions WHERE (phone IS NOT NULL OR told IS NOT NULL) AND told IS NOT ? AND seen > ?").get(relay, now() - sessionMs) !== undefined || db.prepare("SELECT 1 FROM invites WHERE expires > ?").get(now()) !== undefined,
     check(secret, phone) {
       const s = db.prepare("SELECT id, person, seen, phone FROM sessions WHERE fingerprint = ?").get(fingerprint(secret)) as (Ended & { seen: number }) | undefined
       if (!s) return undefined

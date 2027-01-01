@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import net from "node:net"
 import os from "node:os"
 import { test } from "node:test"
-import { networkOf, openHome } from "../src/home.ts"
+import { isNear, networkOf, openHome } from "../src/home.ts"
 
 type Interfaces = ReturnType<typeof os.networkInterfaces>
 const at = (address: string, bits: number, cidr: string | null = `${address}/${bits}`) => ({ address, cidr, netmask: "", mac: "", internal: false, family: net.isIPv6(address) ? "IPv6" : "IPv4", ...(net.isIPv6(address) ? { scopeid: 0 } : {}) }) as os.NetworkInterfaceInfo
@@ -86,4 +86,11 @@ test("this computer's own addresses are home, as its system says them", { tags: 
   const own = Object.values(os.networkInterfaces()).flatMap((x) => x!.map((i) => i.address))
   assert.ok(own.length)
   assert.ok(all(await has(openHome(), own), true))
+})
+
+test("who is near is on a network of the home", () => {
+  const nets = { eth0: [{ cidr: "192.168.1.20/24" }, { cidr: "2a01:4f8:1:2::5/64" }] } as never
+  for (const ip of ["127.0.0.1", "192.168.1.9", "::ffff:192.168.1.9", "10.3.0.4", "fe80::1%eth0", "fd00::1", "2a01:4f8:1:2::9"]) assert.ok(isNear(ip, nets), ip)
+  for (const ip of ["8.8.8.8", "100.101.102.103", "::ffff:100.64.0.1", "2a01:4f8:1:3::9", "no"]) assert.ok(!isNear(ip, nets), ip)
+  assert.ok(isNear("100.64.0.9", { wan: [{ cidr: "100.64.0.1/24" }] } as never))
 })

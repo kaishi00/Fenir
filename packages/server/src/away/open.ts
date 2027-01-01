@@ -22,13 +22,16 @@ export type Options = {
   near?: (ip: string) => boolean
   /** Says in the home's network that it is here. */
   announce?: Announce
+  /** How long what a request says first may take to come. */
+  headersMs?: number
 }
 /** As it is saved. `before`: relays that some phones still look for it at. */
 type Settings = { way: Way | null; relay: string | null; address: string | null; before: string[]; port: number | null }
 // Only strangers are held back, whom anyone on the internet can be: what they open costs memory before anyone signed in.
 // QUIC wants a number for everyone. A request over it waits for another to end, and none is refused.
 const about = "away/key", goodbyeMs = 500, streamsOfUnknown = 4, streams = 1000, inside = "home"
-const portOf = (end: End) => Number(end.at().find((x) => !x.startsWith("["))?.split(":").at(-1)) || null
+/** The one for IPv4, which is the one it can have again, or where there is none the one for IPv6. */
+const portOf = (at: string[]) => Number((at.find((x) => !x.startsWith("[")) ?? at[0])?.split(":").at(-1)) || null
 
 function addressOf(typed: string | null | undefined, refusal: string, schemes: RegExp): string {
   const url = URL.parse(typed?.trim() ?? "")
@@ -48,14 +51,13 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
   const moved = () => { const now = JSON.stringify([...ends].map(([relay, end]) => [relay, end.at(), end.up()])); if (now !== said) { said = now; changed() } }
   let trouble: string | null = null, running = false, last: Promise<void> = Promise.resolve()
 
-  const known = (phone: string) => db.prepare("SELECT 1 FROM sessions WHERE phone = ?").get(phone) !== undefined
   const relayOf = (s: Settings) => (s.way === "fenir" ? o.relay ?? null : s.way === "relay" ? s.relay : null)
   /** Where it has to be open now, the one that counts first. The home always reaches it, so that an app there needs no address. */
   const mainOf = (s: Settings) => relayOf(s) ?? (s.way === "straight" ? "" : inside)
   const wanted = (s: Settings) => [mainOf(s), ...s.before]
   let silent = () => {}, announced = ""
   function announce(): void {
-    const s = running ? set() : undefined, end = s && ends.get(mainOf(s)), port = end && portOf(end)
+    const s = running ? set() : undefined, end = s && ends.get(mainOf(s)), port = end && portOf(end.at())
     const x = end && port ? { key: end.key, port, fresh: people.setUpCode() !== undefined } : undefined, now = JSON.stringify(x) ?? ""
     if (!o.announce || now === announced) return
     silent()
@@ -70,7 +72,7 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
   }
 
   function connected(c: Connection): void {
-    const phone = c.remoteId().toString(), one = { c, phone, known: known(phone) }
+    const phone = c.remoteId().toString(), one = { c, phone, known: people.knows(phone) }
     connections.add(one)
     void c.closed().finally(() => connections.delete(one))
     const strangers = [...connections].filter((x) => !x.known)
@@ -90,26 +92,43 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
         ends.set(relay, end)
         if (!running) return // whoever closed it looks next, and ends this one too
         trouble = null
-        // The same one after a restart, so that a phone without a relay still finds it.
-        const port = portOf(end)
-        if (!i && port && port !== set().port) save({ port })
       } catch (e) {
         trouble = "On this computer, phones reach Fenir only at an address of your own."
         console.error(`Phones can't reach Fenir without an address: ${(e as Error).message}`)
       }
     }
+    // The same one after a restart, so that a phone without a relay still finds it.
+    const port = want.length ? portOf(ends.get(want[0]!)?.at() ?? []) : null
+    if (port && port !== set().port) save({ port })
     moved()
     announce()
   }
   /** One after the other. */
   const again = (): Promise<void> => (last = last.then(look))
+  /** Ends the ways from before once nobody looks there any more, and the one that counts works. What told the last phone of that may still be on its way. */
+  function retire(): void {
+    const s = set()
+    if (!running || !s.before.length || !ends.get(mainOf(s))?.up() || people.behind(relayOf(s))) return
+    save({ before: [] })
+    setTimeout(() => void again(), goodbyeMs).unref()
+  }
 
   people.onSetUp(() => { if (running) announce() })
   people.onEnd(({ phone }) => {
+    if (running) retire()
     if (!phone) return
     // What it was still told, such as that signing out worked, gets there first. It may do nothing more from here on.
-    setTimeout(() => { if (!known(phone)) for (const x of connections) if (x.phone === phone) x.c.close(1n, Buffer.from("signed out")) }, goodbyeMs).unref()
+    setTimeout(() => { if (!people.knows(phone)) for (const x of connections) if (x.phone === phone) x.c.close(1n, Buffer.from("signed out")) }, goodbyeMs).unref()
   })
+
+  function state(app?: Session): Away {
+    const s = set(), relay = relayOf(s), main = mainOf(s), end = ends.get(main)
+    if (app) {
+      db.prepare("UPDATE sessions SET told = ? WHERE id = ? AND told IS NOT ?").run(relay, app.id, relay)
+      retire()
+    }
+    return { way: s.way, key: end?.key ?? null, relay, address: s.way === "address" ? s.address : null, at: end?.at() ?? [], up: main !== inside && (end?.up() ?? false), trouble, ready: o.relay !== undefined }
+  }
 
   return {
     start(): Promise<void> { running = true; return again() },
@@ -117,25 +136,28 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
     /** Someone is signed in on this phone now. */
     knows(phone: string): void { for (const x of connections) if (x.phone === phone && !x.known) { x.known = true; x.c.setMaxConcurrentBiStreams(BigInt(streams)) } },
     /** `app`: the session of an app, which finds Fenir by what it is told here. */
-    state(app?: Session): Away {
-      const s = set(), relay = relayOf(s), main = mainOf(s), end = ends.get(main)
-      if (app) {
-        db.prepare("UPDATE sessions SET told = ? WHERE id = ? AND told IS NOT ?").run(relay, app.id, relay)
-        if (s.before.length && !db.prepare("SELECT 1 FROM sessions WHERE (phone IS NOT NULL OR told IS NOT NULL) AND told IS NOT ?").get(relay)) { save({ before: [] }); void again() }
-      }
-      return { way: s.way, key: end?.key ?? null, relay, address: s.way === "address" ? s.address : null, at: end?.at() ?? [], up: main !== inside && (end?.up() ?? false), trouble, ready: o.relay !== undefined }
-    },
-    async change(person: string, way: Way, given: { relay?: string; address?: string }): Promise<void> {
+    state,
+    /** Says how it is then. `app` as in `state`. */
+    change(person: string, way: Way, given: { relay?: string; address?: string }, app?: Session): Promise<Away> {
       if (db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change how Fenir is reached.")
-      const was = set(), next: Settings = { ...was, way }
       if (way === "fenir" && !o.relay) throw new Refused("Fenir has no relay of its own yet.")
-      if (way === "relay") next.relay = addressOf(given.relay, "That isn't an address for a relay. It looks like https://relay.example.com.", /^https?:$/)
-      if (way === "address") next.address = addressOf(given.address, "That isn't an address for Fenir. It looks like https://fenir.example.com.", /^https?:$/)
-      const [old, now] = [relayOf(was), relayOf(next)]
-      next.before = now === null ? [] : [...new Set([...was.before, ...(old === null ? [] : [old])])].filter((r) => r !== now)
-      save(next)
-      await again()
-      changed()
+      const typed: Partial<Settings> = { way }
+      if (way === "relay") typed.relay = addressOf(given.relay, "That isn't an address for a relay. It looks like https://relay.example.com.", /^https?:$/)
+      if (way === "address") {
+        const refusal = "That isn't an address for Fenir. It looks like https://fenir.example.com, with nothing after the name."
+        typed.address = addressOf(given.address, refusal, /^https?:$/)
+        if (new URL(typed.address).pathname !== "/") throw new Refused(refusal) // the web app is only ever at the top of an address
+      }
+      const made = last.then(async () => {
+        const was = set(), next: Settings = { ...was, ...typed }, [old, now] = [relayOf(was), relayOf(next)]
+        next.before = now === null ? [] : [...new Set([...was.before, ...(old === null ? [] : [old])])].filter((r) => r !== now)
+        save(next)
+        await look()
+        changed()
+        return state(app)
+      })
+      last = made.then(() => {}, () => {})
+      return made
     },
   }
 }
