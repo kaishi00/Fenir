@@ -91,7 +91,7 @@ describe("the household's browsers", { skip: process.platform !== "linux", concu
 
     // No memory for another, whatever the owner says. The first one starts always.
     let room = false
-    const tight = await household(t, { restMs: 1000, fits: () => room })
+    const tight = await household(t, { restMs: 5000, fits: () => room })
     await says(tight.ana, null)
     const second = says(tight.ben, null)
     await until("word that it waits", () => tight.ben.parts.length)
