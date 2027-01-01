@@ -582,22 +582,26 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
 
   /** Waits for what an action set off: another page, what the page fetches for it, a tab it opens, or a file. */
   async function settle(c: Chat, { page, cdp }: Tab, run: () => Promise<unknown>, signal: AbortSignal): Promise<void> {
-    const open = new Set<object>(), opened: Page[] = []
+    const open = new Set<Request>(), opened = new Set<Page>(), context = page.context()
     /** `opens`: how many tabs are on their way. One is there only once its site has answered. `ended`: when it last stopped going to another page without getting there. That is how a file begins, which is announced after that, on a busy computer some time after. */
     let last = Date.now(), opens = 0, ended = 0
-    const begin = (r: { resourceType(): string }) => { if (/document|xhr|fetch|script/.test(r.resourceType())) { open.add(r); last = Date.now() } }
-    const end = (r: object) => { if (open.delete(r)) last = Date.now() }
-    const failed = (r: Request) => { end(r); if (r.isNavigationRequest() && r.failure()?.errorText === "net::ERR_ABORTED") ended = Date.now() }
-    const another = () => { opens++ }, came = (p: Page) => { opens--; opened.push(p); last = Date.now() }, there = () => { ended = 0 }, went = (f: Frame) => { if (f === page.mainFrame()) ended = 0 }
-    page.on("request", begin); page.on("requestfinished", end); page.on("requestfailed", failed); page.on("popup", came); page.on("download", there); page.on("framenavigated", went)
+    /** Of a tab that is just opening, what it asks for can come before itself, and doesn't say whose it is. */
+    const ours = (r: Request) => { try { const p = r.frame().page(); return p === page || opened.has(p) } catch { return opens > 0 } }
+    const begin = (r: Request) => { if (/document|xhr|fetch|script/.test(r.resourceType()) && ours(r)) { open.add(r); last = Date.now() } }
+    const end = (r: Request) => { if (open.delete(r)) last = Date.now() }
+    const failed = (r: Request) => { const mine = open.has(r); end(r); if (mine && r.isNavigationRequest() && r.failure()?.errorText === "net::ERR_ABORTED") ended = Date.now() }
+    const another = () => { opens++ }, came = (p: Page) => { opens--; opened.add(p); p.on("download", there); last = Date.now() }, there = () => { ended = 0 }, went = (f: Frame) => { if (f === page.mainFrame()) ended = 0 }
+    context.on("request", begin); context.on("requestfinished", end); context.on("requestfailed", failed); page.on("popup", came); page.on("download", there); page.on("framenavigated", went)
     cdp?.on("Page.windowOpen", another)
     try {
       await run()
       for (const until = Date.now() + 4000; Date.now() < until && !signal.aborted && !page.isClosed() && (open.size > 0 || opens > 0 || Date.now() - last < 250 || Date.now() - ended < 2000);) await pause(50)
-      if (opens > 0 && !signal.aborted) c.notes.push("This opens another tab, whose site hasn't answered yet. Read again later to see it.")
-      await Promise.all([page, ...opened].map((p) => p.waitForLoadState("domcontentloaded", { timeout: loadMs, signal }).catch(() => {})))
+      // What the page itself still opens is waited for below. Another tab shows nothing until its site answers.
+      const late = opens > 0 || [...open].some((r) => { try { return r.isNavigationRequest() && opened.has(r.frame().page()) && !r.frame().parentFrame() } catch { return true } })
+      if (late && !signal.aborted) c.notes.push("This opens another tab, whose site hasn't answered yet. Read again later to see it.")
+      await Promise.all([page, ...late ? [] : opened].map((p) => p.waitForLoadState("domcontentloaded", { timeout: loadMs, signal }).catch(() => {})))
     } finally {
-      page.off("request", begin); page.off("requestfinished", end); page.off("requestfailed", failed); page.off("popup", came); page.off("download", there); page.off("framenavigated", went)
+      context.off("request", begin); context.off("requestfinished", end); context.off("requestfailed", failed); for (const p of opened) p.off("download", there); page.off("popup", came); page.off("download", there); page.off("framenavigated", went)
       cdp?.off("Page.windowOpen", another)
     }
   }
@@ -606,7 +610,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const no = (why: string) => ({ done: "no" as const, why }), yes = { done: "yes" as const }
     if (signal.aborted) return no("This was stopped.")
     if (a.do === "open") {
-      if (a.tab === "new" || !front(c)) await adopt(b, c, await context.newPage())
+      if (a.tab === "new" || !front(c)) await unless(signal, context.newPage().then((p) => signal.aborted ? undefined : adopt(b, c, p))) // one that comes after they stopped it is nobody's
       const tab = front(c)
       if (!tab) return no("No page is open.")
       const { page } = tab
@@ -625,7 +629,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         // The address is a file, and no page. The file itself is announced a moment after this.
         if (/Download is starting/.test((e as Error).message)) { await Promise.race([offered.promise, pause(2000)]); return yes }
         // So that it doesn't come later, into whatever the person does then.
-        if (signal.aborted) await front(c)?.cdp?.send("Page.stopLoading").catch(() => {})
+        if (signal.aborted) await Promise.race([front(c)?.cdp?.send("Page.stopLoading").catch(() => {}), pause(500)])
         return wentWrong(e, true)
       } finally { page.off("download", heard); page.off("response", answer) }
       return yes
