@@ -153,6 +153,25 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
       assert.equal(turn(), "person", how)
       await b.handBack("nova", "c1")
     }
+    // What doesn't count is nothing that they did.
+    for (const what of ["tab", "close"] as const) {
+      await b.takeOver("nova", "c1", { move: what })
+      assert.equal(await b.input("nova", "c1", { do: what, tab: 9 }), false)
+      await b.handBack("nova", "c1", { move: what })
+      assert.equal(turn(), "bot", what)
+    }
+    await b.takeOver("nova", "c1", { move: "tab it has" })
+    assert.equal(await b.input("nova", "c1", { do: "tab", tab: 1 }), true)
+    await b.handBack("nova", "c1", { move: "tab it has" })
+    assert.equal(turn(), "person")
+    await b.handBack("nova", "c1")
+    // A move is never written down without whose turn it is, or one that ended in between would count as heard.
+    const write = fs.writeFileSync, written: string[] = []
+    t.mock.method(fs, "writeFileSync", (...a: Parameters<typeof write>) => { if (String(a[0]).includes("tabs.json")) written.push(String(a[1])); return write(...a) })
+    await b.takeOver("nova", "c1", { move: "in one" })
+    assert.ok(written.some((w) => w.includes("in one")))
+    for (const w of written) { const k = JSON.parse(w).c1; assert.equal(k.turn === "person", k.moved.move === "in one", w) }
+    await b.handBack("nova", "c1")
     // Also after it was stopped and started again.
     await b.takeOver("nova", "c1", { move: "2" })
     await b.close()

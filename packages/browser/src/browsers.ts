@@ -833,7 +833,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const b = browserOf(bot), c = chatOf(b, chat)
     if (move === undefined) acts(b, c)
     else if (c.moved?.move === move) return
-    else { c.moved = { move, still: true }; keep(b, c) }
+    else { c.moved = { move, still: true }; if (c.turn === "person") keep(b, c) /* or it is written down with whose turn it is, not before */ }
     const before = c.light
     if (c.turn === "bot" || !light) c.light = light
     feel(c)
@@ -918,7 +918,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     }
     const address = i.do === "go" ? webAddress(i.address) : undefined
     if (i.do === "go" ? !address : i.do === "new" ? false : i.do === "key" ? !keys.test(i.key) : !has(b, c)) return false
-    acts(b, c)
+    if (i.do !== "tab" && i.do !== "close") acts(b, c) // those two can name one that is gone
     return inputs(c, () => using(b, c, async () => {
       await c.acting // which the takeover ends
       const context = await ready(b, c)
@@ -946,6 +946,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (i.do !== "move" && i.do !== "wheel" && i.do !== "up") await remember(b, c)
       if (i.do === "tab") {
         if (!c.tabs[i.tab - 1]) return false
+        acts(b, c)
         c.at = i.tab - 1
         next(b, c)
         await cast(c)
@@ -953,7 +954,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       } else if (i.do === "go") {
         void page.goto(address!, { waitUntil: "commit", timeout: loadMs }).catch(() => {})
       } else if (i.do === "new") await adopt(b, c, await context.newPage())
-      else if (i.do === "close") { const other = c.tabs[i.tab - 1]; if (!other) return false; shut(b, c, other) }
+      else if (i.do === "close") { const other = c.tabs[i.tab - 1]; if (!other) return false; acts(b, c); shut(b, c, other) }
       else if (i.do === "back") void page.goBack({ waitUntil: "commit", timeout: loadMs }).catch(() => {})
       else if (i.do === "forward") void page.goForward({ waitUntil: "commit", timeout: loadMs }).catch(() => {})
       else if (i.do === "reload") void page.reload({ waitUntil: "commit", timeout: loadMs }).catch(() => {})
