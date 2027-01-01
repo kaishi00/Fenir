@@ -1,5 +1,5 @@
 // Seals what has to be saved but never read by whoever gets a copy of a database.
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto"
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 
@@ -7,6 +7,9 @@ export interface Secrets {
   /** `about` says what the value is and whose. It opens only with the same one. */
   seal(plain: string, about: string): string
   unseal(sealed: string, about: string): string
+  /** Shows that a text that anyone may read came from this server. The same each time. */
+  sign(text: string, about: string): string
+  isSigned(text: string, sign: string, about: string): boolean
 }
 
 /** The key is a file of its own, outside every database. Without it nothing sealed can be opened. */
@@ -28,7 +31,10 @@ function readKey(file: string): Buffer {
 
 export function openSecrets(dir: string): Secrets {
   const key = readKey(path.join(dir, "secret.key"))
+  const signOf = (text: string, about: string) => createHmac("sha256", createHmac("sha256", key).update("sign").digest()).update(JSON.stringify([about, text])).digest()
   return {
+    sign: (text, about) => signOf(text, about).toString("base64url"),
+    isSigned(text, sign, about) { const given = Buffer.from(sign, "base64url"), is = signOf(text, about); return given.length === is.length && timingSafeEqual(given, is) },
     seal(plain, about) {
       const iv = randomBytes(12)
       const c = createCipheriv("aes-256-gcm", key, iv).setAAD(Buffer.from(about))

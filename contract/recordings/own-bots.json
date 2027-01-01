@@ -61,12 +61,13 @@
       "instructions": "",
       "face": {
        "shape": "wolf",
-       "color": "blue"
+       "color": null
       },
       "notices": true,
       "web": true,
       "browser": false,
-      "commands": "contained"
+      "commands": "contained",
+      "administers": false
      }
     ]
    }
@@ -124,12 +125,13 @@
      "instructions": "",
      "face": {
       "shape": "wolf",
-      "color": "blue"
+      "color": null
      },
      "notices": true,
      "web": true,
      "browser": false,
-     "commands": "contained"
+     "commands": "contained",
+     "administers": false
     }
    }
   },
@@ -153,12 +155,13 @@
        "instructions": "",
        "face": {
         "shape": "wolf",
-        "color": "blue"
+        "color": null
        },
        "notices": true,
        "web": true,
        "browser": false,
-       "commands": "contained"
+       "commands": "contained",
+       "administers": false
       }
      }
     }
@@ -188,8 +191,8 @@
      "personality": "You are a fox.",
      "instructions": "Help with the garden.",
      "face": {
-      "shape": "fox",
-      "color": "amber"
+      "shape": "frog",
+      "color": null
      },
      "model": {
       "account": "stand-in",
@@ -212,13 +215,14 @@
      "personality": "You are a fox.",
      "instructions": "Help with the garden.",
      "face": {
-      "shape": "fox",
-      "color": "amber"
+      "shape": "frog",
+      "color": null
      },
      "notices": true,
      "web": true,
      "browser": false,
-     "commands": "contained"
+     "commands": "contained",
+     "administers": false
     }
    }
   },
@@ -241,13 +245,14 @@
        "personality": "You are a fox.",
        "instructions": "Help with the garden.",
        "face": {
-        "shape": "fox",
-        "color": "amber"
+        "shape": "frog",
+        "color": null
        },
        "notices": true,
        "web": true,
        "browser": false,
-       "commands": "contained"
+       "commands": "contained",
+       "administers": false
       }
      }
     },
@@ -471,13 +476,14 @@
      "personality": "You are a fox.",
      "instructions": "Help with the garden and the bees.",
      "face": {
-      "shape": "fox",
-      "color": "amber"
+      "shape": "frog",
+      "color": null
      },
      "notices": true,
      "web": true,
      "browser": false,
-     "commands": "contained"
+     "commands": "contained",
+     "administers": false
     }
    }
   },
@@ -500,13 +506,14 @@
        "personality": "You are a fox.",
        "instructions": "Help with the garden and the bees.",
        "face": {
-        "shape": "fox",
-        "color": "amber"
+        "shape": "frog",
+        "color": null
        },
        "notices": true,
        "web": true,
        "browser": false,
-       "commands": "contained"
+       "commands": "contained",
+       "administers": false
       }
      }
     }
@@ -535,13 +542,14 @@
      "personality": "You are a fox.",
      "instructions": "Help with the garden and the bees.",
      "face": {
-      "shape": "fox",
-      "color": "amber"
+      "shape": "frog",
+      "color": null
      },
      "notices": true,
      "web": true,
      "browser": false,
-     "commands": "contained"
+     "commands": "contained",
+     "administers": false
     }
    }
   },
@@ -564,13 +572,14 @@
        "personality": "You are a fox.",
        "instructions": "Help with the garden and the bees.",
        "face": {
-        "shape": "fox",
-        "color": "amber"
+        "shape": "frog",
+        "color": null
        },
        "notices": true,
        "web": true,
        "browser": false,
-       "commands": "contained"
+       "commands": "contained",
+       "administers": false
       }
      }
     }
@@ -614,8 +623,8 @@
     "path": "/v1/bots/bot-2",
     "body": {
      "face": {
-      "shape": "owl",
-      "color": "amber"
+      "shape": "ghost",
+      "color": null
      }
     }
    },
@@ -634,13 +643,14 @@
      "personality": "You are a fox.",
      "instructions": "Help with the garden and the bees.",
      "face": {
-      "shape": "owl",
-      "color": "amber"
+      "shape": "ghost",
+      "color": null
      },
      "notices": true,
      "web": true,
      "browser": false,
-     "commands": "contained"
+     "commands": "contained",
+     "administers": false
     }
    }
   },
@@ -663,13 +673,14 @@
        "personality": "You are a fox.",
        "instructions": "Help with the garden and the bees.",
        "face": {
-        "shape": "owl",
-        "color": "amber"
+        "shape": "ghost",
+        "color": null
        },
        "notices": true,
        "web": true,
        "browser": false,
-       "commands": "contained"
+       "commands": "contained",
+       "administers": false
       }
      }
     }
@@ -698,13 +709,14 @@
      "personality": "You are a fox.",
      "instructions": "Help with the garden and the bees.",
      "face": {
-      "shape": "owl",
-      "color": "amber"
+      "shape": "ghost",
+      "color": null
      },
      "notices": false,
      "web": true,
      "browser": false,
-     "commands": "contained"
+     "commands": "contained",
+     "administers": false
     }
    }
   },
@@ -727,13 +739,14 @@
        "personality": "You are a fox.",
        "instructions": "Help with the garden and the bees.",
        "face": {
-        "shape": "owl",
-        "color": "amber"
+        "shape": "ghost",
+        "color": null
        },
        "notices": false,
        "web": true,
        "browser": false,
-       "commands": "contained"
+       "commands": "contained",
+       "administers": false
       }
      }
     }
@@ -809,12 +822,13 @@
       "instructions": "",
       "face": {
        "shape": "wolf",
-       "color": "blue"
+       "color": null
       },
       "notices": true,
       "web": true,
       "browser": false,
-      "commands": "contained"
+      "commands": "contained",
+      "administers": false
      }
     ]
    }

@@ -61,12 +61,13 @@
       "instructions": "",
       "face": {
        "shape": "wolf",
-       "color": "blue"
+       "color": null
       },
       "notices": true,
       "web": true,
       "browser": false,
-      "commands": "contained"
+      "commands": "contained",
+      "administers": false
      }
     ]
    }
@@ -1333,6 +1334,7 @@
     "texts": [
      "profile"
     ],
+    "skills": [],
     "files": []
    }
   },
@@ -1455,6 +1457,7 @@
    "answer": {
     "places": [],
     "texts": [],
+    "skills": [],
     "files": []
    }
   },

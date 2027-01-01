@@ -61,12 +61,13 @@
       "instructions": "",
       "face": {
        "shape": "wolf",
-       "color": "blue"
+       "color": null
       },
       "notices": true,
       "web": true,
       "browser": false,
-      "commands": "contained"
+      "commands": "contained",
+      "administers": false
      }
     ]
    }
@@ -1040,12 +1041,13 @@
        "instructions": "",
        "face": {
         "shape": "wolf",
-        "color": "blue"
+        "color": null
        },
        "notices": true,
        "web": true,
        "browser": false,
-       "commands": "contained"
+       "commands": "contained",
+       "administers": false
       }
      }
     },

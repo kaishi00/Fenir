@@ -17,7 +17,7 @@ export const idleMost = 3
 const waitsAt = 3
 
 /** What came of a step. `unknown`: nobody knows whether it took effect. `waits`: what it watches hasn't changed yet, which is never a loop. */
-const came = { fresh: 0, nothing: 1, refused: 2, unknown: 3, waits: 4 } as const
+export const came = { fresh: 0, nothing: 1, refused: 2, unknown: 3, waits: 4 } as const
 export type Gave = { text: string; failed?: boolean; refused?: true; unknown?: true; /** It didn't work yet, only because something still runs. */ waits?: true; /** It comes from what was saved before, so waiting can't change it. */ kept?: true }
 /** What a tool does with a call. `acts`: it changes something, so that the same once more would do it twice. "again": that can be meant, as with a click, but not while nobody knows whether it took effect. `looks`: it only finds out, so the same result for other words is nothing new. `watches`: what it gives can change by itself, such as a build or its checks, so asking again is waiting. */
 export type Does = { acts?: boolean | "again"; /** What in a call says nothing about what it asks for. */ aside?: string[]; looks?: boolean; watches?: boolean }

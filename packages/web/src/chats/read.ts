@@ -39,7 +39,9 @@ export function useReading(flow: RefObject<HTMLElement | null>, id: string): voi
     const read = () => {
       const a = app.get(), c = a.data.chats[id], area = flow.current?.closest(".scroll")
       if (!c || !area || area.closest("[inert]") /* something covers it */ || !isUnread(a, c) || document.visibilityState !== "visible" || !document.hasFocus() || Date.now() - last >= thereMs) return
-      const from = readUpTo(a, c), { top, bottom } = area.getBoundingClientRect()
+      const from = readUpTo(a, c), { top, bottom, left, right } = area.getBoundingClientRect()
+      // Of several pages, this one can be out of sight to the side, or under the panel.
+      if (!area.parentElement!.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))) return
       const m = messagesIn(a, id).findLast((m) => {
         if (m.from === "person" || (m.from === "model" && m.state === "writing") || m.created <= from || refused.has(m.id)) return false
         const row = area.querySelector(`[data-row="${CSS.escape(m.id)}"]`)?.getBoundingClientRect()
@@ -57,9 +59,9 @@ export function useReading(flow: RefObject<HTMLElement | null>, id: string): voi
     }
     soon()
     looks.add(soon)
-    const off = app.on(soon), area = flow.current?.closest(".scroll")
-    area?.addEventListener("scroll", read, { passive: true })
-    return () => { cancelAnimationFrame(drawn); looks.delete(soon); off(); area?.removeEventListener("scroll", read) }
+    const off = app.on(soon), areas = [flow.current?.closest(".scroll"), flow.current?.closest(".pages")]
+    for (const x of areas) x?.addEventListener("scroll", read, { passive: true })
+    return () => { cancelAnimationFrame(drawn); looks.delete(soon); off(); for (const x of areas) x?.removeEventListener("scroll", read) }
   }, [id, flow])
 }
 

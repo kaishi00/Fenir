@@ -3,10 +3,12 @@
 // change takes the next number there, `n`, in the same transaction. Nothing else
 // says what an app has missed, so nothing may change any of it without that.
 import { randomUUID } from "node:crypto"
-import type { AnswerStep, Bot, Card, Chat, Choice, Did, Message, Task, Update, Version } from "@fenir/protocol"
+import type { AnswerStep, Bot, Card, Chat, Choice, Did, Exception, Message, ModelRef, Task, Update, Version } from "@fenir/protocol"
 import { allBots, alterBot, botOf, cells, choiceOf, chosen, deleteBot, dropPicture, mayDelete, findBot, first, insertBot, pictureOf, putPicture, versionsOf, type About, type Chosen, type Was } from "./bots.ts"
 import { Refused } from "./commands.ts"
 import { zoneNow } from "./days.ts"
+import { worksFor } from "./handing.ts"
+import { nameTo } from "./long/store.ts"
 import { readable } from "./memory/readable.ts"
 import { filesWith } from "./kept/rows.ts"
 import { inUse } from "./reader/summaries.ts"
@@ -16,6 +18,9 @@ import { waitingIn } from "./waiting.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 import { stepsOf, works } from "./steps.ts"
 import { lastWords } from "./turns.ts"
+
+/** Takes a transaction back whose answer is all that was wanted. */
+const undone = new Error("undone")
 
 /** What an answer says that was cut off by a stop of the server. */
 export const cutOff = "Fenir stopped while this was being written."
@@ -38,10 +43,12 @@ export function addDid(db: Db, message: string, did: DidId): void {
 }
 /** What a tool did is shown in another way now, by the IDs. Each message counts by itself, since apps go on after the last count they had, and its chat too, for an app that has the messages from before. */
 export function showAgain(db: Db, ...dids: string[]): void {
-  for (const m of db.prepare("SELECT id, chat FROM messages WHERE did IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(did) WHERE value ->> 'id' IN (SELECT value FROM json_each(?)))").all(JSON.stringify(dids))) {
-    db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), m.id!)
-    touch(db, m.chat as string)
-  }
+  for (const m of db.prepare("SELECT id, chat FROM messages WHERE did IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(did) WHERE value ->> 'id' IN (SELECT value FROM json_each(?)))").all(JSON.stringify(dids))) again(db, m.id as string, m.chat as string)
+}
+/** A message is shown in another way now. */
+export function again(db: Db, message: string, chat: string): void {
+  db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), message)
+  touch(db, chat)
 }
 /** The same for a task that has another name now, or is gone: what its bot did, what it asked about it, and what came of it. */
 function showTask(db: Db, task: string): void {
@@ -78,6 +85,8 @@ export function fenirSays(db: Db, chat: string, card: object, o: { now: number; 
   const id = randomUUID(), created = nextTime(db, chat, o.now)
   touch(db, chat)
   db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, card, wakes, outside, zone) VALUES (?, ?, ?, ?, ?, 'fenir', ?, ?, ?, ?)").run(id, chat, nextN(db), created, o.text ?? "", JSON.stringify(card), Number(o.wakes ?? false), Number(o.outside ?? false), zoneNow(db))
+  const { task, from } = card as { task?: string | null; from?: string }
+  if (o.text && (task ?? from)) nameTo(db, (task ?? from)!, chat, o.text)
   return { id, created }
 }
 /** On one line, for lists. */
@@ -94,7 +103,7 @@ export function goalOf(db: Db, chat: string): string {
 
 export function openChats(server: Server, now: () => number = Date.now) {
   /** Answers being written now, whole. `thinking`: since when their model shows that it thinks. They are saved only every second, so this is ahead of the database. */
-  const live = new Map<string, { space: string; chat: string; text: string; thinking?: number; /** It saw a file that is deleted now, so what it thinks isn't saved. */ private?: true }>()
+  const live = new Map<string, { space: string; chat: string; text: string; thinking?: number; /** It saw a file that is deleted now, so what it thinks isn't saved. */ private?: true; /** How many were deleted. */ gone?: number }>()
   const opened = new Set<string>()
   const shown = new Map<Did["kind"], (a: Access, id: string, did: DidId) => Did | undefined>([["searched", () => ({ kind: "searched" })], ["browsed", () => ({ kind: "browsed" })]])
   /** A card can change after it was sent, as when what it is about gets another name. */
@@ -138,13 +147,19 @@ export function openChats(server: Server, now: () => number = Date.now) {
     const last = db.prepare("SELECT upto FROM summaries WHERE chat = ? AND used IS NOT NULL ORDER BY upto DESC LIMIT 1")
     return (chat: string) => { const r = last.get(chat); return r ? { summary: { upto: r.upto as number } } : {} }
   }
+  /** Only for one that another bot handed over. */
+  function handedBy(db: Db, chat: string): Pick<Task, "giver" | "allowed"> {
+    const giver = worksFor(db, chat)?.giver
+    return giver ? { giver, allowed: db.prepare("SELECT DISTINCT h.of FROM exceptions_used u JOIN exceptions h ON h.id = u.exception WHERE u.chat = ? ORDER BY h.of").all(chat).map((r) => r.of as Exception["of"]) } : {}
+  }
   /** Its goal is what models may read of it. */
   function taskOf(db: Db, chat: string, from: string): Task {
-    const t = db.prepare("SELECT state, why, until, most, ended, together AS \"group\" FROM tasks WHERE chat = ?").get(chat) as unknown as Omit<Task, "from" | "goal" | "used" | "last" | "waits">
+    const t = db.prepare("SELECT state, why, until, most, ended, together AS \"group\" FROM tasks WHERE chat = ?").get(chat) as unknown as Omit<Task, "from" | "goal" | "used" | "last" | "waits" | "code">
     const run = db.prepare("SELECT schedule FROM comings WHERE task = ?").get(chat) as { schedule: string } | undefined
     const m = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat)
     const last = m ? lastWords(db, m.id as string, m.text as string).trim() : ""
-    return { from, goal: goalOf(db, chat), ...t, most: t.most || null, used: usedByTask(db, chat), last: [...last.slice(0, 400)].slice(0, 200).join(""), waits: db.prepare("SELECT of FROM waits WHERE chat = ? AND over IS NULL ORDER BY nr").all(chat).map((w) => w.of as string), ...(t.why === "others" && begun(db, chat) ? { begun: true } : {}), ...run }
+    const code = db.prepare("SELECT c.repository, coalesce(r.name, c.name) AS name, c.branch FROM copies c LEFT JOIN repositories r ON r.id = c.repository WHERE c.chat = ?").get(chat) as unknown as Task["code"]
+    return { from, goal: goalOf(db, chat), ...t, most: t.most || null, used: usedByTask(db, chat), last: [...last.slice(0, 400)].slice(0, 200).join(""), waits: db.prepare("SELECT of FROM waits WHERE chat = ? AND over IS NULL ORDER BY nr").all(chat).map((w) => w.of as string), ...(t.why === "others" && begun(db, chat) ? { begun: true } : {}), ...run, ...handedBy(db, chat), ...(code ? { code } : {}) }
   }
   const clock = now // `now` in there is what it does now
   const chatOf = (a: Access, r: ChatRow, answered = answers(open(a)), summary = summaries(open(a))): Chat => { const now = doing(a, r.id), last = answered(r.id), waiting = waitingIn(open(a), r.id, clock); return {
@@ -154,7 +169,11 @@ export function openChats(server: Server, now: () => number = Date.now) {
   const messageOf = (a: Access, r: MessageRow): Message => {
     const found = live.get(r.id), writing = found?.space === a.space ? found : undefined // apps make IDs too, so another person can have the same one
     const all = { id: r.id, chat: r.chat, n: r.n, created: r.created, text: writing ? writing.text : r.text }
-    if (r.sender === "person") { const files = filesWith(open(a), now)(r.id); return { ...all, from: "person", ...(files.length ? { files } : {}) } }
+    if (r.sender === "person") {
+      const picked = open(a).prepare("SELECT s.skill AS id, k.name FROM skill_picks s LEFT JOIN skills k ON k.id = s.skill WHERE s.message = ? ORDER BY s.nr").all(r.id) as { id: string | null; name: string | null }[]
+      const files = filesWith(open(a), now)(r.id)
+      return { ...all, from: "person", ...(files.length ? { files } : {}), ...(picked.length ? { skills: picked.map((p) => ({ ...p })) } : {}) }
+    }
     if (r.sender === "fenir") {
       const card = JSON.parse(r.card!) as Card
       return { ...all, from: "fenir", card, ...cards.get(card.kind)?.(a, card as never, all.text) }
@@ -203,6 +222,15 @@ export function openChats(server: Server, now: () => number = Date.now) {
       if (made) saved(a.space)
       return this.bot(a, id)
     },
+    /** What `f` says of the chat of a bot that was just made and that nobody set anything for. Nothing of it stays. */
+    asNew<T>(a: Access, { account, model }: ModelRef, f: (chat: string) => T): T {
+      const db = open(a), id = randomUUID()
+      let said: { it: T } | undefined
+      try {
+        transaction(db, () => { addWithChat(db, id, { name: "New", model: { account, model } }); said = { it: f(botOf(findBot(db, id)).chat) }; throw undone })
+      } catch (e) { if (e !== undone) throw e }
+      return said!.it
+    },
     /** For each of its conversations, from the next message on. A model only for those without one of their own. */
     changeBot(a: Access, bot: string, o: About, was?: Was): Bot {
       const db = open(a)
@@ -210,12 +238,12 @@ export function openChats(server: Server, now: () => number = Date.now) {
       saved(a.space)
       return this.bot(a, bot)
     },
-    /** Whether it used a browser once. */
     /** Whether there is a message with this ID. */
     has: (a: Access, message: string): boolean => open(a).prepare("SELECT 1 FROM messages WHERE id = ?").get(message) !== undefined,
-    browsed: (a: Access, bot: string): boolean => findBot(open(a), bot).browsed === 1,
+    /** Whether it used a browser once, or another one may have for what it handed over. */
+    browsed: (a: Access, bot: string): boolean => findBot(open(a), bot).browsed === 1 || open(a).prepare("SELECT 1 FROM tasks t JOIN chats c ON c.id = t.chat JOIN bots b ON b.id = c.bot WHERE t.giver = ? AND b.browsed = 1 LIMIT 1").get(bot) !== undefined,
     /** Without `picture`, it has its face again. Its bytes come in one piece, since both are small. */
-    pictureBot(a: Access, bot: string, id: string, picture?: { still: Buffer; moving: Buffer | null }): Bot {
+    pictureBot(a: Access, bot: string, id: string, picture?: { still: Buffer; moving: Buffer | null; color: string | null }): Bot {
       const db = open(a)
       if (transaction(db, () => (picture ? putPicture(db, bot, { id, ...picture }) : dropPicture(db, bot, id)))) { emptyLog(db); saved(a.space) }
       return this.bot(a, bot)
@@ -226,7 +254,14 @@ export function openChats(server: Server, now: () => number = Date.now) {
     removeBot(a: Access, bot: string, name: string): string[] {
       const db = open(a)
       let after: (() => void)[] = []
-      const chats = transaction(db, () => { mayDelete(db, bot, name); after = goers.map((f) => f(db, a, { bot }, false)); return deleteBot(db, bot, name) })
+      const chats = transaction(db, () => { mayDelete(db, bot, name); after = goers.map((f) => f(db, a, { bot }, false)); 
+        const tasks = db.prepare("SELECT id FROM chats WHERE bot = ?1 AND kind = 'task' UNION SELECT chat FROM tasks WHERE giver = ?1").all({ 1: bot }).map((t) => t.id as string)
+        for (const t of tasks) for (const w of settle(db, t, "deleted", now())) touch(db, w.chat) // another bot's can wait for one of them
+        for (const t of tasks) showTask(db, t)
+        const others = db.prepare("SELECT t.chat FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.giver = ?1 AND c.bot <> ?1").all({ 1: bot }).map((t) => t.chat as string)
+        for (const t of others) { after.push(...goers.map((f) => f(db, a, { chat: t }, false))); db.prepare("INSERT INTO gone (chat, n) VALUES (?, ?)").run(t, nextN(db)) }
+        return [...others, ...deleteBot(db, bot, name)]
+      })
       for (const f of after) f()
       emptyLog(db)
       saved(a.space)
@@ -250,6 +285,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
       const answered = answers(db), summary = summaries(db)
       return { chats: [...first, ...some].map((r) => chatOf(a, r, answered, summary)), next: rows.length > sessionsPage ? `${last!.active}_${last!.row}` : null }
     },
+    there: (a: Access, chat: string): boolean => open(a).prepare("SELECT 1 FROM chats WHERE id = ?").get(chat) !== undefined,
     get: (a: Access, chat: string): Chat => chatOf(a, find(open(a), chat)),
     /** The first of its bot's last words, for the person's own lists and never for a model. */
     saidIn: (a: Access, chat: string): string => (open(a).prepare("SELECT substr(text, 1, 300) AS said FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat)?.said ?? "") as string,

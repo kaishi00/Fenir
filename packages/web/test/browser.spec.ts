@@ -179,7 +179,8 @@ test("what a bot may always do is asked about again once that is taken back", as
 test("whoever waits for a browser sees why, in the chat and where its page will be", { tag: "@browser.turns" }, async ({ page, open }) => {
   const s = await switched(page, open)
   s.did([{ kind: "browsed", queued: true }], true)
-  await expect(page.getByText("Waiting for a browser to be free. As many are in use here as can run at once")).toBeVisible()
+  await expect(page.getByText("Waiting for a browser to be free")).toBeVisible()
+  await expect(page.getByText("As many are in use here as can run at once.")).toBeVisible()
   s.show({ picture: { n: 1, width: 1280, height: 800, address: "", title: "", tab: 1, tabs: 0, turn: "bot", queued: true } })
   await button(page, "Watch").click()
   await expect(page.getByText("Kiki’s opens when one is free.")).toBeVisible()
@@ -193,6 +194,27 @@ test("a chat says when its bot goes on because it got its browser back", { tag: 
   const s = await switched(page, open), last = await page.evaluate(async () => (await (await fetch("/v1/chats/chat-2/messages")).json()).messages.at(-1))
   s.tell({ kind: "message", message: { id: "back-1", chat: "chat-2", n: last.n + 2000, created: last.created + 1, text: "", from: "fenir", card: { kind: "back" } } })
   await expect(page.getByText("You gave the browser back")).toBeVisible()
+})
+
+test("the owner lets a bot administer Fenir, is told what that is, and sees what it changed", { tag: ["@admin.allow", "@admin.do"] }, async ({ page, open }) => {
+  const s = await switched(page, open), it = page.getByRole("switch", { name: "Allow this bot to administer Fenir" })
+  await button(page, "Profile").click()
+  await expect(it).toHaveCount(0) // someone who isn't the owner
+  await page.route("**/v1/bots/*/allowed", (r) => r.fulfill({ json: { browser: true, commands: ["off", "contained", "ask", "trusted"], administer: true, allowed: [] } }))
+  s.tell({ kind: "bot", bot: { ...s.kiki, n: s.kiki.n + 2000, browser: true, commands: "trusted" } })
+  await expect(it).not.toBeChecked()
+  await expect(it).toHaveAccessibleDescription(/without asking.*stay yours/)
+  await expect(page.getByText("also with this off")).toBeVisible()
+  const sent: unknown[] = []
+  await page.route("**/v1/bots/bot-2", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { bot: { ...s.kiki, n: s.kiki.n + 3000, browser: true, commands: "trusted", administers: true } } }) })
+  await it.click()
+  await expect(it).toBeChecked()
+  expect(sent).toEqual([{ administers: true }])
+  s.did([{ kind: "administered", id: "a", name: "task_tokens", was: "50000", now: "none" }, { kind: "administered", id: "b", name: "bot_instructions", bot: "Fern", was: "", now: "" }, { kind: "administered", id: "c", name: "bot_name", bot: "chat", was: "none", now: "chat" }], false)
+  await expect(page.getByText("Changed how many tokens a task may use from 50000 to no limit.")).toBeVisible()
+  await expect(page.getByText("Changed the instructions of Fern. The text before is in its profile.")).toBeVisible()
+  await expect(page.getByText("Renamed the bot none to chat.")).toBeVisible()
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
 })
 
 test("what a bot may do is asked for again when it didn't come", async ({ page, open }) => {
@@ -267,8 +289,28 @@ test("a question about sites shows the command that wants them, and one about an
   await expect(card.getByRole("region", { name: "Code, Command" })).toHaveText("curl https://a.test")
   await expect(card).toContainText("It reaches a.test, b.test.")
   await expect(card.getByRole("button", { name: /^(Run|For|Always|Don)/ })).toHaveText(["Run once", "For this chat", "Always allow these sites", "Don’t run"])
+  await expect(card).toContainText("Apart from these it reaches nothing")
+  s.did([{ ...question, id: "approval-3", of: "site", value: "192.168.1.5", title: "Kiki wants to run a command that reaches 192.168.1.5 and can reach any public site.", may: ["once", "chat", "always"], command: "curl http://192.168.1.5", web: true }], true)
+  await expect(card).toContainText("What it finds there can go out to any site.")
   s.did([{ ...question, id: "approval-2", of: "doubt", value: "x", title: "Nobody knows how this command ended.", may: ["happened", "again"], command: "git push" }], true)
   await expect(card.getByRole("button", { name: /^(It|Run|Leave)/ })).toHaveText(["It worked", "Run it again", "Leave it"])
+})
+
+test("a question in work from another bot says that a yes for good is for these two", { tag: "@bot.hand-over" }, async ({ page, open }) => {
+  const s = await switched(page, open), card = page.getByRole("group", { name: "Kiki asks first" }), giver = "a-bot-that-is-not-here"
+  s.did([{ ...question, of: "browser", value: giver, giver, title: "Kiki wants to use its own browser for work that Fenir gave it. Kiki may be signed in to sites there that Fenir isn’t.", may: ["always"] }], true)
+  await expect(card).toContainText("You are asked only once for these two.")
+  await expect(card.getByRole("button")).toHaveText(["Allow from now on", "Don’t allow"])
+  s.did([{ ...question, id: "approval-2", giver }], true)
+  await expect(card.getByRole("button", { name: /^(For|Always|Don)/ })).toHaveText(["For this chat", "Always run exactly this for the other bot", "Don’t run"])
+  await expect(card).toContainText("whenever Kiki works for the other bot")
+  await expect(card).toContainText("all that your own account")
+  s.did([{ ...question, id: "approval-3", giver, command: "npm install", boxed: true }], true)
+  await expect(card).toContainText("It changes only its own folder")
+  await expect(card).not.toContainText("your own account")
+  s.did([{ ...question, id: "approval-4", giver, command: "npm install", boxed: true, web: true }], true)
+  await expect(card).toContainText("What it finds can go out to any site.")
+  await expect(card).not.toContainText("only the sites above")
 })
 
 test("a stopped task goes on with a button that says what is passed on to it", { tag: "@task.steer" }, async ({ page, open }) => {
@@ -325,4 +367,26 @@ test("what a bot may do with commands is chosen on its page", { tag: "@commands.
   await group.getByRole("radio", { name: "Ask first" }).click()
   expect((await sent).postDataJSON()).toEqual({ commands: "ask" })
   await expect(page.getByText("Kiki shows you each one before it runs.", { exact: false })).toBeVisible()
+})
+
+test("in Fenir's app the page gives way to a menu that opens over any part of it", { tag: "@browser.app" }, async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "the app is for computers")
+  await page.addInitScript(() => {
+    const w = globalThis as any, hears: ((t: object) => void)[] = []
+    w.places = []
+    w.fenirApp = {
+      browser: async (a: any) => { if (a.do === "at") w.places.push(a.at); if (a.do === "show") setTimeout(() => { for (const f of hears) f({ chat: a.chat, stand: { address: "http://shop.test/", title: "Shop", tab: 1, tabs: 1, all: [{ title: "Shop", address: "http://shop.test/" }], turn: "bot", waits: false, paused: false } }) }) },
+      onBrowser: (f: (t: object) => void) => { hears.push(f); return () => {} },
+    }
+  })
+  const s = await switched(page, open), at = () => page.evaluate(() => (globalThis as any).places.at(-1))
+  s.did([{ kind: "browsed" }], true)
+  await button(page, "Watch").click()
+  await expect(page.getByText("Kiki has the browser.")).toBeVisible()
+  await expect.poll(at).toMatchObject({ width: expect.any(Number) })
+  // Between the places where something large would be noticed.
+  await page.evaluate(({ x, y, width, height }) => { const m = document.body.appendChild(document.createElement("div")); m.setAttribute("role", "menu"); m.style.cssText = `position:fixed;z-index:30;left:${x + width * 0.2}px;top:${y + height * 0.2}px;width:60px;height:40px` }, await at())
+  await expect.poll(at).toBe(null)
+  await page.evaluate(() => document.body.lastElementChild!.remove())
+  await expect.poll(at).toMatchObject({ width: expect.any(Number) })
 })

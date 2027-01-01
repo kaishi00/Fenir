@@ -72,6 +72,14 @@ describe("a bot's own picture", { tags: ["bot.picture"] }, () => {
     assert.equal((await give(a, ana, bot.id, other(), Buffer.concat([png("x"), Buffer.alloc(largestStill + largestMoving)]))).status, 400)
     assert.deepEqual((await a.bots(ana))[0]!.picture, { id, moves: false })
   })
+  test("its color comes with the bot, and only a color is one", async (t) => {
+    const { a, ana, bot } = await setup(t), put = (color: string) => ask(a, ana, "PUT", `/v1/bots/${bot.id}/picture?id=${randomUUID()}&still=${png("x").length}&color=${encodeURIComponent(color)}`, png("x"))
+    assert.equal((await put("#ffb27a")).json().bot.picture.color, "#ffb27a")
+    for (const no of ["red", "#fff", "#ffb27a;}", "#FFB27A", ""]) assert.equal((await put(no)).status, 400)
+    assert.equal((await a.bots(ana))[0]!.picture!.color, "#ffb27a")
+    await give(a, ana, bot.id, randomUUID(), png("another"))
+    assert.equal((await a.bots(ana))[0]!.picture!.color, undefined)
+  })
   test("it goes with its bot", async (t) => {
     const { a, ana } = await setup(t), kiko = a.bot(ana, "Kiko"), id = randomUUID()
     await give(a, ana, kiko.id, id, png("Kiko"), movingPng("Kiko"))

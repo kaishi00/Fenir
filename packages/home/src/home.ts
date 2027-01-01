@@ -3,9 +3,10 @@
 // ranges: devices there can have public IPv6 addresses. So this looks anew each
 // time, since a VPN can come up at any moment. If it can't tell, it says yes.
 //
-// It can't see the home's own public IPv4 address, public networks that aren't
-// near its own and are behind the same router, and, in a container, the network
-// around that. It knows nothing of web pages.
+// It can't see the home's own public IPv4 address, which the server finds and
+// passes on with `networks`, public networks that aren't near its own and are
+// behind the same router, and, in a container, the network around that. It
+// knows nothing of web pages.
 import dgram from "node:dgram"
 import net from "node:net"
 import os from "node:os"
@@ -22,10 +23,12 @@ const outside = { ipv4: ["198.41.0.4", "192.5.5.241", "193.0.14.129"], ipv6: ["2
 type Interfaces = ReturnType<typeof os.networkInterfaces>
 const kindOf = (ip: string) => (net.isIPv6(ip) ? "ipv6" : "ipv4")
 
-/** A site by its name. The rest is a way to this computer or into the home: an address, however it is written, or a name without a dot. */
+/** What names end in that only a home or an office knows (RFC 6762 and 8375, and what ICANN gives nobody), and what some routers use. */
+const homeNames = /\.(localhost|local|internal|home\.arpa|home|lan|localdomain)$/
+/** A site by its name. The rest is a way to this computer or into the home: an address, however it is written, a name without a dot, or one that only the home knows. */
 export function hasPublicName(host: string): boolean {
   const name = host.toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "")
-  return /^(\*\.)?([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+([a-z]{2,63}|xn--[a-z0-9-]+)$/.test(name) && !name.endsWith(".localhost")
+  return /^(\*\.)?([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+([a-z]{2,63}|xn--[a-z0-9-]+)$/.test(name) && !homeNames.test(name)
 }
 
 /** A network as `192.0.2.0/24` or a single address, in one form. Undefined if it is neither. */
@@ -44,7 +47,8 @@ function listOf(networks: string[]): net.BlockList {
   return list
 }
 const never = listOf([...never4, ...never6]), internet = listOf([internet6])
-const isPublic = (ip: string) => !never.check(ip, kindOf(ip)) && (net.isIPv4(ip) || internet.check(ip, "ipv6"))
+/** Whether this is an address on the internet at all. It can still be one of the home's. */
+export const isPublic = (ip: string): boolean => net.isIP(ip) > 0 && !never.check(ip, kindOf(ip)) && (net.isIPv4(ip) || internet.check(ip, "ipv6"))
 
 const shared = listOf(["100.64.0.0/10"])
 
@@ -62,7 +66,7 @@ function ownAddressFor(ip: string): Promise<string> {
   return promise.finally(() => socket.close())
 }
 
-/** `networks`: what else is home, as its owner says. The others are for tests. */
+/** `networks`: what else is home, as its owner says. One such as `198.41.0.9 except 80,443` leaves those ports open, and a name such as fenir.example.com or nas.example.com:8420 is home wherever it leads, at that port, or as a website without one. The others are for tests. */
 export function openHome(o: { networks?: () => string[]; interfaces?: () => Interfaces; ownAddressFor?: (ip: string) => Promise<string> } = {}) {
   const from = o.ownAddressFor ?? ownAddressFor
 
@@ -79,16 +83,20 @@ export function openHome(o: { networks?: () => string[]; interfaces?: () => Inte
   }
 
   return {
-    /** Whether a connection to this address could end inside the home. */
-    async has(ip: string): Promise<boolean> {
+    /** Whether a connection to this address could end inside the home. `name`: what was asked for. */
+    async has(ip: string, name?: string, port?: number): Promise<boolean> {
       if (!net.isIP(ip) || ip.includes("%") || !isPublic(ip)) return true
       try {
+        const given = o.networks?.() ?? []
+        const asked = name?.toLowerCase().replace(/\.$/, "")
+        if (given.some((n) => { const [host, at] = n.split(":"); return host === asked && hasPublicName(n) && (port === undefined || (at === undefined ? port === 80 || port === 443 : port === Number(at))) })) return true
         const all = (o.interfaces ?? os.networkInterfaces)(), kind = kindOf(ip)
         const attached = Object.values(all).flatMap((some) => some!).flatMap(({ address, cidr }) => {
           if (cidr === null) throw new Error("Not known how far this network goes")
           return [cidr, ...(net.isIPv6(address) && isPublic(address) ? [`${address}/${homeBits}`] : [])]
         })
-        const home = listOf([...attached, ...o.networks?.() ?? []])
+        const also = given.filter((n) => !hasPublicName(n)).map((n) => { const [network, ports] = n.split(" except "); return { network: network!, open: port !== undefined && (ports?.split(",").includes(String(port)) ?? false) } })
+        const home = listOf([...attached, ...also.filter((n) => !n.open).map((n) => n.network)])
         if (home.check(ip, kind)) return true
         const [way, out] = await Promise.all([wayTo(ip, all), wayOut(kind, all, home)])
         return way === undefined || way !== out

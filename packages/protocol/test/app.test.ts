@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { apply, emptyState, loaded, parseChats, parseMessage, parseNext, parseUpdate, readUpdates, type AppState, type Bot, type Chat, type Message, type Update } from "../src/index.ts"
 
-const bot: Bot = { id: "b", n: 2, name: "Fenir", model: null, chat: "c", created: 1, personality: "", instructions: "", face: null, notices: true, web: true, browser: false, commands: "contained" }
+const bot: Bot = { id: "b", n: 2, name: "Fenir", model: null, chat: "c", created: 1, personality: "", instructions: "", face: null, notices: true, web: true, browser: false, commands: "contained", administers: false }
 const chat = (n: number, title = "A"): Chat => ({ id: "c", bot: "b", kind: "session", n, title, model: null, created: 1, active: 1, doing: "nothing", ended: null, read: 0, answered: null })
 const answer = (n: number, text: string, state: "writing" | "done" = "writing"): Message => ({ id: "m2", chat: "c", n, created: 2, text, from: "model", model: { account: "a", model: "m" }, state })
 const question: Message = { id: "m1", chat: "c", n: 1, created: 1, text: "Hi", from: "person" }
@@ -67,6 +67,11 @@ test("a piece that arrives late never shortens an answer", { tags: ["chat.reconn
   assert.equal(run(writing, text(3, " of it")).messages.c![0]!.text, "All of it")
 })
 
+test("between whom changes to code don't go together gets to an app", { tags: ["code.beside"] }, () => {
+  const m: Message = { id: "m3", chat: "c", n: 3, created: 3, text: "Go on", from: "fenir", card: { kind: "then", tasks: [], apart: [{ tasks: ["t1", "t2"], files: ["tea.txt"] }] } }
+  assert.deepEqual(parseMessage(JSON.parse(JSON.stringify(m))), m)
+})
+
 test("a chat can have any ID", () => {
   for (const id of ["constructor", "__proto__"]) {
     const s = run(emptyState, { kind: "chat", chat: { ...chat(1), id } }, { kind: "message", message: { ...question, chat: id } })
@@ -109,7 +114,10 @@ test("what an older server doesn't say of a bot, and a face only a newer one kno
   const { personality: _, instructions: __, face: ___, notices: ____, created: _____, ...old } = bot
   assert.deepEqual(parseUpdate({ kind: "bot", bot: old }), { kind: "bot", bot: { ...bot, created: 0 } })
   const seen = (face: unknown) => (parseUpdate({ kind: "bot", bot: { ...bot, face } }) as { bot: Bot }).bot.face
-  assert.deepEqual([seen({ shape: "wolf", color: "ice" }), seen({ shape: "dragon", color: "ice" }), seen({ shape: "wolf", color: "beige" })], [{ shape: "wolf", color: "ice" }, null, null])
+  assert.deepEqual([seen({ shape: "wolf", color: "ice" }), seen({ shape: "dragon", color: "ice" }), seen({ shape: "wolf", color: "beige" }), seen({ shape: "wolf", color: null }), seen({ shape: "letter", color: "beige" })],
+    [{ shape: "wolf", color: "ice" }, null, { shape: "wolf", color: null }, { shape: "wolf", color: null }, { shape: "letter", color: null }])
+  const picture = (p: object) => (parseUpdate({ kind: "bot", bot: { ...bot, picture: { id: "p", moves: false, ...p } } }) as { bot: Bot }).bot.picture
+  assert.deepEqual([picture({ color: "#a9b6ff" }), picture({ color: "red;}" }), picture({})], [{ id: "p", moves: false, color: "#a9b6ff" }, { id: "p", moves: false }, { id: "p", moves: false }])
 })
 
 test("loading older messages doesn't stand for loading the latest", { tags: ["chat.reconnect"] }, () => {

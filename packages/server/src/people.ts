@@ -47,6 +47,8 @@ export interface People {
   /** Whether an app that is signed in, or an invitation, may still go by another relay than this one. */
   behind(relay: string | null): boolean
   sessions(person: string): Device[]
+  /** Whose session this is, as long as they are signed in with it. */
+  personOf(session: string): string | undefined
   end(person: string, session: string): void
   /** Ends every other session of that person. */
   changePassword(s: Session, now: string, next: string): Promise<void>
@@ -235,6 +237,7 @@ export function openPeople(server: Server, now: () => number = Date.now): People
       if (now() - s.seen >= hour) db.prepare("UPDATE sessions SET seen = ? WHERE id = ?").run(now(), s.id)
       return { id: s.id, person: s.person }
     },
+    personOf: (session) => db.prepare("SELECT person FROM sessions WHERE id = ?").get(session)?.person as string | undefined,
     sessions(person) {
       ending("seen <= ?", now() - sessionMs)
       return db.prepare("SELECT id, device, created, seen FROM sessions WHERE person = ? ORDER BY created, rowid").all(person) as Device[]

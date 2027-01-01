@@ -154,7 +154,7 @@ describe("a Claude plan", { tags: ["claude.sign-in"] }, () => {
     // One that says why it ended so early is believed.
     for (const [status, reason] of [["429", "refused"], ["401", "sign-in-ended"], ["529", "failed"]] as const) {
       fs.writeFileSync(`${log}.no-tools`, status)
-      await assert.rejects(claude.ask(ana, asks("say Hi", { tools })), (e: Error) => !/Fenir's tools/.test(e.message) && because(reason)(e))
+      await assert.rejects(claude.ask(ana, asks("say Hi", { tools })), (e: Error) => !/Fenir's tools/.test(e.message) && because(reason)(e) && (e as EngineError).passes === (status !== "401"))
     }
     assert.equal(asked().length, before)
     assert.ok(all().every((l) => isGone(l.pid) && !l.again))

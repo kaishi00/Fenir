@@ -7,10 +7,10 @@ import { Code } from "./rich/code.tsx"
 import { Slide } from "./slide.tsx"
 import { askMine, Over } from "./state.ts"
 
-type Command = Extract<Did, { kind: "command" }>
+export type Command = Extract<Did, { kind: "command" }>
 /** This many show at once. What runs always does. */
 const atOnce = 3
-const over = (c: Command): boolean => c.state !== "waiting" && c.state !== "running"
+export const over = (c: Command): boolean => c.state !== "waiting" && c.state !== "running"
 const says = (c: Command): string => ({
   waiting: "Waits to run", running: "Running", ended: c.code === 0 ? "Ran" : `Ended with error ${c.code}`, stopped: "Stopped", refused: "Didn’t run", unknown: "Nobody knows how it ended",
 })[c.state]
@@ -23,7 +23,7 @@ export function Ran({ chat, all }: { chat: string; all: Command[] }) {
   </div>
 }
 
-function One({ of: c, chat }: { of: Command; chat: string }) {
+export function One({ of: c, chat }: { of: Command; chat: string }) {
   const [open, setOpen] = useState(false), [asked, setAsked] = useState(false), [problem, setProblem] = useState(""), first = (c.text ?? "").trim().split("\n")[0]!
   async function stop(): Promise<void> {
     if (asked) return
@@ -41,7 +41,7 @@ function One({ of: c, chat }: { of: Command; chat: string }) {
     <p className="problem small" role="alert">{problem}</p>
     <Slide open={open}>{() => <div className="ran-more">
       {c.text !== null && <Code kind="Command" text={c.text} open />}
-      <p className="small muted">{c.boxed ? `In a box. It could change only this chat’s folder, and reach ${c.sites.length ? c.sites.join(", ") : "no site"}.` : "With all that your own account on that computer can do."}</p>
+      {c.state !== "refused" && <p className="small muted">{!c.boxed ? "With all that your own account on that computer can do." : `In a box. It could change only this chat’s folder, and reach ${[...(c.web ? ["any public site"] : []), ...c.sites].join(", ") || "no site"}.`}</p>}
       {c.output && c.output.bytes > 0 ? <Code kind="What it printed" text={printed(c.output, c.rest)} open={false} /> : over(c) && c.state !== "refused" && (c.rest === "lost" || c.state !== "unknown") && <p className="small muted">{c.rest === "lost" ? "What it printed isn’t kept anymore." : "It printed nothing."}</p>}
       {c.rest === "saved" && <p><a className="button small" href={`/v1/chats/${chat}/commands/${c.id}/output`} download="output.txt" aria-label={`Download all that ${first} printed`}>Download all of it</a></p>}
     </div>}</Slide>

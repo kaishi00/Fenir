@@ -1,7 +1,6 @@
 /* Bots, chats and the message box. */
 .face { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--leaf); background: var(--raised-more); font-weight: 700; font-size: 0.875rem; }
 .face[data-letter]::before { content: attr(data-letter); content: attr(data-letter) / ""; }
-.face svg { width: 62%; height: 62%; }
 .own-picture { background: none; }
 .own-picture img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .own-picture[data-new] img { animation: comes-in 0.26s cubic-bezier(0.2, 0.9, 0.25, 1); }
@@ -47,6 +46,15 @@
 .takes-over:empty { display: none; }
 .earlier { justify-self: center; }
 .said { justify-self: end; max-width: 84%; padding: 9px 15px; background: var(--c); color: var(--on-c); border-radius: var(--bubble); overflow-wrap: anywhere; white-space: pre-wrap; }
+/* Color means that Fenir has it. Until then it is only an outline. */
+.said[data-kept] { background: none; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--c); }
+.said.copy { position: absolute; inset: 0; max-width: none; z-index: 0; }
+.said.copy::before { content: attr(data-words); }
+.said.copy[data-plain] { background: none; color: var(--ink); }
+.mine-in { position: relative; }
+.mine-in > .copy { inset: auto; }
+.flight { position: fixed; z-index: 12; inset: 0 auto auto 0; pointer-events: none; }
+.flight > .copy:first-child { position: relative; }
 .way { justify-self: end; padding-top: 6px; }
 .not-sent { justify-self: end; display: grid; justify-items: end; gap: 12px; padding-top: 8px; text-align: right; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -62,10 +70,57 @@
 .empty > .lead { padding-bottom: 0; }
 .empty > section { width: 100%; padding-top: 16px; }
 
-.reply { display: grid; gap: 10px; justify-items: start; }
+.reply { position: relative; display: grid; gap: 10px; justify-items: start; }
 .reply > * { max-width: 100%; }
 .reply-name { display: flex; align-items: center; gap: 9px; }
 .now { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+/* The face under the words, as high as the line that takes its place. */
+.walker { display: flex; align-items: center; gap: 13px; min-height: 64px; }
+.walker .face { width: 64px; height: 64px; font-size: 1.75rem; }
+.walker[data-writes] { min-height: 34px; }
+.walker[data-writes] .face { width: 34px; height: 34px; font-size: 1rem; }
+.walker[data-writes] .now[data-s="writing"] { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
+/* What it does, as high whatever that is, so nothing above it moves. */
+.doing { position: relative; flex: 1; min-width: 0; min-height: 64px; display: grid; align-content: end; justify-items: start; }
+.doing > * { max-width: 100%; }
+.doing .now { min-height: 24px; color: var(--ink); }
+.doing .now[data-s="attention"] { color: var(--turn-text); }
+.doing .does-what { min-width: 0; }
+.doing .thing { min-width: 0; padding-inline-start: 24px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doing .thing:empty { display: none; }
+.rolls-out { position: absolute; pointer-events: none; white-space: nowrap; }
+.beads { display: flex; align-items: center; gap: 5px; min-height: 20px; margin-bottom: 1px; }
+.beads em { font-style: normal; font-size: 0.8125rem; margin-inline-start: 2px; font-variant-numeric: tabular-nums; }
+.bead { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 5px; border-radius: 8px 3px; background: var(--raised); color: var(--muted); font-size: 0.75rem; font-weight: 600; font-style: normal; }
+.all-steps { position: absolute; inset: 0 -8px; border-radius: 12px; background: none; cursor: pointer; }
+.walker[data-writes] .doing { min-height: 0; }
+.walker[data-writes] .beads, .walker[data-writes] .thing, .walker[data-writes] .all-steps { display: none; }
+/* A letter or a picture of its own goes along with it, as the drawn ones do by themselves: from side to side while it searches, along lines while it reads, quickly while it runs something. */
+.walker:is([data-tool="search_web"], [data-tool="search_memory"]) .own-picture > img, .walker:is([data-tool="search_web"], [data-tool="search_memory"]) .face[data-letter]::before { animation: face-looks 2.2s ease-in-out infinite; }
+.walker:is([data-tool="read"], [data-tool="browser"]) .own-picture > img, .walker:is([data-tool="read"], [data-tool="browser"]) .face[data-letter]::before { animation: face-follows 2.6s linear infinite; }
+.walker[data-tool="run"] .own-picture > img, .walker[data-tool="run"] .face[data-letter]::before { animation-duration: 0.7s; }
+@keyframes face-looks { 0%, 100% { transform: translateX(-9%); } 45%, 55% { transform: translateX(9%); } }
+@keyframes face-follows { 0%, 100% { transform: translate(-7%, -6%); } 30% { transform: translate(7%, -6%); } 36% { transform: translate(-7%, 0); } 64% { transform: translate(7%, 0); } 70% { transform: translate(-7%, 6%); } 94% { transform: translate(7%, 6%); } }
+.its-words { width: 100%; transition: color 0.4s; }
+.its-words[data-past] { color: var(--muted); }
+.did-it { color: var(--muted); font-weight: 400; text-align: start; }
+.did-it .icon { display: inline-block; vertical-align: -3px; margin-inline-start: 4px; transition: rotate 0.24s; }
+.did-it[aria-expanded="true"] .icon { rotate: 180deg; }
+.reply > .slide:empty { display: none; }
+.its-steps { padding-bottom: 4px; }
+.its-steps > ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.its-steps > ol > li { display: flex; align-items: flex-start; gap: 11px; }
+.its-steps > ol > li > :is(.icon, .sign) { flex: none; margin-top: 3px; color: var(--muted); }
+.its-steps > ol > li > div { min-width: 0; }
+.its-steps > ol > .note-in { padding-inline-start: 28px; }
+.its-steps p { margin: 0; overflow-wrap: anywhere; }
+.its-steps .all-sent { white-space: pre-line; }
+.its-steps a { color: var(--turn-text); text-decoration: underline; text-underline-offset: 3px; }
+.its-thought .text-button { color: var(--ink); font-weight: 400; }
+@media (pointer: coarse) { .its-steps > ol > .its-thought > .icon { margin-top: 14px; } }
+.mine > time { flex: none; white-space: nowrap; }
+.thought { white-space: pre-line; max-width: 68ch; }
+.thought:not([data-open]) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ended { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
 .ended .sign { margin-top: 4px; }
 .ended > div:first-child { grid-column: 1 / -1; }
@@ -163,7 +218,11 @@
 .written table { border-collapse: collapse; }
 .written :is(th, td) { padding: 7px 18px 7px 0; text-align: left; vertical-align: top; font-variant-numeric: tabular-nums; }
 .written th { font-weight: 600; font-size: 0.875rem; color: var(--muted); }
-.word-in { animation: word 0.32s cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+/* New words come in in the bot's color, and settle into the text. */
+:root { --lit: #fff 18%; }
+:root[data-brightness="light"] { --lit: #0b1121 42%; }
+.word-in { animation: word 0.24s both, glow 0.9s both; }
+@keyframes glow { from { color: color-mix(in oklab, var(--c), var(--lit)); } }
 @keyframes word { from { opacity: 0; } }
 
 /* The message box. Its edge carries a moving light while an answer is written. */
@@ -267,7 +326,17 @@
 .plays { display: grid; gap: 4px; width: 300px; max-width: 100%; text-align: start; }
 .plays video { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: calc(14px * var(--k)); background: var(--raised-more); }
 .plays audio { width: 100%; }
+.plays .lost { display: grid; align-items: center; min-height: 54px; }
+.plays .lost[data-video] { min-height: auto; aspect-ratio: 16 / 9; padding: 12px; border-radius: calc(14px * var(--k)); background: var(--raised-more); }
+.plays .lost .text-button { margin: -8px 0; }
 .plays a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.under { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.heard-as { flex: none; max-width: 45%; min-height: 32px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; field-sizing: content; }
+.words summary { padding: 6px 0; cursor: pointer; }
+.words .lines { max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.speaking { display: flex; align-items: center; gap: 8px; padding: 4px 8px 8px; }
+.speaking .time { font-variant-numeric: tabular-nums; }
+.hears { --loud: 0; flex: none; width: 10px; height: 10px; margin: 0 6px; border-radius: 50%; background: var(--turn); box-shadow: 0 0 0 calc(var(--loud) * 9px) color-mix(in srgb, var(--turn) 28%, transparent); }
 .blind { padding: 6px 14px 0; }
 .blind:empty { display: none; }
 /* Pictures in an answer. Those that follow each other stand side by side. */
@@ -319,6 +388,9 @@
 .its-files .link:has(.slide[inert]) { height: 0; margin-top: -4px; }
 .its-files .sure { padding: 4px 0 10px; }
 .its-files .sure:focus { outline: 0; }
+.given { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.its-files .given li { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding: 4px 0; border: 0; }
+.given .switch[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 
 /* Making a bot, and changing one in place. */
 .face.huge { width: 96px; height: 96px; font-size: 2.5rem; }
@@ -329,9 +401,12 @@
 .face-button { flex: none; border-radius: var(--leaf); transition: scale 0.14s cubic-bezier(0.2, 0.9, 0.25, 1); }
 .face-button:active { scale: 0.95; }
 .faces { display: grid; gap: 10px; isolation: isolate; }
-.faces > div { display: flex; flex-wrap: wrap; gap: 2px; margin-left: -6px; isolation: isolate; }
-.faces .pick { width: auto; min-width: 40px; min-height: 40px; padding: 0; justify-content: center; }
+.faces [role="radiogroup"] { display: flex; flex-wrap: wrap; gap: 2px; margin-left: -6px; isolation: isolate; }
+.faces .face { width: 40px; height: 40px; font-size: 1.125rem; }
+.faces .pick { width: auto; min-width: 48px; min-height: 48px; padding: 0; justify-content: center; }
+.faces .pick:has(> i) { min-width: 40px; min-height: 40px; }
 .faces i { width: 22px; height: 22px; border-radius: var(--ribbon); }
+.faces i[data-own] { border: 7px solid currentColor; }
 .slide > .faces { padding: 6px 0 8px; }
 .own-face { display: grid; gap: 10px; padding: 4px 0 8px; justify-items: start; }
 .make-face { grid-column: 1 / -1; display: grid; gap: 6px; }
@@ -366,7 +441,7 @@
 .older li { display: grid; justify-items: start; gap: 6px; }
 .old-text { max-height: 8.5em; overflow: auto; width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.875rem; }
 .slide[inert] { height: 0; padding-block: 0 !important; overflow: hidden; }
-@media (max-width: 760px) { .faces .pick { min-width: 44px; min-height: 44px; } }
+@media (max-width: 760px) { .faces .pick:has(> i) { min-width: 44px; min-height: 44px; } }
 @media (forced-colors: active) { .face { forced-color-adjust: none; } .faces i { forced-color-adjust: none; } .input.bare { border: 0; } }
 .suggested { display: grid; gap: 10px; width: 100%; max-width: 62ch; padding: 14px 16px; border-radius: calc(12px * var(--k)); background: var(--raised); overflow-wrap: anywhere; }
 .suggested p > .small { display: block; }
@@ -378,13 +453,13 @@
 /* What a bot remembers: under a message, and on its page. */
 .mine { display: flex; justify-content: end; align-items: center; gap: 4px; }
 .row:has([aria-expanded="true"]) { content-visibility: visible; } /* or it would cut off the menu */
-.by { display: flex; align-items: center; gap: 4px; min-height: 28px; }
+.by { display: flex; align-items: center; gap: 4px; min-height: 34px; }
 .message-menu { flex: none; transition: opacity 0.14s; }
 .message-menu .menu-from, .memory .menu-from { position: relative; display: block; }
 .message-menu .quiet, .memory .quiet { min-width: 36px; justify-content: center; }
 .by .quiet { min-height: 28px; }
 .quiet .icon:has([d^="M6 12h.01"]) { stroke-width: 3; }
-@media (hover: hover) { .row:not(:hover, :focus-within) .message-menu { opacity: 0; } }
+@media (hover: hover) { .on-hover { transition: opacity 0.14s; } .row:not(:hover, :focus-within) :is(.message-menu, .on-hover) { opacity: 0; } }
 .menu.little { min-width: min(220px, 100cqi - 16px); }
 .remembered { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; overflow-wrap: anywhere; }
 .remembered span { min-width: 0; flex: 0 1 auto; max-width: calc(100% - 24px); }
@@ -481,6 +556,23 @@
 }
 @media (forced-colors: active) { .screen { border: 2px solid ButtonBorder; } .screen[data-turn="person"] { border-color: Highlight; } }
 
+/* In Fenir's app the page itself is laid over the frame, so it gets all the room there is. */
+.browser.real { grid-template-rows: auto auto 1fr auto; height: 100%; align-content: stretch; }
+.browser.real:not(:has(> .page-tabs)) { grid-template-rows: auto 1fr auto; }
+.real .screen { min-height: 120px; }
+.real-page { display: grid; min-width: 0; border-radius: calc(11px * var(--k)); background: var(--raised); }
+.real-page p { display: grid; place-items: center; padding: 24px; text-align: center; text-wrap: balance; }
+.page-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.page-tabs > .tool { flex: none; }
+.page-tab { flex: 0 1 200px; display: flex; align-items: center; min-width: 52px; height: 36px; padding-inline-start: 12px; border-radius: calc(10px * var(--k)); color: var(--muted); transition: background-color 0.18s, color 0.18s; }
+.page-tab[data-on] { background: var(--raised); color: var(--ink); }
+.page-tab > .cut { flex: 1; min-width: 0; height: 100%; text-align: start; font-size: 0.9375rem; }
+.page-tab > .tool { flex: none; scale: 0.8; }
+.turn-said { flex: 1 1 15rem; display: grid; gap: 4px; }
+.turn-said p { flex: none; }
+.time-left { height: 3px; border-radius: 2px; background: var(--turn); transform-origin: calc(50% - 50% * var(--way)) 0; transition: transform 0.25s linear; }
+@media (forced-colors: active) { .page-tab[data-on] { outline: 1px solid Highlight; } .time-left { background: Highlight; } }
+
 /* The commands of an answer, and the one that is asked about. */
 .rans { display: grid; justify-items: start; gap: 2px; width: 100%; min-width: 0; }
 .ran { width: 100%; min-width: 0; }
@@ -530,3 +622,20 @@
 .rows.inbox .unread b { font-weight: 700; }
 .runs { display: grid; gap: 10px; }
 .runs li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+
+/* What a task changed in a repository. */
+.branch { font-size: 0.875rem; overflow-wrap: anywhere; }
+.changes-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.changed .added, .changed .removed { white-space: nowrap; }
+.changed-files { display: grid; gap: 2px; margin: 0 -10px; }
+.changed-files > li { min-width: 0; }
+.changed-files > li > .pick { width: 100%; gap: 8px; color: var(--ink); }
+.changed-files > li > .pick .words { flex: 1; min-width: 0; font-weight: 400; text-align: left; }
+.changed-files b { font-weight: 600; }
+.changed-files > li .pick .end-of { opacity: 1; }
+.changed-files .words .small { color: var(--muted); }
+.changed-files .code { margin: 2px 10px 10px; }
+.changed-files .code pre { max-height: 70vh; }
+.file-how { padding: 0 14px 8px 34px; overflow-wrap: anywhere; }
+.code > .file-how { padding: 12px 14px; }
+.in-repository { position: relative; display: flex; align-items: center; gap: 4px 10px; }

@@ -24,10 +24,12 @@ route("tasks-budget", "PATCH", "/v1/tasks/budget", (c) => {
   c.tasks.budget(account(c), { ...(one === undefined ? {} : { one: most(one) }), ...(together === undefined ? {} : { together: most(together) }) })
   return {}
 })
-/** The app makes its ID. Asked again, there is still one. `from`: the chat it belongs to. */
+/** The app makes its ID. Asked again, there is still one. `from`: the chat it belongs to. `skills`: those that it is to work with. */
 route("task-start", "POST", "/v1/tasks", (c) => {
-  const a = account(c), b = object(c.body, "body"), task = id(b.id)
-  c.tasks.start(a, { id: task, from: id(b.from, "from"), goal: text(b.goal, "goal"), ...(b.title === undefined ? {} : { title: text(b.title, "title") }), ...(b.most === undefined ? {} : { most: most(b.most) }) })
+  const a = account(c), b = object(c.body, "body"), task = id(b.id), from = id(b.from, "from"), goal = text(b.goal, "goal")
+  const isNew = !c.chats.there(a, task)
+  c.tasks.start(a, { id: task, from, goal, ...(b.title === undefined ? {} : { title: text(b.title, "title") }), ...(b.most === undefined ? {} : { most: most(b.most) }), ...(b.repository === undefined ? {} : { repository: id(b.repository, "repository") }), ...(b.skills === undefined ? {} : { skills: list(b.skills, "skills", (x) => id(x, "skill")) }) })
+  if (isNew) c.kept.giveSaid(a, c.chats.get(a, from).bot, goal)
   return { chat: c.chats.get(a, task) }
 })
 /** How many tokens it may use in all. One that waited for more goes on. */

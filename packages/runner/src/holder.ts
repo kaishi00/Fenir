@@ -10,7 +10,7 @@ import { once } from "node:events"
 import fs from "node:fs"
 import net from "node:net"
 import path from "node:path"
-import type { Command, Outcome, Output } from "@fenir/protocol"
+import { tooLong, type Command, type Outcome, type Output } from "@fenir/protocol"
 import { checkContainment, contain, type Contained } from "./containment.ts"
 import { takeShare } from "./share.ts"
 import { startTree, type Tree } from "./processes.ts"
@@ -96,7 +96,7 @@ export function inTheWay(records: Records, c: Command, started: ReadonlySet<stri
 type Plan = Pick<Contained, "file" | "args" | "cwd" | "env"> & Partial<Contained>
 
 /** How to start it, or why not. */
-async function plan(c: Command, runner: string, job: string, work: string, output: string): Promise<Plan | { why: string }> {
+async function plan(c: Command, runner: string, work: string, output: string): Promise<Plan | { why: string }> {
   if (c.shell === "bash" && windows) return { why: "This computer runs PowerShell commands, not bash" }
   if (c.shell === "powershell" && !windows) return { why: "This computer runs bash commands, not PowerShell" }
   // PowerShell alone turns every failure into exit code 1, and prints in the system's old code page.
@@ -110,19 +110,30 @@ async function plan(c: Command, runner: string, job: string, work: string, outpu
     // The runner waits before it starts a holder. This is for one that was restarted in between.
     for (const id of inTheWay(openRecords(path.join(runner, "records")), c))
       if ((await probe(path.join(runner, "records", id)).catch(() => "alive")) === "alive") return { why: "A command of another space was running on this computer. Try again" }
-    return contain(command, c.shell, { work, home: path.join(job, "home"), temporary: path.join(job, "tmp"), runner, space: path.join(runner, "jobs", c.space), output, readable: readableFolders(runner), closed: serverFolder(runner), hosts: c.hosts, homeClosed: identity(runner).containedOnly === true, networks: c.home ?? [], out: identity(runner).out })
+    return boxOf(command, c.shell, { runner, space: c.space, job: c.job, output, hosts: c.hosts, web: c.web === true, networks: c.home ?? [] })
   }
   // The household's runner, whatever the server says.
   if (identity(runner).containedOnly) return { why: "Here, everyone's commands have to be contained" }
   // Tried each time, by the account that the command would have.
   const open = serverFolder(runner).find((at) => { try { fs.readdirSync(at); return true } catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" } })
   if (open !== undefined) return { why: "Fenir's server has the same account here as its commands, which could read everyone's data. So they have to be contained" }
+  const { address: at } = identity(runner)
   return {
     cwd: work,
     ...(windows ? { file: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command", command] } : { file: "/bin/bash", args: ["-c", command] }),
-    env: process.env as Record<string, string>,
+    env: { ...process.env as Record<string, string>, ...(c.key && at ? { FENIR_ADDRESS: at, FENIR_KEY: c.key } : {}) },
   }
 }
+
+/** The box of a job: what is open in there is the same for its commands and for what works on its files. */
+export function boxOf(command: string, shell: Command["shell"], o: { runner: string; space: string; job: string; output: string; hosts: string[]; web?: boolean; networks: string[]; readable?: string[] }): Promise<Contained> {
+  const { runner } = o, job = jobOf(runner, o.space, o.job)
+  return contain(command, shell, {
+    work: path.join(job, "work"), home: path.join(job, "home"), temporary: path.join(job, "tmp"), runner, space: path.dirname(job), output: o.output,
+    readable: [...readableFolders(runner), ...o.readable ?? []], closed: serverFolder(runner), hosts: o.hosts, web: o.web === true, homeClosed: identity(runner).containedOnly === true, networks: o.networks, out: identity(runner).out,
+  })
+}
+export const jobOf = (runner: string, space: string, job: string) => path.join(runner, "jobs", space, job)
 
 /** Tool folders in the owner's home that commands may read: {"readable": ["/path"]} in the runner's settings.json. */
 function readableFolders(runner: string): string[] {
@@ -138,7 +149,7 @@ function serverFolder(runner: string): string[] {
   return server ? [server] : []
 }
 /** `room`: how many bytes each person's files may take, if several use this computer. `out`: the filter that stands outside this computer, if it is a machine inside another. */
-function identity(runner: string): { server?: string; containedOnly?: true; room?: number; out?: string } {
+function identity(runner: string): { address?: string; server?: string; containedOnly?: true; room?: number; out?: string } {
   const file = path.join(runner, "identity.json")
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {}
 }
@@ -206,20 +217,23 @@ function freeOutside(runner: string): number {
 
 async function run(c: Command, runner: string, outputFile: string, asked: PromiseWithResolvers<By>): Promise<Outcome> {
   const refused = (e: unknown): Outcome => ({ kind: "refused", why: `Couldn't start it: ${(e as Error).message}` })
-  const job = path.join(runner, "jobs", c.space, c.job), work = path.join(job, "work")
+  const job = jobOf(runner, c.space, c.job), work = path.join(job, "work")
   let how: Plan | undefined, output: number, tree: Tree, stop: By | undefined, room: Awaited<ReturnType<typeof openRoom>> | undefined
   void asked.promise.then((by) => { stop = by })
   try {
     fs.mkdirSync(work, { recursive: true, mode: 0o700 })
-    const { containedOnly, room: most } = identity(runner)
-    if (containedOnly) takeShare(c.space) // this process too, and all that it starts
+    const { containedOnly, room: given } = identity(runner), disk = c.portion?.disk, most = given ?? (disk ? disk * 1e9 : disk)
+    // What the owner changed while it waited here counts too.
+    const hours = containedOnly ? c.portion?.hours ?? null : null
+    if (hours !== null && c.timeoutMs > hours * 3600_000) return { kind: "refused", why: tooLong(hours) }
+    if (containedOnly) takeShare(c.space, c.portion) // this process too, and all that it starts
     if (containedOnly && process.platform === "linux") {
       const records = openRecords(path.join(runner, "records")), theirs = () => records.open().filter((id) => records.command(id).space === c.space)
       const alone = !theirs().some((id) => id !== c.id && records.stage(id) === "claimed")
-      room = await openRoom({ folder: path.join(runner, "jobs", c.space), outputs: () => theirs().map((id) => path.join(records.folder(id), "output.log")).filter((f) => fs.existsSync(f)), alone, outside: () => freeOutside(runner), ...(most === undefined ? {} : { most }) })
+      room = await openRoom({ folder: path.join(runner, "jobs", c.space), outputs: () => [...theirs().map((id) => path.join(records.folder(id), "output.log")), path.join(runner, "code", c.space)].filter((f) => fs.existsSync(f)), alone, outside: () => freeOutside(runner), ...(most === undefined ? {} : { most }) })
       if ("why" in room) return { kind: "refused", why: room.why }
     }
-    const answer = await plan(c, runner, job, work, outputFile)
+    const answer = await plan(c, runner, work, outputFile)
     if ("why" in answer) return { kind: "refused", why: answer.why }
     how = answer
     output = fs.openSync(outputFile, "a", 0o600)

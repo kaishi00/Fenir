@@ -32,6 +32,10 @@ export function rich(text: string, values: Values & Record<string, unknown>): Re
   return Array.isArray(parts) ? createElement(Fragment, null, ...parts) : (parts as ReactNode)
 }
 export const number = (n: number, o?: Intl.NumberFormatOptions): string => n.toLocaleString(locale, o)
+/** One after another, as people say it: a, b, and c. */
+export const all = (names: string[]): string => new Intl.ListFormat(locale).format(names)
+/** The same with parts that are drawn. */
+export const allOf = (parts: ReactNode[]): ReactNode => createElement(Fragment, null, ...new Intl.ListFormat(locale).formatToParts(parts.map((_, i) => String(i))).map((p) => (p.type === "element" ? parts[Number(p.value)] : p.value)))
 /** Which way things go: 1 to the right, and -1 where people read from there. */
 export const forward = (): 1 | -1 => (document.documentElement.dir === "rtl" ? -1 : 1)
 

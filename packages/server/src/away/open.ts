@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto"
 import type { Away } from "@fenir/protocol"
 import { isNear } from "@fenir/home"
 import type { Connection } from "@number0/iroh"
+import { whatFailed } from "../log.ts"
 import { Refused } from "../commands.ts"
 import type { People, Session } from "../people.ts"
 import type { Server } from "../storage.ts"
@@ -64,7 +65,7 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
     if (!o.announce || now === announced) return
     silent()
     announced = now
-    silent = x ? o.announce(x, (e) => { if (announced !== now) return; silent(); silent = () => {}; announced = ""; failed(`Apps can't find Fenir by themselves on this network: ${e.message}`) }) : () => {}
+    silent = x ? o.announce(x, (e) => { if (announced !== now) return; silent(); silent = () => {}; announced = ""; failed(`Apps can't find Fenir by themselves on this network: ${whatFailed(e)}`) }) : () => {}
   }
   /** It may have been for a moment only, such as before there was a network. */
   function failed(why: string): void {
@@ -116,7 +117,7 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
         if (!i) trouble = null
       } catch (e) {
         if (!i) trouble = "On this computer, phones reach Fenir only at an address of your own."
-        failed(`Phones can't reach Fenir without an address: ${(e as Error).message}`)
+        failed(`Phones can't reach Fenir without an address: ${whatFailed(e)}`)
       }
     }
     // The answer to whoever changed it goes that way only now.

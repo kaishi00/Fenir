@@ -21,7 +21,12 @@ const evenly = 60
 
 const inUse = "FROM meanings v JOIN memories m ON m.nr = v.nr WHERE m.bot = ? AND m.replaced_by IS NULL AND v.model = ?"
 
-export const likeness = (a: Float32Array, b: Float32Array): number => a.reduce((sum, x, i) => sum + x * b[i]!, 0)
+/** A plain loop, which takes a tenth of the time of `reduce`. A person can have thousands to compare. */
+export function likeness(a: Float32Array, b: Float32Array): number {
+  let sum = 0
+  for (let i = 0; i < a.length; i++) sum += a[i]! * b[i]!
+  return sum
+}
 
 export const hasMeanings = (db: Db, bot: string): boolean => db.prepare(`SELECT 1 ${inUse} LIMIT 1`).get(bot, model) !== undefined
 

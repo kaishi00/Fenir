@@ -62,6 +62,8 @@ test("what runs is counted for everyone in the household, while the server runs 
   const h = household(t)
   assert.deepEqual(workIn(h.dir), idle)
   h.say("Ben", "so far", "writing")
+  h.say("Ana", "waits to ask its model again", "writing", "c-waits")
+  h.db("Ana").exec("UPDATE messages SET until = 9000 WHERE chat = 'c-waits'")
   h.say("Ana", "so far", "writing", "c-task")
   h.db("Ana").exec("INSERT INTO tasks (chat, asked, state, most, began) VALUES ('c-task', '', 'running', 1, 1)")
   h.server.db.prepare("INSERT INTO runners (id, person, name, platform, kind) VALUES ('here', ?, 'x', 'linux', 'local'), ('far', ?, 'y', 'linux', 'remote')").run(h.people.Ana, h.people.Ana)

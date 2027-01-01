@@ -11,7 +11,7 @@ import path from "node:path"
 import { createInterface } from "node:readline"
 import { setTimeout as pause } from "node:timers/promises"
 import { stripVTControlCharacters } from "node:util"
-import { EngineError, efforts, keptAs, picturesOf, saidIn, type Answer, type AskRequest, type Message, type Model, type Tokens, type ToolCall } from "@fenir/engine"
+import { EngineError, efforts, keptAs, passing, picturesOf, saidIn, type Answer, type AskRequest, type Message, type Model, type Tokens, type ToolCall } from "@fenir/engine"
 import { Refused } from "./commands.ts"
 import type { Access, Server } from "./storage.ts"
 
@@ -430,12 +430,12 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
 
       if (late && !last && !signedOut) throw new EngineError("refused", "Claude Code didn't take Fenir's tools. It may need an update.")
       const status = last?.api_error_status ?? 0, why = (last?.result ?? "").slice(0, 300)
-      if (status === 429) throw new EngineError("refused", `Your Claude plan has reached its limit. Try again later, or choose another model. Claude Code said: ${why}`, status)
+      if (status === 429) throw new EngineError("refused", `Your Claude plan has reached its limit. Try again later, or choose another model. Claude Code said: ${why}`, status, { passes: true })
       if (status === 401) throw new EngineError("sign-in-ended", "Claude ended this sign-in. Sign in again under Models in the settings.")
       if (signedOut && !started) throw notSignedIn()
       if (status === 404) throw new EngineError("unknown-model", `Your Claude plan doesn't offer ${r.model}. Choose another model.`)
       if (stopped !== "max_tokens" && !asked && (again || !stopped || !last || last.is_error))
-        throw new EngineError(status >= 400 && status < 500 ? "refused" : "failed", again || !why ? "Claude Code ended before the answer was finished." : `Claude Code answered with an error: ${why}`)
+        throw new EngineError(status >= 400 && status < 500 ? "refused" : "failed", again || !why ? "Claude Code ended before the answer was finished." : `Claude Code answered with an error: ${why}`, undefined, { passes: status < 400 || passing(status) })
       const tokens = heard.input === undefined || heard.output === undefined ? null : { input: heard.input, output: heard.output, cached: heard.cached ?? null }
       const cut = stopped === "max_tokens", calls = cut ? [] : [...parts.values()].map(callOf) // one that was cut off can be anything
       return { text, calls, tokens, cut, kept: keptAs(r.model, text, tokens, calls) }

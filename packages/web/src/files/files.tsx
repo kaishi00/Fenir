@@ -6,7 +6,10 @@ import type { Attached, Upload } from "../chats/saves.ts"
 import { app } from "../chats/state.ts"
 import { Icon } from "../icon.tsx"
 import { move, out, useGlide } from "../motion.ts"
+import { useOver } from "../steps.ts"
 import { useStore } from "../store.ts"
+import { say } from "../words.ts"
+import { writingOut } from "./heard.tsx"
 import { useNear, usePicture, type Seen } from "./pictures.ts"
 import { Plays } from "./plays.tsx"
 import { takeOut, wayOf } from "./uploads.ts"
@@ -22,6 +25,8 @@ export const contentOf = (id: string): string => `/v1/files/${id}/content`
 const goes = (u: Upload, told: boolean) => (told ? "Waits for the connection" : `Sending, ${Math.floor(wayOf(u) * 100)}%`)
 const Way = ({ of: u }: { of: Upload }) => <span className="ribbon" aria-hidden="true"><i style={{ width: `${wayOf(u) * 100}%` }} /></span>
 
+/** Of one that is all there. */
+const about = ({ heard: h, write, size, state }: Upload) => (h?.state === "waits" || (write && !h && state !== "read") ? writingOut(h?.through) : write && h ? h.state === "none" ? say("Nobody was heard in it. You can still send it") : `${h.problem ?? ""} ${say("You can still send it")}` : sizeOf(size))
 /** Those in the message box. Each says how far it is, and can be taken out. */
 export function InBox({ where, onEmpty }: { where: string; onEmpty: () => void }) {
   const uploads = useStore(app, (a) => a.uploads), all = uploads.filter((u) => u.where === where), told = useStore(line, (l) => l.told), list = useRef<HTMLUListElement>(null)
@@ -33,7 +38,7 @@ export function InBox({ where, onEmpty }: { where: string; onEmpty: () => void }
   }
   return all.length ? <ul className="files in-box" ref={list} aria-label="Files that go with it">{all.map((u) => <li key={u.id} className="file" data-glide={u.id}>
     <Small of={u} /><div><p className="cut">{u.name}</p>
-      <p className={u.state === "refused" ? "small broken" : "small muted"} role={u.state === "refused" ? "alert" : undefined}>{u.state === "refused" ? u.why : u.state === "going" ? goes(u, told) : sizeOf(u.size)}</p>
+      <p className={u.state === "refused" ? "small broken" : "small muted"} role={u.state === "refused" ? "alert" : undefined}>{u.state === "refused" ? u.why : u.state === "going" ? goes(u, told) : about(u)}</p>
       {u.state === "going" && <Way of={u} />}</div>
     <button type="button" className="tool" aria-label={`Take out ${u.name}`} title="Take it out" onClick={() => out(u)}><Icon name="close" size={16} /></button>
   </li>)}</ul> : null
@@ -98,6 +103,7 @@ export function Large({ name, seen, from, save, onClose }: { name: string; seen:
     box.current?.close()
     from.focus({ preventScroll: true })
   }
+  useOver(true, () => void close(), () => from.click())
   return <dialog className="viewer" ref={box} aria-label={name} onClose={onClose} onCancel={(e) => { e.preventDefault(); void close() }} onClick={(e) => { if (e.target !== picture.current && !(e.target as Element).closest("a, button")) void close() }}>
     <div className="viewer-top"><p className="cut">{name}</p>{save && <a className="button" href={save} download={name}>Download</a>}<button type="button" className="tool" aria-label="Close" title="Close" onClick={() => void close()}><Icon name="close" /></button></div>
     <div className="viewer-in"><img ref={picture} src={seen.url} alt={name} width={seen.wide} height={seen.high} /></div>

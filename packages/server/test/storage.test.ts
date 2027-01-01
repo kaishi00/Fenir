@@ -4,9 +4,11 @@ import fs from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { test } from "node:test"
+import { isDeepStrictEqual } from "node:util"
 import { folder } from "../../runner/test/helpers.ts"
-import { open, openServer } from "../src/storage.ts"
-import { spaceSteps, type Step } from "../src/tables.ts"
+import { open, openServer, transaction } from "../src/storage.ts"
+import { stepFiles } from "../src/step-files.ts"
+import { houseSteps, spaceSteps, type Step } from "../src/tables.ts"
 
 const names = (file: string, sql: string) => {
   const db = new DatabaseSync(file)
@@ -61,6 +63,86 @@ test("a database that has some of the steps gets only the rest", (t) => {
   open(file, all.slice(0, 2)).close()
   open(file, all).close() // a second CREATE TABLE of the same name would throw
   assert.deepEqual([tables(file), ran(file)], [["one", "steps", "three", "two"], ["one", "two", "three"]])
+})
+
+test("steps in files run in the order of their times, each for its own database", (t) => {
+  const at = folder(t), put = (name: string, sql: string) => fs.writeFileSync(path.join(at, name), sql)
+  put("20270102-0900-space-more.sql", "ALTER TABLE x ADD COLUMN z")
+  put("20270102-0800-space-first.sql", "-- What x is for.\nCREATE TABLE x (y)")
+  put("20270101-0000-house-other.sql", "CREATE TABLE o (y)")
+  put("20270103-0000-space-only-says-so.sql", "-- Its y means something else now.\n")
+  put("README.md", "")
+  assert.deepEqual(stepFiles("space", at).map((s) => s.name), ["first", "more", "only-says-so"])
+  assert.deepEqual(stepFiles("house", at).map((s) => s.name), ["other"])
+  const file = path.join(at, "x.db")
+  open(file, stepFiles("space", at)).close()
+  assert.deepEqual(ran(file), ["first", "more", "only-says-so"])
+  // One that was begun earlier is merged after those, as it happens when two changes are made side by side.
+  put("20270101-0000-space-side.sql", "CREATE TABLE side (y)")
+  assert.deepEqual(stepFiles("space", at).map((s) => s.name), ["side", "first", "more", "only-says-so"])
+  open(file, stepFiles("space", at)).close()
+  assert.deepEqual([ran(file), tables(file)], [["first", "more", "only-says-so", "side"], ["side", "steps", "x"]])
+  // So is one that a change still adds to the list in tables.ts, which comes before all files.
+  const all = [{ name: "listed", sql: "CREATE TABLE listed (y)" }, ...stepFiles("space", at)]
+  open(file, all).close()
+  open(file, all).close()
+  assert.deepEqual(ran(file), ["first", "more", "only-says-so", "side", "listed"])
+  put("late.sql", "")
+  assert.throws(() => stepFiles("space", at), /late\.sql/)
+})
+
+/** What a database has, whatever order its columns came in. Of a table, all that stands between its commas: columns, constraints, and what it is at the end. */
+function shape(db: DatabaseSync): unknown {
+  const all = db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type, name").all() as { type: string; name: string; sql: string }[]
+  return all.map(({ type, name, sql }) => {
+    if (type !== "table") return [type, name, sql]
+    const text = sql.replace(/--.*/g, "").replace(/\s+/g, " "), from = text.indexOf("(") + 1, to = text.lastIndexOf(")"), parts = [""]
+    let deep = 0
+    for (const c of text.slice(from, to)) {
+      if (c === "(") deep++
+      if (c === ")") deep--
+      if (c === "," && !deep) parts.push("")
+      else parts[parts.length - 1] += c
+    }
+    return [type, name, parts.map((x) => x.trim()).sort(), text.slice(to + 1).trim()]
+  })
+}
+/** Those of `late` that leave something else behind when they run after all others, as they do where a later one was merged first. */
+function wrongWhenLate(steps: readonly Step[], late: readonly Step[]): string[] {
+  /** Gives back those that couldn't run. */
+  const run = (db: DatabaseSync, some: readonly Step[]) => some.filter((s) => {
+    try { transaction(db, () => db.exec(s.sql)); return false } catch { return true }
+  })
+  const whole = new DatabaseSync(":memory:")
+  try {
+    assert.deepEqual(run(whole, steps).map((s) => s.name), [])
+    const all = shape(whole)
+    return late.filter((f) => {
+      const db = new DatabaseSync(":memory:")
+      try {
+        const onIt = run(db, steps.filter((s) => s.name !== f.name)) // they build on it, so they came after it there too
+        return run(db, [f, ...onIt]).length > 0 || !isDeepStrictEqual(shape(db), all)
+      } finally { db.close() }
+    }).map((f) => f.name)
+  } finally { whole.close() }
+}
+test("a step that is merged after later ones gives the same tables in a database that already has those", () => {
+  const made = { name: "made", sql: "CREATE TABLE x (y); CREATE TABLE z (y)" }, one = { name: "one", sql: "ALTER TABLE x ADD COLUMN a" }, two = { name: "two", sql: "ALTER TABLE x ADD COLUMN b" }
+  const gone = { name: "gone", sql: "DROP TABLE z" }, onGone = { name: "on-gone", sql: "ALTER TABLE z ADD COLUMN a" }, again = { name: "again", sql: "CREATE TABLE IF NOT EXISTS z (other)" }
+  assert.deepEqual(wrongWhenLate([made, one, two], [made, one, two]), [])
+  assert.deepEqual(wrongWhenLate([made, onGone, gone], [onGone, gone]), ["on-gone"])
+  assert.deepEqual(wrongWhenLate([made, gone, again], [gone, again]), ["gone"])
+  // Only what a table checks is different, and a third step that builds on the first doesn't hide that.
+  const checked = { name: "checked", sql: "CREATE TABLE IF NOT EXISTS c (y CHECK (y > 0)); CREATE TABLE d (y)" }, free = { name: "free", sql: "CREATE TABLE IF NOT EXISTS c (y)" }, onD = { name: "on-d", sql: "CREATE INDEX d_y ON d (y)" }
+  assert.deepEqual(wrongWhenLate([checked, onD], [checked, onD]), [])
+  assert.deepEqual(wrongWhenLate([checked, free, onD], [checked, onD]), ["checked"])
+  for (const [of, steps, last] of [["house", houseSteps, "speaks"], ["space", spaceSteps, "skills-saved"]] as const) {
+    assert.equal(new Set(steps.map((s) => s.name)).size, steps.length, "two steps have the same name")
+    // All since there are files: also one that was still added to tables.ts, which runs after the files where those were first.
+    const since = steps.slice(steps.findIndex((s) => s.name === last) + 1)
+    assert.ok(since.length >= stepFiles(of).length)
+    assert.deepEqual(wrongWhenLate(steps, since), [], "make it a file with a new time in its name")
+  }
 })
 
 test("the server names a step that failed when it starts", (t) => {

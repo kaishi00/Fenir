@@ -61,12 +61,13 @@
       "instructions": "",
       "face": {
        "shape": "wolf",
-       "color": "blue"
+       "color": null
       },
       "notices": true,
       "web": true,
       "browser": false,
-      "commands": "contained"
+      "commands": "contained",
+      "administers": false
      }
     ]
    }
@@ -185,12 +186,13 @@
      "instructions": "",
      "face": {
       "shape": "wolf",
-      "color": "blue"
+      "color": null
      },
      "notices": true,
      "web": true,
      "browser": false,
-     "commands": "contained"
+     "commands": "contained",
+     "administers": false
     }
    }
   },
@@ -214,12 +216,13 @@
        "instructions": "",
        "face": {
         "shape": "wolf",
-        "color": "blue"
+        "color": null
        },
        "notices": true,
        "web": true,
        "browser": false,
-       "commands": "contained"
+       "commands": "contained",
+       "administers": false
       }
      }
     }
@@ -262,7 +265,8 @@
     "zone": {
      "own": "America/New_York",
      "here": null
-    }
+    },
+    "fails": 3
    }
   },
   {
@@ -364,7 +368,8 @@
     "zone": {
      "own": "America/New_York",
      "here": null
-    }
+    },
+    "fails": 3
    }
   },
   {
@@ -882,7 +887,8 @@
     "zone": {
      "own": "America/New_York",
      "here": null
-    }
+    },
+    "fails": 3
    }
   },
   {
@@ -1330,7 +1336,10 @@
            "to": "inbox",
            "act": "say I would take the second one.",
            "tell": "always",
-           "model": null
+           "model": {
+            "account": "stand-in",
+            "model": "stand-in"
+           }
           },
           "id": "schedule-2",
           "bot": "bot-1",
@@ -1449,7 +1458,10 @@
            "to": "inbox",
            "act": "say I would take the second one.",
            "tell": "always",
-           "model": null
+           "model": {
+            "account": "stand-in",
+            "model": "stand-in"
+           }
           },
           "id": "schedule-2",
           "bot": "bot-1",
@@ -1532,7 +1544,10 @@
           "to": "inbox",
           "act": "say I would take the second one.",
           "tell": "always",
-          "model": null
+          "model": {
+           "account": "stand-in",
+           "model": "stand-in"
+          }
          },
          "id": "schedule-2",
          "bot": "bot-1",
@@ -1584,7 +1599,10 @@
        "to": "inbox",
        "act": "say I would take the second one.",
        "tell": "always",
-       "model": null
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       }
       },
       "id": "schedule-2",
       "bot": "bot-1",
@@ -1644,7 +1662,8 @@
     "zone": {
      "own": "America/New_York",
      "here": null
-    }
+    },
+    "fails": 3
    }
   },
   {
@@ -1741,7 +1760,10 @@
            "to": "inbox",
            "act": "say I would take the second one.",
            "tell": "always",
-           "model": null
+           "model": {
+            "account": "stand-in",
+            "model": "stand-in"
+           }
           },
           "id": "schedule-2",
           "bot": "bot-1",
@@ -2289,7 +2311,10 @@
            "to": "inbox",
            "act": "say I would take the second one.",
            "tell": "always",
-           "model": null
+           "model": {
+            "account": "stand-in",
+            "model": "stand-in"
+           }
           },
           "id": "schedule-2",
           "bot": "bot-1",
@@ -2582,7 +2607,8 @@
     "zone": {
      "own": "America/New_York",
      "here": null
-    }
+    },
+    "fails": 3
    }
   },
   {

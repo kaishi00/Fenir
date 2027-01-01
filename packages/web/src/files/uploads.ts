@@ -1,12 +1,14 @@
 // Files on their way to the server. One begins to go as soon as it is added, while the person still writes. Its bytes are
 // kept on this device until a message has it and the server has all of it, so it goes on after a lost connection or a closed app.
-import { largestFile, largestPiece, mediaOf, isMedia, mostFiles, object, parseFile, type AddedFile, type KeptFile } from "@fenir/protocol"
+import { largestFile, largestPiece, mediaOf, isMedia, isVideo, mostFiles, object, parseFile, type AddedFile, type KeptFile } from "@fenir/protocol"
 import { line, onUpdate } from "../chats/connection.ts"
+import { addWords } from "../chats/drafts.ts"
 import * as saves from "../chats/saves.ts"
 import type { Attached, Upload } from "../chats/saves.ts"
 import { app, askMine, change, Over, unkept } from "../chats/state.ts"
 import { newId } from "../ids.ts"
-import { Refused } from "../server.ts"
+import { entered, Refused } from "../server.ts"
+import { firstLanguages } from "../settings/languages.ts"
 import { say } from "../words.ts"
 import { copyOf, forgetPicture, isPicture, keepPicture, Unreadable } from "./pictures.ts"
 
@@ -44,9 +46,18 @@ function took(f: KeptFile): void {
   // A copy only goes once the picture is whole. So the server had let go of both, and both go again.
   const copy = f.has < f.size && upload(f.id)?.copy
   if (copy && copy.has) { begun.delete(copy.id); set(f.id, { copy: { ...copy, has: 0 } }) }
+  if (f.heard) set(f.id, { heard: f.heard })
+  if (upload(f.id)?.write && upload(f.id)!.where !== null && f.words !== undefined) return written(f.id, f.words)
   if (f.state === "failed") set(f.id, { state: "refused", why: f.problem ?? "It couldn’t be read." })
   else if (upload(f.id)?.elsewhere) set(f.id, { state: f.state === "ready" ? "read" : "there" })
   else set(f.id, { has: f.has, state: f.state === "ready" ? "read" : copyLeft(upload(f.id)) || f.has < f.size ? "going" : "there" })
+}
+
+/** What they spoke is text in the box now, like typed. */
+function written(id: string, words: string): void {
+  const { where } = upload(id)!
+  takeOut(id)
+  addWords(where!, words)
 }
 
 /** Whether it is a picture, and its copy if it is. One that this browser can't open is refused here, and nothing of it is sent. */
@@ -62,11 +73,12 @@ async function looks(id: string): Promise<void> {
     const all = await bytesOf(id), media = mediaOf(new Uint8Array(await all.slice(0, 12).arrayBuffer()))
     if (!media && all.size > largestFile) return set(id, { state: "refused", why: say("It is too large. Only sound and video can have more than {mb} MB.", { mb: largestFile / 2 ** 20 }) })
     if (!media && await isPicture(all)) set(id, { picture: true }) // others may be before it, and the person can send it before that
+    if (media) await firstLanguages() // before the server hears it
     const made = media ? undefined : await copyOf(all)
     if (!upload(id)) return
     const copy = made ? { id: newId(), size: made.blob.size, has: 0 } : null
     if (made) { keepPicture(id, made); bytes.set(copy!.id, made.blob) }
-    set(id, { copy, ...(media ? { plays: true } : {}) })
+    set(id, { copy, ...(media ? { plays: true, ...(isVideo(media) && !upload(id)!.voice ? { film: true } : {}) } : {}) })
   } catch (e) { set(id, { state: "refused", why: e instanceof Unreadable ? `This browser can’t open this picture, so nothing of it was sent. Save it as a JPEG and add that.` : gone }) }
 }
 const gone = "This device can’t read it any more. Add it again."
@@ -77,17 +89,17 @@ async function bytesOf(id: string): Promise<Blob> {
   return all
 }
 
-/** Puts them into a message box. Gives a sentence about those that can't be. */
-export function add(where: string, files: File[]): string {
+/** Puts them into a message box. Gives a sentence about those that can't be. `spoken`: into the app, right now. */
+export function add(where: string, files: File[], spoken?: { write: boolean }): string {
   const { person } = app.get(), problems: string[] = [], fit: { u: Upload; f: File }[] = []
   // Right after signing in, what is kept here is still being read.
-  if (!person) { const off = app.on(() => { if (app.get().person) { off(); queueMicrotask(() => add(where, files)) } }); return "" }
+  if (!person) { const { times } = entered, off = app.on(() => { if (times !== entered.times) off(); else if (app.get().person) { off(); queueMicrotask(() => { if (times === entered.times) add(where, files, spoken) }) } }); return "" }
   let room = mostFiles - inBox(where).length
   for (const f of files) {
     const name = f.name || "File"
     if (!f.size) problems.push(`“${name}” is empty.`)
     else if (room-- <= 0) { problems.push(`A message can have up to ${mostFiles} files.`); break }
-    else fit.push({ f, u: { id: newId(), name, size: f.size, where, created: Date.now(), has: 0, state: "going" } })
+    else fit.push({ f, u: { id: newId(), name, size: f.size, where, created: Date.now(), has: 0, state: "going", ...(spoken ? { voice: true, ...(spoken.write ? { write: true } : {}) } : {}) } })
   }
   change((a) => ({ ...a, uploads: [...a.uploads, ...fit.map((x) => x.u)] }))
   for (const { u, f } of fit) {
@@ -119,6 +131,7 @@ export function putInto(where: string, ids: string[]): void { for (const id of i
 export function backInto(where: string, files: AddedFile[]): void {
   for (const f of files) {
     if (f.state === "gone" || f.state === "failed") continue
+    if ("heard" in f && f.voice && f.heard?.state === "done") continue // its words are in the text, and can be changed there
     if (upload(f.id)) { set(f.id, { where }); continue }
     const u: Upload = { id: f.id, name: f.name, size: f.size, where, created: Date.now(), has: f.size, copy: null, state: f.state === "ready" ? "read" : "there", elsewhere: true, ...("wide" in f && f.wide ? { picture: true } : {}), ...(isMedia(f.type) ? { plays: true } : {}) }
     change((a) => ({ ...a, uploads: [...a.uploads, u] }))
@@ -146,7 +159,7 @@ function begin(u: Attached): Promise<void> {
   return p
 }
 async function begins(u: Attached): Promise<void> {
-  const f = parseFile(object(await askMine("POST", "/v1/files", { id: u.id, name: u.name, size: u.size }), "answer").file)
+  const f = parseFile(object(await askMine("POST", "/v1/files", { id: u.id, name: u.name, size: u.size, ...(upload(u.id)?.voice ? { voice: true } : {}) }), "answer").file)
   if (!upload(u.id)) return void askMine("DELETE", `/v1/files/${u.id}`).catch(() => {}) // it was taken out meanwhile
   begun.add(u.id)
   took(f)
