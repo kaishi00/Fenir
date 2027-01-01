@@ -797,6 +797,8 @@ ALTER TABLE comings ADD COLUMN tried INTEGER NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX comings_task ON comings (task) WHERE task IS NOT NULL;
 CREATE INDEX comings_inbox ON comings (inbox) WHERE inbox = 1;
 ` },
+  // The model of a bot's tasks and how it is to answer, as JSON. Null: that of the chat each belongs to.
+  { name: "task-model", sql: "ALTER TABLE bots ADD COLUMN task_model TEXT" },
   // What a bot set while it acted on the result of another one, `parent`. Null once the person changes it, since it is theirs then.
   // `agreed`: what the person had agreed to, as JSON, where a bot changed it since on a result. `ended`: they paused or canceled it, not a result.
   { name: "schedule-parents", sql: `

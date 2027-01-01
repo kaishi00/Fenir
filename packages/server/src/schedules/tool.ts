@@ -13,7 +13,7 @@ import { vouches } from "../memory/tools.ts"
 import { askedBefore, askedByPerson, markOf } from "../outside.ts"
 import type { Access, Db } from "../storage.ts"
 import { aimsOf, closest, covers, familyOf, mayLead, stands } from "./follow.ts"
-import { hereZone, isHidden, isPlan, ownZone, type Change, type Schedules } from "./store.ts"
+import { hereZone, isHidden, ownZone, type Change, type Schedules } from "./store.ts"
 import { nextAfter, clockIn, momentInWords, repeatInWords } from "./times.ts"
 
 const listed = 40
@@ -126,7 +126,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
       /** What else is set for the same, so that the bot sees what it doesn't need any more. */
       const besides = (id: string): string => { const all = schedules.list(a).filter((s) => s.id !== id && family!.includes(s.id)); return all.length ? `\n\nAlso set for this, which you can change or cancel:\n${all.slice(0, 5).map((s) => line(db, s)).join("\n")}${all.length > 5 ? `\nAnd ${all.length - 5} more, which list shows.` : ""}` : "" }
       if (what === "set") {
-        const from = aim && schedules.get(a, aim.schedule), c = given(db, input, undefined, from?.job), where = from?.chat ?? chat, uses: Choice | null = c.job && !c.job.model ? schedules.usual(a, bot, where) : null, plan = uses !== null && isPlan(uses.account)
+        const from = aim && schedules.get(a, aim.schedule), c = given(db, input, undefined, from?.job), where = from?.chat ?? chat, uses: Choice | null = c.job && !c.job.model ? schedules.usual(a, bot, where) : null, plan = uses !== null && schedules.needsPick(a, bot, uses)
         if (c.job && plan) c.job = { ...c.job, model: uses } // the person picks it by agreeing to the card, which names it
         if (c.words === undefined) throw new Refused('Say in "text" what it is about.')
         if (c.at === undefined) throw new Refused('Say in "at" or "in_minutes" when.')

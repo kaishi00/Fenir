@@ -100,7 +100,7 @@ A schedule with a `job` starts a task each time, and its `words` are what the ta
 - **Three failures in a row pause it,** and the third says so in Inbox. A change, a pause or a good run begins the count anew. A tried one doesn't count.
 - **Runs are work like any other** (Eric, 2027-01-01). They take all the places for tasks that a person has set, in the order in which they came, and all of a limit on a shared model. Nothing is kept aside for what the person starts themselves.
 - **A change or a pause** lets a run end under its old terms, and a cancel stops it. `act` is dropped in each case.
-- **A plan, Claude's or ChatGPT's, is only used if it was picked for that schedule.** A bot that sets one on a plan always proposes it, and the person picks the plan by agreeing. If the bot changes to a plan later, the run waits and says so. Anthropic's and OpenAI's pages, read on 2026-12-30, say nothing about scheduled runs in an app like this. OpenAI recommends a key for work by program.
+- **A plan, Claude's or ChatGPT's, is only used if it was picked for that schedule, or for all of its bot's tasks.** A bot that sets one on a plan always proposes it, and the person picks the plan by agreeing. If the bot changes to a plan later, the run waits and says so. Anthropic's and OpenAI's pages, read on 2026-12-30, say nothing about scheduled runs in an app like this. OpenAI recommends a key for work by program.
 
 ### Routes
 

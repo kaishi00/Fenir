@@ -12,6 +12,8 @@ export type Where = {
   side?: "left" | "right"
   /** What holds as long as none is chosen. Then it is only about which model, not about how it thinks. */
   otherwise?: string
+  /** How it thinks can be chosen all the same. */
+  tunes?: boolean
   /** For all that the bot does. */
   everywhere?: boolean
   onProblem: (why: string) => void
