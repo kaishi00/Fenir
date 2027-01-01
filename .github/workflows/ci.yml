@@ -266,7 +266,7 @@ jobs:
     needs: before
     if: *new
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 28 # all of it takes up to 23. If the computer itself freezes, only this ends it, and no step's limit does
     steps:
       - uses: actions/checkout@v7
         with:

@@ -1,6 +1,6 @@
 // Back, and the keys that work on every page.
 import type { Page } from "@playwright/test"
-import { box, button, chat, expect, test } from "./app.ts"
+import { box, button, chat, expect, limits, test, toTask } from "./app.ts"
 
 const four = { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" } as const, tasks = { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-2" } as const
 const path = (page: Page) => new URL(page.url()).pathname, onPhone = (page: Page) => page.viewportSize()!.width <= 760
@@ -151,6 +151,7 @@ test("what one person wrote for a new task is never there for another on the sam
 test("back closes a menu in a panel, and the panel stays", { tag: "@app.back" }, async ({ page, open }) => {
   await open("tasks", tasks)
   await openTasks(page)
+  await limits(page).click()
   await theTasks(page).getByRole("button", { name: /at once, change$/ }).click()
   await expect(page.getByRole("menu")).toBeVisible()
   await page.goBack()
@@ -163,7 +164,7 @@ test("back closes a menu in a panel, and the panel stays", { tag: "@app.back" },
 test("a task that is beside the page again after loading it stays when back closes what lies over it", { tag: "@app.back" }, async ({ page, open }) => {
   test.skip(onPhone(page), "a task is the page there")
   await open("tasks", tasks)
-  await page.getByRole("link", { name: "Open the task" }).first().click()
+  await toTask(page).click()
   await expect(task(page)).toBeVisible()
   await page.reload()
   await expect(task(page)).toBeVisible()
@@ -245,8 +246,11 @@ test.describe("keys", () => {
     await name.fill("Ben")
     await page.getByLabel("Password", { exact: true }).fill("Ben's own password")
     await page.keyboard.press("Enter")
-    await expect(page.getByRole("heading", { name: "What’s on your mind, Ben?" })).toBeVisible()
-    await page.goForward()
+    // Not by what Home asks Ben, which is another sentence once his chats are here.
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("fenir.me"))).toContain("person-2")
+    await expect(box(page)).toBeVisible()
+    // Forward does lead to where the search was.
+    await page.evaluate(() => new Promise<void>((done) => { addEventListener("popstate", () => done(), { once: true }); history.forward() }))
     await page.waitForTimeout(300) // it would be there by now
     await expect(finder).toHaveCount(0)
     await page.keyboard.press("Control+k")
@@ -321,4 +325,31 @@ test.describe("keys", () => {
     await expect(finder.getByRole("link", { name: /Boat trip, the first/ })).toBeVisible()
     await expect(finder.getByRole("button", { name: "Show more" })).toHaveCount(0)
   })
+})
+
+test("what a menu in the chat opens in place of the tasks goes back to them, and is no step after that", { tag: "@app.back" }, async ({ page, open }) => {
+  test.skip(onPhone(page), "a task is a page of its own there")
+  await open("task", { signedIn: true, after: "PUT /v1/chats/chat-2/read", path: "/chat/chat-2" })
+  await openTasks(page)
+  await button(page, "More for “Compare boilers”").click()
+  await page.getByRole("menuitem", { name: "Save as workflow" }).click()
+  await button(page, "All tasks").click()
+  await expect(theTasks(page)).toBeVisible()
+  await page.goBack()
+  await expect(theTasks(page)).toHaveCount(0)
+  await expect(button(page, "All tasks")).toHaveCount(0)
+})
+test("an explanation fits into the narrowest panel, and Escape closes it from its button too", { tag: "@app.back" }, async ({ page, open }) => {
+  await open("own-bots", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" })
+  await openProfile(page)
+  if (!onPhone(page)) { const edge = page.getByRole("separator", { name: "Width of the panel" }); await edge.focus(); for (let i = 0; i < 12; i++) await edge.press("ArrowRight"); await expect(profile(page)).toBeVisible() }
+  for (const name of ["Default model", "Use the web"]) {
+    const why = button(page, `More about “${name}”`), said = page.getByRole("dialog", { name })
+    await why.click()
+    await expect.poll(async () => { const s = (await said.boundingBox())!, p = (await profile(page).boundingBox())!; return s.x >= p.x && s.x + s.width <= p.x + p.width }).toBe(true)
+    await why.focus()
+    await page.keyboard.press("Escape")
+    await expect(said).toHaveCount(0)
+    await expect(profile(page)).toBeVisible()
+  }
 })
