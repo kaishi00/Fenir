@@ -308,7 +308,7 @@ describe("a skill that changes", { tags: ["skill.change"] }, () => {
 
   /** Changes one right after the next request has gone out, before anything came back. */
   const meanwhile = (h: Awaited<ReturnType<typeof home>>, s: Skill) => {
-    const { asked } = h.a.ai, at = asked.length + 1, push = asked.push.bind(asked), { server } = h.a, skills = openSkills(openChats(server), () => new Set())
+    const { asked } = h.a.ai, at = asked.length + 1, push = asked.push.bind(asked), { server } = h.a, skills = openSkills(server, openChats(server), () => new Set())
     asked.push = (r) => { const n = push(r); if (n === at) skills.update(server.access(h.ana.person, h.ana.space), s.id, filesOf(s.name, s.description, "NEWWAY now"), { by: "person", was: s.version }); return n }
   }
   test("while the model decides on a tool: that doesn't run, and it is asked again", async (t) => {

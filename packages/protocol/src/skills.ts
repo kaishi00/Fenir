@@ -23,6 +23,19 @@ export type SkillWhole = Skill & { text: string; compatibility: string | null; f
 /** What an import holds, before it is saved. `also`: what its header says beside what Fenir uses. `secrets`: lines that look like a password or a key. `taken`: the bots that have another one of this name. */
 export type SkillLook = { name: string; description: string; text: string; compatibility: string | null; also: string[]; files: SkillFile[]; fits: SkillFits; tokens: number; secrets: { path: string; line: number }[]; taken: string[] }
 
+/** What the owner lets a skill have. Null: no limit. `files`, `mb`: of one that is imported. `versions`: how many of each are kept, with the one in use. */
+export type SkillLimits = { files: number | null; mb: number | null; versions: number | null }
+/** Until the owner says otherwise. */
+export const usualSkillLimits: SkillLimits = { files: 200, mb: 5, versions: 20 }
+/** No setting goes over this. An import comes as one request, is held in memory and read through at once, and the server does nothing else for anyone while it reads. */
+export const largestSkill = 50
+/** The one before is always kept, or what a bot changed couldn't be taken back. */
+export const leastVersions = 2
+export function parseSkillLimits(x: unknown): SkillLimits {
+  const l = object(x, "limits"), one = (k: keyof SkillLimits, least: number, most?: number) => (l[k] === null ? null : integer(l[k], k, least, most))
+  return { files: one("files", 1), mb: one("mb", 1, largestSkill), versions: one("versions", leastVersions) }
+}
+
 const maybe = (x: unknown, what: string) => (x === null ? null : text(x, what))
 function parseFits(x: unknown): SkillFits { const f = object(x, "fits"); return { how: oneOf(f.how, "how", ["ready", "partly", "not-yet", "unclear"]), missing: list(f.missing, "missing", (m) => text(m, "missing")) } }
 const parseFiles = (x: unknown): SkillFile[] => list(x, "files", (y) => { const f = object(y, "file"); return { path: text(f.path, "path"), size: integer(f.size, "size") } })

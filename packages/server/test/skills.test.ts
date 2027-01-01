@@ -1,6 +1,6 @@
 // Saving skills, their versions, importing and exporting them.
 import assert from "node:assert/strict"
-import { randomUUID } from "node:crypto"
+import { randomBytes, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
@@ -21,7 +21,7 @@ async function home(t: TestContext, o: Parameters<typeof app>[1] = {}) {
   const add = async (body: object, d: Device = ana): Promise<Skill> => (await a.ok(d, "POST", "/v1/skills", { id: randomUUID(), bots: [fern.id], ...body })).skill
   const get = async (skill: string): Promise<SkillWhole> => (await a.ok(ana, "GET", `/v1/skills/${skill}`)).skill
   const list = async (): Promise<Skill[]> => (await a.ok(ana, "GET", "/v1/skills")).skills
-  const files = async (skill: string): Promise<File[]> => unzip(Buffer.from((await a.ok(ana, "GET", `/v1/skills/${skill}/export`)).zip, "base64"), most)
+  const files = async (skill: string, room = most): Promise<File[]> => unzip(Buffer.from((await a.ok(ana, "GET", `/v1/skills/${skill}/export`)).zip, "base64"), room)
   const refused = async (method: string, at: string, body: object, why: RegExp, status = 409) => { const r = await a.call(ana, method, at, body); assert.equal(r.status, status, JSON.stringify(r.body)); assert.match(r.body.error, why) }
   return { a, ana, fern, moss, add, get, list, files, refused }
 }
@@ -184,6 +184,32 @@ describe("a skill", { tags: ["skill.library"] }, () => {
     ] as [object, RegExp][]) await refused("POST", "/v1/skills", body, why)
     for (const body of [{}, { zip: 1 }, { zip: "%%" }, { files: [{}] }, { text: md("a") }]) assert.equal((await a.call(ana, "POST", "/v1/skills", { id, ...body })).status, 400)
     assert.deepEqual(await list(), [])
+  })
+
+  test("the owner lets skills be larger and keeps more or fewer versions, and what is there stays", { tags: ["skill.library"] }, async (t) => {
+    const { a, ana, add, get, files, refused } = await home(t), ben = a.person("Ben"), set = (o: object, d = ana) => a.call(d, "PUT", "/v1/skill-limits", o), none = { files: null, mb: null, versions: null }
+    const large = [file("SKILL.md", md("large")), { path: "a.bin", data: randomBytes(5 * 2 ** 20) }, ...Array.from({ length: 250 }, (_, i) => file(`n/${i}.md`, "x"))], whole = { zip: packed(large) }
+    await refused("POST", "/v1/skills/look", whole, /more than 200 files/)
+    assert.deepEqual([(await set(none, ben)).status, (await set({ ...none, versions: 1 })).status, (await set({ ...none, mb: 51 })).status], [409, 400, 400])
+    assert.deepEqual((await set(none)).body, none)
+    const { id } = await add(whole), other = a.bot(ben, "Ivy")
+    await add({ ...whole, bots: [other.id] }, ben) // it holds for everyone
+    for (let n = 2; n <= 25; n++) await a.ok(ana, "PUT", `/v1/skills/${id}`, { was: n - 1, text: md("large", `Number ${n}`) })
+    assert.equal((await get(id)).versions.length, 25)
+    // Less again, also after a restart. The large one can still be changed and put back, and no other one comes in.
+    await set({ files: 10, mb: 1, versions: 2 })
+    await a.stop()
+    await a.start()
+    assert.deepEqual(await a.ok(ben, "GET", "/v1/skill-limits"), { files: 10, mb: 1, versions: 2 })
+    assert.equal((await get(id)).versions.length, 25)
+    await a.ok(ana, "PUT", `/v1/skills/${id}`, { was: 25, text: md("large", "Number 26") })
+    assert.deepEqual((await get(id)).versions.map((v) => v.version), [26, 25, 1])
+    await a.ok(ana, "POST", `/v1/skills/${id}/back`, { version: 1, was: 26 })
+    assert.equal((await files(id, { files: 300, bytes: 2 ** 24 })).length, 252)
+    await refused("PUT", `/v1/skills/${id}`, { was: 27, ...whole }, /more than 10 files/)
+    await refused("POST", "/v1/skills", { id: randomUUID(), bots: [], files: [{ path: "SKILL.md", data: Buffer.from(md("b")).toString("base64") }, { path: "b.bin", data: Buffer.alloc(2 ** 20).toString("base64") }] }, /at most 1 MB/)
+    // Nobody who isn't signed in has the server read that much, and they hear why.
+    assert.equal((await a.call(undefined, "POST", "/v1/skills/look", whole)).status, 401)
   })
 
   test("it becomes available once Fenir has the tool", async (t) => {

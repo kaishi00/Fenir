@@ -154,3 +154,29 @@ test("the owner sees what others' commands may take, changes it, and takes a lim
   await expect(button(page, "Change these limits")).toBeFocused()
   expect(sent).toEqual([{ memory: 25, processes: 300, disk: null, hours: 5 }])
 })
+
+test("the owner changes how large skills can be, and importing one says it", { tag: "@skill.library" }, async ({ page, open }) => {
+  const server = await open("skills", { signedIn: true, path: "/settings/people" })
+  let now = { files: 200, mb: 5, versions: 20 } as Record<string, number | null>
+  await page.route("**/v1/skill-limits", (r) => { if (r.request().method() === "PUT") now = r.request().postDataJSON(); return r.fulfill({ json: now }) })
+  await expect(page.getByText("Versions of a skill: the last 20 are kept")).toBeVisible()
+  await button(page, "Change the limits for skills").click()
+  await expect(page.getByLabel("Files in a skill")).toBeFocused()
+  await page.getByLabel("MB for a skill").fill("51")
+  await button(page, "Save these limits").click()
+  await expect(problem(page)).toHaveText("These are whole numbers: files from 1 on, MB from 1 to 50, and versions from 2 on.")
+  await page.getByLabel("MB for a skill").fill("12")
+  await page.getByLabel("Versions of a skill that are kept").fill("")
+  await button(page, "Save these limits").click()
+  await expect(page.getByText("Versions of a skill: all are kept")).toBeVisible()
+  await expect(button(page, "Change the limits for skills")).toBeFocused()
+  expect(now).toEqual({ files: 200, mb: 12, versions: null })
+  await page.goto("/skills/import")
+  await expect(page.getByText("up to 12 MB")).toBeVisible()
+  // Changed by the owner while someone is about to import one.
+  now = { files: 1, mb: 1, versions: null }
+  server.tell({ kind: "changed", what: "skills" })
+  await expect(page.getByText("up to 1 MB")).toBeVisible()
+  await page.locator("input[type=file]").first().setInputFiles({ name: "large.zip", mimeType: "application/zip", buffer: Buffer.alloc(2 ** 20 + 1) })
+  await expect(problem(page)).toHaveText("A skill has at most 1 MB. This is larger.")
+})
