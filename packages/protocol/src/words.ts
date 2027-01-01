@@ -47,6 +47,8 @@ export function writer(locale: string, words: Words = {}) {
   return {
     /** With values, or with what a single word is: say("Open", "a task's state"). */
     say: (text: string, more?: Values | string): string => (typeof more === "string" ? words[entry(text, more)] || text : /[{<]/.test(text) ? String(parts(text, more)) : words[text] || text),
+    /** A whole text, whatever is in it. One that isn't known stays as it is, such as one with what someone typed. */
+    same: (text: string): string => words[text] || text,
     /** With tags: `values` has a function for each, which gets what is inside. */
     parts,
   }

@@ -100,11 +100,40 @@ test("another language is chosen in the settings, for this device", { tag: "@app
   await open("sign-in", { ...inside, path: "/settings/look" })
   const language = page.locator("[data-glide=language] select")
   await expect(page.getByRole("heading", { name: /^Bríghtnéss/ })).toBeVisible()
+  await language.focus()
   await language.selectOption({ label: "English" })
   await expect(page.getByRole("heading", { name: "Brightness" })).toBeVisible()
+  await expect(language).toBeFocused()
   await page.reload()
   await expect(page.getByRole("heading", { name: "Brightness" })).toBeVisible()
   expect(new URL(page.url()).pathname).toBe("/settings/look")
+})
+
+test("where people read from the right, the list is at the right, and its edge goes the way it is dragged", { tag: "@app.language" }, async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "it has no list at the side")
+  await speaks(page, "ar-XB")
+  await open("sign-in", inside)
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl")
+  const edge = page.getByRole("separator"), list = async () => (await page.locator(".list").boundingBox())!
+  const was = await list(), box = (await edge.boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2
+  expect(Math.abs(x - was.x)).toBeLessThan(3)
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 60, y, { steps: 4 })
+  await page.mouse.up()
+  expect((await list()).width).toBe(was.width + 60)
+  await edge.press("ArrowRight")
+  expect((await list()).width).toBe(was.width + 36)
+})
+
+test("a language that Fenir no longer has can be left", { tag: "@app.language" }, async ({ page, open }) => {
+  await page.addInitScript(() => { if (!sessionStorage.getItem("was")) { localStorage.setItem("fenir.language", "en-XA"); sessionStorage.setItem("was", "1") } })
+  await open("sign-in", { ...inside, path: "/settings/look" })
+  const language = page.locator("[data-glide=language] select")
+  await expect(page.locator("html")).toHaveAttribute("lang", "en")
+  await language.selectOption({ label: "Like my device" })
+  await expect(language).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem("fenir.language"))).toBeNull()
 })
 
 test("without its words Fenir is in English, and the server is asked in the app's language", { tag: "@app.language" }, async ({ page, open }) => {

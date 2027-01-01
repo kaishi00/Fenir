@@ -38,6 +38,10 @@ test("a text of the server has its values and plurals in the language, and is En
   const words = openWords(there), told = (n: number, language?: string) => words.inTheirs(language, saying(text, { n }))
   assert.deepEqual([1, 3, 5].map((n) => told(n, "pl")), ["Spróbuj za 1 sekundę.", "Spróbuj za 3 sekundy.", "Spróbuj za 5 sekund."])
   assert.deepEqual([told(1), told(5, "en")], ["Try again in 1 second.", "Try again in 5 seconds."])
+  // The best first, and never one that isn't wanted.
+  assert.deepEqual(["pl;q=0, en", "pl;q=0.3, en;q=0.9", "en;q=0.2, pl;q=0.7"].map((l) => told(1, l)), ["Try again in 1 second.", "Try again in 1 second.", "Spróbuj za 1 sekundę."])
+  // With what someone typed in it, which is no text of ours.
+  assert.equal(words.inTheirs("pl", "{oops is no network."), "{oops is no network.")
   // What a model gets of it, and a log.
   assert.equal(String(saying(text, { n: 2 })), "Try again in 2 seconds.")
 })

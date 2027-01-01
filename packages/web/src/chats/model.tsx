@@ -12,6 +12,7 @@ import { pin } from "./pins.ts"
 import { Slide } from "./slide.tsx"
 import { accountOf, app, madeBy, nameOf, pinned, same } from "./state.ts"
 import { able, effortName, effortOf, fastOf, Level, Tune } from "./tune.tsx"
+import { forward } from "../words.ts"
 
 export function ModelMenu(where: Where) {
   const { bot, chat, everywhere, otherwise, onProblem } = where, models = useStore(app, (a) => a.models), presses = useStore(app, (a) => a.presses), { now, choose, until, saving, forBot, done, unknown } = useChoice(where)
@@ -69,7 +70,7 @@ function Picker({ all, pins, more, now, chosen, until, bot, goes, tunes, onChoos
 
   function key(e: React.KeyboardEvent<HTMLElement>): void {
     // The pin beside a model, without a stop at each of them.
-    const at = document.activeElement, to = at?.closest(".one") && (e.key === "ArrowRight" ? at.nextElementSibling : e.key === "ArrowLeft" ? at.previousElementSibling : null)
+    const at = document.activeElement, to = at?.closest(".one") && (e.key === (forward() > 0 ? "ArrowRight" : "ArrowLeft") ? at.nextElementSibling : /^Arrow(Left|Right)$/.test(e.key) ? at.previousElementSibling : null)
     if (to) { e.preventDefault(); (to as HTMLElement).focus() } else through(e, "[data-row]", find, () => setFind(""))
   }
   return <div onKeyDown={key}>

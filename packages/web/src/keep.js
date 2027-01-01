@@ -55,13 +55,14 @@ async function tidy() {
 }
 
 self.addEventListener("push", (e) => {
-  e.waitUntil(inTurn(async () => {
-    try { await show(e) } finally {
+  // The words first: whoever signs out waits for their turn, and never for a slow connection.
+  e.waitUntil(kept().then((all) => speaker(all[6]), () => speaker()).then((say) => inTurn(async () => {
+    try { await show(e, say) } finally {
       // Not earlier, or a slow close could take the new one too. An iPhone refuses in the first 30 seconds, and doesn't say so. The push
       // doesn't wait for the second try, so the one after it isn't held up. If the worker has ended by then, the next push or the app does it.
       if (await tidy() && await tidy()) setTimeout(() => void inTurn(tidy).catch(() => {}), 31_000)
     }
-  }))
+  })))
 })
 /** What a notification says in the app's own words, in the language of the app here (notices.ts). In English if that can't be had. */
 async function speaker(language) {
@@ -74,8 +75,8 @@ async function speaker(language) {
 }
 /** Told apart also where nothing of the chat may show. A new kind gets its own words here. */
 const plainly = (why, say) => why === "test" ? say("Notifications work on this device.") : why === "answered" ? say("New answer") : why === "reminder" ? say("Reminder", "a notification that the person asked for") : why === "needs-you" ? say("There’s no whole answer. Open the chat to go on.") : say("There is something new.")
-async function show(e) {
-  const [mine, preview, ids = [], read = {}, shown = {}, newest = {}, language] = await kept()
+async function show(e, say) {
+  const [mine, preview, ids = [], read = {}, shown = {}, newest = {}] = await kept()
   // Nobody here wants any. A subscription that is still there was left behind.
   if (!mine) { const old = await self.registration.pushManager.getSubscription(); await old?.unsubscribe(); return }
   let told
@@ -83,7 +84,7 @@ async function show(e) {
   if (told.device !== mine) return // for someone who had this browser before. The subscription there is now may be a new one, so it stays
   const { chat, at } = told, again = ids.includes(told.id), tag = told.slot ?? chat ?? "test" // a reminder keeps a place of its own beside what else its chat has
   if (chat && (at <= (read[chat] ?? 0) || at < (shown[tag] ?? 0))) return // it was read by now, or a newer one overtook it
-  const key = crypto.randomUUID(), plain = plainly(told.why, await speaker(language))
+  const key = crypto.randomUUID(), plain = plainly(told.why, say)
   await self.registration.showNotification(told.bot, { body: (preview !== false && told.preview) || plain, tag, data: { device: mine, chat, at, plain, key }, icon: "/icon-192.png", ...(again ? { silent: true } : { renotify: true }) })
   await shelf("readwrite", (s) => {
     if (chat) s.put(Object.fromEntries(Object.entries({ ...shown, [tag]: at }).sort((a, b) => b[1] - a[1]).slice(0, 200)), "shown")

@@ -334,3 +334,25 @@ test("a notification says what it is in the language of the app, also when the a
   await deliver(b, await next(3))
   await expect.poll(body).toEqual(["Another"])
 })
+
+test("whoever signs out leaves no notification behind, also if its words are still on their way", { tags: ["notify.answer", "app.language", "household.isolation"] }, async (t) => {
+  const { ana, browser, signIn, turnOn, deliver, next, say } = await setting(t), b = await browser()
+  await signIn(b, "Ana")
+  await turnOn(b)
+  // A language that isn't on this device yet, over a connection that doesn't answer.
+  let asked = false
+  await b.page.context().route("**/words/en-XC.json", () => { asked = true })
+  await b.page.evaluate(() => new Promise<void>((done) => {
+    const r = indexedDB.open("fenir.notices", 1)
+    r.onsuccess = () => { const s = r.result.transaction("kept", "readwrite"); s.objectStore("kept").put("en-XC", "language"); s.oncomplete = () => { r.result.close(); done() } }
+  }))
+  await say(ana, "say Tea is ready")
+  await deliver(b, await next(1))
+  await until("the worker asks for the words", () => asked)
+  // Nobody waits for them: the turn is free.
+  assert.ok(await b.page.evaluate(() => navigator.locks.request("fenir.notices", { ifAvailable: true }, async (l) => l !== null)))
+  await b.page.getByRole("button", { name: "Sign out", exact: true }).click()
+  await expect(b.page.getByRole("heading", { name: "Who’s here?" })).toBeVisible()
+  await pause(4500)
+  assert.deepEqual(await shown(b.page), [])
+})

@@ -1,5 +1,5 @@
 // The colors and corners of the app. Each person picks their own.
-import { useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { change, isLight, look } from "../look/look.ts"
 import { alike, asText, fromText, ownScheme, paint, schemes, type Colors, type Look } from "../look/schemes.ts"
 import { useGlide } from "../motion.ts"
@@ -53,17 +53,24 @@ export function LookPage() {
   </div>
 }
 
+/** In another language the whole page is a new one, and whoever chose it goes on where they were. */
+let picked = false
 /** Only where there is something to choose. A language that Fenir no longer has can be left too. */
 function LanguageChoice() {
   const { language, chosen } = useStore(speaking), [problem, setProblem] = useState(""), id = useId()
-  if (languages.length < 2 && language === "en") return null
+  const input = useRef<HTMLSelectElement>(null)
+  useEffect(() => { if (picked) input.current?.focus(); picked = false }, [])
+  if (languages.length < 2 && language === "en" && !chosen) return null
   async function pick(to: string) {
     setProblem("")
-    if (!await choose(to || null)) setProblem(say("That language couldn’t be loaded. Try again when there is a connection."))
+    picked = true
+    if (await choose(to || null)) return
+    picked = false
+    setProblem(say("That language couldn’t be loaded. Try again when there is a connection."))
   }
   return <section className="part" data-glide="language">
     <div className="field"><label htmlFor={id}>{say("Language, on this device")}</label>
-      <select className="input" id={id} value={chosen ?? ""} onChange={(e) => void pick(e.target.value)}>
+      <select className="input" id={id} ref={input} value={chosen ?? ""} onChange={(e) => void pick(e.target.value)}>
         <option value="">{say("Like my device")}</option>
         {languages.map(([one, name]) => <option key={one} value={one} lang={one}>{name}</option>)}
         {chosen && !languages.some(([one]) => one === chosen) && <option value={chosen}>{chosen}</option>}

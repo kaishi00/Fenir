@@ -9,7 +9,7 @@ const root = path.join(import.meta.dirname, "../../..")
 const notYetFile = "packages/web/words-not-yet.txt"
 export const notYet = new Set(fs.readFileSync(path.join(root, notYetFile), "utf8").split("\n").filter((l) => l && !l.startsWith("#")))
 /** On the server only what these say is for people for sure. The rest is sorted out file by file. */
-const onServer = ["packages/server/src/people.ts", "packages/server/src/pairing.ts"]
+const onServer = ["packages/server/src/people.ts", "packages/server/src/pairing.ts", "packages/server/src/notices/send.ts"]
 const errors = new Set(["Refused", "Unsuitable", "TooSoon", "WrongPassword", "WrongCode"])
 const files = (folder: string): string[] => fs.readdirSync(path.join(root, folder), { recursive: true, encoding: "utf8" }).map((f) => `${folder}/${f.replaceAll("\\", "/")}`)
 
@@ -40,7 +40,7 @@ function look(file: string, server: boolean, found: Found): void {
     if (text === undefined && server && n.type === "Identifier") return // whoever gives it is looked at
     if (text === undefined) return wrong(call, "say() needs the whole text, written right there. Give what changes as a value: say(\"{n} of {all}\", { n, all })")
     try { needs(text) } catch (e) { return wrong(call, `this text can't be read: ${(e as Error).message}`) }
-    const given = call.arguments[1], about = server ? undefined : plain(given)
+    const given = call.arguments?.[1], about = server ? undefined : plain(given)
     if (about === undefined && /^\P{L}*[\p{L}’'-]+\P{L}*$/u.test(text)) wrong(call, `one word can mean several things. Say what it is, for whoever translates it: say(${JSON.stringify(text)}, "a button that …")`)
     if (!server && given?.type === "ObjectExpression" && given.properties.every((p: Node) => p.type === "Property")) {
       const has = given.properties.map((p: Node) => p.key.name ?? p.key.value).sort().join(), want = [...new Set(needs(text).map((x) => x.replace(/[<>]/g, "")))].sort().join()
@@ -62,6 +62,8 @@ function look(file: string, server: boolean, found: Found): void {
       if (text?.type === "TemplateLiteral") wrong(n, "a text with a value for a person is saying(\"… {name}\", { name })")
       if (plain(text) !== undefined) takes(text, n)
     }
+    // What such an error says if nothing else is given.
+    if (server && n.type === "ClassDeclaration" && errors.has(n.id?.name)) for (const m of n.body.body) for (const p of m.kind === "constructor" ? m.value.params : []) if (p.type === "AssignmentPattern" && plain(p.right) !== undefined) takes(p.right, n)
     // What a computer reads, and what React tells things apart by.
     if ((n.type === "JSXElement" && /^(code|kbd)$/.test(n.openingElement.name.name)) || (n.type === "JSXAttribute" && n.name.name === "key")) return
     if (!server && strict) {
