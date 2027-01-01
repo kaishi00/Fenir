@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test"
 import type { Did, Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { known } from "../src/web/addresses.ts"
+import { openNames } from "../src/web/names.ts"
 import { app, type Device } from "./app.ts"
 import { page, pdf } from "./made.ts"
 
@@ -123,13 +124,20 @@ test("an answer opens as many addresses as it needs, also if some fail", { tags:
   assert.deepEqual([h.asked.length, h.web(said)!.pages.length, said.state], [12, 10, "done"])
 })
 
+test("many addresses that Fenir was opened with never push out its name", { tags: ["web.read"] }, async (t) => {
+  const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), names = openNames(a.server)
+  names.saw(ana.person, "fenir.example.com")
+  for (let n = 0; n < 30; n++) names.saw(ana.person, `192.168.1.5:${9000 + n}`)
+  assert.deepEqual([names.all(), names.doors().length, openNames(a.server).all()], [["fenir.example.com"], 21, ["fenir.example.com"]])
+})
+
 test("nothing at home is opened, and Fenir's own names aren't either", { tags: ["web.read"] }, async (t) => {
   const h = await home(t, {}, { openAt: undefined as never }), chat = await h.open(), { port } = new URL(h.a.base)
   await fetch(`${h.a.base}/v1/bots`, { headers: { authorization: `Bearer ${h.ana.secret}` } })
   const get = (host: string, d: Device) => new Promise((r) => http.get({ port, path: "/v1/bots", headers: { host, authorization: `Bearer ${d.secret}` } }, (res) => { res.resume(); res.on("end", r) }))
   await get("fenir.example.com", h.ana)
   await get("wikipedia.org", h.a.person("Ben"))
-  assert.equal(h.a.server.setting("own-names", () => "none"), '["fenir.example.com"]')
+  assert.match(h.a.server.setting("own-names", () => "none"), /^\["127\.0\.0\.1:\d+","fenir\.example\.com"\]$/)
   const say = async (what: string) => (await h.read(chat, `Read ${what}`, { what })).text
   assert.match(await say(`${h.base}/`), /inside the home/)
   assert.match(await say("http://127.0.0.1/"), /inside the home/)
