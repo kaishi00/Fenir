@@ -66,6 +66,13 @@ test("what was found is there from the next start on, and a new name of Fenir's 
   assert.deepEqual([own(), kept], [[`${ours} ${except}`, `93.184.216.40 ${except}`, ...names], { "": [ours], "fenir.example.com": ["93.184.216.40"] }])
 })
 
+test("a public address that Fenir's owner signed in at is home too, at once and without the router", { tags }, async () => {
+  const own = openOwn({ router: async () => undefined, names: () => ["93.184.216.40:8420", "192.168.1.5:8420", "[2001:db8::1]:8420", "nas:8420"] }), from = "192.168.1.10"
+  assert.deepEqual(own(), [`93.184.216.40 ${except}`])
+  const pages = openOutside(openHome({ networks: own, interfaces: () => ({ eth0: [{ address: from, cidr: `${from}/24`, netmask: "", mac: "", internal: false, family: "IPv4" }] }), ownAddressFor: async () => from }))
+  await assert.rejects(pages.check("http://93.184.216.40:8420/"), /inside the home/)
+})
+
 test("a router with a public address isn't the home's, and is never asked", { tags }, async () => {
   const own = openOwn({ router: async () => "93.184.216.1", outside: async () => assert.fail("asked"), names: () => [] })
   await own.known()

@@ -4,7 +4,7 @@
 import type { Outcome } from "@fenir/protocol"
 import type { Approvals } from "./approvals.ts"
 import type { Chats } from "./chats.ts"
-import { levelFor, siteOf } from "./command-tool.ts"
+import { levelFor, reachOf } from "./command-tool.ts"
 import { Refused, type Commands } from "./commands.ts"
 import { codeOf } from "./long/store.ts"
 import type { Pairing } from "./pairing.ts"
@@ -25,17 +25,17 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
   const isThere = (a: Access, id: string) => server.space(a).prepare("SELECT 1 FROM commands WHERE id = ?").get(id) !== undefined
   /** Why it doesn't start, if it doesn't. */
   function start(a: Access, c: Check): Extract<Checked, { why: string }> | undefined {
-    const db = chats.open(a), level = levelFor(server, own, a, chats.bot(a, c.bot).commands), hosts = level === "contained" ? [...new Set((c.sites ?? []).map(siteOf))].sort() : []
+    const db = chats.open(a), level = levelFor(server, own, a, chats.bot(a, c.bot).commands), to = reachOf(db, c.bot, level, c.sites ?? [])
     if (level === "off") return { kind: "person", why: "Its bot may not run commands." }
-    const timeoutMs = (c.minutes ?? usual) * 60_000, never = commands.refuses(a, { level: level === "contained" ? "contained" : "trusted", hosts, timeoutMs })
+    const timeoutMs = (c.minutes ?? usual) * 60_000, never = commands.refuses(a, { level: level === "contained" ? "contained" : "trusted", hosts: to.hosts, timeoutMs })
     if (never) return { kind: "refused", why: never } // no yes could change that
     const chat = db.prepare("SELECT id FROM chats WHERE bot = ? AND kind = 'bot-chat'").get(c.bot)!.id as string, always = (of: "command" | "site", value: string) => approvals.allowed(a, chat, of, value) === "always"
     if (level === "ask" && !always("command", c.command)) return { kind: "person", why: "Its bot asks before each command, and this one isn't always allowed." }
-    const open = hosts.filter((h) => !always("site", h))
+    const open = to.hosts.filter((h) => !always("site", h))
     if (open.length) return { kind: "person", why: `It isn't always allowed to reach ${open.join(", ")}.` }
     commands.queue(a, undefined, {
       job: c.schedule, command: c.command, shell: commands.platform(a) === "win32" ? "powershell" : "bash",
-      level: level === "contained" ? "contained" : "trusted", hosts, timeoutMs,
+      level: level === "contained" ? "contained" : "trusted", ...to, timeoutMs,
     }, chat, { id: c.id })
     return undefined
   }

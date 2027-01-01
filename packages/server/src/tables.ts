@@ -852,4 +852,6 @@ CREATE INDEX schedules_parent ON schedules (parent) WHERE parent IS NOT NULL;
 ` },
   // After how many failures in a row the person wants a scheduled task paused. 0: never.
   { name: "schedule-fails", sql: "ALTER TABLE clock ADD COLUMN fails INTEGER NOT NULL DEFAULT 3;" },
+  // From here on a command can have `web`, and then its `hosts` are only what it may reach besides every public site. An older Fenir would show that it reached none.
+  { name: "commands-web", sql: "" },
 ]

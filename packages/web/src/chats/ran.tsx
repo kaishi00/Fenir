@@ -41,7 +41,7 @@ function One({ of: c, chat }: { of: Command; chat: string }) {
     <p className="problem small" role="alert">{problem}</p>
     <Slide open={open}>{() => <div className="ran-more">
       {c.text !== null && <Code kind="Command" text={c.text} open />}
-      <p className="small muted">{c.boxed ? `In a box. It could change only this chat’s folder, and reach ${c.sites.length ? c.sites.join(", ") : "no site"}.` : "With all that your own account on that computer can do."}</p>
+      <p className="small muted">{!c.boxed ? "With all that your own account on that computer can do." : `In a box. It could change only this chat’s folder, and reach ${[...(c.web ? ["any public site"] : []), ...c.sites].join(", ") || "no site"}.`}</p>
       {c.output && c.output.bytes > 0 ? <Code kind="What it printed" text={printed(c.output, c.rest)} open={false} /> : over(c) && c.state !== "refused" && (c.rest === "lost" || c.state !== "unknown") && <p className="small muted">{c.rest === "lost" ? "What it printed isn’t kept anymore." : "It printed nothing."}</p>}
       {c.rest === "saved" && <p><a className="button small" href={`/v1/chats/${chat}/commands/${c.id}/output`} download="output.txt" aria-label={`Download all that ${first} printed`}>Download all of it</a></p>}
     </div>}</Slide>
