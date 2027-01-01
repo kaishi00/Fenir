@@ -1,6 +1,7 @@
 // Draws what a model writes. Nothing in it is ever taken for HTML, and no address in it is opened by itself:
 // a picture is a link to it, unless it is one of a page that the bot read. While an answer comes in, only its last part is read and drawn again.
 import { isValidElement, memo, useRef, type ReactNode } from "react"
+import { ByCode, isCode } from "./codes.tsx"
 import { Changes } from "./rich/changes.tsx"
 import { Chart } from "./rich/chart.tsx"
 import { Code, Coming } from "./rich/code.tsx"
@@ -14,7 +15,7 @@ import { cells, fence, formula, item, rule, sides, splitter, written } from "./s
 const inline = new RegExp(`${written.source}|${/\\([\\`*_{}[\]()#+\-.!~|>$])|(`+)([^`]|[^`][\s\S]*?[^`])\6(?!`)|!?\[((?:[^[\]\\]|\\.)*)\]\(\s*<?([^\s<>]*?)>?(?:\s+["'(][^\n]*?["')])?\s*\)|\*\*(?=\S)([\s\S]*?\S)\*\*(?!\*)|(?<!\w)__(?=\S)([\s\S]*?\S)__(?!\w)|\*(?=[^\s*])([^*]*?[^\s*])\*|(?<!\w)_(?=\S)([^_]*?\S)_(?!\w)|~~(?=\S)([\s\S]*?\S)~~|(https?:\/\/[^\s<>"'`。，、；：！？（）「」『』【】〔〕《》〈〉“”‘’…｡､｢｣]*[^\s<>"'`。，、；：！？（）「」『』【】〔〕《》〈〉“”‘’…｡､｢｣.,;:!?)\]*_])/.source}`, "g")
 /** Only addresses that open a page or a mail. */
 const safe = (url: string) => (/^(https?:\/\/|mailto:)/i.test(url) ? url : undefined)
-const link = (url: string, words: ReactNode, key: number) => { const to = safe(url); return to ? <a key={key} href={to} target="_blank" rel="noopener noreferrer">{words}</a> : <span key={key}>{words}</span> }
+const link = (url: string, words: ReactNode, key: number) => { const to = safe(url); return isCode(url) ? <ByCode key={key} code={url}>{words}</ByCode> : to ? <a key={key} href={to} target="_blank" rel="noopener noreferrer">{words}</a> : <span key={key}>{words}</span> }
 
 /** `live`: each word is a part of its own, so that only a new one fades in. `linked`: these are the words of a link, which holds no other. */
 function words(text: string, live: boolean, depth = 0, linked = false): ReactNode[] {
@@ -42,7 +43,7 @@ function words(text: string, live: boolean, depth = 0, linked = false): ReactNod
 /** What one reads there. */
 const read = (n: ReactNode): string => (typeof n === "string" ? n : Array.isArray(n) ? n.map(read).join("") : isValidElement<{ children?: ReactNode; written?: string }>(n) ? n.props.written ?? read(n.props.children) : "")
 const cell = (text: string, live: boolean): Cell => { const drawn = words(text, live); return { words: read(drawn).trim(), drawn, linked: drawn.some(leads) } }
-const leads = (n: ReactNode): boolean => (Array.isArray(n) ? n.some(leads) : isValidElement<{ children?: ReactNode }>(n) && (n.type === "a" || leads(n.props.children)))
+const leads = (n: ReactNode): boolean => (Array.isArray(n) ? n.some(leads) : isValidElement<{ children?: ReactNode }>(n) && (n.type === "a" || n.type === ByCode || leads(n.props.children)))
 /** A block of code, or what its name says it is. `ended`: its end is there. One that was stopped before it stays as it was written. */
 function block(kind: string, text: string, ended: boolean, live: boolean, key: number): ReactNode {
   const is = kind.toLowerCase(), open = !ended && live
