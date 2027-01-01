@@ -177,6 +177,11 @@ test("a text that doesn't fit into its field isn't sent cut off, and the bot hea
     assert.match(d.why!, new RegExp(`first ${fits} of ${text.length} characters`))
     assert.doesNotMatch(d.page!.text, /Sent|\ufffd/)
   }
+  // Lines that end as on Windows take one sign each there.
+  const q = await person(t, { "/": `<textarea aria-label=Long maxlength=3002 oninput="document.title = 'Has ' + this.value.length"></textarea>` })
+  let d = await q.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" })
+  d = await q.browsers.act("nova", "c1", { do: "type", ref: ref(d.page!.text, /Long/), text: "a\r\n".repeat(1450), page: d.page!.number })
+  assert.deepEqual([d.done, /Has \d+/.exec(d.page!.text)?.[0]], ["yes", "Has 2900"])
 })
 
 describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {

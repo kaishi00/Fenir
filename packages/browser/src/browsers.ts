@@ -675,16 +675,17 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         switch (a.do) {
           case "click": return page.locator(`aria-ref=${a.ref}`).click(options)
           case "type": {
-            const field = page.locator(`aria-ref=${a.ref}`)
+            // A field has one sign for the end of a line, so that is what its room is for.
+            const field = page.locator(`aria-ref=${a.ref}`), text = a.text.replace(/\r\n?/g, "\n")
             // Cut between characters, never inside one.
-            const first = a.text.match(inPieces)?.[0] ?? "", rest = a.text.slice(first.length)
+            const first = text.match(inPieces)?.[0] ?? "", rest = text.slice(first.length)
             await field.fill(first, options)
             if (rest) { acted = true; await typeRest(page, field, rest, signal) }
             fits = await field.evaluate((e, text) => {
               if (!(e instanceof HTMLTextAreaElement || e instanceof HTMLInputElement) || e.maxLength < 0) return undefined
               const n = e.value.length
-              return n >= e.maxLength - 1 && n < text.replace(/\r\n?/g, "\n").length ? n : undefined
-            }, a.text, options)
+              return n >= e.maxLength - 1 && n < text.length ? n : undefined
+            }, text, options)
             if (fits !== undefined) return
             if (a.enter) { acted = true; await field.press("Enter", options) }
             return
@@ -712,7 +713,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
           case "back": acted = true; return page.goBack({ waitUntil: "domcontentloaded", ...options })
         }
       }, signal)
-      if (fits !== undefined && a.do === "type") return no(`This field takes no more, so only the first ${fits} of ${a.text.length} characters are in it.${a.enter ? " Enter wasn't pressed." : ""}`)
+      if (fits !== undefined && a.do === "type") return no(`This field takes no more, so only the first ${fits} of ${a.text.replace(/\r\n?/g, "\n").length} characters are in it.${a.enter ? " Enter wasn't pressed." : ""}`)
       return elsewhere ? no("The page got no file, because what asked for it belongs to another site. It was pressed, though.") : yes
     } catch (e) { return wentWrong(e, acted) }
   }
