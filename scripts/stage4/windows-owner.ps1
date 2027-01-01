@@ -27,7 +27,16 @@ if ($Part -in 'remove', 'release') {
 function Remove-It { powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup\remove.ps1 -Local $local @args; if ($LASTEXITCODE) { throw 'It could not be removed.' } }
 
 if ($Part -eq 'install') {
-  Install ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+  # GitHub's Windows computers with a new AMD processor freeze for good when a Linux machine with several processors starts in them
+  # (github.com/actions/runner-images/issues/14938). None did with one, so here the household's gets one.
+  $make = 'packages\server\src\vm-make.ts'
+  $whole = [IO.File]::ReadAllText((Resolve-Path $make))
+  $one = $whole.Replace('"guiApplications=false"', '"guiApplications=false", "processors=1"')
+  if ($one -eq $whole) { throw "$make writes its settings in another way now." }
+  try {
+    [IO.File]::WriteAllText((Resolve-Path $make), $one)
+    Install ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+  } finally { [IO.File]::WriteAllText((Resolve-Path $make), $whole) }
   Wait-Both
   Get-Ours | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
   Wait-Both

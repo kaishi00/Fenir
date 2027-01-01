@@ -384,13 +384,31 @@ describe("tasks that build on each other", { tags: ["code.after"] }, () => {
     assert.deepEqual([textOf(path.join(h.work("c"), "src", "tea.txt")), textOf(path.join(h.work("c"), "b.txt"))], ["one\nA2\nthree\n", "b\n"])
   })
 
+  test("what is new where the others began from is there too, and where it doesn't go together with theirs, that is said", async (t) => {
+    const h = kitchen(t)
+    await did(h, "a", { "a.txt": "a\n" })
+    await did(h, "b", { "src/tea.txt": "one\nB\nthree\n" })
+    const commit = (path_: string, text: string, words: string) => { fs.writeFileSync(path.join(h.at, path_), text); g(h.at, "add", "-A"); g(h.at, "commit", "-qm", words) }
+    commit("new.txt", "new\n", "Something else, by the person")
+    const made = await after(h, "c", from("a", "b"))
+    assert.deepEqual(made.from, [{ chat: "a", files: [] }, { chat: "b", files: [] }])
+    assert.deepEqual(["a.txt", "new.txt", "src/tea.txt"].map((f) => textOf(path.join(h.work("c"), f))), ["a\n", "new\n", "one\nB\nthree\n"])
+    assert.equal(g(h.work("c"), "merge-base", "--is-ancestor", "origin/main", "HEAD"), "")
+    commit("src/tea.txt", "one\nmine\nthree\n", "The same place, by the person")
+    const then = await after(h, "d", from("a", "b"))
+    assert.deepEqual(then.from, [{ chat: "a", files: [] }, { chat: "b", files: [] }, { chat: null, files: ["src/tea.txt"] }])
+    assert.equal(textOf(path.join(h.work("d"), "src", "tea.txt")), "one\nB\nthree\n")
+    assert.equal(g(h.work("d"), "show", "origin/main:src/tea.txt"), "one\nmine\nthree") // there to be merged
+  })
+
   test("a helper begins as its task was when it started it, and its changes get there with an update", async (t) => {
     const h = kitchen(t), at = await did(h, "a", { "a.txt": "a\n" })
     await h.file("a", { do: "write", path: "later.txt", text: "later\n" })
+    fs.writeFileSync(path.join(h.at, "new.txt"), "new\n"); g(h.at, "add", "-A"); g(h.at, "commit", "-qm", "New, which its task doesn't have either")
     await did(h, "h", { "h.txt": "h\n" }, { from: [{ chat: "a", branch: "fenir/a", at }] })
-    assert.deepEqual(["a.txt", "later.txt"].map((f) => fs.existsSync(path.join(h.work("h"), f))), [true, false])
+    assert.deepEqual(["a.txt", "later.txt", "new.txt"].map((f) => fs.existsSync(path.join(h.work("h"), f))), [true, false, false])
     const more = await h.run({ do: "update", chat: "a", also: [{ chat: "h", branch: "fenir/h" }, { chat: "none", branch: "fenir/none" }] })
-    assert.deepEqual(more, { behind: 0, also: [{ chat: "h", behind: 1 }] })
+    assert.deepEqual(more, { behind: 1, also: [{ chat: "h", behind: 1 }] })
     g(h.work("a"), "merge", "-q", "--no-edit", "fenir/h")
     assert.equal(textOf(path.join(h.work("a"), "h.txt")), "h\n")
     assert.deepEqual((await h.run({ do: "update", chat: "a", also: [{ chat: "h", branch: "fenir/h" }] })).also, [{ chat: "h", behind: 0 }])
