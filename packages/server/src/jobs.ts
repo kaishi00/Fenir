@@ -1,7 +1,8 @@
-// The files that a chat's commands left on the computers that ran them. They go
-// with the chat. What is still to be removed is saved when the chat is deleted,
+// The files that a chat's commands left on the computers that ran them. A bot
+// can give its person one of them. They go with the chat. What is still to be removed is saved when the chat is deleted,
 // and that computer is told until it has done it.
 import { setTimeout as pause } from "node:timers/promises"
+import { integer, object, text } from "@fenir/protocol"
 import { Refused, type Commands } from "./commands.ts"
 import type { Chats } from "./chats.ts"
 import type { RunnerAsks } from "./runner-asks.ts"
@@ -51,14 +52,51 @@ export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, command
     }
   })
 
-  /** Where this chat's commands ran, on computers that are still this person's to use. One that was refused or stopped before it started
+  /** Where this chat's commands ran, the last one first, on computers that are still this person's to use. One that was refused or stopped before it started
    *  never had an output. `whole` stays where one was forgotten. */
   const where = (a: Access, chat: string): string[] => {
-    const all = server.space(a).prepare(`SELECT DISTINCT runner FROM commands WHERE state <> 'queued' AND command ->> 'job' = ?
-      AND (state = 'settled' AND output IS NULL AND whole IS NULL AND outcome ->> 'kind' IN ('refused', 'stopped')) IS NOT TRUE`).all(chat).map((r) => r.runner as string)
+    const all = server.space(a).prepare(`SELECT runner FROM commands WHERE state <> 'queued' AND command ->> 'job' = ?
+      AND (state = 'settled' AND output IS NULL AND whole IS NULL AND outcome ->> 'kind' IN ('refused', 'stopped')) IS NOT TRUE GROUP BY runner ORDER BY max(created) DESC`).all(chat).map((r) => r.runner as string)
     return all.filter((r) => server.runnerSpaces(r).includes(a.space))
   }
+  /** Fenir's own computer runs only when it is needed, as now. Whether it is there then. */
+  async function there(a: Access, runner: string): Promise<boolean> {
+    if (!runnerAsks.connected(runner) && isHousehold(runner)) {
+      commands.ready(a)
+      for (const end = Date.now() + startsMs; !runnerAsks.connected(runner) && Date.now() < end;) await pause(100)
+    }
+    return runnerAsks.connected(runner)
+  }
   return {
+    /** Fetches a file that its commands left. `size` hears first how large it is, and `put` gets its bytes, one piece after the other. What either throws ends it. */
+    async fetch(a: Access, chat: string, file: string, { size, put, signal, from }: { /** Only from this computer, where the command ran that it is given with. */ from?: string | undefined; size(n: number): void; put(piece: Buffer): Promise<void>; signal: AbortSignal }): Promise<void> {
+      const all = where(a, chat).filter((r) => from === undefined || r === from)
+      if (!all.length) throw new Refused("This chat's folder is empty, since no command has run in it.")
+      let away = false, none: Refused | undefined
+      for (const runner of all) {
+        if (!await there(a, runner)) { away = true; continue } // another can have it
+        let wrong: { e: unknown } | undefined, most: number | undefined, got = 0
+        try {
+          await runnerAsks.ask(a, runner, "jobs", { do: "hand", job: chat, file }, { signal, part: async (p) => {
+            try {
+              if (most === undefined) return size(most = integer(object(p, "part").size, "size"))
+              const piece = Buffer.from(text(p, "piece"), "base64")
+              if (!piece.length || (got += piece.length) > most) throw new Error("Not a valid message: piece")
+              await put(piece)
+            } catch (e) { wrong = { e }; throw e }
+          } })
+          if (most === undefined || got !== most) throw new Error("Not a valid message: size")
+          return
+        } catch (e) {
+          if (wrong) throw wrong.e
+          signal.throwIfAborted()
+          if (!(e instanceof Refused)) throw new Refused(`${JSON.stringify(file.slice(0, 200))} didn't arrive.`)
+          none = new Refused(`${e.message}.`)
+          if (most !== undefined) throw none
+        }
+      }
+      throw !away ? none! : new Refused(none ? `${none.message} This chat also has one on a computer that isn't connected.` : "The computer that has this chat's folder isn't connected.")
+    },
     /** Whether there can be files of its commands. */
     ran: (a: Access, chat: string): boolean => where(a, chat).length > 0,
     /** Removes the files of its commands, and nothing else. Done when it answers: nothing is removed later, when the chat may have new ones. */
@@ -68,11 +106,7 @@ export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, command
       let some = false
       // All of them first, so that nothing goes if one isn't there.
       for (const runner of all) {
-        if (!runnerAsks.connected(runner) && isHousehold(runner)) {
-          commands.ready(a)
-          for (const end = Date.now() + startsMs; !runnerAsks.connected(runner) && Date.now() < end;) await pause(100)
-        }
-        if (!runnerAsks.connected(runner)) throw new Refused("The computer that has them isn't connected, so they are still there")
+        if (!await there(a, runner)) throw new Refused("The computer that has them isn't connected, so they are still there")
       }
       for (const runner of all) try {
         await runnerAsks.ask(a, runner, "jobs", { do: "clear", job: chat })

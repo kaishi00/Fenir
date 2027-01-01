@@ -107,8 +107,14 @@ export const isColor = (x: unknown): x is string => typeof x === "string" && /^#
  *  connection. The app makes whatever a person picks fit into this, so nobody is refused for it. */
 export const largestStill = 2 ** 19, largestMoving = 2 ** 21
 export const faceColors = ["iris", "ice", "blue", "mint", "lime", "amber", "rose", "orchid"] as const
-/** How many characters fit into each. All but the name are paid for in every request. */
-export const most = { name: 40, personality: 2500, instructions: 8000, profile: 2000, line: 300, memory: 300 } as const
+/** How many characters fit into what is one line. Who a bot is, what it is for and what a person wrote about themselves can be as long as they need to be: see `Carried`. */
+export const most = { name: 40, line: 300, memory: 300 } as const
+/**
+ * What goes with each message to a bot beside what its person wrote for it. `bot`: null for one that isn't made yet.
+ * `rest`: Fenir's estimate of its own instructions, the descriptions of tools and the list of skills, in tokens. `rate`: what the provider counted for each token that Fenir estimates,
+ * null before it counted any. `judged`: what Fenir takes for each of them when it decides whether a message fits. `room`: how many tokens the model can read, null if nobody said.
+ */
+export type Carried = { bot: string | null; model: ModelRef; name: string; rest: number; rate: number | null; judged: number; room: number | null }
 /** A text that was there before, and until when. */
 export type Version = { text: string; until: number }
 const senders = ["person", "model", "fenir"] as const
@@ -160,7 +166,7 @@ export type Step = { at: number; state: Task["state"]; why: Task["why"]; by: "pe
  * One in the chat of the task that said it says that its own finished work is wrong. "question": what it asks. `reads`: the other wasn't at work then, so it could only read. "answer": to what this one had asked. `wrong`: what was finished is wrong.
  * `said`, in "then": the findings about work that was finished by then.
  */
-export type Card = { kind: "goal"; with?: string[] } | { kind: "part" | "check" | "how" | "back" } | { kind: "told"; from: string; asked?: string[]; words?: true } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number; said?: string[] } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task"; helper?: true } & Came)
+export type Card = { kind: "goal"; with?: string[] } | { kind: "part" | "check" | "how" | "back" } | { kind: "told"; from: string; asked?: string[]; words?: true } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number; said?: string[]; /** Those whose changes to code don't go together, and in which files. */ apart?: { tasks: [string, string]; files: string[] }[] } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task"; helper?: true } & Came)
   | { kind: "finding"; task: string; title: string } | { kind: "question"; task: string; title: string; reads?: true } | { kind: "answer"; task: string | null; title: string; wrong?: true } | Reminded | Resulted
 /** A scheduled task has ended, and its bot acts on what came of it, as `act` says. `schedule`: null once that is gone. `for`: the bot that did the run, by which the answer's rights go. The server says so, never the report. */
 export type Resulted = { kind: "result"; schedule: string | null; for: string; act: string } & Came
@@ -247,8 +253,8 @@ export type Did =
   | { kind: "task"; task: string; title: string; state: Task["state"] }
   /** What it asked of the web. `words`: exactly what was sent, null once it was forgotten. `pages`: those that it read. `now`: what it waits for, the site that it reads or null for a search. */
   | { kind: "web"; searches: { words: string | null }[]; pages: { title: string; address: string }[]; now?: { site: string | null } }
-  /** It made a file. `name`: null once that is deleted. `newer`: there is a version after this one. */
-  | { kind: "made"; file: string; name: string | null; size: number; source: Writing | null; newer?: true }
+  /** It made a file, or without a `source` got it from a page or, with `folder`, gave it from where its commands work. `name`: null once that is deleted. `newer`: there is a version after this one. `wide`, `high`: of a picture that "/picture" gives. */
+  | { kind: "made"; file: string; name: string | null; size: number; source: Writing | null; newer?: true; folder?: true; type?: string; wide?: number; high?: number }
   /** It changed a setting of Fenir. `bot`: whose, by its name, if it is a bot's. `was` and `now`: as they read, empty for a long text, whose versions are in the bot's profile. */
   | { kind: "administered"; id: string; name: (typeof adminSettings)[number]; bot?: string; was: string; now: string }
   | { kind: "suggested"; id: string; to: (typeof suggestedTo)[number]; line: string; replaces: string | null; answer: (typeof suggestionAnswers)[number] }
@@ -349,6 +355,10 @@ function parseMakeup(x: unknown, { final }: Totals): Makeup {
   return { parts: Object.fromEntries(inputParts.flatMap((k) => (p[k] === undefined ? [] : [[k, integer(p[k], k)]]))), split: integer(m.split, "split"), told: integer(m.told, "told"), thought: integer(m.thought, "thought") }
 }
 
+export const parseCarried = (x: unknown): Carried[] => list(object(x, "answer").bots, "bots", (y) => {
+  const b = object(y, "bot")
+  return { bot: b.bot === null ? null : id(b.bot), model: parseModel(b.model), name: text(b.name, "name"), rest: integer(b.rest, "rest"), rate: typeof b.rate === "number" && b.rate > 0 ? b.rate : null, judged: typeof b.judged === "number" && b.judged > 1 ? b.judged : 1, room: b.room === null ? null : integer(b.room, "room") }
+})
 export function parseBot(x: unknown): Bot {
   const b = object(x, "bot")
   const like = (x: unknown) => (x === undefined ? "" : text(x, "text")) // an older server has none of these
@@ -438,7 +448,7 @@ export function parseDid(x: unknown): Did | undefined {
       pages: list(d.pages, "pages", (x) => { const p = object(x, "page"); return { title: text(p.title, "title"), address: text(p.address, "address") } }),
       ...(d.now === undefined ? {} : { now: { site: object(d.now, "now").site === null ? null : text(object(d.now, "now").site, "site") } }),
     }
-    case "made": return { kind: d.kind, file: id(d.file, "file"), name: d.name === null ? null : text(d.name, "name"), size: integer(d.size, "size"), source: d.source === null ? null : sourceOf(d.source), ...(d.newer === true ? { newer: true } : {}) }
+    case "made": return { kind: d.kind, file: id(d.file, "file"), name: d.name === null ? null : text(d.name, "name"), size: integer(d.size, "size"), source: d.source === null ? null : sourceOf(d.source), ...(d.newer === true ? { newer: true } : {}), ...(d.folder === true ? { folder: true } : {}), ...(d.type === undefined ? {} : { type: text(d.type, "type") }), ...(d.wide === undefined ? {} : { wide: integer(d.wide, "wide", 1), high: integer(d.high, "high", 1) }) }
     case "suggested": return { kind: d.kind, id: id(d.id), to: oneOf(d.to, "to", suggestedTo), line: text(d.line, "line"), replaces: d.replaces === null ? null : text(d.replaces, "replaces"), answer: oneOf(d.answer, "answer", suggestionAnswers) }
     case "asks": return { kind: d.kind, id: id(d.id), what: oneOf(d.what, "what", wants), text: d.text === null ? null : text(d.text, "text"), replaces: list(d.replaces, "replaces", (x) => text(x, "replaces")), answer: oneOf(d.answer, "answer", askAnswers) }
     case "skill": return { kind: d.kind, skill: id(d.skill, "skill"), name: d.name === null ? null : text(d.name, "name") }
@@ -450,6 +460,10 @@ function parseCame(x: unknown): Came {
   const c = object(x, "task")
   return { task: c.task === null ? null : id(c.task, "task"), title: text(c.title, "title"), state: oneOf(c.state, "state", taskStates), why: reasons.find((r) => r === c.why) ?? null, ...(c.files === undefined ? {} : { files: list(c.files, "files", parseDid).filter((d) => d?.kind === "made") }) }
 }
+function parseApart(x: unknown): { tasks: [string, string]; files: string[] } {
+  const c = object(x, "apart"), [one, other] = list(c.tasks, "tasks", (x) => id(x, "task"))
+  return { tasks: [one ?? id(undefined, "task"), other ?? id(undefined, "task")], files: list(c.files, "files", (x) => text(x, "file")) }
+}
 function parseCard(x: unknown): Card | null {
   if (x === null) return null
   const c = object(x, "card")
@@ -457,7 +471,7 @@ function parseCard(x: unknown): Card | null {
     case "goal": return { kind: c.kind, ...(c.with === undefined ? {} : { with: list(c.with, "with", (x) => id(x, "with")) }) }
     case "part": case "check": case "how": case "back": return { kind: c.kind }
     case "told": return { kind: c.kind, from: id(c.from, "from"), ...(c.asked === undefined ? {} : { asked: list(c.asked, "asked", (x) => id(x, "message")) }), ...(c.words === true ? { words: true } : {}) }
-    case "then": return { kind: c.kind, tasks: list(c.tasks, "tasks", parseCame), ...(c.group === undefined ? {} : { group: id(c.group, "group") }), ...(c.early === true ? { early: true } : {}), ...(c.idle === undefined ? {} : { idle: integer(c.idle, "idle", 1) }), ...(c.said === undefined ? {} : { said: list(c.said, "said", (x) => id(x, "said")) }) }
+    case "then": return { kind: c.kind, tasks: list(c.tasks, "tasks", parseCame), ...(c.group === undefined ? {} : { group: id(c.group, "group") }), ...(c.early === true ? { early: true } : {}), ...(c.idle === undefined ? {} : { idle: integer(c.idle, "idle", 1) }), ...(c.said === undefined ? {} : { said: list(c.said, "said", (x) => id(x, "said")) }), ...(c.apart === undefined ? {} : { apart: list(c.apart, "apart", parseApart) }) }
     case "limit": return { kind: c.kind, group: id(c.group, "group"), ...(c.most === undefined ? {} : { most: integer(c.most, "most") }), ...(c.now === undefined ? {} : { now: c.now === null ? null : integer(c.now, "now") }) }
     case "task": return { kind: c.kind, ...parseCame(c), ...(c.helper === true ? { helper: true } : {}) }
     case "finding": return { kind: c.kind, task: id(c.task, "task"), title: text(c.title, "title") }

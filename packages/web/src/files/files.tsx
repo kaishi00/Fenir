@@ -6,6 +6,7 @@ import type { Attached, Upload } from "../chats/saves.ts"
 import { app } from "../chats/state.ts"
 import { Icon } from "../icon.tsx"
 import { move, out, useGlide } from "../motion.ts"
+import { useOver } from "../steps.ts"
 import { useStore } from "../store.ts"
 import { say } from "../words.ts"
 import { writingOut } from "./heard.tsx"
@@ -63,7 +64,7 @@ const number = (n: number) => n.toLocaleString("en-US")
 export function WithIt({ files }: { files: (AddedFile | Attached)[] }) {
   return <ul className="files with-it" aria-label={files.length === 1 ? "Its file" : "Its files"}>{files.map((f, i) => <One key={f.id ?? i} of={f} />)}</ul>
 }
-function One({ of: f }: { of: AddedFile | Attached }) {
+export function One({ of: f }: { of: AddedFile | Attached }) {
   const up = useStore(app, (a) => (f.id === null ? undefined : a.uploads.find((u) => u.id === f.id))), told = useStore(line, (l) => l.told)
   const state = "state" in f ? f.state : undefined, here = state === "ready" || state === "reading", going = up?.state === "going" && !here && state !== "failed" && state !== "gone"
   const wide = "wide" in f ? f.wide : undefined, [near, box] = useNear(), seen = usePicture(f.id, wide !== undefined && near), size = seen ?? (wide === undefined ? undefined : { wide, high: (f as { high: number }).high })
@@ -102,6 +103,7 @@ export function Large({ name, seen, from, save, onClose }: { name: string; seen:
     box.current?.close()
     from.focus({ preventScroll: true })
   }
+  useOver(true, () => void close(), () => from.click())
   return <dialog className="viewer" ref={box} aria-label={name} onClose={onClose} onCancel={(e) => { e.preventDefault(); void close() }} onClick={(e) => { if (e.target !== picture.current && !(e.target as Element).closest("a, button")) void close() }}>
     <div className="viewer-top"><p className="cut">{name}</p>{save && <a className="button" href={save} download={name}>Download</a>}<button type="button" className="tool" aria-label="Close" title="Close" onClick={() => void close()}><Icon name="close" /></button></div>
     <div className="viewer-in"><img ref={picture} src={seen.url} alt={name} width={seen.wide} height={seen.high} /></div>

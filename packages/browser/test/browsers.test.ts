@@ -184,6 +184,13 @@ test("a text that doesn't fit into its field isn't sent cut off, and the bot hea
   assert.deepEqual([d.done, /Has \d+/.exec(d.page!.text)?.[0]], ["yes", "Has 2900"])
 })
 
+test("a long text arrives whole also when the page is busy for a while with its beginning", { ...real, tags: ["browser.use"] }, async (t) => {
+  const { browsers: b } = await person(t, { "/": `<textarea aria-label=Long oninput="if (!this.busy) setTimeout(() => { for (const end = Date.now() + 6000; Date.now() < end;); }); this.busy = true; document.title = 'Has ' + this.value.length"></textarea>` })
+  let d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+  d = await b.act("nova", "c1", { do: "type", ref: ref(d.page!.text, /Long/), text: "ab ".repeat(1500), page: d.page!.number })
+  assert.deepEqual([d.done, /Has \d+/.exec(d.page!.text)?.[0]], ["yes", "Has 4500"], d.why)
+})
+
 describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
   test("a click that waits never lands, and the bot sees the new page first", async (t) => {
     const p = await person(t, { "/": `<h1>One</h1><button onclick="fetch('/clicked')">Go</button>`, "/two": `<h1>Two</h1><button onclick="fetch('/clicked')">Pay</button>` }), b = p.browsers
@@ -701,6 +708,54 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
     // The same file is the bot's once it asks for it itself.
     const own = await b.act("nova", "c1", { do: "open", address: "http://site.test/late", page: d.page!.number })
     assert.deepEqual(own.files?.map((f) => f.name), ["März ☕.bin"], own.why)
+  })
+
+  test("a file that the person asked for stays theirs also when the bot asks for the same one in another tab meanwhile", async (t) => {
+    // The person's is let through once both wait, and the bot's only after that one got there.
+    let came = 0
+    const waiting: (() => void)[] = []
+    const p = await person(t, (q, r) => q.url === "/late" ? void waiting.push(() => r.writeHead(302, { location: "/report" }).end()) : q.url === "/report" ? void r.writeHead(200, { "content-disposition": `attachment; filename="${came++ ? "bot" : "person"}.txt"` }).end("x") : files(q, r)), b = p.browsers
+    const { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.takeOver("nova", "c1")
+    await b.input("nova", "c1", { do: "go", address: "http://site.test/late" })
+    await until("the file", () => p.web.seen.includes("/late"))
+    await b.handBack("nova", "c1")
+    // Reading would wait for the person's. Taking it over and giving it back made two new pages of it.
+    const opens = b.act("nova", "c1", { do: "open", tab: "new", address: "http://site.test/late", page: page!.number + 2 })
+    // It gives the person's page 20 seconds to come first.
+    await until("both", () => waiting.length === 2, 60_000)
+    waiting[0]!()
+    await until("the person's", () => came === 1)
+    waiting[1]!()
+    const own = await opens
+    await until("the bot's", () => came === 2)
+    await pause(1000)
+    const last = await b.act("nova", "c1", { do: "read" })
+    assert.deepEqual([...new Set([own, last].flatMap((x) => x.files ?? []).map((f) => f.name))], ["bot.txt"])
+  })
+
+  test("a file that the person asked for stays theirs also when the bot asks for the same one in another part of the page", async (t) => {
+    // The person's comes last here.
+    let asked = 0
+    const p = await person(t, (q, r) => {
+      if (q.url === "/same") { const who = asked++ ? "bot" : "person"; return void setTimeout(() => r.writeHead(200, { "content-disposition": `attachment; filename="${who}.txt"` }).end("x"), who === "bot" ? 500 : 3000) }
+      r.end(`<input aria-label=Name oninput="a.src = '/same'"><button onclick="b.src = '/same'">Get it</button><iframe id=a></iframe><iframe id=b></iframe>`)
+    }), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.takeOver("nova", "c1")
+    await b.input("nova", "c1", { do: "key", key: "Tab" })
+    await b.input("nova", "c1", { do: "text", text: "x" })
+    await until("the file", () => asked === 1)
+    await b.handBack("nova", "c1")
+    const { page } = await b.act("nova", "c1", { do: "read" }), all = [await b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Get it/), page: page!.number })]
+    assert.equal(asked, 2, all[0]!.why)
+    await pause(3500)
+    all.push(await b.act("nova", "c1", { do: "read" }))
+    assert.ok(!all.flatMap((x) => x.files ?? []).some((f) => f.name === "person.txt"))
+    // What it asks for once nothing of the person's is on its way is its own.
+    await pause(10_000)
+    const own = await b.act("nova", "c1", { do: "click", ref: ref(all[1]!.page!.text, /Get it/), page: all[1]!.page!.number })
+    assert.deepEqual(own.files?.map((f) => f.name), ["bot.txt"], own.why)
   })
 
   const give = async (b: import("../src/index.ts").Browsers) => { for (let from = 0; from < report.length; from += 1 << 19) await b.give("nova", "c1", { id: "f1", name: "Zürich.pdf", type: "application/pdf", size: report.length }, from, report.subarray(from, from + (1 << 19))) }

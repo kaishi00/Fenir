@@ -65,7 +65,10 @@ export type Touch = { text: string } | { key: string } | { press: true }
 type Stander = { send(s: Stand): void; busy: boolean; late: boolean }
 type Watcher = { send(p: Picture): Promise<void> | void; busy: boolean; late: boolean }
 /** `wants`: what it is about to open again, and `session` what its site kept for this tab alone where the browser was before. `at`: the screen it is on, which a page can change without another document. */
-type Tab = { /** Someone closed it, whatever Chromium makes of that. */ shut?: true; page: Page; target: string | undefined; cdp: CDPSession | undefined; dialog: Dialog | undefined; wants: string | undefined; session?: [origin: string, items: Record<string, string>] | undefined; at: string; /** A page opened it by itself. */ byPage: boolean }
+type Tab = {
+  /** Addresses that the person went to in it, with what asked for them, and whether the bot went there after that. A file from there is theirs, also if it comes after they gave the browser back. */
+  theirs: Map<string, { asked: Request[]; bot: boolean }>
+  /** Someone closed it, whatever Chromium makes of that. */ shut?: true; page: Page; target: string | undefined; cdp: CDPSession | undefined; dialog: Dialog | undefined; wants: string | undefined; session?: [origin: string, items: Record<string, string>] | undefined; at: string; /** A page opened it by itself. */ byPage: boolean }
 type Chat = {
   id: string; tabs: Tab[]; at: number; page: number; turn: "bot" | "person"
   /** Goes up at every takeover, so that whatever waited knows of it, also if the browser was given back since. */
@@ -93,8 +96,6 @@ type Chat = {
   under: Map<Promise<unknown>, { page: Page; since: number }>
   /** What the page offered, by ID: here, and on its way. */
   files: Map<string, Omit<Got, "id"> & { download: Download }>; coming: Map<Download, { name: string; done: Promise<void> }>
-  /** Addresses that the person went to. A file from there is theirs, also if it comes after they gave the browser back. */
-  theirs: Set<string>
   /** What was brought to give to a page, the last one only. */
   given: (Given & { parts: Buffer[]; has: number }) | undefined; choosing: boolean
   gone: boolean
@@ -212,7 +213,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   function chatOf(b: Browser, id: string): Chat {
     return b.chats.getOrInsertComputed(id, () => {
       const k = b.kept.get(id)
-      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), moved: k?.moved, acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", light: false, touchedAt: 0, waiting: 0, standers: new Set(), watchers: new Set(), files: new Map(), coming: new Map(), theirs: new Set(), given: undefined, choosing: false, last: undefined, casting: undefined, notes: [], touched: false, felt: Promise.withResolvers(), open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
+      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), moved: k?.moved, acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", light: false, touchedAt: 0, waiting: 0, standers: new Set(), watchers: new Set(), files: new Map(), coming: new Map(), given: undefined, choosing: false, last: undefined, casting: undefined, notes: [], touched: false, felt: Promise.withResolvers(), open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
     })
   }
   /** What a page offered counts for a while too, since it is lost when the browser stops. */
@@ -239,11 +240,15 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
 
   // Tabs
 
+  /** What the person's pages asked for while they had the browser, and where that led. */
+  const byThem = new WeakSet<Request>()
+  /** What was asked for and answered, and what of it brings no file any more. */
+  const answered = new WeakSet<Request>(), brought = new WeakSet<Request>()
   async function adopt(b: Browser, c: Chat, page: Page, inFront = true, wants?: string, byPage = false): Promise<void> {
     if (c.gone) { await page.close().catch(() => {}); return }
     if (c.tabs.some((t) => t.page === page)) return
     if (byPage && c.tabs.filter((t) => t.byPage).length >= mostByPages) { const why = `Pages opened ${mostByPages} tabs by themselves, and want to open more. Close some of those, or open the address yourself.`; if (!c.notes.includes(why)) c.notes.push(why); await page.close().catch(() => {}); return }
-    const tab: Tab = { page, target: undefined, cdp: undefined, dialog: undefined, wants, at: screen(page.url()), byPage }
+    const tab: Tab = { page, target: undefined, cdp: undefined, dialog: undefined, wants, at: screen(page.url()), byPage, theirs: new Map() }
     c.tabs.push(tab)
     page.on("popup", (p) => void (tab.shut ? p.close().catch(() => {}) : adopt(b, c, p, true, undefined, true)))
     // When the whole browser ends, its tabs close first. Those are opened again, so this waits to see which it is.
@@ -260,8 +265,27 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     page.on("domcontentloaded", () => show(c))
     page.on("framenavigated", (f) => { if (f === page.mainFrame() && /^https?:/.test(f.url())) { const { origin } = new URL(f.url()); b.ledger.at(origin); b.fresh.add(origin); b.changed = true } })
     page.on("filechooser", () => { if (!tab.shut && c.turn === "bot" && !c.choosing) c.notes.push("The page asks for a file. `attach` gives it one, with the reference of what you pressed.") })
-    page.on("request", (r) => { const from = r.redirectedFrom(); if (r.isNavigationRequest()) c.theirs[(from ? c.theirs.has(from.url()) : c.turn === "person") ? "add" : "delete"](r.url()) })
-    page.on("download", (d) => tab.shut ? void discard(d) : load(b, c, d))
+    page.on("request", (r) => {
+      const from = r.redirectedFrom(), person = from ? byThem.has(from) : c.turn === "person"
+      if (person) byThem.add(r)
+      if (!r.isNavigationRequest()) return
+      const at = tab.theirs.get(r.url())
+      if (!person) { if (at) at.bot = true }
+      else if (at) { at.asked.push(r); at.bot = false }
+      else tab.theirs.set(r.url(), { asked: [r], bot: false })
+    })
+    page.on("response", (r) => answered.add(r.request()))
+    page.on("requestfinished", (r) => brought.add(r))
+    // With an answer, that is also how a file begins, which is announced after that.
+    page.on("requestfailed", (r) => { if (answered.has(r)) setTimeout(() => brought.add(r), arrivesMs).unref(); else brought.add(r) })
+    page.on("download", (d) => {
+      const at = tab.theirs.get(d.url()), coming = at?.asked.find((r) => !brought.has(r))
+      // While both wait for one from the same address, nothing says whose it is, so it isn't the bot's.
+      const theirs = at && (!at.bot || coming)
+      if (coming && !at!.bot) brought.add(coming)
+      if (tab.shut || theirs) void discard(d)
+      else load(b, c, d)
+    })
     page.on("dialog", (d) => {
       if (d.type() === "beforeunload") return void d.accept().catch(() => {})
       if (tab.shut) return void d.dismiss().catch(() => {})
@@ -296,7 +320,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   /** Something that a page offers. Taken in as it comes, and only what was offered to the bot. */
   function load(b: Browser, c: Chat, download: Download): void {
     const name = secretsOf(b.bot).hide(download.suggestedFilename()).slice(0, 300), say = (why: string) => { c.notes.push(`${JSON.stringify(name)} ${why}`) }, no = () => void download.cancel().catch(() => {})
-    if (c.gone || c.turn === "person" || c.theirs.has(download.url())) return void discard(download)
+    if (c.gone || c.turn === "person") return void discard(download)
     if (c.files.size + c.coming.size >= mostWaiting) { if (!c.notes.includes(tooMany)) c.notes.push(tooMany); return void discard(download) }
     const isFull = () => { const { bavail, bsize } = fs.statfsSync(b.own); return bavail * bsize < leastFree }, full = () => { if (!c.notes.includes(noRoom)) c.notes.push(noRoom) }
     if (isFull()) { full(); return void discard(download) }
@@ -641,18 +665,17 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const tab = front(c)
       if (!tab) return
       const number = c.page, { page } = tab
-      let lines: string[], title = "", before = true
+      let lines: string[], title = ""
       try {
         // Before and after, since a field can be filled in between.
-        before = await gather(b, page)
-        const parts = await page.ariaSnapshotJSON({ mode: "ai", timeout: actMs }) as Part[]
+        const before = await gather(b, page), parts = await page.ariaSnapshotJSON({ mode: "ai", timeout: actMs }) as Part[]
         title = await Promise.race([page.title(), pause(1500, "")])
         const after = await gather(b, page)
         // On a slow computer, what didn't answer in time mostly does the next time.
         if (!(before && after) && !tries && c.turn === "bot") continue
         lines = linesOf(parts, s, !before || !after)
       } catch (e) {
-        if (tries < (before ? 3 : 1) && c.turn === "bot") { await pause(200); continue }
+        if (tries < 3 && c.turn === "bot") { await pause(200); continue }
         lines = ["(This page can't be read now.)"]
       }
       if (c.turn !== "bot") return
@@ -807,15 +830,15 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
           case "type": {
             // A field has one sign for the end of a line, so that is what its room is for.
             const field = page.locator(`aria-ref=${a.ref}`), text = a.text.replace(/\r\n?/g, "\n")
-            // Cut between characters, never inside one.
-            const first = text.match(inPieces)?.[0] ?? "", rest = text.slice(first.length)
-            await field.fill(first, options)
-            if (rest) { acted = true; await typeRest(page, field, rest, signal) }
+            // A long one comes after the field is empty and ready, which is quick, so that one that takes long is never said not to be there.
+            const long = (text.match(inPieces)?.length ?? 0) > 1
+            await field.fill(long ? "" : text, options)
+            if (long) { acted = true; await typeLong(page, field, text, signal) }
             fits = await field.evaluate((e, text) => {
               if (!(e instanceof HTMLTextAreaElement || e instanceof HTMLInputElement) || e.maxLength < 0) return undefined
               const n = e.value.length
               return n >= e.maxLength - 1 && n < text.length ? n : undefined
-            }, text, options)
+            }, text, { timeout: loadMs, signal })
             if (fits !== undefined) return
             if (a.enter) { acted = true; await field.press("Enter", options) }
             return
@@ -848,19 +871,19 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     } catch (e) { return wentWrong(e, acted) }
   }
 
-  /** The rest of a long text. A field takes it at once, since Chromium needs longer for each line that is there already. An editor gets it in pieces. */
-  async function typeRest(page: Page, field: Locator, rest: string, signal: AbortSignal): Promise<void> {
+  /** A long text, into a field that is empty. A field takes it at once, since Chromium needs longer for each line that is there already. An editor gets it in pieces. Part of it can be there already, so a page that is busy gets longer. */
+  async function typeLong(page: Page, field: Locator, text: string, signal: AbortSignal): Promise<void> {
     const taken = await field.evaluate((e, more) => {
       if (!(e instanceof HTMLTextAreaElement || e instanceof HTMLInputElement) || e.selectionEnd === null) return false
       const room = e.maxLength < 0 ? more.length : Math.max(0, e.maxLength - e.value.length), some = more.slice(0, room).replace(room < more.length ? /[\ud800-\udbff]$/ : "", "") // never half a character
       e.setRangeText(some, e.value.length, e.value.length, "end")
       e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: some }))
       return true
-    }, rest, { timeout: actMs, signal })
+    }, text, { timeout: loadMs, signal })
     if (taken) return
-    for (const piece of rest.match(inPieces)!) {
+    for (const piece of text.match(inPieces)!) {
       signal.throwIfAborted()
-      if (!await field.evaluate((e) => { const at = (e.getRootNode() as Document | ShadowRoot).activeElement; return !!at && (e.contains(at) || at.contains(e)) }, undefined, { timeout: actMs, signal })) throw new Error("The page took the cursor away in the middle of the text.")
+      if (!await field.evaluate((e) => { const at = (e.getRootNode() as Document | ShadowRoot).activeElement; return !!at && (e.contains(at) || at.contains(e)) }, undefined, { timeout: loadMs, signal })) throw new Error("The page took the cursor away in the middle of the text.")
       await page.keyboard.insertText(piece)
     }
   }

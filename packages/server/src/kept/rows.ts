@@ -25,7 +25,7 @@ export const heardOf = (f: Hearing): { voice?: true; heard?: HeardState } => ({
 export const arrives = (db: Db, chat: string, files: string[]): boolean => db.prepare(`SELECT 1 FROM json_each(?2) x JOIN files f ON f.id = x.value JOIN chats c ON c.id = ?1 WHERE ${pending} LIMIT 1`).get({ 1: chat, 2: JSON.stringify(files) }) !== undefined
 
 type Row = { file: string | null; name: string; type: string | null; size: number; state: "arriving" | "reading" | "ready" | "failed"; last: number; problem: string | null; went: number | null; whole: number | null; wide: number | null; high: number | null } & Hearing
-const showing = (what: string, from: string) => `SELECT f.id AS file, x.name, f.type, f.size, CASE WHEN f.state = 'ready' AND f.heard IS NULL AND ${pending} THEN 'reading' ELSE f.state END AS state, f.last, f.problem, f.voice, f.heard, f.through, f.language, f.unheard, ${what}, s.wide, s.high FROM ${from} LEFT JOIN files f ON f.id = x.file LEFT JOIN files s ON s.small_of = f.id AND s.state = 'ready'`
+const showing = (what: string, from: string) => `SELECT f.id AS file, x.name, f.type, f.size, CASE WHEN f.state = 'ready' AND f.heard IS NULL AND ${pending} THEN 'reading' ELSE f.state END AS state, f.last, f.problem, f.voice, f.heard, f.through, f.language, f.unheard, ${what}, coalesce(s.wide, iif(f.state = 'ready', f.wide, NULL)) AS wide, coalesce(s.high, iif(f.state = 'ready', f.high, NULL)) AS high FROM ${from} LEFT JOIN files f ON f.id = x.file LEFT JOIN files s ON s.small_of = f.id AND s.state = 'ready'`
 /** The files of a message, as its chat shows them. */
 export const filesWith = (db: Db, now: () => number) => files(db, now, `${showing("x.went, x.whole", "message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat")} WHERE x.message = ? ORDER BY x.nr`)
 /** The same of one that isn't in its chat yet. */
@@ -67,10 +67,12 @@ export const toldWith = (db: Db) => {
 /** Of `files f`: no newer version of it is there. */
 export const newest = "(f.first IS NULL OR f.rowid = (SELECT max(rowid) FROM files v WHERE v.first = f.first))"
 type Made = Extract<Did, { kind: "made" }>
-/** A file that a bot made, as it is now. Without a `source` it came from a page in its browser. `page`: so did one that is gone. */
-export function madeNow(db: Db, id: string, page = false): Made {
-  const f = db.prepare(`SELECT name, size, source, ${newest} AS newest FROM files f WHERE id = ?`).get(id)
-  return f ? { kind: "made", file: id, name: f.name as string, size: f.size as number, source: f.source as Writing | null, ...(f.newest ? {} : { newer: true }) } : { kind: "made", file: id, name: null, size: 0, source: page ? null : "text" }
+/** A file that a bot made, as it is now. Without a `source` it came from a page in its browser, or from its folder. `got`: so did one that is gone. */
+export function madeNow(db: Db, id: string, got = false): Made {
+  const f = db.prepare(`SELECT name, size, type, wide, high, source, ${newest} AS newest, EXISTS (SELECT 1 FROM messages m, json_each(m.did) d WHERE m.id = f.made AND m.did IS NOT NULL AND d.value ->> 'id' = f.id AND d.value ->> 'folder' = 1) AS folder FROM files f WHERE id = ?`).get(id)
+  if (!f) return { kind: "made", file: id, name: null, size: 0, source: got ? null : "text" }
+  const shows = f.source === null && f.type !== null ? { type: f.type as string, ...(f.wide === null ? {} : { wide: f.wide as number, high: f.high as number }) } : {}
+  return { kind: "made", file: id, name: f.name as string, size: f.size as number, source: f.source as Writing | null, ...(f.newest ? {} : { newer: true }), ...(f.folder ? { folder: true } : {}), ...shows }
 }
 /** What a task made or got from a page, of each file the last version from there. */
 export const madeIn = (db: Db, chat: string | null): Made[] => db.prepare("SELECT max(f.rowid), f.id FROM files f JOIN messages m ON m.id = f.made WHERE m.chat = ? GROUP BY coalesce(f.first, f.id) ORDER BY 1").all(chat).map((f) => madeNow(db, f.id as string))

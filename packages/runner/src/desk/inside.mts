@@ -74,6 +74,8 @@ function save(at: string, text: string): void {
 }
 
 type Asked = Record<string, unknown>
+/** Files that are being handed over, by the number they were opened with. */
+const handing = new Map<number, { fd: number; size: number }>()
 /** What came in as a file of commits. */
 async function fetched(name: unknown): Promise<void> {
   const file = path.join(temporary, String(name))
@@ -111,6 +113,31 @@ const does: Record<string, (x: Asked) => unknown> = {
     save(at, parts.join(now))
     return { times, removed: count(old) * times, added: count(now) * times, line: count(parts[0]!) + Number(parts[0]!.endsWith("\n") || !parts[0]) }
   },
+  /** Opens a file that the person gets. Commands can change the folder at any moment, but what is opened here is never more than they could read themselves. */
+  hand(x) {
+    const said = JSON.stringify(String(x.path).slice(0, 200)), none = new No(`There is no file ${said} in this chat's folder`), at = path.resolve(work, String(x.path))
+    let fd: number
+    try {
+      if (!fs.realpathSync.native(at).startsWith(fs.realpathSync.native(work) + path.sep)) throw none
+      if (fs.statSync(at).isDirectory()) throw new No(`${said} is a folder. Pack it into one file first`)
+      fd = fs.openSync(at, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0)) // a pipe would wait for someone to write into it
+    } catch (e) { throw e instanceof No ? e : none }
+    try {
+      const is = fs.fstatSync(fd)
+      if (!is.isFile()) throw none
+      if (is.nlink !== 1) throw new No(`${said} is in more than one place on this computer. Make a copy of it, and give that`)
+      handing.set(Number(x.n), { fd, size: is.size })
+      return { id: x.n, size: is.size }
+    } catch (e) { fs.closeSync(fd); throw e }
+  },
+  /** The next part of it. */
+  piece(x) {
+    const f = handing.get(Number(x.id))
+    if (!f) throw new No("It isn't open any more")
+    const part = Buffer.alloc(Math.min(1 << 20, Math.max(0, f.size - Number(x.from))))
+    return { bytes: part.toString("base64", 0, fs.readSync(f.fd, part, 0, part.length, Number(x.from))) }
+  },
+  handed(x) { const f = handing.get(Number(x.id)); handing.delete(Number(x.id)); if (f) fs.closeSync(f.fd); return {} },
   async search(x) {
     const files = typeof x.files === "string" && x.files ? [`:(glob)${x.files.includes("/") ? x.files : `**/${x.files}`}`] : []
     if (typeof x.text !== "string" || !x.text) {
@@ -179,11 +206,13 @@ const does: Record<string, (x: Asked) => unknown> = {
     if (come.length) try { fs.writeFileSync(names, come.join("\0")); await git(["--literal-pathspecs", "restore", `--source=${x.now}`, "--worktree", `--pathspec-from-file=${names}`, "--pathspec-file-nul"]) } finally { fs.rmSync(names, { force: true }) }
     return { files: files.slice(0, 20), more: Math.max(0, files.length - 20) }
   },
-  /** The newest state of the branch that this one began from, as a file that was put here. */
+  /** The newest state of the branch that this one began from, and of other tasks, as a file that was put here. */
   async update(x) {
     const file = path.join(temporary, String(x.file))
-    try { await git(["fetch", "-q", "--no-write-fetch-head", file, `+refs/base/*:refs/remotes/origin/*`]) } finally { fs.rmSync(file, { force: true }) }
-    return { behind: Number((await git(["rev-list", "--count", `HEAD..refs/remotes/origin/${x.base}`])).trim()) }
+    try { await git(["fetch", "-q", "--no-write-fetch-head", file, "+refs/base/*:refs/remotes/origin/*", `+${x.refs}/*:refs/remotes/*`]) } finally { fs.rmSync(file, { force: true }) }
+    const behind = async (name: string) => Number((await git(["rev-list", "--count", `HEAD..refs/remotes/${name}`])).trim())
+    // What was all here before isn't in the file.
+    return { behind: await behind(`origin/${x.base}`), also: await Promise.all((x.also as string[]).map((name) => behind(name).catch(() => 0))) }
   },
 }
 

@@ -5,10 +5,10 @@
 import { randomUUID } from "node:crypto"
 import { setTimeout as pause } from "node:timers/promises"
 import { callsOf, EngineError, runTurn, type Answer, type Request, type Tool as Described, type ToolCall, type Turn, type Wait } from "@fenir/engine"
-import type { Chat, Choice, How as Way, Message, ModelRef, State, Waiting } from "@fenir/protocol"
+import type { Carried, Chat, Choice, How as Way, Message, ModelRef, State, Waiting } from "@fenir/protocol"
 import { addDid, cutOff, goalOf, nextN, nextTime as laterThan, owed, readTo, titleOf, touch, type Chats, type DidId } from "./chats.ts"
 import { Later, Refused } from "./commands.ts"
-import { added, contextOf, fromFenir, sentOn, type Fit, type For } from "./context.ts"
+import { added, besideTexts, contextOf, offIn, roomIn, fromFenir, sentOn, type Fit, type For } from "./context.ts"
 import { dayIn, zoneNow } from "./days.ts"
 import { ended as forgetEnded } from "./memory/forget.ts"
 import { changesIn, forgotIn, readable } from "./memory/readable.ts"
@@ -49,8 +49,8 @@ const lookEveryMs = 5000
 /** A step that took this long, as one that waited for the person's yes, says what time it is after it. */
 const longStep = 5 * 60_000
 
-/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `acts`, `looks`, `watches` and `aside`: see `Does` in loops.ts. `there`: whether a model gets it in this chat now. Without that it always does. `work`: a task has it, and no others. A bot can start tasks as long as one of them would be there with `true`. With "too" it isn't worth one by itself, with "learning" a task has it only while it answers "/learn", and with "only" nothing else has it. "lead": only a task that may have helpers. `reads`: it changes nothing, opens no address and asks nobody, or not with this input. Without that, a task that only answers a question can't use it, see `mayRun` in tasks.ts. `skill`: what it gave is this of a skill, whose text is never saved with the chat. `about`: what else a model is told of it in this chat. `news`: something came to the chat, so whoever only waits stops waiting, and ends nothing. `sees`: whether its model is known to see pictures. */
-export type Tool = Described & { outside?: true; as?(a: Access, chat: string, sees: boolean): Partial<Described>; there?(a: Access, chat: string): boolean; work?: true | "too" | "learning" | "only" | "lead"; reads?: boolean | ((input: Record<string, unknown>) => boolean); acts?(input: Record<string, unknown>): Does["acts"]; looks?: true; watches?(input: Record<string, unknown>): boolean; aside?(input: Record<string, unknown>): string[]; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal, news?: AbortSignal, sees?: boolean | null): Promise<Given> }
+/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `sight`: only for a model that is known to see pictures. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `acts`, `looks`, `watches` and `aside`: see `Does` in loops.ts. `there`: whether a model gets it in this chat now. Without that it always does. `work`: a task has it, and no others. A bot can start tasks as long as one of them would be there with `true`. With "too" it isn't worth one by itself, with "learning" a task has it only while it answers "/learn", and with "only" nothing else has it. "lead": only a task that may have helpers. `reads`: it changes nothing, opens no address and asks nobody, or not with this input. Without that, a task that only answers a question can't use it, see `mayRun` in tasks.ts. `skill`: what it gave is this of a skill, whose text is never saved with the chat. `about`: what else a model is told of it in this chat. `news`: something came to the chat, so whoever only waits stops waiting, and ends nothing. `sees`: whether its model is known to see pictures. */
+export type Tool = Described & { outside?: true; sight?: true; as?(a: Access, chat: string, sees: boolean): Partial<Described>; there?(a: Access, chat: string): boolean; work?: true | "too" | "learning" | "only" | "lead"; reads?: boolean | ((input: Record<string, unknown>) => boolean); acts?(input: Record<string, unknown>): Does["acts"]; looks?: true; watches?(input: Record<string, unknown>): boolean; aside?(input: Record<string, unknown>): string[]; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal, news?: AbortSignal, sees?: boolean | null): Promise<Given> }
 /** `picture`: for this answer only. */
 type Given = Gave & { did?: DidId; skill?: SkillRef; picture?: { jpeg: string; width: number; height: number } }
 const waits: Record<Wait["wait"], string> = {
@@ -83,7 +83,7 @@ export const asksOf = (chats: Chats, models: Models, tools: Tool[] = [], skills?
   const db = chats.open(a), { asked, bot } = db.prepare("SELECT c.bot, t.asked FROM chats c LEFT JOIN tasks t ON t.chat = c.id WHERE c.id = ?").get(chat) as { bot: string; asked: string | null }, where = whereOf(db, chat)
   // A run of a schedule is its bot's own work, so it is that bot there.
   const its = where.kind === "task" ? db.prepare("SELECT tell FROM comings WHERE task = ?").get(chat) : undefined, run = its !== undefined, tell = its?.tell === "news" || its?.tell === "once" ? its.tell : undefined
-  const mine = tools.filter((t) => has(db, a, chat, where, t)), seen = models.sees(a, ref), able = mine.length > 0 && models.takesTools(a, ref), { name, personality, instructions } = chats.bot(a, bot), read = readable(db)
+  const seen = models.sees(a, ref), mine = tools.filter((t) => (seen === true || !t.sight) && has(db, a, chat, where, t)), able = mine.length > 0 && models.takesTools(a, ref), { name, personality, instructions } = chats.bot(a, bot), read = readable(db)
   // It gets only what it is about. The messages it came from can be gone by now.
   const task = asked === null ? {} : { task: { ...(run ? { itself: true as const } : {}), ...(tell ? { tell: tell as "news" | "once" } : {}), goal: goalOf(db, chat), code: db.prepare("SELECT coalesce(r.name, c.name) AS name, c.branch FROM copies c JOIN repositories r ON r.id = c.repository WHERE c.chat = ?").get(chat) as { name: string; branch: string } | undefined, asked: (JSON.parse(asked) as string[]).flatMap((id) => { const m = db.prepare("SELECT text, created, written, zone, day FROM messages WHERE id = ? AND sender = 'person'").get(id) as { text: string } & Parameters<typeof sentOn>[0] | undefined; return m ? [{ text: [read(id, m.text), ...codesOf(db, id)].filter((x) => x).join("\n"), on: sentOn(m) }] : [] }) } }
   return { bot: { name, personality, instructions, profile: profileOf(db) }, ...task, ref, context: models.known(a, ref).context, blind: seen === false, tools: able ? mine.map((t) => { const { name, description, input } = { ...t, ...t.as?.(a, chat, seen === true) }; return { name, description, input } }) : [], ...(skills && able && mine.some((t) => t.name === "skill") ? { skills: skills.list(a, chat) } : {}) }
@@ -139,13 +139,18 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   const nextTime = (db: Db, chat: string) => laterThan(db, chat, now())
 
   const looks = openLooks(), asks = asksOf(chats, models, tools, skills), by = (a: Access, chat: string, ref: Choice): For => ({ ...asks(a, chat, ref), looks })
-  function fitting<T extends Fit>(a: Access, ref: ModelRef, fit: T): T {
-    if (fit.full) throw new Refused(`This message is too long for ${models.find(a, ref)?.name}. Make it shorter, or choose a model with more room.`)
+  /** What to say when it isn't the chat that takes the room, but what the person wrote for the bot and about themselves. */
+  function textsTooLong(a: Access, ref: ModelRef, chat: string, { parts, raw, estimate }: Fit): string | undefined {
+    const room = roomIn(models.known(a, ref).context ?? null), by = (x = 0) => Math.ceil(x * estimate / raw), told = by((parts.bot ?? 0) + (parts.about ?? 0)), n = (x: number) => x.toLocaleString("en-US")
+    return estimate - told <= room && told >= by(parts.chat) ? `What ${chats.bot(a, chats.get(a, chat).bot).name} is told about itself and about you takes about ${n(told)} tokens, and ${models.find(a, ref)?.name} has room for ${n(room)}. Make those texts shorter, or choose a model with more room.` : undefined
+  }
+  function fitting<T extends Fit>(a: Access, ref: ModelRef, chat: string, fit: T): T {
+    if (fit.full) throw new Refused(textsTooLong(a, ref, chat, fit) ?? `This message is too long for ${models.find(a, ref)?.name}. Make it shorter, or choose a model with more room.`)
     return fit
   }
   /** What the model gets next, or a refusal that says why it can't. Asked before each request, also between two rounds of an answer, which `answering` is then. */
   function next(db: Db, a: Access, chat: string, ref: Choice, answering?: string, before?: number): { fit: ReturnType<typeof nextOf>; request: Request } {
-    const fit = fitting(a, ref, nextOf(db, chat, by(a, chat, ref), limitsOf(db, ref, models.known(a, ref)), now(), answering, before))
+    const fit = fitting(a, ref, chat, nextOf(db, chat, by(a, chat, ref), limitsOf(db, ref, models.known(a, ref)), now(), answering, before))
     return { fit, request: { model: ref.model, system: fit.system, messages: fit.messages, tools: fit.tools, ...(fit.tools.length && stuck(db, chat) ? { answerNow: true } : {}) } }
   }
 
@@ -277,7 +282,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   function fits(db: Db, a: Access, chat: string): void {
     const ref = chats.modelOf(a, chat)
     if (!ref) throw new Refused("Choose a model first.")
-    fitting(a, ref, contextOf(db, chat, by(a, chat, ref)))
+    fitting(a, ref, chat, contextOf(db, chat, by(a, chat, ref)))
   }
   /** What a person says is in the chat from here on. `written`: when, if it waited. In a transaction. Gives what to do once that is saved. */
   function say(db: Db, a: Access, chat: string, { id, text: typed, zone, written, files = [], said = kept?.saidIn(db, files) ?? [], lost = [], skills: picked = [] }: { id: string; text: string; zone: string; written?: number; files?: string[]; said?: string[]; lost?: Lost[]; skills?: string[] }): () => void {
@@ -796,9 +801,23 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       // The same model in another way takes no more room, and sending says it if there is none.
       if (!found?.context || (has?.account === ref!.account && has.model === ref!.model)) return { later: false }
       const fit = contextOf(db, chat, by(a, chat, ref!), { all: true, summary: ready(db, chat) ?? inUse(db, chat) })
-      if (contextOf(db, chat, by(a, chat, ref!), { all: true }).full) throw new Refused(`This session is too long for ${found.name}. Choose a model with more room, or start a new session with it.`)
+      const alone = contextOf(db, chat, by(a, chat, ref!), { all: true })
+      if (alone.full) throw new Refused(textsTooLong(a, ref!, chat, alone) ?? `This session is too long for ${found.name}. Choose a model with more room, or start a new session with it.`)
       // Without a model that can make one now, it goes on with the newest messages that fit.
       return { later: (!!fit.full || fit.needs > limitsOf(db, ref!, models.known(a, ref!)).room) && !!has && !!models.find(a, has) }
+    },
+    /** What goes with each message beside the person's own texts: to each of their bots in its Bot Chat, in one `chat`, or to a bot that isn't made yet, with the model `to`. */
+    carried(a: Access, of: { chat: string } | { to: ModelRef } | undefined = undefined): Carried[] {
+      const db = chats.open(a), counts = db.prepare("SELECT total(input) AS input, total(raw) AS raw FROM (SELECT input, raw FROM requests WHERE account = ? AND model = ? AND purpose = 'chat' AND counted = 'final' AND raw > 0 ORDER BY started DESC LIMIT 20)")
+      const one = (bot: string | null, chat: string): Carried[] => {
+        const ref = chats.modelOf(a, chat), found = ref && models.find(a, ref)
+        if (!ref || !found) return []
+        const { input, raw } = counts.get(ref.account, ref.model) as { input: number; raw: number }, { context = null } = models.known(a, ref), part = (x: number) => Math.round(x * 100) / 100
+        return [{ bot, model: { account: ref.account, model: ref.model }, name: found.name, rest: besideTexts(asks(a, chat, ref)), rate: raw ? part(input / raw) : null, judged: part(offIn(db, chat)), room: context === null ? null : roomIn(context) }]
+      }
+      if (!of) return chats.bots(a).flatMap((b) => one(b.id, b.chat))
+      if ("chat" in of) return one(chats.get(a, of.chat).bot, of.chat)
+      return models.find(a, of.to) ? chats.asNew(a, of.to, (chat) => one(null, chat)) : []
     },
     /** Ends an answer where it is. One that has ended stays as it is, so that a stop that came late does no harm to the next. */
     stop(a: Access, chat: string, message: string): Message {

@@ -4,7 +4,7 @@ import fs from "node:fs"
 import { pathToFileURL } from "node:url"
 
 /** `decoder`: FFmpeg for WebAssembly, its two files. `to`: gets the sound, 16,000 numbers of two bytes for each second, or the stills, one JPEG after the other. `noRoom`: what it ends with when the disk is full. */
-export type Opens = { noRoom: number; decoder: { code: string; program: string }; from: string; to: string } & ({ /** From here on, and no more than so much. */ start: number; seconds: number } | { stills: { /** The longer side of one. */ side: number; /** How many points all of them have together. */ points: number } })
+export type Opens = { noRoom: number; decoder: { code: string; program: string }; from: string; to: string } & ({ /** From here on, and no more than so much. */ start: number; seconds: number } | { stills: { /** The longer side of one. */ side: number; /** How many points all of them have together. */ points: number; /** These moments and no others, in seconds. Several come side by side in one picture, each this large. */ at?: number[] } })
 /** One of them. `at`: in seconds. `size`: its bytes. */
 export type Still = { at: number; wide: number; high: number; size: number }
 
@@ -62,15 +62,16 @@ function sound(start: number, seconds: number): void {
 }
 
 /** One a second as far as there is room, and spread evenly over a longer one. */
-function stills({ side, points }: { side: number; points: number }): void {
+function stills({ side, points, at: asked }: { side: number; points: number; at?: number[] }): void {
   const seconds = (m: string, of: RegExp) => { const t = of.exec(m); return t ? Number(t[1]) * 3600 + Number(t[2]) * 60 + Number(t[3]) : undefined }
   /** One picture of that moment. False: there is none. */
-  function still(at: number): Still | false {
+  function still(at: number, keep?: string): Still | false {
     let size: [number, number] | undefined
     heard = (m) => { const s = /Video: mjpeg.*?, (\d+)x(\d+)/.exec(m); if (s) size = [Number(s[1]), Number(s[2])] }
     const box = `scale='if(gte(iw,ih),min(${side},iw),-2)':'if(gte(iw,ih),-2,min(${side},ih))'`
     if (decoder.exec("-nostdin", "-ss", at.toFixed(2), "-i", "/in", "-map", "0:v:0", "-frames:v", "1", "-vf", box, "-pix_fmt", "yuvj420p", "-q:v", "5", "-f", "mjpeg", "-y", "/still") !== 0 || !size) return false
     const data = decoder.FS.readFile("/still")
+    if (keep) { decoder.exec("-nostdin", "-f", "mjpeg", "-i", "/still", "-c", "copy", "-f", "mjpeg", "-y", keep); return { at, wide: size[0], high: size[1], size: 0 } }
     decoder.FS.unlink("/still")
     if (!data.length) return false
     write(out, data)
@@ -82,6 +83,21 @@ function stills({ side, points }: { side: number; points: number }): void {
   if (!long) { // what a browser recorded doesn't say it
     heard = (m) => { long = seconds(m, /time=(\d+):(\d+):([\d.]+)/) ?? long }
     decoder.exec("-nostdin", "-i", "/in", "-map", "0:v:0", "-c", "copy", "-f", "null", "-")
+  }
+  if (asked) {
+    const across = asked.length > 1 ? 3 : 1, there: Still[] = []
+    for (const at of asked) { const s = at < (long || Infinity) && still(at, across > 1 ? `/s${there.length}` : undefined); if (s) there.push(s) }
+    if (across === 1) for (const s of there) say(s)
+    else if (there.length) {
+      heard = () => {}
+      const high = Math.ceil(there.length / across)
+      decoder.exec("-nostdin", "-f", "image2", "-c:v", "mjpeg", "-i", "/s%d", "-vf", `tile=${across}x${high}:padding=4`, "-frames:v", "1", "-pix_fmt", "yuvj420p", "-q:v", "5", "-f", "mjpeg", "-y", "/all")
+      const data = decoder.FS.readFile("/all"), { wide, high: tall } = there[0]!
+      fs.writeSync(out, data)
+      for (const [i, s] of there.entries()) say({ ...s, wide: wide * across + 4 * (across - 1), high: tall * high + 4 * (high - 1), size: i ? 0 : data.length })
+    }
+    say({ ok: true, long })
+    return
   }
   const all = long || 1, first = still(Math.min(0.5, all / 2)) || still(0) // the only one of a short video can be its first
   if (!first) { say({ ok: false }); return }

@@ -8,6 +8,8 @@ import { checkAddress } from "./loop.ts"
 
 /** This can't be done here, and nothing happened. Its message is for people. */
 export class CantDo extends Error {}
+/** There can be no box on this computer, so no command in one runs here either. */
+export class NoBox extends CantDo {}
 /** `part` resolves when the server took it. It fails if nobody wants it anymore. */
 export type Doing = (space: string, what: unknown, how: { signal: AbortSignal; part(x: unknown): Promise<void> }) => Promise<unknown>
 

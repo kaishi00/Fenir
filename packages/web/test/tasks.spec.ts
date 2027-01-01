@@ -273,7 +273,7 @@ test("one is started for the chat where it was written, also from a page without
   await button(page, "New task").click()
   await page.getByLabel("What Fenir should do").fill("Find a week in Portugal")
   if (test.info().project.name !== "phone") { // there the panel closes with the chat
-    await page.evaluate(() => { history.pushState(null, "", "/chat/chat-1"); dispatchEvent(new PopStateEvent("popstate")) })
+    await page.evaluate(() => { history.pushState(history.state, "", "/chat/chat-1"); dispatchEvent(new PopStateEvent("popstate")) })
     await expect(page).toHaveURL(/chat-1$/)
   }
   await button(page, "Start").click()

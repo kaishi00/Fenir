@@ -9,6 +9,7 @@ import fs from "node:fs"
 import type net from "node:net"
 import os from "node:os"
 import path from "node:path"
+import { setTimeout as pause } from "node:timers/promises"
 import { openHome, openWayOut } from "@fenir/home"
 import { isId, list, object, parsePortion, text, usualPortion, type Fields } from "@fenir/protocol"
 import { CantDo, type Doing } from "./asks.ts"
@@ -49,7 +50,8 @@ export function take(from: string, to: string, most = Infinity): void {
 }
 
 /** `dir`: the runner's folder. `shared`: people who aren't its owner use this computer too. They have no folders here, and what they reach is the internet alone. */
-export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) {
+/** `pauseMs`: how long it waits at first before it asks GitHub again to merge. */
+export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pauseMs?: number }) {
   const desks = openDesks({ ...o, portion: () => portion }), closing = new AbortController(), locks = new Map<string, Promise<unknown>>()
   /** How much one of them may fill here at once. Fenir's owner has the whole disk. */
   const most = () => (o.shared && portion.disk !== null ? portion.disk * 1e9 : Infinity)
@@ -151,12 +153,51 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
     return fs.existsSync(note) && fs.existsSync(work) ? JSON.parse(fs.readFileSync(note, "utf8")) : undefined
   }
 
-  /** The copy with this number, made once. `begin`: from what the task had saved, or "new" from the newest state. */
+  /** What two states are together, or the files that both changed in the same places. Only the store knows of it. */
+  async function together(at: string, a: string, b: string, words: string, how: Signal): Promise<{ to: string } | { files: string[] }> {
+    if (await inside(at, b, a, how)) return { to: a }
+    if (await inside(at, a, b, how)) return { to: b }
+    try {
+      const [tree] = (await git(["-C", at, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", a, b], how)).split("\0")
+      return { to: (await git(["-C", at, "commit-tree", tree!.trim(), "-p", a, "-p", b, "-m", words], { ...how, set: nobody })).trim() }
+    } catch (e) {
+      if (!(e instanceof Failed) || e.code !== 1) throw e
+      return { files: [...new Set(e.out.split("\0").slice(1).filter(Boolean))] }
+    }
+  }
+  /** Other tasks in this repository, as the server names them. `at`: one state of it, if not its newest. `in`: the state that came in, if one did. */
+  type Other = { chat: string; branch: string; at?: string; in?: string }
+  const othersOf = (x: unknown): Other[] => list(x ?? [], "others", (one) => { const t = object(one, "other"); return { chat: isId(t.chat) ? t.chat : text(undefined, "chat"), branch: branchOf(t.branch), ...(t.at === undefined ? {} : { at: commitOf(t.at) }), ...(t.in === undefined ? {} : { in: commitOf(t.in) }) } })
+
+  /** What a new copy begins with: what those tasks did, in this order, on the newest state. What doesn't go together with those before it is left out, and `files` says where. */
+  async function begins(space: string, r: Repository, at: string, tip: string, all: Other[], how: Signal): Promise<{ now: string; from: { chat: string | null; files: string[] }[]; there: { branch: string; now: string }[] }> {
+    const from: { chat: string | null; files: string[] }[] = [], there: { branch: string; now: string }[] = []
+    let now: string | undefined, came = false
+    for (const o of all) {
+      const its = o.at ?? (await save(space, r, o.chat, how))?.now
+      if (!its || await has(at, its, how) === undefined) continue
+      if (its === o.in || await inside(at, its, tip, how)) { came = true; continue }
+      there.push({ branch: o.branch, now: its })
+      const both = now === undefined ? { to: its } : await together(at, now, its, `Take in ${o.branch}`, how)
+      if ("to" in both) now = both.to
+      from.push({ chat: o.chat, files: "to" in both ? [] : both.files })
+    }
+    if (now === undefined) return { now: tip, from, there }
+    // What came in is only there with the newest state.
+    const both = came ? await together(at, now, tip, `Take in ${r.base}`, how) : { to: now }
+    if ("files" in both) from.push({ chat: null, files: both.files })
+    return { now: "to" in both ? both.to : now, from, there }
+  }
+
+  /** The copy with this number, made once. `begin`: from what the task had saved, or "new" from the newest state, with what the tasks in `from` did. */
   async function make(space: string, r: Repository, chat: string, w: Fields, how: Signal): Promise<object> {
     const nr = Number(w.nr), branch = branchOf(w.branch), { job, work, note } = copyOf(space, chat), before = there(space, chat)
     if (before?.nr === nr) return before
     const at = await store(space, r, how), tip = await alone(at, () => refresh(at, r, how)), saved = `refs/tasks/${chat}`
-    let head = tip, now = tip
+    const others = othersOf(w.from), first = w.begin === "saved" ? undefined : await begins(space, r, at, tip, others, how)
+    let head = first?.now ?? tip, now = head
+    const beside = first?.there ?? []
+    if (!first) for (const t of others) { const its = t.at ?? await has(at, `refs/tasks/${t.chat}/now`, how); if (its && await has(at, its, how)) beside.push({ branch: t.branch, now: its }) }
     if (w.begin === "saved") {
       const was = { head: await has(at, `${saved}/head`, how), now: await has(at, `${saved}/now`, how) }
       // If all of it came in meanwhile, it goes on from there.
@@ -177,7 +218,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
     const fresh = path.join(job, `new-${randomBytes(6).toString("hex")}`)
     // Everything, and no file is shared with the store: what is changed in a copy stays in it.
     await git(["init", "-q", "--template=", "--", fresh], how)
-    await git(["-C", fresh, "fetch", "-q", "--no-tags", "--no-write-fetch-head", at, "+refs/base/*:refs/remotes/origin/*", `+${now}:refs/fenir/now`, `+${head}:refs/fenir/head`], { ...how, reach: ["file"], set: ["uploadpack.allowAnySHA1InWant=true"] })
+    await git(["-C", fresh, "fetch", "-q", "--no-tags", "--no-write-fetch-head", at, "+refs/base/*:refs/remotes/origin/*", `+${now}:refs/fenir/now`, `+${head}:refs/fenir/head`, ...beside.map((t) => `+${t.now}:refs/remotes/${t.branch}`)], { ...how, reach: ["file"], set: ["uploadpack.allowAnySHA1InWant=true"] })
     const name = r.folder ? await maybe(near(folderOf(r.folder), ["config", "user.name"], how)) : await maybe(git(["config", "--global", "user.name"], { ...how, own: true }))
     const email = r.folder ? await maybe(near(folderOf(r.folder), ["config", "user.email"], how)) : await maybe(git(["config", "--global", "user.email"], { ...how, own: true }))
     const to = await pushesTo(r, how), set = async (k: string, v: string) => { await git(["-C", fresh, "config", k, v], how) }
@@ -190,7 +231,8 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
     // Its files are only written in the box, so nothing that Git does for them happens out here.
     await desks.ask(space, chat, { do: "begin", branch, head, now }, how.signal)
     for (const x of extra) await desks.ask(space, chat, { do: "put", path: x.to, bytes: fs.readFileSync(x.from).toString("base64") }, how.signal)
-    const made = { nr, branch, head }
+    if (first) await git(["-C", at, "update-ref", `${saved}/from`, head], how)
+    const made = { nr, branch, head, ...(first?.from.length ? { from: first.from } : {}) }
     writeDurable(note, JSON.stringify(made))
     return made
   }
@@ -254,12 +296,11 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
     const tip = await alone(at, () => refresh(at, r, how))
     if (await inside(at, now, tip, how)) return { to: tip, done: true }
     if (await inside(at, tip, now, how)) return { to: now, done: false }
-    const tree = await git(["-C", at, "merge-tree", "--write-tree", "--name-only", "--no-messages", tip, now], how).catch((e) => {
-      if (e instanceof Failed && e.code === 1) throw new CantDo(`${r.base} was changed meanwhile in the same places. The task has to take in its newest state first`)
-      throw e
-    })
-    return { to: (await git(["-C", at, "commit-tree", tree.trim().split("\n")[0]!, "-p", tip, "-p", now, "-m", title], { ...how, set: nobody })).trim(), done: false }
+    const both = await together(at, tip, now, title, how)
+    if ("files" in both) throw new CantDo(inTheWay(r, both.files))
+    return { to: both.to, done: false }
   }
+  const inTheWay = (r: Repository, files: string[]) => `${r.base} was changed meanwhile in the same places: ${files.slice(0, 20).join(", ")}${files.length > 20 ? ` and ${files.length - 20} more` : ""}. The task has to take in its newest state first`
 
   /** Into the branch it began from, in the person's folder. Asked again, it finds that it is there. */
   async function bring(space: string, r: Repository, w: Fields, how: Signal): Promise<object> {
@@ -325,6 +366,8 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
     const all = JSON.parse(await gh(["pr", "list", "--repo", slug, "--head", branch, "--state", "all", "--limit", "10", "--json", "url,number,state,headRefOid"], { ...how, cwd: cwd(), ms: 60_000 })) as Pull[]
     return all.find((p) => p.state === "OPEN") ?? all.find((p) => p.state === "MERGED")
   }
+  /** Whether it can be merged, as GitHub says: MERGEABLE, CONFLICTING, or UNKNOWN while it finds out. */
+  const mergeable = async (slug: string, number: number, how: Signal) => (JSON.parse(await gh(["pr", "view", String(number), "--repo", slug, "--json", "mergeable"], { ...how, cwd: cwd(), ms: 60_000 })) as { mergeable: string }).mergeable
   async function pull(space: string, r: Repository, w: Fields, how: Signal): Promise<object> {
     const { to, branch } = await push(space, r, w, how), slug = onGithub(to)
     if (!slug) return { to, branch, url: null }
@@ -340,6 +383,13 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
     const made = await pulls(slug, branch, how)
     return { to, branch, url: made?.url ?? null, ...(made ? { number: made.number } : { by }) }
   }
+  /** Looks whether it still goes together with what is there now. Throws with the files if not. */
+  async function goesIn(space: string, r: Repository, to: string, now: string, how: Signal): Promise<void> {
+    const at = await store(space, r, how), ref = `refs/far/${r.base}`
+    try { await alone(at, () => far(["-C", at, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--", to, `+refs/heads/${r.base}:${ref}`], to, { ...how, ms: 60_000 })) } catch (e) { how.signal?.throwIfAborted(); if (e instanceof Failed || (e as Error).name === "TimeoutError") return; throw e } // GitHub looks too
+    const both = await together(at, ref, now, "Tried", how)
+    if ("files" in both) throw new CantDo(inTheWay(r, both.files))
+  }
   /** The pull request of this branch, if what was looked at is still all that is in it. */
   async function merge(space: string, r: Repository, w: Fields, how: Signal): Promise<object> {
     if (o.shared) throw new CantDo("Only Fenir's owner can merge from here")
@@ -348,30 +398,64 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
     const there = await pulls(slug, branch, how)
     if (!there) throw new CantDo("There is no pull request for this branch yet")
     if (there.headRefOid !== now) throw new CantDo("The pull request doesn't have the newest changes. Push them first")
-    for (const kind of there.state === "MERGED" ? [] : ["--squash", "--merge", "--rebase"]) try {
-      await gh(["pr", "merge", String(there.number), "--repo", slug, kind, "--match-head-commit", now], { ...how, cwd: cwd(), ms: 120_000 })
+    const kinds = there.state === "MERGED" ? [] : ["--squash", "--merge", "--rebase"]
+    if (kinds.length) await goesIn(space, r, to!, now, how)
+    for (let n = 0, waited = 0, could = false; n < kinds.length;) try {
+      await gh(["pr", "merge", String(there.number), "--repo", slug, kinds[n]!, "--match-head-commit", now], { ...how, cwd: cwd(), ms: 120_000 })
       break
     } catch (e) {
       if (!(e instanceof Failed)) throw e
       if ((await pulls(slug, branch, how))?.state === "MERGED") break
-      if (kind === "--rebase" || !/not allowed|not enabled/i.test(e.said)) throw new CantDo(`GitHub doesn't merge it: ${e.message}`)
+      // Another one came in just before, or GitHub hasn't looked at this one again yet. That passes by itself, and until it does nothing was merged. A Stop ends it.
+      let again = /base branch was modified/i.test(e.said)
+      if (!again && /not mergeable/i.test(e.said)) {
+        const now = await mergeable(slug, there.number, how)
+        again = now === "UNKNOWN" || (now === "MERGEABLE" && !could) // it can have found out just now. If not, a rule of the repository is against it
+        could = now === "MERGEABLE"
+      }
+      if (again) { await pause(Math.min(30, ++waited) * (o.pauseMs ?? 1000), undefined, { signal: how.signal }); await goesIn(space, r, to!, now, how); continue }
+      if (kinds[++n] === undefined || !/not allowed|not enabled/i.test(e.said)) throw new CantDo(`GitHub doesn't merge it: ${e.message}`)
     }
     return { url: there.url, number: there.number, into: r.base }
   }
 
-  /** Hands a copy the newest state of the branch that it began from. */
-  async function update(space: string, r: Repository, chat: string, how: Signal): Promise<object> {
-    const at = await store(space, r, how), file = `in-${randomBytes(6).toString("hex")}`
+  /**
+   * Whether the changes of one task go together with those of others. Nothing but the store knows of it, and no copy changes.
+   * `live`: one that is at work, so what it has now counts, and not what was last taken over.
+   */
+  async function compare(space: string, r: Repository, chat: string, w: Fields, how: Signal): Promise<object> {
+    const at = await store(space, r, how), mine = await save(space, r, chat, how), base = await has(at, `refs/base/${r.base}`, how), all: object[] = []
+    for (const x of list(w.with, "with", (one) => object(one, "one"))) {
+      const other = isId(x.chat) ? x.chat : text(undefined, "chat"), ref = `refs/tasks/${other}`
+      if (x.live === true) await save(space, r, other, how).catch((e) => { if (!(e instanceof CantDo)) throw e })
+      const now = await has(at, `${ref}/now`, how)
+      // It changed nothing, or all of it came in.
+      if (!now || now === await has(at, `${ref}/from`, how) || (base && await inside(at, now, base, how))) continue
+      const both = mine ? await together(at, mine.now, now, "Tried", how) : { files: [] }
+      all.push({ chat: other, now, inside: mine !== undefined && await inside(at, now, mine.now, how), files: "files" in both ? both.files : [] })
+    }
+    return { now: mine?.now ?? null, all }
+  }
+
+  /** Hands a copy the newest state of the branch that it began from, and what the tasks in `also` have. */
+  async function update(space: string, r: Repository, chat: string, w: Fields, how: Signal): Promise<object> {
+    const at = await store(space, r, how), file = `in-${randomBytes(6).toString("hex")}`, others = othersOf(w.also), refs = `refs/with/${chat}`, here: Other[] = []
     await alone(at, () => refresh(at, r, how))
+    for (const old of (await git(["-C", at, "for-each-ref", "--format=%(refname)", refs], how)).split("\n").filter(Boolean)) await git(["-C", at, "update-ref", "-d", old], how)
+    for (const t of others) {
+      const now = (await save(space, r, t.chat, how))?.now
+      if (now) { await git(["-C", at, "update-ref", `${refs}/${t.branch}`, now], how); here.push(t) }
+    }
     // Written in the box as well, so that a name planted there leads nowhere.
     const bundle = path.join(path.dirname(at), file)
     try {
       const known = there(space, chat)?.head
-      const size = await git(["-C", at, "bundle", "create", "-q", bundle, `refs/base/${r.base}`, ...(known ? ["--not", known] : [])], how).then(() => fs.statSync(bundle).size, () => 0)
-      if (!size) return { behind: 0 }
+      const size = await git(["-C", at, "bundle", "create", "-q", bundle, `refs/base/${r.base}`, ...here.map((t) => `${refs}/${t.branch}`), ...(known ? ["--not", known] : [])], how).then(() => fs.statSync(bundle).size, () => 0)
+      if (!size) return { behind: 0, also: here.map((t) => ({ chat: t.chat, behind: 0 })) }
       const fd = fs.openSync(bundle, "r"), part = Buffer.alloc(1 << 20)
       try { for (let n; (n = fs.readSync(fd, part, 0, part.length, null)) > 0;) await desks.ask(space, chat, { do: "add", file, bytes: part.subarray(0, n).toString("base64") }, how.signal) } finally { fs.closeSync(fd) }
-      return await desks.ask(space, chat, { do: "update", file, base: r.base }, how.signal) as object
+      const x = object(await desks.ask(space, chat, { do: "update", file, base: r.base, refs, also: here.map((t) => t.branch) }, how.signal), "update")
+      return { behind: x.behind, also: list(x.also, "also", Number).map((behind, i) => ({ chat: here[i]!.chat, behind })) }
     } finally { fs.rmSync(bundle, { force: true }) }
   }
 
@@ -390,7 +474,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
     for (const name of names(stores)) {
       const at = path.join(stores, name), r = all.find((x) => `${x.id}.git` === name)
       if (!r) { if (name.endsWith(".git")) await alone(at, async () => fs.rmSync(at, { recursive: true, force: true, maxRetries: 5 })); continue }
-      for (const ref of (await git(["-C", at, "for-each-ref", "--format=%(refname)", "refs/tasks", "refs/in"], how)).split("\n").filter(Boolean)) if (!r.chats.includes(ref.split("/")[2]!)) await git(["-C", at, "update-ref", "-d", ref], how)
+      for (const ref of (await git(["-C", at, "for-each-ref", "--format=%(refname)", "refs/tasks", "refs/in", "refs/with"], how)).split("\n").filter(Boolean)) if (!r.chats.includes(ref.split("/")[2]!)) await git(["-C", at, "update-ref", "-d", ref], how)
     }
     return {}
   }
@@ -415,7 +499,8 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
         case "make": return await alone(`${space}/${chat}`, () => make(space, r, chat, w, how))
         case "save": return await save(space, r, chat, how) ?? null
         case "changes": return await changes(space, r, chat, how)
-        case "update": return await update(space, r, chat, how)
+        case "update": return await update(space, r, chat, w, how)
+        case "compare": return await compare(space, r, chat, w, how)
         case "file": {
           const x = object(w.file, "file")
           if (!["read", "write", "edit", "search"].includes(x.do as string)) throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")
@@ -427,5 +512,5 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number }) 
       }
     } finally { running-- }
   }
-  return { doing, clear, busy: () => running > 0 || desks.busy(), async close(): Promise<void> { closing.abort(); await desks.close() } }
+  return { doing, clear, desks, busy: () => running > 0 || desks.busy(), async close(): Promise<void> { closing.abort(); await desks.close() } }
 }
