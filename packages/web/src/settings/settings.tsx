@@ -19,11 +19,12 @@ import { People } from "./people.tsx"
 import { Repositories } from "./repositories.tsx"
 import { lastDays, TokensPage } from "./tokens.tsx"
 import { both, inShort } from "./totals.ts"
+import { UpdatesPage } from "./updates.tsx"
 import { WebPage } from "./web.tsx"
 
 const tabs = places.find((p) => p.id === "settings")!.tabs
 type Id = (typeof tabs)[number]["id"]
-const pages: Record<Id, (p: { me: Me }) => ReactNode> = { about: AboutYou, account: Account, notify: Notify, look: LookPage, writing: Writing, models: ModelsPage, web: WebPage, repositories: Repositories, tokens: TokensPage, people: People }
+const pages: Record<Id, (p: { me: Me }) => ReactNode> = { about: AboutYou, account: Account, notify: Notify, look: LookPage, writing: Writing, models: ModelsPage, web: WebPage, repositories: Repositories, tokens: TokensPage, people: People, updates: UpdatesPage }
 
 /** Whether only one of the two fits, which the styles decide at the same width. */
 function useNarrow(of: React.RefObject<HTMLElement | null>): boolean {
@@ -89,6 +90,7 @@ const values: Partial<Record<Id, () => ReactNode>> = {
     if (!most) return null // nothing, or nothing that a provider counted, which is no zero
     return <><i className="spark-line">{days.map((n, i) => <i key={i} style={n ? { height: `${n / most * 100}%` } : { visibility: "hidden" }} />)}</i>{inShort(days.reduce((a, b) => a + b))}</>
   },
+  updates: () => { const s = useList("newer"); return s && (s.owner?.newest ? say("{version} is ready", { version: s.owner.newest }) : s.version) },
   people: () => { const all = useList("people"); return all && (all.length > 4 ? all.length : <i className="initials">{all.map((p) => <span key={p.id} className="person" data-letter={[...p.name][0]} />)}</i>) },
 }
 const services: Record<Web["service"], string> = { parallel: "Parallel", searxng: "SearXNG" }

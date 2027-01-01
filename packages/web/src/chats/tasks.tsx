@@ -6,13 +6,13 @@ import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
 import { newId } from "../ids.ts"
 import { rise } from "../motion.ts"
-import { linkTo } from "../places.ts"
 import { Sign, taskSays, useDoing } from "../status.tsx"
 import { useList } from "../settings/lists.ts"
-import { panels, resize } from "../frame/panels.ts"
+import { linkToTask, openChanges, panels, resize } from "../frame/panels.ts"
+import { place } from "../places.ts"
 import { useStore } from "../store.ts"
 import { line } from "./connection.ts"
-import { openChanges, worksInCode } from "./code.tsx"
+import { worksInCode } from "./code.tsx"
 import { limitAll, moreTasks, tasks as load, taskPages, type Limits } from "./load.ts"
 import { plain } from "./split.ts"
 import { fits, Menu } from "./menu.tsx"
@@ -51,7 +51,7 @@ function useAsk() {
 /** One task. */
 export function TaskRow({ chat, here = false }: { chat: Has; here?: boolean }) {
   const now = useDoing(chat.id), s = now.doing === "idle" ? taskSays(chat.task) : now, words = plain(chat.task.last ?? "") || (isOpen(chat) ? plain(chat.task.goal.slice(0, 200)) : "")
-  return <li><a {...linkTo({ id: "chat", chat: chat.id })} {...(here ? { "aria-current": "page" as const, "data-here": "" } : {})}>
+  return <li><a {...linkToTask(chat.id)} {...(here ? { "aria-current": "page" as const, "data-here": "" } : {})}>
     <Sign of={s.doing} /><b>{chat.title}</b>
     <span className="status" data-s={s.doing}>{s.words}{!isOpen(chat) && <span className="when">{dayOf(chat.active, true)}</span>}</span>
     <span className="last muted">{words}</span>
@@ -151,14 +151,14 @@ const isFull = (t: { most: number | null; used: number }) => t.most !== null && 
 const useHelped = (task: string) => useStore(app, (a) => Object.values(a.data.chats).some((c) => c.task?.from === task))
 /** In a task, above the box to write in: what it is doing and what it needs. */
 export function TaskLine({ chat }: { chat: Has }) {
-  const { task: t } = chat, now = useDoing(chat.id), s = t.ended === null && now.doing !== "idle" ? now : taskSays(t), { busy, problem, ask } = useAsk(), page = useStore(taskPages, (p) => p[chat.bot]), files = useStore(app, (a) => waitsFor(messagesIn(a, chat.id)) > 0), sees = useStore(panels, (p) => p.open === "changes")
+  const { task: t } = chat, at = useStore(place), now = useDoing(chat.id), s = t.ended === null && now.doing !== "idle" ? now : taskSays(t), { busy, problem, ask } = useAsk(), page = useStore(taskPages, (p) => p[chat.bot]), files = useStore(app, (a) => waitsFor(messagesIn(a, chat.id)) > 0), sees = useStore(panels, (p) => p.open === "changes" && p.task === undefined && at.id === "chat" && at.chat === chat.id)
   const own = t.most, full = t.state === "waiting" && isFull(t), helped = useHelped(chat.id), lead = useStore(app, (a) => a.data.chats[t.from]?.task), ofLead = t.why === "limit" && !full && !!lead && isFull(lead), together = t.why === "limit" && !full && !ofLead, others = useStore(app, (a) => (t.waits ?? []).map((id) => a.data.chats[id]).map((c) => (c ? `“${c.title}”` : "another one")).join(", "))
   const says = t.state === "queued" ? files ? "It begins once its files are here." : `It begins when another one is finished.${page ? ` ${page.limits.atOnce} run at once.` : ""}`
     : t.state === "waiting" ? (t.why === "person" ? "Write to it, and it goes on." : t.why === "approval" ? "It asked something above, and goes on when you answer." : full ? `It has used ${many(t.used)} tokens${helped ? " with its helpers" : ""}, and may use ${many(own ?? t.used)}.` : t.why === "others" ? t.begun ? `It goes on once it has heard from these: ${others}.` : `It begins once these have ended: ${others}.` : ofLead ? "The task that it helps has used all that it may use. You can allow more there." : together ? "The tasks for this have used all that they may use together. You can allow more in the chat it belongs to." : t.why === "model" ? `Its model can’t be used now.${t.until && t.until > Date.now() ? ` It tries again at ${timeOf(t.until)}.` : ""}` : "Fenir stopped twice in the same step. Write to it, and it tries again.")
       : t.state === "stopped" ? "It goes on only if you write to it." : t.state === "partly" && t.why === "unsaid" ? "It ended without saying whether all of it is done." : t.why === "before" ? "It never began, because one that it needed isn’t done." : ""
   return <div className="task-line"><p role="status"><span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>{says && <span className="small muted">{says}</span>}</p>
     <div className="buttons">
-      {worksInCode(chat) && <button type="button" className="button" data-panel="changes" aria-expanded={sees} onClick={() => (sees ? resize({ open: "" }, false) : openChanges())}>Changes</button>}
+      {worksInCode(chat) && <button type="button" className="button" data-panel="changes" aria-expanded={sees} onClick={() => (sees ? resize({ open: "" }, false) : openChanges(chat.id))}>Changes</button>}
       {t.why === "others" && <button type="button" className="button" aria-disabled={!!busy} onClick={() => void ask("begin", () => askMine("POST", `/v1/tasks/${chat.id}/begin`))}>{t.begun ? busy === "begin" ? "Going on" : "Go on without them" : busy === "begin" ? "Beginning" : "Begin now"}</button>}
       {full && own !== null && <><button type="button" className="button first" aria-disabled={!!busy} onClick={() => void ask("more", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most: Math.max(own, t.used) + more }))}>{busy === "more" ? "Allowing" : `Allow ${many(more)} more`}</button>
         <button type="button" className="button" aria-disabled={!!busy} onClick={() => void ask("all", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most: null }))}>{busy === "all" ? "Allowing" : "No limit"}</button></>}

@@ -1,6 +1,9 @@
 // What a task changed in a repository, and what the person does with it.
+import type { Page } from "@playwright/test"
 import { button, expect, problem, test } from "./app.ts"
 import { coding, kitchen, now } from "./coding.ts"
+
+const onPhone = (page: Page) => page.viewportSize()!.width <= 760
 
 test("what a task changed is there file by file, and only what is opened is asked for", { tag: "@code.good" }, async ({ page, open }) => {
   const s = await coding(page, open), asked: string[] = []
@@ -71,6 +74,41 @@ test("an answer says which files it changed, and a push waits for a yes that say
   await expect(button(card, "Always for this repository")).toBeVisible()
   await button(card, "See the changes").click()
   await expect(s.panel).toBeVisible()
+})
+
+test("in the panel beside a chat, what a task changed takes the task's place, and leads back to it", { tag: "@code.good" }, async ({ page, open }) => {
+  test.skip(onPhone(page), "a phone shows it as a page")
+  const s = await coding(page, open, { path: "/chat/chat-2" }), side = page.getByRole("complementary", { name: "Task" })
+  await page.getByRole("link", { name: "Open the task" }).first().click()
+  await button(side, "Changes").click()
+  await expect(s.panel.getByRole("button", { name: /^tea\.ts/ })).toBeVisible()
+  await expect(page).toHaveURL(/\/chat\/chat-2$/)
+  const back = s.panel.getByRole("button", { name: /^Back to/ })
+  await expect(back).toBeFocused()
+  await back.press("Enter")
+  await expect(side.getByLabel(/^Message to the task/)).toBeFocused() // as when it opens
+  await button(side, "Changes").press("Enter")
+  await button(s.panel, "Close the changes").click()
+  await expect(s.panel).toHaveCount(0)
+  await expect(page.getByRole("link", { name: "Open the task" }).first()).toBeFocused()
+  // It stays beside the chat while another page is open, and beside the task once that is the page.
+  await page.getByRole("link", { name: "Open the task" }).first().click()
+  await button(side, "Changes").click()
+  await page.evaluate(() => { history.pushState(null, "", "/chat/chat-3"); dispatchEvent(new PopStateEvent("popstate")) })
+  await expect(button(page, "Changes")).toHaveAttribute("aria-expanded", "true")
+  await expect(s.panel.getByRole("button", { name: /^tea\.ts/ })).toBeVisible()
+  await expect(back).toHaveCount(0)
+})
+
+test("a push that waits on Home leads to the task, with what it changed beside it", { tag: "@code.push" }, async ({ page, open }) => {
+  const s = await coding(page, open, { path: "/" })
+  const chat = await page.evaluate(async () => (await (await fetch("/v1/tasks?bot=bot-1")).json()).tasks.find((c: { id: string }) => c.id === "chat-3"))
+  s.tell({ kind: "chat", chat: { ...chat, n: 9000, doing: "asks", task: { ...chat.task, state: "waiting", why: "approval", ended: null } } } as never)
+  await s.did([{ kind: "approval", id: "approval-1", of: "push", value: kitchen.remote!, title: "Fenir wants to push its changes to kitchen.", command: "Offer more tea", may: ["once"], answer: "open" }], true)
+  await page.getByRole("button", { name: "See the changes" }).click()
+  await expect(page).toHaveURL(/\/chat\/chat-3$/)
+  await expect(s.panel.getByRole("button", { name: /^tea\.ts/ })).toBeVisible()
+  await expect(s.panel.getByRole("button", { name: /^Back to/ })).toHaveCount(0)
 })
 
 test("a bot that wants to add a repository shows its whole address, and says what a yes means", { tag: "@code.add" }, async ({ page, open }) => {

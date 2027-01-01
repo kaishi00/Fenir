@@ -1,11 +1,12 @@
 // How wide the panels are, and whether the list is collapsed. Each device keeps its own.
 import { useSyncExternalStore } from "react"
 import { app, chatIn } from "../chats/state.ts"
-import { place } from "../places.ts"
+import { onPhone } from "../motion.ts"
+import { go, linkTo, place } from "../places.ts"
 import { kept, store } from "../store.ts"
 
-/** `list`, `about`, `browser` and `changes`: 0 for the normal width. `open`: what stands beside a chat: what is known about it, its bot's tasks, its bot's browser, or what a task changed. */
-export type Panels = { list: number; /** The person opened it where it had folded for a panel. That holds until the panel is closed or another opens. */ held?: boolean; collapsed: boolean; about: number; browser: number; changes: number; open: "" | "profile" | "tasks" | "browser" | "changes" }
+/** `list`, `about`, `browser`, `changes` and `beside`: 0 for the normal width. `open`: what stands beside a chat: what is known about it, its bot's tasks, its bot's browser, or what a task changed. Or one task, which stands beside any page, as do its changes where they took its place: then `task` says which. */
+export type Panels = { list: number; /** The person opened it where it had folded for a panel. That holds until the panel is closed or another opens. */ held?: boolean; collapsed: boolean; about: number; browser: number; changes: number; beside: number; open: "" | "profile" | "tasks" | "browser" | "changes" | "task"; task?: string | undefined }
 export const narrowest = 208, strip = 88
 export const widest = () => Math.max(narrowest, innerWidth - 560)
 const normal = () => (innerWidth <= 1080 ? 220 : 252)
@@ -13,25 +14,27 @@ const normal = () => (innerWidth <= 1080 ? 220 : 252)
 function read(): Panels {
   try {
     const x = JSON.parse(kept.get("fenir.panels")!)
-    return { list: Number.isFinite(x.list) ? x.list : 0, collapsed: x.collapsed === true, about: Number.isFinite(x.about) ? x.about : 0, browser: Number.isFinite(x.browser) ? x.browser : 0, changes: Number.isFinite(x.changes) ? x.changes : 0, open: "" }
-  } catch { return { list: 0, collapsed: false, about: 0, browser: 0, changes: 0, open: "" } }
+    return { list: Number.isFinite(x.list) ? x.list : 0, collapsed: x.collapsed === true, about: Number.isFinite(x.about) ? x.about : 0, browser: Number.isFinite(x.browser) ? x.browser : 0, changes: Number.isFinite(x.changes) ? x.changes : 0, beside: Number.isFinite(x.beside) ? x.beside : 0, open: "" }
+  } catch { return { list: 0, collapsed: false, about: 0, browser: 0, changes: 0, beside: 0, open: "" } }
 }
 export const panels = store<Panels>(read())
 export const aboutLeast = 260
-/** Which width counts for what is open. */
-export const widthFor = (open: Panels["open"]) => (open === "browser" || open === "changes" ? open : "about")
 /** A chat needs so much. With a panel beside it the panel gives way first, and then the list folds, until there is room again. */
 const chatLeast = 340
-/** Whether the panel is there now. It stays open for the next chat while another page is shown. */
+/** Whether the panel is there now. One that belongs to a chat stays open for the next while another page is shown. */
 export function beside(p: Panels): boolean {
   const now = place.get(), a = app.get(), chat = now.id === "chat" ? chatIn(a, now.chat) : undefined
-  return !!p.open && !!chat && (p.open !== "browser" || !!a.data.bots[chat.bot]?.browser) && (p.open !== "changes" || !!chat.task?.code)
+  if (p.open === "task") return p.task !== undefined && !(now.id === "chat" && now.chat === p.task)
+  if (p.open === "changes") return !!(p.task === undefined ? chat : chatIn(a, p.task))?.task?.code
+  return !!p.open && !!chat && (p.open !== "browser" || !!a.data.bots[chat.bot]?.browser)
 }
 const wide = (p: Panels) => Math.max(narrowest, Math.min(p.list || normal(), widest()))
 export const widthOf = (p: Panels) => (p.collapsed || (!p.held && beside(p) && innerWidth - wide(p) - aboutLeast < chatLeast) ? strip : wide(p))
+/** Which width counts for what is open. */
+export const sized = (p: Panels) => (p.open === "browser" || p.open === "changes" ? p.open : p.open === "task" ? "beside" : "about")
 /** As wide as the chat leaves room for. */
 export const aboutMost = () => Math.max(aboutLeast, innerWidth - widthOf(panels.get()) - chatLeast)
-export const aboutWidth = (p: Panels) => Math.max(aboutLeast, Math.min(p[widthFor(p.open)] || (widthFor(p.open) === "about" ? 340 : Math.round((innerWidth - widthOf(p)) * 0.58)), aboutMost()))
+export const aboutWidth = (p: Panels) => Math.max(aboutLeast, Math.min(p[sized(p)] || (sized(p) === "beside" ? 440 : sized(p) === "about" ? 340 : Math.round((innerWidth - widthOf(p)) * 0.58)), aboutMost()))
 const watch = (of: (p: Panels) => number) => useSyncExternalStore((f) => { addEventListener("resize", f); const off = panels.on(f); return () => { removeEventListener("resize", f); off() } }, () => of(panels.get()))
 export const useAboutWidth = () => watch(aboutWidth)
 /** The width now, which also depends on how wide the window is. */
@@ -39,7 +42,30 @@ export const useListWidth = () => watch(widthOf)
 
 export function resize(p: Partial<Panels>, keep = true): void {
   panels.set({ ...panels.get(), ...(p.open === undefined ? {} : { held: false }), ...p })
-  if (keep) kept.set("fenir.panels", JSON.stringify(panels.get()))
+  if (!keep) return
+  const { task: _, open: __, held: ___, ...widths } = panels.get() // which task it was is nobody's business who comes after
+  kept.set("fenir.panels", JSON.stringify(widths))
+}
+/** What was pressed to open a task, where the focus goes back to. */
+export const opener: { from: Element | null } = { from: null }
+/** Beside what one is looking at, so that it goes on there. On a phone, and where it is the page already, it is the page. */
+export function openTask(task: string, by: Element | null = document.activeElement): void {
+  const now = place.get()
+  if (onPhone() || (now.id === "chat" && now.chat === task)) { go({ id: "chat", chat: task }); return }
+  // What was pressed in the list of tasks goes with it, but not what opened that.
+  if (!by?.closest(".side")) opener.from = by
+  else if (panels.get().open === "tasks") opener.from = document.querySelector('.top [data-panel="tasks"]')
+  resize({ open: "task", task }, false)
+}
+/** What a task changed: beside the task where that is the page, and in the panel in place of the task. From elsewhere, such as Home, the task becomes the page. */
+export function openChanges(task: string): void {
+  const now = place.get(), p = panels.get(), page = now.id === "chat" && now.chat === task, there = !page && p.open === "task" && p.task === task && beside(p)
+  if (!page && !there) go({ id: "chat", chat: task })
+  resize({ open: "changes", task: there ? task : undefined }, false)
+}
+export function linkToTask(task: string): ReturnType<typeof linkTo> {
+  const link = linkTo({ id: "chat", chat: task })
+  return { ...link, onClick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); openTask(task, e.currentTarget) } }
 }
 /** What opens the list, as wide as it was or this wide, also where it folded or would fold by itself. */
 const opens = (list = panels.get().list): Partial<Panels> => { const p = { ...panels.get(), collapsed: false, list }; return { collapsed: false, list, held: p.held || widthOf(p) === strip } }
@@ -47,7 +73,7 @@ export const openList = (list?: number) => resize(opens(list))
 export const turnList = () => (widthOf(panels.get()) === strip ? openList() : resize({ collapsed: true, held: false }))
 /** The panel, to this width. Much narrower than it can be closes it, and then it opens again as wide as it was. */
 export function dragPanel(width: number, before: Panels): void {
-  const p = panels.get(), of = widthFor(p.open)
+  const p = panels.get(), of = sized(p)
   if (width < aboutLeast - 90) resize({ open: "", [of]: before[of] }, false)
   else if (p.open) resize({ [of]: Math.round(Math.max(aboutLeast, Math.min(width, aboutMost()))) }, false)
 }

@@ -6,6 +6,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { isId } from "@fenir/protocol"
+import { endGoingBack } from "./newer/copies.ts"
 import { openSecrets, type Secrets } from "./secrets.ts"
 import { houseSteps, spaceSteps, type Step } from "./tables.ts"
 
@@ -115,6 +116,7 @@ export function openToRead(file: string): Db {
 }
 
 export function openServer(dir: string): Server {
+  endGoingBack(dir)
   fs.mkdirSync(path.join(dir, "spaces"), { recursive: true, mode: 0o700 })
   const secrets = openSecrets(dir)
   const db = open(path.join(dir, "server.db"), houseSteps)
@@ -122,6 +124,7 @@ export function openServer(dir: string): Server {
   /** Checked again at every use, so access that was taken away stops at once. */
   const checks = new WeakMap<Access, () => boolean>()
 
+  const spaceOf = db.prepare("SELECT space FROM people WHERE id = ?")
   const isMember = db.prepare("SELECT 1 FROM members WHERE person = ? AND space = ?")
   const reaches = db.prepare(`
     SELECT p.space AS id FROM runners r JOIN people p ON CASE r.kind WHEN 'household' THEN p.role <> 'owner' ELSE p.id = r.person END
@@ -171,7 +174,7 @@ export function openServer(dir: string): Server {
       return space
     },
     personalSpace(person) {
-      const row = db.prepare("SELECT space FROM people WHERE id = ?").get(person)
+      const row = spaceOf.get(person)
       if (!row) throw new NotFound()
       return row.space as string
     },

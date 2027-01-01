@@ -1,6 +1,6 @@
 // What an app and the server say to each other about chats, and how every app
 // keeps up. Times are milliseconds since 1970.
-import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
+import { isId, bad, id, integer, list, object, oneOf, text } from "./parse.ts"
 import { parseSchedule, type Schedule } from "./schedules.ts"
 
 export type ModelRef = { account: string; model: string }
@@ -80,6 +80,8 @@ export type Bot = {
   personality: string; instructions: string
   /** Null: the first letter of its name. */
   face: Look | null
+  /** Shown in place of its face, if the person gave it one. */
+  picture?: Picture
   /** Whether it may notice by itself what is worth remembering. */
   notices: boolean
   /** Whether it may search the web and open addresses. */
@@ -93,6 +95,11 @@ export type Bot = {
 }
 export const commandLevels = ["off", "contained", "ask", "trusted"] as const
 export type Look = { shape: (typeof shapes)[number]; color: (typeof faceColors)[number] }
+/** A picture of the person's own for a bot. `id`: another one for each picture, so what is kept under it stays right. `moves`: there is also a moving one. */
+export type Picture = { id: string; moves: boolean }
+/** The largest that the still and the moving picture of a bot can be, in bytes. Each device fetches and keeps them for every bot, also over a slow
+ *  connection. The app makes whatever a person picks fit into this, so nobody is refused for it. */
+export const largestStill = 2 ** 19, largestMoving = 2 ** 21
 export const shapes = ["letter", "wolf", "fox", "cat", "owl", "bear", "hare", "fish", "leaf", "flame", "moon", "peak"] as const
 export const faceColors = ["iris", "ice", "blue", "mint", "lime", "amber", "rose", "orchid"] as const
 /** How many characters fit into each. All but the name are paid for in every request. */
@@ -193,8 +200,8 @@ export type MadeText = { source: Writing; text: string; sheets?: MadeSheet[] }
 export type KeptFile = { id: string; name: string; type: string | null; size: number; has: number; created: number; state: (typeof fileStates)[number]; problem?: string; chats: string[]; made?: MadeFile }
 /** A file as its message shows it. "gone": it was deleted, and only its name is left. `wide`, `high`: of a picture, as "/picture" gives it. `part`: how many tokens of it went to a model that can't read on by itself, if not all did. */
 export type AddedFile = { id: string; name: string; type: string | null; size: number; state: (typeof fileStates)[number]; problem?: string; part?: { tokens: number; of: number }; wide?: number; high?: number } | { id: null; name: string; state: "gone" }
-/** How many files fit into a message, how large each can be, and how much of it goes in one piece at most, in bytes. */
-export const mostFiles = 10, largestFile = 25 * 2 ** 20, largestPiece = 2 ** 20
+/** How many files fit into a message, how large each can be, sound and video apart, and how much of it goes in one piece at most, in bytes. */
+export const mostFiles = 10, largestFile = 25 * 2 ** 20, firstLargest = 500_000_000, largestPiece = 2 ** 20
 /** For models, the app makes a copy of a picture: a JPEG with at most so many pixels a side, and at most so many bytes. It is sent as a file of its own, with the ID of the picture as `smallOf`. The picture is ready once both are there. */
 export const longestSide = 1600, largestCopy = 3 * 2 ** 20
 /** How much a person's files take, in bytes. `limit`: null if there is none. */
@@ -324,11 +331,16 @@ export function parseBot(x: unknown): Bot {
   const like = (x: unknown) => (x === undefined ? "" : text(x, "text")) // an older server has none of these
   return {
     id: id(b.id), n: integer(b.n, "n"), name: text(b.name, "name"), model: b.model === null ? null : parseChosen(b.model), chat: id(b.chat, "chat"), created: b.created === undefined ? 0 : integer(b.created, "created"),
-    personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), notices: b.notices !== false, web: b.web !== false, browser: b.browser === true, commands: commandLevels.find((l) => l === b.commands) ?? "off",
+    personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), ...pictureIn(b.picture), notices: b.notices !== false, web: b.web !== false, browser: b.browser === true, commands: commandLevels.find((l) => l === b.commands) ?? "off",
     ...(b.taskModel ? { taskModel: parseChosen(b.taskModel) } : {}),
   }
 }
 /** Null for one that only a newer server knows. */
+/** Nothing if there is none, or it says something that only a newer app knows. */
+function pictureIn(x: unknown): { picture?: Picture } {
+  const p = object(x ?? {}, "picture")
+  return isId(p.id) ? { picture: { id: p.id, moves: p.moves === true } } : {}
+}
 function parseFace(x: unknown): Look | null {
   const f = object(x ?? {}, "face"), shape = shapes.find((s) => s === f.shape), color = faceColors.find((c) => c === f.color)
   return shape && color ? { shape, color } : null
@@ -446,6 +458,9 @@ export const parseSpaces = (x: unknown): Space[] => list(object(x, "answer").peo
   const p = object(y, "person")
   return { person: id(p.person, "person"), name: text(p.name, "name"), used: integer(p.used, "used"), limit: p.limit === null ? null : integer(p.limit, "limit") }
 })
+/** How large sound or a video can be, in bytes, as the owner says. Null: as large as there is room for. */
+export type Largest = { bytes: number | null }
+export const parseLargest = (x: unknown): Largest => { const { bytes } = object(x, "answer"); return { bytes: bytes === null ? null : integer(bytes, "bytes") } }
 function parseAdded(x: unknown): AddedFile {
   const f = object(x, "file")
   if (f.id === null) return { id: null, name: text(f.name, "name"), state: "gone" }
@@ -594,6 +609,24 @@ export type MeaningState = { on: boolean; ready: boolean; size: number; got: num
 export function parseMeaning(x: unknown): MeaningState {
   const m = object(x, "meaning")
   return { on: m.on === true, ready: m.ready === true, size: integer(m.size, "size"), got: integer(m.got, "got"), ...(m.problem === undefined ? {} : { problem: text(m.problem, "problem") }) }
+}
+/** Which Fenir is installed, null if it runs from its source. `owner`: what only the owner gets, and only of a release. */
+export type NewerState = { version: string | null; owner: null | {
+  newest: string | null; hours: UpdateHours; asked: boolean; waits: "off" | "hours" | "work" | "soon" | null; work: { tasks: number; answers: number; commands: number; browsers: number }
+  noQuiet: boolean; busy: boolean; problem: string | null; failed: "back" | "failed" | null
+} }
+/** When Fenir may update itself, and how long it keeps what it copied. */
+export type UpdateHours = { alone: boolean; from: string; to: string; zone: string; soon: number; copies: number | null; aside: number | null }
+export function parseNewer(x: unknown): NewerState {
+  const s = object(x, "newer"), maybe = <T>(x: unknown, read: (x: unknown) => T): T | null => (x === null ? null : read(x)), version = maybe(s.version, (v) => text(v, "version"))
+  if (s.owner === null) return { version, owner: null }
+  const o = object(s.owner, "owner"), h = object(o.hours, "hours"), w = object(o.work, "work"), n = (k: string) => integer(w[k], k)
+  return { version, owner: {
+    newest: maybe(o.newest, (v) => text(v, "newest")), asked: o.asked === true, waits: maybe(o.waits, (v) => oneOf(v, "waits", ["off", "hours", "work", "soon"] as const)),
+    hours: { alone: h.alone === true, from: text(h.from, "from"), to: text(h.to, "to"), zone: text(h.zone, "zone"), soon: integer(h.soon, "soon"), copies: maybe(h.copies, (v) => integer(v, "copies")), aside: maybe(h.aside, (v) => integer(v, "aside")) },
+    work: { tasks: n("tasks"), answers: n("answers"), commands: n("commands"), browsers: n("browsers") },
+    noQuiet: o.noQuiet === true, busy: o.busy === true, problem: maybe(o.problem, (v) => text(v, "problem")), failed: maybe(o.failed, (v) => oneOf(v, "failed", ["back", "failed"] as const)),
+  } }
 }
 export function parseForgetPlaces(x: unknown): ForgetPlaces {
   const a = object(x, "answer")

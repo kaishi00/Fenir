@@ -2,6 +2,7 @@
 // what is going on and what nobody has read yet. What a chat is doing comes from status.tsx, as everywhere.
 import { nameDrawings, type Bot, type Chat } from "@fenir/protocol"
 import { useEffect, useMemo, useRef, useState } from "react"
+import { linkToTask } from "../frame/panels.ts"
 import { touch, useGlide } from "../motion.ts"
 import { linkTo } from "../places.ts"
 import { Sign, stateOf, useDoing } from "../status.tsx"
@@ -52,6 +53,8 @@ function useIt(id: string): { chat: Chat | undefined; bot: Bot | undefined } {
   const chat = useStore(app, (a) => chatIn(a, id)), bot = useStore(app, (a) => a.data.bots[chat?.bot ?? ""])
   return { chat, bot }
 }
+/** A task opens beside Home, a chat in its place. So does what came of a scheduled one, which belongs to no other chat. */
+const linkIt = (c: Chat) => (c.kind === "task" && c.task?.schedule === undefined ? linkToTask(c.id) : linkTo({ id: "chat", chat: c.id }))
 const whenOf = (at: number) => (sameDay(at, Date.now()) ? timeOf(at) : dayOf(at, true))
 
 function Need({ id }: { id: string }) {
@@ -59,7 +62,7 @@ function Need({ id }: { id: string }) {
   if (!chat) return null
   const name = bot?.name ?? "Fenir", title = titleOf(chat, bot), task = isTask(chat) && chat.doing !== "asks" && chat.task.why !== "approval" ? chat : undefined
   return <article className="need its" style={inColorOf(bot)} data-glide={id} aria-label={chat.kind === "bot-chat" ? say("{bot} needs you", { bot: name }) : say("{bot} needs you in “{title}”", { bot: name, title })}>
-    <a className="need-top" title={say("Open the chat")} {...linkTo({ id: "chat", chat: id })}><BusyFace bot={bot} chat={id} size="large" /><b className="cut">{name}</b>{chat.kind !== "bot-chat" && <span className="small cut">{title}</span>}<time className="small" dateTime={new Date(chat.active).toISOString()}>{whenOf(chat.active)}</time></a>
+    <a className="need-top" title={say("Open the chat")} {...linkIt(chat)}><BusyFace bot={bot} chat={id} size="large" /><b className="cut">{name}</b>{chat.kind !== "bot-chat" && <span className="small cut">{title}</span>}<time className="small" dateTime={new Date(chat.active).toISOString()}>{whenOf(chat.active)}</time></a>
     {!task ? <Question chat={chat} bot={bot} /> : <>
       {task.task.last && <p className="need-says">{plain(task.task.last)}</p>}
       {task.task.why !== "person" && <TaskLine chat={task} />}
@@ -72,8 +75,8 @@ function Question({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   const here = useStore(app, (a) => Object.hasOwn(a.older, chat.id) && !a.data.reload.includes(chat.id))
   const of = useStore(app, (a) => { for (const m of messagesIn(a, chat.id).toReversed()) for (const d of m.from === "model" ? m.did ?? [] : []) if (d.kind === "approval" && d.of !== "resume" && d.answer === "open") return d; return undefined })
   useEffect(() => { if (!here) void messages(chat.id) }, [chat.id, here])
-  if (of) return <Approval key={of.id} of={of} bot={bot} here={chat.kind === "task" ? "task" : "chat"} />
-  return here ? <p><a className="button" {...linkTo({ id: "chat", chat: chat.id })}>{say("See what it asks")}</a></p> : <p role="status">{say("Loading what it asks")}</p>
+  if (of) return <Approval key={of.id} of={of} bot={bot} chat={chat.id} here={chat.kind === "task" ? "task" : "chat"} />
+  return here ? <p><a className="button" {...linkIt(chat)}>{say("See what it asks")}</a></p> : <p role="status">{say("Loading what it asks")}</p>
 }
 /** A task goes on with what is written to it. What isn't sent yet stays here. */
 function Answer({ chat, name, title }: { chat: string; name: string; title: string }) {
@@ -95,7 +98,7 @@ function Thing({ id }: { id: string }) {
   const { chat, bot } = useIt(id), s = useDoing(id), last = useStore(app, (a) => { const m = messagesIn(a, id).findLast((m) => m.from === "fenir" || (m.from === "model" && m.text !== "")); return m?.from === "model" ? m.text : undefined }) // what Fenir itself put there came after it
   if (!chat) return null
   const said = s.doing === "unread" ? plain(nameDrawings((chat.task?.last ?? last ?? "").slice(0, 300))) : ""
-  return <li data-glide={id}><a {...linkTo({ id: "chat", chat: id })}>
+  return <li data-glide={id}><a {...linkIt(chat)}>
     <BusyFace bot={bot} chat={id} /><b>{chat.kind !== "bot-chat" && <span className="unseen">{say("With {bot}:", { bot: bot?.name ?? "Fenir" })} </span>}{titleOf(chat, bot)}</b><time className="small muted" dateTime={new Date(chat.active).toISOString()}>{whenOf(chat.active)}</time>
     <span className="status" data-s={s.doing}><Sign of={s.doing} /><span className={said ? "unseen" : ""}>{s.words}</span>{said && <span className="muted cut">{said}</span>}</span>
   </a></li>

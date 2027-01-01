@@ -1,7 +1,7 @@
 // What a task changed in a repository, file by file, and "Looks good", which brings it to where it belongs.
 import { object, parseHanded, type ChangedFile, type Chat, type Did, type Handed, type Handing, type Task } from "@fenir/protocol"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { resize } from "../frame/panels.ts"
+import { openChanges } from "../frame/panels.ts"
 import { Icon } from "../icon.tsx"
 import { rise } from "../motion.ts"
 import { NoAnswer } from "../server.ts"
@@ -15,12 +15,11 @@ import { askMine, Over } from "./state.ts"
 
 type Has = Chat & { task: Task & { code: NonNullable<Task["code"]> } }
 export const worksInCode = (c: Chat | undefined): c is Has => !!c?.task?.code
-export const openChanges = (): void => resize({ open: "changes" }, false)
 
 /** What an answer changed, in few words. */
-export function Edited({ of: { files }, writing, opens }: { of: Extract<Did, { kind: "edited" }>; writing: boolean; opens: boolean }) {
+export function Edited({ of: { files }, writing, task }: { of: Extract<Did, { kind: "edited" }>; writing: boolean; /** Where it is, if that is a task. */ task: string | undefined }) {
   const names = files.map((f) => f.split("/").at(-1)!), some = names.slice(0, 3)
-  return <p className="remembered small muted"><Icon name="code" size={16} /><span>{writing ? "Changes" : "Changed"} {some.join(", ")}{names.length > some.length ? ` and ${names.length - some.length} more` : ""}</span>{opens && <button type="button" className="text-button" onClick={openChanges}>See the changes</button>}</p>
+  return <p className="remembered small muted"><Icon name="code" size={16} /><span>{writing ? "Changes" : "Changed"} {some.join(", ")}{names.length > some.length ? ` and ${names.length - some.length} more` : ""}</span>{task !== undefined && <button type="button" className="text-button" onClick={() => openChanges(task)}>See the changes</button>}</p>
 }
 
 const count = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`
