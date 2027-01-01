@@ -135,7 +135,7 @@ A script on the same clock, as a run without a model. A bot is only asked when t
 - **What it found goes where the result goes,** as its own kind of message, `found`, never as something that a bot or the person said. Without words for a bot no model is asked, and the person can go on with it as with any result.
 - **With words for a bot,** the bot gets them as the task and what was found as information.
 - **The yes is for this command, there.** One that the person sets or changes counts as allowed for its schedule, with its sites. A yes that was given while the bot's commands were in a box is none for one without a box, and then it doesn't run until the person sets it again. One that a bot sets or changes asks first wherever the bot's commands would ask, with the command in view. A bot that may not run commands has none.
-- **One that couldn't run, or nobody knows how it ended,** is in Inbox and counts as failed. The third in a row pauses it.
+- **One that couldn't run, or nobody knows how it ended,** is in Inbox and counts as failed, toward the number in a row that the person set for a pause.
 - **Changed or paused while it runs,** its command ends as it was set and nothing follows. Canceled, it is stopped.
 - **A restart** waits for the same command, by the ID of its time.
 - It may take 10 minutes unless one says otherwise, as long as any command of theirs may.
