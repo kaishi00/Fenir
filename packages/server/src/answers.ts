@@ -170,7 +170,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   /** The person sees it at the answer, whatever the bot makes of it. */
   const says = (db: Db, message: string, left: number) => { if (left) addDid(db, message, { kind: "left-out", id: String(left) }) }
   /** Puts what models get of the files at the messages before this answer, where that isn't there yet. */
-  const told = (db: Db, a: Access, chat: string, ref: ModelRef, answer: string) => tell(db, chat, { before: answer, reads: by(a, chat, ref).tools!.some((t) => t.name === "read"), room: models.known(a, ref).context ?? null })
+  const told = (db: Db, a: Access, chat: string, ref: ModelRef, answer: string, again = false) => tell(db, chat, { before: answer, again, reads: by(a, chat, ref).tools!.some((t) => t.name === "read"), room: models.known(a, ref).context ?? null })
   /** Saves an answer that is still empty, and the request for it unless that waits for what is remembered. Then a message that is too long is refused all the same. */
   function begin(db: Db, a: Access, chat: string, zone = zoneNow(db)): Begun {
     const ref = chats.modelOf(a, chat)!, message = randomUUID()
@@ -197,7 +197,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   /** Saves the next request of the same answer, which has what the tools gave. */
   function goOn(db: Db, a: Access, chat: string, b: Begun): void {
     if (forgotIn(db, chat) !== b.forgot) looks.drop(b.message) // one can show it, and the numbers of what tools gave begin anew
-    told(db, a, chat, b.ref, b.message) // a recording that was heard again meanwhile
+    told(db, a, chat, b.ref, b.message, true) // a recording that was heard again meanwhile
     const { fit, request } = next(db, a, chat, b.ref, b.message)
     db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(fit.since ?? null, b.message)
     Object.assign(b, { id: enter(db, chat, b.message, b.ref, fit), sent: true, ...roomFor(db, b.message, fit), forgot: forgotIn(db, chat), request: { ...request, ...(isFull(db, a, chat, b) ? { answerNow: true } : {}) } })

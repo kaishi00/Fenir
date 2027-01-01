@@ -48,8 +48,8 @@ export function handOn(db: Db, chat: string, from: string[], to: string): void {
 /** What the files of one message take at once at most, of the model's room. */
 const partOfRoom = 0.25
 type Row = { message: string; nr: number; name: string; file: string | null; type: string | null; state: string | null; problem: string | null; heard: string | null; long: string | null; tokens: number; copied: number }
-/** Saves it for each file in the chat that no model has got yet, as far as it came before the answer `before`. `reads`: the model can read on by itself. `room`: how many tokens it has room for, if that is known. In the caller's transaction. */
-export function tell(db: Db, chat: string, { before, reads, room }: { before: string; reads: boolean; room: number | null }): void {
+/** Saves it for each file in the chat that no model has got yet, as far as it came before the answer `before`. `again`: that answer goes on, and a recording whose new text is still being saved waits for the next time. `reads`: the model can read on by itself. `room`: how many tokens it has room for, if that is known. In the caller's transaction. */
+export function tell(db: Db, chat: string, { before, again = false, reads, room }: { before: string; again?: boolean; reads: boolean; room: number | null }): void {
   const rows = db.prepare(`SELECT x.message, x.nr, x.name, x.file, f.type, f.state, f.problem, f.heard, EXISTS (SELECT 1 FROM files c WHERE c.small_of = f.id AND c.state = 'ready') AS copied, l.id AS long, coalesce(l.tokens, 0) AS tokens FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
     LEFT JOIN files f ON f.id = x.file LEFT JOIN long l ON l.file = f.id AND l.bot = c.bot AND l.whole = 1 WHERE m.chat = ? AND x.told IS NULL AND m.created < (SELECT created FROM messages WHERE id = ?) ORDER BY x.message, x.nr`).all(chat, before) as Row[]
   const save = db.prepare("UPDATE message_files SET told = ?, went = ?, whole = ? WHERE message = ? AND nr = ?"), pieces = db.prepare("SELECT page, text FROM pieces WHERE long = ? ORDER BY at")
@@ -65,6 +65,7 @@ export function tell(db: Db, chat: string, { before, reads, room }: { before: st
         db.prepare("UPDATE message_files SET seen = 1 WHERE message = ? AND nr = ?").run(r.message, r.nr)
         continue
       }
+      if (again && r.heard === "done" && r.long === null) continue
       if (r.heard === "said") { put(`${name}: the person said this message aloud, and a program wrote it down. A word can be wrong.`); continue }
       const what = isVideo(r.type) ? "a video" : "a sound recording", stills = r.state === "ready" ? stillsOf(db, r.file) : []
       const seen = stills.length ? ` ${stills.length === 1 ? "A picture out of it comes" : `${stills.length} pictures out of it come`} with this message, from ${stills.map(clock).join(", ")}. You see only ${stills.length === 1 ? "this moment" : "these moments"} of it.` : ""
