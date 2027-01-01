@@ -92,6 +92,8 @@ type Chat = {
   under: Map<Promise<unknown>, { page: Page; since: number }>
   /** What the page offered, by ID: here, and on its way. */
   files: Map<string, Omit<Got, "id"> & { download: Download }>; coming: Map<Download, { name: string; done: Promise<void> }>
+  /** Addresses that the person went to. A file from there is theirs, also if it comes after they gave the browser back. */
+  theirs: Set<string>
   /** What was brought to give to a page, the last one only. */
   given: (Given & { parts: Buffer[]; has: number }) | undefined; choosing: boolean
   gone: boolean
@@ -199,7 +201,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   function chatOf(b: Browser, id: string): Chat {
     return b.chats.getOrInsertComputed(id, () => {
       const k = b.kept.get(id)
-      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), moved: k?.moved, acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", light: false, touchedAt: 0, waiting: 0, standers: new Set(), watchers: new Set(), files: new Map(), coming: new Map(), given: undefined, choosing: false, last: undefined, casting: undefined, notes: [], touched: false, felt: Promise.withResolvers(), open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
+      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), moved: k?.moved, acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", light: false, touchedAt: 0, waiting: 0, standers: new Set(), watchers: new Set(), files: new Map(), coming: new Map(), theirs: new Set(), given: undefined, choosing: false, last: undefined, casting: undefined, notes: [], touched: false, felt: Promise.withResolvers(), open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
     })
   }
   /** What a page offered counts for a while too, since it is lost when the browser stops. */
@@ -245,7 +247,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     })
     page.on("domcontentloaded", () => show(c))
     page.on("filechooser", () => { if (!tab.shut && c.turn === "bot" && !c.choosing) c.notes.push("The page asks for a file. `attach` gives it one, with the reference of what you pressed.") })
-    page.on("download", (d) => tab.shut ? void d.cancel().catch(() => {}).then(() => d.delete()).catch(() => {}) : load(b, c, d))
+    page.on("request", (r) => { if (r.isNavigationRequest()) c.theirs[c.turn === "person" ? "add" : "delete"](r.url()) })
+    page.on("download", (d) => tab.shut ? void discard(d) : load(b, c, d))
     page.on("dialog", (d) => {
       if (d.type() === "beforeunload") return void d.accept().catch(() => {})
       if (tab.shut) return void d.dismiss().catch(() => {})
@@ -268,13 +271,18 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   // Files
 
   const downloads = (b: Browser) => path.join(b.own, "downloads")
+  /** Not wanted, or not anymore. It can be here already, which cancel doesn't change. On Windows, a program that looks through new files can hold it for a moment. */
+  async function discard(d: Download): Promise<void> {
+    await d.cancel().catch(() => {})
+    const at = await d.path().catch(() => undefined)
+    await d.delete().catch(() => {})
+    if (at) await fs.promises.rm(at, { force: true, maxRetries: 10 }).catch(() => {})
+  }
   /** Something that a page offers. Taken in as it comes, and only what was offered to the bot. */
   function load(b: Browser, c: Chat, download: Download): void {
     const name = secretsOf(b.bot).hide(download.suggestedFilename()).slice(0, 300), say = (why: string) => { c.notes.push(`${JSON.stringify(name)} ${why}`) }, no = () => void download.cancel().catch(() => {})
-    /** Not wanted at all. It can be here already, which cancel doesn't change. */
-    const never = () => void download.cancel().catch(() => {}).then(() => download.delete()).catch(() => {})
-    if (c.gone || c.turn === "person") return never()
-    if (c.files.size + c.coming.size >= mostWaiting) { if (!c.notes.includes(tooMany)) c.notes.push(tooMany); return never() }
+    if (c.gone || c.turn === "person" || c.theirs.has(download.url())) return void discard(download)
+    if (c.files.size + c.coming.size >= mostWaiting) { if (!c.notes.includes(tooMany)) c.notes.push(tooMany); return void discard(download) }
     let large = false, several = false
     // Chromium doesn't say how much there is of which. More than one at a time is rare, and then all of them end.
     const watching = setInterval(() => {
@@ -285,7 +293,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const failed = await download.failure().catch(() => "gone").finally(() => clearInterval(watching)), at = failed ? undefined : await download.path().catch(() => undefined), is = at === undefined ? undefined : fs.lstatSync(at, { throwIfNoEntry: false })
       if (is?.isFile() && is.size <= mostFile && !c.gone) c.files.set(randomUUID(), { name, size: is.size, download })
       else {
-        await download.delete().catch(() => {})
+        await discard(download)
         const size = `larger than ${Math.floor(mostFile / 2 ** 20)} MB`
         say((large && !several) || (is && is.size > mostFile) ? `is ${size}, so it wasn't saved.` : large ? `wasn't saved, because it or another file that came at the same time is ${size}. Get them one after the other.` : "couldn't be downloaded.")
       }
@@ -302,7 +310,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const all = [...c.coming.keys(), ...[...c.files.values()].map((f) => f.download)]
     c.files.clear()
     c.given = undefined
-    for (const d of all) { await Promise.race([d.cancel().catch(() => {}), pause(1000)]); await Promise.race([d.delete().catch(() => {}), pause(1000)]) }
+    for (const d of all) await Promise.race([discard(d), pause(2000)])
   }
   /** Gives what the bot must not read, which can be in there too. */
   async function take(bot: string, chat: string, id: string, piece: (p: Buffer) => Promise<void>): Promise<string[]> {
@@ -320,7 +328,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         }
       } finally { await from.close() }
       c.files.delete(id)
-      await f.download.delete().catch(() => {})
+      await discard(f.download)
       return secretsOf(bot).all()
     })
   }
@@ -487,7 +495,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   // What the bot reads
 
   /** What the page's fields hold that nobody may read. False if a part of the page didn't answer. */
-  async function gather(b: Browser, page: Page, focused = false, ms = 1500): Promise<boolean> {
+  async function gather(b: Browser, page: Page, focused = false, ms = actMs): Promise<boolean> {
     const all = await Promise.all(page.frames().map((f) => Promise.race([f.evaluate(valuesIn, focused).catch(() => f.isDetached() ? [] : undefined), pause(ms)])))
     for (const values of all) if (values) secretsOf(b.bot).add(...values)
     return all.every((v) => v !== undefined)
@@ -498,15 +506,16 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const tab = front(c)
       if (!tab) return
       const number = c.page, { page } = tab
-      let lines: string[], title = ""
+      let lines: string[], title = "", before = true
       try {
         // Before and after, since a field can be filled in between.
-        const before = await gather(b, page), parts = await page.ariaSnapshotJSON({ mode: "ai", timeout: actMs }) as Part[]
+        before = await gather(b, page)
+        const parts = await page.ariaSnapshotJSON({ mode: "ai", timeout: actMs }) as Part[]
         title = await Promise.race([page.title(), pause(1500, "")])
         const after = await gather(b, page)
         lines = linesOf(parts, s, !before || !after)
       } catch (e) {
-        if (tries < 3 && c.turn === "bot") { await pause(200); continue }
+        if (tries < (before ? 3 : 1) && c.turn === "bot") { await pause(200); continue }
         lines = ["(This page can't be read now.)"]
       }
       if (c.turn !== "bot") return
@@ -525,7 +534,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   /** What stands on the page that nobody may read, to be painted over. `same`: whether that is so a moment later too. Undefined if a part of the page didn't answer. On a busy computer that takes seconds for what is done at once otherwise. */
   async function covers(b: Browser, page: Page): Promise<{ over: Locator[]; same: string } | undefined> {
     const s = secretsOf(b.bot)
-    if (!await gather(b, page, false, actMs)) return
+    if (!await gather(b, page)) return
     const over: Locator[] = [], same: unknown[] = [], finds = placesOf(page.context())
     for (const f of page.frames()) {
       // The page tells what it has, and never hears what is looked for.
@@ -579,25 +588,27 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   /** Waits for what an action set off: another page, what the page fetches for it, a tab it opens, or a file. */
   async function settle(c: Chat, { page, cdp }: Tab, run: () => Promise<unknown>, signal: AbortSignal): Promise<void> {
     const open = new Set<Request>(), opened = new Set<Page>(), context = page.context()
-    /** `opens`: how many tabs are on their way. One is there only once its site has answered. `ended`: when it last stopped going to another page without getting there. That is how a file begins, which is announced after that, on a busy computer some time after. */
-    let last = Date.now(), opens = 0, ended = 0
+    /** `opens`: how many tabs are on their way. One is there only once its site has answered. `ended`: when it last stopped going to another page without getting there, and in which frame. That is how a file begins, which is announced after that, on a busy computer seconds after. `file`: the site had answered by then, so it is one. */
+    let last = Date.now(), opens = 0, ended = 0, file: Frame | undefined
+    const answered = new WeakSet<Request>(), answer = (r: Response) => { if (r.status() !== 204 && r.status() !== 205) answered.add(r.request()) }
+    const offers = () => Date.now() - ended < (file && !file.isDetached() ? arrivesMs : 2000)
     /** Of a tab that is just opening, what it asks for can come before itself, and doesn't say whose it is. */
     const ours = (r: Request) => { try { const p = r.frame().page(); return p === page || opened.has(p) } catch { return opens > 0 } }
     const begin = (r: Request) => { if (/document|xhr|fetch|script/.test(r.resourceType()) && ours(r)) { open.add(r); last = Date.now() } }
     const end = (r: Request) => { if (open.delete(r)) last = Date.now() }
-    const failed = (r: Request) => { const mine = open.has(r); end(r); if (mine && r.isNavigationRequest() && r.failure()?.errorText === "net::ERR_ABORTED") ended = Date.now() }
-    const another = () => { opens++ }, came = (p: Page) => { opens--; opened.add(p); p.on("download", there); last = Date.now() }, there = () => { ended = 0 }, went = (f: Frame) => { if (f === page.mainFrame()) ended = 0 }
-    context.on("request", begin); context.on("requestfinished", end); context.on("requestfailed", failed); page.on("popup", came); page.on("download", there); page.on("framenavigated", went)
+    const failed = (r: Request) => { const mine = open.has(r); end(r); if (mine && r.isNavigationRequest() && r.failure()?.errorText === "net::ERR_ABORTED") { ended = Date.now(); try { file = answered.has(r) ? r.frame() : undefined } catch { file = undefined } } }
+    const another = () => { opens++ }, came = (p: Page) => { opens--; opened.add(p); p.on("download", there); last = Date.now() }, there = () => { ended = 0 }, went = (f: Frame) => { if (f === page.mainFrame() || f === file) ended = 0 }
+    context.on("request", begin); context.on("response", answer); context.on("requestfinished", end); context.on("requestfailed", failed); page.on("popup", came); page.on("download", there); page.on("framenavigated", went)
     cdp?.on("Page.windowOpen", another)
     try {
       await run()
-      for (const until = Date.now() + 4000; Date.now() < until && !signal.aborted && !page.isClosed() && (open.size > 0 || opens > 0 || Date.now() - last < 250 || Date.now() - ended < 2000);) await pause(50)
+      for (const until = Date.now() + 4000; !signal.aborted && !page.isClosed() && ((file && offers()) || (Date.now() < until && (open.size > 0 || opens > 0 || Date.now() - last < 250 || offers())));) await pause(50)
       // What the page itself still opens is waited for below. Another tab shows nothing until its site answers.
       const late = opens > 0 || [...open].some((r) => { try { return r.isNavigationRequest() && opened.has(r.frame().page()) && !r.frame().parentFrame() } catch { return true } })
       if (late && !signal.aborted) c.notes.push("This opens another tab, whose site hasn't answered yet. Read again later to see it.")
       await Promise.all([page, ...late ? [] : opened].map((p) => p.waitForLoadState("domcontentloaded", { timeout: loadMs, signal }).catch(() => {})))
     } finally {
-      context.off("request", begin); context.off("requestfinished", end); context.off("requestfailed", failed); for (const p of opened) p.off("download", there); page.off("popup", came); page.off("download", there); page.off("framenavigated", went)
+      context.off("request", begin); context.off("response", answer); context.off("requestfinished", end); context.off("requestfailed", failed); for (const p of opened) p.off("download", there); page.off("popup", came); page.off("download", there); page.off("framenavigated", went)
       cdp?.off("Page.windowOpen", another)
     }
   }
@@ -624,7 +635,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         }
       }, signal) } catch (e) {
         // The address is a file, and no page. The file itself is announced a moment after this.
-        if (/Download is starting/.test((e as Error).message)) { await Promise.race([offered.promise, pause(2000)]); return yes }
+        if (/Download is starting/.test((e as Error).message)) { await Promise.race([offered.promise, pause(arrivesMs)]); return yes }
         // So that it doesn't come later, into whatever the person does then.
         if (signal.aborted) await Promise.race([front(c)?.cdp?.send("Page.stopLoading").catch(() => {}), pause(500)])
         return wentWrong(e, true)
@@ -840,6 +851,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       c.turn = "person"
       c.taken++
       c.typed = ""
+      c.theirs.clear()
       c.back = Promise.withResolvers()
       next(b, c)
       show(c)
@@ -859,7 +871,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     c.touched = false
     secretsOf(b.bot).add(typed)
     secretsOf(b.bot).now(c.id, "")
-    if (tab && !tab.dialog && touched) await gather(b, tab.page, true)
+    if (tab && !tab.dialog && touched) await gather(b, tab.page, true, 1500)
   }
 
   /** `still`: whether that is so when it comes to it, since the person can do something until then. `move`: only if they did nothing here since that move. */
