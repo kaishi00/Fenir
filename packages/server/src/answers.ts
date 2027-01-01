@@ -228,11 +228,13 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(fit.since ?? null, b.message)
     Object.assign(b, { id: enter(db, chat, b.message, b.ref, fit), sent: true, request, forgot, began: forgotIn(db, chat), ...roomFor(db, b.message, fit) })
   }
+  /** Tokens that older steps in short take, at most. */
+  const mostShort = (context: number | null | undefined) => Math.min(4000, Math.floor((context ?? roomUnknown) / 10))
   /** Saves the next request of the same answer, which has what the tools gave. */
   function goOn(db: Db, a: Access, chat: string, b: Begun): void {
     if (changesIn(db, chat) !== b.forgot) looks.drop(b.message) // one can show it, and the numbers of what tools gave begin anew
     told(db, a, chat, b.ref, b.message) // a recording that was heard again meanwhile
-    const context = models.known(a, b.ref).context ?? roomUnknown, most = Math.min(4000, Math.floor(context / 10)), last = inParts(db, chat) || !by(a, chat, b.ref).tools!.length /* then it gets none of its steps */ ? undefined : lastRound(db, b.message)
+    const context = models.known(a, b.ref).context ?? roomUnknown, most = mostShort(context), last = inParts(db, chat) || !by(a, chat, b.ref).tools!.length /* then it gets none of its steps */ ? undefined : lastRound(db, b.message)
     const begins = (got: ReturnType<typeof next>, shortens?: number) => {
       db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(got.fit.since ?? null, b.message)
       Object.assign(b, { id: enter(db, chat, b.message, b.ref, got.fit), sent: true, ...roomFor(db, b.message, got.fit), forgot: changesIn(db, chat), request: got.request, shortens: shortens === undefined ? undefined : { upto: shortens, most, gone: goneIn(b) } })
@@ -838,6 +840,11 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       const taken = takenIn(db, b.message), spare = b.spare - (taken - b.taken)
       // An answer in a chat puts its older steps in short when they fill too much of it. One of a task goes on in another.
       return Math.floor(tasks.is(db, chat) ? Math.min(partOfAnswer * (models.known(a, b.ref).context ?? roomUnknown) - taken, spare) : spare)
+    },
+    /** The same, with what its older steps take besides, since they are put in short where what comes needs the room. */
+    could(a: Access, chat: string): number {
+      const db = chats.open(a), { message, ref } = running.get(key(a.space, chat))?.writing ?? {}, now = this.left(a, chat), round = message && !inParts(db, chat) ? lastRound(db, message) : undefined
+      return now + (round?.older ? Math.max(0, Math.floor(stepsNow(db, message!, round.nr)) - mostShort(models.known(a, ref!).context)) : 0)
     },
     /** Stops what is being written in a chat that was just deleted. */
     drop(a: Access, chat: string): void {
