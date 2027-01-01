@@ -68,7 +68,7 @@ export function openWebPush(server: Server, o: { pushAt?: string[]; now?: () => 
       return this.post(address, JSON.stringify({ device: id, ...told, bot: shortName(told.bot) }), { until, ...(topic === undefined ? {} : { topic }) }, allowed, signal)
     },
     async post(address, said, { until, topic, silent = false }, allowed, signal) {
-      const { endpoint, keys } = JSON.parse(address) as { endpoint: string; keys: Keys }, url = new URL(endpoint), { origin, hostname } = url
+      const { endpoint, keys } = JSON.parse(address) as { endpoint: string; keys: Keys }, url = new URL(endpoint), { origin } = url
       if (!allowed(url)) return "refused" // it was, when it was saved
       const body = seal(said, keys)
       let res: Response
@@ -90,7 +90,7 @@ export function openWebPush(server: Server, o: { pushAt?: string[]; now?: () => 
       if (res.status === 404 || res.status === 410) return "gone"
       if (res.status === 504) return "unknown" // it heard nothing from who comes after it, which may have it
       if (res.status === 429 || res.status >= 500) return { again: wait(res.headers.get("retry-after")) }
-      console.error(`${hostname} refused a notification with ${res.status}`)
+      console.error(`A push service refused a notification with ${res.status}`) // not which, since that tells what a person uses
       return "refused"
     },
   }

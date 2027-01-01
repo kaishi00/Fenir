@@ -129,7 +129,7 @@ the tests, which carry the id, and CI works out what is complete.
   in `real` passed. One that isn't says why in `open`. CI fails when evidence is
   missing without a reason, and when a reason is out of date.
 
-The table is on the summary page of every CI run. Where main skips its run, its
+The table is on the summary page of every CI run that has all tests. Where main skips its run, its
 summary links the PR's run that has it. To run one behavior's tests:
 
     node --test --experimental-test-tag-filter=work.stop "packages/*/test/*.test.ts" "gate/*.test.ts"
@@ -143,10 +143,10 @@ summary links the PR's run that has it. To run one behavior's tests:
 - GitHub gives the whole account five Macs. The Mac jobs start at once when one is
   free, and otherwise once the Linux tests passed. Main skips its own run if a PR
   passed with exactly its files.
-- A PR that only changes this page, the other texts at the top and in `docs/`, or the
-  workflows for reviews, labels and re-runs gets the workflows' check and the tests
-  between two people. No other test reads those files. One that begins to read one
-  takes it off the list in `ci.yml`.
+- A PR that only changes this page, README, CLAUDE or SECURITY beside it, `.md` files
+  in `docs/`, the PR template, `opencode.json`, or the workflows for reviews, labels
+  and re-runs gets the workflows' check and the tests between two people. No other
+  test reads those files. One that begins to read one takes it off the list in `ci.yml`.
 - A PR tries one update of an installed Fenir. The refused, broken and cut off ones
   run too if it changes something about updates or installing. CI does all of it on
   main every day, and a release needs such a run of its commit, started by hand if

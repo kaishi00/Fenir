@@ -153,6 +153,7 @@ jobs:
           if PATH=/usr/bin:/bin:/usr/sbin:/sbin sudo sh -c 'command -v node'; then echo "A Node is in reach, so this wouldn't show that Fenir brings its own"; exit 1; fi
           said=$(cd / && PATH=/usr/bin:/bin:/usr/sbin:/sbin FENIR_FROM="file://$RUNNER_TEMP/files" sh < "$RUNNER_TEMP/files/install.sh")
           fenir status | grep "Fenir 0.0.1 runs"
+          { fenir admin status 2>&1 || true; } | grep "allowed that bot to administer Fenir"
           if [ "$RUNNER_OS" = Linux ]; then sudo -u fenir-home PLAYWRIGHT_BROWSERS_PATH=/opt/fenir-browsers /opt/fenir/node --input-type=module -e '
             const { chromium } = await import("/opt/fenir/node_modules/playwright-core/index.mjs"), { checkBox } = await import("/opt/fenir/packages/browser/src/box.ts")
             const why = await checkBox(chromium.executablePath())

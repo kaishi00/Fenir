@@ -956,6 +956,14 @@ CREATE TABLE skill_saves (
 CREATE INDEX skill_saves_skill ON skill_saves (skill);
 CREATE INDEX skill_saves_message ON skill_saves (message);
 ` },
+  // In `bots`: whether it may administer Fenir. `admin_changes`: what one changed of Fenir's settings, in which answer. `bot`: whose setting, if it is a bot's. `was` and `became`: as they read.
+  { name: "administers", sql: `
+ALTER TABLE bots ADD COLUMN administers INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE admin_changes (
+  id TEXT PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, name TEXT NOT NULL, bot TEXT, was TEXT NOT NULL, became TEXT NOT NULL, created INTEGER NOT NULL
+) STRICT;
+CREATE INDEX admin_changes_message ON admin_changes (message);
+` },
   // `at`: the state of its task's copy that a helper's begins with. `begun`: with whose changes a copy began, and whose are left out.
   // `crossings`: what a task hears of another one in its repository, once. `file`: one that both work on, or empty for what came of trying the changes of
   // the two together when one of them ended: the `files` where they don't go together, none if only something is missing, and `now`: the state of the other.

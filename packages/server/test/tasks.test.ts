@@ -812,6 +812,32 @@ describe("a task that waits", { tags: ["task.wait"] }, () => {
     assert.deepEqual([state, waits], ["waiting", [15, 60, 240, 960, 3600, 3600, 3600, 3600, 3600]])
     assert.match((await reports()).at(-1)![2] as string, /broken/)
   })
+  /** One whose model is broken after every step that it takes. `run`: what comes of that step. */
+  async function steps(t: TestContext, run: Tool["run"]) {
+    let now = Date.now(), asked = 0
+    const { a, ana, start, reports } = await setup(t, { now: () => now, tool: { run } }), waits: number[] = [], told: number[] = []
+    a.ai.ask = async () => {
+      if (asked++ % 2) throw new EngineError("failed", "The connection broke.", undefined, { passes: true })
+      return { text: "", calls: [{ id: `c${asked}`, name: "note", input: { text: `step ${asked}` } }], tokens: null, cut: false, kept: "{}" }
+    }
+    const task = await start("say Never")
+    while (waits.length < 6) {
+      await until("its answer", async () => !["queued", "running"].includes((await get(a, ana, task)).task.state))
+      const { why, until: at } = (await get(a, ana, task)).task
+      assert.deepEqual([why, asked], ["model", 2 * waits.length + 2])
+      waits.push((at! - now) / 1000)
+      told.push((await reports()).length)
+      now = at! + 1000
+      await a.stop(); await a.start()
+    }
+    return { waits, told }
+  }
+  test("a step that failed is no progress, so one whose model breaks after each waits longer every time, and says so once", { tags: ["work.loops"] }, async (t) => {
+    assert.deepEqual(await steps(t, async () => ({ text: "It didn't work.", failed: true })), { waits: [15, 60, 240, 960, 3600, 3600], told: [0, 0, 0, 1, 1, 1] })
+  })
+  test("one that gets further each time goes on after the shortest wait, however often its model breaks", { tags: ["work.loops"] }, async (t) => {
+    assert.deepEqual(await steps(t, async (_, __, { text }) => ({ text: `noted ${text}` })), { waits: [15, 15, 15, 15, 15, 15], told: [0, 0, 0, 0, 0, 0] })
+  })
   test("what is asked of one that had ended is answered too, and it is what it was after that", async (t) => {
     let now = Date.now()
     const { a, ana, start, is, reports } = await setup(t, { now: () => now }), task = await start("say Done")
