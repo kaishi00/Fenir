@@ -191,4 +191,15 @@ test("a person starts a task in a repository, and one who has none sees no choic
   await page.goBack()
   await page.getByRole("button", { name: /^Tasks/ }).click()
   await expect(button(page, "kitchen, change")).toBeVisible()
+  // Started before the repositories are here, and after it was removed: never without the one that was chosen.
+  for (const gone of [false, true]) {
+    await page.route("**/v1/repositories", (r) => (gone ? r.fulfill({ json: { repositories: [] } }) : new Promise(() => {})))
+    await page.evaluate(() => localStorage.removeItem("fenir.lists"))
+    sent = undefined
+    await page.reload()
+    await page.getByRole("button", { name: /^Tasks/ }).click()
+    await expect(button(page, gone ? "One that was removed, change" : "Loading, change")).toBeVisible()
+    await button(page, "Start").click()
+    await expect.poll(() => sent).toMatchObject({ goal: "Offer more tea", repository: kitchen.id })
+  }
 })

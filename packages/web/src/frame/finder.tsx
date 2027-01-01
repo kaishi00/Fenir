@@ -22,11 +22,14 @@ export function Finder() {
 }
 type Found = { place: Place; name: string; about?: string }
 const atFirst = 12
+/** What was looked for when Back closed it, for Forward. */
+let before: { words: string; many: number } | undefined
 function Shown() {
-  const box = useRef<HTMLDialogElement>(null), [words, setWords] = useState(""), [many, setMany] = useState(atFirst), find = words.trim()
+  const box = useRef<HTMLDialogElement>(null), [words, setWords] = useState(before?.words ?? ""), [many, setMany] = useState(before?.many ?? atFirst), find = words.trim()
   const bots = useBots(), sessions = useSessions(), next = useStore(app, (a) => a.next), told = useStore(line, (l) => l.told), on = useStore(line, (l) => l.on), [stuck, setStuck] = useState(false)
   const close = () => finding.set(false)
-  useOver(true, close, () => finding.set(true))
+  useOver(true, close, () => { before = { words, many }; finding.set(true) })
+  useEffect(() => { before = undefined }, [])
   // Closing it gives the focus back to what had it, which can't have it while this is over the page.
   useLayoutEffect(() => { const d = box.current!; d.showModal(); move(d, [{ transform: "translateY(-10px) scale(.97)", opacity: 0 }, { transform: "none", opacity: 1 }], 200); return () => d.close() }, [])
   const botOf = (id: string) => bots.find((b) => b.id === id), settings = places.find((p) => p.id === "settings")!
