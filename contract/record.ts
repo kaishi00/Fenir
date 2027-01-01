@@ -925,6 +925,22 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("GET", "/v1/files")
     await ana.ask("GET", `${one}/messages`)
   },
+  "given-files": async (h, ana) => {
+    const [fenir, moss] = await home(h, ana, "Moss") as [Bot, Bot], one = await chat(ana, fenir), id = randomUUID(), text = Buffer.from("# The rent\n\nNine hundred.\n")
+    await ana.ask("POST", "/v1/files", { id, name: "Rent.md", size: text.length })
+    await ana.updates(changed("files"))
+    await ana.ask("PUT", `/v1/files/${id}/bytes?at=0`, text)
+    await ana.updates(changed("files"), 2)
+    await ana.ask("POST", `${one}/messages`, { id: randomUUID(), text: "say I keep it.", files: [id] })
+    await ana.updates(done)
+    await ana.ask("GET", "/v1/files")
+    await ana.ask("PUT", `/v1/files/${id}/bots/${moss.id}`)
+    await ana.updates(changed("files"), 2)
+    await ana.ask("GET", "/v1/files")
+    await ana.ask("DELETE", `/v1/files/${id}/bots/${moss.id}`)
+    await ana.updates(changed("files"))
+    await ana.ask("GET", "/v1/files")
+  },
   "files": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
     /** `news`: how often its state changes from its first byte on. */

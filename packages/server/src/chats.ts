@@ -94,7 +94,7 @@ export function goalOf(db: Db, chat: string): string {
 
 export function openChats(server: Server, now: () => number = Date.now) {
   /** Answers being written now, whole. `thinking`: since when their model shows that it thinks. They are saved only every second, so this is ahead of the database. */
-  const live = new Map<string, { space: string; chat: string; text: string; thinking?: number; /** It saw a file that is deleted now, so what it thinks isn't saved. */ private?: true }>()
+  const live = new Map<string, { space: string; chat: string; text: string; thinking?: number; /** It saw a file that is deleted now, so what it thinks isn't saved. */ private?: true; /** How many were deleted. */ gone?: number }>()
   const opened = new Set<string>()
   const shown = new Map<Did["kind"], (a: Access, id: string, did: DidId) => Did | undefined>([["searched", () => ({ kind: "searched" })], ["browsed", () => ({ kind: "browsed" })]])
   /** A card can change after it was sent, as when what it is about gets another name. */
@@ -251,6 +251,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
       const answered = answers(db), summary = summaries(db)
       return { chats: [...first, ...some].map((r) => chatOf(a, r, answered, summary)), next: rows.length > sessionsPage ? `${last!.active}_${last!.row}` : null }
     },
+    there: (a: Access, chat: string): boolean => open(a).prepare("SELECT 1 FROM chats WHERE id = ?").get(chat) !== undefined,
     get: (a: Access, chat: string): Chat => chatOf(a, find(open(a), chat)),
     /** The first of its bot's last words, for the person's own lists and never for a model. */
     saidIn: (a: Access, chat: string): string => (open(a).prepare("SELECT substr(text, 1, 300) AS said FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat)?.said ?? "") as string,

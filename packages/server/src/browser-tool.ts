@@ -6,7 +6,7 @@ import type { Tool } from "./answers.ts"
 import type { AskPerson } from "./approvals.ts"
 import { addDid, type Chats } from "./chats.ts"
 import type { Kept } from "./kept/store.ts"
-import { Refused, type Commands } from "./commands.ts"
+import { Refused } from "./commands.ts"
 import { codeOf, short } from "./long/store.ts"
 import { OutcomeUnknown } from "./runner-asks.ts"
 import { transaction, type Access, type Db } from "./storage.ts"
@@ -65,8 +65,7 @@ function said(d: Done, files: string[] = []): { text: string; failed?: true } {
 }
 
 /** `kept`: comes later, since that needs what needs the tools. */
-export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take" | "give" | "hold">, commands: Pick<Commands, "platform">, kept: () => Pick<Kept, "got" | "forPage">, ask: AskPerson): Tool {
-  const can = (a: Access) => commands.platform(a) === "linux"
+export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take" | "give" | "hold" | "there">, kept: () => Pick<Kept, "got" | "forPage">, ask: AskPerson): Tool {
   /** The answers that wait for a browser, because as many run already as may. */
   const queued = new Set<string>()
   chats.showsDid("browsed", (_, message) => ({ kind: "browsed", ...(queued.has(message) ? { queued: true } : {}) }))
@@ -132,11 +131,11 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
       const { description, input } = this as Tool & { input: { properties: { do: object } } }
       return { description: `${description} \`look\` gives you a picture of what is on the screen. Use it only where the text isn't enough, such as for a map or a drawing.`, input: { ...input, properties: { ...input.properties, do: { type: "string", enum: [...does] } } } }
     },
-    there: (a, chat) => mayBrowse(chats.open(a), chat) && can(a),
+    there: (a, chat) => mayBrowse(chats.open(a), chat) && browser.there(a),
     async run(a, chat, input, signal, _news, sees) {
       const db = chats.open(a)
       if (!mayBrowse(db, chat)) throw new Refused(off)
-      if (!can(a)) throw new Refused("There is no browser for this person here.")
+      if (!browser.there(a)) throw new Refused("There is no browser for this person here now. On a computer with Windows or a Mac, Fenir uses the one in its app, which has to be open.")
       const act = actOf(input)
       if (act.do === "look" && !sees) throw new Refused("You can't see pictures. `read` gives you the page's text.")
       const unsure = looks(act.do) ? {} : { unknown: true as const }

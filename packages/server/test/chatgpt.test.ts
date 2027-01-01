@@ -18,7 +18,7 @@ import { agreed, call, json, offered, openai, says, streams, thought, words } fr
 const model = "gpt-5.4"
 const asks = (change: Partial<AskRequest> = {}): AskRequest =>
   ({ model, system: "Be brief.", messages: [{ from: "person", text: "Hi" }], tools: [], signal: AbortSignal.timeout(30_000), write() {}, heard() {}, ...change })
-const because = (reason: Reason) => (e: any) => e.reason === reason
+const because = (reason: Reason, passes?: boolean) => (e: any) => e.reason === reason && (passes === undefined || e.passes === passes)
 
 function setup(t: TestContext, o: { giveUpAfterMs?: number } = {}) {
   const dir = folder(t), server = openServer(dir), chatgpt = openChatGPT(server, o)
@@ -275,7 +275,7 @@ test("a sign-in that ended says so, and one that can't be renewed now is kept", 
     : json({ access_token: `access-secret-${n}`, refresh_token: "refresh-secret", id_token: "id-secret", expires_in: 3600, scope: "chatgpt.tokens.use.direct" }) })
   await signIn()
   expire()
-  await assert.rejects(chatgpt.ask(ana, asks()), (e: any) => e.reason === "failed" && /503/.test(e.message))
+  await assert.rejects(chatgpt.ask(ana, asks()), (e: any) => e.reason === "refused" && e.passes && /503/.test(e.message)) // no model was asked
   assert.equal(chatgpt.signedIn(ana), true)
   status = 400
   await assert.rejects(chatgpt.ask(ana, asks()), because("sign-in-ended"))
@@ -468,7 +468,7 @@ test("whatever goes wrong, the provider is asked exactly once", async (t) => {
     way = what
     const before = ai.asks().length
     let text = ""
-    await assert.rejects(chatgpt.ask(ana, asks({ write: (piece) => { text += piece } })), because(/refused|429/.test(name) ? "refused" : "failed"), name) // a clear no costs nothing, and after the rest nobody knows
+    await assert.rejects(chatgpt.ask(ana, asks({ write: (piece) => { text += piece } })), because(/refused|429/.test(name) ? "refused" : "failed", true), name) // a clear no costs nothing, and after the rest nobody knows. All of it can pass
     assert.equal(ai.asks().length - before, 1, name)
     assert.equal(text, wrote, name)
   }

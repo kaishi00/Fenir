@@ -77,6 +77,8 @@ CREATE UNIQUE INDEX people_owner ON people (role) WHERE role = 'owner';
   { name: "runners-household", sql: `
 CREATE UNIQUE INDEX runners_household ON runners (kind) WHERE kind = 'household';
 ` },
+  // The languages that a person speaks in recordings, as a list of codes.
+  { name: "speaks", sql: "CREATE TABLE speaks (person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE, languages TEXT NOT NULL) STRICT;" },
 ]
 
 /** Each space.db */
@@ -842,6 +844,44 @@ UPDATE counter SET n = n + (SELECT count(*) FROM bots WHERE shape <> 'letter');
 ` },
   // The strongest color of a bot's own picture. Null: an app that doesn't say gave it.
   { name: "picture-colors", sql: "ALTER TABLE bot_pictures ADD COLUMN color TEXT" },
+  // What a bot set while it acted on the result of another one, `parent`. Null once the person changes it, since it is theirs then.
+  // `agreed`: what the person had agreed to, as JSON, where a bot changed it since on a result. `ended`: they paused or canceled it, not a result.
+  { name: "schedule-parents", sql: `
+ALTER TABLE schedules ADD COLUMN parent TEXT REFERENCES schedules ON DELETE SET NULL;
+ALTER TABLE schedules ADD COLUMN agreed TEXT;
+ALTER TABLE schedules ADD COLUMN ended INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX schedules_parent ON schedules (parent) WHERE parent IS NOT NULL;
+` },
+  // After how many failures in a row the person wants a scheduled task paused. 0: never.
+  { name: "schedule-fails", sql: "ALTER TABLE clock ADD COLUMN fails INTEGER NOT NULL DEFAULT 3;" },
+  // `heard`: what is said in a recording. 'waits': it is still being written out, `through` of 100. 'done': bots read it like any file's text.
+  // 'said': it was the person speaking, and `words` are in their message. 'none': nobody speaks. 'failed': `unheard` says why. Null: nobody listens.
+  // While it is heard once more, `was` is what it was before, which holds again if that fails. `wants`: the language that the person said it is in.
+  // `words` of a message's file: those that its text has, also once the file is gone. `text` of `waiting` is only what was typed.
+  { name: "heard", sql: `
+ALTER TABLE files ADD COLUMN voice INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE files ADD COLUMN heard TEXT CHECK (heard IN ('waits', 'done', 'said', 'none', 'failed'));
+ALTER TABLE files ADD COLUMN through INTEGER;
+ALTER TABLE files ADD COLUMN language TEXT;
+ALTER TABLE files ADD COLUMN words TEXT;
+ALTER TABLE files ADD COLUMN unheard TEXT;
+ALTER TABLE files ADD COLUMN was TEXT;
+ALTER TABLE files ADD COLUMN wants TEXT;
+ALTER TABLE message_files ADD COLUMN words TEXT;
+ALTER TABLE waiting_files ADD COLUMN words TEXT;
+` },
+  // Pictures out of a video, for models. `at`: the moment, in seconds. They stand one after the other in a file beside it, from byte `start` on.
+  { name: "stills", sql: `
+CREATE TABLE stills (file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, at REAL NOT NULL, wide INTEGER NOT NULL, high INTEGER NOT NULL, start INTEGER NOT NULL, size INTEGER NOT NULL, PRIMARY KEY (file, at)) STRICT;
+` },
+  // The older steps of an answer in short, see shorter.ts. `request`: the last one before that. It goes when a step is taken out or changed, since it can have what was in that.
+  // `began` in `messages`: how often its bot had forgotten something when an answer began, while that waits to ask its model again.
+  { name: "shorter", sql: `
+ALTER TABLE messages ADD COLUMN began INTEGER;
+CREATE TABLE shorter (message TEXT PRIMARY KEY REFERENCES messages ON DELETE CASCADE, upto INTEGER NOT NULL, text TEXT NOT NULL, request TEXT) STRICT;
+CREATE TRIGGER shorter_gone AFTER DELETE ON parts BEGIN DELETE FROM shorter WHERE message = OLD.message; END;
+CREATE TRIGGER shorter_changed AFTER UPDATE OF result ON parts WHEN OLD.result IS NOT NULL BEGIN DELETE FROM shorter WHERE message = OLD.message; END;
+` },
   // Repositories, and for each task that works in one its copy. `keeps`: for how many days a copy stays that nobody uses, null for as long as its task.
   // `handing`: what the person allowed for exactly one state of the changes.
   { name: "code", sql: `

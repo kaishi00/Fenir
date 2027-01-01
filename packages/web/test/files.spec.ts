@@ -1,4 +1,5 @@
 // Files: into a message by button, dropping and pasting, on their way with it, and on the page that has them all.
+import type { KeptFile } from "@fenir/protocol"
 import type { Page } from "@playwright/test"
 import { clip } from "../../../e2e/clips.ts"
 import { painted } from "../../../e2e/paint.ts"
@@ -359,7 +360,7 @@ test("a file or a task that a bot links by its code is a link, if this chat has 
   await expect(got).toHaveAttribute("download", "Beds.docx")
   await last.getByRole("link", { name: "the count" }).click()
   if (project.name === "phone") await expect(page).toHaveURL(new RegExp(`/chat/${task}$`))
-  else await expect(page.getByRole("complementary", { name: "Task" }).getByRole("link", { name: "Open it as a page" })).toHaveAttribute("href", new RegExp(`/chat/${task}$`))
+  else await expect(page.getByRole("complementary", { name: "Task" }).getByRole("link", { name: "Open it in a tab" })).toHaveAttribute("href", new RegExp(`/chat/${task}$`))
 })
 test("what a bot made opens without being saved, with its versions, and can be saved", { tag: "@file.make" }, async ({ page, open }) => {
   await open("made-files", made)
@@ -403,6 +404,44 @@ test("the page of all files has those that a bot made, and once one is deleted i
   await expect(row).toHaveCount(0)
 })
 
+test("one tap gives a file to another bot, and takes it back", { tag: "@file.read" }, async ({ page, open }) => {
+  const server = await open("given-files", { signedIn: true, after: "POST /v1/chats/chat-3/messages", path: "/files" })
+  const row = page.getByRole("list", { name: "Your files" }).getByRole("listitem").filter({ has: page.getByText("Rent.md", { exact: true }) }).first(), bots = button(page, "Bots that can read Rent.md")
+  await bots.click()
+  const own = row.getByRole("switch", { name: "Fenir" }), moss = row.getByRole("switch", { name: "Moss" })
+  await expect(own).toBeChecked()
+  await expect(own).toHaveAttribute("aria-disabled", "true")
+  await expect(moss).not.toBeChecked()
+  await moss.click()
+  await expect(moss).toBeChecked()
+  await moss.click()
+  await expect(moss).not.toBeChecked()
+  expect(server.asked.filter((a) => a.includes("/bots/"))).toEqual([expect.stringMatching(/^PUT .*\/bots\/bot-2$/), expect.stringMatching(/^DELETE .*\/bots\/bot-2$/)])
+  // A second tap while the first is on its way counts too. In a search it is the same.
+  const kept = async () => (await page.evaluate(() => JSON.parse(localStorage.getItem("fenir.files")!)) as { files: KeptFile[] }).files.find((f) => f.name === "Rent.md")!
+  await expect.poll(async () => (await kept()).bots.length).toBe(1) // what was taken back is answered
+  const asked: string[] = [], rent = await kept()
+  let given = rent.bots
+  await page.route(/\/v1\/files(\?words=|\/[^/]+\/bots\/)/, async (r) => {
+    const how = r.request().method(), file = () => ({ ...rent, bots: given })
+    if (how === "GET") return r.fulfill({ json: { files: [file()], next: null } })
+    asked.push(how)
+    await new Promise((done) => setTimeout(done, 300))
+    given = how === "PUT" ? [...rent.bots, { id: "bot-2", given: true }] : rent.bots
+    return r.fulfill({ json: { file: file() } })
+  })
+  await page.getByRole("searchbox", { name: "Search your files by name" }).fill("Rent")
+  await expect(moss).not.toBeChecked()
+  await moss.click()
+  await expect(moss).toBeChecked()
+  await moss.click()
+  await expect(moss).not.toBeChecked()
+  await expect.poll(() => asked).toEqual(["PUT", "DELETE"])
+  await expect(moss).not.toBeChecked()
+  await bots.click()
+  await expect(moss).toBeHidden()
+})
+
 test("sound and video play in the chat, one at a time, and what can’t be played says so", { tag: "@file.play" }, async ({ page, open }) => {
   await recordings.say(page, await open("files", inChat))
   const video = chat(page).locator("video").first(), sound = chat(page).locator("audio"), playing = () => page.evaluate(() => [...document.querySelectorAll<HTMLMediaElement>("audio, video")].map((e) => !e.paused))
@@ -417,9 +456,11 @@ test("sound and video play in the chat, one at a time, and what can’t be playe
   await expect(button(page, "Try again to play Old camera.avi")).toBeVisible()
 })
 
-test("whoever adds a recording reads that the bot can’t hear it, and a photo goes ahead of a video", { tag: ["@file.play", "@app.slow-connection"] }, async ({ page, open }) => {
-  await open("files", inChat)
+test("whoever adds a recording reads that the bot can’t hear it where that is off, and a photo goes ahead of a video", { tag: ["@file.play", "@app.slow-connection"] }, async ({ page, open }) => {
+  const server = await open("files", inChat)
   const order: string[] = [], names = new Map<string, string>(), both = Promise.withResolvers<void>()
+  await page.route("**/v1/hearing", (r) => r.fulfill({ json: { on: false, languages: ["en"], mine: [] } }))
+  server.tell({ kind: "changed", what: "files" })
   await page.route("**/v1/files", async (r) => { const b = r.request().postDataJSON(); names.set(b.id, b.name); await r.fulfill({ json: { file: { ...b, type: null, has: 0, created: 1, state: "arriving", chats: [] } } }) })
   await page.route("**/bytes?at=*", async (r) => {
     const id = /files\/([^/]+)/.exec(r.request().url())![1]!, at = Number(new URL(r.request().url()).searchParams.get("at")), n = r.request().postDataBuffer()!.length, name = names.get(id)!, size = name === "garden.txt" ? garden.buffer.length : film.length
@@ -429,7 +470,7 @@ test("whoever adds a recording reads that the bot can’t hear it, and a photo g
   })
   const film = Buffer.concat([clip("clip.webm"), Buffer.alloc(3 * 2 ** 20)])
   await add(page, { name: "film.webm", mimeType: "video/webm", buffer: film })
-  await expect(page.getByText("Fenir can’t hear or watch recordings yet, so it only gets the name of this one.")).toBeVisible()
+  await expect(page.getByText("Writing out recordings is turned off on this Fenir, so Fenir only gets the name of this one.")).toBeVisible()
   await expect.poll(() => order).toEqual(["film.webm"])
   await add(page, garden)
   await expect(added(page).getByRole("listitem")).toHaveCount(2)

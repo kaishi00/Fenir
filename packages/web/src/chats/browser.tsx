@@ -11,8 +11,10 @@ import { taken, turn, useWatching } from "./watching.ts"
 /** Beside this chat. Where that is a task in the panel, the browser takes its place there, and the task becomes the page. */
 export function openBrowser(chat: string): void {
   const now = place.get()
-  if (now.id !== "chat" || now.chat !== chat) go({ id: "chat", chat })
-  resize({ open: "browser" }, false)
+  const opens = () => resize({ open: "browser" }, false)
+  if (now.id === "chat" && now.chat === chat) { opens(); return }
+  go({ id: "chat", chat })
+  setTimeout(opens) // in a narrow window, going somewhere closes what was open
 }
 
 export function BotBrowser({ chat, bot }: { chat: string; bot: Bot }) {
@@ -42,7 +44,7 @@ export function BotBrowser({ chat, bot }: { chat: string; bot: Bot }) {
 }
 
 /** A question of the page's own, which nothing goes on without. */
-function Asks({ what, words, act }: { what: string; words: string | undefined; act: (i: BrowserInput) => void }) {
+export function Asks({ what, words, act }: { what: string; words: string | undefined; act: (i: Extract<BrowserInput, { do: "answer" }>) => void }) {
   const [text, setText] = useState(words ?? "")
   return <form className="page-asks" role="group" aria-label="The page asks" onSubmit={(e) => { e.preventDefault(); act({ do: "answer", yes: true, ...(words === undefined ? {} : { text }) }) }}><p>{what || "The page wants to know whether to go on."}</p>
     {words !== undefined && <input className="input" aria-label="Your answer" autoComplete="off" autoFocus maxLength={10_000} value={text} onChange={(e) => setText(e.target.value)} />}

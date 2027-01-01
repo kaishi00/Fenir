@@ -66,7 +66,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person can clear the files that a chat's commands left on a computer, without deleting the chat, and hears whether it was done.",
   },
   "work.room": {
-    promise: "On the computer Fenir is installed on, the files of each member's and guest's commands have 10 GB. A command that takes more is stopped, and it says so and how to make room.",
+    promise: "On the computer Fenir is installed on, the files of each member's and guest's commands have the room that the owner gives them, 10 GB at first. A command that takes more is stopped, and it says so and how to make room.",
     open: "Tested on Linux only, where the commands of members and guests always run. On a Mac and Windows that is a small machine inside it.",
   },
   "work.home-closed": {
@@ -111,6 +111,14 @@ export const behaviors: Record<string, Behavior> = {
   },
   "chat.recover": {
     promise: "When an answer breaks off, what arrived stays, and the model is asked again only when the person says so.",
+    joined: true,
+  },
+  "chat.retry": {
+    promise: "When a model can't be asked for a moment, the answer waits, says why and when it tries again, and goes on from what was done. Nothing that was written or done is written or done again.",
+    joined: true,
+  },
+  "chat.long-answer": {
+    promise: "An answer can take as many steps as its work needs. When they fill what its model can read, the older ones are put in short and the same answer goes on, and the person can still write to it or stop it.",
     joined: true,
   },
   "chat.switch-model": {
@@ -167,14 +175,14 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot sets or changes a reminder by itself only if the person asked for it in their own words. Otherwise they are asked, and nothing counts before they agree.",
   },
   "schedule.run": {
-    promise: "A scheduled task begins once each time it is due, one at a time. What came of it is in Inbox as a conversation to go on with, or in the chat that the person chose, once. One that failed or needs them is in Inbox in any case. A plan is only used for it if the person picked it for that, or for all of its bot's tasks. One that fails three times in a row is paused, and they can have one done at once.",
+    promise: "A scheduled task begins once each time it is due, one at a time and with the same places as other tasks. What came of it is in Inbox as a conversation to go on with, or in the chat that the person chose, once. One that failed or needs them is in Inbox in any case. It goes with the model that the person picked for it or named to the bot, or else for its bot's tasks, or else with the one that set it, also where that is a plan. One that fails again and again is paused, after as many failures as they want or never, and they can have one done at once.",
     joined: true,
   },
   "schedule.quiet": {
     promise: "A scheduled task that is to tell only what is new knows what it said last. When there is nothing to tell, the person doesn't hear of it, and one that is to tell once ends after it did.",
   },
   "schedule.act": {
-    promise: "Nobody but the person decides that a bot acts on what came of a scheduled task. Without that no model is asked, and a bot that acts does it once, treats the result as information, and sets off nothing further.",
+    promise: "Nobody but the person decides that a bot acts on what came of a scheduled task. Without that no model is asked, and a bot that acts does it once and treats the result as information. For what was agreed it sets, changes and cancels further schedules without asking, never the same one twice, and looks that keep finding the same wait longer in between.",
   },
   "task.run": {
     promise: "A bot does long work in a task of its own, several of a person's at once, and what comes of it arrives in the chat that it belongs to, once: done, partly done with what is missing, or what it needs from them.",
@@ -207,7 +215,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person can write the same to several tasks for one thing at once. Each has it word for word, or none has it.",
   },
   "task.wait": {
-    promise: "A task that can't go on says why: it has used up its tokens, alone or with others for the same thing, its model is at its limit, or it needs an answer from the person. It goes on where it was.",
+    promise: "A task that can't go on says why: it has used up its tokens, alone or with others for the same thing, its model is at its limit or can't be reached for now, or it needs an answer from the person. It goes on where it was.",
   },
   "task.long": {
     promise: "A task can go on for as long as its tokens last, and what the person wrote to it stays word for word.",
@@ -286,6 +294,9 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Server"],
     open: "The saved check hasn't run yet. A script like it ran on a ChatGPT plan, where 20,334 of 20,407 tokens were reused. `scripts/stage2/run-all.ts cache` tries each account.",
   },
+  "app.tabs": {
+    promise: "On a computer, several chats can be open in tabs and beside each other, each with its own message box. Loading the page again brings them back, and nobody who signs in after sees them.",
+  },
   "app.colors": {
     promise: "Each person picks the colors they see, and the words stay readable in all of them.",
   },
@@ -333,7 +344,7 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "file.read": {
-    promise: "A bot can read a file it was given in all of that bot's chats, and no other bot can.",
+    promise: "A bot can read a file it was given in all of that bot's chats. The person's other bots can't until the person gives it to them or names it to them, and nobody else's ever can.",
     joined: true,
   },
   "file.make": {
@@ -343,6 +354,15 @@ export const behaviors: Record<string, Behavior> = {
   "file.play": {
     promise: "A person can send sound and video, up to a size that the owner sets or takes away, and play them in the chat before all of it has loaded.",
     joined: true,
+  },
+  "file.heard": {
+    promise: "What is said in a recording is written out on Fenir's own computer, and its bot gets it as text with times. The message shows how far that is, and nothing else waits for it. A wrong language can be corrected, and one can go on without.",
+  },
+  "file.seen": {
+    promise: "A bot whose model can see gets pictures out of a video with their moments, one a second or spread over a longer one, beside what is said in it.",
+  },
+  "chat.voice": {
+    promise: "What a person speaks into Fenir is in the chat at once, and its words appear with it. They count as the person's own, like typed ones.",
   },
   "memory.remember": {
     promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",
@@ -463,6 +483,12 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Phone"],
     joined: true,
     open: "Tested in a phone's size. It hasn't been tried on a real phone yet.",
+  },
+  "browser.app": {
+    promise: "In Fenir's app a bot's browser is made of real pages beside the chat, which both use, also with the window closed. Each bot's is in one place at a time, and never moves while the bot is in the middle of something.",
+  },
+  "browser.shared": {
+    promise: "In Fenir's app a person who clicks or types in a bot's page has it at once. They see when the bot is about to go on, and Pause keeps it waiting until they say so. It always goes on from a new look at the page.",
   },
   "browser.secrets": {
     promise: "A bot never reads what is in a field for a password, a code or a card, or what a person typed while they had the browser.",

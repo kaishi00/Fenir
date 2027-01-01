@@ -1,5 +1,5 @@
 // A person and a bot's browser: watching it, taking it over and using it. The chat says whose it is.
-import { id, integer, object, oneOf, parseBrowserInputs } from "@fenir/protocol"
+import { id, integer, object, oneOf, parseAskAnswer, parseBrowserInputs } from "@fenir/protocol"
 import { route, Stream, type Context } from "../http.ts"
 
 /** Theirs, or not found, before anything is asked of the browser. */
@@ -14,9 +14,14 @@ route("browser-seen", "POST", "/v1/chats/:chat/browser/seen", (c) => {
   const { a } = mine(c), b = object(c.body, "body")
   c.views.seen(a.person, id(b.view, "view"), integer(b.n, "n"))
 })
-/** Take it over, or give it back. Answered once that is so. */
+/** Take it over, or give it back. Answered once that is so. `given`: it was given back in Fenir's app, which only tells it here, so the person keeps it if they have it again. */
 route("browser-turn", "PUT", "/v1/chats/:chat/browser/turn", async (c) => {
-  const { a, chat } = mine(c), turn = oneOf(object(c.body, "body").turn, "turn", ["bot", "person"])
+  const { a, chat } = mine(c), b = object(c.body, "body"), turn = oneOf(b.turn, "turn", ["bot", "person"])
+  if (turn === "bot" && b.given === true) {
+    const now = await c.browser.turn(a, chat)
+    if (now === "bot") c.tasks.gaveBack(a, chat)
+    return { turn: now }
+  }
   if (turn === "person") await c.browser.takeOver(a, chat)
   else {
     await c.browser.handBack(a, chat)
@@ -32,4 +37,19 @@ route("browser-input", "POST", "/v1/chats/:chat/browser/input", async (c) => {
     if (c.gone.aborted || !await c.browser.input(a, chat, input)) return { done: false }
   }
   return { done: true }
+})
+/** Fenir's app on a person's computer holds this, and is asked over it about their own bots' browsers, nothing else. It ends with their session. */
+route("app-asks", "GET", "/v1/app/asks", (c) => {
+  const { id } = c.session()
+  return new Stream((res) => {
+    c.gone.addEventListener("abort", () => res.destroy(), { once: true })
+    try { c.session() } catch { return void res.destroy() } // so that its end is told here at once, not at the next look
+    c.appAsks.connect(res, id, () => { try { return c.session().id === id } catch { return false } })
+  })
+})
+route("app-answers", "POST", "/v1/app/answers", (c) => c.appAsks.answered(c.session().id, parseAskAnswer(c.body), Buffer.byteLength(JSON.stringify(c.body))), 8 << 20) // it can bring a picture
+/** Brings a bot's browser into this app. `here`: false while the bot is in the middle of something. */
+route("browser-here", "PUT", "/v1/bots/:bot/browser/here", async (c) => {
+  const s = c.session(), a = c.server.access(s.person, c.server.personalSpace(s.person))
+  return { here: await c.browser.into(a, c.params.bot!, s.id) }
 })
