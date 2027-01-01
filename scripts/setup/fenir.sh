@@ -7,7 +7,7 @@ words() {
   case $1 in
     help) cat <<'HELP'
 fenir status          whether Fenir runs, and its version
-fenir code            the code to set it up with
+fenir code            the code to set it up with, and a link that has it
 fenir update          gets the newest version
 fenir remove          removes Fenir and keeps everyone's chats and files
 fenir remove --data   removes those too, for good
@@ -41,7 +41,7 @@ case ${1:-help}:${2:-} in
     if [ "$is" = set ]; then words set; exit 0; fi
     # The last start's is the one that counts. Only an administrator can read it.
     if [ "$(uname -s)" = Linux ]; then said=$(sudo journalctl -o cat -u fenir); else said=$(sudo cat "/Library/Application Support/Fenir/server.log"); fi
-    printf '%s\n' "$said" | sed -n 's/.*Set-up code: //p' | tail -n 1 | grep . || { words nocode >&2; exit 1; } ;;
+    printf '%s\n' "$said" | sed -n 's/.*Set-up code: //p; s/.*Set it up at //p' | tail -n 2 | grep . || { words nocode >&2; exit 1; } ;;
   update:)
     script=$(curl -fsSL "$newest") || { words get >&2; exit 1; }
     exec sh -c "$script" ;;

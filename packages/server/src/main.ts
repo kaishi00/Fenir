@@ -122,6 +122,8 @@ if (action === "reset-password") {
   web.listen(Number(values.port), values.host, () => {
     const code = people.setUpCode()
     if (code) console.log(`Nobody has set up Fenir yet. Set-up code: ${code}`)
+    // The code stays behind the #, which a browser never sends.
+    if (code && values.web !== undefined) console.log(`Set it up at http://${here}:${(web.address() as AddressInfo).port}/start#${code}`)
     console.log(`Listening on http://${values.host}:${(web.address() as AddressInfo).port}`)
     const owner = people.all().find((p) => p.role === "owner")
     if (owner && !code) startLocal(owner.id)

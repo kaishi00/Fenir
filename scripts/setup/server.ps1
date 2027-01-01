@@ -199,7 +199,7 @@ function Install-Fenir {
   Get-ChildItem $programs -Directory | Where-Object { $_.Name -ne 'update' -and $_.FullName -ne $app -and $_.FullName -notin $used -and $_.FullName -ne $before.app } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
   "Fenir runs at $at"
   if (-not $linux) { 'Only you can run commands here so far. For the others in your household, run "wsl --install --no-distribution" as an administrator, restart, then run this again.' }
-  Get-Content $log | Where-Object { $_ -match 'Set-up code: ' } | Select-Object -Last 1
+  Get-Content $log | Where-Object { $_ -match 'Set-up code: |Set it up at ' } | Select-Object -Last 2
 }
 
 # If something goes wrong, the version before starts again, with everyone's data as it left it. The runner's newest secret stays good.

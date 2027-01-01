@@ -87,6 +87,10 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person signs in on a new device, and nobody gets in without a password or an unused link.",
     joined: true,
   },
+  "account.start-link": {
+    promise: "The link that the installer shows begins setting up Fenir without anyone typing a code. Once Fenir is set up, it lets nobody in.",
+    joined: true,
+  },
   "account.end-session": {
     promise: "A device that is signed out loses access at once, from any other device.",
   },

@@ -45,8 +45,8 @@ function leave(ended: boolean): void {
   entered.times++
   forget()
   void quiet()
-  // The next person starts at home, not where this one was. An invitation that is open stays.
-  if (location.pathname !== "/join") go({ id: "home" })
+  // The next person starts at home, not where this one was. A link with a code that is open stays.
+  if (!["/join", "/start"].includes(location.pathname)) go({ id: "home" })
   getting.set({ at: "out", setUp: true, ended })
   void house().then(here).catch(() => {}) // it may be a new one
 }

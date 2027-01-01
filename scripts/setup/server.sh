@@ -362,4 +362,4 @@ if [ -n "${got:-}" ]; then
   get "$app" || true # it is there, so this only takes the older ones away
 fi
 echo "Fenir runs at $at"
-log | grep "Set-up code: " | tail -n 1
+log | grep -e "Set-up code: " -e "Set it up at " | tail -n 2
