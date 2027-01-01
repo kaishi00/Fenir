@@ -5,7 +5,7 @@ import { signedIn } from "../../packages/server/test/session.ts"
 import { others, type Cases, type Household } from "../household.ts"
 
 /** The addresses that everyone asks for in the marker search. */
-export const reads = (_: Household): string[] => ["/v1/notices/key"]
+export const reads = (_: Household): string[] => ["/v1/notices/key", "/v1/notices/relay"]
 
 const device = (id: string, name: string) => ({ id, transport: "test", address: `to:${name}`, preview: true })
 const needsSession = async (h: Household, method: string, at: string, body?: unknown) => {
@@ -19,6 +19,20 @@ export const cases: Cases = {
     const keys = await Promise.all(Object.values(h.people).map((p) => h.ok(p.key, "GET", "/v1/notices/key")))
     assert.equal(new Set(keys.map((k) => JSON.stringify(k))).size, 1)
     assert.deepEqual(Object.keys(keys[0]), ["key"])
+  },
+  // Which relay there is, is the same for everyone.
+  "notice-relay": async (h) => {
+    await needsSession(h, "GET", "/v1/notices/relay")
+    const all = await Promise.all(Object.values(h.people).map((p) => h.ok(p.key, "GET", "/v1/notices/relay")))
+    assert.equal(new Set(all.map((x) => JSON.stringify(x))).size, 1)
+  },
+  // Whoever could change it would decide who carries everyone's notifications.
+  "notice-relay-change": async (h) => {
+    const at = "/v1/notices/relay", before = await h.ok(h.people.ana.key, "GET", at), body = { relay: "https://relay.example" }
+    await needsSession(h, "PUT", at, body)
+    for (const p of [h.people.ben, h.people.gia]) assert.equal((await h.call(p.key, "PUT", at, body)).status, 409)
+    assert.deepEqual(await h.ok(h.people.ana.key, "GET", at), before)
+    assert.equal((await h.ok(h.people.ana.key, "PUT", at, body)).relay, body.relay)
   },
   // Everyone's device has the same ID, which each app makes for itself, and each is told only of its own person's answers.
   "notice-device": async (h) => {

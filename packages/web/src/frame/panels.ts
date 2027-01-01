@@ -1,11 +1,13 @@
 // How wide the panels are, and whether the list is collapsed. Each device keeps its own.
 import { useSyncExternalStore } from "react"
+import { app, chatIn } from "../chats/state.ts"
+import { place } from "../places.ts"
 import { kept, store } from "../store.ts"
 
 /** `list`, `about` and `browser`: 0 for the normal width. `open`: what stands beside a chat: what is known about it, its bot's tasks, or its bot's browser. */
-export type Panels = { list: number; collapsed: boolean; about: number; browser: number; open: "" | "profile" | "tasks" | "browser" }
+export type Panels = { list: number; /** The person opened it where it had folded for a panel. That holds as long as the panel is there. */ held?: boolean; collapsed: boolean; about: number; browser: number; open: "" | "profile" | "tasks" | "browser" }
 export const narrowest = 208, strip = 88
-export const widest = () => Math.max(narrowest, Math.min(420, innerWidth - 560))
+export const widest = () => Math.max(narrowest, innerWidth - 560)
 const normal = () => (innerWidth <= 1080 ? 220 : 252)
 
 function read(): Panels {
@@ -15,10 +17,18 @@ function read(): Panels {
   } catch { return { list: 0, collapsed: false, about: 0, browser: 0, open: "" } }
 }
 export const panels = store<Panels>(read())
-export const widthOf = (p: Panels) => (p.collapsed ? strip : Math.max(narrowest, Math.min(p.list || normal(), widest())))
 export const aboutLeast = 260
-/** A page needs more room than what is known about a bot. */
-export const aboutMost = () => { const p = panels.get(), room = innerWidth - widthOf(p) - 380; return Math.max(aboutLeast, p.open === "browser" ? Math.min(1300, room) : Math.min(520, room - 40)) }
+/** A chat needs so much. With a panel beside it the panel gives way first, and then the list folds, until there is room again. */
+const chatLeast = 340
+/** Whether the panel is there now. It stays open for the next chat while another page is shown. */
+export function beside(p: Panels): boolean {
+  const now = place.get(), a = app.get(), chat = now.id === "chat" ? chatIn(a, now.chat) : undefined
+  return !!p.open && !!chat && (p.open !== "browser" || !!a.data.bots[chat.bot]?.browser)
+}
+const wide = (p: Panels) => Math.max(narrowest, Math.min(p.list || normal(), widest()))
+export const widthOf = (p: Panels) => (p.collapsed || (!p.held && beside(p) && innerWidth - wide(p) - aboutLeast < chatLeast) ? strip : wide(p))
+/** As wide as the chat leaves room for. */
+export const aboutMost = () => Math.max(aboutLeast, innerWidth - widthOf(panels.get()) - chatLeast)
 export const aboutWidth = (p: Panels) => Math.max(aboutLeast, Math.min(p.open === "browser" ? p.browser || Math.round((innerWidth - widthOf(p)) * 0.58) : p.about || 340, aboutMost()))
 const watch = (of: (p: Panels) => number) => useSyncExternalStore((f) => { addEventListener("resize", f); const off = panels.on(f); return () => { removeEventListener("resize", f); off() } }, () => of(panels.get()))
 export const useAboutWidth = () => watch(aboutWidth)
@@ -26,11 +36,21 @@ export const useAboutWidth = () => watch(aboutWidth)
 export const useListWidth = () => watch(widthOf)
 
 export function resize(p: Partial<Panels>, keep = true): void {
-  panels.set({ ...panels.get(), ...p })
+  panels.set({ ...panels.get(), ...(p.open === undefined ? {} : { held: false }), ...p })
   if (keep) kept.set("fenir.panels", JSON.stringify(panels.get()))
+}
+/** What opens the list, also where it folded by itself. */
+const opens = (): Partial<Panels> => { const p = panels.get(); return { collapsed: false, held: p.held || (widthOf({ ...p, collapsed: false }) === strip) } }
+export const openList = () => resize(opens())
+export const turnList = () => (widthOf(panels.get()) === strip ? openList() : resize({ collapsed: true, held: false }))
+/** The panel, to this width. Much narrower than it can be closes it, and then it opens again as wide as it was. */
+export function dragPanel(width: number, before: Panels): void {
+  const p = panels.get(), of = p.open === "browser" ? "browser" : "about"
+  if (width < aboutLeast - 90) resize({ open: "", [of]: before[of] }, false)
+  else if (p.open) resize({ [of]: Math.round(Math.max(aboutLeast, Math.min(width, aboutMost()))) }, false)
 }
 /** To this width. Much narrower than it can be collapses the list. */
 export function dragTo(width: number): void {
-  if (width < narrowest - 70) resize({ collapsed: true }, false)
-  else resize({ collapsed: false, list: Math.round(Math.max(narrowest, Math.min(width, widest()))) }, false)
+  if (width >= narrowest - 70) resize({ ...opens(), list: Math.round(Math.max(narrowest, Math.min(width, widest()))) }, false)
+  else if (widthOf(panels.get()) !== strip) resize({ collapsed: true, held: false }, false)
 }
