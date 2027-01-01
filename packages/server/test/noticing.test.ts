@@ -178,6 +178,55 @@ describe("what a person says in passing", { tags: ["memory.notice"] }, () => {
   })
 })
 
+describe("however much there is to remember", { tags: ["memory.notice"] }, () => {
+  const fact = (x: string) => ({ text: `Owns ${x}`, quote: x, stated: true })
+  /** What a model would find in what it got. */
+  const all = (r: AskRequest) => said(r).join("\n").match(/boat number \d+ here/g) ?? []
+  const boats = (from: number, n: number) => Array.from({ length: n }, (_, i) => `I have boat number ${from + i} here`)
+  const names = (n: number) => boats(1, n).map((x) => `Owns ${x.slice(7)}`).sort()
+  /** More than one page of them. */
+  const owned = (a: App, d: Device) => rows(a, d, "SELECT text FROM memories").map((r) => r.text as string).sort()
+
+  test("all that one answer names is kept", async (t) => {
+    const { a, ana, chat } = await setup(t, { notices: (r) => noticing(...all(r).map(fact)) })
+    put(a, ana, chat, [boats(1, 45).join(". ")])
+    await a.stop()
+    await a.start()
+    await until("all of it", () => !unread(a, ana).length)
+    assert.deepEqual(owned(a, ana), names(45))
+    assert.doesNotMatch(text(a.ai.noticed[0]), /at most \d/i, "the model isn't told to leave any out")
+  })
+
+  test("every wish about how the bot talks is suggested", async (t) => {
+    const lines = ["Use short words", "Write in lower case", "Skip the greeting", "Say when unsure", "Use meters"]
+    const { a, ana, chat, clock } = await setup(t, { notices: () => wishing(...lines.map((line) => ({ line, quote: line }))) })
+    await say(a, ana, chat, `say From now on: ${lines.join(". ")}.`)
+    clock.ahead = 11 * minute
+    await until("the suggestions", async () => (await a.answered(ana, chat)).did?.length)
+    assert.deepEqual((await a.answered(ana, chat)).did!.map((d) => d.kind === "suggested" && d.line), lines)
+  })
+
+  test("an answer with no room for all is asked for in smaller parts, until nothing is left out", async (t) => {
+    const { a, ana, chat } = await setup(t, { notices: (r) => { const found = noticing(...all(r).map(fact)); return all(r).length > 14 ? { cut: found.slice(0, 300) } : found } })
+    put(a, ana, chat, [...boats(1, 20), boats(21, 20).join(". ")])
+    await a.stop()
+    await a.start()
+    await until("all of it", () => !unread(a, ana).length)
+    assert.deepEqual(owned(a, ana), names(40))
+    assert.ok(a.ai.noticed.length < 30, `${a.ai.noticed.length} requests`)
+  })
+
+  test("a summary with no room for what is remembered beside it is asked for alone, and that is read by itself", async (t) => {
+    const { a, ana, chat, clock } = await setup(t, { reads: (r) => (text(r).includes('"remember"') ? { cut: summary().slice(0, 20) } : summary()), notices: (r) => noticing(...all(r).map(fact)) })
+    for (let n = 1; n <= 5; n++) await say(a, ana, chat, `no count I have boat number ${n} here. ${"more words ".repeat(290)}`.trim())
+    await until("the summary", () => rows(a, ana, "SELECT 1 FROM summaries").length)
+    assert.equal(unread(a, ana).length, 5)
+    clock.ahead = 11 * minute
+    await until("the notice", () => !unread(a, ana).length)
+    assert.deepEqual(owned(a, ana), names(5))
+  })
+})
+
 describe("what counts as said", { tags: ["memory.notice"] }, () => {
   test("only the person's own words, and none that are secret", async (t) => {
     const found = [

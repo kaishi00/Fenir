@@ -20,8 +20,6 @@ export const quietMs = 10 * 60_000
 const before = 300
 /** What is said of memories that are there already, in tokens, and by how many messages they are looked for. */
 const mostKnown = 1000, mostLooks = 20
-/** How many come from one request. */
-const mostFound = 30, mostWishes = 3
 
 /** Whether a bot remembers what nobody asked it to. */
 export const notices = (db: Db, bot: string): boolean => db.prepare("SELECT 1 FROM bots WHERE id = ? AND notices = 1").get(bot) !== undefined
@@ -50,6 +48,14 @@ export type Heard = { chat: string; id: string; day: string; text: string; answe
 export type Unread = { messages: Heard[]; last: Upto; upto: Upto; more: From | undefined }
 /** So many letters into a message. */
 export type From = { id: string; at: number }
+/** The beginning of a text that goes on, up to the end of a sentence or at least of a word, since one that is cut in two says nothing. */
+function pieceOf(text: string, bytes: number): string {
+  const some = bytesOf(text, bytes), half = some.length / 2
+  if (some.length === text.length) return some
+  const ends = (of: RegExp) => [...some.matchAll(of)].at(-1), at = ends(/[.!?](?=\s)|[。！？\n]/g) ?? { index: 0 }, space = ends(/\s/g) ?? { index: 0 }
+  const to = at.index > half ? at.index + 1 : space.index > half ? space.index + 1 : some.length
+  return some.slice(0, to)
+}
 /** What wasn't read yet in these chats, the oldest first, as much as so many tokens hold. `from`: only the rest of that one message. */
 export function unread(db: Db, chats: string[], tokens: number, from?: From): Unread {
   const messages: Heard[] = [], last: Upto = new Map(), upto: Upto = new Map(), clean = readable(db)
@@ -61,7 +67,7 @@ export function unread(db: Db, chats: string[], tokens: number, from?: From): Un
     const answer = said.length > before ? `…${said.slice(-before)}` : said, around = Buffer.byteLength(answer) + 120
     const at = from?.at ?? 0, rest = whole.slice(at), size = Buffer.byteLength(rest) + around
     if (size > left && messages.length) break
-    const some = size > left ? bytesOf(rest, Math.max(200, left - around)) : rest
+    const some = size > left ? pieceOf(rest, Math.max(200, left - around)) : rest
     last.set(r.chat, r.created)
     if (some.length < rest.length) more = { id: r.id, at: at + some.length }
     else upto.set(r.chat, r.created)
@@ -94,14 +100,14 @@ const shape = '"remember": [{"text": "...", "quote": "...", "stated": true, "app
 export const mattersRule = `- "matters": only for a fact that limits what the assistant may suggest or do, so that an answer which ignores it would be wrong for them. It says when, for requests that don't mention it: two to four kinds of requests, then three to five short questions as the person would ask them, in their language. For "Rents, so can't drill into walls": "Decorating, furniture, home repairs. How do I hang this mirror? Where can I put more books? Which lamp should I buy?" Most facts limit nothing, such as a hobby, an appointment, or who somebody is. Leave it out for those.
 - "serious": true only with "matters", and only if ignoring the fact could hurt someone or do damage that can't be undone.`
 /** `lines`: of memories. `talks`: how the bot talks. */
-const rules = (lines: string, talks: string) => `- "remember": what the person said that will still matter in other chats: lasting facts about them, what they like, plans, decisions, and wishes for later, whatever it is about, health included: an allergy, an ongoing condition, something they can't do. Often there is nothing. Then leave the list empty. At most 20.
+const rules = (lines: string, talks: string) => `- "remember": what the person said that will still matter in other chats: lasting facts about them, what they like, plans, decisions, and wishes for later, whatever it is about, health included: an allergy, an ongoing condition, something they can't do. Often there is nothing. Then leave the list empty. Else name all.
 - "text": one short fact, clear without the chat, in the person's language, with its condition: "Prefers tea in the evening". Write a day out instead of "tomorrow". "quote": the person's words that say it, copied word for word from one of their own messages.
 - "stated": true if they said it as a fact about themselves or as a wish, false if you conclude it.
 - Only if needed: "applies" is the situation it holds for, and "about" the day it is about, if that is another one.
 ${mattersRule}
 - "replaces": codes of memories below that can't be true any more because of it, with "change", the person's words in the same message that say it changed. Not for what holds in another situation, or for something done once. If that isn't clear, leave both out.
 - Never remember small talk, one-time questions and tasks, what the assistant or a tool said, how the assistant should talk, passwords, keys or codes, or what is remembered already. Nor what will have passed by then: a cold, a bad night, symptoms they wonder about. Keep an illness only as they put it, never a diagnosis of yours.
-- "talk": how the person wants their assistant to talk from now on, if they said so for good and not for one answer. "line" is one short sentence, such as "Keep answers short", and "quote" their words. If it changes a line of how the assistant talks already, "replaces" is that line, word for word. At most 3, and mostly none.
+- "talk": how the person wants their assistant to talk from now on, if they said so for good and not for one answer. "line" is one short sentence, such as "Keep answers short", and "quote" their words. If it changes a line of how the assistant talks already, "replaces" is that line, word for word. Mostly none.
 
 What is remembered already:
 ${lines || "Nothing about this."}
@@ -135,12 +141,12 @@ function timeOf(x: unknown): number | undefined {
 export function noticedIn(answer: string): Given | undefined {
   const { remember: all, talk } = objectIn(answer) ?? {}, words = (x: unknown) => (typeof x === "string" && x.trim() ? x.trim() : undefined)
   if (!Array.isArray(all)) return undefined
-  const items = (x: unknown, most: number) => (Array.isArray(x) ? x : []).filter((i) => typeof i === "object" && i !== null).slice(0, most) as Record<string, unknown>[]
-  const wishes = items(talk, mostWishes).flatMap((x): Wish[] => {
+  const items = (x: unknown) => (Array.isArray(x) ? x : []).filter((i) => typeof i === "object" && i !== null) as Record<string, unknown>[]
+  const wishes = items(talk).flatMap((x): Wish[] => {
     const line = words(x.line), quote = words(x.quote), replaces = words(x.replaces)
     return line && quote ? [{ line, quote, ...(replaces ? { replaces } : {}) }] : []
   })
-  const facts = items(all, mostFound).flatMap((x): Fact[] => {
+  const facts = items(all).flatMap((x): Fact[] => {
     const { text: t, quote: q, stated, applies, matters, serious, about, replaces, change } = x, text = words(t), quote = words(q)
     if (!text || !quote) return []
     const old = Array.isArray(replaces) ? replaces.filter((r) => typeof r === "string" && r) as string[] : [], when = words(applies), at = timeOf(about), says = words(change)
