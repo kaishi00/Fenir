@@ -11,12 +11,19 @@ import type { Result, Told, Transport } from "./send.ts"
 const services = /^(fcm\.googleapis\.com|[a-z0-9-]+\.push\.apple\.com|([a-z0-9-]+\.)+push\.services\.mozilla\.com|push\.services\.mozilla\.com|([a-z0-9-]+\.)+notify\.windows\.com)$/
 /** Services want to know whom to write to when something is wrong. That is whoever makes Fenir, never the household. */
 const contact = "https://github.com/kaishi00/Fenir"
+export const shortName = (bot: string): string => [...bot].slice(0, 100).join("")
 const hour = 3600, longest = 2048
 const b64 = (x: Buffer | string) => Buffer.from(x).toString("base64url")
 /** The connection never came about, so nobody got anything. */
 const never = ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"]
 
-export type WebPush = Transport & { key(): string }
+/** `topic`: what a service that holds one for a sleeping device puts this in the place of. `silent`: it isn't for the person to see. */
+export type How = { until: number; topic?: string; silent?: boolean }
+type Allowed = (url: URL) => boolean
+/** `parse` and `post` are for any service that speaks like the browsers'. `parse` gives nothing if it isn't an address that may be used. */
+export type WebPush = Transport & { key(): string; parse(address: unknown, allowed: Allowed): string | undefined; post(address: string, text: string, how: How, allowed: Allowed, signal: AbortSignal): Promise<Result> }
+/** Stands for the chat, or for a reminder, and says nothing about it to the service. */
+export const topicOf = (told: Told): string | undefined => (told.chat === null ? undefined : createHash("sha256").update(told.slot ?? told.chat).digest("base64url").slice(0, 32))
 export function openWebPush(server: Server, o: { pushAt?: string[]; now?: () => number } = {}): WebPush {
   const { now = Date.now } = o, pushAt = (o.pushAt ?? []).map((x) => new URL(x).origin)
   const allowed = (url: URL) => pushAt.includes(url.origin) || (url.protocol === "https:" && !url.port && services.test(url.hostname))
@@ -38,33 +45,40 @@ export function openWebPush(server: Server, o: { pushAt?: string[]; now?: () => 
     /** Its public half, which a browser subscribes with. */
     key: () => publicKey(pair()),
     check(address) {
-      const no = () => new Refused("This browser's address for notifications isn't one that Fenir can send to.")
+      const good = this.parse(address, allowed)
+      if (good === undefined) throw new Refused("This browser's address for notifications isn't one that Fenir can send to.")
+      return good
+    },
+    parse(address, allowed) {
       let endpoint: string, keys: Keys
       try {
         const a = object(address, "address"), k = object(a.keys, "keys")
         endpoint = text(a.endpoint, "endpoint")
         keys = { p256dh: text(k.p256dh, "p256dh"), auth: text(k.auth, "auth") }
         const point = Buffer.from(keys.p256dh, "base64url")
-        if (Buffer.from(keys.auth, "base64url").length !== 16 || point.length !== 65 || point[0] !== 4) throw no()
+        if (Buffer.from(keys.auth, "base64url").length !== 16 || point.length !== 65 || point[0] !== 4) return undefined
         seal("", keys) // throws if there is no such key
-      } catch { throw no() }
+      } catch { return undefined }
       const url = URL.parse(endpoint)
-      if (!url || endpoint.length > longest || url.username || url.password) throw no()
-      if (!allowed(url)) throw no()
+      if (!url || endpoint.length > longest || url.username || url.password || !allowed(url)) return undefined
       return JSON.stringify({ endpoint: url.href, keys })
     },
-    async send({ id, address }, told: Told, until, signal): Promise<Result> {
+    send({ id, address }, told, until, signal) {
+      const topic = topicOf(told)
+      return this.post(address, JSON.stringify({ device: id, ...told, bot: shortName(told.bot) }), { until, ...(topic === undefined ? {} : { topic }) }, allowed, signal)
+    },
+    async post(address, said, { until, topic, silent = false }, allowed, signal) {
       const { endpoint, keys } = JSON.parse(address) as { endpoint: string; keys: Keys }, url = new URL(endpoint), { origin, hostname } = url
       if (!allowed(url)) return "refused" // it was, when it was saved
-      const body = seal(JSON.stringify({ device: id, ...told, bot: [...told.bot].slice(0, 100).join("") }), keys)
+      const body = seal(said, keys)
       let res: Response
       try {
         res = await fetch(endpoint, {
           method: "POST", redirect: "manual", signal, body: new Uint8Array(body),
           headers: {
-            authorization: says(origin), "content-encoding": "aes128gcm", "content-type": "application/octet-stream", urgency: "high", ttl: String(Math.max(0, Math.floor((until - now()) / 1000))),
+            authorization: says(origin), "content-encoding": "aes128gcm", "content-type": "application/octet-stream", urgency: silent ? "very-low" : "high", ttl: String(Math.max(0, Math.floor((until - now()) / 1000))),
             // While a device is asleep, its service keeps only the newest of a chat, or of a reminder.
-            ...(told.chat === null ? {} : { topic: createHash("sha256").update(told.slot ?? told.chat).digest("base64url").slice(0, 32) }),
+            ...(topic === undefined ? {} : { topic }),
           },
         })
         void res.body?.cancel().catch(() => {})
@@ -74,6 +88,7 @@ export function openWebPush(server: Server, o: { pushAt?: string[]; now?: () => 
       }
       if (res.ok) return "handed-over"
       if (res.status === 404 || res.status === 410) return "gone"
+      if (res.status === 504) return "unknown" // it heard nothing from who comes after it, which may have it
       if (res.status === 429 || res.status >= 500) return { again: wait(res.headers.get("retry-after")) }
       console.error(`${hostname} refused a notification with ${res.status}`)
       return "refused"

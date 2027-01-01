@@ -818,6 +818,11 @@ CREATE TABLE thoughts (
   text TEXT NOT NULL, started INTEGER NOT NULL, ms INTEGER NOT NULL, PRIMARY KEY (message, nr)
 ) STRICT;
 ` },
+  // What stands on a device that can take a notification away again, the last of each chat or reminder. `at`: when its answer was made. `asks`: the question in it.
+  // It stays without its chat, or nobody would know that there is something to take away.
+  { name: "notices-shown", sql: `
+CREATE TABLE notices_shown (device TEXT NOT NULL, place TEXT NOT NULL, notice TEXT NOT NULL, chat TEXT NOT NULL, at INTEGER NOT NULL, asks TEXT, PRIMARY KEY (device, notice)) STRICT;
+` },
   // The older steps of an answer in short, see shorter.ts. `request`: the last one before that. It goes when a step is taken out or changed, since it can have what was in that.
   { name: "shorter", sql: `
 CREATE TABLE shorter (message TEXT PRIMARY KEY REFERENCES messages ON DELETE CASCADE, upto INTEGER NOT NULL, text TEXT NOT NULL, request TEXT) STRICT;
