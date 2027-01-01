@@ -10,13 +10,13 @@ import { openAsks } from "../packages/runner/src/asks.ts"
 import { openCode } from "../packages/runner/src/code.ts"
 import { runLoop } from "../packages/runner/src/loop.ts"
 import { openRecords } from "../packages/runner/src/records.ts"
-import { folder, windows } from "../packages/runner/test/helpers.ts"
+import { folder, homeFolder, windows } from "../packages/runner/test/helpers.ts"
 import { openPairing } from "../packages/server/src/pairing.ts"
 import { expect, house, write } from "./house.ts"
 import { provider } from "./provider.ts"
 
 test("a repository is added, a task changes a copy of it, and \"Looks good\" on the phone brings that in", { skip: windows && "its commands are for a Unix shell", tags: ["code.repository", "code.copy", "code.good"], timeout: 120_000 }, async (t) => {
-  const p = await provider(), h = await house(t), dir = path.join(folder(t), "kitchen"), at = folder(t), tea = path.join(dir, "tea.txt")
+  const p = await provider(), h = await house(t), dir = path.join(folder(t), "kitchen"), at = homeFolder(t), tea = path.join(dir, "tea.txt")
   const g = (...args: string[]) => execFileSync("git", ["-c", "user.name=Ana", "-c", "user.email=ana@example.org", "-c", "commit.gpgSign=false", ...args], { cwd: dir, encoding: "utf8" }).trim()
   t.after(() => p.close())
   fs.mkdirSync(dir)
