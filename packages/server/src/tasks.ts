@@ -136,10 +136,11 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
    * Whether this answer may have lost sight of something that was written to it, since what it works on or since it last went through that:
    * after the answer to that it did something else, or was written to again. Its last words are no more than that answer where it did nothing since,
    * so to go through everything would only bring them again. What it did within that answer doesn't count either: it read what was written right before all of it.
+   * It does count after what its bot passed on, which a real model was seen to read and leave out.
    */
   const mayMiss = (db: Db, chat: string, began: number) => db.prepare(`SELECT 1 FROM messages w JOIN messages x ON x.chat = w.chat
     WHERE w.chat = ?1 AND w.created > max(?2, coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'fenir' AND card ->> 'kind' = 'check'), 0)) AND (w.sender = 'person' OR w.card ->> 'kind' = 'told')
-      AND x.created > (SELECT min(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created > w.created)
+      AND x.created > (SELECT min(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created > w.created) - (w.sender = 'fenir')
       AND (x.sender = 'person' OR x.card ->> 'kind' = 'told' OR EXISTS (SELECT 1 FROM parts WHERE message = x.id AND call IS NOT NULL AND name <> ?3)) LIMIT 1`).get({ 1: chat, 2: began, 3: endTool }) !== undefined
   /** What one that had ended was before it was taken up again, for as long as it only answers and does nothing. */
   const asBefore = (db: Db, t: Row) => (t.was === null || db.prepare("SELECT 1 FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created > ? AND p.call IS NOT NULL AND p.name <> ? LIMIT 1").get(t.chat, t.began, endTool) ? undefined : JSON.parse(t.was) as Pick<Row, "state" | "why">)

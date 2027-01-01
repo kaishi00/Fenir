@@ -80,12 +80,12 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     const since = tasks.heldAt(a, task) ?? 0, read = readable(db), one = db.prepare("SELECT id, text, created, coalesce(written, created) AS written FROM messages WHERE id = ?") // one that waited was written earlier
     const said = askedBefore(db, chat, now).map((m) => one.get(m) as { id: string; text: string; created: number; written: number }).filter((m) => m.written > since)
     const named = (id: string, title: string) => ({ title: titleFor(db, id, title), code: codeOf(id) }), all = db.prepare("SELECT c.id, c.title, t.ended FROM tasks t JOIN chats c ON c.id = t.chat WHERE c.bot = (SELECT bot FROM chats WHERE id = ?)").all(chat) as { id: string; title: string; ended: number | null }[]
-    const it = all.find((t) => t.id === task)!, others = all.filter((t) => t !== it && (t.ended === null || tasks.isHeld(a, t.id))).map((t) => named(t.id, t.title))
+    const it = all.find((t) => t.id === task)!, held = all.filter((t) => t !== it && tasks.isHeld(a, t.id)), others = all.filter((t) => t !== it && (t.ended === null || held.includes(t))).map((t) => named(t.id, t.title))
     // A question from before the stop asked about something else. And they can only say yes to one that was there when they wrote.
     const before = said.length ? db.prepare("SELECT id, text, state, (SELECT max(ended) FROM requests WHERE message = m.id) AS ended FROM messages m WHERE chat = ? AND created < ? AND created > ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(chat, said[0]!.created, since) : undefined
     let says: Says = "no"
     for (const m of said) {
-      const next = asksToGoOn(read(m.id, m.text), named(it.id, it.title), others, before && before.state !== "steered" && Number(before.ended ?? 0) < m.written ? read(before.id as string, before.text as string) : "")
+      const next = asksToGoOn(read(m.id, m.text), named(it.id, it.title), others, before && before.state !== "steered" && Number(before.ended ?? 0) < m.written ? read(before.id as string, before.text as string) : "", !held.length)
       if (next !== "no" && (next !== "names" || says === "no")) says = next // they may have thought again
     }
     return says
@@ -93,21 +93,21 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
   return [
     {
       name: "start_task", there, acts: () => true,
-      description: "Starts work that takes many steps, beside this chat. It runs by itself, sees nothing of this chat but the goal, the person's last words and the files with them, and what comes of it arrives here. Use it when they ask for something that takes long. Answer short questions yourself.",
-      input: { type: "object", properties: { title: words("A few words"), goal: words("What to do, with all that it needs to know, and how to tell that it is done"), then: words("If you need what comes of it, or of several that you start now: what you do here once all of them have ended"), after: { type: "array", items: { type: "string" }, description: "With then: titles or codes of those it begins after" }, anyway: { type: "boolean", description: "Also if one of those isn't done" }, hurry: { type: "boolean", description: "With then: hear at once if it fails" } }, required: ["title", "goal"] },
+      description: "Starts long work beside this chat. It runs by itself, sees nothing of this chat but the goal, the person's last words and their files, and what comes of it arrives here. Answer short questions yourself. To do something here with what comes of it, such as one list from several tasks, give each of them \"then\". Else you aren't asked to go on.",
+      input: { type: "object", properties: { title: words("A few words"), goal: words("What to do, with all it needs to know, and how to tell that it is done"), then: words("What to do here once all have ended"), after: { type: "array", items: { type: "string" }, description: "With then: titles or codes it begins after" }, anyway: { type: "boolean", description: "Also if one of those isn't done" }, hurry: { type: "boolean", description: "With then: hear at once if it fails" } }, required: ["title", "goal"] },
       async run(a, chat, input) {
         const db = chats.open(a), now = writing(db, chat), id = randomUUID()
         const what = text(input, "then"), { asked, group } = ledBy(db, chat, now.created), together = (asked ? undefined : group) ?? now.id
         const after = input.after === undefined ? [] : what ? namedIn(db, together, input.after) : undefined
         if (!after) throw new Refused('"after" needs "then": only tasks for one thing wait for each other.')
         tasks.start(a, { id, by: "bot", ...(what ? { next: { together, what, repair: !asked, after, anyway: input.anyway === true, hurry: input.hurry === true } } : {}), from: chat, title: text(input, "title"), goal: text(input, "goal"), asked: askedBefore(db, chat, now.created), outside: markOf(db, now.id) > 0 })
-        return { text: `Started: ${codeOf(id)}. The person can open it. What comes of it arrives here by itself, so don't wait for it.${after.length ? " It begins when the others have ended." : ""}${what ? " You are asked to go on once all of them have ended." : ""}`, did: { kind: "task", id } }
+        return { text: `Started: ${codeOf(id)}. The person can open it. ${what ? `What comes of it arrives here by itself, so don't wait for it.${after.length ? " It begins when the others have ended." : ""} You are asked to go on once all of them have ended.` : "The person gets here what comes of it, so don't wait for it. You aren't asked to go on then, as it has no \"then\"."}`, did: { kind: "task", id } }
       },
     },
     {
       name: "tasks", there, acts: (input) => input.do === "tell" || input.do === "stop",
-      description: "Your tasks with this person. Without a code: the newest ones and how they are.",
-      input: { type: "object", properties: { code: words("Of one task, such as t-1a2b3c4d"), do: { type: "string", enum: ["look", "tell", "stop"], description: "look: what it did and said. tell: pass on what the person wants. stop: only if they ask" }, text: words("With tell: what to pass on") } },
+      description: "Your tasks with this person. Without a code: the newest and how they are.",
+      input: { type: "object", properties: { code: words("Such as t-1a2b3c4d"), do: { type: "string", enum: ["look", "tell", "stop"], description: "look: what it did and said. tell: pass on what they want. A stopped one goes on with it and keeps what it did. stop: only if they ask" }, text: words("What to pass on") } },
       async run(a, chat, input) {
         const db = chats.open(a), code = text(input, "code"), now = writing(db, chat)
         const line = (t: { id: string; title: string; task?: Task }) => `${codeOf(t.id)} ${t.task!.state}${t.task!.why === "person" ? " for the person" : t.task!.why === "others" ? " for other tasks" : ""}: ${titleFor(db, t.id, t.title)}`
@@ -136,7 +136,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
         if (db.prepare("SELECT 1 FROM messages WHERE chat = ? AND outside > 0 LIMIT 1").get(id)) readOutside(db, now.id) // a stranger can have written what it says
         const clean = readable(db), steps = db.prepare("SELECT p.name, p.failed, p.result IS NULL AS open FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.call IS NOT NULL ORDER BY m.created DESC, p.nr DESC LIMIT 10").all(id).reverse()
         const last = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(id), said = last ? clean(last.id as string, last.text as string) : ""
-        return { text: [line(chats.get(a, id)), ...(steps.length ? [`Its last steps: ${steps.map((s) => `${s.name}${s.open ? " (not finished)" : s.failed ? " (failed)" : ""}`).join(", ")}`] : []), said ? `It said last:\n${said.length > longest ? `…${said.slice(-longest)}` : said}` : "It has said nothing yet."].join("\n\n") }
+        return { text: [line(chats.get(a, id)), ...(tasks.isHeld(a, id) ? ["What it did is kept. If the person wants it to go on, use tell with this code and don't start another one."] : []), ...(steps.length ? [`Its last steps: ${steps.map((s) => `${s.name}${s.open ? " (not finished)" : s.failed ? " (failed)" : ""}`).join(", ")}`] : []), said ? `It said last:\n${said.length > longest ? `…${said.slice(-longest)}` : said}` : "It has said nothing yet."].join("\n\n") }
       },
     },
   ]

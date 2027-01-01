@@ -178,17 +178,18 @@ describe("a task", { tags: ["task.run"] }, () => {
     const said = await a.answered(ana, chat), did = said.did![0]!
     assert.ok(did.kind === "task" && did.title === "Look into it")
     const code = `t-${did.task.slice(0, 8)}`
-    assert.match(said.text, new RegExp(`^Started: ${code}`))
+    assert.match(said.text, new RegExp(`^Started: ${code}.+You aren't asked to go on then, as it has no "then"\\.$`))
     await until("its request", () => a.ai.asked.some((r) => r.system.includes("# The task")))
     const own = a.ai.asked.find((r) => r.system.includes("# The task"))!
     assert.match(own.system, /in their own words\n\n<person>\nPlease look into the boiler\n<\/person>\nThey sent this on \w+, \w+ \d+, \d+ at [^\n]+ \(UTC\)\.$/, "and when, since \"tomorrow\" counts from there")
     assert.deepEqual([own.tools.map((x) => x.name), a.ai.asked[0]!.tools.map((x) => x.name)], [["note", "end_task"], ["note", "start_task", "tasks"]])
     const use = async (input: object) => { a.ai.next.push({ name: "tasks", input }); await a.send(ana, chat, "Go on"); return (await a.answered(ana, chat)).text }
     assert.equal(await use({}), `${code} running: Look into it`)
-    assert.match(await use({ code }), /It has said nothing yet/)
+    assert.match(await use({ code }), /^t-\S+ running: Look into it\n\nIts last steps: note \(not finished\)\n\nIt has said nothing yet\.$/)
     assert.match(await use({ code, do: "tell", text: "use note 1 told // say Heard" }), /^It has it/)
     await g.next()
     assert.match(await use({ code, do: "stop" }), /stopped/)
+    assert.match(await use({ code }), /stopped: Look into it\n\nWhat it did is kept\. If the person wants it to go on, use tell with this code and don't start another one\./)
     assert.match(await use({ code: "t-ffff" }), /no such task/)
     assert.equal((await get(a, ana, did.task)).task.state, "stopped")
     const shown = (await a.messages(ana, chat))[1]! as Extract<Message, { from: "model" }>
@@ -313,6 +314,25 @@ describe("steering a task", { tags: ["task.steer"] }, () => {
     assert.deepEqual([a.ai.asked.length, await reports()], [4, [[task, "done", "All of it is Verde"]]])
   })
 
+  test("what its bot passes on counts like the person's words, and one that did more with it goes through it again", { tags: ["task.steer"] }, async (t) => {
+    const g = gate(), { tool, calls } = noting(g.go), a = await app(t, { tools: [tool], tasks: true }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+    a.ai.next.push({ name: "start_task", input: { title: "Look into it", goal: "use note 1 x // forgets Green" } })
+    await a.send(ana, chat, "Please look into it")
+    const did = (await a.answered(ana, chat)).did![0]!, task = did.kind === "task" ? did.task : ""
+    await until("the step", () => calls.length === 1)
+    a.ai.next.push({ name: "tasks", input: { code: `t-${task.slice(0, 8)}`, do: "tell", text: "use note 1 y // say Verde" } })
+    await a.send(ana, chat, "Tell it to do y too")
+    await a.answered(ana, chat)
+    await g.next(2)
+    await is(a, ana, task, "done")
+    const heard = a.ai.asked.filter((r) => r.system.includes("# The task")).map((r) => (r.messages.findLast((m) => m.from === "person") as { text: string }).text)
+    assert.match(heard[1]!, /passes this on\. It counts from now on like what the person writes here, over what the task said before:\n\nuse note 1 y/)
+    const all = await a.messages(ana, task)
+    assert.deepEqual([calls, all.flatMap((m) => (m.from === "fenir" ? [m.card?.kind] : [])), all.filter((m) => m.from === "model" && m.text).map((m) => m.text)], [["x", "y"], ["goal", "told", "check"], ["Verde"]])
+    assert.match(heard.at(-1)!, /or their bot passed on[^]*use note 1 y/)
+    assert.deepEqual(await reports(a, ana, chat), [[task, "done", "Verde"]])
+  })
+
   test("a message counts from the next step on, and nothing of it is forgotten before the end", async (t) => {
     const g = gate(), { a, ana, calls, start, is, reports, chat } = await setup(t, { go: g.go }), task = await start("use note 3 step %n // say Everything is noted")
     await until("the first step", () => calls.length === 1)
@@ -406,6 +426,18 @@ describe("a stopped task and its bot in another chat", { tags: ["task.steer"] },
     assert.match(await h.tells("Go on with Ticket checks"), /^It has it/)
     await is(h.a, h.ana, h.task, "done")
     assert.equal(await h.card(), undefined)
+  })
+
+  test("\"that task\" has the only stopped one go on at once, and with two of them the person gets a button", async (t) => {
+    const h = await stopped(t), more = randomUUID()
+    await h.a.ok(h.ana, "POST", "/v1/tasks", { id: more, from: h.chat, goal: "hang", title: "Boiler quotes" })
+    await is(h.a, h.ana, more, "running")
+    await h.a.ok(h.ana, "POST", `/v1/tasks/${more}/stop`)
+    assert.match(await h.tells("Please go on with that task now"), /they have a button for that here now/)
+    assert.equal(await h.state(), "stopped")
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${more}`)
+    assert.match(await h.tells("Please go on with that task now"), /^It has it/)
+    await is(h.a, h.ana, h.task, "done")
   })
 
   test("one that had ended, was taken up again and then stopped is as stopped as any", async (t) => {

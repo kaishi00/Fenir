@@ -4,7 +4,7 @@ import { test } from "node:test"
 import { asksToGoOn } from "../src/resume.ts"
 
 const it = { title: "Ticket checks", code: "t-1a2b3c4d" }, other = { title: "Boiler quotes", code: "t-9f8e7d6c" }
-const is = (says: string, all: string[], o: { of?: typeof it; others?: typeof it[]; before?: string } = {}) => { for (const m of all) assert.equal(asksToGoOn(m, o.of ?? it, o.others ?? [other], o.before), says, m) }
+const is = (says: string, all: string[], o: { of?: typeof it; others?: typeof it[]; before?: string; only?: true } = {}) => { for (const m of all) assert.equal(asksToGoOn(m, o.of ?? it, o.others ?? [other], o.before, o.only), says, m) }
 
 test("asking for it by its name is enough", { tags: ["task.steer"] }, () => {
   is("asks", ["Go on with Ticket checks", "resume ticket checks.", "Please continue the ticket checks", "Ok, can you resume Ticket checks?", "Thanks! Now carry on with \"Ticket checks\".", "Resume Ticket checks for NEW72", "Resume Ticket checks and tell me the total", "Resume Ticket checks please, thanks",
@@ -29,6 +29,23 @@ test("so is a yes to a question that names it", { tags: ["task.steer"] }, () => 
   is("no", ["Yes"], { before: "Boiler quotes was stopped. Shall I go on with it?" })
   is("refuses", ["No", "no, don't"], { before: "Shall I go on with Ticket checks?" })
   is("no", ["What does it cost?"], { before: "Shall I go on with Ticket checks?" })
+})
+
+test("\"that task\", without its name, gets a button in every language", { tags: ["task.steer"] }, () => {
+  is("maybe", ["请继续刚才那个任务", "继续刚刚那个", "接着做这个任务吧", "請繼續剛才那個任務", "繼續之前那個任務", "继续它", "Go on with that task", "Continue the task from before", "Mach mit dieser Aufgabe weiter", "Mach mit der Aufgabe von eben weiter", "Continúa con esa tarea", "Continúa con la tarea de antes", "Continue cette tâche", "Reprends ça", "Continue a tarefa anterior", "Continua com essa tarefa", "Continua con quella attività",
+    "さっきのタスクを続けて", "そのタスクを続けてください", "그 작업 계속해줘", "아까 그 작업 계속해주세요", "Продолжи эту задачу", "Продовжуй це завдання", "Ga door met die taak", "Kontynuuj to zadanie", "Fortsätt med den uppgiften", "Bu göreve devam et", "Lanjutkan tugas itu", "Tiếp tục việc đó"])
+  is("refuses", ["别继续刚才那个任务", "Не продолжай эту задачу"])
+  is("no", ["Continue this story", "继续刚才那个话题", "继续说那个笑话", "Sigue con eso de la fiesta", "那个任务怎么样了", "刚才那个不错", "Продолжи эту сказку", "その話を続けて"])
+})
+
+test("\"that task\" is enough where no other is stopped", { tags: ["task.steer"] }, () => {
+  const only = { only: true } as const
+  is("asks", ["Please go on with that task now", "Go on with the task", "Ok, can you continue that task?", "Continue the stopped task", "Go on with that task, and look at Grove too", "Mach mit der Aufgabe bitte weiter", "Kannst du mit dieser Aufgabe weitermachen?", "请继续刚才那个任务", "继续任务", "請繼續剛才那個任務", "Continúa con esa tarea", "Continue cette tâche", "Continua com essa tarefa", "Continua con quella attività", "さっきのタスクを続けて", "아까 그 작업 계속해주세요", "Продолжи эту задачу", "Продовжуй це завдання", "Ga door met die taak", "Kontynuuj to zadanie", "Fortsätt med den uppgiften", "Bu göreve devam et", "Lanjutkan tugas itu"], only)
+  // It could mean what they talk about, or not now, or not them.
+  is("maybe", ["Continue", "Go on with it", "Keep going", "继续它", "Go on with that task tomorrow", "Should I continue the task?", "Did you continue the task?", "I will continue that task", "Maybe go on with that task"], only)
+  is("refuses", ["Don't go on with that task", "别继续刚才那个任务", "Go on with that task. Actually, never mind."], only)
+  is("no", ["Go on with the school task", "Continue the story", "I still need those prices", "那个任务怎么样了", "How is that task going?", "Go on with Boiler quotes", "Go on with that task when the audit is done", "Go on with that task at 5 pm", "今晚继续那个任务"], only)
+  is("maybe", ["Please go on with that task now", "Mach mit der Aufgabe bitte weiter", "请继续刚才那个任务"])
 })
 
 test("words that could mean it, or not now, only get a button", { tags: ["task.steer"] }, () => {
