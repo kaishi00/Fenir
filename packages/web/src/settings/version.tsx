@@ -18,7 +18,7 @@ export function Version() {
   return <section className="part">
     <h2>This app</h2>
     <p className="muted">Version {short}</p>
-    {newest === false && <div><button className="button" aria-disabled={busy} onClick={() => { if (!busy) { setBusy(true); void getNew() } }}>{busy ? "Getting the new version" : "Use the new version"}</button></div>}
+    {newest === false && <div><button className="button" aria-disabled={busy} onClick={() => { if (!busy) { setBusy(true); void getNew().then((goes) => { if (!goes) setBusy(false) }) } }}>{busy ? "Getting the new version" : "Use the new version"}</button></div>}
     <Said>{newest === undefined ? "" : newest ? "This is the newest version." : "There’s a newer version."}</Said>
   </section>
 }
