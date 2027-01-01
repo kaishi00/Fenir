@@ -39,9 +39,12 @@ const kinds: Record<string, Kind> = {
   remember: { icon: "keep", now: () => say("Remembering something"), did: () => say("Used its memory"), failed: () => say("It couldn’t remember this") },
   reminder: { icon: "bell", now: () => say("Working on a reminder"), did: () => say("Worked on a reminder"), failed: () => say("This didn’t work with the reminder") },
 }
+/** Fenir's own short name for a text it keeps, such as a long page that was opened before. It tells a person nothing. */
+const isCode = (of: string | null): boolean => of !== null && /^f-[\da-z]{8}$/i.test(of.trim())
 /** `of`: what it reads, an address or the name of a file. */
 function kindOf(tool: string, of: string | null): Kind {
   if (tool !== "read") return Object.hasOwn(kinds, tool) ? kinds[tool]! : other
+  if (isCode(of)) return { icon: "file", now: () => say("Reading a saved text"), did: () => say("Read a saved text"), failed: () => say("This text didn’t open") }
   const site = of === null ? undefined : siteOf(of)
   return site === undefined ? { icon: "file", now: () => say("Reading a file"), did: () => say("Read a file", "what a bot did"), failed: () => say("This file didn’t open") } : { icon: "globe", now: () => say("Reading {site}", { site }), did: () => say("Read a page on {site}", { site }), failed: () => say("This page didn’t open") }
 }
@@ -107,10 +110,10 @@ export function Doing({ of: m, state, words, beads, open, onOpen, list }: { of: 
   const now = state.doing === "thinking" ? m.work?.now : undefined, tool = now?.tool ?? null, queued = state.doing === "thinking" && !!m.did?.some((d) => d.kind === "browsed" && d.queued), kind = queued ? waits : tool === null ? undefined : kindOf(tool, now!.of)
   const s = useSteady(kind ? working : state), shown = s.doing === "working" && kind ? kind.now() : s === state ? words : kind?.now() ?? words
   const command = tool === "run" ? m.did?.findLast((d): d is Command => d.kind === "command" && !over(d)) : undefined, printed = command?.output && lastLine(command.output.head + command.output.tail)
-  const of = queued ? say("As many are in use here as can run at once.") : !now?.of ? "" : tool === "run" ? printed || now.of.trim().split("\n")[0]! : tool === "search_web" || tool === "search_memory" ? quoted(now.of) : now.of
+  const of = queued ? say("As many are in use here as can run at once.") : !now?.of || (tool === "read" && isCode(now.of)) ? "" : tool === "run" ? printed || now.of.trim().split("\n")[0]! : tool === "search_web" || tool === "search_memory" ? quoted(now.of) : now.of
   const done = new Map<Icons, number>()
   if (beads) for (const t of m.work?.tools ?? []) {
-    const n = t.times - (t.tool === tool ? 1 : 0), pages = t.tool === "read" ? m.did?.find((d) => d.kind === "web")?.pages.length ?? 0 : 0, { icon } = kindOf(t.tool, pages ? "https://page" : null)
+    const n = t.times - (t.tool === m.work?.now?.tool ? 1 : 0), pages = t.tool === "read" ? m.did?.find((d) => d.kind === "web")?.pages.length ?? 0 : 0, { icon } = kindOf(t.tool, pages ? "https://page" : null)
     if (n > 0) done.set(icon, (done.get(icon) ?? 0) + (t.tool === "read" ? pages || 1 : n))
   }
   return <div className="doing">
@@ -135,34 +138,43 @@ export function DidIt({ of: m, words, live, open, onOpen, list }: { of: Answer; 
 
 /** `shown`: where what stands in the chat begins, which isn't said again here. */
 export function Steps({ of: m, open, id, shown }: { of: Answer; open: boolean; id: string; shown: number | undefined }) {
-  const [steps, setSteps] = useState<AnswerStep[]>(), [problem, setProblem] = useState(""), [late, setLate] = useState(false), w = m.work, at = w && `${w.tools.map((t) => t.times)} ${w.thought ?? 0} ${w.now?.started ?? 0} ${m.state}`
+  const [steps, setSteps] = useState<AnswerStep[]>(), [problem, setProblem] = useState(""), [late, setLate] = useState(false), w = m.work, ended = m.state === "writing" ? undefined : m.n, at = w && `${w.tools.map((t) => t.times)} ${w.thought ?? 0} ${w.now?.started ?? 0} ${ended}`, was = useRef(ended)
+  // An answer that ended changes only if something in it was forgotten, and that is gone at once.
+  useLayoutEffect(() => { if (was.current !== undefined && was.current !== ended) setSteps(undefined); was.current = ended }, [ended])
   useEffect(() => {
     if (!open) return
     let on = true
+    setProblem("")
     const t = setTimeout(() => setLate(true), 250)
     askMine("GET", `/v1/chats/${m.chat}/messages/${m.id}/steps`).then((x) => { if (on) { setSteps(parseSteps(x)); setProblem("") } }, (e) => { if (on && !(e instanceof Over)) setProblem((e as Error).message) })
     return () => { on = false; clearTimeout(t) }
   }, [open, at, m.id])
   const web = m.did?.find((d) => d.kind === "web"), ran = m.did?.filter((d): d is Command => d.kind === "command") ?? []
+  // What no step tells of: a command that ran before the first one, a page that was opened by its short name, and what it said before its steps were forgotten.
+  const ranToo = ran.filter((c) => over(c) && !steps?.some((s) => s.kind === "tool" && s.command === c.id)), saidToo = toldIn(m).filter((t) => t.from !== shown && !steps?.some((s) => s.kind === "said" && s.start === t.from))
+  const sent = new Set(steps?.map((s) => (s.kind === "tool" && s.tool === "search_web" ? sentFor(s.of, web) : undefined))), read = new Set(steps?.map((s) => (s.kind === "tool" && s.tool === "read" && s.of !== null ? pageAt(s.of) : undefined)))
+  const left = web && m.state !== "writing" ? { ...web, searches: web.searches.filter((x) => x.words === null || !sent.has(x.words)), pages: web.pages.filter((p) => !read.has(p.address)) } : undefined, webToo = left && left.searches.length + left.pages.length > 0 ? left : undefined
   // It opens once they are here, at the height that it has then, or says that they are on their way.
   return <Slide open={open && !!(steps || problem || late)} id={id}>{() => <div className="its-steps">
-    {steps?.length ? <ol>{steps.map((s, i) => (s.kind === "said" && s.start === shown ? null : <Step key={i} of={s} m={m} web={web} ran={ran} writing={m.state === "writing"} />))}</ol>
-      : steps ? <><p className="small muted">{say("The steps aren’t kept anymore, because something in them was forgotten.")}</p>{web && <Found of={web} />}{ran.filter(over).map((c) => <One key={c.id} of={c} chat={m.chat} />)}</>
+    {steps?.length ? <ol>{m.state !== "writing" && saidToo.map((t) => <li key={`said ${t.from}`} className="note-in"><Markdown text={t.text} /></li>)}{ranToo.map((c) => <li key={c.id}><Icon name="prompt" size={17} /><div><One of={c} chat={m.chat} /></div></li>)}{steps.map((s, i) => (s.kind === "said" && s.start === shown ? null : <Step key={i} of={s} m={m} web={web} ran={ran} writing={m.state === "writing"} />))}{webToo && <li><Icon name="globe" size={17} /><div><Found of={webToo} /></div></li>}</ol>
+      : steps ? <><p className="small muted">{say("The steps aren’t kept anymore, because something in them was forgotten.")}</p>{saidToo.map((t) => <Markdown key={t.from} text={t.text} />)}{web && <Found of={web} />}{ranToo.map((c) => <One key={c.id} of={c} chat={m.chat} />)}</>
         : !problem && <p className="small muted">{say("Getting the steps")}</p>}
     <p className="problem small" role="alert">{problem}</p>
   </div>}</Slide>
 }
+/** Fenir keeps a page's address as it opened it, which can be written another way. */
+const pageAt = (address: string): string => { try { const u = new URL(address); u.hash = ""; return u.href } catch { return address } }
 /** All that went to the search service for it, which can be more than its words. */
 const sentFor = (words: string | null, web: Extract<Did, { kind: "web" }> | undefined) => web?.searches.find((x) => x.words !== null && words?.split(", ").every((w) => x.words!.includes(w)))?.words
 function Step({ of: s, m, web, ran, writing }: { of: AnswerStep; m: Answer; web: Extract<Did, { kind: "web" }> | undefined; ran: Command[]; writing: boolean }) {
   if (s.kind === "said") return <li className="note-in"><Markdown text={m.text.slice(s.start, s.start + s.length)} /></li>
   if (s.kind === "thought") return <Thought of={s} />
-  const now = writing && s.ms === undefined && s.started !== undefined, k = kindOf(s.tool, s.of), command = s.command === undefined ? undefined : ran.find((c) => c.id === s.command), sent = s.tool === "search_web" ? sentFor(s.of, web) : undefined, site = s.tool === "read" && s.of !== null ? siteOf(s.of) : undefined
+  const now = writing && s.ms === undefined && s.started !== undefined, cut = !writing && s.ms === undefined && s.started !== undefined, long = s.ms !== undefined && s.ms >= 1000 && <span className="small muted">{time(s.ms)}</span>, k = kindOf(s.tool, s.of), command = s.command === undefined ? undefined : ran.find((c) => c.id === s.command), sent = s.tool === "search_web" ? sentFor(s.of, web) : undefined, site = s.tool === "read" && s.of !== null ? siteOf(s.of) : undefined
   return <li>{now ? <Sign of="working" /> : <Icon name={k.icon} size={17} />}<div>
-    {command && !now ? <One of={command} chat={m.chat} /> : <Fragment>
-      <p>{(now ? k.now : s.failed ? k.failed : k.did)()}</p>
-      {s.of !== null && (site === undefined ? <p className="small muted all-sent">{s.tool === "run" ? <code>{s.of}</code> : sent ?? (s.tool === "search_web" || s.tool === "search_memory" ? quoted(s.of) : s.of)}</p>
-        : <p className="small"><a href={s.of} target="_blank" rel="noopener noreferrer">{web?.pages.find((p) => p.address === s.of)?.title || s.of}</a></p>)}
+    {command && !now ? <><One of={command} chat={m.chat} />{long}</> : <Fragment>
+      <p>{cut ? say("This didn’t get to its end") : (now ? k.now : s.failed ? k.failed : k.did)()} {long}</p>
+      {s.of !== null && !(s.tool === "read" && isCode(s.of)) && (site === undefined ? <p className="small muted all-sent">{s.tool === "run" ? <code>{s.of}</code> : sent ?? (s.tool === "search_web" || s.tool === "search_memory" ? quoted(s.of) : s.of)}</p>
+        : <p className="small"><a href={s.of} target="_blank" rel="noopener noreferrer">{web?.pages.find((p) => p.address === pageAt(s.of!))?.title || s.of}</a></p>)}
     </Fragment>}
   </div></li>
 }
