@@ -384,10 +384,10 @@ describe("a bot whose commands are in a box", () => {
     await until("the next", async () => (sent = (await h.sync([])).run).length === 1)
     assert.deepEqual(sent[0]!.hosts, ["example.org"])
     assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/bots/${h.bot.id}/allowed`)).allowed.map((x: { value: string }) => x.value), ["example.org", "registry.npmjs.org"])
-    // Nobody knows how it ended, and it could only change its folder. So the bot looks, and nobody is asked.
+    // Nobody knows how it ended, and on this computer it could only change its folder. So the bot looks there and at the site, and nobody is asked.
     await h.sync([{ id: sent[0]!.id, state: "running" }])
     await h.sync([], "another")
-    assert.match((await h.a.answered(h.ana, h.chat)).text, /^Nobody knows how it ended, because the computer lost its record of it\..*look there before you run anything again/)
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /^Nobody knows how it ended, because the computer lost its record of it\..*look there and in the folder before you run anything again/)
   })
 
   test("a site that is taken back while another is asked about isn't reached", { tags: ["commands.box"] }, async (t) => {
@@ -458,6 +458,14 @@ describe("a command that nobody knows the end of", { tags: ["commands.doubt"] },
     assert.deepEqual((await h.cards("command")).map((c) => c.state), ["unknown", "unknown"])
     // Its first code leads to what it was run as again.
     assert.match(await h.run({ code: `f-${first.slice(0, 8)}` }), /The person says that it did what it was to do/)
+  })
+
+  test("in a box that reached sites, the bot hears that something may have been sent there", async (t) => {
+    const h = await home(t, "contained", { real: false, atFirstMs: 50 }), code = /f-[0-9a-f]{8}/.exec(await h.run({ command: "post it" }))![0], sent = (await h.sync([])).run
+    assert.equal(sent[0]!.web, true)
+    await h.sync([{ id: sent[0]!.id, state: "running" }])
+    await h.sync([], "other")
+    assert.match(await h.run({ code }), /^Nobody knows how it ended[^]*it may have sent something to a site/)
   })
 
   test("one that was forgotten isn't offered again", async (t) => {

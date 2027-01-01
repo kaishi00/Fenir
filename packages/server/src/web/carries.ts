@@ -18,7 +18,7 @@ import { writingIn } from "./pages.ts"
 const ofMemory = 2
 /** So many of a file, within so many letters: a line of it, and not merely its subject. */
 const ofFile = 5, within = 300
-const mostWords = 1000, mostStarts = 20
+const mostStarts = 20
 
 const low = (text: string) => text.normalize("NFKC").toLowerCase()
 
@@ -48,9 +48,9 @@ function idsOf(text: string): Map<string, string> {
 /** Long numbers also match with or without what begins them, such as the code of a country. */
 const same = (a: string, b: string) => a === b || (/^\d{7,}$/.test(a) && /^\d{7,}$/.test(b) && (a.endsWith(b) || b.endsWith(a)))
 
-/** Whether this chat has anything in it that a stranger can have written. What the person's own files say isn't that. */
+/** Whether this chat has anything in it that a stranger can have written. What the person's own files say isn't that, nor what Fenir says of a command that printed nothing. */
 const hasStrangers = (db: Db, chat: string, chats: string): boolean => markOf(db, writingIn(db, chat)) > 0 && db.prepare(`SELECT EXISTS (SELECT 1 FROM long WHERE chat IN (SELECT value FROM json_each(?1)) AND kind IN ('page', 'search'))
-  OR EXISTS (SELECT 1 FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat IN (SELECT value FROM json_each(?1)) AND p.result IS NOT NULL AND ((p.outside = 1 AND p.name <> 'read') OR (p.name IN ('tasks', 'search_memory') AND m.outside = 2)))
+  OR EXISTS (SELECT 1 FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat IN (SELECT value FROM json_each(?1)) AND p.result IS NOT NULL AND ((p.outside = 1 AND p.name <> 'read' AND (p.name <> 'run' OR instr(p.result, '<outside>') > 0)) OR (p.name IN ('tasks', 'search_memory') AND m.outside = 2)))
   OR EXISTS (SELECT 1 FROM messages WHERE chat IN (SELECT value FROM json_each(?1)) AND sender = 'fenir' AND outside > 0)
   OR EXISTS (SELECT 1 FROM summaries WHERE chat IN (SELECT value FROM json_each(?1)) AND outside > 0)
   OR EXISTS (SELECT 1 FROM given g JOIN messages m ON m.id = g.message LEFT JOIN messages p ON p.id = g.passage WHERE m.chat IN (SELECT value FROM json_each(?1)) AND (g.outside = 1 OR p.outside > 0)) AS has`).get({ 1: chats })!.has === 1
@@ -115,7 +115,7 @@ export function carriesIn(db: Db, chat: string, command: string): boolean {
 function holds(db: Db, chat: string, all: string[], says: string, theirs: string): boolean {
   const chats = JSON.stringify(all), { bot } = db.prepare("SELECT bot FROM chats WHERE id = ?").get(chat) as { bot: string }
   const stem = (w: string) => (w.length > 4 && !joined.test(w) ? w.slice(0, Math.max(4, w.length - 2)) : w)
-  const words = [...new Set((says.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).flatMap((x) => (joined.test(x) ? wordsOf(x) : [x])))].slice(0, mostWords), whole = new Set(words)
+  const words = [...new Set((says.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).flatMap((x) => (joined.test(x) ? wordsOf(x) : [x])))], whole = new Set(words)
   const wrote = (w: string) => theirs.includes(stem(w))
   const has = (w: string) => !wrote(w) && (/^\p{N}+$/u.test(w) || (w.length < 5 && !joined.test(w)) ? whole.has(w) : says.includes(stem(w)))
   const own = idsOf(theirs), onPage = db.prepare("SELECT p.text FROM pieces p JOIN long l ON l.id = p.long WHERE l.chat IN (SELECT value FROM json_each(?)) AND l.kind IN ('page', 'search') AND instr(lower(p.text), ?)")
