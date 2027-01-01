@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
-import type { Answer as Answered, AskRequest, Message as Said } from "@fenir/engine"
+import { EngineError, type Answer as Answered, type AskRequest, type Message as Said } from "@fenir/engine"
 import type { Count, Did, Message, ModelRef, Update } from "@fenir/protocol"
 import { provider } from "../../../e2e/provider.ts"
 import { folder, until } from "../../runner/test/helpers.ts"
@@ -68,12 +68,80 @@ describe("an answer with tools", { tags: ["chat.reply"] }, () => {
     growing(a.ai.asked)
   })
 
-  test("an answer that has taken in two thirds of the room has to end, with the same tools in the request", async (t) => {
-    const { a, ana, calls, chat } = await setup(t, async (_, __, { text }) => ({ text: `${text} ${"x".repeat(60_000)}` })) // the stand-in has no known room, so 100,000 tokens count
-    await a.send(ana, chat, "use note 9 page %n x")
-    await a.answered(ana, chat)
-    assert.deepEqual([calls.length, a.ai.asked.map((r) => r.answerNow ?? false)], [5, [false, false, false, false, false, true]])
-    growing(a.ai.asked)
+  describe("whose steps fill what its model can read", { tags: ["chat.steps"] }, () => {
+    const pages = (size = 60_000) => async (_: unknown, __: unknown, { text }: Record<string, unknown>) => ({ text: `${text} ${"x".repeat(size)}` }) // the stand-in has no known room, so 100,000 tokens count
+    const asks = (r: AskRequest) => r.messages.some((m) => "text" in m && m.text.includes("are about to be taken out")), inShort = (r: AskRequest) => r.messages.find((m): m is Extract<Said, { text: string }> => "text" in m && m.text.includes("The older steps of this answer"))?.text
+    const tokens = (r: AskRequest) => JSON.stringify(r.messages).length / 4
+
+    test("goes on as the same answer, with its older steps in short", async (t) => {
+      const { a, ana, calls, chat } = await setup(t, pages())
+      await a.send(ana, chat, "use note 20 page %n x / Page %n")
+      const m = await a.answered(ana, chat), { asked } = a.ai
+      assert.deepEqual([m.state, calls.length, (await a.messages(ana, chat)).length], ["done", 20, 2])
+      assert.deepEqual(calls.map((c) => (c.input as { text: string }).text), Array.from({ length: 20 }, (_, i) => `page ${i + 1} x`))
+      assert.ok(asked.filter(asks).length >= 3)
+      assert.ok(asked.every((r) => tokens(r) < 100_000), "no request is more than it can read")
+      assert.ok(asked.every((r) => r.messages[0]!.from === "person" && "text" in r.messages[0]! && r.messages[0]!.text.startsWith("use note 20")), "what the person wanted is always there")
+      for (const [i, r] of asked.entries()) if (asks(r)) { // from what it has read already, so that a provider finds that again
+        assert.deepEqual(r.messages.slice(0, -1), asked[i - 1]!.messages)
+        assert.deepEqual([r.system, r.tools, r.answerNow], [asked[i - 1]!.system, asked[i - 1]!.tools, true])
+        assert.match(inShort(asked[i + 1]!)!, /In short: \d+/)
+      } else assert.equal(r.answerNow, undefined)
+      assert.ok(!m.text.includes("In short"), "the person sees nothing of it")
+      assert.equal(a.db(ana).prepare("SELECT count(*) AS n FROM parts WHERE call IS NOT NULL").get()!.n, 20, "all steps stay saved")
+      // The next message goes on from that too.
+      await a.send(ana, chat, "say Thanks")
+      assert.equal((await a.answered(ana, chat)).text, "Thanks")
+      assert.ok(inShort(asked.at(-1)!) && tokens(asked.at(-1)!) < 100_000)
+    })
+
+    test("takes in what the person writes, and stops when they say so, also while that is made", async (t) => {
+      const { a, ana, calls, chat } = await setup(t, pages()), real = a.ai.ask, held = Promise.withResolvers<void>(), made = Promise.withResolvers<void>()
+      a.ai.ask = async (r) => { if (asks(r)) { made.resolve(); await Promise.race([held.promise, new Promise((_, no) => r.signal.addEventListener("abort", () => no(r.signal.reason)))]) } return real.call(a.ai, r) }
+      await a.send(ana, chat, "use note 20 page %n x")
+      await made.promise
+      const ran = calls.length
+      await a.send(ana, chat, "say Something else")
+      held.resolve()
+      await until("the answer to that", async () => (await last(a, ana, chat)).text === "Something else")
+      assert.equal(calls.length, ran)
+      assert.ok(inShort(a.ai.asked.at(-1)!), "what it did is there in short")
+
+      const b = await setup(t, pages()), { ask } = b.a.ai, there = Promise.withResolvers<void>()
+      b.a.ai.ask = async (r) => { if (asks(r)) { there.resolve(); await new Promise((_, no) => r.signal.addEventListener("abort", () => no(r.signal.reason))) } return ask.call(b.a.ai, r) }
+      await b.a.send(b.ana, b.chat, "use note 20 page %n x")
+      await there.promise
+      const m = await last(b.a, b.ana, b.chat)
+      await act(b.a, b.ana, b.chat, "stop", m.id)
+      assert.equal((await last(b.a, b.ana, b.chat)).state, "stopped")
+    })
+
+    test("goes on without its model's words for it, if that can't write them", async (t) => {
+      const { a, ana, calls, chat } = await setup(t, pages()), real = a.ai.ask
+      a.ai.ask = async (r) => { if (asks(r)) throw new EngineError("refused", "Not that.", 400); return real.call(a.ai, r) }
+      await a.send(ana, chat, "use note 9 page %n x")
+      const m = await a.answered(ana, chat)
+      assert.deepEqual([m.state, calls.length], ["done", 9])
+      assert.match(inShort(a.ai.asked.at(-1)!)!, /- note \{"text":"page 1 x"\}: page 1 x x+ \[… \d+ more characters are left out here\]/)
+    })
+
+    test("is told when one step alone was too much, and how to get the rest", async (t) => {
+      const { a, ana, chat } = await setup(t, pages(9000), { small: 2000 })
+      await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { ...model, model: "stand-in-small" } })
+      await a.send(ana, chat, "use note 1 page %n x")
+      const m = await a.answered(ana, chat)
+      assert.equal(m.state, "done")
+      assert.match(inShort(a.ai.asked.at(-1)!)!, /It was too much to read at once\. If you need more of something, get it again in smaller parts\./)
+    })
+
+    test("has nothing of a step in short once that is taken out", async (t) => {
+      const { a, ana, chat } = await setup(t, pages())
+      await a.send(ana, chat, "use note 9 page %n x")
+      const m = await a.answered(ana, chat), db = a.db(ana), n = () => db.prepare("SELECT count(*) AS n FROM shorter").get()!.n
+      assert.equal(n(), 1)
+      db.prepare("UPDATE parts SET result = 'The person deleted this file.' WHERE message = ? AND nr = 2").run(m.id)
+      assert.equal(n(), 0)
+    })
   })
 
   test("what the person writes meanwhile is in its next request, after what the tool gave", async (t) => {

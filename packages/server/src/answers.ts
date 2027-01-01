@@ -8,7 +8,7 @@ import { callsOf, EngineError, runTurn, type Answer, type Request, type Tool as 
 import type { Chat, Choice, How as Way, Message, ModelRef, State, Waiting } from "@fenir/protocol"
 import { addDid, cutOff, goalOf, nextN, nextTime as laterThan, owed, readTo, titleOf, touch, type Chats, type DidId } from "./chats.ts"
 import { Later, Refused } from "./commands.ts"
-import { contextOf, fromFenir, sentOn, type Fit, type For } from "./context.ts"
+import { added, contextOf, fromFenir, sentOn, type Fit, type For } from "./context.ts"
 import { dayIn, zoneNow } from "./days.ts"
 import { ended as forgetEnded } from "./memory/forget.ts"
 import { forgotIn, readable } from "./memory/readable.ts"
@@ -28,15 +28,16 @@ import { limitsOf, nextOf } from "./reader/next.ts"
 import type { Reader } from "./reader/run.ts"
 import { beginOf, inUse, sentFrom, waiting as ready } from "./reader/summaries.ts"
 import { momentInWords } from "./schedules/times.ts"
+import { askShorter, lastRound, plainly, shorten, stepsNow } from "./shorter.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
-import { cameSince, failsMost, quietly, takenIn, type End, type Tasks } from "./tasks.ts"
+import { cameSince, failsMost, quietly, type End, type Tasks } from "./tasks.ts"
 import { estimate, settle, sumOf, type How } from "./tokens.ts"
 import type { Updates } from "./updates.ts"
 import { addedTo, joined, turnsOf } from "./turns.ts"
 import { add, filesIn, goodFilesIn, hold, holdAll, known as knownWaiting, letGo, readyToSteer, take, takeBack, takeNext, takeSteers, waitingIn, type Kept as Waits } from "./waiting.ts"
 
 const saveEveryMs = 1000
-/** What an answer in a chat may take in while it is written, as a part of what its model has room for. Then it has to answer. A task goes on in another answer. */
+/** What the steps of an answer in a chat may take of what its model has room for. Then the older ones are put in short, and it goes on. A task goes on in another answer. */
 const partOfAnswer = 2 / 3, roomUnknown = 100_000
 /** An answer in a chat asks again after a failure that can pass, later each time. */
 export const againIn = (failed: number): number => Math.min(15 * 60_000, 2000 * 4 ** (failed - 1))
@@ -64,8 +65,8 @@ function close(db: Db, message: string, o: { text: string; state: State; problem
     .run(nextN(db), o.text, o.state, o.problem ?? null, o.until ?? null, count ? JSON.stringify(count) : null, o.kept ?? null, count ? 1 : 0, message)
 }
 
-/** An answer that is being written. `id`: its last request, and `sent`: whether that is still open. `text`: all that the person sees, and `before`: what of it was there before that request. `forgot`: how often its bot had forgotten something when that request was made, and `began`: when the answer began. `looking`: what is remembered about it, until that is there and the first request is made. `step`: the one that runs, by its number in `step_counts`. `until`: when it asks its model again, while it waits for that. */
-type Begun = { looking?: () => Promise<Looked>; forgot: number; began: number; id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; step?: number; until?: number }
+/** An answer that is being written. `id`: its last request, and `sent`: whether that is still open. `text`: all that the person sees, and `before`: what of it was there before that request. `forgot`: how often its bot had forgotten something when that request was made, and `began`: when the answer began. `looking`: what is remembered about it, until that is there and the first request is made. `step`: the one that runs, by its number in `step_counts`. `until`: when it asks its model again, while it waits for that. `shortens`: its request asks for its steps up to there in short, so nothing of that is an answer. */
+type Begun = { looking?: () => Promise<Looked>; forgot: number; began: number; id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; step?: number; until?: number; shortens?: { upto: number; most: number } | undefined }
 
 /** Whether a chat has a tool now. Asked when a request is made and again when the tool runs, since the person can have changed it. */
 const has = (db: Db, a: Access, chat: string, kind: string, t: Tool): boolean => (kind === "task" ? t.work !== undefined || t.name === "search_memory" && db.prepare("SELECT 1 FROM comings WHERE task = ?").get(chat) !== undefined /* the bot itself does that */ : t.work !== "only") && (t.there?.(a, chat) ?? true)
@@ -136,8 +137,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     return fit
   }
   /** What the model gets next, or a refusal that says why it can't. Asked before each request, also between two rounds of an answer, which `answering` is then. */
-  function next(db: Db, a: Access, chat: string, ref: Choice, answering?: string): { fit: ReturnType<typeof nextOf>; request: Request } {
-    const fit = fitting(a, ref, nextOf(db, chat, by(a, chat, ref), limitsOf(db, ref, models.known(a, ref)), now(), answering))
+  function next(db: Db, a: Access, chat: string, ref: Choice, answering?: string, before?: number): { fit: ReturnType<typeof nextOf>; request: Request } {
+    const fit = fitting(a, ref, nextOf(db, chat, by(a, chat, ref), limitsOf(db, ref, models.known(a, ref)), now(), answering, before))
     return { fit, request: { model: ref.model, system: fit.system, messages: fit.messages, tools: fit.tools, ...(fit.tools.length && stuck(db, chat) ? { answerNow: true } : {}) } }
   }
 
@@ -185,8 +186,6 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     db.exec("SAVEPOINT look")
     try { return run() } finally { db.exec("ROLLBACK TO look; RELEASE look") }
   }
-  /** Whether a chat's answer has taken in all that it can. */
-  const isFull = (db: Db, a: Access, chat: string, b: Begun) => !tasks.is(db, chat) && takenIn(db, b.message) > partOfAnswer * (models.known(a, b.ref).context ?? roomUnknown)
   /** The person sees it at the answer, whatever the bot makes of it. */
   const says = (db: Db, message: string, left: number) => { if (left) addDid(db, message, { kind: "left-out", id: String(left) }) }
   /** Saves an answer that is still empty, and the request for it unless that waits for what is remembered. Then a message that is too long is refused all the same. */
@@ -215,9 +214,37 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   /** Saves the next request of the same answer, which has what the tools gave. */
   function goOn(db: Db, a: Access, chat: string, b: Begun): void {
     if (forgotIn(db, chat) !== b.forgot) looks.drop(b.message) // one can show it, and the numbers of what tools gave begin anew
-    const { fit, request } = next(db, a, chat, b.ref, b.message)
-    db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(fit.since ?? null, b.message)
-    Object.assign(b, { id: enter(db, chat, b.message, b.ref, fit), sent: true, forgot: forgotIn(db, chat), request: { ...request, ...(isFull(db, a, chat, b) ? { answerNow: true } : {}) } })
+    const context = models.known(a, b.ref).context ?? roomUnknown, most = Math.min(4000, Math.floor(context / 10)), last = tasks.is(db, chat) ? undefined : lastRound(db, b.message)
+    const begins = (got: ReturnType<typeof next>, shortens?: number) => {
+      db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(got.fit.since ?? null, b.message)
+      Object.assign(b, { id: enter(db, chat, b.message, b.ref, got.fit), sent: true, forgot: forgotIn(db, chat), request: got.request, shortens: shortens === undefined ? undefined : { upto: shortens, most } })
+    }
+    const fitsIn = (before?: number) => { try { return next(db, a, chat, b.ref, b.message, before) } catch (e) { if (!(e instanceof Refused) || !last) throw e; return undefined } }
+    let all = fitsIn()
+    if (last?.older && (!all || stepsNow(db, b.message) > partOfAnswer * context)) {
+      // It is asked from what it has read already, without what came last. That stays as it is.
+      const read = fitsIn(last.nr)
+      if (read) {
+        const text = fromFenir(askShorter(most)), size = estimate(text), { fit, request } = read
+        return begins({ fit: { ...fit, estimate: fit.estimate + size, raw: fit.raw + size, parts: added(fit.parts, { rules: size }) }, request: { ...request, messages: [...request.messages, { from: "person", text, fenir: true }], answerNow: true } }, last.nr - 1)
+      }
+      shorten(db, b.message, { upto: last.nr - 1, text: plainly(db, b.message, last.nr - 1, most) })
+      all = fitsIn()
+    }
+    if (!all) { // what came last is too much by itself
+      const upto = Number(db.prepare("SELECT max(nr) AS nr FROM parts WHERE message = ?").get(b.message)!.nr)
+      shorten(db, b.message, { upto, text: plainly(db, b.message, upto, most) })
+    }
+    begins(all ?? next(db, a, chat, b.ref, b.message))
+  }
+  /** Keeps the older steps of an answer in short, as its model wrote that, or as far as Fenir can say it. Unless something was forgotten meanwhile: then the next request is made anew. In a transaction. */
+  function shortened(db: Db, chat: string, b: Begun, said?: Answer): void {
+    const { upto, most } = b.shortens!
+    if (said) settled(db, b.id, said.text, { state: "done", ended: now(), tokens: said.tokens })
+    b.sent = false
+    b.shortens = undefined
+    if (forgotIn(db, chat) !== b.forgot) return
+    shorten(db, b.message, { upto, text: said?.text.trim() ? `${said.text.trim()}${said.cut ? "\n[This breaks off here.]" : ""}` : plainly(db, b.message, upto, most) })
   }
 
   /** Whether there is something to answer now, and all that came with it is there. */
@@ -284,7 +311,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       return await Promise.race([stopped.promise, models.ask(a, b.ref, {
         ...request, id: b.id, about: chat, signal, beside: unasked(db, chat, b.began),
         write(text) {
-          if (closed || signal.aborted || !text) return
+          if (closed || signal.aborted || !text || b.shortens) return
           const at = b.text.length, live = chats.live.get(b.message)
           if (at && b.text === b.before) text = `\n\n${text}`
           b.text += text
@@ -487,7 +514,11 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       async ask() {
         const b = r.writing!
         try { return await ask(db, a, chat, b, signal) } catch (e) {
-          if (closed || signal.aborted || !asksAgain(db, a, chat, b, e)) throw e
+          if (closed || signal.aborted) throw e
+          if (!asksAgain(db, a, chat, b, e)) {
+            if (!b.shortens || !(e instanceof EngineError)) throw e
+            transaction(db, () => { if (b.sent) settled(db, b.id, "", { state: "failed", ended: now(), refused: e.reason !== "failed" }); shortened(db, chat, b) })
+          }
           chats.saved(a.space)
           return "again"
         }
@@ -495,6 +526,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       async save(said) {
         if (closed || signal.aborted) return "done" // it is saved already, or the next start finds it as it was
         const b = r.writing!, calls = callsOf(b.request, said)
+        if (b.shortens) { transaction(db, () => shortened(db, chat, b, said)); return "more" }
         if (calls.length) { called(db, chat, b, said, calls); if (tasks.is(db, chat)) chats.saved(a.space); return "more" }
         // A provider refuses a chat with a call that nobody answered. So a call that doesn't run isn't kept, only what was said beside it.
         const stray = said.calls.length > 0, how: How = { state: "done", ended: now(), tokens: said.tokens }, text = joined([b.before, said.text])

@@ -86,7 +86,16 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
     return { ...said, calls: [{ id: `e${asked.length}`, name: "end_task", input: { how, ...(how === "partly" ? { left: "The rest" } : {}) } }] }
   }
   async function answer(r: AskRequest, way: Way): Promise<Answer | Wait> {
-    let last: string = r.messages.findLast((m) => m.from === "person")?.text ?? ""
+    // Its older steps in short don't count as what was asked. They say how many there were.
+    const short = r.messages.findLast((m) => m.from === "person" && m.text.includes("The older steps of this answer")), wants = (m: AskRequest["messages"][number]) => m.from === "person" && !m.text.includes("The older steps of this answer") && !m.text.includes("are about to be taken out")
+    const inShort = short && "text" in short ? Number(/In short: (\d+)/.exec(short.text)?.[1] ?? short.text.match(/^- \S+ \{/gm)?.length ?? 0) : 0
+    const newest = r.messages.at(-1)
+    if (newest?.from === "person" && newest.text.includes("are about to be taken out")) {
+      const given = `In short: ${inShort + r.messages.slice(r.messages.findLastIndex(wants)).filter((m) => m.from === "tool").length}`, tokens = { input: 30, output: 5, cached: 10 }
+      r.write(given)
+      return { text: given, calls: [], tokens, cut: false, kept: JSON.stringify({ standin: given }) }
+    }
+    let last: string = (r.messages.findLast(wants) as { text: string } | undefined)?.text ?? ""
     const { signal } = r, goal = last.startsWith("<from-fenir>") && !last.includes("passes this on") ? /# The task\n\n([^]*?)(?=\n\n# |$)/.exec(r.system)?.[1] : undefined
     last = goal ?? /passes this on:\n\n([^]*)\n<\/from-fenir>/.exec(last)?.[1] ?? /you do this with it: (say [^\n]*)/.exec(last)?.[1] ?? last
     last = means[last] ?? last
@@ -95,9 +104,9 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
     if (came?.from === "tool" && !last.startsWith("use ")) { r.write(came.text); return { text: came.text, calls: [], tokens: { input: 30, output: 5, cached: 10 }, cut: false, kept: JSON.stringify({ standin: came.text }) } }
     const uses = /^use (\S+) (\d+) ?([^]*?)(?: ?\/ ([^/]*))?(?: ?\/\/ ([^]*))?$/.exec(last)
     if (uses) {
-      const [, name, times, input, beside = "", then] = uses, results = r.messages.slice(goal === undefined ? r.messages.findLastIndex((m) => m.from === "person") : 0).filter((m) => m.from === "tool").filter((m) => m.name === name)
+      const [, name, times, input, beside = "", then] = uses, results = r.messages.slice(goal === undefined ? r.messages.findLastIndex(wants) : 0).filter((m) => m.from === "tool").filter((m) => m.name === name)
       // The older ones can be in a summary. Then the last one says how many there were.
-      const had = (goal !== undefined && input!.includes("%n") && !input!.startsWith("{") && Number(/\d+/.exec(results.at(-1)?.text ?? "")?.[0])) || results.length
+      const had = (goal !== undefined && input!.includes("%n") && !input!.startsWith("{") && Number(/\d+/.exec(results.at(-1)?.text ?? "")?.[0])) || inShort + results.length
       const calls = r.tools.length && !r.answerNow && had < Number(times), text = calls ? beside.trim() : then === undefined ? results.at(-1)?.text ?? "I have no tools." : ""
       if (!calls && then !== undefined) return answer({ ...r, messages: [...r.messages, { from: "person", text: then }] }, way)
       if (text) r.write(text)
