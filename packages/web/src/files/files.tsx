@@ -103,12 +103,12 @@ export function Large({ name, seen, from, save, onClose }: { name: string; seen:
 }
 
 /** Whether files are being dragged over the page, and what is done with those that are let go there. */
-export function useDrop(take: (files: File[], folders: boolean) => void) {
+export function useDrop(take: (files: File[], folders: boolean) => void, mine: (e: DragEvent) => boolean = () => true) {
   const [over, setOver] = useState(false), latest = useRef(take)
   latest.current = take
   const on = useRef((): (() => void) => {
     let end: ReturnType<typeof setTimeout> | undefined
-    const has = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files")
+    const has = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files") && mine(e)
     // It says that it is over the page many times a second, and not always that it left.
     const drag = (e: DragEvent) => { if (!has(e)) return; e.preventDefault(); e.dataTransfer!.dropEffect = "copy"; setOver(true); clearTimeout(end); end = setTimeout(() => setOver(false), 400) }
     const drop = (e: DragEvent) => {
