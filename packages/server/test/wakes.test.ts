@@ -669,22 +669,23 @@ describe("a bot that helps", () => {
   test("after two that failed the next waits longer each time, and no number of them ends it", async (t) => {
     let h!: Awaited<ReturnType<typeof setup>>
     const says: string[] = [], ends = () => h.a.db(h.ana).prepare("SELECT count(*) AS n FROM tasks t JOIN helps x ON x.task = t.chat WHERE t.state = 'failed'").get()!.n
+    // Three that fail, the last of them an hour after the second. Each look also tries one too soon.
     h = await setup(t, { looks: async (r, n) => {
       const last = r.messages.at(-1)!
       if (last.from === "tool") says.push(last.text)
       if (n === 2 || n === 3) await until("it to fail", () => ends() === n - 1)
+      if (n === 6) await until("the third to fail", () => ends() === 3)
       if (n === 4) return finish(r, "The site doesn’t answer.", { at: "2027-01-05T10:00" })
-      return n === 6 ? finish(r, "I try it once more.") : start(r, { goal: n === 5 ? "say They work" : "fail", ...(n > 1 ? { new: `The site is back, ${n}` } : {}) })
+      if (n === 7) return finish(r, "Still nothing.", { at: "2027-01-05T12:00" })
+      return n === 9 ? finish(r, "I try it once more.") : start(r, { title: `Try ${n}`, goal: n === 8 ? "say They work" : "fail" })
     } })
     await h.promise(h.home, "say Look at the drivers tomorrow", { what: "The drivers", at: "2027-01-05" })
-    h.clock.now = at("2027-01-05T09:00")
-    await h.ended()
-    assert.match(says[2]!, /The last 2 tasks for this failed, so another can begin from [^]*10:00/)
-    h.clock.now = at("2027-01-05T10:00")
-    await h.ended(2)
-    assert.match(says.at(-1)!, /^Started/)
-    assert.deepEqual(await h.told(), ["The site doesn’t answer.", "I try it once more."])
-    assert.deepEqual(await circles(t, Array(5).fill("fail")), [0, 1, 0, 0, 0])
+    for (const [n, hour] of ["09", "10", "12"].entries()) { h.clock.now = at(`2027-01-05T${hour}:00`); await h.ended(n + 1) }
+    const waits = says.filter((x) => x.startsWith("The last"))
+    assert.deepEqual(waits.map((x) => /The last (\d) tasks for this failed, so another can begin from [^]*?(\d+:00)/.exec(x)?.slice(1)), [["2", "10:00"], ["3", "12:00"]])
+    assert.equal(says.filter((x) => x.startsWith("Started")).length, 4)
+    assert.deepEqual(await h.told(), ["The site doesn’t answer.", "Still nothing.", "I try it once more."])
+    assert.deepEqual(await circles(t, Array(5).fill("fail")), [0, 0, 0, 0, 0])
   })
   test("starts none again that the person stopped", async (t) => {
     assert.deepEqual(await circles(t, Array(3).fill("hang"), true), [0, 3, 3])

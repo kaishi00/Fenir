@@ -212,7 +212,7 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
     {
       name: "start_help", work: "wake", reads: false, acts: () => true,
       description: "Starts longer work for something that is due, beside this look. It runs by itself with your rights, sees only the goal and what the person said about it, and what comes of it arrives in your Bot Chat. Tell them in your message that you started it.",
-      input: { type: "object", properties: { code: words("What it is for, such as f-1a2b3c4d"), title: words("A few words"), goal: words("What to do, with all that it needs to know, and how to tell that it is done"), new: words("If you had started one for this before: what is new since then") }, required: ["code", "title", "goal"] },
+      input: { type: "object", properties: { code: words("What it is for, such as f-1a2b3c4d"), title: words("A few words"), goal: words("What to do, with all that it needs to know, and how to tell that it is done"), new: words("If one for this has worked before: what is new since then") }, required: ["code", "title", "goal"] },
       async run(a, chat, input) {
         const db = chats.open(a), w = mine(db, chat), code = typeof input.code === "string" ? input.code.trim() : "", title = typeof input.title === "string" ? input.title : "", goal = typeof input.goal === "string" ? input.goal : ""
         if (isStale(db, w)) throw new Refused("This didn't run.")
@@ -229,7 +229,7 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
           const worked = before.findIndex((h) => h.state !== "failed"), failed = worked < 0 ? before.length : worked
           const from = failed < failsInARow ? 0 : (before[0]!.ended ?? before[0]!.at) + Math.min(dayMs, hourMs * 2 ** (failed - failsInARow))
           if (!theirs && from > now()) throw new Refused(`The last ${failed} tasks for this failed, so another can begin from ${clockIn(from, zoneNow(db))} on. Look again then, and tell the person what is in the way if it helps them.`)
-          if (!theirs && !(typeof input.new === "string" && input.new.trim())) throw new Refused('You started a task for this before. Say in "new" what is new since then, or leave it.')
+          if (!theirs && !failed && !(typeof input.new === "string" && input.new.trim())) throw new Refused('You started a task for this before. Say in "new" what is new since then, or leave it.')
           const { model: usual, parent } = { model: tasks.modelFor(a, w.bot) ?? choiceOf(findBot(db, w.bot)), parent: db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat)!.parent as string }
           const allowed = usual && mayUse(db, w.bot, usual.account) ? usual : chats.modelOf(a, chat)
           tasks.startIn(db, a, { id, from: parent, by: "bot", title, goal, asked: askedFor(db, f), outside: f.outside > 0 || markOf(db, writing(db, chat)) > 0, model: allowed })
