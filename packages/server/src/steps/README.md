@@ -2,7 +2,7 @@
 
 Each step is a file of its own here, so that two changes that both need one don't meet in the same lines.
 
-    20270101-2130-space-heard.sql
+    20270101-2130-space-plants.sql
 
 That is the day and time it was written (UTC), which database it is for, and its name: `house` for server.db, `space` for each space.db.
 The steps run in this order, after those in `../tables.ts`, each once per database and inside a transaction. A database keeps only the
