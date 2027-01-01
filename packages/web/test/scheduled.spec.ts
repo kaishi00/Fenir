@@ -227,3 +227,19 @@ test("one can be tried at once, and its page says how each time came out and wha
   await now.click()
   await expect(page.getByText("Started: Morning weather")).toBeVisible()
 })
+
+test("a scheduled task that is written before the bots are known is still set", { tag: ["@schedule.run", "@app.slow-connection"] }, async ({ page, open }) => {
+  const bots = Promise.withResolvers<void>()
+  await page.route("**/v1/bots", async (r) => { await bots.promise; await r.continue() })
+  const sent: { bot?: string }[] = []
+  await page.route("**/v1/schedules", async (r) => { if (r.request().method() !== "POST") return r.continue(); sent.push(r.request().postDataJSON()); await r.fulfill({ status: 400, json: { error: "Not now." } }) })
+  await open("scheduled", { ...ran, path: "/coming-up" })
+  await button(page, "Add a scheduled task").click()
+  bots.resolve()
+  await page.getByLabel("Name").fill("Weather")
+  await page.getByLabel("What it should do").fill("Look up the weather")
+  await expect(page.getByLabel(/^Let Fenir act/)).toBeVisible()
+  await button(page, "Set it").click()
+  await expect.poll(() => sent.length).toBe(1)
+  expect(sent[0]!.bot).toBe("bot-1")
+})
