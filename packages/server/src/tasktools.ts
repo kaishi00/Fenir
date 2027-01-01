@@ -92,7 +92,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     return { asked: askedByPerson(db, chat, before), group: m?.group as string | null ?? null }
   }
   /** Those that a bot started for one thing and means, by their titles or codes. Also one that it started on its own in this answer, which then belongs with them: real models often leave "then" out of the first one. */
-  const namedIn = (db: Db, chat: string, group: string, now: { created: number }, names: unknown): string[] => named(db.prepare("SELECT c.id, c.title FROM tasks t JOIN chats c ON c.id = t.chat WHERE c.parent = ?1 AND (t.together = ?2 OR (t.together IS NULL AND c.created >= ?3)) ORDER BY t.nr").all({ 1: chat, 2: group, 3: now.created }) as { id: string; title: string }[],
+  const namedIn = (db: Db, chat: string, group: string, now: { id: string }, names: unknown): string[] => named(db.prepare("SELECT c.id, c.title FROM tasks t JOIN chats c ON c.id = t.chat WHERE c.parent = ?1 AND (t.together = ?2 OR (t.together IS NULL AND c.id IN (SELECT value ->> 'id' FROM json_each((SELECT did FROM messages WHERE id = ?3)) WHERE value ->> 'kind' = 'task'))) ORDER BY t.nr").all({ 1: chat, 2: group, 3: now.id }) as { id: string; title: string }[],
     names, "after", (name) => `There is no task "${name}" for this. Start the ones that it needs first.`).map((t) => t.id)
   /** Whether a task is for this chat's bot. One that another bot handed over is for that one, so the other chats of the bot that does it can't look at it or tell it something. */
   const isFor = "coalesce(t.giver, c.bot) = (SELECT bot FROM chats WHERE id = ?)"

@@ -178,6 +178,62 @@ describe("what one found", { tags: ["task.tell"] }, () => {
     await rest(2)
   })
 
+  test("one that the person writes to before its turn hears what the others did until then, before what they wrote", async (t) => {
+    const { a, ana, plans, is, come, go, sent, state } = await setup(t)
+    await a.ok(ana, "PUT", "/v1/tasks/at-once", { n: 1 })
+    const all = await plans({ Books: [note("b"), "say All three are reserved"], Waits: ["say Done"] })
+    await until("its turn", async () => await state(all.Books!) === "running")
+    await is(all.Waits!, "queued")
+    await a.send(ana, all.Waits!, "And now?")
+    await go("b")
+    await come(all.Waits!)
+    assert.deepEqual((await a.messages(ana, all.Waits!)).map((m) => (m.from === "fenir" ? m.card!.kind : m.from)), ["goal", "task", "person", "model"])
+    assert.match(sent("Waits"), /All three are reserved/)
+  })
+
+  test("what they wrote comes last also if there is no time between it and what was there", async (t) => {
+    const { a, ana, plans, is, come, cards } = await setup(t)
+    const all = await plans({ One: ["say One"], Two: ["say Two"], Waits: ["ask Which?", "say Done"] })
+    await come(all.One!); await come(all.Two!)
+    await is(all.Waits!, "person")
+    const db = a.db(ana) as Db, { at } = db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ?").get(all.Waits!) as { at: number }
+    db.prepare("UPDATE messages SET created = ? WHERE chat = ? AND created = ?").run(Date.now() + 600_000, all.Waits!, at) // so the next one comes right after it
+    await a.send(ana, all.Waits!, "The first")
+    await come(all.Waits!)
+    const there = await a.messages(ana, all.Waits!)
+    assert.deepEqual(there.map((m) => (m.from === "fenir" ? m.card!.kind : m.from)), ["goal", "model", "task", "task", "person", "model"])
+    assert.equal((await cards(all.Waits!, "task")).length, 2)
+  })
+
+  test("one that had ended, was written to and is stopped while it waits has nothing new, so the others don't hear it twice", async (t) => {
+    const { a, ana, chat, plans, is, come, cards } = await setup(t)
+    const all = await plans({ Books: ["say All three are reserved"], Waits: ["ask One?"] })
+    await come(all.Books!)
+    await is(all.Waits!, "person")
+    await a.send(ana, all.Waits!, "ask Two?")
+    await until("its next question", async () => (await a.messages(ana, all.Waits!)).filter((m) => m.from === "model" && m.state !== "writing").length === 2)
+    await a.send(ana, all.Books!, "limit")
+    await until("its wait", async () => (await a.messages(ana, chat)).some((m) => m.from === "fenir" && m.card?.kind === "task" && m.card.title === "Books" && m.card.state === "waiting"))
+    await a.ok(ana, "POST", `/v1/tasks/${all.Books}/stop`)
+    await is(all.Books!, "done")
+    await a.send(ana, all.Waits!, "Done")
+    await come(all.Waits!)
+    assert.equal((await cards(all.Waits!, "task")).length, 1)
+  })
+
+  test("a helper that the person writes to sees only its own goal, not what another helper of the same task did", async (t) => {
+    const { a, ana, plans, is, come, cards } = await setup(t)
+    await plans({ Main: [[helper("One"), helper("Two")], "say Both done", "say Both done"], One: ["say The first is free"], Two: ["ask Which?", "say Done"] }, { One: null, Two: null })
+    const id = async (title: string) => (a.db(ana) as Db).prepare("SELECT id FROM chats WHERE title = ?").get(title)?.id as string | undefined
+    await until("the helpers", async () => await id("One") && await id("Two"))
+    const two = (await id("Two"))!
+    await come((await id("One"))!)
+    await is(two, "person")
+    await a.send(ana, two, "The first")
+    await come(two)
+    assert.equal((await cards(two, "task")).length, 0)
+  })
+
   test("one without a group, or whose bot was told already, reads what comes while it writes its last words", async (t) => {
     let on!: () => void
     const held = new Promise<void>((r) => { on = r }), { a, ana, chat, go, come, asked, sent, cards } = await setup(t, { between: () => held }), id = randomUUID()
