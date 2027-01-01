@@ -16,8 +16,9 @@ const still = (page: Page) => expect.poll(() => page.evaluate(() => document.que
 test("a message flies out of the box into its place, in the bot's color, and nothing is left behind", { tag: "@app.slow-connection" }, async ({ page, open }) => {
   await open("bots", there)
   await takes(page)
+  await page.evaluate(() => { new MutationObserver((all) => { for (const m of all) for (const n of m.addedNodes) if (n instanceof Element && n.matches(".flight")) document.title = "It flew" }).observe(document.body, { childList: true, subtree: true }) })
   await write(page, words)
-  await expect(page.locator(".flight")).toHaveCount(1)
+  await expect(page).toHaveTitle("It flew") // it may be gone before a test could look
   await expect(page.getByText(words)).toHaveCount(1) // nobody reads it twice
   await expect(page.getByText(words)).toBeVisible()
   await still(page)
@@ -52,6 +53,23 @@ test("the bot's face walks under its words, and leaves without moving them", { t
   await still(page)
   expect(Math.abs(await top(words1) - at)).toBeLessThanOrEqual(1)
   await expect(last.locator(".word-in")).toHaveCount(0) // it is one text again
+})
+
+test("a link that has the focus keeps it when the answer is done", async ({ page, open }) => {
+  const server = await open("bots", there)
+  await takes(page)
+  await write(page, words)
+  await expect(page.getByText(words)).toBeVisible()
+  const text = "Of course, it is [on this page](https://example.com/) now."
+  server.tell(answer(text))
+  const link = answers(page).last().getByRole("link", { name: "on this page" })
+  await link.focus()
+  server.tell(answer(text, "done"))
+  await expect(answers(page).last().locator(".walker")).toHaveCount(0)
+  await page.waitForTimeout(1500) // that is when it becomes one text
+  await expect(link).toBeFocused()
+  await link.blur()
+  await expect(answers(page).last().locator(".word-in")).toHaveCount(0)
 })
 
 for (const wrote of ["", "Of course."]) test(`when someone writes in between, the same face goes on under the next answer${wrote ? "" : ", also if nothing was written yet"}`, { tag: "@app.slow-connection" }, async ({ page, open }) => {

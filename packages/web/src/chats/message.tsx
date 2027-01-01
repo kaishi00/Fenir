@@ -155,8 +155,8 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task, open 
   const [settles, setSettles] = useState(writing)
   useEffect(() => {
     if (writing) { setSettles(true); return }
-    // Not under someone’s selection, which would be gone.
-    const t = setInterval(() => { const s = getSelection(); if (!s || s.isCollapsed || !s.containsNode(all.current!, true)) { clearInterval(t); setSettles(false) } }, 1200)
+    // Not under someone’s selection or focus, which would be gone.
+    const t = setInterval(() => { const s = getSelection(); if ((!s || s.isCollapsed || !s.containsNode(all.current!, true)) && !all.current!.contains(document.activeElement)) { clearInterval(t); setSettles(false) } }, 1200)
     return () => clearInterval(t)
   }, [writing])
   const card = useRef<HTMLDivElement>(null), { menu, below } = useMessageMenu({ bot: bot?.id, chat: m.chat, message: m.id, text: m.text, whose: "this answer" })
