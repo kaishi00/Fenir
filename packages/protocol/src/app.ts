@@ -160,7 +160,7 @@ export type Step = { at: number; state: Task["state"]; why: Task["why"]; by: "pe
  * One in the chat of the task that said it says that its own finished work is wrong. "question": what it asks. `reads`: the other wasn't at work then, so it could only read. "answer": to what this one had asked. `wrong`: what was finished is wrong.
  * `said`, in "then": the findings about work that was finished by then.
  */
-export type Card = { kind: "goal"; with?: string[] } | { kind: "part" | "check" | "how" | "back" } | { kind: "told"; from: string; asked?: string[]; words?: true } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number; said?: string[] } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task"; helper?: true } & Came)
+export type Card = { kind: "goal"; with?: string[] } | { kind: "part" | "check" | "how" | "back" } | { kind: "told"; from: string; asked?: string[]; words?: true } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number; said?: string[]; /** Those whose changes to code don't go together, and in which files. */ apart?: { tasks: [string, string]; files: string[] }[] } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task"; helper?: true } & Came)
   | { kind: "finding"; task: string; title: string } | { kind: "question"; task: string; title: string; reads?: true } | { kind: "answer"; task: string | null; title: string; wrong?: true } | Reminded | Resulted
 /** A scheduled task has ended, and its bot acts on what came of it, as `act` says. `schedule`: null once that is gone. `for`: the bot that did the run, by which the answer's rights go. The server says so, never the report. */
 export type Resulted = { kind: "result"; schedule: string | null; for: string; act: string } & Came
@@ -450,6 +450,10 @@ function parseCame(x: unknown): Came {
   const c = object(x, "task")
   return { task: c.task === null ? null : id(c.task, "task"), title: text(c.title, "title"), state: oneOf(c.state, "state", taskStates), why: reasons.find((r) => r === c.why) ?? null, ...(c.files === undefined ? {} : { files: list(c.files, "files", parseDid).filter((d) => d?.kind === "made") }) }
 }
+function parseApart(x: unknown): { tasks: [string, string]; files: string[] } {
+  const c = object(x, "apart"), [one, other] = list(c.tasks, "tasks", (x) => id(x, "task"))
+  return { tasks: [one ?? id(undefined, "task"), other ?? id(undefined, "task")], files: list(c.files, "files", (x) => text(x, "file")) }
+}
 function parseCard(x: unknown): Card | null {
   if (x === null) return null
   const c = object(x, "card")
@@ -457,7 +461,7 @@ function parseCard(x: unknown): Card | null {
     case "goal": return { kind: c.kind, ...(c.with === undefined ? {} : { with: list(c.with, "with", (x) => id(x, "with")) }) }
     case "part": case "check": case "how": case "back": return { kind: c.kind }
     case "told": return { kind: c.kind, from: id(c.from, "from"), ...(c.asked === undefined ? {} : { asked: list(c.asked, "asked", (x) => id(x, "message")) }), ...(c.words === true ? { words: true } : {}) }
-    case "then": return { kind: c.kind, tasks: list(c.tasks, "tasks", parseCame), ...(c.group === undefined ? {} : { group: id(c.group, "group") }), ...(c.early === true ? { early: true } : {}), ...(c.idle === undefined ? {} : { idle: integer(c.idle, "idle", 1) }), ...(c.said === undefined ? {} : { said: list(c.said, "said", (x) => id(x, "said")) }) }
+    case "then": return { kind: c.kind, tasks: list(c.tasks, "tasks", parseCame), ...(c.group === undefined ? {} : { group: id(c.group, "group") }), ...(c.early === true ? { early: true } : {}), ...(c.idle === undefined ? {} : { idle: integer(c.idle, "idle", 1) }), ...(c.said === undefined ? {} : { said: list(c.said, "said", (x) => id(x, "said")) }), ...(c.apart === undefined ? {} : { apart: list(c.apart, "apart", parseApart) }) }
     case "limit": return { kind: c.kind, group: id(c.group, "group"), ...(c.most === undefined ? {} : { most: integer(c.most, "most") }), ...(c.now === undefined ? {} : { now: c.now === null ? null : integer(c.now, "now") }) }
     case "task": return { kind: c.kind, ...parseCame(c), ...(c.helper === true ? { helper: true } : {}) }
     case "finding": return { kind: c.kind, task: id(c.task, "task"), title: text(c.title, "title") }

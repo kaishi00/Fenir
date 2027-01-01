@@ -98,7 +98,7 @@ test("in the panel beside a chat, what a task changed takes the task's place, an
   await page.reload()
   await button(side, "Changes").click()
   await expect(s.panel.getByRole("button", { name: /^tea\.ts/ })).toBeVisible()
-  await page.evaluate(() => { history.pushState(null, "", "/chat/chat-3"); dispatchEvent(new PopStateEvent("popstate")) })
+  await page.evaluate(() => { history.pushState(history.state, "", "/chat/chat-3"); dispatchEvent(new PopStateEvent("popstate")) })
   await expect(button(page, "Changes")).toHaveAttribute("aria-expanded", "true")
   await expect(s.panel.getByRole("button", { name: /^tea\.ts/ })).toBeVisible()
   await expect(back).toHaveCount(0)
@@ -188,4 +188,18 @@ test("a person starts a task in a repository, and one who has none sees no choic
   await button(page, "Start").click()
   await expect(problem(page)).toHaveText("Choose a model first.")
   expect(sent).toMatchObject({ goal: "Offer more tea", repository: kitchen.id })
+  await page.goBack()
+  await page.getByRole("button", { name: /^Tasks/ }).click()
+  await expect(button(page, "kitchen, change")).toBeVisible()
+  // Started before the repositories are here, and after it was removed: never without the one that was chosen.
+  for (const gone of [false, true]) {
+    await page.route("**/v1/repositories", (r) => (gone ? r.fulfill({ json: { repositories: [] } }) : new Promise(() => {})))
+    await page.evaluate(() => localStorage.removeItem("fenir.lists"))
+    sent = undefined
+    await page.reload()
+    await page.getByRole("button", { name: /^Tasks/ }).click()
+    await expect(button(page, gone ? "One that was removed, change" : "Loading, change")).toBeVisible()
+    await button(page, "Start").click()
+    await expect.poll(() => sent).toMatchObject({ goal: "Offer more tea", repository: kitchen.id })
+  }
 })

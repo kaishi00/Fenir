@@ -19,9 +19,11 @@ import { useStore } from "../store.ts"
 import { forward, rich, say } from "../words.ts"
 import { useDrag } from "./drag.ts"
 import { AboutEdge, ListEdge, SplitEdge } from "./edge.tsx"
+import { Finder, finding } from "./finder.tsx"
+import { keysOf, pressed } from "./keys.ts"
 import { openMenu, OpenMenu } from "./openmenu.tsx"
 import { botOf, Pane } from "./pane.tsx"
-import { beside, opener, panels, type Panels, resize, strip, turnList, useAboutWidth, useLies, useListWidth } from "./panels.ts"
+import { beside, follow, opener, panels, type Panels, resize, strip, turnList, useAboutWidth, useLies, useListWidth } from "./panels.ts"
 import { placeIn, work } from "./tabs.ts"
 import { ChangesBeside, TaskBeside } from "./task.tsx"
 
@@ -38,21 +40,15 @@ export function Frame({ me }: { me: Me }) {
     const before = was.current
     was.current = { now, open, collapsed, width }
     // Its changes stay beside it when it goes from the panel to the page.
-    if (before.now !== now && open === "changes" && !phone && task !== undefined && chatId === task) resize({ task: undefined }, false)
-    if (before.now !== now && open && ((phone && before.open === open /* not what opened with the page */) || (open === "task" && !about))) resize({ open: "" }, false)
+    if (before.now !== now && open === "changes" && !phone && task !== undefined && chatId === task) follow({ task: undefined })
+    if (before.now !== now && open && ((phone && before.open === open /* not what opened with the page */) || (open === "task" && !about))) follow({ open: "" })
     if (before.collapsed !== collapsed) move(frame.current, [{ "--list": `${before.width}px` } as Keyframe, { "--list": `${width}px` } as Keyframe], 280)
   })
   // Pages that don't fit go sideways. What was just opened or shown is brought into view, and what was clicked stays under the pointer.
   useEffect(() => { if (panes.length > 2) all.current!.querySelector(".page[data-on]")?.scrollIntoView({ block: "nearest", inline: "nearest" }) }, [panes])
   useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.code !== "KeyB") return
-      e.preventDefault()
-      const p = panels.get()
-      if (e.altKey) resize({ open: p.open === "profile" ? "" : "profile" }); else turnList()
-    }
-    addEventListener("keydown", key)
-    return () => removeEventListener("keydown", key)
+    addEventListener("keydown", pressed)
+    return () => removeEventListener("keydown", pressed)
   }, [])
   // Nobody who comes after may read it, so it goes with the page.
   useEffect(() => { document.title = chat ? `${titleOf(chat, bot)}, Fenir` : "Fenir"; return () => { document.title = "Fenir" } }, [chat, bot])
@@ -72,6 +68,7 @@ export function Frame({ me }: { me: Me }) {
     <Bar now={now} covered={covered} />
     {zone && <div className={zone.line ? "drop-line" : "drop-zone"} style={zone.at} />}
     <OpenMenu />
+    <Finder />
   </div>
 }
 
@@ -140,6 +137,7 @@ function List({ me, now }: { me: Me; now: Place }) {
       <Icon name="side" /><span className="unseen">{collapsed ? say("Open the list") : say("Collapse the list")}</span>
     </button>
     <div className="list-in">
+      <button type="button" className="pick" title={say("Search ({keys})", { keys: keysOf("find") })} aria-haspopup="dialog" onClick={() => finding.set(true)}><Icon name="look" /><span className="words">{say("Search", "a button that opens the search")}</span></button>
       {places.filter((p) => p.id !== "settings" && p.id !== "chats").map((p) => <a key={p.id} className="pick" title={p.name} {...linkTo({ id: p.id })} {...chosen(p.id)} {...said(p, unread)}><Icon name={p.icon} /><span className="words">{p.name}</span>{p.id === "inbox" && <Count of={unread} />}</a>)}
       <Beside now={now} />
     </div>

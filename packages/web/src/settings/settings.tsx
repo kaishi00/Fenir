@@ -4,13 +4,14 @@ import { useUsual, ways } from "../chats/ways.ts"
 import { Icon } from "../icon.tsx"
 import { look } from "../look/look.ts"
 import type { Me } from "../me.ts"
-import { arrive, move, onPhone, useGlide } from "../motion.ts"
+import { arrive, move, onPhone, useGlide, usePhone } from "../motion.ts"
 import { telling } from "../notices.ts"
 import { linkTo, places } from "../places.ts"
 import { useStore } from "../store.ts"
 import { forward, say } from "../words.ts"
 import { AboutYou } from "./about-you.tsx"
 import { Account, SignOut, Writing } from "./account.tsx"
+import { KeysPage } from "./keys.tsx"
 import { useList } from "./lists.ts"
 import { LookPage } from "./look.tsx"
 import { Machines } from "./machines.tsx"
@@ -25,7 +26,7 @@ import { WebPage } from "./web.tsx"
 
 const tabs = places.find((p) => p.id === "settings")!.tabs
 type Id = (typeof tabs)[number]["id"]
-const pages: Record<Id, (p: { me: Me }) => ReactNode> = { about: AboutYou, account: Account, notify: Notify, look: LookPage, writing: Writing, models: ModelsPage, web: WebPage, repositories: Repositories, tokens: TokensPage, machines: Machines, people: People, updates: UpdatesPage }
+const pages: Record<Id, (p: { me: Me }) => ReactNode> = { about: AboutYou, account: Account, notify: Notify, look: LookPage, keys: KeysPage, writing: Writing, models: ModelsPage, web: WebPage, repositories: Repositories, tokens: TokensPage, machines: Machines, people: People, updates: UpdatesPage }
 
 /** Whether only one of the two fits, which the styles decide at the same width. */
 function useNarrow(of: React.RefObject<HTMLElement | null>): boolean {
@@ -41,7 +42,7 @@ function useNarrow(of: React.RefObject<HTMLElement | null>): boolean {
 const shows = (e: Element) => e.getClientRects().length > 0
 /** The list of them, and the one that is open. Where both don't fit, there is only the list until one is picked. */
 export function Settings({ tab, me }: { tab: string | undefined; me: Me }) {
-  const all = useRef<HTMLDivElement>(null), page = useRef<HTMLDivElement>(null), was = useRef(tab), narrow = useNarrow(all), shown = tabs.find((t) => t.id === tab) ?? tabs[0]!, Page = pages[shown.id]
+  const all = useRef<HTMLDivElement>(null), page = useRef<HTMLDivElement>(null), was = useRef(tab), narrow = useNarrow(all), phone = usePhone(), shown = tabs.find((t) => t.id === tab) ?? tabs[0]!, Page = pages[shown.id]
   useGlide(all)
   useLayoutEffect(() => {
     const from = was.current, now = document.activeElement
@@ -60,7 +61,7 @@ export function Settings({ tab, me }: { tab: string | undefined; me: Me }) {
     <div className="set-list" ref={all}>
       <div className="myself"><span className="person" data-letter={[...me.name][0]} /><div><p className="its-name">{me.name}</p><p className="muted">{roles[me.role]?.() ?? me.role}</p></div></div>
       <nav aria-label={say("Settings", "the page with all of them")}>{[...new Set(tabs.map((t) => t.under))].map((under) => <section key={under}>{under && <h2>{under}</h2>}
-        <ul>{tabs.filter((t) => t.under === under && (t.id !== "machines" || t.id === tab || me.role === "owner" /* nobody else can have any */)).map((t) => <Line key={t.id} of={t} on={t === shown && (!!tab || !narrow)} />)}</ul></section>)}</nav>
+        <ul>{tabs.filter((t) => t.under === under && !(t.id === "keys" && phone) && (t.id !== "machines" || t.id === tab || me.role === "owner" /* nobody else can have any */)).map((t) => <Line key={t.id} of={t} on={t === shown && (!!tab || !narrow)} />)}</ul></section>)}</nav>
       <SignOut at={tab} />
     </div>
     <div className="set-page" ref={page} key={shown.id}>

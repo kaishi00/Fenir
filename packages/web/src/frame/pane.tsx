@@ -19,6 +19,7 @@ import { pathOf, places, type Place } from "../places.ts"
 import { Settings } from "../settings/settings.tsx"
 import { SkillPage } from "../skills/one.tsx"
 import { Skills } from "../skills/page.tsx"
+import { forBack } from "../steps.ts"
 import { useStore } from "../store.ts"
 import { forward, say } from "../words.ts"
 import { Home } from "./home.tsx"
@@ -54,7 +55,7 @@ export function Pane({ of, nr, on, two, tabbed, me, panel, told }: { of: Open; n
   const small = () => { const p = page.current!; if (now.id !== "chat") keepSpot(now, p.scrollTop); all.current!.toggleAttribute("data-down", p.scrollTop > 4) }
   useLayoutEffect(small)
   const gone = useGone(chatId), writes = now.id === "home" || (now.id === "chat" && !gone) || now.id === "new", wide = now.id === "home" ? "in wide-in" : "in", name = useName(now)
-  return <div className="page" data-page={now.id} data-on={on ? "" : undefined} ref={all} style={its ? inColorOf(its) : undefined} {...(two ? { role: "group", "aria-label": name } : {})} onPointerDownCapture={() => use(nr)} onFocusCapture={() => use(nr)}>
+  return <div className="page" data-page={now.id} data-on={on ? "" : undefined} ref={all} style={its ? inColorOf(its) : undefined} {...(two ? { role: "group", "aria-label": name } : {})} onPointerDownCapture={(e) => { if (!forBack(e.nativeEvent)) use(nr) }} onFocusCapture={() => use(nr)}>
     {tabbed && <Tabs of={of} nr={nr} />}
     {now.id !== "settings" && <header className={its ? "top its" : "top"}><div className={wide}><Top now={now} chat={chat} bot={bot} open={panel} tabbed={tabbed} /></div></header>}
     <div className="scroll" ref={page} onScroll={small} tabIndex={now.id === "chat" ? 0 : undefined} {...(now.id === "chat" ? { role: "region", "aria-label": two ? say("Chat: {title}", { title: name }) : say("Chat", "the messages of one") } : {})}><div className={wide} key={pathOf(now).replace(/^\/(new|settings).*/, "$1")}>
