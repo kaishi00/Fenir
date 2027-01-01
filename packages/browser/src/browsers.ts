@@ -509,18 +509,17 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const tab = front(c)
       if (!tab) return
       const number = c.page, { page } = tab
-      let lines: string[], title = "", before = true
+      let lines: string[], title = ""
       try {
         // Before and after, since a field can be filled in between.
-        before = await gather(b, page)
-        const parts = await page.ariaSnapshotJSON({ mode: "ai", timeout: actMs }) as Part[]
+        const before = await gather(b, page), parts = await page.ariaSnapshotJSON({ mode: "ai", timeout: actMs }) as Part[]
         title = await Promise.race([page.title(), pause(1500, "")])
         const after = await gather(b, page)
         // On a slow computer, what didn't answer in time mostly does the next time.
         if (!(before && after) && !tries && c.turn === "bot") continue
         lines = linesOf(parts, s, !before || !after)
       } catch (e) {
-        if (tries < (before ? 3 : 2) && c.turn === "bot") { await pause(200); continue }
+        if (tries < 3 && c.turn === "bot") { await pause(200); continue }
         lines = ["(This page can't be read now.)"]
       }
       if (c.turn !== "bot") return
