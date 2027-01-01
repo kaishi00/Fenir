@@ -252,3 +252,42 @@ test("one that couldn’t be written out can be heard as another language", { ta
   await expect(chat(page).getByText("Wake me at eight")).toBeVisible()
   await expect(chat(page).getByText("Something went wrong while it was written out.")).toBeVisible()
 })
+
+test.describe("with a new version of the app", () => {
+  test.use({ serviceWorkers: "allow" })
+  test("a recording isn’t cut off by it, neither by going elsewhere nor by its button without a question", { tag: "@app.saved-copy" }, async ({ page, open }) => {
+    const server = await open("files", inChat), old = () => page.evaluate(() => (window as any).old === true).catch(() => true)
+    await hears(page, server)
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    await page.evaluate(() => { (window as any).old = true })
+    await speak(page)
+    server.newer = true
+    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update() })
+    await button(page, "Load the new version").click()
+    await expect(page.getByText("What you haven’t finished on this page would be lost.")).toBeVisible()
+    expect(await old()).toBe(true)
+    await page.evaluate(() => { history.pushState(null, "", "/"); dispatchEvent(new PopStateEvent("popstate")) })
+    // It is kept for the chat first. The next time someone goes elsewhere, the new version comes.
+    await expect.poll(() => page.evaluate(() => new Promise<number>((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => { const db = r.result, all = [...db.objectStoreNames]; if (!all.length) return done(0); let n = 0, left = all.length; for (const s of all) { const q = db.transaction(s).objectStore(s).getAll(); q.onsuccess = () => { if (JSON.stringify(q.result).includes("Voice message")) n++; if (!--left) { db.close(); done(n) } } } } })).catch(() => 0)).toBeGreaterThan(0)
+  })
+  test("one that begins while the new version waits for a request isn’t cut off either", { tag: "@app.saved-copy" }, async ({ page, open }) => {
+    const server = await open("files", inChat), old = () => page.evaluate(() => (window as any).old === true).catch(() => true), answer = Promise.withResolvers<void>()
+    await hears(page, server)
+    await page.route("**/v1/chats/chat-2/messages", async (r) => { if (r.request().method() === "POST") await answer.promise; await r.fallback() })
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    await page.evaluate(() => { (window as any).old = true })
+    await page.getByLabel("Message", { exact: true }).fill("Hello")
+    await button(page, "Send").click()
+    server.newer = true
+    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update() })
+    await button(page, "Load the new version").click()
+    await expect(button(page, "Loading the new version")).toBeVisible()
+    await speak(page)
+    answer.resolve()
+    await expect(page.getByText("What you haven’t finished on this page would be lost.")).toBeVisible()
+    expect(await old()).toBe(true)
+    await expect(page.getByRole("group", { name: "Voice message" })).toBeVisible()
+    await button(page, "Load it anyway").click()
+    await expect.poll(old).toBe(false)
+  })
+})

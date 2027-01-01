@@ -3,7 +3,7 @@
 // that holds what tasks finished (here "store"), and for each task a full copy that it works
 // in, inside its box. What a task makes comes out of the box as one file of commits. The
 // person's folder is read when a task begins, and changed only when someone said so.
-import { randomBytes } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import { once } from "node:events"
 import fs from "node:fs"
 import type net from "node:net"
@@ -68,11 +68,13 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     try { return await mine } finally { if (locks.get(key) === mine) locks.delete(key) }
   }
 
-  /** Git at an address on the network. */
-  async function far(args: string[], address: string, how: Signal & { cwd?: string; ms?: number; idle?: number }): Promise<string> {
-    const kind = addressOf(address)
+  /** Where the owner's own folder is from can be any place that their Git reaches, such as another folder or a server at home. */
+  const reaches = (address: string) => { const kind = /^(https|http|git|ssh|file):\/\//.exec(address)?.[1]; return (kind ?? (path.isAbsolute(address) ? "file" : addressOf(address))) as "https" | "http" | "git" | "ssh" | "file" }
+  /** Git at an address on the network. `folders`: it is where a folder is from. */
+  async function far(args: string[], address: string, how: Signal & { cwd?: string; ms?: number; idle?: number; folders?: boolean }): Promise<string> {
+    const kind = how.folders ? reaches(address) : addressOf(address)
     // One without a time of its own goes on for as long as something comes.
-    if (how.ms === undefined) { args = args.map((x) => (x === "-q" ? "--progress" : x)); how = { ...how, idle: 30 * 60_000 } }
+    if (how.ms === undefined) { args = args.map((x) => (x === "-q" ? "--progress" : x)); how = { idle: 30 * 60_000, ...how } }
     if (!o.shared) return git(args, { ...how, reach: [kind], own: true })
     if (kind !== "https") throw new CantDo("Only an address that starts with https:// works here")
     const filter = openWayOut(openHome({ networks: () => home }))
@@ -128,19 +130,67 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     })
     return at
   }
-  /** Takes in the newest state of the branch that work begins from. In someone's folder it can be older than where that folder is from. */
-  async function refresh(at: string, r: Repository, how: Signal): Promise<string> {
-    const ref = `refs/base/${r.base}`, wrong = (e: unknown): never => { throw e instanceof Failed ? new CantDo(`The newest state of ${r.base} can't be read: ${e.message}`) : e }
-    if (r.address) await far(["-C", at, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--", r.address, `+refs/heads/${r.base}:${ref}`], r.address, how).catch(wrong)
-    else {
-      const folder = folderOf(r.folder), remote = await remoteOf(folder, how)
-      await git(["-C", at, "fetch", "-q", "--no-tags", "--update-shallow", "--no-write-fetch-head", "--", folder, `+refs/heads/${r.base}:${ref}`], { ...how, reach: ["file"], own: true }).catch(wrong)
-      if (remote) try {
-        await far(["-C", at, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--", remote, `+refs/heads/${r.base}:refs/far/${r.base}`], remote, { ...how, ms: 60_000 })
-        if (await inside(at, ref, `refs/far/${r.base}`, how)) await git(["-C", at, "update-ref", ref, `refs/far/${r.base}`], how)
-      } catch (e) { if (how.signal.aborted) throw e } // out of reach now, so what the folder has counts
+  /** Goes wrong for a while only, so it is tried again. Getting something changes nothing there. */
+  const passes = (e: Failed) => /resolve host|timed out|stood still|connection (reset|refused|closed|was)|unreachable|couldn't connect|early EOF|unexpected disconnect|hung up|RPC failed|returned error: (429|5\d\d)|temporar/i.test(e.said) && !/denied|authenticat|not found/i.test(e.said)
+  async function newest(at: string, r: Repository, address: string, to: string, how: Signal, ref = `refs/heads/${r.base}`): Promise<void> {
+    for (let tries = 1; ; tries++) try { return void await far(["-C", at, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--", address, `+${ref}:${to}`], address, { ...how, idle: 5 * 60_000, folders: !r.address }) } catch (e) {
+      if (!(e instanceof Failed) || tries >= 3 || !passes(e)) throw e
+      await pause((o.pauseMs ?? 1000) * 5 ** (tries - 1), undefined, { signal: how.signal })
     }
-    return (await git(["-C", at, "rev-parse", ref], how)).trim()
+  }
+  /** `at`: where the newest state is. `older`: why the newest state can't be had, so that `tip` is only the newest that is known here. `apart`: what the folder's address has, `now`, and doesn't go together with what the folder has. */
+  type Newest = { tip: string; older?: string; at?: string; apart?: { now: string; files: string[] } }
+  /** Takes in the newest state of the branch that work begins from: all that someone's folder has and all that is where that folder is from. Nobody may take an older one for it, so whoever asks has to look at `older`. */
+  async function refresh(at: string, r: Repository, how: Signal): Promise<Newest> {
+    const ref = `refs/base/${r.base}`, wrong = (e: unknown): never => { throw e instanceof Failed ? new CantDo(`The newest state of ${r.base} can't be read: ${e.message}`) : e }
+    if (r.address) try {
+      await newest(at, r, r.address, ref, how)
+      return { tip: (await git(["-C", at, "rev-parse", ref], how)).trim() }
+    } catch (e) {
+      const before = await has(at, ref, how)
+      return e instanceof Failed && before ? { tip: before, older: e.message, at: withoutSecrets(r.address!) } : wrong(e)
+    }
+    const mine = await inFolder(at, r, how)
+    // Git says 2 if there is none. Anything else doesn't mean that the folder is from nowhere.
+    const origin = await isFrom(folderOf(r.folder), r.base, how).catch(wrong), remote = origin?.address
+    let older: string | undefined, its: string | undefined
+    if (origin && remote) {
+      // For each address and branch there by itself, since the folder can get another one.
+      const there = `refs/there/${createHash("sha256").update(`${remote} ${origin.ref}`).digest("hex").slice(0, 16)}/${r.base}`
+      try { await newest(at, r, remote, there, how, origin.ref); its = await has(at, there, how) } catch (e) {
+        if (!(e instanceof Failed || e instanceof CantDo)) throw e
+        // A branch that only the folder has is newest there.
+        if (!/couldn't find remote ref/i.test(e.message)) { older = e.message; its = await has(at, there, how) }
+      }
+    }
+    // The same two give the same commit each time, so nobody seems to be behind.
+    const both = its === undefined ? { to: mine } : await together(at, mine, its, `Take in ${r.base}`, how, (await git(["-C", at, "log", "-1", "--format=%cI", its], how)).trim())
+    const tip = "to" in both ? both.to : mine
+    await git(["-C", at, "update-ref", ref, tip], how)
+    return { tip, ...(older === undefined ? {} : { older, at: withoutSecrets(remote!) }), ...("files" in both ? { apart: { now: its!, files: both.files } } : {}) }
+  }
+  /** The newest state of that branch in someone's folder, whatever there is where that folder is from. */
+  async function inFolder(at: string, r: Repository, how: Signal): Promise<string> {
+    const near = `refs/near/${r.base}`
+    try {
+      await git(["-C", at, "fetch", "-q", "--no-tags", "--update-shallow", "--no-write-fetch-head", "--", folderOf(r.folder), `+refs/heads/${r.base}:${near}`], { ...how, reach: ["file"], own: true })
+      return (await git(["-C", at, "rev-parse", near], how)).trim()
+    } catch (e) { throw e instanceof Failed ? new CantDo(`The newest state of ${r.base} can't be read: ${e.message}`) : e }
+  }
+  /** Where a branch of someone's folder gets what is new, and as which branch there: as Git knows it for that branch, or else the same one at "origin". */
+  async function isFrom(folder: string, base: string, how: Signal): Promise<{ address: string; ref: string } | undefined> {
+    // Git says 1 if it isn't set.
+    const set = async (k: string) => { try { return (await near(folder, ["config", "--get", `branch.${base}.${k}`], how)).trim() || undefined } catch (e) { if (e instanceof Failed && e.code === 1) return undefined; throw e } }
+    const named = await set("remote"), own = named !== undefined, ref = own && await set("merge") || `refs/heads/${base}`
+    if (named === ".") return { address: folder, ref } // it follows another branch of the same folder
+    let from: string
+    try { from = (await near(folder, ["remote", "get-url", "--", own ? named : "origin"], how)).trim() } catch (e) {
+      if (!(e instanceof Failed) || e.code !== 2) throw e
+      if (!own || !/[/\\:]/.test(named)) return undefined
+      from = named // it can be an address itself
+    }
+    // A path is as the folder sees it. What has a colon before its first slash is an address, or a whole path on Windows.
+    return from ? { address: /^[^/\\]*:/.test(from) || path.isAbsolute(from) ? from : path.resolve(folder, from), ref } : undefined
   }
   /** Whether all of `a` is in `b`. */
   const inside = async (at: string, a: string, b: string, how: Signal) => (await maybe(git(["-C", at, "merge-base", "--is-ancestor", a, b], how))) !== undefined
@@ -153,14 +203,15 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     return fs.existsSync(note) && fs.existsSync(work) ? JSON.parse(fs.readFileSync(note, "utf8")) : undefined
   }
 
-  /** What two states are together, or the files that both changed in the same places. Only the store knows of it. */
-  async function together(at: string, a: string, b: string, words: string, how: Signal): Promise<{ to: string } | { files: string[] }> {
+  /** What two states are together, or the files that both changed in the same places. Only the store knows of it. `when`: its date, if not now. */
+  async function together(at: string, a: string, b: string, words: string, how: Signal, when?: string): Promise<{ to: string } | { files: string[] }> {
     if (await inside(at, b, a, how)) return { to: a }
     if (await inside(at, a, b, how)) return { to: b }
     try {
       const [tree] = (await git(["-C", at, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", a, b], how)).split("\0")
-      return { to: (await git(["-C", at, "commit-tree", tree!.trim(), "-p", a, "-p", b, "-m", words], { ...how, set: nobody })).trim() }
+      return { to: (await git(["-C", at, "commit-tree", tree!.trim(), "-p", a, "-p", b, "-m", words], { ...how, set: nobody, ...(when ? { env: { GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when } } : {}) })).trim() }
     } catch (e) {
+      if (e instanceof Failed && /unrelated histories/.test(e.said)) return { files: ["everything, since the two have no history in common"] }
       if (!(e instanceof Failed) || e.code !== 1) throw e
       return { files: [...new Set(e.out.split("\0").slice(1).filter(Boolean))] }
     }
@@ -169,39 +220,46 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
   type Other = { chat: string; branch: string; at?: string; in?: string }
   const othersOf = (x: unknown): Other[] => list(x ?? [], "others", (one) => { const t = object(one, "other"); return { chat: isId(t.chat) ? t.chat : text(undefined, "chat"), branch: branchOf(t.branch), ...(t.at === undefined ? {} : { at: commitOf(t.at) }), ...(t.in === undefined ? {} : { in: commitOf(t.in) }) } })
 
-  /** What a new copy begins with: what those tasks did, in this order, and the newest state, also if that moved on since they began. What doesn't go together with what came before it is left out, and `files` says where. A helper is on what its task had, and on nothing that its task doesn't know of. */
-  async function begins(space: string, r: Repository, at: string, tip: string, all: Other[], how: Signal): Promise<{ now: string; from: { chat: string | null; files: string[] }[]; there: { branch: string; now: string }[] }> {
-    const from: { chat: string | null; files: string[] }[] = [], there: { branch: string; now: string }[] = []
-    let now: string | undefined
+  /** `branch`: what is to be merged for it, if that isn't what its name says. */
+  type Begun = { chat: string | null; files: string[]; branch?: string }
+  /** What a new copy begins with: what those tasks did, in this order, and the newest state, also if that moved on since they began. What doesn't go together with what came before it is left out, and `files` says where. A helper is on what its task had, and on nothing that its task doesn't know of. `newest`: whether it needs that state, since something came in there. Otherwise it goes on from what those did also where that can't be had, and hears it. */
+  async function begins(space: string, r: Repository, at: string, tip: string, all: Other[], how: Signal): Promise<{ now: string; from: Begun[]; there: { branch: string; now: string }[]; newest: boolean }> {
+    const from: Begun[] = [], there: { branch: string; now: string }[] = []
+    let now: string | undefined, came = false
     for (const o of all) {
       const its = o.at ?? (await save(space, r, o.chat, how))?.now
       if (!its || await has(at, its, how) === undefined) continue
-      if (its === o.in || await inside(at, its, tip, how)) continue // it is there with the newest state
+      if (its === o.in || await inside(at, its, tip, how)) { came = true; continue } // it is there with the newest state
       there.push({ branch: o.branch, now: its })
       const both = now === undefined ? { to: its } : await together(at, now, its, `Take in ${o.branch}`, how)
       if ("to" in both) now = both.to
       from.push({ chat: o.chat, files: "to" in both ? [] : both.files })
     }
-    if (now === undefined) return { now: tip, from, there }
-    const both = all.some((o) => o.at !== undefined) ? { to: now } : await together(at, now, tip, `Take in ${r.base}`, how)
+    if (now === undefined) return { now: tip, from, there, newest: true }
+    const helps = all.some((o) => o.at !== undefined), both = !helps ? await together(at, now, tip, `Take in ${r.base}`, how) : { to: now }
     if ("files" in both) from.push({ chat: null, files: both.files })
-    return { now: "to" in both ? both.to : now, from, there }
+    return { now: "to" in both ? both.to : now, from, there, newest: came && !helps }
   }
 
-  /** The copy with this number, made once. `begin`: from what the task had saved, or "new" from the newest state, with what the tasks in `from` did. */
+  /** What the folder's address has, where that doesn't go together with what the folder has. */
+  const elsewhere = (r: Repository) => `elsewhere/${r.base}`
+  /** The copy with this number, made once. `older`: the person knows that the newest state can't be had, and wants it from what there is. Without that, nothing is made then. `begin`: from what the task had saved, or "new" from the newest state, with what the tasks in `from` did. */
   async function make(space: string, r: Repository, chat: string, w: Fields, how: Signal): Promise<object> {
     const nr = Number(w.nr), branch = branchOf(w.branch), { job, work, note } = copyOf(space, chat), before = there(space, chat)
     if (before?.nr === nr) return before
-    const at = await store(space, r, how), tip = await alone(at, () => refresh(at, r, how)), saved = `refs/tasks/${chat}`
+    const at = await store(space, r, how), { tip, older, apart, at: where } = await alone(at, () => refresh(at, r, how)), saved = `refs/tasks/${chat}`
     const others = othersOf(w.from), first = w.begin === "saved" ? undefined : await begins(space, r, at, tip, others, how)
-    let head = first?.now ?? tip, now = head
+    let head = first?.now ?? tip, now = head, newest = first?.newest ?? true
     const beside = first?.there ?? []
     if (!first) for (const t of others) { const its = t.at ?? await has(at, `refs/tasks/${t.chat}/now`, how); if (its && await has(at, its, how)) beside.push({ branch: t.branch, now: its }) }
     if (w.begin === "saved") {
       const was = { head: await has(at, `${saved}/head`, how), now: await has(at, `${saved}/now`, how) }
       // If all of it came in meanwhile, it goes on from there.
-      if (was.head && was.now && !await inside(at, was.now, tip, how)) { head = was.head; now = was.now }
+      if (was.head && was.now && !await inside(at, was.now, tip, how)) { head = was.head; now = was.now; newest = false }
     }
+    // Nobody begins from older code without knowing. Its person hears of it, and says whether to.
+    if (older !== undefined && newest && w.older !== true) return { older, at: where, last: (await git(["-C", at, "log", "-1", "--format=%s", tip], how)).trim() }
+    if (apart) { beside.push({ branch: elsewhere(r), now: apart.now }); first?.from.push({ chat: null, files: apart.files, branch: elsewhere(r) }) }
     // An own folder isn't the bot's to look around in, so the files come as someone named them.
     const extra = r.folder ? r.files.flatMap((f) => {
       const top = folderOf(r.folder), from = path.resolve(top, f)
@@ -231,7 +289,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     await desks.ask(space, chat, { do: "begin", branch, head, now }, how.signal)
     for (const x of extra) await desks.ask(space, chat, { do: "put", path: x.to, bytes: fs.readFileSync(x.from).toString("base64") }, how.signal)
     if (first) await git(["-C", at, "update-ref", `${saved}/from`, head], how)
-    const made = { nr, branch, head, ...(first?.from.length ? { from: first.from } : {}) }
+    const made = { nr, branch, head, ...(first?.from.length ? { from: first.from } : {}), ...(older === undefined ? {} : { older }) }
     writeDurable(note, JSON.stringify(made))
     return made
   }
@@ -290,9 +348,9 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     return { patch: all.slice(0, longestPatch), cut: all.length > longestPatch }
   }
 
-  /** What `now` would be on top of the newest state. Throws if both changed the same lines. */
+  /** What `now` would be on top of what the person's folder has. Only that counts: what is new where the folder is from isn't theirs to get with it. Throws if both changed the same lines. */
   async function joined(at: string, r: Repository, now: string, title: string, how: Signal): Promise<{ to: string; done: boolean }> {
-    const tip = await alone(at, () => refresh(at, r, how))
+    const tip = await alone(at, () => inFolder(at, r, how))
     if (await inside(at, now, tip, how)) return { to: tip, done: true }
     if (await inside(at, tip, now, how)) return { to: now, done: false }
     const both = await together(at, tip, now, title, how)
@@ -439,22 +497,24 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
   /** Hands a copy the newest state of the branch that it began from, and what the tasks in `also` have. */
   async function update(space: string, r: Repository, chat: string, w: Fields, how: Signal): Promise<object> {
     const at = await store(space, r, how), file = `in-${randomBytes(6).toString("hex")}`, others = othersOf(w.also), refs = `refs/with/${chat}`, here: Other[] = []
-    await alone(at, () => refresh(at, r, how))
+    const { older, apart } = await alone(at, () => refresh(at, r, how)), said = older === undefined ? {} : { older }
     for (const old of (await git(["-C", at, "for-each-ref", "--format=%(refname)", refs], how)).split("\n").filter(Boolean)) await git(["-C", at, "update-ref", "-d", old], how)
     for (const t of others) {
       const now = (await save(space, r, t.chat, how))?.now
       if (now) { await git(["-C", at, "update-ref", `${refs}/${t.branch}`, now], how); here.push(t) }
     }
+    if (apart) await git(["-C", at, "update-ref", `${refs}/${elsewhere(r)}`, apart.now], how)
+    const names = [...here.map((t) => t.branch), ...(apart ? [elsewhere(r)] : [])]
     // Written in the box as well, so that a name planted there leads nowhere.
     const bundle = path.join(path.dirname(at), file)
     try {
       const known = there(space, chat)?.head
-      const size = await git(["-C", at, "bundle", "create", "-q", bundle, `refs/base/${r.base}`, ...here.map((t) => `${refs}/${t.branch}`), ...(known ? ["--not", known] : [])], how).then(() => fs.statSync(bundle).size, () => 0)
-      if (!size) return { behind: 0, also: here.map((t) => ({ chat: t.chat, behind: 0 })) }
+      const size = await git(["-C", at, "bundle", "create", "-q", bundle, `refs/base/${r.base}`, ...names.map((b) => `${refs}/${b}`), ...(known ? ["--not", known] : [])], how).then(() => fs.statSync(bundle).size, () => 0)
+      if (!size) return { behind: 0, also: here.map((t) => ({ chat: t.chat, behind: 0 })), ...said }
       const fd = fs.openSync(bundle, "r"), part = Buffer.alloc(1 << 20)
       try { for (let n; (n = fs.readSync(fd, part, 0, part.length, null)) > 0;) await desks.ask(space, chat, { do: "add", file, bytes: part.subarray(0, n).toString("base64") }, how.signal) } finally { fs.closeSync(fd) }
-      const x = object(await desks.ask(space, chat, { do: "update", file, base: r.base, refs, also: here.map((t) => t.branch) }, how.signal), "update")
-      return { behind: x.behind, also: list(x.also, "also", Number).map((behind, i) => ({ chat: here[i]!.chat, behind })) }
+      const x = object(await desks.ask(space, chat, { do: "update", file, base: r.base, refs, also: names }, how.signal), "update"), behind = list(x.also, "also", Number)
+      return { behind: x.behind, also: here.map((t, i) => ({ chat: t.chat, behind: behind[i]! })), ...said, ...(apart ? { apart: { branch: elsewhere(r), behind: behind.at(-1)!, files: apart.files } } : {}) }
     } finally { fs.rmSync(bundle, { force: true }) }
   }
 
@@ -511,5 +571,5 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
       }
     } finally { running-- }
   }
-  return { doing, clear, busy: () => running > 0 || desks.busy(), async close(): Promise<void> { closing.abort(); await desks.close() } }
+  return { doing, clear, desks, busy: () => running > 0 || desks.busy(), async close(): Promise<void> { closing.abort(); await desks.close() } }
 }

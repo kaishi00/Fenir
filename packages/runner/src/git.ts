@@ -53,7 +53,7 @@ function start(file: string, args: string[], o: How): Promise<string> {
 /** Without what a repository, or whoever wrote to it, could have it run. */
 const quiet = ["core.hooksPath=/dev/null", "core.fsmonitor=false", "commit.gpgSign=false", "submodule.recurse=false", "protocol.allow=never", "gc.auto=0", "maintenance.auto=false"]
 /** `reach`: which kinds of address it may use. `own`: with the owner's settings, which hold how they sign in. */
-export function git(args: string[], o: How & { reach?: ("https" | "ssh" | "file")[]; own?: boolean; set?: string[] }): Promise<string> {
+export function git(args: string[], o: How & { reach?: ("https" | "http" | "git" | "ssh" | "file")[]; own?: boolean; set?: string[] }): Promise<string> {
   const set = [...quiet, ...(o.reach ?? []).map((p) => `protocol.${p}.allow=always`), ...o.set ?? []]
   return start("git", [...set.flatMap((s) => ["-c", s]), ...args], { ...o, env: { ...(o.own ? {} : { GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }), ...o.env } })
 }

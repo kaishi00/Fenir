@@ -1,5 +1,6 @@
 // Asking the server. Nothing here asks a second time by itself.
 
+import { during } from "./busy.ts"
 import { kindOf, note } from "./chats/log.ts"
 import { say, speaking } from "./words.ts"
 
@@ -21,7 +22,9 @@ export const signedOut = { tell: () => {} }
 export const entered = { times: 0 }
 
 /** `ms`: how long an answer may take. */
-export async function ask(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown, ms = 60_000): Promise<unknown> {
+export const ask = (method: Method, path: string, body?: unknown, ms = 60_000): Promise<unknown> => (method === "GET" ? asks(method, path, body, ms) : during(asks(method, path, body, ms)))
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+async function asks(method: Method, path: string, body: unknown, ms: number): Promise<unknown> {
   const { times } = entered // whoever comes next finds nothing of it in their log
   let res: Response, answer: any
   const at = Date.now(), took = (status: number | null) => { if (Date.now() - at > 2000 && times === entered.times) note({ what: "slow", at, asked: kindOf(method, path), took: Date.now() - at, status }) }

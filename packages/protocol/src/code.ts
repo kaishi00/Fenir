@@ -6,8 +6,8 @@ export type Repository = { id: string; name: string; folder: string | null; addr
 const hows = ["added", "changed", "deleted", "renamed"] as const, ends = ["brought", "merged"] as const, handings = ["bring", "push", "pull", "merge"] as const
 /** `was`: its path before. No numbers: it isn't text. */
 export type ChangedFile = { path: string; was?: string; how: (typeof hows)[number]; added: number | null; removed: number | null }
-/** What there is to look at. `now`: names exactly this state. `more`: files that aren't listed. `loose`: some of it wasn't committed. `end`: how all of it came to where it belongs. `can`: what the person can do with it. `also`: the other tasks whose changes are in it and didn't come in yet, so they come along. Null: nobody can say that now. `apart`: what didn't go together when it began, so it began without that, and in which files. `title`: of the task whose changes those are, or null for the newest state of `base`. */
-export type Changes = { now: string | null; files: ChangedFile[]; more: number; commits: { id: string; words: string }[]; loose: boolean; url: string | null; end: (typeof ends)[number] | null; can: (typeof handings)[number][]; also: { chat: string; title: string }[] | null; apart: { title: string | null; files: string[] }[] }
+/** What there is to look at. `now`: names exactly this state. `more`: files that aren't listed. `loose`: some of it wasn't committed. `end`: how all of it came to where it belongs. `can`: what the person can do with it. `also`: the other tasks whose changes are in it and didn't come in yet, so they come along. Null: nobody can say that now. `apart`: what didn't go together when it began, so it began without that, and in which files. `title`: of the task whose changes those are, or null for the newest state of `base`. `elsewhere`: that state is what the folder's address has, and what didn't go together with it is the folder's own. */
+export type Changes = { now: string | null; files: ChangedFile[]; more: number; commits: { id: string; words: string }[]; loose: boolean; url: string | null; end: (typeof ends)[number] | null; can: (typeof handings)[number][]; also: { chat: string; title: string }[] | null; apart: { title: string | null; files: string[]; elsewhere?: true }[] }
 export type Handing = (typeof handings)[number]
 export const parseHanding = (x: unknown): Handing => oneOf(x, "how", handings)
 /** What came of it. `into`: the branch in the person's folder. `url`: of the pull request, or `by`: where they can open one. `why`: what is left to do. */
@@ -31,7 +31,7 @@ export function parseChanges(x: unknown): Changes {
     commits: list(c.commits, "commits", (y) => { const k = object(y, "commit"); return { id: text(k.id, "id"), words: text(k.words, "words") } }),
     url: orNull(c.url, "url"), end: ends.find((e) => e === c.end) ?? null, can: list(c.can ?? [], "can", (y) => text(y, "can")).filter((y): y is Handing => (handings as readonly string[]).includes(y)),
     also: c.also === null ? null : list(c.also ?? [], "also", (y) => { const o = object(y, "task"); return { chat: id(o.chat), title: text(o.title, "title") } }), // an older server doesn't say
-    apart: list(c.apart ?? [], "apart", (y) => { const o = object(y, "apart"); return { title: orNull(o.title, "title"), files: list(o.files, "files", (z) => text(z, "file")) } }),
+    apart: list(c.apart ?? [], "apart", (y) => { const o = object(y, "apart"); return { title: orNull(o.title, "title"), files: list(o.files, "files", (z) => text(z, "file")), ...(o.elsewhere === true ? { elsewhere: true } : {}) } }),
   }
 }
 export function parseHanded(x: unknown): Handed {

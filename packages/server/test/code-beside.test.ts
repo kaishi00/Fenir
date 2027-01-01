@@ -4,6 +4,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { until } from "../../runner/test/helpers.ts"
+import { leftOut } from "../src/code/beside.ts"
 import { g, home, write, type Step } from "./coding.ts"
 
 type Plan = (Step | string | (() => Promise<void> | void))[]
@@ -53,6 +54,8 @@ describe("a task that waits for others in its repository", { tags: ["code.after"
     assert.equal(h.gave("D").filter((x) => x.includes("Your copy begins")).length, 1)
     // Its person sees that too, and nothing where all of it went together.
     assert.deepEqual([(await h.changes(h.id("D"))).apart, (await h.changes(h.id("E"))).apart], [[{ title: "B", files: ["tea.txt"] }], []])
+    // What the folder's address has is another thing than what the folder has.
+    assert.deepEqual(leftOut(h.a.db(h.ana), JSON.stringify([{ chat: null, files: ["a.txt"], branch: "elsewhere/main" }, { chat: null, files: ["b.txt"] }])), [{ title: null, files: ["a.txt"], elsewhere: true }, { title: null, files: ["b.txt"] }])
     assert.match(h.gave("E")[0]!, /^Your copy begins with the changes of "D"\.\n\n/)
     assert.deepEqual(["a", "b", "c", "d", "e"].map((x) => fs.existsSync(path.join(h.at("E"), `${x}.txt`))), [true, true, true, true, true])
     assert.ok(!fs.existsSync(path.join(h.dir, "a.txt")))
