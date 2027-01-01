@@ -1,4 +1,5 @@
 // Files: into a message by button, dropping and pasting, on their way with it, and on the page that has them all.
+import type { KeptFile } from "@fenir/protocol"
 import type { Page } from "@playwright/test"
 import { clip } from "../../../e2e/clips.ts"
 import { painted } from "../../../e2e/paint.ts"
@@ -359,7 +360,7 @@ test("a file or a task that a bot links by its code is a link, if this chat has 
   await expect(got).toHaveAttribute("download", "Beds.docx")
   await last.getByRole("link", { name: "the count" }).click()
   if (project.name === "phone") await expect(page).toHaveURL(new RegExp(`/chat/${task}$`))
-  else await expect(page.getByRole("complementary", { name: "Task" }).getByRole("link", { name: "Open it as a page" })).toHaveAttribute("href", new RegExp(`/chat/${task}$`))
+  else await expect(page.getByRole("complementary", { name: "Task" }).getByRole("link", { name: "Open it in a tab" })).toHaveAttribute("href", new RegExp(`/chat/${task}$`))
 })
 test("what a bot made opens without being saved, with its versions, and can be saved", { tag: "@file.make" }, async ({ page, open }) => {
   await open("made-files", made)
@@ -401,6 +402,44 @@ test("the page of all files has those that a bot made, and once one is deleted i
   await expect(row).toContainText("Delete this file, all 2 versions of it?")
   await button(page, "Delete it").click()
   await expect(row).toHaveCount(0)
+})
+
+test("one tap gives a file to another bot, and takes it back", { tag: "@file.read" }, async ({ page, open }) => {
+  const server = await open("given-files", { signedIn: true, after: "POST /v1/chats/chat-3/messages", path: "/files" })
+  const row = page.getByRole("list", { name: "Your files" }).getByRole("listitem").filter({ has: page.getByText("Rent.md", { exact: true }) }).first(), bots = button(page, "Bots that can read Rent.md")
+  await bots.click()
+  const own = row.getByRole("switch", { name: "Fenir" }), moss = row.getByRole("switch", { name: "Moss" })
+  await expect(own).toBeChecked()
+  await expect(own).toHaveAttribute("aria-disabled", "true")
+  await expect(moss).not.toBeChecked()
+  await moss.click()
+  await expect(moss).toBeChecked()
+  await moss.click()
+  await expect(moss).not.toBeChecked()
+  expect(server.asked.filter((a) => a.includes("/bots/"))).toEqual([expect.stringMatching(/^PUT .*\/bots\/bot-2$/), expect.stringMatching(/^DELETE .*\/bots\/bot-2$/)])
+  // A second tap while the first is on its way counts too. In a search it is the same.
+  const kept = async () => (await page.evaluate(() => JSON.parse(localStorage.getItem("fenir.files")!)) as { files: KeptFile[] }).files.find((f) => f.name === "Rent.md")!
+  await expect.poll(async () => (await kept()).bots.length).toBe(1) // what was taken back is answered
+  const asked: string[] = [], rent = await kept()
+  let given = rent.bots
+  await page.route(/\/v1\/files(\?words=|\/[^/]+\/bots\/)/, async (r) => {
+    const how = r.request().method(), file = () => ({ ...rent, bots: given })
+    if (how === "GET") return r.fulfill({ json: { files: [file()], next: null } })
+    asked.push(how)
+    await new Promise((done) => setTimeout(done, 300))
+    given = how === "PUT" ? [...rent.bots, { id: "bot-2", given: true }] : rent.bots
+    return r.fulfill({ json: { file: file() } })
+  })
+  await page.getByRole("searchbox", { name: "Search your files by name" }).fill("Rent")
+  await expect(moss).not.toBeChecked()
+  await moss.click()
+  await expect(moss).toBeChecked()
+  await moss.click()
+  await expect(moss).not.toBeChecked()
+  await expect.poll(() => asked).toEqual(["PUT", "DELETE"])
+  await expect(moss).not.toBeChecked()
+  await bots.click()
+  await expect(moss).toBeHidden()
 })
 
 test("sound and video play in the chat, one at a time, and what can’t be played says so", { tag: "@file.play" }, async ({ page, open }) => {

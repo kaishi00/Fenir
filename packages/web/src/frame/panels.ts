@@ -2,11 +2,12 @@
 import { useSyncExternalStore } from "react"
 import { app, chatIn } from "../chats/state.ts"
 import { onPhone } from "../motion.ts"
-import { go, linkTo, place } from "../places.ts"
+import { forTab, go, linkTo, place } from "../places.ts"
 import { kept, store } from "../store.ts"
+import { find, saveAlso, work } from "./tabs.ts"
 
 /** `list`, `about`, `browser` and `beside`: 0 for the normal width. `open`: what stands beside a chat: what is known about it, its bot's tasks, or its bot's browser. Or one task, which stands beside any page. */
-export type Panels = { list: number; /** The person opened it where it had folded for a panel. That holds until the panel is closed or another opens. */ held?: boolean; collapsed: boolean; about: number; browser: number; beside: number; open: "" | "profile" | "tasks" | "browser" | "task"; task?: string | undefined }
+export type Panels = { list: number; /** The person opened it where it had folded for a panel or for several pages. That holds until there is another panel, or more or fewer pages. */ held?: boolean; collapsed: boolean; about: number; browser: number; beside: number; open: "" | "profile" | "tasks" | "browser" | "task"; task?: string | undefined }
 export const narrowest = 208, strip = 88
 export const widest = () => Math.max(narrowest, innerWidth - 560)
 const normal = () => (innerWidth <= 1080 ? 220 : 252)
@@ -20,24 +21,31 @@ function read(): Panels {
 export const panels = store<Panels>(read())
 export const aboutLeast = 260
 /** A chat needs so much. With a panel beside it the panel gives way first, and then the list folds, until there is room again. */
-const chatLeast = 340
+export const chatLeast = 340
+const least = () => chatLeast * Math.min(2, work.get().panes.length) // more of them go sideways where they don't fit
 /** Whether the panel is there now. One that belongs to a chat stays open for the next while another page is shown. */
 export function beside(p: Panels): boolean {
   const now = place.get(), a = app.get(), chat = now.id === "chat" ? chatIn(a, now.chat) : undefined
-  if (p.open === "task") return p.task !== undefined && !(now.id === "chat" && now.chat === p.task)
+  if (p.open === "task") return p.task !== undefined && !find({ id: "chat", chat: p.task })
   return !!p.open && !!chat && (p.open !== "browser" || !!a.data.bots[chat.bot]?.browser)
 }
 const wide = (p: Panels) => Math.max(narrowest, Math.min(p.list || normal(), widest()))
-export const widthOf = (p: Panels) => (p.collapsed || (!p.held && beside(p) && innerWidth - wide(p) - aboutLeast < chatLeast) ? strip : wide(p))
+export const widthOf = (p: Panels) => (p.collapsed || (!p.held && ((beside(p) && innerWidth - wide(p) - aboutLeast < least()) || (work.get().panes.length > 1 && innerWidth - wide(p) < least()))) ? strip : wide(p))
+/** With several pages there can be no room left for the panel. Then it lies over them. */
+export const lies = () => !onPhone() && work.get().panes.length > 1 && innerWidth - strip - aboutLeast < least()
 /** Which width counts for what is open. */
 export const sized = (p: Panels) => (p.open === "browser" ? "browser" : p.open === "task" ? "beside" : "about")
-/** As wide as the chat leaves room for. */
-export const aboutMost = () => Math.max(aboutLeast, innerWidth - widthOf(panels.get()) - chatLeast)
+/** As wide as the page beside it leaves room for. */
+export const aboutMost = () => Math.max(aboutLeast, lies() ? innerWidth - strip - 60 : innerWidth - widthOf(panels.get()) - least())
 export const aboutWidth = (p: Panels) => Math.max(aboutLeast, Math.min(p[sized(p)] || { browser: Math.round((innerWidth - widthOf(p)) * 0.58), beside: 440, about: 340 }[sized(p)], aboutMost()))
-const watch = (of: (p: Panels) => number) => useSyncExternalStore((f) => { addEventListener("resize", f); const off = panels.on(f); return () => { removeEventListener("resize", f); off() } }, () => of(panels.get()))
+const watch = <T,>(of: (p: Panels) => T) => useSyncExternalStore((f) => { addEventListener("resize", f); const off = [panels.on(f), work.on(f)]; return () => { removeEventListener("resize", f); for (const x of off) x() } }, () => of(panels.get()))
 export const useAboutWidth = () => watch(aboutWidth)
 /** The width now, which also depends on how wide the window is. */
 export const useListWidth = () => watch(widthOf)
+export const useLies = () => watch(lies)
+let pages = work.get().panes.length
+work.on(() => { if (pages === (pages = work.get().panes.length)) return; if (panels.get().held) resize({ held: false }, false) })
+panels.on(() => { const { open, task } = panels.get(); saveAlso({ task: open === "task" ? task : undefined }) })
 
 export function resize(p: Partial<Panels>, keep = true): void {
   panels.set({ ...panels.get(), ...(p.open === undefined ? {} : { held: false }), ...p })
@@ -47,18 +55,17 @@ export function resize(p: Partial<Panels>, keep = true): void {
 }
 /** What was pressed to open a task, where the focus goes back to. */
 export const opener: { from: Element | null } = { from: null }
-/** Beside what one is looking at, so that it goes on there. On a phone, and where it is the page already, it is the page. */
+/** Beside what one is looking at, so that it goes on there. On a phone it is the page, and where it is open in a tab already, that is shown. */
 export function openTask(task: string, by: Element | null = document.activeElement): void {
-  const now = place.get()
-  if (onPhone() || (now.id === "chat" && now.chat === task)) { go({ id: "chat", chat: task }); return }
+  if (onPhone() || find({ id: "chat", chat: task })) { go({ id: "chat", chat: task }); return }
   // What was pressed in the list of tasks goes with it, but not what opened that.
   if (!by?.closest(".side")) opener.from = by
-  else if (panels.get().open === "tasks") opener.from = document.querySelector('.top [data-panel="tasks"]')
+  else if (panels.get().open === "tasks") opener.from = document.querySelector('[data-on] .top [data-panel="tasks"]')
   resize({ open: "task", task }, false)
 }
 export function linkToTask(task: string): ReturnType<typeof linkTo> {
   const link = linkTo({ id: "chat", chat: task })
-  return { ...link, onClick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); openTask(task, e.currentTarget) } }
+  return { ...link, onClick: (e) => { if (forTab(e) || e.shiftKey) { link.onClick(e); return } e.preventDefault(); openTask(task, e.currentTarget) } }
 }
 /** What opens the list, as wide as it was or this wide, also where it folded or would fold by itself. */
 const opens = (list = panels.get().list): Partial<Panels> => { const p = { ...panels.get(), collapsed: false, list }; return { collapsed: false, list, held: p.held || widthOf(p) === strip } }

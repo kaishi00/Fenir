@@ -1,7 +1,6 @@
 /* Bots, chats and the message box. */
 .face { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--leaf); background: var(--raised-more); font-weight: 700; font-size: 0.875rem; }
 .face[data-letter]::before { content: attr(data-letter); content: attr(data-letter) / ""; }
-.face svg { width: 62%; height: 62%; }
 .own-picture { background: none; }
 .own-picture img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .own-picture[data-new] img { animation: comes-in 0.26s cubic-bezier(0.2, 0.9, 0.25, 1); }
@@ -319,6 +318,9 @@
 .its-files .link:has(.slide[inert]) { height: 0; margin-top: -4px; }
 .its-files .sure { padding: 4px 0 10px; }
 .its-files .sure:focus { outline: 0; }
+.given { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.its-files .given li { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding: 4px 0; border: 0; }
+.given .switch[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 
 /* Making a bot, and changing one in place. */
 .face.huge { width: 96px; height: 96px; font-size: 2.5rem; }
@@ -329,9 +331,12 @@
 .face-button { flex: none; border-radius: var(--leaf); transition: scale 0.14s cubic-bezier(0.2, 0.9, 0.25, 1); }
 .face-button:active { scale: 0.95; }
 .faces { display: grid; gap: 10px; isolation: isolate; }
-.faces > div { display: flex; flex-wrap: wrap; gap: 2px; margin-left: -6px; isolation: isolate; }
-.faces .pick { width: auto; min-width: 40px; min-height: 40px; padding: 0; justify-content: center; }
+.faces [role="radiogroup"] { display: flex; flex-wrap: wrap; gap: 2px; margin-left: -6px; isolation: isolate; }
+.faces .face { width: 40px; height: 40px; font-size: 1.125rem; }
+.faces .pick { width: auto; min-width: 48px; min-height: 48px; padding: 0; justify-content: center; }
+.faces .pick:has(> i) { min-width: 40px; min-height: 40px; }
 .faces i { width: 22px; height: 22px; border-radius: var(--ribbon); }
+.faces i[data-own] { border: 7px solid currentColor; }
 .slide > .faces { padding: 6px 0 8px; }
 .own-face { display: grid; gap: 10px; padding: 4px 0 8px; justify-items: start; }
 .make-face { grid-column: 1 / -1; display: grid; gap: 6px; }
@@ -366,7 +371,7 @@
 .older li { display: grid; justify-items: start; gap: 6px; }
 .old-text { max-height: 8.5em; overflow: auto; width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.875rem; }
 .slide[inert] { height: 0; padding-block: 0 !important; overflow: hidden; }
-@media (max-width: 760px) { .faces .pick { min-width: 44px; min-height: 44px; } }
+@media (max-width: 760px) { .faces .pick:has(> i) { min-width: 44px; min-height: 44px; } }
 @media (forced-colors: active) { .face { forced-color-adjust: none; } .faces i { forced-color-adjust: none; } .input.bare { border: 0; } }
 .suggested { display: grid; gap: 10px; width: 100%; max-width: 62ch; padding: 14px 16px; border-radius: calc(12px * var(--k)); background: var(--raised); overflow-wrap: anywhere; }
 .suggested p > .small { display: block; }

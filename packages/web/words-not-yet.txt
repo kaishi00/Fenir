@@ -3,7 +3,6 @@
 packages/web/src/chats/about.tsx
 packages/web/src/chats/approval.tsx
 packages/web/src/chats/asks.tsx
-packages/web/src/chats/bot.tsx
 packages/web/src/chats/browser.tsx
 packages/web/src/chats/chat.tsx
 packages/web/src/chats/chats.css

@@ -4,9 +4,7 @@ import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
 
 const units = ["minute", "day", "week", "month", "year"] as const, missings = ["once", "skip"] as const
 const scheduleStates = ["proposed", "on", "paused", "over", "canceled", "declined"] as const, wanted = ["change", "cancel", "pause", "resume"] as const, cameStates = ["came", "skipped"] as const
-/** At the least so many minutes are between two times. */
-export const leastMinutes = 15
-export const longestReminder = 500, longestJob = 4000
+export const longestReminder = 500, longestJob = 8000
 const tells = ["always", "news", "once"] as const, ends = ["done", "partly", "failed", "stopped", "nothing"] as const
 const places = ["inbox", "chat", "bot-chat", "history"] as const
 /**
@@ -42,8 +40,7 @@ export type Zones = { own: string | null; here: string | null }
 export const parseAt = (x: unknown): string => { const t = text(x, "at"); return /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(t) ? t : bad("at") }
 export function parseRepeat(x: unknown): Repeat | null {
   if (x === null || x === undefined) return null
-  const r = object(x, "repeat"), unit = oneOf(r.unit, "unit", units), every = integer(r.every ?? 1, "every", 1, 1000)
-  if (unit === "minute" && every < leastMinutes) return bad("every")
+  const r = object(x, "repeat"), unit = oneOf(r.unit, "unit", units), every = integer(r.every ?? (unit === "minute" ? 15 : 1), "every", 1, 1000)
   const days = r.days === undefined ? [] : [...new Set(list(r.days, "days", (d) => integer(d, "days", 1, 7)))].sort(), nth = r.nth === undefined ? undefined : integer(r.nth, "nth", -1, 4)
   if (days.length && unit !== "week" && !(unit === "month" && nth !== undefined && days.length === 1)) return bad("days")
   if (nth !== undefined && (nth === 0 || unit !== "month" || days.length !== 1)) return bad("nth")
@@ -74,9 +71,12 @@ export function parseSchedule(x: unknown): Schedule {
     wants: or(s.wants, (w) => { const o = object(w, "wants"); return { what: oneOf(o.what, "what", wanted), ...(o.set === undefined ? {} : { set: parsePlanned(o.set) }) } }),
   }
 }
-export const parseSchedules = (x: unknown): { schedules: Schedule[]; zone: Zones } => {
+/** After so many failures in a row a scheduled task is paused, unless the person wants another number. null: never. */
+export const usualFails = 3
+export const parseFails = (x: unknown): number | null => or(x, (n) => integer(n, "fails", 1, 1000))
+export const parseSchedules = (x: unknown): { schedules: Schedule[]; zone: Zones; fails: number | null } => {
   const o = object(x, "answer"), z = object(o.zone, "zone")
-  return { schedules: list(o.schedules, "schedules", parseSchedule), zone: { own: or(z.own, (t) => text(t, "own")), here: or(z.here, (t) => text(t, "here")) } }
+  return { schedules: list(o.schedules, "schedules", parseSchedule), zone: { own: or(z.own, (t) => text(t, "own")), here: or(z.here, (t) => text(t, "here")) }, fails: o.fails === undefined ? usualFails : parseFails(o.fails) }
 }
 /** What came of a run, as Inbox shows it. `chat`: the run itself, which one can go on with, and which says whether it was read. `said`: the first of its bot's last words. */
 export type InInbox = { schedule: string; due: number; chat: Chat; said: string }

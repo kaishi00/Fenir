@@ -21,6 +21,7 @@ import { openAppAsks } from "../../../server/src/runner-asks.ts"
 import { openServer } from "../../../server/src/storage.ts"
 import { folder, until } from "../../../runner/test/helpers.ts"
 import { ref } from "../../../browser/test/rig.ts"
+import { usualPortion } from "@fenir/protocol"
 
 /** A busy computer can take a while to start the app and show a page. */
 const expect = expects.configure({ timeout: 15_000 })
@@ -169,7 +170,7 @@ test("a bot's browser is a real page beside the chat: both use it, and the bot g
   const f = await fenir(t), kept = folder(t), { app, page } = await start(t, kept), person = (f.server.db.prepare("SELECT id FROM people").get() as { id: string }).id, a = f.server.access(person, f.server.personalSpace(person)), chats = openChats(f.server)
   const bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id, chat = chats.make(a, randomUUID(), bot).id
   chats.open(a).prepare("UPDATE bots SET browser = 1 WHERE id = ?").run(bot)
-  const b = openBrowser(chats, { ready: () => { throw new Refused("There is none here") }, runnerOf: () => undefined, preparing: () => undefined, platform: () => "win32" }, { connected: () => false, ask: async () => undefined }, f.server.secrets, () => [], () => ({ home: "closed", administer: false, fenir: { port: 0, doors: [], addresses: [] } }), f.appAsks)
+  const b = openBrowser(chats, { ready: () => { throw new Refused("There is none here") }, runnerOf: () => undefined, preparing: () => undefined, platform: () => "win32", portion: () => usualPortion }, { connected: () => false, ask: async () => undefined }, f.server.secrets, () => [], () => ({ home: "closed", administer: false, fenir: { port: 0, doors: [], addresses: [] } }), f.appAsks)
   await connect(page, f.at)
   await signIn(page)
   // A site without the internet, for this bot's pages only.
@@ -278,7 +279,7 @@ test("the person goes on in the page while Fenir is gone, and if the browser wen
 
   // Now its bot goes on with it on Fenir's own computer meanwhile.
   await f.stop()
-  const got: any[] = [], b = openBrowser(chats, { ready: () => "own", runnerOf: () => undefined, preparing: () => undefined, platform: () => "linux" }, { connected: () => true, ask: async (_a, _r, _to, what: any) => { got.push(what.do); return what.do === "act" ? { done: "yes", page: { number: 1, text: "Page 1" } } : what.do === "kept" ? [] : null } }, f.server.secrets, () => [], () => ({ home: "closed", administer: false, fenir: { port: 0, doors: [], addresses: [] } }), { ...f.appAsks, connected: () => false, of: () => [] })
+  const got: any[] = [], b = openBrowser(chats, { ready: () => "own", runnerOf: () => undefined, preparing: () => undefined, platform: () => "linux", portion: () => usualPortion }, { connected: () => true, ask: async (_a, _r, _to, what: any) => { got.push(what.do); return what.do === "act" ? { done: "yes", page: { number: 1, text: "Page 1" } } : what.do === "kept" ? [] : null } }, f.server.secrets, () => [], () => ({ home: "closed", administer: false, fenir: { port: 0, doors: [], addresses: [] } }), { ...f.appAsks, connected: () => false, of: () => [] })
   await b.act(a, chat, { do: "read" })
   assert.deepEqual([got.includes("bring"), row()!.holder, row()!.epoch], [true, "here", 2])
   await f.start()

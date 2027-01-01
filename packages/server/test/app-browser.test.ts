@@ -14,6 +14,7 @@ import { openPeople } from "../src/people.ts"
 import { serve } from "../src/routes.ts"
 import { openAppAsks, OutcomeUnknown } from "../src/runner-asks.ts"
 import { openServer } from "../src/storage.ts"
+import { usualPortion } from "@fenir/protocol"
 
 const password = "a password of Ana's", page = { number: 1, text: "Page 1" }
 
@@ -59,7 +60,7 @@ async function home(t: TestContext, aliveMs = 100) {
   const runnerAsks = { connected: () => true, ask: async (_a: unknown, _r: string, _to: string, what: any, how: any = {}): Promise<any> => { own.push(what); return fenirs.answer(what, how) } }
   const far = openReaches(server, { saved: () => ({ home: "closed", administer: false }), port: () => undefined, doors: () => [] })
   /** As after a restart, it knows only what was written down. */
-  const again = () => openBrowser(chats, { ready: () => "own", runnerOf: () => undefined, preparing: () => undefined, platform: () => clock.system }, runnerAsks, server.secrets, () => [], far, appAsks, () => clock.now), browser = again()
+  const again = () => openBrowser(chats, { ready: () => "own", runnerOf: () => undefined, preparing: () => undefined, platform: () => clock.system, portion: () => usualPortion }, runnerAsks, server.secrets, () => [], far, appAsks, () => clock.now), browser = again()
   async function of(secret: string) {
     const me = (await call(secret, "GET", "/v1/me")).body, a = server.access(me.person, me.space), bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id
     return { secret, me, a, bot, chat: chats.make(a, randomUUID(), bot).id, here: async (as = secret) => (await call(as, "PUT", `/v1/bots/${bot}/browser/here`)) }

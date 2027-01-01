@@ -1,0 +1,760 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1",
+      "created": 1767603600000,
+      "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+      "instructions": "",
+      "face": {
+       "shape": "wolf",
+       "color": null
+      },
+      "notices": true,
+      "web": true,
+      "browser": true,
+      "commands": "contained"
+     },
+     {
+      "id": "bot-2",
+      "n": 3,
+      "name": "Moss",
+      "model": null,
+      "chat": "chat-2",
+      "created": 1767603600000,
+      "personality": "",
+      "instructions": "",
+      "face": null,
+      "notices": true,
+      "web": true,
+      "browser": true,
+      "commands": "contained"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-2",
+      "bot": "bot-2",
+      "kind": "bot-chat",
+      "n": 4,
+      "title": "",
+      "model": null,
+      "created": 1767603600000,
+      "active": 1767603600000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     },
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603600000,
+      "active": 1767603600000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-3",
+     "bot": "bot-1",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-3",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 5,
+     "title": "",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767603900000,
+     "doing": "nothing",
+     "ended": null,
+     "read": 0,
+     "answered": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 5,
+       "title": "",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603900000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/files",
+    "body": {
+     "id": "file-1",
+     "name": "Rent.md",
+     "size": 26
+    }
+   },
+   "status": 200,
+   "answer": {
+    "file": {
+     "id": "file-1",
+     "name": "Rent.md",
+     "type": null,
+     "size": 26,
+     "has": 0,
+     "created": 1767603960000,
+     "state": "arriving",
+     "chats": [],
+     "bots": []
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/files/file-1/bytes?at=0"
+   },
+   "status": 200,
+   "answer": {
+    "file": {
+     "id": "file-1",
+     "name": "Rent.md",
+     "type": null,
+     "size": 26,
+     "has": 26,
+     "created": 1767603960000,
+     "state": "reading",
+     "chats": [],
+     "bots": []
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-3/messages",
+    "body": {
+     "id": "message-1",
+     "text": "say I keep it.",
+     "files": [
+      "file-1"
+     ]
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-1",
+     "chat": "chat-3",
+     "n": 6,
+     "created": 1767604080000,
+     "text": "say I keep it.",
+     "from": "person",
+     "files": [
+      {
+       "id": "file-1",
+       "name": "Rent.md",
+       "type": "text/plain",
+       "size": 26,
+       "state": "ready"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    },
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-3",
+       "n": 6,
+       "created": 1767604080000,
+       "text": "say I keep it.",
+       "from": "person",
+       "files": [
+        {
+         "id": "file-1",
+         "name": "Rent.md",
+         "type": "text/plain",
+         "size": 26,
+         "state": "ready"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 7,
+       "title": "say I keep it.",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-3",
+       "n": 8,
+       "created": 1767604080000,
+       "text": "say I keep it.",
+       "from": "person",
+       "files": [
+        {
+         "id": "file-1",
+         "name": "Rent.md",
+         "type": "text/plain",
+         "size": 26,
+         "state": "ready"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 9,
+       "title": "say I keep it.",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 10,
+       "title": "say I keep it.",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-3",
+       "n": 11,
+       "created": 1767604080001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 12,
+       "title": "say I keep it.",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-2",
+      "at": 0,
+      "text": "I kee"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-2",
+      "at": 5,
+      "text": "p it."
+     }
+    },
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 13,
+       "title": "say I keep it.",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604080001
+      }
+     }
+    },
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-3",
+       "n": 14,
+       "created": 1767604080001,
+       "text": "I keep it.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 3,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/files"
+   },
+   "status": 200,
+   "answer": {
+    "files": [
+     {
+      "id": "file-1",
+      "name": "Rent.md",
+      "type": "text/plain",
+      "size": 26,
+      "has": 26,
+      "created": 1767603960000,
+      "state": "ready",
+      "chats": [
+       "chat-3"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/files/file-1/bots/bot-2"
+   },
+   "status": 200,
+   "answer": {
+    "file": {
+     "id": "file-1",
+     "name": "Rent.md",
+     "type": "text/plain",
+     "size": 26,
+     "has": 26,
+     "created": 1767603960000,
+     "state": "ready",
+     "chats": [
+      "chat-3"
+     ],
+     "bots": [
+      {
+       "id": "bot-1",
+       "given": false
+      },
+      {
+       "id": "bot-2",
+       "given": true
+      }
+     ]
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    },
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-3",
+       "n": 15,
+       "created": 1767604080000,
+       "text": "say I keep it.",
+       "from": "person",
+       "files": [
+        {
+         "id": "file-1",
+         "name": "Rent.md",
+         "type": "text/plain",
+         "size": 26,
+         "state": "ready"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 16,
+       "title": "say I keep it.",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604080001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/files"
+   },
+   "status": 200,
+   "answer": {
+    "files": [
+     {
+      "id": "file-1",
+      "name": "Rent.md",
+      "type": "text/plain",
+      "size": 26,
+      "has": 26,
+      "created": 1767603960000,
+      "state": "ready",
+      "chats": [
+       "chat-3"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       },
+       {
+        "id": "bot-2",
+        "given": true
+       }
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "DELETE",
+    "path": "/v1/files/file-1/bots/bot-2"
+   },
+   "status": 200,
+   "answer": {
+    "file": {
+     "id": "file-1",
+     "name": "Rent.md",
+     "type": "text/plain",
+     "size": 26,
+     "has": 26,
+     "created": 1767603960000,
+     "state": "ready",
+     "chats": [
+      "chat-3"
+     ],
+     "bots": [
+      {
+       "id": "bot-1",
+       "given": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/files"
+   },
+   "status": 200,
+   "answer": {
+    "files": [
+     {
+      "id": "file-1",
+      "name": "Rent.md",
+      "type": "text/plain",
+      "size": 26,
+      "has": 26,
+      "created": 1767603960000,
+      "state": "ready",
+      "chats": [
+       "chat-3"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
+      ]
+     }
+    ],
+    "next": null
+   }
+  }
+ ]
+}
