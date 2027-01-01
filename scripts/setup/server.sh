@@ -106,18 +106,26 @@ server_pid() {
   else launchctl print system/dev.fenir.server 2>/dev/null | sed -n 's/^[[:space:]]*pid = //p' | head -n 1
   fi
 }
-# What it has done so far, as time of the processor.
-server_work() { if [ "$system" = Linux ]; then cut -d ' ' -f 14,15 "/proc/$1/stat" 2>/dev/null; else ps -o time= -p "$1" 2>/dev/null; fi; }
-# Whether it answers. It has a minute, and longer while the same program goes on, as when it changes large databases: one that
-# doesn't start ends and is started again, and one that hangs does nothing for five minutes.
+# Ends with 0 if it answers, 2 if it answers with an error and 1 if it doesn't. Says what its databases look like now.
+look_at_it() {
+  "$app/node" --input-type=module -e 'import fs from "node:fs"
+const [at, data] = process.argv.slice(1), is = await fetch(`${at}/v1/house`, { signal: AbortSignal.timeout(5000) }).then((r) => (r.ok ? 0 : 2), () => 1)
+console.log(fs.globSync("{server.db*,spaces/*/space.db*}", { cwd: data }).sort().map((f) => { const s = fs.statSync(`${data}/${f}`, { throwIfNoEntry: false }); return `${f} ${s?.size} ${s?.mtimeMs}` }).join("\n"))
+process.exit(is)' "$at" "$data"
+}
+# Whether it starts. It has a minute, and longer while the same program goes on, as when it changes large databases before it answers.
+# One that doesn't start ends and is started again, or answers with an error, or saves nothing for five minutes.
 answers() {
   began=$(date +%s) since=$began moved=$began pid='' did=''
-  until "$app/node" --input-type=module -e 'process.exit(await fetch(`${process.argv[1]}/v1/house`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false) ? 0 : 1)' "$at"; do
-    now=$(date +%s) is=$(server_pid || true)
-    if [ "$is" != "$pid" ]; then pid=$is since=$now; fi
-    is=$(server_work "${pid:-0}" || true)
+  while true; do
+    code=0
+    is=$(look_at_it) || code=$?
+    if [ "$code" = 0 ]; then return 0; fi
+    now=$(date +%s)
     if [ "$is" != "$did" ]; then did=$is moved=$now; fi
-    if [ $((now - began)) -ge 60 ] && { [ "${pid:-0}" = 0 ] || [ $((now - since)) -lt 20 ]; }; then return 1; fi
+    is=$(server_pid || true)
+    if [ "$is" != "$pid" ]; then pid=$is since=$now; fi
+    if [ $((now - began)) -ge 60 ] && { [ "$code" = 2 ] || [ "${pid:-0}" = 0 ] || [ $((now - since)) -lt 20 ]; }; then return 1; fi
     if [ $((now - moved)) -ge 300 ]; then return 1; fi
     sleep 1
   done

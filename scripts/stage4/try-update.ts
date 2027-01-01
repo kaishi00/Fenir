@@ -69,21 +69,26 @@ if (what === "key") {
   const kept = () => ps(`$app = (Get-ScheduledTask -TaskPath '\\Fenir\\' -TaskName Server).Actions[0].WorkingDirectory
     $tasks = @(Get-ScheduledTask -TaskPath '\\Fenir\\' | ForEach-Object { @{ name = $_.TaskName; xml = (Export-ScheduledTask -TaskPath '\\Fenir\\' -TaskName $_.TaskName) } })
     ConvertTo-Json -Compress -Depth 4 @{ app = $app; change = (Join-Path $app 'packages\\server\\src\\newer\\change.ts'); copy = ''; tasks = $tasks }`)
-  /** As if the power had gone during the last update: its version doesn't start, and nobody has seen that yet. `ran`: it had started before. `gone`: the copy is there no longer. */
+  /** As if the power had gone during the last update: its version answers everything with an error, and nobody has seen that yet. `ran`: it had started before. `gone`: the copy is there no longer. */
   function cutOff(what: "new" | "ran" | "gone", before: string): void {
-    const all = inside("copies"), broken = '\nif (process.argv.includes("serve")) throw new Error("broken on purpose")\n'
+    const all = inside("copies"), broken = `if (process.argv.includes("serve")) {
+  (await import("node:http")).createServer((_, r) => { r.statusCode = 500; r.end() }).listen(8420, "127.0.0.1")
+  await new Promise(() => {})
+}
+`
     assert.equal(all.length, 1)
     const copy = all[0]!
     if (windows) {
       assert.ok(fs.existsSync(path.join(data, "copies", copy, "ran")), "the server says that it runs")
       if (what !== "ran") fs.rmSync(path.join(data, "copies", copy, ...(what === "new" ? ["ran"] : [])), { recursive: true })
-      fs.appendFileSync(path.join(program(), "packages/server/src/main.ts"), broken)
+      const main = path.join(program(), "packages/server/src/main.ts")
+      fs.writeFileSync(main, broken + fs.readFileSync(main, "utf8"))
       fs.writeFileSync(path.join(process.env.ProgramFiles!, "Fenir", "trying.json"), JSON.stringify({ ...JSON.parse(before) as object, copy }))
       ps("Get-CimInstance Win32_Process -Filter \"Name = 'node.exe'\" | Where-Object { $_.CommandLine -match 'server\\\\src\\\\main\\.ts\"? serve' } | ForEach-Object { Stop-Process -Force -Id $_.ProcessId }")
     } else {
       sh('test -f "$1/copies/$2/ran"', copy)
       if (what !== "ran") sh(`rm -r "$1/copies/$2${what === "new" ? "/ran" : ""}"`, copy)
-      sh('printf %s "$2" >> /opt/fenir/packages/server/src/main.ts; echo "$3" > /opt/fenir.before/trying', broken, copy)
+      sh('cd /opt/fenir/packages/server/src; { printf %s "$2"; cat main.ts; } > main.new; cat main.new > main.ts; rm main.new; echo "$3" > /opt/fenir.before/trying', broken, copy)
       sh(process.platform === "darwin" ? "launchctl bootout system/dev.fenir.server" : "systemctl stop fenir")
     }
   }

@@ -30,19 +30,24 @@ function Stop-Fenir {
 # The version before an update: its folder, its tasks and the copy of everyone's data that it made. Also in a file until the new one runs, for when that is cut off.
 $before = $null
 $trying = Join-Path $programs 'trying.json'
-# It has a minute, and longer while the same program goes on, as when it changes large databases: one that doesn't start ends
-# and can be started again, and one that hangs does nothing for five minutes.
+# Whether it starts. It has a minute, and longer while the same program goes on, as when it changes large databases before it answers.
+# One that doesn't start ends, or answers with an error, or saves nothing for five minutes.
 function Test-Answers {
   $began = $since = $moved = Get-Date
   $was = $did = ''
   while ($true) {
-    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "$at/v1/house" | Out-Null; return $true } catch { Start-Sleep 1 }
+    $wrong = $false
+    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "$at/v1/house" | Out-Null; return $true } catch { $wrong = $null -ne $_.Exception.Response; Start-Sleep 1 }
     $now = Get-Date
     $is = "$((Get-Ours | Where-Object { $_.CommandLine -match '\\server\\src\\main\.ts"? serve ' }).ProcessId)"
     if ($is -ne $was) { $was = $is; $since = $now }
-    $does = "$(if ($is) { (Get-Process -Id ($is -split ' ')[0] -ErrorAction SilentlyContinue).CPU })"
+    # Opened, since a folder can show an old size of a file that is in use.
+    $does = (Get-ChildItem (Join-Path $data 'server.db*'), (Join-Path $data 'spaces\*\space.db*') -ErrorAction SilentlyContinue | ForEach-Object {
+      try { $file = [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite, Delete'); try { "$($_.Name) $($file.Length)" } finally { $file.Dispose() } } catch { }
+      "$([IO.File]::GetLastWriteTimeUtc($_.FullName).Ticks)"
+    }) -join ' '
     if ($does -ne $did) { $did = $does; $moved = $now }
-    if (($now - $began).TotalSeconds -ge 60 -and (-not $is -or ($now - $since).TotalSeconds -lt 20)) { return $false }
+    if (($now - $began).TotalSeconds -ge 60 -and ($wrong -or -not $is -or ($now - $since).TotalSeconds -lt 20)) { return $false }
     if (($now - $moved).TotalMinutes -ge 5) { return $false }
   }
 }
