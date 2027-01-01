@@ -11,8 +11,8 @@ export const shorterOf = (db: Db, message: string): Shorter | undefined => db.pr
 export function shorten(db: Db, message: string, { upto, text }: Shorter): void {
   db.prepare("INSERT INTO shorter (message, upto, text, request) VALUES (?1, ?2, ?3, (SELECT id FROM requests WHERE message = ?1 ORDER BY rowid DESC LIMIT 1)) ON CONFLICT DO UPDATE SET upto = excluded.upto, text = excluded.text, request = excluded.request").run({ 1: message, 2: upto, 3: text })
 }
-/** About how many tokens of an answer's steps its model gets now. */
-export const stepsNow = (db: Db, message: string): number => { const has = shorterOf(db, message); return estimate(has?.text ?? "") + Number(db.prepare("SELECT total(octet_length(text) + coalesce(octet_length(input), 0) + coalesce(octet_length(result), 0)) AS n FROM parts WHERE message = ? AND nr > ?").get(message, has?.upto ?? 0)!.n) / 4 }
+/** About how many tokens of an answer's steps its model gets now. `before`: only of those before this one. */
+export const stepsNow = (db: Db, message: string, before = Number.MAX_SAFE_INTEGER): number => { const has = shorterOf(db, message); return estimate(has?.text ?? "") + Number(db.prepare("SELECT total(octet_length(text) + coalesce(octet_length(input), 0) + coalesce(octet_length(result), 0) + 4 * coalesce(skill ->> 'size', 0)) AS n FROM parts WHERE message = ? AND nr > ? AND nr < ?").get(message, has?.upto ?? 0, before)!.n) / 4 }
 /** Where its last round begins, in which the model asked for something and got it. `older`: whether there is one before that which isn't in short yet. */
 export function lastRound(db: Db, message: string): { nr: number; older: boolean } | undefined {
   const nr = db.prepare("SELECT max(nr) AS nr FROM parts WHERE message = ? AND call IS NULL").get(message)!.nr as number | null

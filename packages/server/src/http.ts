@@ -13,6 +13,7 @@ import { openViews, type Views } from "./views.ts"
 import { openReaches } from "./browser-reach.ts"
 import { openBrowser, type BrowserOf } from "./browser.ts"
 import { browserTool } from "./browser-tool.ts"
+import { roomIn } from "./context.ts"
 import { openChats, type Chats } from "./chats.ts"
 import { openChatGPT, type ChatGPT } from "./chatgpt.ts"
 import { openClaude, type Claude } from "./claude.ts"
@@ -173,7 +174,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
     // A picture can say that the browser was given back when the answer to that was lost.
     watch: (a, chat, send, signal) => browser.watch(a, chat, (p) => { if (p.turn === "bot") tasks.gaveBack(a, chat); return send(p) }, signal),
   }, o)
-  const has = () => new Set(tools.map((t) => t.name).filter((n) => n !== "search_web" || onWeb.on())), use = openSkillUse(chats, has, meaning, { ...o, roomOf: (a, chat) => contextOf(a, chat) ?? Infinity })
+  const has = () => new Set(tools.map((t) => t.name).filter((n) => n !== "search_web" || onWeb.on())), use = openSkillUse(chats, has, meaning, { ...o, roomOf: (a, chat) => roomIn(contextOf(a, chat)), could: (a, chat) => answers.could(a, chat) })
   const skills = openSkills(chats, has, (a) => { updates.tell("skills", a.person); use.changed(a) }, o.now), saves = openSkillSaves(chats, skills, use, meaning)
   const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now, (person) => updates.tell("tasks", person), (a, model) => models.find(a, model) !== undefined, contextOf), levelsOf = levelsIn(server, chats, pairing), levelOf = (a: Access, chat: string, doer?: string) => narrowest(levelsOf(a, chat, doer))
   const work = openWork(server, chats, commands, runnerAsks, tasks, { ...o, levelOf, home: onWeb.home, changed: (person) => updates.tell("repositories", person) })

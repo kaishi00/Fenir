@@ -282,14 +282,14 @@ function read(db: Db, chat: string, { ref, task, tools = [], blind = false, look
     if (m.sender === "fenir") {
       const { text, asks: wakes, own } = fromCard(db, chat, m, room), said = fromFenir(text), files = told(m.id), answer = answered(!all && !asks) // a task begins with the pictures and the skills it was started for
       // The person's own words stand there as theirs, and what Fenir says of them beside them. Between its tags a real model left them out in half of the tries.
-      const { given, noted, of } = beside(["rules", own ? text : ""], ["skills", skillsTo(m.id)], ["results", answer.before])
+      const { given, noted, of } = beside(["rules", own ? text : ""], ["skills", skillsTo(m.id, room)], ["results", answer.before])
       add([{ id: m.id, said: own ? { from: "person", text: own } : { from: "person", text: said, fenir: true }, size: estimate(own ?? said) + noted + estimate(files) + timed, of: added({ times: timed, files: estimate(files), ...(!own && onlyOurs.has((JSON.parse(m.card!) as Card).kind) ? { rules: estimate(said) } : {}) }, of), times, given, files, pictures: seen(m.id), ...(wakes ? {} : { told: true }) }, ...answer.items])
       if (wakes) asks++
       if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }
       continue
     }
     const found = givenTo(m.id), files = told(m.id), pictures = seen(m.id), newest = !asks++, answer = answered(!all && newest), codes = newest && !task && !all && tools.length ? askedAbout(db, m.id) : [], asksTo = all || earlier ? undefined : learns(m.text) ? learnNote : asksForSkill(m.text) ? skillNote : undefined
-    const { given, noted, of } = beside(["memory", asks > 2 ? withoutLike(found) : found], ["skills", skillsTo(m.id)], ["results", answer.before], ["rules", codes.length ? hadAsked(codes) : ""], ["rules", newest && answering !== undefined && forgets(db, answering) ? justForgot : ""], ["rules", asksTo?.(tools.some((t) => t.name === "save_skill")) ?? ""])
+    const { given, noted, of } = beside(["memory", asks > 2 ? withoutLike(found) : found], ["skills", skillsTo(m.id, room)], ["results", answer.before], ["rules", codes.length ? hadAsked(codes) : ""], ["rules", newest && answering !== undefined && forgets(db, answering) ? justForgot : ""], ["rules", asksTo?.(tools.some((t) => t.name === "save_skill")) ?? ""])
     add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + noted + estimate(files) + timed, of: added({ times: timed, files: estimate(files) }, of), times, given, files, pictures }, ...answer.items])
     // Our estimate can be too high, so it takes more than is likely to fit.
     if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }
