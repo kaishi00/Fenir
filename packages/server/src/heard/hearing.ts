@@ -177,10 +177,11 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   /** What somebody just spoke and waits for begins at once, and so does one recording of each person. The others begin as there is memory. */
   function next(): void {
     clearTimeout(timer)
+    let free: number | undefined
     const now = Date.now(), own = (job: Job) => job.first || ![...busy.keys()].some((j) => !j.first && j.person === job.person)
     for (const job of jobs.filter((j) => j.after <= now)) {
       if (!own(job)) {
-        if (now - more < showsMs || (o.free ?? freeMemory)() < roomy) continue
+        if (now - more < showsMs || (free ??= (o.free ?? freeMemory)()) < roomy) continue
         more = now
       }
       jobs = jobs.filter((j) => j !== job)

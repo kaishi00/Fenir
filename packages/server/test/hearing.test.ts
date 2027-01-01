@@ -385,8 +385,8 @@ describe("hearing itself", { tags: ["file.heard"] }, () => {
     for (const id of ids) await until("the end", async () => (await h.get(id)).heard?.state === "done")
   })
   test("how much memory is free counts what the computer would give up", () => {
-    const said = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                               10000.\nPages active:                            400000.\nPages inactive:                          380000.\nPages speculative:                         5000.\nPages wired down:                        150000.\nPages purgeable:                           7000.\n"
-    assert.equal(freeOnMac(said), 395_000 * 16384)
+    const said = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                               10000.\nPages active:                            400000.\nPages inactive:                          380000.\nPages speculative:                         5000.\nPages wired down:                        150000.\nPages purgeable:                           7000.\nFile-backed pages:                       200000.\nAnonymous pages:                         585000.\n"
+    assert.equal(freeOnMac(said), 217_000 * 16384)
     assert.ok(Number.isNaN(freeOnMac("something else")))
     const now = freeMemory()
     assert.ok(now > 0 && now <= os.totalmem(), String(now))
