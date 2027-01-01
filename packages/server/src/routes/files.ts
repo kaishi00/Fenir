@@ -55,6 +55,9 @@ route("file-page", "GET", "/v1/files/:file/page", (c) => {
     "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
   }).end(data), () => {})
 })
+/** Lets another of the person's bots read it, or takes that back. */
+route("file-give", "PUT", "/v1/files/:file/bots/:bot", (c) => ({ file: c.kept.give(account(c), c.params.file!, c.params.bot!) }))
+route("file-take-back", "DELETE", "/v1/files/:file/bots/:bot", (c) => ({ file: c.kept.takeBack(account(c), c.params.file!, c.params.bot!) }))
 route("file-remove", "DELETE", "/v1/files/:file", (c) => { c.kept.remove(account(c), c.params.file!) })
 
 /** How large sound or a video can be. */

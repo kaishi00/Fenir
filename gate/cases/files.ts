@@ -5,6 +5,16 @@ import { jpeg } from "../../packages/server/test/made.ts"
 import { others, type Cases, type Household } from "../household.ts"
 
 const own = (h: Household) => Object.values(h.people)
+/** Neither another person's file nor one's own goes to a bot across two people. */
+async function shared(h: Household, method: string): Promise<void> {
+  const bots = async () => JSON.stringify(await Promise.all(own(h).map(async (p) => (await h.ok(p.key, "GET", `/v1/files/${p.file}`)).file.bots))), before = await bots()
+  await others(h, async (me, them) => {
+    for (const bot of [me.bot, them.bot]) await h.same(me.key, method, `/v1/files/${them.file}/bots/${bot}`, `/v1/files/${h.madeUp}/bots/${h.madeUp}`)
+    await h.same(me.key, method, `/v1/files/${me.file}/bots/${them.bot}`, `/v1/files/${me.file}/bots/${h.madeUp}`)
+  })
+  await none(h, method, `/${h.people.ana.file}/bots/${h.people.ana.bot}`)
+  assert.equal(await bots(), before)
+}
 /** The addresses that everyone asks for in the marker search. */
 export const reads = (h: Household): string[] => ["/v1/files", "/v1/files?words=mark", "/v1/space", ...own(h).flatMap((p) => [p.file, p.arriving]).flatMap((f) => [`/v1/files/${f}`, `/v1/files/${f}/content`, `/v1/files/${f}/picture`])]
 
@@ -88,6 +98,8 @@ export const cases: Cases = {
   },
   "file-text": (h) => written(h, "/text"),
   "file-page": (h) => written(h, "/page"),
+  "file-give": (h) => shared(h, "PUT"),
+  "file-take-back": (h) => shared(h, "DELETE"),
   "file-remove": (h) => closed(h, "DELETE"),
   "largest": async (h) => {
     for (const p of Object.values(h.people)) assert.deepEqual(await h.ok(p.key, "GET", "/v1/largest"), { bytes: 500_000_000 })

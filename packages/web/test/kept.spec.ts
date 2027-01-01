@@ -261,6 +261,10 @@ test("what someone was writing is gone when another person comes in from another
   await Promise.all([page.waitForEvent("load"), other.evaluate(() => localStorage.setItem("fenir.me", JSON.stringify({ person: "person-2", name: "Ben", role: "member", session: "session-9" })))])
   await expect(box(page)).toHaveValue("")
   expect(await page.evaluate(() => localStorage.getItem("fenir.drafts"))).toBeNull()
+  // Nor is there anything of where they were.
+  expect(new URL(page.url()).pathname).toBe("/")
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("fenir.open"))).toContain("person-2")
+  expect(await page.evaluate(() => sessionStorage.getItem("fenir.open"))).not.toContain("/chat/")
 })
 
 test("a draft that someone else left behind never shows, and goes", { tag: "@account.end-session" }, async ({ page, open }) => {

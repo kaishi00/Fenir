@@ -24,7 +24,7 @@ async function hears(page: Page, server: Player, h: HearingState = known) {
   await page.route(/\/v1\/files(\/[0-9a-f-]{36}(\/bytes\?at=\d+|\/heard)?)?$/, async (r) => {
     const q = r.request(), id = /files\/([^/]+)/.exec(q.url())?.[1]
     if (q.method() === "DELETE") { files.delete(id!); return r.fulfill({ json: {} }) }
-    if (q.method() === "POST") { const b = q.postDataJSON(); files.set(b.id, { id: b.id, name: b.name, size: b.size, type: null, has: 0, created: 1, state: "arriving", chats: [], ...(b.voice ? { voice: true } : {}) }) }
+    if (q.method() === "POST") { const b = q.postDataJSON(); files.set(b.id, { id: b.id, name: b.name, size: b.size, type: null, has: 0, created: 1, state: "arriving", chats: [], bots: [], ...(b.voice ? { voice: true } : {}) }) }
     const f = files.get(id ?? q.postDataJSON()?.id)
     if (!f) return r.fulfill({ status: 404, json: { error: "not found" } })
     if (q.url().includes("/bytes")) { f.has += q.postDataBuffer()!.length; if (f.has === f.size) Object.assign(f, { state: "ready", type: "audio/webm", heard: { state: "waits" } }) }

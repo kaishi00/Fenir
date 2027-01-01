@@ -309,7 +309,11 @@ test.describe("with the app kept on the device", () => {
   for (const writes of [false, true]) test(`back after ten minutes, a page ${writes ? "with something half written stays as it is" : "moves to a new version"}`, { tag: "@app.saved-copy" }, async ({ page, open }) => {
     const server = await open("reminders", { signedIn: true, after: "POST /v1/schedules/schedule-2/answer", path: "/coming-up" }), old = () => page.evaluate(() => (window as any).old === true).catch(() => true), words = page.getByLabel("What to remind you of")
     await button(page, "Add a reminder").click()
-    if (writes) await words.pressSequentially("Water the")
+    if (writes) {
+      await words.pressSequentially("Water the")
+      // A field that one wrote in later, and that is gone again.
+      await page.evaluate(() => { const e = document.body.appendChild(document.createElement("input")); e.dispatchEvent(new Event("input", { bubbles: true })); e.remove() })
+    }
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
     await page.evaluate(() => { (window as any).old = true; navigator.serviceWorker.addEventListener("controllerchange", () => { (window as any).came = true }) })
     server.newer = true

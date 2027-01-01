@@ -844,6 +844,16 @@ UPDATE counter SET n = n + (SELECT count(*) FROM bots WHERE shape <> 'letter');
 ` },
   // The strongest color of a bot's own picture. Null: an app that doesn't say gave it.
   { name: "picture-colors", sql: "ALTER TABLE bot_pictures ADD COLUMN color TEXT" },
+  // What a bot set while it acted on the result of another one, `parent`. Null once the person changes it, since it is theirs then.
+  // `agreed`: what the person had agreed to, as JSON, where a bot changed it since on a result. `ended`: they paused or canceled it, not a result.
+  { name: "schedule-parents", sql: `
+ALTER TABLE schedules ADD COLUMN parent TEXT REFERENCES schedules ON DELETE SET NULL;
+ALTER TABLE schedules ADD COLUMN agreed TEXT;
+ALTER TABLE schedules ADD COLUMN ended INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX schedules_parent ON schedules (parent) WHERE parent IS NOT NULL;
+` },
+  // After how many failures in a row the person wants a scheduled task paused. 0: never.
+  { name: "schedule-fails", sql: "ALTER TABLE clock ADD COLUMN fails INTEGER NOT NULL DEFAULT 3;" },
   // `heard`: what is said in a recording. 'waits': it is still being written out, `through` of 100. 'done': bots read it like any file's text.
   // 'said': it was the person speaking, and `words` are in their message. 'none': nobody speaks. 'failed': `unheard` says why. Null: nobody listens.
   // While it is heard once more, `was` is what it was before, which holds again if that fails. `wants`: the language that the person said it is in.

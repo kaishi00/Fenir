@@ -293,6 +293,15 @@ describe("a voice message", { tags: ["chat.voice"] }, () => {
     await h.a.ok(h.ana, "DELETE", `/v1/files/${two[1]}`)
     assert.deepEqual([await send(), await text()], [200, "Note:\n\nSecond."])
   })
+  test("a file that they name aloud is given to the bot, as if they had typed its name", async (t) => {
+    const h = await home(t), chat = await h.open(), id = await h.add("voice.mp3")
+    ;(await h.nth(1)).end.resolve({ lines: [] })
+    await until("the end", async () => (await h.get(id)).heard?.state === "none")
+    await h.send(chat, "", [await h.add("voice.webm", true)])
+    assert.deepEqual((await h.get(id)).bots, [])
+    ;(await h.nth(2)).end.resolve(lines([0, "Look at voice.mp3 please."]))
+    await until("its bot to have it", async () => (await h.get(id)).bots.some((b) => b.id === h.bot.id && b.given))
+  })
   test("a message whose recording was deleted while it waited can be sent once more", async (t) => {
     const h = await home(t), chat = await h.open(), gate = Promise.withResolvers<void>(), id = randomUUID()
     h.a.ai.held.until = gate.promise

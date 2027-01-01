@@ -2,7 +2,7 @@
 import type { KeptFile } from "@fenir/protocol"
 import { useLayoutEffect, useRef, useState } from "react"
 import { line } from "../chats/connection.ts"
-import { titleOf } from "../chats/lists.tsx"
+import { titleOf, useBots } from "../chats/lists.tsx"
 import { Slide } from "../chats/slide.tsx"
 import { app, Over } from "../chats/state.ts"
 import { dayOf } from "../chats/when.ts"
@@ -13,7 +13,9 @@ import { linkTo } from "../places.ts"
 import { NoAnswer } from "../server.ts"
 import { useList } from "../settings/lists.ts"
 import { useStore } from "../store.ts"
+import { say } from "../words.ts"
 import { contentOf, sizeOf } from "./files.tsx"
+import { Given } from "./given.tsx"
 import { Opens } from "./made.tsx"
 import { wayOf } from "./uploads.ts"
 import { chatsOf, remove, useFiles, words } from "./list.ts"
@@ -37,7 +39,7 @@ export function Files({ me }: { me: Me }) {
     ;(list.current?.querySelector<HTMLElement>(`[data-glide="${l.to}"] button`) ?? search.current)?.focus()
   }, [all])
   return <div className="known">
-    <p className="muted">What you added to messages, and what your bots made. Only you see these files. A bot can read those that you gave it and those that it made.{space && space.used > 0 && ` They take ${sizeOf(space.used)}${space.limit === null ? "" : ` of the ${sizeOf(space.limit)} that you have`}.`}</p>
+    <p className="muted">What you added to messages, and what your bots made. Only you see these files. A bot can read those that you gave it and those that it made. To give one to another bot, use Bots below it, or write its name in a message to that bot.{space && space.used > 0 && ` They take ${sizeOf(space.used)}${space.limit === null ? "" : ` of the ${sizeOf(space.limit)} that you have`}.`}</p>
     <div className="known-top"><div className="find"><Icon name="look" size={18} /><input className="input" type="search" ref={search} aria-label="Search your files by name" placeholder="Search by name" value={typed} autoComplete="off" onChange={(e) => words.set(e.target.value)} /></div></div>
     {!all ? <p className="muted" role="status">{told ? "Your files haven’t been loaded on this device yet. They come when the connection is back." : "Loading"}</p>
       : !all.length && <p className="muted" role="status">{!find ? "No files yet. Add one to a message with the plus in the message box, or drop or paste it there. What a bot makes for you comes here too." : sure ? `No file is called “${find}”.` : told ? `No file that was loaded here is called “${find}”.` : "Searching"}</p>}
@@ -49,7 +51,7 @@ export function Files({ me }: { me: Me }) {
 
 const states = { arriving: "On its way", stalled: "Still on the device that it was added on", reading: "Fenir is reading it" }
 function One({ of: f, onGone }: { of: KeptFile; onGone: (goes: boolean) => void }) {
-  const [sure, setSure] = useState(false), [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), opener = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null)
+  const many = useBots().length > 1 || f.bots.some((b) => b.given), [shares, setShares] = useState(false), [sure, setSure] = useState(false), [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), opener = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null)
   const up = useStore(app, (a) => a.uploads.find((u) => u.id === f.id && u.state === "going")), data = useStore(app, (a) => a.data), here = f.state === "ready" || f.state === "reading", chats = chatsOf(f.chats), versions = f.made?.versions.length ?? 0
   useLayoutEffect(() => { if (sure) box.current?.focus({ preventScroll: true }) }, [sure])
   const keep = () => { setSure(false); setProblem(""); opener.current?.focus() }
@@ -65,7 +67,9 @@ function One({ of: f, onGone }: { of: KeptFile; onGone: (goes: boolean) => void 
       {chats.map(({ id, chat: c }, i) => <span key={id}>{i ? ", " : ". In "}<a className="text-button" {...linkTo({ id: "chat", chat: id })}>{c ? titleOf(c, data.bots[c.bot]) : "an older chat"}</a></span>)}</p>
       {f.state === "failed" ? <p className="small broken">{f.problem}</p> : f.state !== "ready" && !up && <p className="small muted">{states[f.state]}</p>}</div>
     <div className="buttons">{f.made && <Opens of={{ id: f.id, name: f.name, source: f.made.source }} />}{here && <a className="button" href={contentOf(f.id)} download={f.name} aria-label={`Download ${f.name}`}>Download</a>}
-      <button type="button" className="button quiet-button" ref={opener} aria-expanded={sure} aria-label={`Delete ${f.name}`} onClick={() => (sure ? keep() : setSure(true))}>Delete</button></div>
+      {here && many && <button type="button" className="button quiet-button" aria-expanded={shares} aria-label={say("Bots that can read {name}", { name: f.name })} onClick={() => { setSure(false); setShares(!shares) }}>{say("Bots", "who can read a file")}</button>}
+      <button type="button" className="button quiet-button" ref={opener} aria-expanded={sure} aria-label={`Delete ${f.name}`} onClick={() => { setShares(false); if (sure) keep(); else setSure(true) }}>Delete</button></div>
+    <div className="link"><Slide open={shares}>{() => <div className="sure" role="group" aria-label={say("Bots that can read {name}", { name: f.name })}><Given of={f} /></div>}</Slide></div>
     <div className="link"><Slide open={sure} onOpen={() => box.current?.scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" })}>{() => <div className="sure" ref={box} tabIndex={-1} role="group" aria-label={`Delete ${f.name}?`} onKeyDown={(e) => { if (e.key === "Escape" && !busy) { e.stopPropagation(); keep() } }}>
       <p><b>Delete this file{versions > 1 && `, all ${versions} versions of it`}?</b> <span className="muted">It can’t be brought back, and no bot can read it any more. {f.chats.length ? f.made ? "What the bot answered stays." : "Chats still show its name, and what a bot answered about it stays." : ""}</span></p>
       <p className="problem small" role="alert">{problem}</p>

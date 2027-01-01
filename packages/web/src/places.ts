@@ -56,14 +56,20 @@ export function go(p: Place): void {
   if (pathOf(to) !== pathOf(place.get())) place.set(to)
 }
 addEventListener("popstate", () => place.set(placeOf(location.pathname)))
-/** Where a click leads. A link, so that it opens in a new tab too. */
+/** Opens it in a tab of Fenir's own, where there is room for them. False if there isn't. */
+export const elsewhere: { open: (to: Place) => boolean } = { open: () => false }
+/** Whether that click is for another tab. With Shift it is the browser's. */
+export const forTab = (e: MouseEvent) => (e.metaKey || e.ctrlKey || e.button === 1) && !e.shiftKey
+/** Where a click leads. A link, so that the browser can open it too. */
 export function linkTo(to: Place) {
   return {
     href: pathOf(to),
     onClick(e: MouseEvent) {
+      if (forTab(e) && elsewhere.open(to)) { e.preventDefault(); return }
       if (e.metaKey || e.ctrlKey || e.shiftKey) return
       e.preventDefault()
       go(to)
     },
+    onAuxClick(e: MouseEvent) { if (forTab(e) && elsewhere.open(to)) e.preventDefault() },
   }
 }

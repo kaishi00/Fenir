@@ -200,7 +200,7 @@ export type MadeSheet = { name: string | null; head: boolean; more: number; rows
 /** What "/text" gives of one that a bot made: what the bot wrote for it, and for a table how that looks. */
 export type MadeText = { source: Writing; text: string; sheets?: MadeSheet[] }
 /** `made`: only of one that a bot made. `type`: such as "text/plain", told by what is in it. Null until that is here. `has`: how many of its bytes are. `problem`: why it failed. `chats`: those it is in. */
-export type KeptFile = { id: string; name: string; type: string | null; size: number; has: number; created: number; state: (typeof fileStates)[number]; problem?: string; chats: string[]; made?: MadeFile; words?: string } & Hearable
+export type KeptFile = { id: string; name: string; type: string | null; size: number; has: number; created: number; state: (typeof fileStates)[number]; problem?: string; chats: string[]; /** Who can read it. `given`: the person gave it to this bot by itself, so that can be taken back. */ bots: { id: string; given: boolean }[]; made?: MadeFile; words?: string } & Hearable
 /** What is said in a recording. `through`: how much of it is written out, of 100. `language`: what it was heard as. */
 export type HeardState = { state: (typeof heardStates)[number]; through?: number; language?: string; problem?: string }
 export const heardStates = ["waits", "done", "none", "failed"] as const
@@ -445,7 +445,7 @@ const about = (f: Record<string, unknown>) => ({
 })
 export function parseFile(x: unknown): KeptFile {
   const f = object(x, "file")
-  return { id: id(f.id), ...about(f), has: integer(f.has, "has"), created: integer(f.created, "created"), chats: list(f.chats, "chats", (c) => id(c, "chat")), ...(f.made === undefined ? {} : { made: parseMade(f.made) }), ...(f.words === undefined ? {} : { words: text(f.words, "words") }), ...hearable(f) }
+  return { id: id(f.id), ...about(f), has: integer(f.has, "has"), created: integer(f.created, "created"), chats: list(f.chats, "chats", (c) => id(c, "chat")), bots: f.bots === undefined ? [] : list(f.bots, "bots", (x) => { const b = object(x, "bot"); return { id: id(b.id, "bot"), given: b.given === true } }), ...(f.made === undefined ? {} : { made: parseMade(f.made) }), ...(f.words === undefined ? {} : { words: text(f.words, "words") }), ...hearable(f) }
 }
 function parseMade(x: unknown): MadeFile {
   const m = object(x, "made")
