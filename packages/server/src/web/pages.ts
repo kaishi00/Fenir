@@ -8,6 +8,7 @@ import { harmless, isPicture, readers, typeOf } from "../kept/types.ts"
 import { withoutPictures } from "../long/html.ts"
 import type { NewLong, Saved } from "../long/store.ts"
 import { NotFound, transaction, type Access, type Db } from "../storage.ts"
+import { whyHeld } from "./carries.ts"
 import type { Drawn } from "./firecrawl.ts"
 import type { Outside } from "./open.ts"
 
@@ -52,8 +53,8 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
     }
   })
 
-  async function load(address: string, signal: AbortSignal): Promise<Read> {
-    const { address: at, type, charset, bytes } = await outside.open(address, signal, (t) => t === "" || isHtml(t) || isPdf(t) || isText(t))
+  async function load(address: string, signal: AbortSignal, leads: (address: string) => void): Promise<Read> {
+    const { address: at, type, charset, bytes } = await outside.open(address, signal, (t) => t === "" || isHtml(t) || isPdf(t) || isText(t), undefined, undefined, leads)
     if (isPdf(type) || (!type && bytes.toString("latin1", 0, 5) === "%PDF-")) return readApart(readers["application/pdf"]!, bytes, {}, signal)
     const asPage = isHtml(type) || (!type && /^\s*</.test(bytes.toString("latin1", 0, 200))), draw = draws(), read = asPage ? await readApart(html, bytes, { address: at, ...(charset ? { charset } : {}) }, signal) : plain(bytes, charset)
     const size = (r: Read) => r.texts.reduce((n, t) => n + (r.pictures ? withoutPictures(t.text) : t.text.trim()).length, 0)
@@ -93,8 +94,8 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
       coming.set(at, one)
       return one
     },
-    /** The page at this address, which the chat may open, as it is now: its ID in `long`. Once in each answer. */
-    async open(a: Access, chat: string, address: string, signal: AbortSignal): Promise<string> {
+    /** The page at this address, which the chat may open, as it is now: its ID in `long`. Once in each answer. `given`: the bot didn't work it out, so where it leads can't have anything from the bot in it. */
+    async open(a: Access, chat: string, address: string, signal: AbortSignal, given: boolean): Promise<string> {
       const db = chats.open(a), message = writingIn(db, chat), { bot } = chats.get(a, chat)
       const there = pageIn(db, message, address)
       if (there) return there
@@ -104,7 +105,7 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
       const nr = transaction(db, () => show().prepare("INSERT INTO web (message, kind, address, at) VALUES (?, 'page', ?, ?) RETURNING nr").get(message, address, now())!.nr as number)
       chats.saved(a.space) // the person sees at once which site is read
       try {
-        const { title, texts, links = [], pictures = [] } = await load(address, signal), { host, pathname } = new URL(address), name = (title || `${host}${pathname}`).slice(0, longestName).toWellFormed()
+        const { title, texts, links = [], pictures = [] } = await load(address, signal, (to) => { const held = !given && whyHeld(db, chat, to); if (held) throw new Refused(held) }), { host, pathname } = new URL(address), name = (title || `${host}${pathname}`).slice(0, longestName).toWellFormed()
         const { id } = await save(a, { kind: "page", bot, chat, name, address, texts, links, pictures }, signal)
         transaction(db, () => show().prepare("UPDATE web SET text = ?, long = ?, done = 1 WHERE nr = ?").run(name, id, nr))
         chats.saved(a.space) // what is read of it can still fail

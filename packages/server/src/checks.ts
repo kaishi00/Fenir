@@ -42,6 +42,7 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
   return {
     /** What came of it, once it has ended. `signal`: nobody waits any more. Then it goes on, and the same call hears of its end later. Throws NotFound once its bot is deleted. */
     async run(a: Access, c: Check, signal: AbortSignal): Promise<Checked> {
+      signal.throwIfAborted()
       if (!isThere(a, c.id)) try {
         const why = start(a, c)
         if (why) return why
@@ -52,7 +53,8 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
         if (!end) continue
         if (end.kind !== "ended") return end.kind === "stopped" ? { kind: "stopped", by: end.by } : end.kind === "refused" ? { kind: "refused", why: end.why } : { kind: "unknown", why: end.why }
         const { head, tail, bytes } = output ?? { head: "", tail: "", bytes: 0 }, left = bytes - Buffer.byteLength(head + tail)
-        return { kind: "ended", exitCode: end.exitCode, printed: left ? `${head}\n[… ${left.toLocaleString("en-US")} bytes aren't shown here …]\n${tail}` : head + tail, whole: whole !== "lost" && !left, code: codeOf(c.id) }
+        const gap = tail !== "" && left !== 0 // what is kept whole has no tail, and bytes that are no text count as more than they were
+        return { kind: "ended", exitCode: end.exitCode, printed: gap ? `${head}\n[… ${left > 0 ? left.toLocaleString("en-US") : "some"} bytes aren't shown here …]\n${tail}` : head + tail, whole: whole !== "lost" && !gap, code: codeOf(c.id) }
       }
     },
     /** Stops it, if it still runs. */
