@@ -165,6 +165,30 @@ describe("tasks that begin after others", { tags: ["task.order", "task.together"
     assert.deepEqual(await told(), [{ early: false, came: { "Look up": "done", Write: "done" } }])
   })
 
+  test("one that the person starts meanwhile stays on its own, whatever the bot calls by its name", async (t) => {
+    const { a, ana, chat, does, get, all, rest } = await setup(t, { tools: [{ name: "pause", description: "x", work: true, input: { type: "object", properties: {} }, async run() { await new Promise<void>((r) => { on = r }); return { text: "on" } } }] }), id = randomUUID()
+    let on: (() => void) | undefined
+    a.ai.next.push({ name: "pause", input: {} })
+    does({ title: "Write", goal: "say Written", then: "Tell them", after: ["Look up"] })
+    await a.send(ana, chat, "Do these")
+    await until("its step", () => on)
+    await a.ok(ana, "POST", "/v1/tasks", { id, from: chat, goal: "hang", title: "Look up" })
+    on!()
+    await rest(1)
+    assert.deepEqual([...(await all()).keys()], ["Look up"])
+    assert.deepEqual(a.db(ana).prepare("SELECT result FROM parts WHERE name = 'start_task'").all().map((p) => String(p.result).split(".")[0]), ["There is no task \"Look up\" for this"])
+    assert.equal((await get(id)).task.group, null)
+    assert.ok((await get(id)).task.most)
+  })
+
+  test("one that comes to belong with them is sent to the apps again", async (t) => {
+    const { a, ana, get, starts } = await setup(t)
+    const all = await starts({ title: "Look up", goal: "hang" }, { title: "Write", goal: "say Written", then: "Tell them", after: ["Look up"] }), { n } = a.db(ana).prepare("SELECT n FROM chats WHERE id = ?").get(all.get("Look up")!)!
+    const { n: began } = a.db(ana).prepare("SELECT min(n) AS n FROM messages WHERE chat = ?").get(all.get("Write")!)!
+    assert.ok((await get(all.get("Look up")!)).task.group)
+    assert.ok(Number(n) > Number(began), "its place comes after what the apps had")
+  })
+
   test("one that has ended already is no wait", async (t) => {
     const { a, ana, starts, does, go, come, rest, all } = await setup(t), then = "Tell them", one = (await starts({ title: "One", goal: "use note 1 one // say One", then })).get("One")!
     does({ title: "Second", goal: "say Two", then, after: [code(one)] })

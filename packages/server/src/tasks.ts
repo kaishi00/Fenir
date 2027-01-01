@@ -215,7 +215,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   function takeUp(db: Db, t: Row, created: number): void {
     if (begun(db, t.chat)) {
       waitNoMore(db, t.chat, now()) // it goes on without what it had asked
-      hearsOfDone(db, t.chat, created)
+      created = hearsOfDone(db, t.chat, created)
     }
     if (t.held) db.prepare("UPDATE tasks SET held = 0 WHERE chat = ?").run(t.chat)
     if (!isOpen(t)) {
@@ -254,13 +254,24 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     handFiles(db, chat, madeIn(db, task).map((f) => f.file!))
     return { ...card, id }
   }
-  /** A task that somebody wrote to hears what those that belong together with it have done by then, each once. The person's words are often about all of it, so a real model did their work a second time. Not those of another bot. It stands before what they wrote at `created`, which is what there is to answer. */
-  function hearsOfDone(db: Db, chat: string, created: number): void {
-    const all = db.prepare(`SELECT t.chat AS task, t.state FROM tasks me JOIN chats mine ON mine.id = me.chat JOIN tasks t ON t.together = me.together AND t.chat <> me.chat JOIN chats c ON c.id = t.chat AND c.parent = mine.parent AND c.bot = mine.bot
-      WHERE me.chat = ?1 AND t.state IN ('done', 'partly', 'failed') AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = ?1 AND sender = 'fenir' AND card ->> 'kind' = 'task' AND card ->> 'task' = t.chat
-        AND rowid > coalesce((SELECT max(rowid) FROM messages WHERE chat = mine.parent AND sender = 'fenir' AND card ->> 'kind' = 'task' AND card ->> 'task' = t.chat), 0)) ORDER BY t.nr`).all({ 1: chat }) as { task: string; state: Task["state"] }[]
-    const last = Number(db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND created < ?").get(chat, created)!.at ?? 0), ids = all.map(({ task, state }) => hearsOf(db, chat, task, state).id)
-    if (created - last > ids.length) for (const [i, id] of ids.entries()) db.prepare("UPDATE messages SET created = ? WHERE id = ?").run(created - ids.length + i, id)
+  /**
+   * A task that somebody wrote to hears what those that belong together with it have done by then, each once. The person's words are often about all of it, so a real model did their work a second time.
+   * Not those of another bot, and no helper, which sees only its goal. It stands before what they wrote at `created`, which is what there is to answer. Gives when that is from here on.
+   */
+  function hearsOfDone(db: Db, chat: string, created: number): number {
+    if (helps(db, chat)) return created
+    const ends = "('done', 'partly', 'failed')", all = db.prepare(`SELECT t.chat AS task, t.state FROM tasks me JOIN chats mine ON mine.id = me.chat JOIN tasks t ON t.together = me.together AND t.chat <> me.chat JOIN chats c ON c.id = t.chat AND c.parent = mine.parent AND c.bot = mine.bot
+      WHERE me.chat = ?1 AND t.state IN ${ends} AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = ?1 AND sender = 'fenir' AND card ->> 'kind' = 'task' AND card ->> 'task' = t.chat
+        AND rowid > coalesce((SELECT max(rowid) FROM messages WHERE chat = mine.parent AND sender = 'fenir' AND card ->> 'kind' = 'task' AND card ->> 'task' = t.chat AND card ->> 'state' IN ${ends}), 0)) ORDER BY t.nr`).all({ 1: chat }) as { task: string; state: Task["state"] }[]
+    if (!all.length) return created
+    const last = Number(db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND created < ?").get(chat, created)!.at ?? 0), later = Math.max(0, last + all.length + 1 - created)
+    if (later) { // no two have the same time, so they take a way around
+      db.prepare("UPDATE messages SET created = -created - ?2, n = ?4 WHERE chat = ?1 AND created >= ?3").run({ 1: chat, 2: later, 3: created, 4: nextN(db) })
+      db.prepare("UPDATE messages SET created = -created WHERE chat = ? AND created < 0").run(chat)
+      db.prepare("UPDATE tasks SET began = began + ? WHERE chat = ? AND began >= ?").run(later, chat, created)
+    }
+    for (const [i, { task, state }] of all.entries()) db.prepare("UPDATE messages SET created = ? WHERE id = ?").run(created + later - all.length + i, hearsOf(db, chat, task, state).id)
+    return created + later
   }
   /** Puts what came of the others into a task that waited for them. Gives what it needs and doesn't have. */
   function hearsOfOthers(db: Db, chat: string): string[] {
@@ -331,6 +342,9 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'queued' AND together IN (SELECT value FROM json_each(?))").all(JSON.stringify(full))) hold(db, rowOf(db, chat as string)!)
       // Those that had begun go first, and then the oldest. One whose file is still on its way has its turn once that is there.
       for (const { chat } of (db.prepare("SELECT chat FROM tasks t WHERE state = 'queued' ORDER BY EXISTS (SELECT 1 FROM task_states WHERE chat = t.chat AND state = 'running') DESC, nr").all() as { chat: string }[]).filter((t) => !waitsForFiles(db, t.chat, true)).slice(0, places())) {
+        // What they wrote while it waited for its turn is often about what the others did meanwhile.
+        const wrote = db.prepare("SELECT min(created) AS at FROM messages WHERE chat = ?1 AND (sender = 'person' OR card ->> 'kind' = 'told') AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model'), 0)").get({ 1: chat })!.at as number | null
+        if (wrote !== null) hearsOfDone(db, chat, wrote)
         if (!begun(db, chat)) {
           const peers = peersOf(db, chat).map((p) => p.id)
           if (peers.length) db.prepare("UPDATE messages SET card = json_set(card, '$.with', json(?)) WHERE chat = ? AND card ->> 'kind' = 'goal'").run(JSON.stringify(peers), chat)
@@ -432,7 +446,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     if (o.next) db.prepare("INSERT INTO together (id, chat, next, most) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET next = CASE WHEN instr(next, ?3) THEN next ELSE next || char(10) || ?3 END").run({ 1: o.next.together, 2: o.from, 3: o.next.what, 4: limits.together })
     const after = [...new Set(o.next?.after ?? [])]
     // One that was started on its own belongs with them from here on. In a group only the group's limit counts.
-    if (o.next) db.prepare("UPDATE tasks SET together = ?1, most = CASE WHEN own THEN most ELSE 0 END WHERE together IS NULL AND chat IN (SELECT id FROM chats WHERE id IN (SELECT value FROM json_each(?2)) OR parent IN (SELECT value FROM json_each(?2)))").run({ 1: o.next.together, 2: JSON.stringify(after) })
+    if (o.next) for (const t of db.prepare("UPDATE tasks SET together = ?1, most = CASE WHEN own THEN most ELSE 0 END WHERE together IS NULL AND chat IN (SELECT id FROM chats WHERE id IN (SELECT value FROM json_each(?2)) OR parent IN (SELECT value FROM json_each(?2))) RETURNING chat").all({ 1: o.next.together, 2: JSON.stringify(after) })) touch(db, t.chat as string)
     db.prepare("INSERT INTO tasks (chat, asked, state, why, most, own, began, together, hurry, giver) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, JSON.stringify(o.asked ?? [said]), after.length ? "waiting" : "queued", after.length ? "others" : null, most, Number(o.most !== undefined), created, o.next?.together ?? (lead ? db.prepare("SELECT together FROM tasks WHERE chat = ?").get(o.from)!.together! : null), Number(o.next?.hurry ?? false), giver)
     nameTo(db, o.from, o.id, [goal, ...db.prepare("SELECT text FROM messages WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify(o.asked ?? [])).map((m) => m.text as string)].join("\n")) // it gets their words too
     // The files with what the person said last, and what a helper's task was given itself.
