@@ -11,7 +11,10 @@ export function openLog(dir: string, o: { now?: () => number; most?: number } = 
   function add(text: string): void {
     // A full disk stops nobody's work.
     try {
-      const all = Buffer.from(text.split("\n").map((l) => `${new Date(now()).toISOString()} ${l}\n`).join("")), said = all.length > most ? Buffer.concat([all.subarray(0, most - 1), Buffer.from("\n")]) : all
+      const all = Buffer.from(text.split("\n").map((l) => `${new Date(now()).toISOString()} ${l}\n`).join(""))
+      let end = most - 1
+      while (all.length > most && (all[end]! & 0xc0) === 0x80) end-- // not within a letter
+      const said = all.length > most ? Buffer.concat([all.subarray(0, end), Buffer.from("\n")]) : all
       const has = fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0
       if (has && has + said.length > most) fs.renameSync(file, older)
       fs.appendFileSync(file, said, { mode: 0o600 })

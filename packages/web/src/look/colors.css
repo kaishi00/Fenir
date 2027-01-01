@@ -99,7 +99,7 @@
   --bubble: 14px 3px 14px 14px;
   --ribbon: 9px 0;
   --cut: 22px 6px 22px 6px;
-  --foot: 0 0 46px 10px;
+  --foot: 46px; --foot-start: 10px;
 }
 :root[data-corners="round"] {
   --k: 1.7;
@@ -108,7 +108,7 @@
   --bubble: 18px;
   --ribbon: 9px;
   --cut: 20px;
-  --foot: 0 0 30px 30px;
+  --foot: 30px; --foot-start: 30px;
 }
 :root[data-corners="square"] {
   --k: 0.25;
@@ -117,7 +117,7 @@
   --bubble: 4px;
   --ribbon: 2px;
   --cut: 7px;
-  --foot: 0 0 7px 7px;
+  --foot: 7px; --foot-start: 7px;
 }
 
 /* So that another scheme fades in. */

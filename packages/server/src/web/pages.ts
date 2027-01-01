@@ -8,6 +8,7 @@ import { harmless, isPicture, readers, typeOf } from "../kept/types.ts"
 import { withoutPictures } from "../long/html.ts"
 import type { NewLong, Saved } from "../long/store.ts"
 import { NotFound, transaction, type Access, type Db } from "../storage.ts"
+import { near } from "./addresses.ts"
 import { whyHeld } from "./carries.ts"
 import type { Drawn } from "./firecrawl.ts"
 import type { Outside } from "./open.ts"
@@ -82,11 +83,11 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
   }
 
   return {
-    /** A picture of a page that this chat read, by the page's code. Loaded from its site the first time that it is looked at. */
+    /** A picture of a page that this chat may read, by the page's code. Loaded from its site the first time that it is looked at. */
     async picture(a: Access, chat: string, code: string, nr: number): Promise<{ type: string; bytes: Uint8Array }> {
       const db = chats.open(a), start = /^f-([a-f0-9]{8})$/.exec(code)?.[1]
       chats.get(a, chat)
-      const all = start === undefined ? [] : db.prepare("SELECT p.long, p.address, p.type, p.bytes FROM page_pictures p JOIN long l ON l.id = p.long WHERE l.chat = ? AND l.id >= ? AND l.id < ? || '~' AND l.whole = 1 AND p.nr = ? LIMIT 2").all(chat, start, start, nr) as { long: string; address: string; type: string | null; bytes: Uint8Array | null }[], p = all[0]
+      const all = start === undefined ? [] : db.prepare("SELECT p.long, p.address, p.type, p.bytes FROM page_pictures p JOIN long l ON l.id = p.long WHERE l.chat IN (SELECT value FROM json_each(?)) AND l.id >= ? AND l.id < ? || '~' AND l.whole = 1 AND p.nr = ? LIMIT 2").all(JSON.stringify(near(db, chat)), start, start, nr) as { long: string; address: string; type: string | null; bytes: Uint8Array | null }[], p = all[0]
       if (!p || all.length > 1) throw new NotFound()
       if (p.type !== null && p.bytes) return { type: p.type, bytes: p.bytes }
       if (!mayUseWeb(db, chat)) throw new Refused("This bot may not use the web, so its picture wasn't loaded.")

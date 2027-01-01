@@ -14,7 +14,7 @@ test("what the server says is kept, the last lines of it, and never more than tw
   assert.deepEqual(log.read({ lines: 2 }).map((l) => l.slice(25)), ["line 48", "line 49"])
   assert.deepEqual(log.read({ lines: 5, words: "LINE 49" }).length, 1)
   assert.ok(fs.readdirSync(dir).length === 2 && fs.readdirSync(dir).every((f) => fs.statSync(path.join(dir, f)).size <= 200))
-  log.add("x".repeat(900))
+  for (const more of ["", "x"]) { log.add(`${more}${"é".repeat(900)}`); assert.match(log.read({ lines: 1 })[0]!, /é$/) }
   assert.ok(fs.readdirSync(dir).every((f) => fs.statSync(path.join(dir, f)).size <= 200))
   log.add("line 49")
   // A new one goes on where that stopped, and a folder that is gone stops nobody.

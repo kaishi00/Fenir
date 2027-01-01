@@ -3,7 +3,7 @@
 // address /v1/admin, and the command `fenir admin` (admin-cli.ts), which asks that address. docs/administration.md
 // explains it.
 // Nothing here gives a bot more than it has. What bots may do, home networks, people, sign-ins and keys stay with the
-// person, in the app, so they aren't in the list. And it says nothing of what is in other bots' chats.
+// person, in the app, so they aren't in the list. And it gives nothing of what is in other bots' chats, except what a provider's own words about an error quote.
 // A command gets a key of its own, which opens only /v1/admin and only while the command runs. It is never anyone's
 // session. Whoever comes in, the person's role and the bot's switch are looked up again each time.
 import { randomUUID } from "node:crypto"
@@ -169,7 +169,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
       },
     },
     problems: {
-      says: "What went wrong lately in answers, commands and schedules of this person's bots, without what was said", takes: { days: "How many days back, 7 if left out", most: "How many of each, 30 if left out" },
+      says: "What went wrong lately in answers, commands and schedules of this person's bots, without the chats themselves. A provider's own words about an error can quote a little of one", takes: { days: "How many days back, 7 if left out", most: "How many of each, 30 if left out" },
       run({ a }, input) {
         const db = server.space(a), since = now() - number(input.days, "days", 7) * day, most = number(input.most, "most", 30)
         return {
