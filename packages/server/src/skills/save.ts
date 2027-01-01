@@ -78,7 +78,7 @@ export function openSkillSaves(chats: Chats, skills: Skills, use: SkillUse, mean
     if (text === undefined) throw new Refused('Say in "text" how the work is done.')
     if (looksSecret([name, description ?? "", text].join("\n"))) throw new Refused("Not suggested: that holds a password, key or number that must stay secret. Leave it out.")
     if (there?.off) throw new Refused("Not suggested: the person turned off your skill of this name. They can turn it on again on the Skills page.")
-    if (there && !use.isRead(a, chat, now.start, there.id)) throw new Refused("Not suggested: you have a skill of this name. Open it first, with all its parts, so that nothing in it is lost.")
+    if (there && !use.isRead(db, chat, now.start, there.id)) throw new Refused("Not suggested: you have a skill of this name. Open it first, with all its parts, so that nothing in it is lost.")
     if (!there) {
       if (!description) throw new Refused('Not suggested: say in "description" what it does and when to use it.')
       const same = sameWork(others, `${name.replaceAll("-", " ")} ${description}`, vector)

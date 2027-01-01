@@ -156,6 +156,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       .run(id, chat, message, ref.account, ref.model, fit.estimate, now(), fit.summary, fit.began, fit.raw, JSON.stringify(fit.parts), Number(tasks.is(db, chat)))
     markFor(db, message, fit)
     skills?.keepList(db, chat, fit.summary)
+    skills?.keepPicked(db, fit.picked)
     return id
   }
   /** What the person said since the last answer, and from when on messages were sent for that. `before`: the last they said before that answer. */
@@ -841,10 +842,12 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       // An answer in a chat puts its older steps in short when they fill too much of it. One of a task goes on in another.
       return Math.floor(tasks.is(db, chat) ? Math.min(partOfAnswer * (models.known(a, b.ref).context ?? roomUnknown) - taken, spare) : spare)
     },
-    /** The same, with what its older steps take besides, since they are put in short where what comes needs the room. */
+    /** What its next request has room for, with what its older steps take, since those are put in short where what comes needs the room. What it has read in all doesn't count. */
     could(a: Access, chat: string): number {
-      const db = chats.open(a), { message, ref } = running.get(key(a.space, chat))?.writing ?? {}, now = this.left(a, chat), round = message && !inParts(db, chat) ? lastRound(db, message) : undefined
-      return now + (round?.older ? Math.max(0, Math.floor(stepsNow(db, message!, round.nr)) - mostShort(models.known(a, ref!).context)) : 0)
+      const db = chats.open(a), b = running.get(key(a.space, chat))?.writing
+      if (!b) throw new Refused("Nothing is being answered here.")
+      const round = inParts(db, chat) ? undefined : lastRound(db, b.message), older = round?.older ? Math.max(0, stepsNow(db, b.message, round.nr) - mostShort(models.known(a, b.ref).context)) : 0
+      return Math.floor(b.spare - (takenIn(db, b.message) - b.taken) + older)
     },
     /** Stops what is being written in a chat that was just deleted. */
     drop(a: Access, chat: string): void {
