@@ -167,14 +167,14 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot sets or changes a reminder by itself only if the person asked for it in their own words. Otherwise they are asked, and nothing counts before they agree.",
   },
   "schedule.run": {
-    promise: "A scheduled task begins once each time it is due, one at a time. What came of it is in Inbox as a conversation to go on with, or in the chat that the person chose, once. One that failed or needs them is in Inbox in any case. A plan is only used for it if the person picked it for that, or for all of its bot's tasks. One that fails three times in a row is paused, and they can have one done at once.",
+    promise: "A scheduled task begins once each time it is due, one at a time and with the same places as other tasks. What came of it is in Inbox as a conversation to go on with, or in the chat that the person chose, once. One that failed or needs them is in Inbox in any case. It goes with the model that the person picked for it or named to the bot, or else for its bot's tasks, or else with the one that set it, also where that is a plan. One that fails again and again is paused, after as many failures as they want or never, and they can have one done at once.",
     joined: true,
   },
   "schedule.quiet": {
     promise: "A scheduled task that is to tell only what is new knows what it said last. When there is nothing to tell, the person doesn't hear of it, and one that is to tell once ends after it did.",
   },
   "schedule.act": {
-    promise: "Nobody but the person decides that a bot acts on what came of a scheduled task. Without that no model is asked, and a bot that acts does it once, treats the result as information, and sets off nothing further.",
+    promise: "Nobody but the person decides that a bot acts on what came of a scheduled task. Without that no model is asked, and a bot that acts does it once and treats the result as information. For what was agreed it sets, changes and cancels further schedules without asking, never the same one twice, and looks that keep finding the same wait longer in between.",
   },
   "task.run": {
     promise: "A bot does long work in a task of its own, several of a person's at once, and what comes of it arrives in the chat that it belongs to, once: done, partly done with what is missing, or what it needs from them.",
@@ -285,6 +285,9 @@ export const behaviors: Record<string, Behavior> = {
     promise: "As a chat goes on, its provider finds what it has read of it before, and charges its lower price for that.",
     real: ["Server"],
     open: "The saved check hasn't run yet. A script like it ran on a ChatGPT plan, where 20,334 of 20,407 tokens were reused. `scripts/stage2/run-all.ts cache` tries each account.",
+  },
+  "app.tabs": {
+    promise: "On a computer, several chats can be open in tabs and beside each other, each with its own message box. Loading the page again brings them back, and nobody who signs in after sees them.",
   },
   "app.colors": {
     promise: "Each person picks the colors they see, and the words stay readable in all of them.",
