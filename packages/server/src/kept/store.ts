@@ -9,13 +9,14 @@ import { randomUUID } from "node:crypto"
 import { readable as unforgotten } from "../memory/readable.ts"
 import fs from "node:fs"
 import path from "node:path"
-import { firstLargest, isMedia, largestCopy, largestFile, longestSide, mediaOf, mostFiles, type KeptFile, type Largest, type MadeText, type Writing, type Space, saying } from "@fenir/protocol"
+import { firstLargest, isMedia, isSound, isVideo, largestCopy, largestFile, longestSide, mediaOf, mostFiles, type KeptFile, type Largest, type MadeText, type Writing, type Space, saying } from "@fenir/protocol"
 import { roleAtHome } from "../accounts.ts"
-import { addDid, nextN, showAgain as didAgain, touch, type Chats } from "../chats.ts"
+import { addDid, nextN, showAgain as didAgain, titleOf, touch, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { openSecrets } from "@fenir/browser/secrets"
 import { linesOf, readInto, type Limits } from "../long/apart.ts"
 import { codeOf, idOf, short, type Long } from "../long/store.ts"
+import type { Hearing, Line } from "../heard/hearing.ts"
 import { kindOf } from "../made/build.ts"
 import { showsTable } from "../made/excel.ts"
 import { a4, CantMake, letter } from "../made/office.ts"
@@ -24,7 +25,7 @@ import { plain } from "../memory/places.ts"
 import { hereZone, ownZone } from "../schedules/store.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { forgetMade } from "./forget.ts"
-import { chatsToLookAt, madeNow, newest, stallsAfter, stateOf } from "./rows.ts"
+import { chatsToLookAt, heardOf, madeNow, newest, stallsAfter, stateOf } from "./rows.ts"
 import { deleted } from "./told.ts"
 import { bare, enoughToTell, harmless, isPicture, played, readers, typeOf, withText, works } from "./types.ts"
 
@@ -43,7 +44,7 @@ const onlyThere = `${uses} SELECT DISTINCT u.file AS id FROM uses u JOIN message
 /** Where paper has another size than in the rest of the world, by the time zone. */
 const letters = /^(?:US\/|Canada\/|Pacific\/Honolulu$|America\/(?!Argentina|Araguaina|Asuncion|Bahia|Belem|Boa_Vista|Buenos_Aires|Campo_Grande|Cuiaba|Eirunepe|Fortaleza|Guayaquil|La_Paz|Lima|Maceio|Manaus|Montevideo|Noronha|Porto_|Recife|Rio_Branco|Santarem|Sao_Paulo))/
 
-type Row = { id: string; disk: string; name: string; type: string | null; size: number; has: number; last: number; small_of: string | null; sent: number; created: number; state: "arriving" | "reading" | "ready" | "failed"; problem: string | null; source: Writing | null; first: string | null; maker: string | null }
+type Row = { id: string; disk: string; name: string; type: string | null; size: number; has: number; last: number; small_of: string | null; sent: number; created: number; state: "arriving" | "reading" | "ready" | "failed"; problem: string | null; source: Writing | null; first: string | null; maker: string | null; voice: number; heard: "waits" | "done" | "said" | "none" | "failed" | null; through: number | null; language: string | null; words: string | null; unheard: string | null }
 
 /** A piece that doesn't go on from what is here. `has`: from where the file does. */
 export class Gap extends Refused {
@@ -58,6 +59,13 @@ function named(name: string): string {
   const end = /\.[\p{L}\p{N}]{1,16}$/u.exec(line)?.[0] ?? ""
   return `${letters.slice(0, longestName - end.length - 1).join("")}…${end}`
 }
+
+/** A line of what was said, with when: "[1:05] …" */
+const stamp = ({ at, text }: Line): string => `[${at >= 3600 ? `${Math.floor(at / 3600)}:${String(Math.floor(at / 60) % 60).padStart(2, "0")}` : Math.floor(at / 60)}:${String(at % 60).padStart(2, "0")}] ${text}`
+/** All of it as one text. Some languages have nothing between two sentences. */
+const joined = ({ language = "", lines }: { language?: string; lines: Line[] }): string => lines.map((l) => l.text).join(/^(?:zh|yue|ja|th|lo|km|my)\b/.test(language) ? "" : " ")
+/** What was typed, and then what was said. */
+const added = (text: string, words: string): string => (text.endsWith(words) ? text : text.trim() ? `${text}\n\n${words}` : words)
 
 /** Its first bytes, which are enough to tell sound and video. */
 async function headOf(file: string): Promise<Buffer> {
@@ -93,7 +101,7 @@ async function without(file: string, secrets: string[], signal: AbortSignal): Pr
 }
 
 /** `look`: something changed for a chat that may have waited for it. `changed`: something changed for a person's list of files. */
-export function openKept(server: Server, chats: Chats, long: Long, { now = Date.now, look, changed: tell, sweepEveryMs = 60_000, reading }: { now?: (() => number) | undefined; look(a: Access, chat: string): void; changed(person: string): void; sweepEveryMs?: number | undefined; reading?: Limits | undefined }) {
+export function openKept(server: Server, chats: Chats, long: Long, { now = Date.now, look, changed: tell, sweepEveryMs = 60_000, reading, hearing }: { hearing?: Hearing | undefined; now?: (() => number) | undefined; look(a: Access, chat: string): void; changed(person: string): void; sweepEveryMs?: number | undefined; reading?: Limits | undefined }) {
   const stop = new AbortController(), { signal } = stop
   const everyone = (): Access[] => server.db.prepare("SELECT id, space FROM people").all().map((p) => server.access(p.id as string, p.space as string))
 
@@ -102,7 +110,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   /** What was read from it, beside it. */
   const textAt = (a: Access, disk: string) => `${at(a, disk)}.text`
   function wipe(a: Access, disks: string[]): void {
-    for (const d of disks) for (const file of [at(a, d), textAt(a, d)]) {
+    for (const d of disks) for (const file of [at(a, d), textAt(a, d), `${at(a, d)}.sound`, `${at(a, d)}.stills`]) {
       try { fs.rmSync(file, { force: true, maxRetries: 3, retryDelay: 50 }) } catch (e) { console.error(`A file couldn't be deleted yet: ${(e as NodeJS.ErrnoException).code ?? ""}`) } // the next start does
     }
   }
@@ -115,7 +123,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   const get = (db: Db, id: string): Row => find(db, id) ?? (() => { throw new NotFound() })()
   const shown = (db: Db) => {
     const all = db.prepare(`${uses} SELECT DISTINCT m.chat FROM uses u JOIN messages m ON m.id = u.message WHERE u.file = ? ORDER BY m.created`), versions = db.prepare("SELECT id, name, size, created FROM files WHERE first = ? ORDER BY rowid")
-    return (f: Row): KeptFile => ({ id: f.id, name: f.name, type: f.type, size: f.size, has: f.has, created: f.created, state: stateOf(f, now()), ...(f.problem === null ? {} : { problem: f.problem }), chats: all.all(f.first ?? f.id).map((r) => r.chat as string), ...(f.source === null ? {} : { made: { source: f.source, versions: versions.all(f.first) as NonNullable<KeptFile["made"]>["versions"] } }) })
+    return (f: Row): KeptFile => ({ id: f.id, name: f.name, type: f.type, size: f.size, has: f.has, created: f.created, state: stateOf(f, now()), ...(f.problem === null ? {} : { problem: f.problem }), chats: all.all(f.first ?? f.id).map((r) => r.chat as string), ...(f.source === null ? {} : { made: { source: f.source, versions: versions.all(f.first) as NonNullable<KeptFile["made"]>["versions"] } }), ...(f.words === null ? {} : { words: f.words }), ...heardOf(f) })
   }
   /** The messages that show it are sent to apps again. In a transaction. */
   function showAgain(db: Db, file: string): string[] {
@@ -235,9 +243,12 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         if (media) { // it can be large, and has no text
           const type = await played(at(a, f.disk), media)
           if (!still(db, f)) return
-          wipe(a, transaction(db, () => { db.prepare("UPDATE files SET state = 'ready', type = ? WHERE id = ?").run(type, id); return dropCopies(db, id) }))
-          return changed(a, id)
+          if (f.voice && !isSound(type)) throw new Refused("This isn't a voice message.")
+          wipe(a, transaction(db, () => { db.prepare("UPDATE files SET state = 'ready', type = ?, heard = ? WHERE id = ?").run(type, hearing?.on() ? "waits" : null, id); return dropCopies(db, id) }))
+          changed(a, id)
+          return void listen(a, id)
         }
+        if (f.voice) throw new Refused("This isn't a voice message.")
         const bytes = await fs.promises.readFile(at(a, f.disk)), looks = typeOf(bytes)
         if (f.small_of !== null) return await copied(a, f, f.small_of, looks === "image/jpeg" ? bytes : undefined)
         if (isPicture(looks)) {
@@ -264,6 +275,60 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         fail(a, id, e instanceof Refused ? e.message : "Something went wrong on the server. Add the file again.")
       }
     } finally { if (f && !signal.aborted && !still(chats.open(a), f)) wipe(a, [f.disk]) } // it was deleted meanwhile
+  }
+
+  /** Those that are heard now, or wait for it. */
+  const heeded = new Map<string, AbortController>()
+  /** Has what is said in it written out. A long one takes minutes, and holds up nothing but the messages that it came with. */
+  async function listen(a: Access, id: string, language?: string): Promise<void> {
+    const db = chats.open(a), f = find(db, id), key = `${a.space}/${id}`
+    if (!f || f.heard !== "waits" || !hearing || signal.aborted) return
+    heeded.get(key)?.abort()
+    const mine = new AbortController()
+    heeded.set(key, mine)
+    const here = () => db.isOpen && !signal.aborted && !mine.signal.aborted && still(db, f) && find(db, id)?.heard === "waits"
+    let shownAt = 0
+    try {
+      const said = await hearing.hear(a.person, at(a, f.disk), { language, first: !!f.voice, signal: AbortSignal.any([signal, mine.signal]), look: !isVideo(f.type) || db.prepare("SELECT 1 FROM stills WHERE file = ?").get(id) ? undefined : { to: `${at(a, f.disk)}.stills`, took(all) {
+        if (!here()) return
+        const put = db.prepare("INSERT INTO stills (file, at, wide, high, start, size) VALUES (?, ?, ?, ?, ?, ?)")
+        let start = 0
+        transaction(db, () => { for (const s of all) { put.run(id, s.at, s.wide, s.high, start, s.size); start += s.size } })
+      } }, done(part) {
+        const through = Math.floor(part * 100)
+        if (through < shownAt + 5 || !here()) return
+        shownAt = through
+        db.prepare("UPDATE files SET through = ? WHERE id = ?").run(through, id)
+        changed(a, id)
+      } })
+      if (!here()) return
+      if (!f.voice && said.lines.length) await fs.promises.writeFile(textAt(a, f.disk), `{}\n${said.lines.map((l) => JSON.stringify({ text: `${stamp(l)}\n` })).join("\n")}\n`, { mode: 0o600 })
+      if (!here()) return
+      transaction(db, () => {
+        const was = db.prepare("SELECT words FROM files WHERE id = ?").get(id)!.words as string | null, words = f.voice && said.lines.length ? joined(said) : null
+        // Heard once more, models get it anew.
+        db.prepare("DELETE FROM long WHERE file = ?").run(id)
+        db.prepare("UPDATE message_files SET told = NULL, went = NULL, whole = NULL WHERE file = ?").run(id)
+        db.prepare("UPDATE files SET heard = ?, through = NULL, language = ?, words = ?, unheard = NULL WHERE id = ?").run(said.lines.length ? (f.voice ? "said" : "done") : "none", said.language ?? null, words, id)
+        if (words !== null) speak(db, id, was, words)
+      })
+      changed(a, id)
+      read(a, id)
+    } catch (e) {
+      if (!here()) return
+      if (!(e instanceof Refused)) console.error(`A recording couldn't be heard: ${(e as Error).name} ${(e as Error).message}`)
+      db.prepare("UPDATE files SET heard = 'failed', through = NULL, unheard = ? WHERE id = ?").run(e instanceof Refused ? e.message : "Something went wrong while it was written out.", id)
+      changed(a, id)
+    } finally { if (heeded.get(key) === mine) heeded.delete(key) }
+  }
+  /** What the person said aloud is in their message like what they type. In a transaction. */
+  function speak(db: Db, id: string, was: string | null, words: string): void {
+    const now = (text: string) => (was !== null && text.endsWith(was) ? text.slice(0, -was.length) + words : added(text, words))
+    for (const m of db.prepare("SELECT m.id, m.text, m.chat, x.name FROM message_files x JOIN messages m ON m.id = x.message WHERE x.file = ?").all(id)) {
+      db.prepare("UPDATE messages SET text = ? WHERE id = ?").run(now(m.text as string), m.id!)
+      db.prepare("UPDATE chats SET title = ? WHERE id = ? AND kind = 'session' AND title IN (?, ?)").run(titleOf(words), m.chat!, titleOf(m.name as string), was === null ? "" : titleOf(was))
+    }
+    for (const w of db.prepare("SELECT w.nr, w.text FROM waiting_files x JOIN waiting w ON w.nr = x.waiting WHERE x.file = ? AND w.text IS NOT NULL").all(id)) db.prepare("UPDATE waiting SET text = ? WHERE nr = ?").run(now(w.text as string), w.nr!)
   }
 
   /** By file: the last piece that is being written. Two devices can send the same one at once. */
@@ -357,13 +422,14 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     /** Goes on with what the last stop left. */
     start: () => everyoneBut("Files couldn't be looked through", (a) => {
       const db = chats.open(a), known = new Set(db.prepare("SELECT disk FROM files WHERE state <> 'failed'").all().map((r) => r.disk as string)), there = fs.existsSync(folder(a)) ? fs.readdirSync(folder(a)) : []
-      wipe(a, [...new Set(there.map((n) => n.replace(/\.text$/, "")))].filter((n) => !known.has(n)))
+      wipe(a, [...new Set(there.map((n) => n.replace(/\.(?:text|sound|stills)$/, "")))].filter((n) => !known.has(n)))
       sweep(a)
+      for (const f of db.prepare("SELECT id FROM files WHERE heard = 'waits'").all()) void listen(a, f.id as string)
       for (const f of db.prepare(`SELECT id FROM files f WHERE state = 'reading' OR (state = 'ready' AND ${withText} AND EXISTS (SELECT 1 FROM file_bots b WHERE b.file = f.id AND NOT EXISTS (SELECT 1 FROM long WHERE file = f.id AND bot = b.bot AND whole = 1)))`).all()) read(a, f.id as string)
       for (const c of chatsToLookAt(db)) look(a, c)
     }),
     /** The app makes the ID, so that asking again begins nothing new. `smallOf`: the picture that this is the copy of. */
-    begin(a: Access, id: string, name: string, size: number, smallOf: string | null = null): KeptFile {
+    begin(a: Access, id: string, name: string, size: number, smallOf: string | null = null, voice = false): KeptFile {
       const db = chats.open(a), of = smallOf === null ? undefined : get(db, smallOf), as = of?.name ?? named(name)
       if (size < 1) throw new Refused("This file is empty.")
       const most = largest().bytes
@@ -384,7 +450,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         }
         const limit = of ? null : limitOf(a.person)
         if (limit !== null && usedBy(db) + size > limit) throw new Refused("There is no room for this file. Delete some of your files, or ask the owner of this Fenir for more room.")
-        db.prepare("INSERT INTO files (id, disk, name, size, last, created, small_of, state) VALUES (?, ?, ?, ?, ?, ?, ?, 'arriving')").run(id, randomUUID(), as, size, now(), now(), smallOf)
+        db.prepare("INSERT INTO files (id, disk, name, size, last, created, small_of, voice, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'arriving')").run(id, randomUUID(), as, size, now(), now(), smallOf, Number(voice))
         return true
       })
       wipe(a, old)
@@ -422,6 +488,25 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       return shown(db)(any(db, id)!)
     }),
     get(a: Access, id: string): KeptFile { const db = chats.open(a); return shown(db)(get(db, id)) },
+    /** Hears it once more, as this language if they say so. Null: nobody goes on listening, and what waits goes on without it. */
+    hearAgain(a: Access, id: string, language: string | null | undefined): KeptFile {
+      const db = chats.open(a), f = get(db, id)
+      if (f.state !== "ready" || !isMedia(f.type)) throw new Refused("There is nothing to hear in this file.")
+      if (language === null) {
+        if (f.heard === "waits") { heeded.get(`${a.space}/${id}`)?.abort(); db.prepare("UPDATE files SET heard = 'failed', through = NULL, unheard = 'You went on without it.' WHERE id = ?").run(id); changed(a, id) }
+        return shown(db)(get(db, id))
+      }
+      if (!hearing?.on()) throw new Refused("Hearing is turned off on this Fenir.")
+      if (language !== undefined && !hearing.knows(language)) throw new Refused("Fenir doesn't know this language.")
+      db.prepare("UPDATE files SET heard = 'waits', through = NULL, unheard = NULL WHERE id = ?").run(id)
+      changed(a, id)
+      void listen(a, id, language)
+      return shown(db)(get(db, id))
+    },
+    /** What a person wrote, with what they said aloud in these files, as far as it is known. */
+    withWords: (db: Db, ids: string[], text: string): string => ids.reduce((t, id) => { const f = find(db, id); return f?.words ? added(t, f.words) : t }, text),
+    /** Whether a person made all of these themselves, by speaking. */
+    ownVoice: (db: Db, ids: string[]): boolean => ids.every((id) => find(db, id)?.voice === 1),
     /** Where its bytes are, once all are there. `type`: what a browser is told that it is. */
     content(a: Access, id: string): { file: string; name: string; size: number; type: string } {
       const f = get(chats.open(a), id)
@@ -457,6 +542,12 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (f.source === null) throw new NotFound()
       const text = Array.from(linesOf(textAt(a, f.disk)), (l) => l.text).join("")
       return { source: f.source, text, ...(f.source === "table" ? { sheets: showsTable(text, kindOf(f.name).built) } : {}) }
+    },
+    /** What was heard in a recording, a line for each time. */
+    said(a: Access, id: string): string {
+      const f = get(chats.open(a), id)
+      if (f.heard !== "done" && f.heard !== "said") throw new NotFound()
+      return f.words ?? Array.from(linesOf(textAt(a, f.disk)), (l) => l.text).join("").trimEnd()
     },
     /** Makes a file out of what a bot wrote in the answer that is being written in this chat. Gives what the bot is told. `replaces`: one that it made before, by its code or its name. */
     async make(a: Access, chat: string, { name, content, replaces }: { name: string; content: string; replaces?: string }, stopped: AbortSignal): Promise<string> {

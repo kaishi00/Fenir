@@ -93,6 +93,10 @@
 .steps { display: grid; gap: 18px; margin: 0; padding-inline-start: 20px; }
 .steps li { display: grid; gap: 10px; justify-items: start; }
 .steps .field { width: 100%; }
+.speaks { display: flex; flex-wrap: wrap; gap: 6px; }
+.speaks li { display: flex; align-items: center; min-height: 40px; padding-inline: 14px 6px; border-radius: calc(11px * var(--k)); background: var(--raised-more); }
+.speaks li:not(:has(button)) { padding-inline-end: 14px; }
+.speaks + .input { justify-self: start; width: auto; max-width: 100%; font: inherit; }
 .turn { display: flex; align-items: start; justify-content: space-between; gap: 20px; }
 .turn > div { max-width: 62ch; }
 .telling { display: grid; gap: 16px; }

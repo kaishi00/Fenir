@@ -23,6 +23,7 @@ import { openLong, type Long } from "./long/store.ts"
 import { makeTool } from "./made/tool.ts"
 import { openAsks, type AsksOpen } from "./memory/asks.ts"
 import { openBoundary, type Boundary, type OtherMemory } from "./memory/boundary.ts"
+import { openHearing, type Hearing, type Options as HearingOptions } from "./heard/hearing.ts"
 import type { Keeper } from "./newer/keeper.ts"
 import { openMeaning, type Meaning, type Options as MeaningOptions } from "./memory/meaning.ts"
 import { openMemory } from "./memory/store.ts"
@@ -75,7 +76,7 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; jobs: Jobs; browser: BrowserOf; views: Views; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; schedules: Schedules; follows: FollowUps; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; long: Long; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; phones: Phones; web: WebSettings; pages: Pages; newer: Keeper | undefined
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; schedules: Schedules; follows: FollowUps; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; hearing: Hearing; long: Long; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; phones: Phones; web: WebSettings; pages: Pages; newer: Keeper | undefined
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -134,7 +135,7 @@ async function read(req: http.IncomingMessage, { largest, as }: Route): Promise<
 }
 
 /** `words`: a folder with a file for each language, if not the server's own. `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `relayAt`: relays for iPhones that may be used although they have no HTTPS. `tools`: what a bot can do in a chat, made of what comes with the server, and of the long texts there. `otherMemory`: what a person's bots remember with in place of Fenir's own memory. `openAt`: an address and port that a bot may open although it is at home, which only a test's code gives. `newer`: what looks after updates, if this Fenir is a release. `parallelAt`: where Parallel is, if not at its own address. */
-export function serve(server: Server, o: { words?: string; goneAfterMs?: number; web?: string; people?: People; vm?: Pick<Vm, "onSay">; runnerAsks?: RunnerAsks; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long, approvals: Approvals) => Tool[]; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; newer?: Keeper } = {}): http.Server {
+export function serve(server: Server, o: { words?: string; goneAfterMs?: number; web?: string; people?: People; vm?: Pick<Vm, "onSay">; runnerAsks?: RunnerAsks; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long, approvals: Approvals) => Tool[]; meaning?: MeaningOptions; hearing?: HearingOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; newer?: Keeper } = {}): http.Server {
   const words = openWords(o.words)
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, { ...o, save: (a, x) => long.save(a, x), home: () => onWeb.home(), changed: (space) => chats.saved(space) }), runnerAsks = o.runnerAsks ?? openRunnerAsks(server), chatgpt = openChatGPT(server), claude = openClaude(server, o.claude)
@@ -170,7 +171,8 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
   }, asksOf(chats, models, tools), o)
-  const kept: Kept = openKept(server, chats, long, { now: o.now, look: (a, chat) => answers.look(a, chat), changed: (person) => updates.tell("files", person), sweepEveryMs: o.sweepEveryMs })
+  const hearing = openHearing(server, o.hearing, () => updates.tell("files"))
+  const kept: Kept = openKept(server, chats, long, { hearing, now: o.now, look: (a, chat) => answers.look(a, chat), changed: (person) => updates.tell("files", person), sweepEveryMs: o.sweepEveryMs })
   const answers: Answers = openAnswers(chats, models, updates, reader, tasks, o.now, tools, memory, kept)
   answers.use({ late: (a, chat) => approvals.withdrawLate(a, chat), now: (a, chat) => approvals.withdraw(a, chat) })
   const pins = openPins(server, updates.say)
@@ -203,7 +205,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, runnerAsks, jobs, browser, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, schedules, follows, reader, memory, asks, approvals, kept, long, skills, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, runnerAsks, jobs, browser, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, schedules, follows, reader, memory, asks, approvals, kept, hearing, long, skills, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined, range: req.headers.range,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),
@@ -241,6 +243,6 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   })
   const lookUps = openLookUps(server, chats, models, { ...o, counted: tasks.next })
   web.on("listening", () => { void notices.start(); void schedules.start(); void tasks.resume(); void reader.start(); void kept.start() })
-  web.on("close", () => { views.close(); runnerAsks.close(); schedules.close(); notices.close(); lookUps.close(); tasks.close(); kept.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
+  web.on("close", () => { views.close(); runnerAsks.close(); schedules.close(); notices.close(); lookUps.close(); tasks.close(); kept.close(); void hearing.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
   return web
 }

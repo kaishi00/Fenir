@@ -1,0 +1,81 @@
+// Takes the sound out of a recording, or stills out of a video, in a process of its own that hearing.ts starts. It is a stranger's file, and the
+// decoder is large, so this process can read that one file, write that one result, and nothing else.
+import fs from "node:fs"
+import { pathToFileURL } from "node:url"
+
+/** `decoder`: FFmpeg for WebAssembly, its two files. `to`: gets the sound, 16,000 numbers of two bytes for each second, or the stills, one JPEG after the other. */
+export type Opens = { decoder: { code: string; program: string }; from: string; to: string } & ({ /** From here on, and no more than so much. */ start: number; seconds: number } | { stills: { /** The longer side of one. */ side: number; /** How many points all of them have together. */ points: number } })
+/** One of them. `at`: in seconds. `size`: its bytes. */
+export type Still = { at: number; wide: number; high: number; size: number }
+
+type Node = { stream_ops: object; usedBytes: number }
+type Place = { position: number }
+type Decoder = {
+  FS: { createFile(folder: string, name: string, o: object, read: boolean, write: boolean): Node; readFile(name: string): Uint8Array; unlink(name: string): void }
+  setLogger(f: (line: { message: string }) => void): void
+  exec(...args: string[]): number
+}
+const o = JSON.parse(process.argv[2]!) as Opens
+// While it loads, the decoder asks Node for the numbers of the file system by an old way that is closed in here.
+Object.assign(process, { binding: () => ({ fs: fs.constants }) })
+const { default: make } = await import(pathToFileURL(o.decoder.code).href) as { default(o: object): Promise<Decoder> }
+const decoder = await make({ wasmBinary: fs.readFileSync(o.decoder.program), print: () => {}, printErr: () => {} })
+
+/** A file of this computer as one of the decoder's. It is read and written as it goes, so a large one takes no memory. */
+function lend(name: string, file: number): void {
+  const n = decoder.FS.createFile("/", name, {}, true, true), size = () => fs.fstatSync(file).size
+  Object.defineProperty(n, "usedBytes", { get: size, set: () => {} })
+  n.stream_ops = {
+    ...n.stream_ops,
+    read: (_: Place, into: Uint8Array, at: number, length: number, from: number) => fs.readSync(file, into, at, length, from),
+    write: (_: Place, from: Uint8Array, at: number, length: number, to: number) => fs.writeSync(file, from, at, length, to),
+    llseek: (s: Place, by: number, whence: number) => (whence === 1 ? s.position : whence === 2 ? size() : 0) + by,
+  }
+}
+let heard: (message: string) => void = () => {}
+decoder.setLogger(({ message }) => heard(message))
+const say = (x: object): void => { process.stdout.write(`${JSON.stringify(x)}\n`) }
+const inside = fs.openSync(o.from, "r"), out = fs.openSync(o.to, "w", 0o600)
+lend("in", inside)
+
+function sound(start: number, seconds: number): void {
+  let silent = false, long: number | undefined
+  heard = (m) => { if (/does not contain any stream|matches no streams/.test(m)) silent = true; const t = /Duration: (\d+):(\d+):([\d.]+)/.exec(m); if (t) long ??= Number(t[1]) * 3600 + Number(t[2]) * 60 + Number(t[3]) }
+  lend("out", out)
+  const status = decoder.exec("-nostdin", ...(start ? ["-ss", String(start)] : []), "-i", "/in", "-map", "0:a:0", "-t", String(seconds), "-ac", "1", "-ar", "16000", "-f", "s16le", "-y", "/out")
+  // A video without sound isn't broken.
+  say(status === 0 ? { ok: true, long } : silent ? { silent } : { ok: false })
+}
+
+/** One a second as far as there is room, and spread evenly over a longer one. */
+function stills({ side, points }: { side: number; points: number }): void {
+  const seconds = (m: string, of: RegExp) => { const t = of.exec(m); return t ? Number(t[1]) * 3600 + Number(t[2]) * 60 + Number(t[3]) : undefined }
+  /** One picture of that moment. False: there is none. */
+  function still(at: number): Still | false {
+    let size: [number, number] | undefined
+    heard = (m) => { const s = /Video: mjpeg.*?, (\d+)x(\d+)/.exec(m); if (s) size = [Number(s[1]), Number(s[2])] }
+    const box = `scale='if(gte(iw,ih),min(${side},iw),-2)':'if(gte(iw,ih),-2,min(${side},ih))'`
+    if (decoder.exec("-nostdin", "-ss", at.toFixed(2), "-i", "/in", "-map", "0:v:0", "-frames:v", "1", "-vf", box, "-pix_fmt", "yuvj420p", "-q:v", "5", "-f", "mjpeg", "-y", "/still") !== 0 || !size) return false
+    const data = decoder.FS.readFile("/still")
+    decoder.FS.unlink("/still")
+    if (!data.length) return false
+    fs.writeSync(out, data)
+    return { at, wide: size[0], high: size[1], size: data.length }
+  }
+  let long: number | undefined
+  heard = (m) => { long ??= seconds(m, /Duration: (\d+):(\d+):([\d.]+)/) }
+  decoder.exec("-nostdin", "-i", "/in")
+  if (!long) { // what a browser recorded doesn't say it
+    heard = (m) => { long = seconds(m, /time=(\d+):(\d+):([\d.]+)/) ?? long }
+    decoder.exec("-nostdin", "-i", "/in", "-map", "0:v:0", "-c", "copy", "-f", "null", "-")
+  }
+  const all = long || 1, first = still(Math.min(0.5, all / 2))
+  if (!first) { say({ ok: false }); return }
+  // The first says how large they are, and so how many fit.
+  const most = Math.max(1, Math.floor(points / (first.wide * first.high))), n = Math.min(most, Math.max(1, Math.round(all)))
+  say(first)
+  for (let i = 1; i < n; i++) { const s = still(((i + 0.5) * all) / n); if (s) say(s) }
+  say({ ok: true })
+}
+if ("stills" in o) stills(o.stills); else sound(o.start, o.seconds)
+process.stdout.write("", () => process.exit(0))

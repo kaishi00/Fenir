@@ -77,6 +77,8 @@ CREATE UNIQUE INDEX people_owner ON people (role) WHERE role = 'owner';
   { name: "runners-household", sql: `
 CREATE UNIQUE INDEX runners_household ON runners (kind) WHERE kind = 'household';
 ` },
+  // The languages that a person speaks in recordings, as a list of codes.
+  { name: "speaks", sql: "CREATE TABLE speaks (person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE, languages TEXT NOT NULL) STRICT;" },
 ]
 
 /** Each space.db */
@@ -833,4 +835,18 @@ CREATE TABLE bot_picture_changes (bot TEXT NOT NULL REFERENCES bots ON DELETE CA
 ` },
   // From here on the `type` of a file can be of sound or video, which has no text. An older Fenir would look for one.
   { name: "sound-and-video", sql: "" },
+  // `heard`: what is said in a recording. 'waits': it is still being written out, `through` of 100. 'done': bots read it like any file's text.
+  // 'said': it was the person speaking, and `words` are in their message. 'none': nobody speaks. 'failed': `unheard` says why. Null: nobody listens.
+  { name: "heard", sql: `
+ALTER TABLE files ADD COLUMN voice INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE files ADD COLUMN heard TEXT CHECK (heard IN ('waits', 'done', 'said', 'none', 'failed'));
+ALTER TABLE files ADD COLUMN through INTEGER;
+ALTER TABLE files ADD COLUMN language TEXT;
+ALTER TABLE files ADD COLUMN words TEXT;
+ALTER TABLE files ADD COLUMN unheard TEXT;
+` },
+  // Pictures out of a video, for models. `at`: the moment, in seconds. They stand one after the other in a file beside it, from byte `start` on.
+  { name: "stills", sql: `
+CREATE TABLE stills (file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, at REAL NOT NULL, wide INTEGER NOT NULL, high INTEGER NOT NULL, start INTEGER NOT NULL, size INTEGER NOT NULL, PRIMARY KEY (file, at)) STRICT;
+` },
 ]
