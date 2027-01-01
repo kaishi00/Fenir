@@ -1,4 +1,4 @@
-import { button, expect, password, problem, secret, settings, signIn, test } from "./app.ts"
+import { button, expect, password, problem, secret, settings, signIn, test, signOut } from "./app.ts"
 
 test("a new server is set up with its code, and then its owner is in", { tag: "@account.sign-in" }, async ({ page, open }) => {
   const server = await open("set-up")
@@ -98,7 +98,7 @@ test("who was here is in the first picture when Fenir opens again, however slow 
 test("signing out leaves only the name behind", { tag: "@account.end-session" }, async ({ page, open }) => {
   await open("sign-in", { after: "PUT /v1/me/password", signedIn: true })
   await settings(page).click()
-  await button(page, "Sign out").click()
+  await signOut(page)
   await expect(page.getByRole("heading", { name: "Who’s here?" })).toBeVisible()
   expect(await page.evaluate(() => Object.entries(localStorage))).toEqual([["fenir.names", '["Ana"]']])
   expect(new URL(page.url()).pathname).toBe("/")
@@ -113,7 +113,7 @@ test("signing out without a connection doesn't claim that it happened", async ({
   const server = await open("sign-in", { after: "PUT /v1/me/password", signedIn: true })
   await settings(page).click()
   server.down = true
-  await button(page, "Sign out").click()
+  await signOut(page)
   await expect(problem(page)).toContainText("Whether you’re signed out isn’t known yet")
 })
 
@@ -133,7 +133,7 @@ test("another tab of the same browser follows when someone else comes in", async
   await other.goto(server.url)
   await expect(other.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
   await settings(page).click()
-  await button(page, "Sign out").click()
+  await signOut(page)
   await expect(other.getByRole("heading", { name: "Who’s here?" })).toBeVisible()
 })
 
@@ -235,7 +235,7 @@ test("signing out counts when only the answer to it was lost", async ({ page, op
   const server = await open("sign-in", { after: "PUT /v1/me/password", signedIn: true })
   await settings(page).click()
   server.lost = ["DELETE /v1/sign-in"]
-  await button(page, "Sign out").click()
+  await signOut(page)
   await expect(page.getByRole("heading", { name: "Who’s here?" })).toBeVisible()
 })
 
