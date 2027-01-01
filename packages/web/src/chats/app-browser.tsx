@@ -28,7 +28,7 @@ function placeOf(e: HTMLElement | null): { x: number; y: number; width: number; 
 }
 
 export function AppBrowser({ app, chat, bot }: { app: App; chat: string; bot: Bot }) {
-  const [now, set] = useState<Told>({ chat }), [again, setAgain] = useState(0), [ends, setEnds] = useState<number>(), frame = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null)
+  const [now, set] = useState<Told>({ chat }), [again, setAgain] = useState(0), [ends, setEnds] = useState<number>(), [trouble, setTrouble] = useState(false), frame = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null)
   useEffect(() => {
     set({ chat })
     const off = app.onBrowser((t) => {
@@ -48,12 +48,13 @@ export function AppBrowser({ app, chat, bot }: { app: App; chat: string; bot: Bo
   }, [app])
   const s = now.stand, who = !s ? "" : s.paused ? "paused" : s.turn === "bot" ? "bot" : s.waits ? "soon" : "person", was = useRef(who)
   useLayoutEffect(() => { if (was.current !== who) { was.current = who; rise(bar.current) } }, [who])
-  const act = (input: object) => void app.browser({ do: "input", input }), turn = (to: "bot" | "person") => void app.browser({ do: "turn", turn: to })
+  /** Says what didn't count, until the next thing that does. */
+  const ask = (what: object) => void app.browser(what).then((done) => setTrouble(done === false), () => setTrouble(true)), act = (input: object) => ask({ do: "input", input }), turn = (to: "bot" | "person") => ask({ do: "turn", turn: to })
   if (now.problem) return <div className="browser"><p role="alert"><b>{say("There’s nothing to see.")}</b> <span className="muted">{now.problem}</span></p><div><button type="button" className="button" onClick={() => setAgain((n) => n + 1)}>{say("Try again")}</button></div></div>
   // Until it can come here it is seen where it is.
   if (now.away) return <div className="browser"><p className="small muted">{say("{name} is in the middle of something, so its browser comes here once it’s done. Until then you see pictures of it.", { name: bot.name })}</p><BotBrowser chat={chat} bot={bot} /></div>
   return <div className="browser real">
-    {!!s?.tabs && <div className="page-tabs" role="group" aria-label={say("Tabs", "pages that are open in a browser")}>
+    {s && <div className="page-tabs" role="group" aria-label={say("Tabs", "pages that are open in a browser")}>
       {s.all.map((t, i) => <div key={i} className="page-tab" data-on={i + 1 === s.tab || undefined}>
         <button type="button" className="cut" aria-current={i + 1 === s.tab || undefined} title={t.title || t.address} onClick={() => act({ do: "tab", tab: i + 1 })}>{t.title || siteOf(t.address)}</button>
         <button type="button" className="tool" title={say("Close this tab")} onClick={() => act({ do: "close", tab: i + 1 })}><Icon name="close" /><span className="unseen">{say("Close {title}", { title: t.title || siteOf(t.address) })}</span></button></div>)}
@@ -71,6 +72,7 @@ export function AppBrowser({ app, chat, bot }: { app: App; chat: string; bot: Bo
         {who === "soon" && <button type="button" className="button" onClick={() => turn("bot")}>{say("Go on now")}</button>}
         <button type="button" className="button first" onClick={() => turn(s.paused ? "bot" : "person")}>{s.paused ? say("Let {name} go on", { name: bot.name }) : say("Pause", "a bot that uses the browser")}</button></div>
     </div>}
+    <p className="problem small" role="alert">{trouble && say("That didn’t work. Look at the page and try again.")}</p>
   </div>
 }
 

@@ -5,7 +5,7 @@ import { describe, test } from "node:test"
 import type { Stand } from "../src/pages.ts"
 import { inApp, linux, person, ref, until } from "./rig.ts"
 
-const one = { "/": `<title>Shop</title><h1>Shop</h1><p>For walnut42</p><button onclick="fetch('/clicked')">Buy</button>`, "/two": "<title>Two</title><h1>Two</h1>" }
+const one = { "/": `<title>Shop</title><h1>Shop</h1><p>For walnut42</p><button onclick="fetch('/clicked')">Buy</button>`, "/two": "<title>Two</title><h1>Two</h1>", "/asks": `<body style="margin:0"><button style="width:200px;height:200px" onclick="this.textContent = confirm('Sure?') ? 'Yes' : 'No'">Ask</button>` }
 const at = "http://site.test/"
 
 describe("one browser for both", { skip: !linux && !inApp, timeout: 60_000, concurrency: 2, tags: ["browser.shared"] }, () => {
@@ -58,6 +58,29 @@ describe("one browser for both", { skip: !linux && !inApp, timeout: 60_000, conc
     // And a touch after that is only a touch again.
     await b.touch("nova", "c1", { press: true })
     assert.match((await b.act("nova", "c1", { do: "read" })).page!.text, /Shop/)
+  })
+
+  test("what a page asks them waits for their answer, also when the bot would go on by now", async (t) => {
+    const { b, d, told, buy } = await both(t, 300)
+    await b.act("nova", "c1", { do: "open", address: `${at}asks`, page: d.page!.number })
+    await b.touch("nova", "c1", { press: true })
+    await b.input("nova", "c1", { do: "down", x: 20, y: 20 })
+    await b.input("nova", "c1", { do: "up", x: 20, y: 20 })
+    await until("the question", () => told.at(-1)!.asks === "Sure?")
+    const waiting = buy()
+    await pause(1200)
+    assert.deepEqual([told.at(-1)!.asks, told.at(-1)!.turn], ["Sure?", "person"])
+    assert.equal(await b.input("nova", "c1", { do: "answer", yes: true }), true)
+    await b.handBack("nova", "c1")
+    assert.match((await waiting).page!.text, /Yes/)
+  })
+
+  test("whoever does something in the last moment keeps it", async (t) => {
+    const { b, told, buy } = await both(t, 400)
+    await b.touch("nova", "c1", { press: true })
+    const waiting = buy()
+    for (let i = 0; i < 12; i++) { await pause(i % 2 ? 399 : 380); await b.touch("nova", "c1", { press: true }); assert.equal(b.turn("nova", "c1"), "person"); await pause(30); assert.equal(told.at(-1)!.turn, "person", `after touch ${i}`) }
+    await waiting
   })
 
   test("the bot never reads what they typed or pasted", { tags: ["browser.secrets"] }, async (t) => {

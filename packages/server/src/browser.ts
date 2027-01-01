@@ -63,7 +63,6 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
   const isHere = (a: Access) => commands.platform(a) === "linux"
   function bring(a: Access, bot: string, app: string): void {
     inApp.set(keyOf(a, bot), app)
-    apps.getOrInsertComputed(a.space, () => new Set()).add(app)
     void cleanApp(a, app).catch(() => {})
   }
   const toApp = (a: Access, app: string, what: object, how: Parameters<RunnerAsks["ask"]>[4] = {}) => appAsks!.ask(a, app, "browser", { ...what, home: home() }, how)
@@ -86,16 +85,19 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
   /** It can have a profile from now on, whoever used it, and that goes when the bot is deleted. */
   function uses(a: Access, chat: string): string {
     const bot = botOf(a, chat)
-    chats.open(a).prepare("UPDATE bots SET browsed = 1 WHERE browsed = 0 AND id = ?").run(bot)
+    known(a, bot)
     return bot
   }
+  const known = (a: Access, bot: string) => chats.open(a).prepare("UPDATE bots SET browsed = 1 WHERE browsed = 0 AND id = ?").run(bot)
+  const busy = (a: Access, bot: string) => doing.getOrInsertComputed(keyOf(a, bot), () => ({ now: 0, last: 0 }))
   async function ask(a: Access, what: { bot: string; do: string; [more: string]: unknown }, how: Parameters<RunnerAsks["ask"]>[4] = {}): Promise<unknown> {
     const app = appOf(a, what.bot)
     if (app !== undefined) return toApp(a, app, what, how)
-    const runner = await reach(a, how.signal), later = appOf(a, what.bot)
+    const runner = await reach(a, how.signal)
+    await tidy(a, runner)
+    const later = appOf(a, what.bot)
     if (later !== undefined) return toApp(a, later, what, how) // it moved while that computer started
     used.add(a.space)
-    await tidy(a, runner)
     return send(a, runner, what, how)
   }
 
@@ -113,13 +115,11 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
       for (const chat of its) if (!db.prepare("SELECT 1 FROM chats WHERE id = ?").get(chat)) await to({ do: "dropChat", bot, chat })
     }
   }
-  /** The apps that had a browser of this space's, which keep its profile. */
-  const apps = new Map<string, Set<string>>()
   const cleanApp = (a: Access, app: string) => clean(a, (what) => toApp(a, app, what, { most: 1 << 22 }))
   /** A bot or a chat of theirs was deleted. `start`: also if the computer that browsers run on has to be started for it. Otherwise, or if it can't be, it is done before the browser is next used. */
   function gone(a: Access, start = false): void {
     tidied.delete(a.space)
-    for (const app of apps.get(a.space) ?? []) if (appAsks?.connected(app)) cleanApp(a, app).catch(() => {}) // one that isn't is cleaned when it is next used
+    for (const app of appAsks?.of(a.space) ?? []) cleanApp(a, app).catch(() => {}) // one that isn't is cleaned when it is next used
     void (async () => {
       if (start || used.has(a.space)) await tidy(a, await reach(a))
     })().catch(() => {})
@@ -128,7 +128,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
   return {
     /** Throws Refused if there is no browser for this person, and OutcomeUnknown if nobody knows what happened. `queued`: told when it waits because as many browsers run already as may, and when it doesn't anymore. */
     act: async (a: Access, chat: string, act: Act, signal?: AbortSignal, queued?: (is: boolean) => void): Promise<Done> => {
-      const bot = uses(a, chat), d = doing.getOrInsertComputed(keyOf(a, bot), () => ({ now: 0, last: 0 }))
+      const bot = uses(a, chat), d = busy(a, bot)
       d.now++
       try { return parseDone(await ask(a, { do: "act", bot, chat, act }, { signal, part: (p) => queued?.(object(p, "part").queued === true), most: act.do === "look" ? mostPicture : mostText })) } finally { d.now--; d.last = now() }
     },
@@ -140,6 +140,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
       if (was === app) return true
       if (d && (d.now > 0 || now() - d.last < thinksMs)) return false
       bring(a, bot, app)
+      known(a, bot) // the person can sign in there without Fenir hearing of it
       // Where it was it ends, so that there is never more than one.
       if (was !== undefined) await toApp(a, was, { do: "rest", bot }).catch(() => {})
       else if (used.has(a.space)) await reach(a).then((runner) => send(a, runner, { do: "rest", bot }, {})).catch(() => {})
@@ -161,7 +162,11 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
       for (let from = 0; from === 0 || from < data.length; from += pieceBytes) await ask(a, { do: "give", bot: botOf(a, chat), chat, file: { ...file, size: data.length }, from, data: data.toString("base64", from, from + pieceBytes) }, { signal })
     },
     /** Keeps it from being stopped until `signal`, while the person is asked something. If that can't be, it can stop as at any other time. */
-    hold: (a: Access, chat: string, signal: AbortSignal): void => { ask(a, { do: "hold", bot: botOf(a, chat), chat }, { signal }).catch(() => {}) },
+    hold: (a: Access, chat: string, signal: AbortSignal): void => {
+      const bot = botOf(a, chat), d = busy(a, bot)
+      d.now++ // nor does it move
+      ask(a, { do: "hold", bot, chat }, { signal }).catch(() => {}).finally(() => { d.now--; d.last = now() })
+    },
     /** The person has it from now on, and nothing of the bot's goes on. */
     takeOver: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "takeOver", bot: uses(a, chat), chat }) },
     handBack: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "handBack", bot: botOf(a, chat), chat }) },

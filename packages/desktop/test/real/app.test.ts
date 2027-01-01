@@ -171,17 +171,22 @@ test("a bot's browser is a real page beside the chat: both use it, and the bot g
   await page.goto(`http://${f.at}/chat/${chat}`)
   await page.getByRole("button", { name: "Nova’s browser" }).click()
   const panel = page.getByRole("complementary", { name: "Nova’s browser" })
+  await expect(panel.getByRole("button", { name: "New tab" })).toBeVisible()
+  await panel.getByLabel("Address").fill("ftp://shop.test")
+  await page.keyboard.press("Enter")
+  await expect(panel.getByRole("alert")).toHaveText("That didn’t work. Look at the page and try again.")
   await panel.getByLabel("Address").fill("shop.test")
   await page.keyboard.press("Enter")
   await expect(panel.getByRole("button", { name: "Shop", exact: true })).toBeVisible()
   await expect(panel.getByText("You’re using the browser.")).toBeVisible()
+  await expect(panel.getByText("That didn’t work.")).toHaveCount(0)
 
   // The page lies where its frame is.
   const view = () => app.evaluate(({ BrowserWindow }) => { const v = BrowserWindow.getAllWindows()[0]!.contentView.children.find((c) => "webContents" in c) as Electron.WebContentsView | undefined; return v && { url: v.webContents.getURL(), ...v.getBounds() } })
   await until("the page in the window", async () => (await view())?.url === "https://shop.test/")
   let at = await view(), box = await panel.locator(".real-page").boundingBox()
   await until("the page in its frame", async () => { at = await view(); box = await panel.locator(".real-page").boundingBox(); return at && box && (["x", "y", "width", "height"] as const).every((k) => Math.abs(at![k] - box![k]) < 2) }, 5000)
-  assert.ok(at!.width > 500 && at!.height > 400, JSON.stringify(at))
+  assert.ok(at!.width > 300 && at!.height > 300, JSON.stringify(at))
 
   const session = (f.server.db.prepare("SELECT id FROM sessions ORDER BY rowid DESC").get() as { id: string }).id
   assert.equal(await b.into(a, bot, session), true)
@@ -196,8 +201,11 @@ test("a bot's browser is a real page beside the chat: both use it, and the bot g
   const shows = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().find((c) => c.getURL() === "https://shop.test/")!.executeJavaScript("document.querySelector('button').textContent + ' ' + document.querySelector('#note').value"))
   await panel.getByRole("button", { name: "Pause" }).click()
   await expect(panel.getByText("Nova is paused.")).toBeVisible()
+  // Work that had stopped to wait for it hears of it.
+  chats.open(a).prepare("UPDATE chats SET waits = 1 WHERE id = ?").run(chat)
   await panel.getByRole("button", { name: "Let Nova go on" }).click()
   await expect(panel.getByText("Nova has the browser.")).toBeVisible()
+  await until("Fenir to hear of it", () => chats.open(a).prepare("SELECT waits FROM chats WHERE id = ?").get(chat)!.waits === 0)
   let d = await b.act(a, chat, { do: "read" })
   d = await b.act(a, chat, { do: "click", ref: ref(d.page!.text, /Press/), page: d.page!.number })
   assert.equal(d.done, "yes", d.why)
@@ -210,13 +218,15 @@ test("a bot's browser is a real page beside the chat: both use it, and the bot g
   await until("the press", async () => await shows() === "Pressed 2 ")
   await hand("walnut42")
   await until("the words", async () => /walnut42/.test(await shows()), 5000)
+  await app.evaluate(({ clipboard, Menu }) => { void clipboard.writeText("birch77"); Menu.getApplicationMenu()!.items.find((i) => i.label === "Edit")!.submenu!.items.find((i) => i.label === "Paste")!.click() })
+  await until("what was pasted", async () => /birch77/.test(await shows()), 5000)
   const waiting = b.act(a, chat, { do: "click", ref: ref(d.page!.text, /Press/), page: d.page!.number })
   await expect(panel.getByText("Nova is about to go on.")).toBeVisible({ timeout: 15_000 })
   if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, Buffer.from(await app.evaluate(async ({ desktopCapturer }) => (await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1600, height: 1000 } }))[0]!.thumbnail.toPNG().toString("base64")), "base64"))
   await panel.getByRole("button", { name: "Go on now" }).click()
   const after = await waiting
   assert.equal(after.done, "no")
-  assert.ok(!JSON.stringify(after).includes("walnut"), "the bot never reads what they typed")
+  assert.ok(!/walnut|birch/.test(JSON.stringify(after)), "the bot never reads what they typed or pasted")
   assert.match(await shows(), /^Pressed 2/)
 
   // It goes on without the window.

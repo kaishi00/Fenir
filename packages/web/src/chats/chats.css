@@ -461,7 +461,7 @@
 .real .screen { min-height: 120px; }
 .real-page { display: grid; min-width: 0; border-radius: calc(11px * var(--k)); background: var(--raised); }
 .real-page p { display: grid; place-items: center; padding: 24px; text-align: center; text-wrap: balance; }
-.page-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.page-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .page-tabs > .tool { flex: none; }
 .page-tab { flex: 0 1 200px; display: flex; align-items: center; min-width: 52px; height: 36px; padding-inline-start: 12px; border-radius: calc(10px * var(--k)); color: var(--muted); transition: background-color 0.18s, color 0.18s; }
 .page-tab[data-on] { background: var(--raised); color: var(--ink); }

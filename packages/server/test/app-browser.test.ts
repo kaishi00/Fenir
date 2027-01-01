@@ -37,13 +37,13 @@ async function home(t: TestContext) {
   }
   // Fenir's own computer, which notes what it is asked.
   const chats = openChats(server), clock = { now: Date.now(), system: "linux" }, own: any[] = []
-  const runnerAsks = { connected: () => true, ask: async (_a: unknown, _r: string, _to: string, what: any) => { own.push(what); return what.do === "kept" ? [] : what.do === "act" ? { done: "yes", page } : null } }
+  const runnerAsks = { connected: () => true, ask: async (_a: unknown, _r: string, _to: string, what: any, _how?: any): Promise<any> => { own.push(what); return what.do === "kept" ? [] : what.do === "act" ? { done: "yes", page } : null } }
   const browser = openBrowser(chats, { ready: () => "own", preparing: () => undefined, platform: () => clock.system }, runnerAsks, () => [], appAsks, () => clock.now)
   async function of(secret: string) {
     const me = (await call(secret, "GET", "/v1/me")).body, a = server.access(me.person, me.space), bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id
     return { secret, me, a, bot, chat: chats.make(a, randomUUID(), bot).id, here: async (as = secret) => (await call(as, "PUT", `/v1/bots/${bot}/browser/here`)) }
   }
-  return { server, people, base, call, app, signIn, join, chats, browser, clock, own, appAsks, ana: await of(owner.secret), of }
+  return { server, people, base, call, app, signIn, join, chats, browser, clock, own, appAsks, runnerAsks, ana: await of(owner.secret), of }
 }
 const read = { do: "read" } as const
 const acts = (all: any[]) => all.filter((x) => x.do === "act").length
@@ -83,6 +83,31 @@ test("it doesn't move while the bot does something in it", { tags: ["browser.app
   assert.equal(first.asked.at(-1).do, "rest")
   await h.browser.act(ana.a, ana.chat, read)
   assert.deepEqual([first.acts(), second.acts()], [1, 1])
+})
+
+test("it doesn't move while the person is asked something for the bot, such as whether a page may have a file", { tags: ["browser.app"] }, async (t) => {
+  const h = await home(t), { ana } = h, over = new AbortController()
+  let held = false
+  await h.app(ana.secret)
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  // Fenir's own computer holds it until the person has answered.
+  const ask = h.runnerAsks.ask
+  h.runnerAsks.ask = async (...x: [unknown, string, string, any, any?]) => { if (x[3].do === "hold") { held = true; await once(x[4].signal, "abort"); return null } return ask(...(x as Parameters<typeof ask>)) }
+  h.browser.hold(ana.a, ana.chat, over.signal)
+  await until("the hold", () => held)
+  h.clock.now += 3_600_000
+  assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), false)
+  over.abort()
+  await until("the answer", async () => { h.clock.now += 61_000; return h.browser.into(ana.a, ana.bot, ana.me.session) })
+})
+
+test("an app at home needs no HTTPS, since the person uses their Fenir there without it, and a paired computer does", { tags: ["browser.app"] }, async () => {
+  const asked: string[] = [], fetch = (async (to: URL) => { asked.push(String(to)); throw new Error("nobody is there") }) as unknown as typeof globalThis.fetch
+  const a = openAsks({ address: "http://fenir.home:7420", at: "/v1/app", fetch, can: {} })
+  await until("the first try", () => asked.length)
+  await a.close()
+  assert.equal(asked[0], "http://fenir.home:7420/v1/app/asks")
+  assert.throws(() => openAsks({ address: "http://fenir.home:7420", secret: "s", can: {} }), /https/)
 })
 
 test("an app is asked only about its own person's browsers", { tags: ["browser.app", "household.isolation"] }, async (t) => {
@@ -138,6 +163,17 @@ test("what a deleted bot had in the app goes too", { tags: ["browser.app"] }, as
   assert.deepEqual(app.asked.filter((x) => /drop/.test(x.do)).map(({ do: what, bot, chat }) => ({ what, bot, chat })), [{ what: "dropChat", bot: ana.bot, chat: gone }, { what: "dropBot", bot: gone, chat: undefined }])
 })
 
+test("a deleted bot's sign-ins go from the app too if only the person used its browser, and after Fenir was started again", { tags: ["browser.app"] }, async (t) => {
+  const h = await home(t), { ana } = h, other = h.chats.makeBot(ana.a, randomUUID(), { name: "Remy" }).id, app = await h.app(ana.secret, async (_s, what) => (what as any).do === "kept" ? [{ bot: other, chats: [] }] : null), dropped = () => app.asked.some((x) => x.do === "dropBot" && x.bot === other)
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  assert.equal(await h.browser.into(ana.a, other, ana.me.session), true)
+  assert.equal(h.chats.open(ana.a).prepare("SELECT browsed FROM bots WHERE id = ?").get(other)!.browsed, 1)
+  // This one never brought anything to the app since it started.
+  const again = openBrowser(h.chats, { ready: () => "own", preparing: () => undefined, platform: () => "linux" }, h.runnerAsks, () => [], h.appAsks)
+  h.chats.removeBot(ana.a, other, "Remy")
+  again.gone(ana.a)
+  await until("its end", dropped)
+})
 
 test("a Fenir that has no browser of its own uses the one in the person's app, without being told to", { tags: ["browser.app"] }, async (t) => {
   const h = await home(t), { ana } = h, ben = await h.of(await h.join("Ben"))
