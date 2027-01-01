@@ -93,7 +93,7 @@ if (action === "pair") {
   if (server) process.on("disconnect", () => process.exit(0))
   console.log("Running")
   const browsing = openBrowsing({ dir, shared: containedOnly === true, ...(line ? { wayOut: () => line.entry("out") } : {}) }), code = openCode({ dir, shared: containedOnly === true }), records = openRecords(path.join(dir, "records"))
-  const jobs = openJobs({ dir, records, clear: code.clear }), asks = openAsks({ address, secret, can: { browser: browsing.doing, jobs: jobs.doing, code: code.doing } })
+  const jobs = openJobs({ dir, records, desks: code.desks, clear: code.clear }), asks = openAsks({ address, secret, can: { browser: browsing.doing, jobs: jobs.doing, code: code.doing } })
   await runLoop({ address, secret, records, late: jobs.late, waits: jobs.waits, closing: closing.signal, local: server !== undefined || line !== undefined, idleMs, busy: () => asks.busy() || browsing.busy() || code.busy(), log: (line) => console.log(line) })
   await asks.close()
   await browsing.close()
