@@ -12,7 +12,7 @@ import type { Access, Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { closest, fitting } from "./find.ts"
 import { fitsNow } from "./needs.ts"
-import { hinted, lineOf, opened, perPart, pickedWith, type SkillRef } from "./shown.ts"
+import { hinted, lineOf, opened, perPart, type Picked, type SkillRef } from "./shown.ts"
 import { filesIn, textOf, type Row } from "./store.ts"
 
 /** Tokens that the tool, the list and what goes with the messages take together, at most, until the chat has a new summary (Eric, 2026-12-30). */
@@ -100,14 +100,12 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
   meaning?.onReady(() => { for (const space of dbs.keys()) void fill(space) })
   chats.onOpen((db, space) => { dbs.set(space, db); setImmediate(() => void fill(space)) })
 
-  /** What was given of skills in a chat that its model still has: not what is in short by now. */
-  const refsIn = (db: Db, chat: string, start: number): SkillRef[] =>
-    db.prepare("SELECT p.skill FROM parts p JOIN messages m ON m.id = p.message LEFT JOIN shorter s ON s.message = m.id WHERE m.chat = ? AND m.created >= ? AND p.skill IS NOT NULL AND p.nr > coalesce(s.upto, 0)").all(chat, start).map((r) => JSON.parse(r.skill as string) as SkillRef)
-  /** Those that the person picked whose beginning went along with their message. */
-  function pickedIn(db: Db, chat: string, start: number, room: number): string[] {
-    const of = pickedWith(db)
-    return db.prepare("SELECT DISTINCT m.id FROM skill_picks s JOIN messages m ON m.id = s.message WHERE m.chat = ? AND m.created >= ?").all(chat, start).flatMap((m) => of(m.id as string, room).flatMap((p) => (p.skill !== null && p.text !== undefined ? [p.skill] : [])))
-  }
+  /** What was given of skills in a chat. `now`: only what its model still has, and not what is in short by now. */
+  const refsIn = (db: Db, chat: string, start: number, now: boolean): SkillRef[] =>
+    db.prepare("SELECT p.skill FROM parts p JOIN messages m ON m.id = p.message LEFT JOIN shorter s ON s.message = m.id WHERE m.chat = ? AND m.created >= ? AND p.skill IS NOT NULL AND (? OR p.nr > coalesce(s.upto, 0))").all(chat, start, Number(!now)).map((r) => JSON.parse(r.skill as string) as SkillRef)
+  /** How long the beginning was that went along with a message for which the person picked it. */
+  const pickedIn = (db: Db, chat: string, start: number, skill: string): number[] =>
+    db.prepare("SELECT s.per FROM skill_picks s JOIN messages m ON m.id = s.message WHERE m.chat = ? AND m.created >= ? AND s.skill = ? AND s.per IS NOT NULL").all(chat, start, skill).map((r) => r.per as number)
   const room = (a: Access, chat: string) => o.roomOf?.(a, chat) ?? Infinity
 
   function open(a: Access, chat: string, input: Record<string, unknown>): { text: string; skill: SkillRef } {
@@ -120,8 +118,8 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
     const per = perPart(room(a, chat)), text = opened(db, s.id, path, part, per)
     if (text === undefined) throw new Refused("This has no such part.")
     const now_ = writing(db, chat), ref: SkillRef = { open: s.id, path, part, size: estimate(text), ...(per === perPart(Infinity) ? {} : { per }) }
-    const picked = path === main && part === 1 && pickedIn(db, chat, now_.start, room(a, chat)).includes(s.id)
-    if (picked || refsIn(db, chat, now_.start).some((r) => "open" in r && r.open === s.id && r.path === path && r.part === part && r.per === ref.per)) throw new Refused("This is open in this chat already. Follow it from there.")
+    const picked = path === main && part === 1 && pickedIn(db, chat, now_.start, s.id).includes(per)
+    if (picked || refsIn(db, chat, now_.start, true).some((r) => "open" in r && r.open === s.id && r.path === path && r.part === part && r.per === ref.per)) throw new Refused("This is open in this chat already. Follow it from there.")
     // Only what is measured counts, and no number of skills: what comes next has to fit beside the last round, and what is older can be put in short.
     if (ref.size > (o.could?.(a, chat) ?? Infinity)) throw new Refused("There is no room for this beside what you just got. Work with that first, and open this again in a later step. If it still doesn't fit then, tell the person: a model with more room can take it.")
     if (path === main && part === 1) used(db, s, bot, "bot")
@@ -148,20 +146,20 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
   }
   /** Those that a chat has the instructions of, from then on: opened, picked by the person, or saved in it. Also one that is only named with their message. */
   const openIn = (db: Db, chat: string, start: number): string[] => [
-    ...refsIn(db, chat, start).flatMap((ref) => ("open" in ref ? [ref.open] : "saved" in ref ? [ref.saved] : [])),
+    ...refsIn(db, chat, start, true).flatMap((ref) => ("open" in ref ? [ref.open] : "saved" in ref ? [ref.saved] : [])),
     ...db.prepare("SELECT s.skill FROM skill_picks s JOIN messages m ON m.id = s.message WHERE m.chat = ? AND m.created >= ? AND s.skill IS NOT NULL").all(chat, start).map((r) => r.skill as string),
   ]
 
   return {
     tool, meanings,
-    /** Whether the chat has all of its instructions: it wrote them itself, or each part was opened. The person's pick gives the first. */
-    isRead(a: Access, chat: string, start: number, skill: string): boolean {
-      const db = chats.open(a), refs = refsIn(db, chat, start), most = room(a, chat), usual = perPart(Infinity)
+    /** Whether the chat has read all of its instructions: it wrote them itself, or each part was opened, also if some are in short by now, since a model with little room never has all of a long one at once. The person's pick gives the first. */
+    isRead(db: Db, chat: string, start: number, skill: string): boolean {
+      const refs = refsIn(db, chat, start, false), usual = perPart(Infinity)
       if (refs.some((r) => "saved" in r && r.saved === skill)) return true
       // Another model can have read it in parts of another length. Those of one length have to be all of it.
       const has = new Map<number, Set<number>>(), got = (per: number, part: number) => { has.set(per, (has.get(per) ?? new Set()).add(part)) }
       for (const r of refs) if ("open" in r && r.open === skill && r.path === main) got(r.per ?? usual, r.part)
-      if (pickedIn(db, chat, start, most).includes(skill)) got(perPart(most), 1)
+      for (const per of pickedIn(db, chat, start, skill)) got(per, 1)
       return has.entries().some(([per, parts]) => { for (let part = 1; opened(db, skill, main, part, per) !== undefined; part++) if (!parts.has(part)) return false; return true })
     },
     /** What a request says of them before the summary that it begins with. */
@@ -170,6 +168,10 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
     keepList(db: Db, chat: string, summary: string | null): void {
       const ids = listIn(db, chat, db.prepare("SELECT bot FROM chats WHERE id = ?").get(chat)!.bot as string, summary)
       db.prepare("INSERT INTO skill_lists (chat, summary, skills) VALUES (?, ?, ?) ON CONFLICT (chat) DO UPDATE SET summary = excluded.summary, skills = excluded.skills WHERE summary IS NOT excluded.summary OR skills <> excluded.skills").run(chat, summary, JSON.stringify(ids))
+    },
+    /** The same, for what it had of the skills that the person picked. */
+    keepPicked(db: Db, all: Picked[]): void {
+      for (const { message, per, nrs } of all) db.prepare("UPDATE skill_picks SET per = iif(nr IN (SELECT value FROM json_each(?1)), ?2, NULL) WHERE message = ?3 AND per IS NOT iif(nr IN (SELECT value FROM json_each(?1)), ?2, NULL)").run({ 1: JSON.stringify(nrs), 2: per, 3: message })
     },
     /** What stands out for a text, for `hint`. Undefined if all that the bot has are in the list, or nothing could say it in time. */
     before(a: Access, chat: string, text: string): (() => Promise<string[]>) | undefined {
