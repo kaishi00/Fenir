@@ -71,8 +71,8 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
         throw ended && !(e instanceof NoBrowser) ? new NoBrowser(lost) : e
       }
     },
-    takeOver: (bot: string, chat: string) => ask<null>({ do: "takeOver", bot, chat }).then(() => {}),
-    handBack: (bot: string, chat: string) => ask<null>({ do: "handBack", bot, chat }).then(() => {}),
+    takeOver: (bot: string, chat: string, { move }: { move?: string | undefined } = {}) => ask<null>({ do: "takeOver", bot, chat, move }).then(() => {}),
+    handBack: (bot: string, chat: string, { move }: { move?: string | undefined } = {}) => ask<null>({ do: "handBack", bot, chat, move }).then(() => {}),
     input: (bot: string, chat: string, input: Input) => ask<boolean>({ do: "input", bot, chat, input }),
     /** Until `signal` says it's over. Rejected if there is nothing to watch, or not anymore. */
     watch: (bot: string, chat: string, send: NonNullable<Call["send"]>, signal: AbortSignal) => ask<null>({ do: "watch", bot, chat }, signal, send).then(() => {}),

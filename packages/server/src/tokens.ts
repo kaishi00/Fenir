@@ -75,38 +75,45 @@ export function requestsOf(db: Db, chat: string, before?: string): { requests: A
 
 /** What it was for. A task answers in a chat of its own. */
 const whyOf = "CASE WHEN task AND purpose = 'chat' THEN 'task' ELSE purpose END"
-/** What a person's requests took by day, account and purpose, the last day first. `zone`: whose days, such as Europe/Berlin. */
-export function spent(db: Db, since: number, zone: string): Spent[] {
+/** How much time is added up in one go. Three years of someone who asks 180 times a day take about two seconds, and nobody may wait for that. */
+const atOnce = 7 * 24 * 60 * minute
+/** What a person's requests took by day or month, account and purpose, the last one first. `zone`: whose days, such as Europe/Berlin. Everything else goes on meanwhile. `gone`: nobody waits for it any more. */
+export async function spent(db: Db, since: number, zone: string, by: "day" | "month" = "day", gone?: AbortSignal): Promise<Spent[]> {
   // Every time zone is off by whole quarters of an hour, so the database does nearly all of the adding up. The number stands in the query, because one that is given to it counts as a fraction, and so would each quarter.
   const quarter = 15 * minute, format = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" })
-  const rows = db.prepare(`
+  const sums = db.prepare(`
     SELECT started / ${quarter} AS quarter, account, ${whyOf} AS why, counted, count(*) AS requests, sum(estimate) AS estimate, sum(input) AS input, sum(output) AS output, sum(cached) AS cached,
       total(iif(cached IS NULL, 0, input)) AS told, total(thought) AS thought, total(iif(parts IS NULL, 0, input)) AS split
-    FROM requests WHERE started >= ? AND ended IS NOT NULL AND counted <> 'none' GROUP BY 1, 2, 3, 4 ORDER BY 1 DESC, 2, 3`)
-    .all(since) as { quarter: number; account: string; why: string; counted: Count["kind"]; requests: number; estimate: number; input: number; output: number; cached: number | null; told: number; thought: number; split: number }[]
+    FROM requests WHERE started >= ? AND started < ? AND ended IS NOT NULL AND counted <> 'none' GROUP BY 1, 2, 3, 4 ORDER BY 1 DESC, 2, 3`)
   const days = new Map<number, string>(), all = new Map<string, Spent>(), none = (): Tokens => ({ input: 0, output: 0, cached: null })
   const at = (r: { quarter: number; account: string; why: string }): Spent => {
-    if (!days.has(r.quarter)) days.set(r.quarter, format.format(r.quarter * quarter))
+    if (!days.has(r.quarter)) days.set(r.quarter, format.format(r.quarter * quarter).slice(0, by === "month" ? 7 : 10))
     const day = days.get(r.quarter)!, key = JSON.stringify([day, r.account, r.why])
     if (!all.has(key)) all.set(key, { day, account: r.account, purpose: r.why, totals: { final: none(), estimated: none(), unknown: { requests: 0, input: 0 } }, made: { parts: {}, split: 0, told: 0, thought: 0 } })
     return all.get(key)!
   }
-  for (const r of rows) {
-    const { totals, made } = at(r)
-    if (r.counted === "unknown") { totals.unknown.requests += r.requests; totals.unknown.input += r.estimate; continue }
-    const t = totals[r.counted]
-    t.input += r.input
-    t.output += r.output
-    if (r.cached !== null) t.cached = (t.cached ?? 0) + r.cached
-    if (r.counted === "final") { made.told += r.told; made.thought += r.thought; made.split += r.split }
-  }
   // Each part has the share of the provider's count that it has of our estimate. Read here, since the database takes 20 times as long to look into JSON.
-  const split = db.prepare(`SELECT started / ${quarter} AS quarter, account, ${whyOf} AS why, input, parts FROM requests WHERE started >= ? AND ended IS NOT NULL AND counted = 'final' AND parts IS NOT NULL`)
-  for (const r of split.iterate(since) as Iterable<{ quarter: number; account: string; why: string; input: number; parts: string }>) {
-    const of = JSON.parse(r.parts) as Record<Part, number>, { parts } = at(r).made
-    let all = 0
-    for (const part in of) all += of[part as Part]
-    for (const part in of) parts[part as Part] = (parts[part as Part] ?? 0) + of[part as Part] * r.input / (all || 1)
+  const split = db.prepare(`SELECT started / ${quarter} AS quarter, account, ${whyOf} AS why, input, parts FROM requests WHERE started >= ? AND started < ? AND ended IS NOT NULL AND counted = 'final' AND parts IS NOT NULL`)
+  const { first, last } = db.prepare("SELECT (SELECT min(started) FROM requests WHERE started >= ?) AS first, (SELECT max(started) FROM requests) AS last").get(since) as { first: number | null; last: number | null }
+  for (let to = (last ?? 0) + 1; first !== null && to > first; to -= atOnce) {
+    if (to <= last!) await new Promise((r) => setImmediate(r))
+    gone?.throwIfAborted()
+    const from = Math.max(first, to - atOnce)
+    for (const r of sums.iterate(from, to) as Iterable<{ quarter: number; account: string; why: string; counted: Count["kind"]; requests: number; estimate: number; input: number; output: number; cached: number | null; told: number; thought: number; split: number }>) {
+      const { totals, made } = at(r)
+      if (r.counted === "unknown") { totals.unknown.requests += r.requests; totals.unknown.input += r.estimate; continue }
+      const t = totals[r.counted]
+      t.input += r.input
+      t.output += r.output
+      if (r.cached !== null) t.cached = (t.cached ?? 0) + r.cached
+      if (r.counted === "final") { made.told += r.told; made.thought += r.thought; made.split += r.split }
+    }
+    for (const r of split.iterate(from, to) as Iterable<{ quarter: number; account: string; why: string; input: number; parts: string }>) {
+      const of = JSON.parse(r.parts) as Record<Part, number>, { parts } = at(r).made
+      let all = 0
+      for (const part in of) all += of[part as Part]
+      for (const part in of) parts[part as Part] = (parts[part as Part] ?? 0) + of[part as Part] * r.input / (all || 1)
+    }
   }
   for (const { made: { parts } } of all.values()) for (const p of Object.keys(parts) as Part[]) parts[p] = Math.round(parts[p]!)
   return [...all.values()]

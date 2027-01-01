@@ -132,9 +132,14 @@ test("another tab of the same browser follows when someone else comes in", async
   const other = await context.newPage()
   await other.goto(server.url)
   await expect(other.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  // An invitation that is open there stays.
+  const invited = await context.newPage()
+  await invited.goto(`${server.url}/join#code-1`)
+  await expect(invited.getByRole("heading", { level: 1 }).or(invited.getByRole("button")).first()).toBeVisible()
   await settings(page).click()
   await signOut(page)
   await expect(other.getByRole("heading", { name: "Who’s here?" })).toBeVisible()
+  await expect(invited).toHaveURL(/\/join#code-1$/)
 })
 
 test("an invitation greets by name and brings that person in", { tag: "@account.sign-in" }, async ({ page, open }) => {

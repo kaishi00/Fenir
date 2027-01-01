@@ -956,6 +956,14 @@ CREATE TABLE skill_saves (
 CREATE INDEX skill_saves_skill ON skill_saves (skill);
 CREATE INDEX skill_saves_message ON skill_saves (message);
 ` },
+  // In `bots`: whether it may administer Fenir. `admin_changes`: what one changed of Fenir's settings, in which answer. `bot`: whose setting, if it is a bot's. `was` and `became`: as they read.
+  { name: "administers", sql: `
+ALTER TABLE bots ADD COLUMN administers INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE admin_changes (
+  id TEXT PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, name TEXT NOT NULL, bot TEXT, was TEXT NOT NULL, became TEXT NOT NULL, created INTEGER NOT NULL
+) STRICT;
+CREATE INDEX admin_changes_message ON admin_changes (message);
+` },
   // Checks without a model. `yes`: the person said yes to the command as it is, "contained" in a box, "ask" also without one. `checking`: it runs now, or has to be looked for. `found`: only to compare with the next, "" for nothing.
   { name: "schedule-checks", sql: `
 ALTER TABLE schedules ADD COLUMN yes TEXT;

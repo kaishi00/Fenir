@@ -40,21 +40,23 @@ function words(text: string, live: boolean, depth = 0, linked = false): ReactNod
   return all
 }
 
+/** While it "comes", what it is may not be known yet. While it "settles", only its last words are still on their way in. */
+export type Live = "comes" | "settles" | ""
 /** What one reads there. */
 const read = (n: ReactNode): string => (typeof n === "string" ? n : Array.isArray(n) ? n.map(read).join("") : isValidElement<{ children?: ReactNode; written?: string }>(n) ? n.props.written ?? read(n.props.children) : "")
-const cell = (text: string, live: boolean): Cell => { const drawn = words(text, live); return { words: read(drawn).trim(), drawn, linked: drawn.some(leads) } }
+const cell = (text: string, live: Live): Cell => { const drawn = words(text, live !== ""); return { words: read(drawn).trim(), drawn, linked: drawn.some(leads) } }
 const leads = (n: ReactNode): boolean => (Array.isArray(n) ? n.some(leads) : isValidElement<{ children?: ReactNode }>(n) && (n.type === "a" || n.type === ByCode || leads(n.props.children)))
 /** A block of code, or what its name says it is. `ended`: its end is there. One that was stopped before it stays as it was written. */
-function block(kind: string, text: string, ended: boolean, live: boolean, key: number): ReactNode {
-  const is = kind.toLowerCase(), open = !ended && live
+function block(kind: string, text: string, ended: boolean, live: Live, key: number): ReactNode {
+  const is = kind.toLowerCase(), open = !ended && live === "comes"
   if (is === "chart" && (ended || open)) return open ? <Coming key={key} what="a chart" /> : <Chart key={key} text={text} />
   if (is === "mermaid" && (ended || open)) return open ? <Coming key={key} what="a diagram" /> : <Diagram key={key} text={text} />
   if (!open && (is === "diff" || is === "patch")) return <Changes key={key} text={text} />
   return <Code key={key} kind={kind} text={text} open={open} />
 }
 
-function draw(lines: string[], live: boolean, depth = 0): ReactNode[] {
-  const all: ReactNode[] = [], stops = (f: ReturnType<typeof formula>) => !!f && (f.whole || live)
+function draw(lines: string[], live: Live, depth = 0): ReactNode[] {
+  const all: ReactNode[] = [], stops = (f: ReturnType<typeof formula>) => !!f && (f.whole || live === "comes")
   for (let i = 0; i < lines.length;) {
     const line = lines[i]!, key = all.length, f = fence.exec(line)
     if (!line.trim()) { i++; continue }
@@ -74,7 +76,7 @@ function draw(lines: string[], live: boolean, depth = 0): ReactNode[] {
     }
     const h = /^ {0,3}(#{1,6})\s+(.*?)\s*#*$/.exec(line)
     // The page has its own title above, so an answer's headings begin below it.
-    if (h) { const H = `h${Math.min(6, h[1]!.length + 2)}` as "h3"; all.push(<H key={key}>{words(h[2]!, live)}</H>); i++; continue }
+    if (h) { const H = `h${Math.min(6, h[1]!.length + 2)}` as "h3"; all.push(<H key={key}>{words(h[2]!, live !== "")}</H>); i++; continue }
     if (/^ {0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { all.push(<hr key={key} />); i++; continue }
     const until = (goesOn: (l: string, j: number) => boolean) => { let j = i + 1; while (j < lines.length && goesOn(lines[j]!, j)) j++; return j }
     if (/^ {0,3}>/.test(line) && depth < 6) {
@@ -104,13 +106,13 @@ function draw(lines: string[], live: boolean, depth = 0): ReactNode[] {
     }
     if (line.includes("|") && i + 1 < lines.length && lines[i + 1]!.includes("-") && rule.test(lines[i + 1]!)) {
       const j = until((l, k) => k === i + 1 || l.includes("|")), head = cells(line)
-      all.push(<Table key={key} live={live} sides={sides(lines[i + 1]!)} head={head.map((c) => cell(c, live))} rows={lines.slice(i + 2, j).map((l) => cells(l).slice(0, head.length).map((c) => cell(c, live)))} />)
+      all.push(<Table key={key} live={live === "comes"} sides={sides(lines[i + 1]!)} head={head.map((c) => cell(c, live))} rows={lines.slice(i + 2, j).map((l) => cells(l).slice(0, head.length).map((c) => cell(c, live)))} />)
       i = j
       continue
     }
     const j = until((l, k) => l.trim() !== "" && !pictures.test(l) && !fence.test(l) && !stops(formula(lines, k)) && !/^ {0,3}(#{1,6}\s|>)/.test(l) && !item.test(l))
     // A model that breaks a line means it, unlike a book that was typed on narrow pages.
-    all.push(<p key={key}>{lines.slice(i, j).flatMap((l, k) => [...(k ? [<br key={`b${k}`} />] : []), <span key={k}>{words(l.trim(), live)}</span>])}</p>)
+    all.push(<p key={key}>{lines.slice(i, j).flatMap((l, k) => [...(k ? [<br key={`b${k}`} />] : []), <span key={k}>{words(l.trim(), live !== "")}</span>])}</p>)
     i = j
   }
   return all
@@ -118,8 +120,8 @@ function draw(lines: string[], live: boolean, depth = 0): ReactNode[] {
 
 /** Nothing but pictures of pages. */
 const pictures = /^\s*(?:!\[[^[\]\\\n]*\]\(f-[a-f0-9]{8}\/\d{1,6}\)\s*)+$/
-const Part = memo(function Part({ text, live }: { text: string; live: boolean }) { return <>{draw(text.split("\n"), live)}</> })
-export const Markdown = memo(function Markdown({ text, live = false }: { text: string; live?: boolean }) {
+const Part = memo(function Part({ text, live }: { text: string; live: Live }) { return <>{draw(text.split("\n"), live)}</> })
+export const Markdown = memo(function Markdown({ text, live = "" }: { text: string; live?: Live }) {
   const read = useRef<ReturnType<typeof splitter>>(undefined), parts = (read.current ??= splitter())(text)
-  return <div className="written">{parts.map((p, i) => <Part key={i} text={p} live={live && i === parts.length - 1} />)}</div>
+  return <div className="written">{parts.map((p, i) => <Part key={i} text={p} live={!live || i < parts.length - 2 ? "" : i < parts.length - 1 ? "settles" : live} />)}</div>
 })

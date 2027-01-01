@@ -267,6 +267,18 @@ describe("what one asks another", { tags: ["task.ask"] }, () => {
     await rest(2)
   })
 
+  test("one that ended and has no model anymore doesn't answer, says so, and stays as it was", async (t) => {
+    const { a, ana, plans, go, come, get, sent } = await setup(t), db = a.db(ana) as Db
+    const all = await plans({ Asks: [note("a"), ask("Knows"), "say Opened"], Knows: ["say Knows done"] })
+    await come(all.Knows!)
+    db.prepare("UPDATE chats SET account = NULL, model = NULL WHERE id = ?").run(all.Knows!)
+    db.exec("UPDATE bots SET account = NULL, model = NULL")
+    await go("a")
+    assert.equal((await come(all.Asks!)).state, "done")
+    assert.match(sent("Asks"), /It can't go on now, so it doesn't answer/)
+    assert.equal((await get(all.Knows!)).task.state, "done")
+  })
+
   test("one that never began can't be asked, and neither can one that was stopped", async (t) => {
     const { a, ana, plans, go, come, results } = await setup(t)
     const all = await plans({ Asks: [note("a"), ask("Waits"), ask("Stopped"), "say Done"], Stopped: [note("s")], Holds: [note("h"), "say Held"], Waits: ["say Later"] }, { Waits: { after: ["Holds"] } })
@@ -433,7 +445,7 @@ describe("what one asks another", { tags: ["task.ask"] }, () => {
     let own: Tool[] = []
     const { a, ana } = await setup(t, { memory: false, tools: (_, __, all) => { own = all; return [] } })
     const chats = openChats(a.server), all = [...own, ...workTools(chats, openTasks(a.server, chats))].filter((x) => x.work)
-    assert.deepEqual(all.map((x) => x.name).toSorted(), ["browser", "edit_file", "end_task", "make_file", "others", "read", "read_file", "remember", "repository", "run", "save_skill", "search_files", "search_memory", "search_web", "skill", "start_helper", "write_file"])
+    assert.deepEqual(all.map((x) => x.name).toSorted(), ["browser", "edit_file", "end_task", "fenir", "make_file", "others", "read", "read_file", "remember", "repository", "run", "save_skill", "search_files", "search_memory", "search_web", "skill", "start_helper", "write_file"])
     for (const x of all) assert.notEqual(x.reads, undefined, `${x.name} doesn't say in "reads" whether it only reads`)
     // What was saved can be read. An address would be opened, whoever gave it.
     const { reads } = all.find((x) => x.name === "read")!

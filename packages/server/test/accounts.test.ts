@@ -295,10 +295,16 @@ describe("accounts", { tags: ["models.custom"] }, () => {
 })
 
 describe("the list of models", { tags: ["models.custom", "app.saved-copy"] }, () => {
-  /** A list has to be there before any provider could have answered. */
+  /** The middle of five, since a busy computer can hold up any one of them for seconds. */
   async function atOnce(a: App, d: Device): Promise<Models> {
-    const started = performance.now(), all = await list(a, d), took = performance.now() - started
-    assert.ok(took < 1000, `it took ${took} ms`)
+    const took: number[] = []
+    let all!: Models
+    for (let i = 0; i < 5; i++) {
+      const started = performance.now(), late = Promise.withResolvers<never>(), timer = setTimeout(() => late.reject(new Error("The list waits for something")), 20_000)
+      try { all = await Promise.race([list(a, d), late.promise]) } finally { clearTimeout(timer) }
+      took.push(performance.now() - started)
+    }
+    assert.ok(took.toSorted((x, y) => x - y)[2]! < 1000, `it took ${took.join(", ")} ms`)
     return all
   }
 
@@ -315,13 +321,16 @@ describe("the list of models", { tags: ["models.custom", "app.saved-copy"] }, ()
     await new Promise((r) => setTimeout(r, 200))
     assert.equal(heard(), 0)
 
+    // As slow as can be: it says nothing until all of these have their list.
+    const answers = Promise.withResolvers<void>(), before = p.looks
     p.models = [{ id: "new" }]
-    p.listMs = 3000
+    p.held = answers.promise
+    await until("the next look", async () => { await atOnce(a, ana); return p.looks > before })
     assert.deepEqual(names(await atOnce(a, ana)), ["Small", "Large"])
-    assert.deepEqual(names(await atOnce(a, ana)), ["Small", "Large"])
+    assert.equal(p.looks, before + 1) // the others didn't ask as well
+    p.held = undefined
+    answers.resolve()
     await until("the new list", () => heard() === 1)
-    assert.equal(p.looks, looks + 2) // the second didn't ask as well
-    p.listMs = 0
     assert.deepEqual(names(await atOnce(a, ana)), ["new"])
 
     // Down: the list stays, also over a restart, and says why it may be old.

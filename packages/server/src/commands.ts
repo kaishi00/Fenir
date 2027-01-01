@@ -53,8 +53,8 @@ export function decide(state: State, record: Seen, report?: Report["state"]): De
 
 type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null; chat: string | null; forgot: number | null; whole: Whole | null }
 
-/** `save`: keeps a long text for the tool `read`. `changed`: something is different about a command that a chat shows. */
-export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[]; changed?: (space: string) => void } = {}) {
+/** `save`: keeps a long text for the tool `read`. `key`: what opens Fenir's administration to a command of the owner's, if anything does. `changed`: something is different about a command that a chat shows. */
+export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[]; key?: (a: Access, c: Command, chat: string | null) => string | undefined; changed?: (space: string) => void } = {}) {
   const { goneAfterMs = 60_000, now = Date.now } = o
   /** A waiting runner still has to be heard from in time. */
   const holdMs = Math.min(longestHoldMs, goneAfterMs / 2)
@@ -248,9 +248,11 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                   const why = !waits ? undefined : c.web && row.chat !== null && !mayUseWeb(s, row.chat) ? "The person turned the web off for this bot meanwhile" : refusal(server, row.person, c, shared)
                   if (why) { end(s, row.id, { kind: "refused", why }); break }
                   set(report ? "received" : "sent")
+                  const key = before.kind === "local" ? o.key?.(server.access(row.person, space), c, row.chat) : undefined
                   // What is in the home is the owner's to know, so it goes to Fenir's own computer and to theirs.
                   const told = shared || (c.web && db.prepare("SELECT role FROM people WHERE id = ?").get(row.person)?.role === "owner")
-                  answer.run.push(told ? { ...c, home: o.home?.() ?? [], ...(shared ? { portion: this.portion() } : {}) } : c)
+                  const sent = told ? { ...c, home: o.home?.() ?? [], ...(shared ? { portion: this.portion() } : {}) } : c
+                  answer.run.push(key === undefined ? sent : { ...sent, key })
                 } else if (report) set("received")
                 break
               case "take":

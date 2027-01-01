@@ -5,10 +5,13 @@ import fs from "node:fs"
 import path from "node:path"
 import { describe, test } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
+import { startChromium } from "../src/box.ts"
 import { NoBrowser, type Picture } from "../src/index.ts"
 import { inApp, linux, person, ref, until } from "./rig.ts"
 
 const real = { skip: !linux && !inApp, concurrency: 3, timeout: 120_000 }
+/** What `start` starts otherwise, for a test that changes something about it. */
+const chromiumOf = ({ place }: Awaited<ReturnType<typeof person>>, bot: string, own: string) => startChromium({ ...place, wayOut: typeof place.wayOut === "string" ? place.wayOut : place.wayOut(bot) }, own)
 const signIn = `<title>Shop</title><h1>Sign in</h1><form action="/in"><label>Name <input id=n name=n></label><label>Password <input type=password name=p id=p></label><label>Code <input name=c autocomplete=one-time-code></label><button>Sign in</button></form>`
 
 describe("a bot uses a page", real, () => {
@@ -52,6 +55,40 @@ describe("a bot uses a page", real, () => {
   test("what a page fetches while it opens is waited for", { tags: ["browser.use"] }, async (t) => {
     const p = await person(t, (q, r) => { if (q.url === "/late") setTimeout(() => r.end("Arrived"), 900); else r.end(`<p id=x>Loading</p><script>fetch("/late").then(r=>r.text()).then(t=>x.textContent=t)</script>`) })
     assert.match((await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" })).page!.text, /Arrived/)
+  })
+
+  test("a tab that a click opens is waited for, and the bot hears of one that doesn't answer", { tags: ["browser.use"] }, async (t) => {
+    const p = await person(t, (q, r) => { if (q.url === "/slow") setTimeout(() => r.end("<title>Slow</title>It came"), 1200); else if (q.url !== "/never") r.end(`<title>First</title><button onclick="window.open('/slow')">Soon</button><a href=/never target=_blank>Never</a>`) }), b = p.browsers
+    const d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" }), page = d.page!.number
+    const never = await b.act("nova", "c1", { do: "click", ref: ref(d.page!.text, /Never/), page })
+    assert.match(never.page!.text, /another tab[^]*hasn't answered yet/)
+    assert.match((await b.act("nova", "c1", { do: "click", ref: ref(d.page!.text, /Soon/), page })).page!.text, /It came/)
+  })
+
+  test("a tab that opens empty and goes to its site after that is waited for too", { tags: ["browser.use"] }, async (t) => {
+    const p = await person(t, (q, r) => { if (q.url === "/slow") setTimeout(() => r.end("<title>Slow</title>It came"), 1200); else r.end(`<button onclick="const w=window.open('');w.location='/slow'">Soon</button><button onclick="const w=window.open('about:blank');setTimeout(()=>w.location='/slow',100)">Later</button>`) }), b = p.browsers
+    for (const [which, chat] of [[/Soon/, "c1"], [/Later/, "c2"]] as const) {
+      const { page } = await b.act("nova", chat, { do: "open", address: "http://site.test/" })
+      const d = await b.act("nova", chat, { do: "click", ref: ref(page!.text, which), page: page!.number })
+      assert.match(d.page!.text, /It came/, String(which))
+    }
+  })
+
+  for (const slow of ["a new page", "the page that loads"]) test(`a bot that is stopped stops at once, also while ${slow} doesn't react`, { tags: ["work.stop"], skip: inApp }, async (t) => {
+    const p = await person(t, () => {}, { start: async (bot, own) => {
+      const context = await chromiumOf(p, bot, own), { newPage, newCDPSession } = context
+      if (slow === "a new page") context.newPage = async () => { await pause(4000); return newPage.call(context) }
+      else context.newCDPSession = async (of) => {
+        const cdp = await newCDPSession.call(context, of), send = cdp.send.bind(cdp) as (...a: unknown[]) => Promise<never>
+        return Object.assign(cdp, { send: (...a: unknown[]) => a[0] === "Page.stopLoading" ? pause(4000) : send(...a) })
+      }
+      return context
+    } }), stop = new AbortController(), d = p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" }, stop.signal)
+    await pause(2500)
+    const from = Date.now()
+    stop.abort()
+    assert.notEqual((await d).done, "yes")
+    assert.ok(Date.now() - from < 1200, `it took ${Date.now() - from} ms`)
   })
 
   test("what was asked of a closed tab opens nothing, and what can't be done starts nothing", { tags: ["browser.use"] }, async (t) => {
@@ -131,6 +168,53 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
     assert.match(after.page!.text, /Form/)
     await pause(begun + 27_000 - Date.now())
     assert.ok(!p.web.seen.includes("/late"))
+  })
+
+  test("what they only still have after a move is given back for that move, unless they did something here", { tags: ["browser.app"] }, async (t) => {
+    const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus>` }), b = p.browsers, turn = () => b.turn("nova", "c1")
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.takeOver("nova", "c1", { move: "1" })
+    await b.handBack("nova", "c1", { move: "another" })
+    assert.equal(turn(), "person")
+    await b.handBack("nova", "c1", { move: "1" })
+    assert.equal(turn(), "bot")
+    await b.takeOver("nova", "c1", { move: "1" })
+    assert.equal(turn(), "bot", "that move was heard already")
+    const does: [string, () => unknown][] = [["typed", () => b.input("nova", "c1", { do: "text", text: "a" })], ["took it", () => b.takeOver("nova", "c1")], ["touched the page", () => b.touch("nova", "c1", { press: true })]]
+    for (const [how, run] of does) {
+      await b.takeOver("nova", "c1", { move: how })
+      const doing = run() // still under way
+      await b.takeOver("nova", "c1", { move: how })
+      await b.handBack("nova", "c1", { move: how })
+      await doing
+      assert.equal(turn(), "person", how)
+      await b.handBack("nova", "c1")
+    }
+    // What doesn't count is nothing that they did.
+    for (const what of ["tab", "close"] as const) {
+      await b.takeOver("nova", "c1", { move: what })
+      assert.equal(await b.input("nova", "c1", { do: what, tab: 9 }), false)
+      await b.handBack("nova", "c1", { move: what })
+      assert.equal(turn(), "bot", what)
+    }
+    await b.takeOver("nova", "c1", { move: "tab it has" })
+    assert.equal(await b.input("nova", "c1", { do: "tab", tab: 1 }), true)
+    await b.handBack("nova", "c1", { move: "tab it has" })
+    assert.equal(turn(), "person")
+    await b.handBack("nova", "c1")
+    // A move is never written down without whose turn it is, or one that ended in between would count as heard.
+    const write = fs.writeFileSync, written: string[] = []
+    t.mock.method(fs, "writeFileSync", (...a: Parameters<typeof write>) => { if (String(a[0]).includes("tabs.json")) written.push(String(a[1])); return write(...a) })
+    await b.takeOver("nova", "c1", { move: "in one" })
+    assert.ok(written.some((w) => w.includes("in one")))
+    for (const w of written) { const k = JSON.parse(w).c1; assert.equal(k.turn === "person", k.moved.move === "in one", w) }
+    await b.handBack("nova", "c1")
+    // Also after it was stopped and started again.
+    await b.takeOver("nova", "c1", { move: "2" })
+    await b.close()
+    const again = p.open()
+    await again.handBack("nova", "c1", { move: "2" })
+    assert.equal(again.turn("nova", "c1"), "bot")
   })
 
   test("a key of the bot that hangs is over before the person can do anything", async (t) => {
@@ -457,6 +541,18 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
     // An address that is a file itself, too.
     const direct = await b.act("nova", "c1", { do: "open", address: "http://site.test/report", page: d.page!.number })
     assert.deepEqual([direct.done, direct.files?.length], ["yes", 1])
+  })
+
+  test("one that is announced late, as on a busy computer, still comes with the click", { skip: inApp }, async (t) => {
+    const p = await person(t, files, { start: async (bot, own) => {
+      const context = await chromiumOf(p, bot, own)
+      context.on("page", (page) => {
+        const own = page as unknown as { emit(...a: unknown[]): boolean }, emit = own.emit.bind(own)
+        own.emit = (...a) => (a[0] === "download" ? !!setTimeout(() => emit(...a), 800) : emit(...a))
+      })
+      return context
+    } }), b = p.browsers, { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    assert.equal((await b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Report/), page: page!.number })).files?.length, 1)
   })
 
   test("another chat or bot can't take it, and it goes with its chat", async (t) => {
