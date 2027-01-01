@@ -182,7 +182,7 @@ jobs:
     needs: before
     if: *new
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    # No limit of its own: it ends with the Linux tests, which have one.
     permissions:
       actions: read
     steps:
@@ -205,24 +205,19 @@ jobs:
             done
             echo "$all"
           }
-          start() { echo "$1"; exit 0; }
-          # Asking about the Macs takes some thirty requests, and a repository has 1,000 an hour for all of its runs.
-          for ((n = 0, missed = 0; ; n++)); do
-            if ends=$(gh api "repos/$REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '[.jobs[] | select(.name == "Test (Linux)" or .name == "Workflows and config") | .conclusion // "none"] | join(" ")'); then
-              missed=0
-              case "$ends" in
-                "success success") start "Linux passed." ;;
-                # As a failure, so that running the failed jobs again brings this and the Macs back too.
-                *failure*|*cancelled*|*timed_out*|*skipped*) echo "Linux didn't pass, so no Mac is taken."; exit 1 ;;
-              esac
-            elif ((++missed == 20)); then start "GitHub hasn't said for ten minutes how Linux is doing."; fi
-            if ((n % 8 == 0)); then
-              if all=$(macs 2>/dev/null); then
-                echo "$(date -u +%T) Mac jobs that run or wait: $all"
-                if ((all < 5)); then start "A Mac is free."; fi
-              else echo "$(date -u +%T) Can't tell how many Macs are busy."; fi
-            fi
-            sleep 30
+          # Once: it takes some thirty requests, and all runs of a repository share 1,000 an hour. Then only Linux is looked at.
+          if all=$(macs); then
+            echo "Mac jobs that run or wait: $all"
+            if ((all < 5)); then echo "A Mac is free."; exit 0; fi
+          else echo "Can't tell how many Macs are busy."; fi
+          while sleep 60; do
+            # Without an answer, such as when those requests are used up, it goes on waiting.
+            ends=$(gh api "repos/$REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '[.jobs[] | select(.name == "Test (Linux)" or .name == "Workflows and config") | .conclusion // "none"] | join(" ")') || continue
+            case "$ends" in
+              "success success") echo "Linux passed."; exit 0 ;;
+              # As a failure, so that running the failed jobs again brings this and the Macs back too.
+              *failure*|*cancelled*|*timed_out*|*skipped*) echo "Linux didn't pass, so no Mac is taken."; exit 1 ;;
+            esac
           done
 
   mac:
