@@ -10,7 +10,7 @@ app.enableSandbox()
 app.on("window-all-closed", () => {})
 ;(globalThis as { fenirApp?: unknown }).fenirApp = (...[place, o]: Parameters<typeof openPages>) => { const p = openPages(place, o); return { ...p.browsers, close: p.close } }
 void app.whenReady().then(() => {
-  const words = process.argv[2], stream = run({ files: [path.join(import.meta.dirname, "own.ts"), path.join(import.meta.dirname, "..", "..", "..", "browser", "test", "browsers.test.ts")], isolation: "none", ...(words ? { testNamePatterns: [new RegExp(words)] } : {}) })
+  const words = process.argv[2], stream = run({ files: [path.join(import.meta.dirname, "own.ts"), ...["browsers", "sharing"].map((f) => path.join(import.meta.dirname, "..", "..", "..", "browser", "test", `${f}.test.ts`))], isolation: "none", ...(words ? { testNamePatterns: [new RegExp(words)] } : {}) })
   let failed = false, open = 0, late: NodeJS.Timeout | undefined
   // The runner ends when Node has nothing left to do, which an app never says by itself.
   const ended = () => { clearTimeout(late); late = setTimeout(() => { if (!open) process.emit("beforeExit", 0) }, 1000) }

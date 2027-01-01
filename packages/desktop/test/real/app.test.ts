@@ -7,6 +7,7 @@ import type { Server as Web } from "node:http"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { createRequire } from "node:module"
+import fs from "node:fs"
 import path from "node:path"
 import { test, type TestContext } from "node:test"
 import { _electron, expect, type ElectronApplication, type Page } from "@playwright/test"
@@ -162,7 +163,7 @@ test("a bot's browser is a real page beside the chat: both use it, and the bot g
   await until("the words", async () => /walnut42/.test(await shows()), 5000)
   const waiting = b.act(a, chat, { do: "click", ref: ref(d.page!.text, /Press/), page: d.page!.number })
   await expect(panel.getByText("Nova is about to go on.")).toBeVisible({ timeout: 15_000 })
-  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
+  if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, Buffer.from(await app.evaluate(async ({ desktopCapturer }) => (await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1600, height: 1000 } }))[0]!.thumbnail.toPNG().toString("base64")), "base64"))
   await panel.getByRole("button", { name: "Go on now" }).click()
   const after = await waiting
   assert.equal(after.done, "no")

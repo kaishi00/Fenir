@@ -887,6 +887,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         c.at = i.tab - 1
         next(b, c)
         await cast(c)
+        show(c)
       } else if (i.do === "go") {
         void page.goto(address!, { waitUntil: "commit", timeout: loadMs }).catch(() => {})
       } else if (i.do === "new") await adopt(b, c, await context.newPage())

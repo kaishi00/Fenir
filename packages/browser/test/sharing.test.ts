@@ -1,0 +1,101 @@
+// One browser that a person and a bot both use, as in Fenir's app: what the person does in a page takes it over.
+import assert from "node:assert/strict"
+import { setTimeout as pause } from "node:timers/promises"
+import { describe, test } from "node:test"
+import type { Stand } from "../src/pages.ts"
+import { inApp, linux, person, ref, until } from "./rig.ts"
+
+const one = { "/": `<title>Shop</title><h1>Shop</h1><p>For walnut42</p><button onclick="fetch('/clicked')">Buy</button>`, "/two": "<title>Two</title><h1>Two</h1>" }
+const at = "http://site.test/"
+
+describe("one browser for both", { skip: !linux && !inApp, timeout: 60_000, concurrency: 2, tags: ["browser.shared"] }, () => {
+  async function both(t: Parameters<typeof person>[0], quietMs: number) {
+    const p = await person(t, one, { quietMs }), b = p.browsers, told: Stand[] = [], over = new AbortController()
+    t.after(() => over.abort())
+    const d = await b.act("nova", "c1", { do: "open", address: at })
+    await b.stand("nova", "c1", (s) => void told.push(s), over.signal)
+    await until("what stands around it", () => told.at(-1)?.title === "Shop")
+    const buy = () => b.act("nova", "c1", { do: "click", ref: ref(d.page!.text, /Buy/), page: d.page!.number })
+    return { ...p, b, d, told, buy, clicked: () => p.web.seen.filter((u) => u === "/clicked").length }
+  }
+
+  test("a touch takes it at once, and the bot goes on by itself from a new look, which was said before", async (t) => {
+    const { b, d, told, buy, clicked } = await both(t, 1500)
+    assert.deepEqual([told.at(-1)!.turn, told.at(-1)!.waits, told.at(-1)!.paused], ["bot", false, false])
+    await b.touch("nova", "c1", { press: true })
+    await until("the person's turn", () => told.at(-1)!.turn === "person")
+    assert.equal(told.at(-1)!.goesOn, undefined, "nobody waits yet")
+    const begun = Date.now(), waiting = buy()
+    await until("the notice", () => told.at(-1)!.goesOn !== undefined)
+    assert.ok(told.at(-1)!.goesOn! <= 1500 && !told.at(-1)!.paused)
+    // Whatever they do starts the time anew.
+    await pause(900)
+    await b.touch("nova", "c1", { key: "ArrowDown" })
+    const last = Date.now(), r = await waiting
+    assert.ok(Date.now() - last >= 1400 && Date.now() - begun >= 2300, `went on after ${Date.now() - last} ms`)
+    assert.equal(r.done, "no", "what it wanted before is void")
+    assert.ok(r.page!.number > d.page!.number)
+    assert.equal(clicked(), 0)
+    assert.equal((await buy()).done, "no", "the old reference too")
+    await until("the bot's turn", () => told.at(-1)!.turn === "bot" && !told.at(-1)!.waits)
+    assert.equal((await b.act("nova", "c1", { do: "click", ref: ref(r.page!.text, /Buy/), page: r.page!.number })).done, "yes")
+    assert.equal(clicked(), 1)
+  })
+
+  test("once they say Pause it waits until they say so, also if they touched the page before or after", async (t) => {
+    const { b, told, buy } = await both(t, 300)
+    await b.touch("nova", "c1", { press: true })
+    await b.takeOver("nova", "c1")
+    await until("the pause", () => told.at(-1)!.paused)
+    await b.touch("nova", "c1", { press: true })
+    let back = false
+    const waiting = buy().then((r) => { back = true; return r })
+    await until("that it waits", () => told.at(-1)!.waits)
+    await pause(1200)
+    assert.deepEqual([back, told.at(-1)!.paused, told.at(-1)!.goesOn], [false, true, undefined])
+    await b.handBack("nova", "c1")
+    assert.equal((await waiting).done, "no")
+    // And a touch after that is only a touch again.
+    await b.touch("nova", "c1", { press: true })
+    assert.match((await b.act("nova", "c1", { do: "read" })).page!.text, /Shop/)
+  })
+
+  test("the bot never reads what they typed or pasted", { tags: ["browser.secrets"] }, async (t) => {
+    const { b, d } = await both(t, 300)
+    assert.match(d.page!.text, /walnut42/)
+    for (const k of ["w", "a", "l", "x"]) await b.touch("nova", "c1", { text: k })
+    await b.touch("nova", "c1", { key: "Backspace" })
+    await b.touch("nova", "c1", { text: "lnut42".slice(1) })
+    const r = await b.act("nova", "c1", { do: "read" })
+    assert.ok(!JSON.stringify(r).includes("walnut42"), r.page!.text)
+    assert.match(r.page!.text, /\[hidden\]/)
+  })
+
+  test("the buttons around the page: new, other and closed tabs, back, forward and again", async (t) => {
+    const { b, told, web } = await both(t, 60_000), now = () => told.at(-1)!, press = (i: Parameters<typeof b.input>[2]) => b.input("nova", "c1", i)
+    assert.equal(await press({ do: "new" }), false, "not while the bot has it")
+    await b.touch("nova", "c1", { press: true })
+    assert.equal(await press({ do: "new" }), true)
+    await until("the new tab", () => now().tabs === 2 && now().tab === 2)
+    await press({ do: "go", address: `${at}two` })
+    await until("its page", () => now().title === "Two")
+    assert.deepEqual(now().all.map((x) => x.title), ["Shop", "Two"])
+    await press({ do: "tab", tab: 1 })
+    await until("the first", () => now().tab === 1 && now().title === "Shop")
+    await press({ do: "close", tab: 2 })
+    await until("one tab", () => now().tabs === 1)
+    await press({ do: "go", address: `${at}two` })
+    await until("the page", () => now().title === "Two")
+    await press({ do: "back" })
+    await until("the page before", () => now().title === "Shop")
+    await press({ do: "forward" })
+    await until("the page after", () => now().title === "Two")
+    const seen = web.seen.filter((u) => u === "/two").length
+    await press({ do: "reload" })
+    await until("it again", () => web.seen.filter((u) => u === "/two").length === seen + 1)
+    await press({ do: "close", tab: 1 })
+    await until("no tab", () => now().tabs === 0)
+    await press({ do: "new" })
+    await until("a new one", () => now().tabs === 1)
+  })
+})

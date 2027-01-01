@@ -50,7 +50,7 @@ export function AppBrowser({ app, chat, bot }: { app: App; chat: string; bot: Bo
   const act = (input: object) => void app.browser({ do: "input", input }), turn = (to: "bot" | "person") => void app.browser({ do: "turn", turn: to })
   if (now.problem) return <div className="browser"><p role="alert"><b>There’s nothing to see.</b> <span className="muted">{now.problem}</span></p><div><button type="button" className="button" onClick={() => setAgain((n) => n + 1)}>Try again</button></div></div>
   return <div className="browser real">
-    {!!s?.tabs && <div className="tabs" role="group" aria-label="Tabs">
+    {!!s?.tabs && <div className="page-tabs" role="group" aria-label="Tabs">
       {s.all.map((t, i) => <div key={i} className="page-tab" data-on={i + 1 === s.tab || undefined}>
         <button type="button" className="cut" aria-current={i + 1 === s.tab || undefined} title={t.title || t.address} onClick={() => act({ do: "tab", tab: i + 1 })}>{t.title || siteOf(t.address)}</button>
         <button type="button" className="tool" title="Close this tab" onClick={() => act({ do: "close", tab: i + 1 })}><Icon name="close" /><span className="unseen">Close {t.title || siteOf(t.address)}</span></button></div>)}
@@ -75,12 +75,12 @@ function Who({ who, name, ends }: { who: string; name: string; ends: number | un
   const [, tick] = useState(0), left = ends === undefined ? 0 : Math.max(0, ends - performance.now()), soon = who === "soon" && left <= soonMs
   useEffect(() => { if (who !== "soon") return; const t = setInterval(() => tick((n) => n + 1), 250); return () => clearInterval(t) }, [who])
   // The seconds aren't said out loud, only that they have begun.
-  return <div className="who"><p role="status">{who === "paused" ? <><b>{name} is paused.</b> <span className="muted">It waits until you let it go on, and never sees what you type.</span></>
+  return <div className="whose"><p role="status">{who === "paused" ? <><b>{name} is paused.</b> <span className="muted">It waits until you let it go on, and never sees what you type.</span></>
     : who === "bot" ? <><b>{name} has the browser.</b> <span className="muted">Click or type in the page at any time. {name} stops at once.</span></>
       : soon ? <><b>{name} is about to go on.</b> <span className="muted">Pause it if you’re still reading.</span></>
         : who === "soon" ? <><b>You’re using the browser.</b> <span className="muted">{name} waits, and goes on once you have done nothing for a moment.</span></>
           : <><b>You’re using the browser.</b> <span className="muted">{name} never sees what you type.</span></>}</p>
-    {soon && <><span className="small muted" aria-hidden="true">In {Math.ceil(left / 1000)} seconds</span><i className="left" aria-hidden="true" style={{ transform: `scaleX(${left / soonMs})` }} /></>}</div>
+    {soon && <><span className="small muted" aria-hidden="true">In {Math.ceil(left / 1000)} seconds</span><i className="until" aria-hidden="true" style={{ transform: `scaleX(${left / soonMs})` }} /></>}</div>
 }
 
 function Address({ at, act, there }: { at: string; act: (i: object) => void; there: boolean }) {
