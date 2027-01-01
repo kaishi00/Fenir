@@ -106,7 +106,7 @@ test("Stop also counts before there is an answer to stop", { tag: "@chat.reply" 
   const stops: unknown[] = []
   await page.route("**/stop", (r) => { stops.push(r.request().postDataJSON()); return r.abort() })
   const server = await open("stop", { signedIn: true, after: "POST /v1/chats", byHand: true, path: "/chat/chat-2" })
-  server.slowMs = 800
+  server.slowMs = 1600
   await write(page, "slow Once there was a wolf who counted to ten, slowly: é, 😀, three.")
   await expect(chat(page).getByText("Sending")).toBeVisible()
   await button(page, "Stop").click()

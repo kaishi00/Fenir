@@ -1,21 +1,22 @@
 // One message. A person's stands in a bubble, and a bot's answer on the page itself.
 import type { AddedFile, Bot, Count, Message, Models, Resulted } from "@fenir/protocol"
-import { memo, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { WithIt } from "../files/files.tsx"
 import { MadeFiles } from "../files/made.tsx"
-import { move, rise, spring } from "../motion.ts"
+import { move, rise } from "../motion.ts"
 import { linkTo } from "../places.ts"
 import { linkToTask } from "../frame/panels.ts"
 import { useStore } from "../store.ts"
+import { forward } from "../words.ts"
 import { Sign, useSteady, type Doing, type State } from "../status.tsx"
 import { Icon } from "../icon.tsx"
 import { Approval } from "./approval.tsx"
 import { Asks } from "./asks.tsx"
 import { Ran } from "./ran.tsx"
-import { Face } from "./bot.tsx"
 import { openBrowser } from "./browser.tsx"
 import { line } from "./connection.ts"
 import { bringBack } from "./back.ts"
+import { flights, fly, pace, pour } from "./flow.ts"
 import { Looked } from "./looked.tsx"
 import { Markdown } from "./markdown.tsx"
 import { Forgot, RememberedBy, useMessageMenu } from "./remembered.tsx"
@@ -25,30 +26,29 @@ import { MoreTogether } from "./tasks.tsx"
 import type { Attached, Unsent } from "./saves.ts"
 import { again, sentAt, tryAgain } from "./send.ts"
 import { app, nameOf, unkept } from "./state.ts"
+import { Walker } from "./walker.tsx"
 import { dateOf, sameDay, timeOf } from "./when.ts"
 
-/** Where the message box was for messages that were just sent from it, so that they come out of it. */
-export const flights = new Map<string, DOMRect>()
-
-function useFlight(id: string) {
-  const bubble = useRef<HTMLElement>(null)
+/** `kept`: whether it is only on this device yet. Then it has no color, which comes in once Fenir has it. */
+export const Said = memo(function Said({ id, text, files, chat, bot, at, kept }: { id: string; text: string; files: (AddedFile | Attached)[] | undefined; chat: string; /** Undefined while it is on its way. */ bot: string | undefined; at: number; kept: boolean }) {
+  const bubble = useRef<HTMLParagraphElement>(null), all = useRef<HTMLDivElement>(null), was = useRef(kept), { menu, below } = useMessageMenu({ bot, chat, message: id, text, whose: "your message" })
   useLayoutEffect(() => {
-    const from = flights.get(id), e = bubble.current
+    const from = flights.get(id)
     flights.delete(id)
-    if (!from || !e) return
-    const to = e.getBoundingClientRect()
-    move(e, [{ transform: `translate(${from.x - to.x}px,${from.y - to.y}px)`, background: "transparent" }, { offset: 0.35, background: "var(--raised-more)" }, { transform: "none" }], 440)
+    if (!from) return
+    if (bubble.current) fly(bubble.current, from, kept)
+    move(all.current!.querySelector(".files"), [{ transformOrigin: `${forward() > 0 ? 100 : 0}% 100%`, transform: "translateY(60px) scale(.6)" }, { transformOrigin: `${forward() > 0 ? 100 : 0}% 100%`, transform: "none" }], 260)
   }, [id])
-  return bubble
-}
-export const Said = memo(function Said({ id, text, files, chat, bot }: { id: string; text: string; files: (AddedFile | Attached)[] | undefined; chat: string; /** Undefined while it is on its way. */ bot: string | undefined }) {
-  const bubble = useFlight(id), { menu, below } = useMessageMenu({ bot, chat, message: id, text, whose: "your message" })
-  return <><div className="mine">{text.trim() && menu}<div className="mine-in" ref={(e) => { if (!text.trim()) bubble.current = e }}>{files && <WithIt files={files} />}{text.trim() ? <p className="said" ref={(e) => { bubble.current = e }}><span className="unseen">You: </span>{text}</p> : <span className="unseen">You added this</span>}</div></div>{below}</>
+  useLayoutEffect(() => { if (was.current && !kept && bubble.current) pour(bubble.current); was.current = kept }, [kept])
+  return <><div className="mine"><time className="on-hover small muted" dateTime={new Date(at).toISOString()}>{timeOf(at)}</time>{text.trim() && menu}<div className="mine-in" ref={all}>{files && <WithIt files={files} />}{text.trim() ? <p className="said" ref={bubble} data-words={text} data-kept={kept ? "" : undefined}><span className="unseen">You: </span>{text}</p> : <span className="unseen">You added this</span>}</div></div>{below}</>
 })
 
 /** Under a message that is still on its way. */
 export function Way({ of: u }: { of: Unsent }) {
   const told = useStore(line, (l) => l.told), only = useStore(unkept)
+  // Most are there sooner than anyone reads that they are on their way.
+  const [slow, setSlow] = useState(() => Date.now() - u.created > 400)
+  useEffect(() => { if (slow) return; const t = setTimeout(() => setSlow(true), 400); return () => clearTimeout(t) }, [slow])
   if (u.how === "refused") return <div className="not-sent" role="alert">
     <p><b>Not sent.</b> <span className="muted">{u.why}</span></p>
     <div className="buttons">
@@ -56,6 +56,7 @@ export function Way({ of: u }: { of: Unsent }) {
       <button className="button first" onClick={() => tryAgain(u.id)}>Try again</button>
     </div>
   </div>
+  if (!slow && !told && u.how !== "unsure") return null
   const words = u.how === "unsure" ? (told ? "Not confirmed yet" : "Checking whether it arrived") : told ? "Waits for the connection" : "Sending"
   return <p className="way small muted" role="status">{words}{only && ". Keep this page open: this browser can’t save it"}</p>
 }
@@ -82,7 +83,7 @@ const now = { doing: { doing: "thinking", words: "thinking" }, writes: { doing: 
 function Now({ lost, asks, wrote, model, site, queued }: { lost: boolean; asks: boolean; queued: boolean; wrote: boolean; model: string; site: string | null | undefined }) {
   const web = useMemo((): State | undefined => (queued ? { doing: "working", words: "Waiting for a browser to be free. As many are in use here as can run at once" } : site === undefined ? undefined : { doing: "working", words: site === null ? "Searching the web" : `Reading ${site}` }), [site, queued])
   const s = useSteady(lost ? now.lost : asks ? now.asks : web ?? (wrote ? now.writes : now.doing))
-  return <p className="now small muted"><Sign of={s.doing} />{lost ? "No connection. The answer goes on, and you’ll see it when it’s back." : s.doing === "working" ? s.words : `${model} is ${s.words}`}</p>
+  return <p className="now small muted" data-s={s.doing}><Sign of={s.doing} />{lost ? "No connection. The answer goes on, and you’ll see it when it’s back." : s.doing === "working" ? s.words : `${model} is ${s.words}`}</p>
 }
 
 function Again({ of: m, word = "Ask again" }: { of: Message; word?: string }) {
@@ -106,12 +107,12 @@ export const became = { queued: "It waits for its turn.", running: "It is workin
 /** What Fenir says itself, such as what came of a task. What is only there for the bot isn't shown. */
 export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   const { card } = m, schedule = useStore(app, (a) => (card?.kind === "goal" ? a.data.chats[m.chat]?.task?.schedule : undefined))
-  if (card?.kind === "goal" || card?.kind === "told") return <article className="reply"><p className="reply-name"><b>{card.kind === "goal" ? "The task" : "Passed on from the chat"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><Markdown text={m.text} live={false} />{schedule && <a className="text-button" {...linkTo({ id: "soon", schedule })}>Its schedule</a>}</article>
+  if (card?.kind === "goal" || card?.kind === "told") return <article className="reply"><p className="reply-name"><b>{card.kind === "goal" ? "The task" : "Passed on from the chat"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><Markdown text={m.text} live="" />{schedule && <a className="text-button" {...linkTo({ id: "soon", schedule })}>Its schedule</a>}</article>
   if (card?.kind === "limit") return <article className="reply"><p className="reply-name"><b>Tasks</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><p>{m.text}</p>{(card.most !== undefined || card.now !== undefined) && <MoreTogether group={card.group} most={card.most} now={card.now} />}</article>
   if (card?.kind === "finding" || card?.kind === "question" || card?.kind === "answer") return <article className="reply">
     <p className="reply-name"><b>{card.title}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     <p className="small muted">{card.kind === "question" ? "It asks this task:" : card.kind === "answer" ? "It answers this task:" : card.task === m.chat ? "It says that its finished work is wrong:" : "It found something:"}</p>
-    <Markdown text={m.text} live={false} />
+    <Markdown text={m.text} live="" />
   </article>
   if (card?.kind === "back") return <p className="remembered small muted"><Icon name="globe" size={16} /><span>You gave the browser back</span></p>
   if (card?.kind === "reminder") return <Came of={card} text={m.text} at={m.created} />
@@ -119,7 +120,7 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   return <article className="reply">
     <p className="reply-name"><b>{card.title}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     <p className="small muted">{card.why === "person" ? "It needs an answer from you. Write to it there." : card.why === "unsaid" ? "It ended without saying whether all of it is done." : became[card.state]}</p>
-    {m.text && <Markdown text={m.text} live={false} />}
+    {m.text && <Markdown text={m.text} live="" />}
     {card.files && <MadeFiles of={card.files} />}
     {card.kind === "result" && <Acts of={card} />}
     {(card.task !== null || (card.kind === "result" && card.schedule !== null)) && <div className="buttons links">{card.task !== null && <a className="text-button" {...linkToTask(card.task)}>Open the task</a>}
@@ -134,21 +135,25 @@ function Acts({ of }: { of: Resulted }) {
 }
 
 /** `task`: whether it is in one, which goes on when someone writes to it. Not known until the chat is loaded. */
-export const Reply = memo(function Reply({ of: m, bot, models, last, newest, task }: { of: Answer; bot: Bot | undefined; models: Models | undefined; last: boolean; newest: boolean; task: boolean | undefined }) {
+export const Reply = memo(function Reply({ of: m, bot, models, last, task }: { of: Answer; bot: Bot | undefined; models: Models | undefined; last: boolean; task: boolean | undefined }) {
   const told = useStore(line, (l) => l.told), all = useRef<HTMLElement>(null)
+  const goesOn = useRef(false), first = useRef(true)
+  goesOn.current = m.state === "steered"
   const writing = m.state === "writing", came = useRef(writing || (last && sentAt.has(m.chat))) /* one can also be refused at once */, model = nameOf(models, m.model), end = ends[m.state], web = m.did?.find((d) => d.kind === "web"), count = tokens(m.count)
   useLayoutEffect(() => {
     if (!came.current) return
-    move(all.current!.querySelector(".face"), [{ transform: "scale(.3)", opacity: 0 }, { transform: "none", opacity: 1 }], 320, { easing: spring, delay: 120 })
-    for (const e of [...all.current!.children].slice(1)) move(e, [{ opacity: 0 }, { opacity: 1 }], 200, { delay: 200 })
-  }, [])
+    pace(all.current!, first.current && !sentAt.has(m.chat))
+    first.current = false
+  }, [m.text])
   const queued = !!m.did?.some((d) => d.kind === "browsed" && d.queued), asks = !!m.did?.some((d) => d.kind === "approval" && d.of !== "resume" /* nothing waits for that */ && d.answer === "open")
+  // Its last words finish their way in, and only then it is one text.
+  const [settles, setSettles] = useState(writing)
+  useEffect(() => { if (writing) { setSettles(true); return } const t = setTimeout(() => setSettles(false), 1200); return () => clearTimeout(t) }, [writing])
   const card = useRef<HTMLDivElement>(null), { menu, below } = useMessageMenu({ bot: bot?.id, chat: m.chat, message: m.id, text: m.text, whose: "this answer" })
   useLayoutEffect(() => { if (came.current && end) rise(card.current) }, [end])
   return <article className="reply" ref={all} aria-busy={writing}>
-    <p className="reply-name"><Face bot={bot} moves={newest} does={!writing ? undefined : told ? "disconnected" : asks ? "attention" : queued || web?.now ? "working" : m.text ? "writing" : "thinking"} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
-    {m.text && <Markdown text={m.text} live={writing} />}
-    {writing && <Now asks={asks} lost={told} wrote={m.text !== ""} model={model} site={web?.now?.site} queued={queued} />}
+    <p className="unseen">{bot?.name ?? "Fenir"}</p>
+    {m.text && <Markdown text={m.text} live={writing ? "comes" : settles ? "settles" : ""} />}
     {m.did && <MadeFiles of={m.did.filter((d) => d.kind === "made")} />}
     {web && !writing && <Looked of={web} />}
     {m.did?.some((d) => d.kind === "command") && <Ran chat={m.chat} all={m.did.filter((d) => d.kind === "command")} />}
@@ -162,7 +167,8 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, newest, tas
       <div><p><b>{end.title(!m.text)}</b>{((task === false && end.more(!m.text)) || m.problem) && <span className="muted">{[m.state === "stopped" ? "" : m.problem, m.until && m.until > Date.now() ? `It can work again ${sameDay(m.until, Date.now()) ? "" : `on ${dateOf(m.until)} `}at ${timeOf(m.until)}.` : "", task === false ? end.more(!m.text) : ""].filter(Boolean).join(" ")}</span>}</p>
         {last && task !== undefined && m.state !== "too-long" && (task ? <p className="muted">Write to it to go on.</p> : <Again of={m} />)}</div>
     </div>}
-    {!writing && <div className="by"><p className="small muted">{[model, count].filter(Boolean).join(", ")}</p>{m.text && menu}</div>}
+    {writing && <Walker chat={m.chat} bot={bot} does={told ? "disconnected" : asks ? "attention" : queued || web?.now ? "working" : m.text ? "writing" : "thinking"} wrote={m.text !== ""} came={came.current} goesOn={goesOn}><Now asks={asks} lost={told} wrote={m.text !== ""} model={model} site={web?.now?.site} queued={queued} /></Walker>}
+    {!writing && <div className="by"><p className="on-hover small muted"><time dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time>{" "}<span>{[model, count].filter(Boolean).join(", ")}</span></p>{m.text && menu}</div>}
     {below}
   </article>
 })
