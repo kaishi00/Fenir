@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { test, type TestContext } from "node:test"
-import { parseBots, parseModels } from "@fenir/protocol"
+import { parseBots, parseMessages, parseModels } from "@fenir/protocol"
 import { until } from "../packages/runner/test/helpers.ts"
 import { answers, expect, house, write } from "./house.ts"
 import { provider } from "./provider.ts"
@@ -19,16 +19,18 @@ async function ana(t: TestContext) {
   const page = await h.enter("Ana")
   await page.goto(`${h.base}/chat/${bot.chat}`)
   const session = async () => { const id = randomUUID(); await client.ok("POST", "/v1/chats", { id, bot: bot.id }); await page.goto(`${h.base}/chat/${id}`) }
-  return { p, h, page, session }
+  return { p, h, page, session, client, chat: bot.chat }
 }
 
 test("Ana sees why an answer waits, also after the server was killed, and it goes on by itself once its model is back", { tags: ["chat.retry"] }, async (t) => {
-  const { p, h, page } = await ana(t)
+  const { p, h, page, client, chat } = await ana(t)
   p.down = true
   await write(page, "say The kettle is on")
   await expect(answers(page)).toContainText("Down for repairs")
   await expect(answers(page)).toContainText(/It tries again/)
-  await until("another try", () => p.asked.length === 2)
+  // Killed while it waits again. A request that is under way then has an unknown outcome, and isn't made again.
+  const waits = async () => { const m = parseMessages(await client.ok("GET", `/v1/chats/${chat}/messages`)).at(-1)!; return m.from === "model" && m.until !== undefined }
+  await until("another try to have failed", async () => p.asked.length === 2 && await waits())
   await h.kill()
   await h.start()
   p.down = false
