@@ -1,7 +1,7 @@
 // A bot's tasks: work it does by itself, each in a chat of its own. Beside a chat they are a list, on Home the open
 // ones, and in a task itself one line says what it is doing and what it needs.
 import { list, object, parseChat, parseNext, type Bot, type Chat, type Task } from "@fenir/protocol"
-import { useEffect, useId, useMemo, useRef, useState } from "react"
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
 import { newId } from "../ids.ts"
@@ -15,6 +15,7 @@ import { say } from "../words.ts"
 import { line } from "./connection.ts"
 import { worksInCode } from "./code.tsx"
 import { draft, keep } from "./drafts.ts"
+import { Group, inGroups, WithOthers } from "./group.tsx"
 import { limitAll, moreTasks, tasks as load, taskPages, type Limits } from "./load.ts"
 import { Slide } from "./slide.tsx"
 import { plain } from "./split.ts"
@@ -22,12 +23,12 @@ import { fits, Menu } from "./menu.tsx"
 import { app, askMine, isTaskOf, messagesIn, Over, putChat, waitsFor } from "./state.ts"
 import { dayOf, timeOf } from "./when.ts"
 
-type Has = Chat & { task: Task }
+export type Has = Chat & { task: Task }
 const isOne = (c: Chat): c is Has => c.kind === "task" && !!c.task
 const isOpen = (c: Has) => c.task.ended === null
 /** It goes on only once the person does something. */
 export const needsYou = (t: Task) => t.state === "waiting" && t.why !== "model" && t.why !== "others"
-const many = (n: number) => (n >= 1e6 ? `${(n / 1e6).toLocaleString("en-US", { maximumFractionDigits: 1 })} million` : n.toLocaleString("en-US"))
+export const many = (n: number) => (n >= 1e6 ? `${(n / 1e6).toLocaleString("en-US", { maximumFractionDigits: 1 })} million` : n.toLocaleString("en-US"))
 
 /** The open ones first, and among them those that need the person. The finished ones after them, the latest first. */
 export function useTasks(bot?: string): Has[] {
@@ -40,7 +41,7 @@ export function useTasks(bot?: string): Has[] {
 }
 
 /** What a change of a task came to, for whoever is still here. `busy`: one is on its way. */
-function useAsk() {
+export function useAsk() {
   const [busy, setBusy] = useState(""), [problem, setProblem] = useState("")
   async function ask(what: string, f: () => Promise<unknown>): Promise<boolean> {
     if (busy) return false
@@ -51,15 +52,15 @@ function useAsk() {
   return { busy, problem, ask }
 }
 
-/** One task. `by`: who does it, if it isn't the bot that the list is of. */
-export function TaskRow({ chat, by, here = false }: { chat: Has; by?: string | undefined; here?: boolean }) {
+/** One task. `by`: who does it, if it isn't the bot that the list is of. `more`: what stands under it. */
+export function TaskRow({ chat, by, here = false, more }: { chat: Has; by?: string | undefined; here?: boolean; more?: ReactNode }) {
   const now = useDoing(chat.id), s = now.doing === "idle" ? taskSays(chat.task) : now, words = plain(chat.task.last ?? "") || (isOpen(chat) ? plain(chat.task.goal.slice(0, 200)) : "")
   return <li><a {...linkToTask(chat.id)} {...(here ? { "aria-current": "page" as const, "data-here": "" } : {})}>
     <Sign of={s.doing} /><b>{chat.title}</b>
     {by && <span className="small muted whose">{by}</span>}
     <span className="status" data-s={s.doing}><span className={isOpen(chat) || chat.task.state !== "done" ? "" : "unseen"}>{s.words}</span>{!isOpen(chat) && <span className="when">{dayOf(chat.active, true)}</span>}</span>
     <span className="last muted">{words}</span>
-  </a></li>
+  </a>{more}</li>
 }
 
 /** Beside a chat: all of its bot's, whichever chat they came from, also what another bot does for it. */
@@ -67,8 +68,11 @@ export function Tasks({ chat, bot }: { chat: Chat; bot: Bot }) {
   const all = useTasks(bot.id), bots = useStore(app, (a) => a.data.bots), page = useStore(taskPages, (p) => p[bot.id]), told = useStore(line, (l) => l.told), [words, setWords] = useState(""), [adds, setAdds] = useState(() => !!draft(startOf(bot))), [getting, setGetting] = useState(false), adder = useRef<HTMLButtonElement>(null)
   useEffect(() => { if (!page) void load(bot.id) }, [bot.id, !page])
   const find = words.trim(), found = useFound(bot.id, find), here = all.filter((c) => fits(find, `${c.title} ${c.task.goal} ${c.task.last ?? ""}`)).map((c) => c.id)
-  const shown = find ? all.filter((c) => found?.all.includes(c.id) || here.includes(c.id)) : all, open = shown.filter(isOpen), ended = shown.filter((c) => !isOpen(c))
-  const rows = (some: Has[]) => <ul className="rows tasks">{some.map((c) => <TaskRow key={c.id} chat={c} by={c.bot === bot.id ? undefined : bots[c.bot]?.name} here={c.id === chat.id} />)}</ul>
+  const shown = find ? all.filter((c) => found?.all.includes(c.id) || here.includes(c.id)) : all
+  // Those for one thing are one line, where the first of them would stand. In a search each stands by itself.
+  const lines = find ? shown.map((c) => [c]) : inGroups(shown), open = lines.filter((g) => g.some(isOpen)), ended = lines.filter((g) => !g.some(isOpen))
+  const row = (c: Has, more?: ReactNode) => <TaskRow key={c.id} chat={c} by={c.bot === bot.id ? undefined : bots[c.bot]?.name} here={c.id === chat.id} more={more} />
+  const rows = (some: Has[][]) => <ul className="rows tasks">{some.map((g) => (g.length === 1 ? row(g[0]!) : <Group key={g[0]!.task.group} id={g[0]!.task.group!} all={g} here={chat.id} row={row} />))}</ul>
   const shut = () => { flushSync(() => setAdds(false)); requestAnimationFrame(() => adder.current?.focus()) }
   return <div className="about">
     <div className="known-top">
@@ -107,7 +111,7 @@ const steps = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 64], budgets = [1, 2, 4, 8, 16,
 /** `all`, and what holds now if that is another one. */
 const also = (all: number[], now: number | null) => (now === null || all.includes(now) ? all : [...all, now].sort((x, y) => x - y))
 /** How many tokens something may use. `whose`: said after the number, for who doesn't see where this stands. */
-function Budget({ now, whose, side = "right", onChoose }: { now: number | null; whose: string; side?: "left" | "right"; onChoose: (most: number | null) => void }) {
+export function Budget({ now, whose, side = "right", onChoose }: { now: number | null; whose: string; side?: "left" | "right"; onChoose: (most: number | null) => void }) {
   const shown = now === null ? "No limit" : `${many(now)} tokens`
   return <Menu side={side} label={`${shown}, change for ${whose}`} button={<><b>{shown}</b><Icon name="down" size={15} /></>} items={[...also(budgets, now).map((x) => ({ id: String(x), name: `${many(x)} tokens` })), { id: "none", name: "No limit" }]} chosen={now === null ? "none" : String(now)} onChoose={(x) => onChoose(x === "none" ? null : Number(x))} />
 }
@@ -187,7 +191,7 @@ export function AboutTask({ chat }: { chat: Has }) {
   return <section><h2 className="label">What it was asked to do</h2><p className="goal">{t.goal}</p>
     {t.code && <p className="small muted">It works in {t.code.name}, on the branch {t.code.branch}.</p>}
     <p className="small muted">It has used {many(t.used)} tokens{helped && " with its helpers"}. What a provider had saved counts a tenth.</p>
-    {t.group && <p className="small muted">It counts with the others that its bot started for the same thing.</p>}
+    {t.group && <WithOthers chat={chat} group={t.group} />}
     <div className="budget small muted">{t.group ? "By itself it may" : "It may"} use <Budget now={own} whose="this task" side="left" onChoose={(most) => void ask("budget", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most }))} /></div>
     <p className="problem small" role="alert">{problem}</p></section>
 }

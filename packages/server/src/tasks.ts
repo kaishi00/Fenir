@@ -765,7 +765,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       return groupOf(db, groupRow(db, group)!)
     },
     /** A page of them, the one that was used last first. `for`: only what is for this bot, also where another one does it. `words`: all of these are in its title or in what was said in it. */
-    list(a: Access, o: { before?: string | undefined; bot?: string | undefined; for?: string; from?: string | undefined; words?: string | undefined; open?: boolean; helpers?: false }): { tasks: ReturnType<Chats["get"]>[]; next: string | null; atOnce: number; budget: { one: number | null; together: number | null } } {
+    list(a: Access, o: { before?: string | undefined; bot?: string | undefined; for?: string; from?: string | undefined; words?: string | undefined; open?: boolean; helpers?: false }): { tasks: ReturnType<Chats["get"]>[]; with: ReturnType<Chats["get"]>[]; next: string | null; atOnce: number; budget: { one: number | null; together: number | null } } {
       const db = chats.open(a), [, active, row] = /^(\d{1,15})_(\d{1,15})$/.exec(o.before ?? "") ?? []
       if (o.before !== undefined && !row) throw new NotFound()
       const words = (o.words ?? "").split(/\s+/).filter(Boolean).slice(0, 10).map((w) => `%${w.replace(/[\\%_]/g, "\\$&")}%`)
@@ -776,7 +776,9 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         ORDER BY c.active DESC, c.rowid DESC LIMIT ?7`)
         .all({ 1: row ? Number(active) : Number.MAX_SAFE_INTEGER, 2: Number(row ?? 0), 3: o.bot ?? null, 4: o.from ?? null, 5: Number(o.open ?? false), 6: JSON.stringify(words), 7: page + 1, 8: Number(o.helpers ?? true), 9: o.for ?? null }) as { id: string; active: number; row: number }[]
       const some = rows.slice(0, page), last = some.at(-1), limits = limitsOf(db)
-      return { tasks: some.map((r) => chats.get(a, r.id)), next: rows.length > page ? `${last!.active}_${last!.row}` : null, atOnce: limits.n, budget: { one: limits.one || null, together: limits.together || null } }
+      // Those for one thing are one line in the list of a bot's tasks, so none of them is missing there.
+      const more = words.length || o.bot === undefined ? [] : db.prepare("SELECT chat FROM tasks WHERE together IN (SELECT together FROM tasks WHERE chat IN (SELECT value FROM json_each(?1))) AND chat NOT IN (SELECT value FROM json_each(?1)) ORDER BY nr").all(JSON.stringify(some.map((r) => r.id))) as { chat: string }[]
+      return { tasks: some.map((r) => chats.get(a, r.id)), with: more.map((r) => chats.get(a, r.chat)), next: rows.length > page ? `${last!.active}_${last!.row}` : null, atOnce: limits.n, budget: { one: limits.one || null, together: limits.together || null } }
     },
 
     /** Goes on with what was open when the server stopped. */

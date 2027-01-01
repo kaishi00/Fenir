@@ -598,6 +598,27 @@
 .about .rows.tasks a > :first-child { flex: none; width: 16px; margin-left: -28px; }
 .about .rows.tasks b { flex: 1 1 7em; }
 .about .rows.tasks .last { flex: 0 0 100%; min-width: 0; }
+/* Several for one thing: a line like the others, and under it each of them. */
+.group-line { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: 0 12px; width: 100%; padding: 9px 14px; border-radius: calc(12px * var(--k)); text-align: start; transition: background-color 0.14s; }
+.group-line:hover { background: var(--raised); }
+.group-line > :first-child { width: 16px; margin-top: 4px; }
+.group-line b { display: -webkit-box; white-space: normal; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.group-line .status { grid-column: 2; display: flex; align-items: center; gap: 8px; }
+.group-line .icon { margin-inline-start: auto; color: var(--muted); transition: rotate 0.2s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.group-line[aria-expanded="true"] .icon { rotate: 180deg; }
+.in-group { display: grid; gap: 10px; padding: 2px 0 12px 28px; }
+.in-group > :not(.rows) { margin-inline: 14px; }
+.in-group .problem:empty, .in-group > [role="status"]:empty { display: none; }
+.in-group .rows { margin: 0; }
+.needs { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; padding: 0 14px 6px 42px; }
+.needs .text-button { margin-block: -6px; }
+.needs:not(:has(> :not(:empty))) { display: none; }
+.in-group .limits-of-all .icon { margin-inline-start: auto; }
+.in-group .fact { width: auto; }
+.in-group fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.told-each-other { display: grid; gap: 12px; padding: 8px 0 10px; }
+.told-each-other .words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.with-others a { text-decoration: underline; text-underline-offset: 3px; }
 .at-once { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .at-once > p { grid-column: 1 / -1; }
 .budget { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }

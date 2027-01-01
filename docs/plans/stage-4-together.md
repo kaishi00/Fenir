@@ -255,6 +255,8 @@ So by the rule above:
 - A task that someone writes to hears first what those that belong with it have done (`hearsOfDone` in `tasks.ts`).
 - A task that was started without `then` belongs with the others once another one is to begin `after` it. That was refused before, and then the bot did the work twice.
 
+**A second round after that change,** on the same day: left to itself the bot started no task in any of the eleven jobs, and 9 were right. One was cut off by a restart in the bot's own chat, which nothing takes up again there, and in one the bot asked first, since the family's own rule spoke against what the person had named. Three jobs were also tried as several tasks: 2 of 3 right both ways, in 767 seconds against 96. The task that had done the other one's work before now heard that it was done, and repeated nothing. Seen again: a task can take on all that the person asked for, and not only its own goal.
+
 **Seen beside it:** one answer's tool calls run one after the other (`packages/engine/src/loop.ts`), also those that only look something up. In the first job 64 of one task's 89 seconds were 12 such calls.
 
 # Part 4: Handing work to another bot
