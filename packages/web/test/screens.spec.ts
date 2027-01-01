@@ -220,6 +220,101 @@ test("the list is as wide as one drags it, collapses, and stays so", async ({ pa
   await expect.poll(width).toBe(276)
 })
 
+test("a chat is in its bot's color, and beside a panel the panel gives way first, then the list", async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "there is one thing at a time")
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" })
+  const list = page.getByRole("navigation", { name: "Main" }), back = (e: Element) => getComputedStyle(e).backgroundColor, width = async (of: string) => (await page.locator(of).boundingBox())!.width
+  const header = page.locator("header.top"), face = page.locator(".top-face .face")
+  await expect(header).toHaveText(/with Kiko/)
+  await expect.poll(() => header.evaluate(back)).toBe(await face.evaluate(back)) // it turns into it
+  expect(await list.locator("a[data-chosen]").evaluate((e) => getComputedStyle(e, "::before").backgroundColor)).toBe(await header.evaluate(back))
+  await button(page, "Profile").click()
+  await expect.poll(async () => (await header.boundingBox())!.width).toBe(1280 - 252)
+  await expect.poll(() => width("main")).toBeLessThan(1280 - 252 - 300)
+  await page.setViewportSize({ width: 840, height: 800 })
+  await expect.poll(() => width("main")).toBe(340)
+  expect(await width("nav.list")).toBeGreaterThan(200)
+  await page.setViewportSize({ width: 790, height: 800 })
+  await expect.poll(() => width("nav.list")).toBe(88)
+  await expect.poll(() => width("main")).toBeGreaterThanOrEqual(340)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect.poll(() => width("nav.list")).toBe(252)
+})
+
+test("a list that folded for a panel opens when one wants it, and is back as it was without the panel", async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "there is one thing at a time")
+  await page.setViewportSize({ width: 790, height: 800 })
+  await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" })
+  const list = async () => (await page.locator("nav.list").boundingBox())!.width, main = page.getByRole("navigation", { name: "Main" }), edge = page.getByRole("separator", { name: "Width of the list" }), profile = button(page, "Profile")
+  const folded = async () => { await profile.click(); await expect.poll(list).toBe(88) }, normal = async () => { await profile.click(); await expect.poll(list).toBe(220) }
+  await folded()
+  await button(page, "Open the list").click()
+  await expect.poll(list).toBe(220)
+  await expect(page.getByRole("complementary", { name: "About this chat" })).toBeVisible()
+  await normal()
+  await folded() // the next panel folds it again
+  await page.keyboard.press("Control+b")
+  await expect.poll(list).toBe(220)
+  await normal()
+  await folded()
+  await edge.focus()
+  await page.keyboard.press("ArrowLeft") // there is nothing to fold, and it isn't folded for good
+  await normal()
+  await folded()
+  await edge.focus()
+  await page.keyboard.press("ArrowRight")
+  await expect.poll(list).toBe(220)
+  await normal()
+  // A press on the edge that moves a little isn't a choice either.
+  await folded()
+  const at = (await edge.boundingBox())!
+  await page.mouse.move(at.x + 6, 300)
+  await page.mouse.down()
+  await page.mouse.move(at.x + 12, 300, { steps: 3 })
+  await page.mouse.up()
+  await normal()
+  // Another page has no panel, so there is room.
+  await folded()
+  await main.getByRole("link", { name: "Home" }).click()
+  await expect.poll(list).toBe(220)
+})
+
+test("a panel that is dragged shut opens as wide as it was, and the focus goes to what opens it", async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "it has no edge there")
+  await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" })
+  const profile = button(page, "Profile"), edge = page.getByRole("separator", { name: "Width of the panel" }), side = page.locator(".side"), wide = async () => (await side.boundingBox())?.width
+  await profile.click()
+  await expect.poll(wide).toBe(340)
+  const at = (await edge.boundingBox())!
+  await page.mouse.move(at.x + 6, 300)
+  await page.mouse.down()
+  await page.mouse.move(at.x + 76, 300, { steps: 4 })
+  await page.mouse.move(at.x + 306, 300, { steps: 8 })
+  await page.mouse.up()
+  await expect(side).toHaveCount(0)
+  await expect(profile).toBeFocused()
+  await profile.click()
+  await expect.poll(wide).toBe(340)
+})
+
+test("in a narrow chat beside a panel, what its header says stays clear of its buttons, also with large text", async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "there is one thing at a time")
+  await page.setViewportSize({ width: 840, height: 800 })
+  await page.addInitScript(() => localStorage.setItem("fenir.panels", JSON.stringify({ about: 900 })))
+  await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" })
+  await button(page, "Profile").click()
+  const name = page.locator(".its-name"), box = async (of: typeof name) => (await of.boundingBox())!
+  await expect.poll(async () => (await box(page.locator("main"))).width).toBe(340)
+  for (const size of ["16px", "24px"]) {
+    await page.evaluate((s) => { document.documentElement.style.fontSize = s }, size)
+    await page.locator(".its-state").evaluate((e) => { if (!e.querySelector(".long")) e.insertAdjacentHTML("beforeend", '<span class="status long">Waiting for your answer</span>') })
+    const a = await box(name), first = await box(page.locator(".top button").first())
+    expect(a.x + a.width <= first.x + 1 || first.y >= a.y + a.height - 1).toBe(true)
+    await page.getByRole("button", { name: "Close the profile" }).click({ trial: true, timeout: 2000 })
+  }
+})
+
 test("back goes back", async ({ page, open }) => {
   await open("sign-in", inside)
   await settings(page).click()

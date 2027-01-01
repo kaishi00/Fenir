@@ -40,7 +40,7 @@
 .takes-over { text-align: center; text-wrap: balance; }
 .takes-over:empty { display: none; }
 .earlier { justify-self: center; }
-.said { justify-self: end; max-width: 84%; padding: 9px 15px; background: var(--raised-more); border-radius: var(--bubble); overflow-wrap: anywhere; white-space: pre-wrap; }
+.said { justify-self: end; max-width: 84%; padding: 9px 15px; background: var(--c); color: var(--on-c); border-radius: var(--bubble); overflow-wrap: anywhere; white-space: pre-wrap; }
 .way { justify-self: end; padding-top: 6px; }
 .not-sent { justify-self: end; display: grid; justify-items: end; gap: 12px; padding-top: 8px; text-align: right; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -177,8 +177,8 @@
 .quiet b { color: var(--ink); }
 .quiet .words { overflow: hidden; text-overflow: ellipsis; }
 .saving { opacity: 0.6; }
-.go { flex: none; display: grid; place-items: center; width: 40px; height: 36px; margin-left: 4px; border-radius: var(--send); background: var(--turn); color: var(--on-turn); transition: background-color 0.14s, scale 0.14s cubic-bezier(0.2, 0.9, 0.25, 1), width 0.2s, opacity 0.2s; }
-.go:hover { background: var(--turn-hover); }
+.go { flex: none; display: grid; place-items: center; width: 40px; height: 36px; margin-left: 4px; border-radius: var(--send); background: var(--c); color: var(--on-c); transition: background-color 0.14s, scale 0.14s cubic-bezier(0.2, 0.9, 0.25, 1), width 0.2s, opacity 0.2s; }
+.go:hover { background: color-mix(in srgb, var(--on-c) 14%, var(--c)); }
 .go:active { scale: 0.95; }
 .halt, .halt:hover { background: var(--work); color: var(--on-work); }
 .halt .icon { fill: currentColor; }
@@ -498,7 +498,7 @@
 .task-line p[role="status"] { flex: 1 1 180px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
 .task-line .problem { flex-basis: 100%; }
 .about h3.label { font: inherit; font-size: 0.875rem; font-weight: 600; }
-@media (max-width: 760px) { .top .quiet-button { padding-inline: 8px; } .top:has([data-task]) .face { display: none; } .top button:has(.sign) > .muted { display: none; } }
+@media (max-width: 760px) { .top .quiet-button { padding-inline: 8px; } .top:has([data-task]) .top-face { display: none; } .page[data-down] .top:has([data-task]) .its-name { transform: none; } .top button:has(.sign) > .muted { display: none; } }
 .goal { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Scheduled tasks and Inbox. */

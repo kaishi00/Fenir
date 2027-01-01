@@ -11,7 +11,6 @@ packages/web/src/chats/choice.ts
 packages/web/src/chats/code.tsx
 packages/web/src/chats/composer.tsx
 packages/web/src/chats/inbox.tsx
-packages/web/src/chats/lists.tsx
 packages/web/src/chats/looked.ts
 packages/web/src/chats/looked.tsx
 packages/web/src/chats/make.tsx
@@ -20,7 +19,6 @@ packages/web/src/chats/memories.ts
 packages/web/src/chats/memory.tsx
 packages/web/src/chats/message.tsx
 packages/web/src/chats/model.tsx
-packages/web/src/chats/new.tsx
 packages/web/src/chats/pins.ts
 packages/web/src/chats/ran.tsx
 packages/web/src/chats/recap.tsx
@@ -54,9 +52,6 @@ packages/web/src/files/made.tsx
 packages/web/src/files/page.tsx
 packages/web/src/files/save.tsx
 packages/web/src/files/uploads.ts
-packages/web/src/frame/edge.tsx
-packages/web/src/frame/frame.css
-packages/web/src/frame/frame.tsx
 packages/web/src/frame/home.tsx
 packages/web/src/me.ts
 packages/web/src/notices.ts
@@ -86,4 +81,3 @@ packages/web/src/skills/page.tsx
 packages/web/src/skills/skills.css
 packages/web/src/skills/skills.ts
 packages/web/src/skills/write.tsx
-packages/web/src/status.tsx
