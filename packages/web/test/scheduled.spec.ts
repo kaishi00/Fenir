@@ -107,14 +107,15 @@ test("a result that failed or needs the person says so in Inbox", { tag: "@sched
   await expect(item(page, "Morning weather").locator(".broken")).toHaveText("It didn’t get to the end. ")
 })
 
-test("what a bot does with a result says that the person wanted it, and leads to the run and its schedule", { tag: "@schedule.act" }, async ({ page, open }) => {
+test("what a bot does with a result says that the person wanted it, and leads to the run and its schedule", { tag: "@schedule.act" }, async ({ page, open }, { project }) => {
   await on(page)
   await open("scheduled", { ...ran, path: "/chat/chat-1" })
   const card = page.getByRole("article").filter({ hasText: "Kettle prices" })
   await expect(card).toContainText("You wanted Fenir to act on it: say I would take the second one.")
   await expect(card.getByRole("link", { name: "Its schedule" })).toBeVisible()
   await card.getByRole("link", { name: "Open the task" }).click()
-  await expect(page).toHaveURL(/\/chat\/chat-4$/)
+  if (project.name === "phone") await expect(page).toHaveURL(/\/chat\/chat-4$/)
+  else await expect(page.getByRole("complementary", { name: "Task" }).getByRole("link", { name: "Open it as a page" })).toHaveAttribute("href", "/chat/chat-4")
 })
 
 test("a failed answer can still be asked for again after a reminder, but not once Fenir has asked the bot something", { tag: "@schedule.act" }, async ({ page, open }) => {

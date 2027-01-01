@@ -120,7 +120,7 @@ describe("a person's browser, asked for by the server", real, () => {
       if (q.method === "POST") { let n = 0; q.on("data", (d) => { n += d.length }).on("end", () => r.end(`<h1>Got ${n > report.length ? "all" : "little"}</h1>`)); return }
       r.end("<a href=/report>Report</a><form method=post enctype=multipart/form-data><input type=file name=f aria-label=Paper><button>Send</button></form>")
     }), asked: string[] = []
-    const tool = browserTool(chats, browser, () => ({ got: async (_, __, f) => { got.push(f); return `Downloaded ${f.name}` }, forPage: () => ({ id: "f1", name: "paper.bin", type: "application/octet-stream", named: false, data: async () => report }) }), async (_, __, ___, q) => { asked.push(q.value); return "chat" })
+    const tool = browserTool(chats, browser, () => ({ got: async (_, __, f) => { got.push(f); return `Downloaded ${f.name}` }, forPage: () => ({ id: "f1", name: "paper.bin", type: "application/octet-stream", size: report.length, named: false, data: async () => report }) }), async (_, __, ___, q) => { asked.push(q.value); return "chat" })
     const run = async (input: Record<string, unknown>) => (await tool.run(a, chat, input, new AbortController().signal, undefined, true)).text, page = (s: string) => Number(/Page (\d+)/.exec(s)![1])
     chats.open(a).prepare("UPDATE bots SET browser = 1").run()
     const first = await run({ do: "open", address: "http://shop.test/" })
