@@ -252,10 +252,10 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     })
     page.on("domcontentloaded", () => show(c))
     page.on("filechooser", () => { if (!tab.shut && c.turn === "bot" && !c.choosing) c.notes.push("The page asks for a file. `attach` gives it one, with the reference of what you pressed.") })
-    page.on("download", (d) => tab.shut ? void d.cancel().catch(() => {}) : load(b, c, d))
+    page.on("download", (d) => tab.shut ? void d.cancel().catch(() => {}).then(() => d.delete()).catch(() => {}) : load(b, c, d))
     page.on("dialog", (d) => {
-      if (tab.shut) return void d.dismiss().catch(() => {})
       if (d.type() === "beforeunload") return void d.accept().catch(() => {})
+      if (tab.shut) return void d.dismiss().catch(() => {})
       if (c.turn === "person") { tab.dialog = d; return show(c) }
       c.notes.push(`The page asked: ${JSON.stringify(d.message())}. ${d.type() === "alert" ? "It was closed." : "It was answered with no."}`)
       void (d.type() === "alert" ? d.accept() : d.dismiss()).catch(() => {})

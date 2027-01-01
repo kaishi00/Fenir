@@ -166,7 +166,8 @@ describe("one browser for both", { skip: !linux && !inApp, timeout: 60_000, conc
     const first = await b.act("nova", "c1", { do: "open", address: at }), { page } = await b.act("nova", "c1", { do: "open", address: at, tab: "new", page: first.page!.number }), told: Stand[] = [], over = new AbortController()
     t.after(() => over.abort())
     await b.stand("nova", "c1", (s) => void told.push(s), over.signal)
-    await pages[1]!.evaluate("setTimeout(() => open('/two'), 1000); setInterval(() => fetch('/still'), 200); 0")
+    await pages[1]!.mouse.click(5, 5) // from here on it may ask whether to leave
+    await pages[1]!.evaluate("onbeforeunload = (e) => e.preventDefault(); setTimeout(() => open('/two'), 1000); setInterval(() => fetch('/still'), 200); 0")
     assert.equal((await soon(b.act("nova", "c1", { do: "close", tab: 2, page: page!.number })) as Done).done, "yes")
     await until("its pop-up", () => pages.length === 3)
     await pause(300)
