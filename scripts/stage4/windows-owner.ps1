@@ -115,3 +115,4 @@ if ($Part -eq 'release') {
   foreach ($left in "$env:ProgramFiles\Fenir", "$env:ProgramData\Fenir", "$env:ProgramData\fenir-runner.json", $local) { if (Test-Path $left) { throw "$left is still there." } }
   'Removed, installed again with what people had, and removed for good.'
 }
+exit 0 # or GitHub goes by the last program's code, which is 4 after an update that had to fail
