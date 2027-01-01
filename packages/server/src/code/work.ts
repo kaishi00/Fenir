@@ -85,8 +85,8 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     one.then(done, done)
     return one
   }
-  /** As long as a command of theirs may run at most. */
-  const most = (a: Access) => { const { hours } = commands.portion(); return isOwner(a) || hours === null ? 7 * day : hours * 3600_000 }
+  /** As long as a command of theirs may run, and no longer than the owner's. A runner takes at most 24 days. */
+  const most = (a: Access) => { const { hours } = commands.portion(); return isOwner(a) || hours === null ? 7 * day : Math.min(7 * day, hours * 3600_000) }
   async function make(a: Access, chat: string): Promise<void> {
     let { db, c, r } = mine(a, chat)
     if (c.state === "there") {

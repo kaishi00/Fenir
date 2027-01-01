@@ -181,14 +181,14 @@ describe("a task in a repository", { skip }, () => {
     const h = await home(t, { role: "member", folders: true }), { ana, a } = h, hour = 3600_000, began: unknown[] = []
     a.person("Olga", "owner")
     a.db(ana).prepare("INSERT INTO repositories (id, name, folder, base, setup, sites, files, created) VALUES (?, 'kitchen', ?, 'main', 'echo ready', '[]', '[]', 1)").run(h.repository, h.dir) // a member has only addresses, and there is none here to get one from
-    for (const hours of [1, 9, null]) {
+    for (const hours of [1, 9, 8760, null]) {
       a.server.changeSetting("portion", JSON.stringify({ hours }))
       const task = await h.task({ name: "run", input: { command: "echo x" } })
       await h.ended(task)
       const c = a.db(ana).prepare("SELECT command, outcome FROM commands WHERE chat = ? AND part = -1").get(task)
       began.push(c && (JSON.parse(c.command as string) as { timeoutMs: number }).timeoutMs)
     }
-    assert.deepEqual(began, [hour, 9 * hour, 7 * day])
+    assert.deepEqual(began, [hour, 9 * hour, 7 * day, 7 * day])
   })
 
   test("all its changes can be saved, however many and in whatever they are written", { tags: ["code.good"] }, async (t) => {

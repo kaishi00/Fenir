@@ -50,6 +50,8 @@ test("a repository is added, a task changes a copy of it, and \"Looks good\" on 
   await desk.getByRole("menuitemradio", { name: "kitchen" }).click()
   await desk.getByRole("button", { name: "Start", exact: true }).click()
   await desk.getByRole("complementary", { name: "Its tasks" }).getByRole("link").first().click()
+  await desk.getByRole("link", { name: "Open it in a tab" }).click()
+  await expect(desk.getByRole("complementary", { name: "Task" })).toHaveCount(0)
   await write(desk, `use write_file ${JSON.stringify({ path: "tea.txt", text: "green\nblack\n" })}`)
   await expect(desk.getByText("Changed tea.txt")).toBeVisible({ timeout: 30_000 })
 
