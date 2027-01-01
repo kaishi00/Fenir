@@ -75,7 +75,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
     moves(keyOf(a, bot))
     void cleanApp(a, app).catch(() => {})
   }
-  const toApp = (a: Access, app: string, what: object, how: Parameters<RunnerAsks["ask"]>[4] = {}) => appAsks!.ask(a, app, "browser", { ...what, home: home() }, how)
+  const toApp = (a: Access, app: string, what: What, how: Parameters<RunnerAsks["ask"]>[4] = {}) => appAsks!.ask(a, app, "browser", { ...what, home: home(), doors: far(a, what.bot ?? "").fenir.doors }, how)
   /** By space: what was kept of bots and chats that are gone is removed. */
   const tidied = new Map<string, Promise<void>>()
   /** The spaces whose browser was used since the server started. */
@@ -102,13 +102,19 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
   const busy = (a: Access, bot: string) => doing.getOrInsertComputed(keyOf(a, bot), () => ({ now: 0, last: 0 }))
   /** Where the person has the browser of a chat whose bot stopped for them, by space and chat: an app, or Fenir's own computer. */
   const theirs = new Map<string, string>(), here = "here"
+  /** How it last moved while they had it. The browser it came to knows it by `id`, and whether they did something there since, which Fenir doesn't always hear. */
+  const lastMoves = new Map<string, { id: string; from: string; to: string; done: boolean }>()
   /** They still have it after it moved. Otherwise the bot would go on although nobody gave it back. */
   async function keeps(a: Access, what: What & { bot: string }, place: string, to: (what: What) => Promise<unknown>): Promise<void> {
     if (typeof what.chat !== "string") return
     const key = `${a.space} ${what.chat}`, was = theirs.get(key)
     if (was === undefined || was === place) return
     if (!chats.open(a).prepare("SELECT 1 FROM chats WHERE id = ? AND waits = 1").get(what.chat)) { theirs.delete(key); return }
-    await to({ do: "takeOver", bot: what.bot, chat: what.chat })
+    // The same again if nobody knows whether it was heard.
+    let move = lastMoves.get(key)
+    if (!move || move.done || move.from !== was || move.to !== place) lastMoves.set(key, move = { id: randomUUID(), from: was, to: place, done: false })
+    await to({ do: "takeOver", bot: what.bot, chat: what.chat, move: move.id })
+    move.done = true
     theirs.set(key, place)
   }
   async function ask(a: Access, what: What & { bot: string }, how: Parameters<RunnerAsks["ask"]>[4] = {}): Promise<unknown> {
@@ -164,9 +170,11 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
       if (!chats.open(a).prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) throw new NotFound()
       if (!appAsks?.connected(app)) throw new Refused("This app isn't connected")
       const key = keyOf(a, bot), was = appOf(a, bot), d = doing.get(key)
-      if (was === app) return true
-      if (d && (d.now > 0 || now() - d.last < thinksMs)) return false
       const waits = chats.open(a).prepare("SELECT id FROM chats WHERE bot = ? AND waits = 1").all(bot).map((c) => c.id as string)
+      // The app shows who has it without asking here.
+      const told = async () => { for (const chat of waits) await ask(a, { do: "turn", bot, chat }); return true }
+      if (was === app) return told() // the last try can have ended before that
+      if (d && (d.now > 0 || now() - d.last < thinksMs)) return false
       for (const chat of waits) theirs.getOrInsertComputed(`${a.space} ${chat}`, () => was ?? here)
       bring(a, bot, app)
       known(a, bot) // the person can sign in there without Fenir hearing of it
@@ -181,9 +189,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
           return false
         }
       }
-      // The app shows who has it without asking here.
-      for (const chat of waits) await ask(a, { do: "turn", bot, chat })
-      return true
+      return told()
     },
     /** One that a page offered, whole. It is gone from there afterwards. `secrets`: what the bot must not read, which can be in it too. */
     async take(a: Access, chat: string, file: string, signal?: AbortSignal): Promise<{ data: Buffer; secrets: string[] }> {
@@ -211,6 +217,18 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
     handBack: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "handBack", bot: botOf(a, chat), chat }) },
     /** Who has it. */
     turn: async (a: Access, chat: string): Promise<"bot" | "person"> => oneOf(await ask(a, { do: "turn", bot: botOf(a, chat), chat }), "turn", ["bot", "person"]),
+    /** They gave it back in the app `from`, which only tells it here, maybe late. If it moved on from there since, they only still have it where it is now, and give it back there too, unless they did something there. Who has it now. */
+    async given(a: Access, chat: string, from: string): Promise<"bot" | "person"> {
+      const key = `${a.space} ${chat}`, bot = botOf(a, chat), who = async () => oneOf(await ask(a, { do: "turn", bot, chat }), "turn", ["bot", "person"])
+      let now = await who()
+      const move = lastMoves.get(key)
+      if (now === "person" && move?.from === from) {
+        await ask(a, { do: "handBack", bot, chat, move: move.id })
+        now = await who()
+      }
+      if (now === "bot") { theirs.delete(key); lastMoves.delete(key) }
+      return now
+    },
     /** False if it didn't count, because the person doesn't have the browser. */
     input: async (a: Access, chat: string, input: Input): Promise<boolean> => await ask(a, { do: "input", bot: botOf(a, chat), chat, input }) === true,
     /** Until `signal`. The next picture comes when `send` is done with one. */

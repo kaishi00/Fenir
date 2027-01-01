@@ -143,10 +143,10 @@ summary links the PR's run that has it. To run one behavior's tests:
 - GitHub gives the whole account five Macs. The Mac jobs start at once when one is
   free, and otherwise once the Linux tests passed. Main skips its own run if a PR
   passed with exactly its files.
-- A PR that only changes this page, the other texts at the top and in `docs/`, the
-  PR template, `opencode.json`, or the workflows for reviews, labels and re-runs gets
-  the workflows' check and the tests between two people. No other test reads those
-  files. One that begins to read one takes it off the list in `ci.yml`.
+- A PR that only changes this page, README, CLAUDE or SECURITY beside it, `.md` files
+  in `docs/`, the PR template, `opencode.json`, or the workflows for reviews, labels
+  and re-runs gets the workflows' check and the tests between two people. No other
+  test reads those files. One that begins to read one takes it off the list in `ci.yml`.
 - A PR tries one update of an installed Fenir. The refused, broken and cut off ones
   run too if it changes something about updates or installing. CI does all of it on
   main every day, and a release needs such a run of its commit, started by hand if
