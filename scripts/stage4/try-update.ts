@@ -130,13 +130,12 @@ if (what === "key") {
     } catch { return true }
   }
   const was = installed(), people = (await house()).setUp
-  try {
-    if (matters() !== undefined) { // for one run
-      assert.equal(await update("0.0.7", false), "installed")
-      assert.deepEqual([installed(), (await house()).setUp], ["0.0.7", people])
-      console.log("Only one update was tried, since nothing about updates changed. CI tries all of them every day.")
-      process.exit(0)
-    }
+  async function one(): Promise<void> {
+    assert.equal(await update("0.0.7", false), "installed")
+    assert.deepEqual([installed(), (await house()).setUp], ["0.0.7", people])
+    console.log("Only one update was tried, since nothing about updates changed. CI tries all of them every day.")
+  }
+  async function all(): Promise<void> {
     assert.equal(await update("0.0.2", false, generateKeyPairSync("ed25519").privateKey), "failed") // someone else's signature
     assert.equal(installed(), was)
     assert.equal(await update("0.0.2", false, key, false), "work") // nobody asked for it in this server, and by itself is off
@@ -169,7 +168,8 @@ if (what === "key") {
     assert.equal(await update("0.0.7", false), "installed")
     assert.deepEqual([installed(), (await house()).setUp, inside("aside").length], ["0.0.7", people, aside + 1])
     stays()
-  } catch (e) {
+  }
+  try { await (matters() ? all() : one()) } catch (e) {
     try { console.log(windows ? fs.readFileSync(path.join(place, "log.txt"), "utf8") : execFileSync("sudo", ["cat", path.join(place, "log.txt")], { encoding: "utf8" })) } catch { /* there is none */ }
     throw e
   } finally { if (folder) fs.rmSync(folder, { recursive: true, force: true }) }
