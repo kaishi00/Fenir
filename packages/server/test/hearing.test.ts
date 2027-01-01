@@ -25,7 +25,7 @@ function ears() {
     languages: ["yue", "en", "de"], needs: () => [],
     hear(_, sound, languages, signal, done) { assert.ok(fs.existsSync(sound)); const end = Promise.withResolvers<Said>(); signal.addEventListener("abort", () => end.reject(signal.reason)); all.push({ languages, done, end, signal }); return end.promise },
   }
-  const o: Options = { first: true, atOnce: 1, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent }, async look(_, from, to) { fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
+  const o: Options = { first: true, free: () => 0, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent }, async look(_, from, to) { fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
   return { o, all, opened, state }
 }
 async function home(t: TestContext, more: Options = {}) {
@@ -367,6 +367,20 @@ describe("hearing itself", { tags: ["file.heard"] }, () => {
     await h.a.ok(h.ana, "PUT", "/v1/hearing", { on: false })
     await until("the end", async () => (await h.get(id)).heard?.state === "failed")
     assert.equal((await h.get(await h.add("voice.mp3"))).heard, undefined)
+  })
+  test("nobody waits for somebody else's recording, and more are heard at once as long as there is memory", async (t) => {
+    let free = 0
+    const h = await home(t, { free: () => free }), ben = h.a.person("Ben", "member"), ids = [await h.add("voice.mp3"), await h.add("voice.ogg"), await h.add("voice.m4a")]
+    await h.nth(1)
+    await h.add("voice.mp3", false, ben)
+    await h.nth(2)
+    assert.equal(h.e.all.length, 2, "without memory it is one of each person")
+    free = 2e9
+    await h.add("voice.ogg", false, ben) // one more begins, and what that takes has to show first
+    await h.nth(3)
+    assert.equal(h.e.all.length, 3)
+    for (let n = 1; n <= 5; n++) (await h.nth(n)).end.resolve(lines([0, "Hello."]))
+    for (const id of ids) await until("the end", async () => (await h.get(id)).heard?.state === "done")
   })
   test("what it needs is fetched when somebody needs it, again if that failed, and a wrong file is never used", async (t) => {
     const right = Buffer.from("a model"), sent = { it: Buffer.from("not it") }, web = createServer((_, res) => res.end(sent.it)).listen(0, "127.0.0.1")

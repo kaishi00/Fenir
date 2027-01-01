@@ -1,6 +1,6 @@
 // What is said in recordings, as text. It happens on this computer, in processes that reach neither the network nor
-// anything of Fenir's: one opens the recording, and another one hears the plain sound. As many recordings at once as there are
-// processors for, behind everything else that the computer does. What somebody just spoke waits for none. Everything works without it, and then a bot only gets a recording's name.
+// anything of Fenir's: one opens the recording, and another one hears the plain sound. As many recordings at once as there is
+// memory for, behind everything else that the computer does. What somebody just spoke waits for none. Everything works without it, and then a bot only gets a recording's name.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
@@ -22,15 +22,17 @@ export type Said = { language?: string; lines: Line[] }
 export type Hears = { languages: string[]; needs(languages: string[]): File[]; hear(dir: string, sound: string, languages: string[], signal: AbortSignal, done: (part: number) => void): Promise<Said> }
 /** Gets the sound of a file, an hour of it from `start` on, in seconds. False: it has none. A number: how long all of it is, in seconds, if that is known. `look`: gets stills of a video, one JPEG after the other in `to`. */
 export type Opening = { needs: File[]; open(dir: string, from: string, to: string, signal: AbortSignal, start: number): Promise<boolean | number>; look(dir: string, from: string, to: string, signal: AbortSignal): Promise<Still[]> }
-/** `first`: whether it is on until the owner says otherwise. The rest: others than the real ones, for tests. `againMs`: until a download that failed is tried again, then twice as long each time. `atOnce`: how many recordings. */
-export type Options = { first?: boolean; opens?: Opening; hears?: Hears; againMs?: number; atOnce?: number }
+/** `first`: whether it is on until the owner says otherwise. The rest: others than the real ones, for tests. `againMs`: until a download that failed is tried again, then twice as long each time. `free`: how much memory there is, in bytes. */
+export type Options = { first?: boolean; opens?: Opening; hears?: Hears; againMs?: number; free?: () => number }
 
 /** A recording is heard an hour at a time, however long it is: loose, an hour of sound takes 115 MB. In seconds, and in bytes for each second. */
 const hour = 3600, second = 32_000
 /** What a model gets of a video together: about 8,000 tokens, at 750 points for each. */
 const stills = { side: 768, points: 8000 * 750 }
-/** One that hears gains little from more than four processors. Another one runs beside it where there are as many again. */
-const free = Math.max(1, os.availableParallelism() - 1), threads = Math.min(4, free), atOnce = Math.max(1, Math.floor(free / 4))
+/** One that hears gains little from more than four processors. */
+const threads = Math.min(4, Math.max(1, os.availableParallelism() - 1))
+/** Of each person one recording is heard in any case, and more as long as this much memory is free. One takes about 400 MB, which shows only after a while. */
+const roomy = 1e9, showsMs = 5000
 /** A program that says nothing for so long hangs. */
 const stillMs = 5 * 60_000
 
@@ -95,7 +97,7 @@ const hears: Hears = {
 }
 
 type Job = {
-  from: string; languages: string[]; first: boolean; signal: AbortSignal; done: (part: number) => void; end: PromiseWithResolvers<Said>
+  person: string; from: string; languages: string[]; first: boolean; signal: AbortSignal; done: (part: number) => void; end: PromiseWithResolvers<Said>
   /** Where stills go, if it is a video that has none yet, and what is done with them. */
   look?: { to: string; took: (all: Still[]) => void } | undefined
   /** How far it is, in seconds, and what was heard until there. */
@@ -110,7 +112,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   const by = o.hears ?? hears, opener = o.opens ?? opens, dir = path.join(server.dir, "hearing"), stop = new AbortController()
   const busy = new Map<Job, Promise<void>>()
   const on = () => server.setting("hearing", () => (o.first ? "on" : "off")) === "on"
-  let off = new AbortController(), jobs: Job[] = [], timer: NodeJS.Timeout | undefined, gets: Promise<unknown> = Promise.resolve(), fetching: { size: number; got: number } | undefined, problem: string | undefined
+  let off = new AbortController(), jobs: Job[] = [], timer: NodeJS.Timeout | undefined, more = -Infinity, gets: Promise<unknown> = Promise.resolve(), fetching: { size: number; got: number } | undefined, problem: string | undefined
 
   const mine = (person: string): string[] => { const r = server.db.prepare("SELECT languages FROM speaks WHERE person = ?").get(person); return r ? (JSON.parse(r.languages as string) as string[]).filter((l) => by.languages.includes(l)) : [] }
   /** What of these isn't here yet. */
@@ -171,16 +173,19 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       jobs.push(job)
     }
   }
-  /** As many recordings at once as there are processors for, and beside them what somebody just spoke and waits for. */
+  /** What somebody just spoke and waits for begins at once, and so does one recording of each person. The others begin as there is memory. */
   function next(): void {
     clearTimeout(timer)
-    const now = Date.now(), room = () => [...busy.keys()].filter((j) => !j.first).length < (o.atOnce ?? atOnce)
+    const now = Date.now(), own = (job: Job) => job.first || ![...busy.keys()].some((j) => !j.first && j.person === job.person)
     for (const job of jobs.filter((j) => j.after <= now)) {
-      if (!job.first && !room()) continue
+      if (!own(job)) {
+        if (now - more < showsMs || (o.free ?? (() => process.availableMemory()))() < roomy) continue
+        more = now
+      }
       jobs = jobs.filter((j) => j !== job)
       busy.set(job, turn(job).finally(() => { busy.delete(job); next() }))
     }
-    const later = Math.min(...jobs.filter((j) => j.first || room()).map((j) => j.after))
+    const later = Math.min(...jobs.map((j) => (own(j) ? j.after : Math.max(j.after, now + showsMs))))
     if (later < Infinity) timer = setTimeout(next, Math.max(1, later - Date.now())).unref()
   }
 
@@ -192,7 +197,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
     hear(person: string, from: string, h: { language?: string | undefined; first: boolean; signal: AbortSignal; done: (part: number) => void; look?: Job["look"] }): Promise<Said> {
       if (!on()) return Promise.reject(new Refused("Hearing was turned off."))
       const own = mine(person), end = Promise.withResolvers<Said>()
-      const job: Job = { from, languages: h.language === undefined ? (own.length ? own : [by.languages.find((l) => l === "en") ?? by.languages[0]!]) : [h.language], first: h.first, signal: h.signal, done: h.done, look: h.look, end, start: 0, said: { lines: [] }, tries: 0, after: 0 }
+      const job: Job = { person, from, languages: h.language === undefined ? (own.length ? own : [by.languages.find((l) => l === "en") ?? by.languages[0]!]) : [h.language], first: h.first, signal: h.signal, done: h.done, look: h.look, end, start: 0, said: { lines: [] }, tries: 0, after: 0 }
       jobs.push(job)
       h.signal.addEventListener("abort", () => { if (jobs.includes(job)) { jobs = jobs.filter((j) => j !== job); end.reject(h.signal.reason) } }, { once: true })
       next()
