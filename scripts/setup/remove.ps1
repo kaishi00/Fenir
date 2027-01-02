@@ -43,6 +43,7 @@ function Remove-Fenir {
   }
   $ours | Unregister-ScheduledTask -Confirm:$false
   Get-NetFirewallRule -Group 'Fenir' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+  Set-InPath (Join-Path $programs 'bin') $false
   $tasks = New-Object -ComObject Schedule.Service
   $tasks.Connect()
   try { $tasks.GetFolder('\').DeleteFolder('Fenir', 0) } catch { } # none was there

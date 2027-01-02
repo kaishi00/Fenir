@@ -404,6 +404,14 @@ test("people and computers of a stage 1 folder come along", { tags: ["account.si
   const reset = (...who: string[]) => execFileSync(process.execPath, [main, "reset-password", ...who, "--dir", dir], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
   const listed = reset("Ben")
   assert.ok(listed.includes("p-ben ") && listed.includes("p-ben2 ") && !listed.includes("#"))
+  // Where browsers get in only over HTTPS, it gives no address that wouldn't open, but still the code.
+  server.changeSetting("away", JSON.stringify({ way: "address", address: "https://fenir.example", onlyHttps: true }))
+  const closed = reset("p-ben2")
+  assert.match(closed, /https:\/\/fenir\.example\/join#\S+/)
+  assert.doesNotMatch(closed, /http:\/\/(?!127\.)/)
+  server.changeSetting("away", JSON.stringify({ onlyHttps: true }))
+  assert.match(reset("p-ben2"), /opens only over HTTPS[^]*#\S+/)
+  server.changeSetting("away", "{}")
   const code = /\/join#(\S+)/.exec(reset("p-ben"))![1]!
   assert.equal((await people.join(code, password("Ben"), "x")).session.person, "p-ben")
   assert.equal((await people.signIn("Ben", password("Ben"), "x")).session.person, "p-ben")

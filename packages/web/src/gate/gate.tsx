@@ -33,6 +33,8 @@ type Screen =
   | { at: "yourself" }
   /** Set up and signed in, and nothing answers yet. */
   | { at: "first"; me: Me }
+  /** The model is there, and the page was loaded again before the first chat was. */
+  | { at: "added"; me: Me }
 
 async function lookAt(code: string): Promise<Invited> {
   const x = object(await ask("POST", "/v1/join/look", { code }), "invitation")
@@ -51,7 +53,7 @@ const typed = {
 }
 
 const first = (now: Getting): Screen =>
-  codeInLink() ? { at: "waiting" } : now.at === "begins" ? { at: "first", me: now.me } : now.at !== "out" ? { at: "waiting" } : !now.setUp ? { at: codeToStart() || typed.get().on ? "yourself" : "new" } : names().length ? { at: "who" } : { at: "password", name: undefined }
+  codeInLink() ? { at: "waiting" } : now.at === "begins" ? { at: firstStep.added(now.me) ? "added" : "first", me: now.me } : now.at !== "out" ? { at: "waiting" } : !now.setUp ? { at: codeToStart() || typed.get().on ? "yourself" : "new" } : names().length ? { at: "who" } : { at: "password", name: undefined }
 
 export function Gate({ now }: { now: Getting }) {
   const gate = useRef<HTMLElement>(null), form = useRef<HTMLDivElement>(null), back = useRef(false), start = useRef<string>(null), asking = useRef(false)
@@ -82,6 +84,7 @@ export function Gate({ now }: { now: Getting }) {
   // Between two steps nothing is half written, so a new version of the app can come in. What was wrong has to stay to be read.
   useEffect(() => {
     if (screen.at === "first") firstStep.set(screen.me)
+    if (screen.at === "added") toFirstChat(screen.me)
     if (screen.at === "yourself" || screen.at === "first") moveOn()
   }, [screen])
   const waits = now.at === "looking" && now.lost
@@ -119,8 +122,12 @@ export function Gate({ now }: { now: Getting }) {
   }
   /** Where the help with the rest begins. If it can't be asked for now, the page with all chats does. */
   async function firstChat() {
-    try { start.current = parseWelcome(await ask("GET", "/v1/welcome")).chat } catch { start.current = null }
+    const look = async () => { start.current = parseWelcome(await ask("GET", "/v1/welcome")).chat }
+    start.current = null
+    // Loading the page again ends the question too, and then this has to be left as it is for the page that comes.
+    try { await look() } catch { await new Promise((go) => setTimeout(go, 1000)); await look().catch(() => {}) }
   }
+  const toFirstChat = (m: Me) => void check(say("Opening your first chat"), async () => { await firstChat(); return m })
   function goIn(m: Me) {
     const land = lift(gate.current!)
     flushSync(() => {
@@ -142,14 +149,14 @@ export function Gate({ now }: { now: Getting }) {
     <div className="gate-in">
       <BigMark thinks={!!busy} lit={lit} />
       <div className="form" ref={form} aria-busy={!!busy}><div key={JSON.stringify(screen)}>
-        {screen.at === "waiting" ? null
+        {screen.at === "waiting" || screen.at === "added" ? null
           : screen.at === "who" ? <Who {...shared} ended={now.at === "out" && now.ended} />
           : screen.at === "password" ? <SignIn {...shared} name={screen.name} />
           : screen.at === "code" ? <Code {...shared} />
           : screen.at === "join" ? <Join {...shared} invited={screen.invited} />
           : screen.at === "dead" ? <Dead show={show} now={now} />
           : screen.at === "new" ? <NewServer {...shared} code={setUp.code} onCode={(code) => setSetUp({ ...setUp, code })} />
-          : screen.at === "first" ? <First {...shared} onAdded={() => firstStep.drop()} onDone={() => void check(say("Opening your first chat"), async () => { await firstChat(); return screen.me })} />
+          : screen.at === "first" ? <First {...shared} onAdded={() => firstStep.set(screen.me, true)} onDone={() => toFirstChat(screen.me)} />
           : <Yourself {...shared} code={setUp.code} onCode={(code) => setSetUp({ ...setUp, code })} name={setUp.name} onName={(name) => setSetUp({ ...setUp, name })} />}
       </div></div>
     </div>

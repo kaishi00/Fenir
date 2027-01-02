@@ -33,11 +33,11 @@ wear(saved?.person)
 const dropTyped = () => { try { sessionStorage.removeItem("fenir.set-up") } catch { /* not allowed */ } }
 if (saved) dropTyped()
 
-/** Whether someone who just set Fenir up is still to add a model, so that loading the page again goes on there. */
+/** Whether someone who just set Fenir up is still to add a model, so that loading the page again goes on there, or has `added` one and is to get to their first chat. */
 export const firstStep = {
+  added: (m: Me): boolean => read("fenir.first", (x) => (x as { person?: unknown }).person === m.person && (x as { added?: unknown }).added === true) ?? false,
   of: (m: Me): boolean => read("fenir.first", (x) => (x as { person?: unknown }).person === m.person) ?? false,
-  set: (m: Me) => void kept.set("fenir.first", JSON.stringify({ person: m.person })),
-  drop: () => kept.drop("fenir.first"),
+  set: (m: Me, added = false) => void kept.set("fenir.first", JSON.stringify({ person: m.person, added })),
 }
 
 /** Everything on this device that belongs to whoever was signed in. Their look isn't secret, and waits for them. */

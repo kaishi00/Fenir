@@ -204,8 +204,13 @@ function Install-Fenir {
 
   if (-not (Test-Answers)) { throw "Fenir didn't start.`n$((Get-Content $log -Tail 20 -ErrorAction SilentlyContinue) -join "`n")" }
   Remove-Item -Force $trying -ErrorAction SilentlyContinue
+  # Only now, so that it is never one of a version that doesn't run. On one line, since `fenir remove` takes this file away while it is read.
+  $bin = Join-Path $programs 'bin'
+  New-Item -ItemType Directory -Force $bin | Out-Null
+  [IO.File]::WriteAllText((Join-Path $bin 'fenir.cmd'), "@powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"%~dp0..\$(Split-Path -Leaf $app)\scripts\setup\fenir.ps1`" %* & exit /b`r`n")
+  try { Set-InPath $bin $true } catch { "The command fenir couldn't be put in the PATH: $($_.Exception.Message)" }
   $used = Get-Ours | ForEach-Object { Split-Path $_.ExecutablePath }
-  Get-ChildItem $programs -Directory | Where-Object { $_.Name -ne 'update' -and $_.FullName -ne $app -and $_.FullName -notin $used -and $_.FullName -ne $before.app } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+  Get-ChildItem $programs -Directory | Where-Object { $_.Name -notin 'update', 'bin' -and $_.FullName -ne $app -and $_.FullName -notin $used -and $_.FullName -ne $before.app } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
   "Fenir runs at $at"
   if (-not $linux) { 'Only you can run commands here so far. For the others in your household, run "wsl --install --no-distribution" as an administrator, restart, then run this again.' }
   Get-Content $log | Where-Object { $_ -match 'Set-up code: ' } | Select-Object -Last 1
@@ -253,6 +258,8 @@ if (-not $code -or -not (Test-Path (Join-Path $from 'packages\web\dist\index.htm
   # Not as an argument, which other accounts may read.
   $env:FENIR_CODE = $code
   try { & $Node (Join-Path $from 'packages\server\src\opens.ts') } finally { Remove-Item Env:FENIR_CODE }
+  # Without it there is still the code.
+  if ($LASTEXITCODE) { $lines | Where-Object { $_ -match 'Set-up code: ' } }
 }
 # Then the runner refuses them by itself, too.
 $open = if ($admin) { (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA -eq 0 } else { try { [IO.Directory]::GetFiles($data) | Out-Null; $true } catch { $false } }
