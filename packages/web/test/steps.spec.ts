@@ -96,3 +96,14 @@ test("the steps show how long each took, what was cut off, a command from before
   await expect(last.getByText(note)).toBeVisible()
   await expect(last.getByText("npm ci")).toBeVisible()
 })
+
+test("a wait that a restart ended isn't shown as a command that failed", { tag: "@commands.restart" }, async ({ page, open }) => {
+  const server = await open("bots", there), last = answers(page).last(), cut = (cut: string, more: object = {}) => ({ kind: "tool", tool: "run", of: "make all", started: began, command: "c", cut, ...more })
+  await page.route("**/messages/a/steps", (r) => r.fulfill({ json: { steps: [cut("goes-on"), cut("over"), cut("unknown"), { kind: "tool", tool: "run", of: "make none", started: began, ms: 100, failed: true }, { kind: "tool", tool: "end_task", of: null, started: began, ms: 100, failed: true }] } }))
+  server.tell(answer("All good.", { work: { tools: [{ tool: "run", times: 4 }, { tool: "end_task", times: 1 }], ms: 3000 } }, "done"))
+  await last.getByRole("button", { name: /^\S+ .*3 s$/ }).click()
+  await expect(last.getByRole("listitem")).toHaveText([
+    "Fenir was restarted. Only the wait for this command ended, and the command goes on.make all", "Fenir was restarted. Only the wait for this command ended, and the command is over by now.make all",
+    "Fenir was restarted, and nobody knows how this command ended.make all", "This command didn’t work make none", "The task couldn’t end yet",
+  ])
+})
