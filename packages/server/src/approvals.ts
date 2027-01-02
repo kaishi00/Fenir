@@ -113,9 +113,10 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
   }
 
   const open = (db: Db) => db.prepare(`${rows} WHERE x.answer IS NULL`).all() as Row[]
-  /** In a transaction. */
+  /** In a transaction. It is saved which call asked, which is the one that runs: what is said of another one never goes by this question. */
   function put(db: Db, chat: string, message: string, id: string, q: Question): void {
-    db.prepare("INSERT INTO approvals (id, message, of, value, target, title, may, part, later) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, message, q.of, q.value, q.target ?? null, q.title, JSON.stringify(q.may), q.later?.part ?? null, q.later ? JSON.stringify(q.later) : null)
+    const part = q.later?.part ?? db.prepare("SELECT min(nr) AS nr FROM parts WHERE message = ? AND call IS NOT NULL AND result IS NULL").get(message)!.nr as number | null
+    db.prepare("INSERT INTO approvals (id, message, of, value, target, title, may, part, later) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, message, q.of, q.value, q.target ?? null, q.title, JSON.stringify(q.may), part, q.later ? JSON.stringify(q.later) : null)
     addDid(db, message, { kind: "approval", id })
     touch(db, chat)
     unread(db, message, true, now())

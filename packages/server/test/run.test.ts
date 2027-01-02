@@ -129,7 +129,7 @@ describe("a bot that runs commands", () => {
   test("one runs until it ends unless the bot says when to stop it, and the person is told once that it takes long", { tags: ["commands.long"] }, async (t) => {
     let ahead = 0
     const post = carrier(), device = randomUUID(), told = () => post.sent.filter((x) => x.told.preview?.startsWith("A command")).length
-    const h = await home(t, "trusted", { real: false, atFirstMs: 50, now: () => Date.now() + ahead, post }), minute = 60_000, said = async () => (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "fenir" && m.card?.kind === "going")
+    const h = await home(t, "trusted", { real: false, atFirstMs: 50, goneAfterMs: 2000, now: () => Date.now() + ahead, post }), minute = 60_000, said = async () => (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "fenir" && m.card?.kind === "going")
     await h.a.ok(h.ana, "PUT", "/v1/notices/device", { id: device, transport: "test", address: `to:${device}`, preview: true })
     const code = /f-[0-9a-f]{8}/.exec(await h.run({ command: "render" }))![0], [sent] = (await h.sync([])).run, { id } = sent!
     assert.equal(sent!.timeoutMs, undefined)
@@ -148,10 +148,12 @@ describe("a bot that runs commands", () => {
     ahead += 20 * 24 * 60 * minute
     await h.restart()
     assert.deepEqual((await h.sync([{ id, state: "running" }])).stop, [])
-    let there = true
-    const runs = (async () => { while (there) await h.sync([{ id, state: "running" }]) })() // its computer goes on saying so
+    let there = true, heard = 0
+    const runs = (async () => { while (there) { await h.sync([{ id, state: "running" }]); heard++ } })() // its computer goes on saying so
     try {
       for (const days of [20, 21]) {
+        const before = heard
+        await until("its computer to be there", () => heard > before + 1) // else it is out of reach, by this clock
         await h.use({ code, minutes: 1 })
         await until("it to wait", () => h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE call IS NOT NULL AND result IS NULL").get() !== undefined)
         await h.a.send(h.ana, h.chat, "say hello") // ends the wait
