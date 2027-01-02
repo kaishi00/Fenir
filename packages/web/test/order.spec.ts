@@ -32,19 +32,17 @@ for (const all of [100, 150]) test(`a bot is dragged to another place in the lis
     await expect.poll(() => page.evaluate(() => document.documentElement.style.zoom)).toBe("1.5")
   }
   await expect(rows(page)).toHaveText(["Fenir", "Kiko"])
+  await row(page, "Kiko").hover() // once the list stands still, and scrolled if it has to be
   const to = (await row(page, "Fenir").boundingBox())!
-  // A browser says that something is over a place again and again. Here it does so only when the mouse moves.
-  const at = to.y + to.height / 2, over = async () => { await page.mouse.move(to.x + 60, at + 4, { steps: 6 }); for (const y of [0, -2, -5]) await page.mouse.move(to.x + 60, at + y) }
-  await row(page, "Kiko").hover()
+  const at = to.y + to.height / 2, held = ["Kiko", "Fenir"], free = ["Fenir", "Kiko"]
+  // A browser says again and again that something is over a place. Here it does so only when the mouse moves.
+  const over = (x: number, y: number, now: string[]) => expect(async () => { for (const by of [4, 2, 0]) await page.mouse.move(x + by, y + by); await expect(rows(page)).toHaveText(now, { timeout: 200 }) }).toPass({ timeout: 10_000 })
   await page.mouse.down()
-  await over()
   // It shows where it would stand, and going elsewhere takes that back.
-  await expect(rows(page)).toHaveText(["Kiko", "Fenir"])
-  await page.mouse.move(900, 300, { steps: 4 })
-  for (const x of [902, 904, 906]) await page.mouse.move(x, 300)
-  await expect(rows(page)).toHaveText(["Fenir", "Kiko"])
-  await over()
-  await expect(rows(page)).toHaveText(["Kiko", "Fenir"])
+  await over(to.x + 60, at - 5, held)
+  await over(900, 300, free)
+  await over(to.x + 60, at - 5, held)
+  for (const by of [1, 2, 3]) { await page.mouse.move(to.x + 60 + by, at - 5); await page.waitForTimeout(20) } // until the browser knows that it can be let go here
   await page.mouse.up()
   await expect(rows(page)).toHaveText(["Kiko", "Fenir"])
   await expect.poll(() => server.asked.length).toBe(1)
