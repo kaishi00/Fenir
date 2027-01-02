@@ -9,8 +9,8 @@ import { readers } from "./types.ts"
 
 /** `text`: how many bytes of a text are read at once. `ms`, `letters`: after how much a PDF goes on in another process. */
 export type Parts = { text: number; ms: number; letters: number }
-/** How far it was read into the same file before, by bytes of a text or by pages of a PDF, when it goes on after a wait. `some`: whether there was text. `bytes`: how long that file was then. `type`: what it turned out to be, where only its reader can tell. `stuck`: how often it ended at the same place. */
-export type Place = { at: number; page: number; some: number; bytes: number; type?: string; stuck?: { at: string; times: number } }
+/** How far it was read into the same file before, by bytes of a text or by pages of a PDF, when it goes on after a wait. `some`: whether there was text. `bytes`: how long that file was then. `type`: what it turned out to be, where only its reader can tell. */
+export type Place = { at: number; page: number; some: number; bytes: number; type?: string }
 export const beginning = (): Place => ({ at: 0, page: 1, some: 0, bytes: 0 })
 const usual: Parts = { text: 32 * 2 ** 20, ms: 20_000, letters: 8 * 2 ** 20 }
 
@@ -46,8 +46,6 @@ async function partFrom(from: fs.promises.FileHandle, at: number, size: number, 
   if (b[end - 1]! >= 0xc0) end--
   return most - look + end || most
 }
-/** After so many goes that ended at the same place, it is that place and not the computer. They take more than half an hour, since each waits longer than the one before (store.ts). */
-const mostAt = 6
 /** How much smaller a part of a text gets before it is given up. */
 const smallest = 32
 
@@ -60,14 +58,6 @@ export async function readFile(to: string, file: string, type: string, signal: A
   async function go(from: { start?: number; end?: number }, about: About, reader: string, bytes = size): Promise<Awaited<ReturnType<typeof readInto>>> {
     await tidy()
     return readInto(to, readers[reader]!, { file, ...from }, about, signal, limits ?? limitsFor(bytes, memory, room()), place.bytes)
-  }
-  /** Whether it is tried again later. Once the same place ended it again and again, what was read before it is given, and what is missing is said. One that breaks off at its beginning has nothing to give, so it goes on waiting. */
-  function waits(e: TooMuch): boolean {
-    if (!again || !canPass(e)) return false
-    if (e.of === "ended" || e.of === "room") return true
-    const at = `${place.at} ${place.page}`, times = place.stuck?.at === at ? place.stuck.times + 1 : 1
-    place.stuck = { at, times }
-    return times < mostAt || (e.of === "broke" && !place.bytes)
   }
   const keep = () => { place.bytes = fs.statSync(to).size }
   /** `what`: as a sentence that goes on with why. */
@@ -91,7 +81,7 @@ export async function readFile(to: string, file: string, type: string, signal: A
           keep()
         } catch (e) {
           if (!isTooMuch(e)) throw e
-          if (most <= parts.text / smallest && waits(e)) throw e
+          if (canPass(e) && again && most <= parts.text / smallest) throw e
           if (most <= parts.text / smallest) return { type, left: await leave(at ? `Fenir could read only the first ${Math.floor(at / size * 100)}% of it` : "Fenir couldn't read what is in it", e) }
           most = Math.ceil(most / 2)
         }
@@ -123,7 +113,7 @@ export async function readFile(to: string, file: string, type: string, signal: A
       if (!place.some && type !== "application/zip") throw new Refused(type === "application/pdf" ? "There is no text in this PDF, only pictures of pages. Fenir can't read those yet." : "There is no text in this file.")
       return { type }
     } catch (e) {
-      if (!isTooMuch(e) || (!((e.of === "broke" || e.of === "time") && type === "text/html") && waits(e))) throw e // a page that breaks its reader, or takes it too long, can be read as it is written
+      if (!isTooMuch(e) || (canPass(e) && again && !((e.of === "broke" || e.of === "time") && type === "text/html"))) throw e // a page that breaks its reader, or takes it too long, can be read as it is written
       if (type === "text/html") return await inParts() // with its tags, which is better than nothing
       return { type, left: await leave(place.page > 1 ? `Fenir couldn't read it from page ${place.page} on` : "Fenir couldn't read what is in it", e) }
     }

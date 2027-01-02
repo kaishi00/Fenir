@@ -126,30 +126,18 @@ describe("a file that is too much for one go", { tags: ["file.read"] }, () => {
     assert.deepEqual(await go(), first)
     assert.match([...linesOf(to)].map((x) => x.text).join(""), /behind the door/)
   })
-  test("a reader that takes too long or breaks off is tried again from there, and if it is always that page, those before it are given", { skip: process.platform === "win32" }, async (t) => {
-    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fenir-stuck-"))), file = path.join(dir, "x"), to = path.join(dir, "x.text"), stuck = path.join(dir, "reader.ts"), usual = readers["application/pdf"]!, limits: Limits = { ms: 60_000, megabytes: 512, output: 2 ** 25 }
-    const go = (again: ReturnType<typeof beginning>, o = limits) => readFile(to, file, "application/pdf", new AbortController().signal, { memory: null, room: () => 1e12, again, limits: o, parts }), pages = () => [...linesOf(to)].map((x) => [x.page, x.text.trim()])
+  test("a PDF with a page that takes too long goes on from that page when it is tried again", { skip: process.platform === "win32" }, async (t) => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fenir-slow-"))), file = path.join(dir, "x"), to = path.join(dir, "x.text"), slow = path.join(dir, "reader.ts"), usual = readers["application/pdf"]!, again = beginning()
+    const limits: Limits = { get ms() { return again.page < 3 ? 60_000 : 300 }, megabytes: 512, output: 2 ** 25 }, go = (o?: Limits) => readFile(to, file, "application/pdf", new AbortController().signal, { memory: null, room: () => 1e12, again, limits: o, parts })
     t.after(() => { readers["application/pdf"] = usual; fs.rmSync(dir, { recursive: true, force: true }) })
     fs.writeFileSync(file, pdf([page("One"), page("Two"), page("Three")]))
-    const reads = (then: string) => fs.writeFileSync(stuck, `export const read = (_, { page }) => page < 3 ? { texts: [{ text: ["One", "Two"][page - 1], page }], next: page + 1 } : ${then}`)
-    readers["application/pdf"] = pathToFileURL(stuck)
-    // A computer that was only busy.
-    reads("new Promise(() => setInterval(() => {}, 1000))")
-    const busy = beginning()
-    await assert.rejects(go(busy, { ...limits, ms: 3000 }), (e) => isTooMuch(e) && e.of === "time")
-    assert.equal(busy.page, 3)
+    fs.writeFileSync(slow, `export const read = (_, { page }) => page < 3 ? { texts: [{ text: ["One", "Two"][page - 1], page }], next: page + 1 } : new Promise(() => setInterval(() => {}, 1000))`)
+    readers["application/pdf"] = pathToFileURL(slow)
+    for (let n = 0; n < 3; n++) await assert.rejects(go(limits), (e) => isTooMuch(e) && e.of === "time")
+    assert.equal(again.page, 3)
     readers["application/pdf"] = usual
-    assert.deepEqual(await go(busy), { type: "application/pdf" })
-    assert.deepEqual(pages(), [[1, "One"], [2, "Two"], [3, "Three"]])
-    // A page that always does that.
-    fs.rmSync(to)
-    readers["application/pdf"] = pathToFileURL(stuck)
-    reads(`process.kill(process.pid, "SIGABRT")`)
-    const always = beginning()
-    for (let n = 1; n < 6; n++) await assert.rejects(go(always), (e) => isTooMuch(e) && e.of === "broke")
-    const { left } = await go(always)
-    assert.match(left!, /from page 3 on, because reading it broke off/)
-    assert.deepEqual(pages(), [[1, "One"], [2, "Two"], [undefined, `[${left}]`]])
+    assert.deepEqual(await go(), { type: "application/pdf" })
+    assert.deepEqual([...linesOf(to)].map((x) => [x.page, x.text.trim()]), [[1, "One"], [2, "Two"], [3, "Three"]])
   })
   test("a page that breaks its reader is read with its tags", { skip: process.platform === "win32" }, async (t) => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fenir-page-"))), file = path.join(dir, "x"), to = path.join(dir, "x.text"), killer = path.join(dir, "reader.ts"), usual = readers["text/html"]!
