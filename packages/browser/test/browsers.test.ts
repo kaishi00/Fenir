@@ -501,14 +501,22 @@ describe("watching", { ...real, tags: ["browser.takeover"] }, () => {
     assert.match(d.page!.text, /1280 by 800/)
   })
 
-  test("a picture that is too large for a message has fewer dots, and comes", apart, async (t) => {
-    const p = await person(t, { "/": "<body style='margin:0'><canvas id=x width=4000 height=3000 style='width:2000px'></canvas><script>const c=x.getContext('2d'),d=c.createImageData(4000,3000);for(let i=0;i<d.data.length;i++)d.data[i]=i%4==3?255:Math.random()*256;c.putImageData(d,0,0)</script>" }), b = p.browsers, seen: Picture[] = [], end = new AbortController()
+  const noise = "<body style='margin:0'><canvas id=x width=4000 height=3000 style='width:2000px'></canvas><script>const c=x.getContext('2d'),d=c.createImageData(4000,3000);for(let i=0;i<d.data.length;i++)d.data[i]=i%4==3?255:Math.random()*256;c.putImageData(d,0,0)</script>"
+  test("a picture with much detail keeps all of its dots", apart, async (t) => {
+    const p = await person(t, { "/": noise }), b = p.browsers, seen: Picture[] = [], end = new AbortController()
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await b.size("nova", "c1", { width: 2000, height: 1500, sharp: 2 })
     await b.watch("nova", "c1", (x) => void seen.push(x), end.signal)
-    await until("one that fits", () => { const x = seen.at(-1); return x?.jpeg && x.width === 2000 && dots(x.jpeg)[0] > 1000 && dots(x.jpeg)[0] < 4000 })
-    const x = seen.at(-1)!
-    assert.ok(x.jpeg!.length <= 5 << 20 && dots(x.jpeg!)[0] < 4000, `${x.jpeg!.length} bytes, ${dots(x.jpeg!)}`)
+    await until("all of it", () => { const x = seen.at(-1)?.jpeg; return x && dots(x)[0] === 4000 && x.length > 5 << 20 })
+    end.abort()
+  })
+
+  test("a picture that is too large for the server comes as on a slow connection", apart, async (t) => {
+    const p = await person(t, { "/": noise }, { mostBytes: 5 << 20 }), b = p.browsers, seen: Picture[] = [], end = new AbortController()
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.size("nova", "c1", { width: 2000, height: 1500, sharp: 2 })
+    await b.watch("nova", "c1", (x) => void seen.push(x), end.signal)
+    await until("one that fits", () => { const x = seen.at(-1)?.jpeg; return x && dots(x)[0] === 2000 && x.length <= 5 << 20 })
     end.abort()
   })
 

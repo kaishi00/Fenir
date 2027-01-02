@@ -110,6 +110,19 @@ describe("a person's browser, asked for by the server", real, () => {
     await watching
   })
 
+  test("a large picture comes whole", { tags: ["browser.sharp"] }, async (t) => {
+    const { browser: b, ana: { a, chat } } = await home(t, (_, r) => r.end("<body style='margin:0'><canvas id=x width=4000 height=3000 style='width:2000px'></canvas><script>const c=x.getContext('2d'),d=c.createImageData(4000,3000);for(let i=0;i<d.data.length;i++)d.data[i]=i%4==3?255:Math.random()*256;c.putImageData(d,0,0)</script>"))
+    await b.act(a, chat, { do: "open", address: "http://shop.test/" })
+    const seen: Picture[] = [], stop = new AbortController(), watching = b.watch(a, chat, (p) => { seen.push(p) }, stop.signal)
+    await until("a picture", () => seen.some((p) => p.jpeg))
+    await b.size(a, chat, { width: 2000, height: 1500, sharp: 2 })
+    await until("all of it", () => (seen.at(-1)?.jpeg?.length ?? 0) > 5 << 20)
+    const { jpeg, width } = seen.at(-1)!
+    assert.deepEqual([width, jpeg!.subarray(0, 2).toString("hex"), jpeg!.subarray(-2).toString("hex")], [2000, "ffd8", "ffd9"])
+    stop.abort()
+    await watching
+  })
+
   test("a bot's tool reads a page, fills in a field and presses a link", { tags: ["browser.use"] }, async (t) => {
     const { browser, chats, out, ana: { a, bot, chat } } = await home(t, shop), tool = browserTool(chats, browser, () => assert.fail("no file here"), () => assert.fail("no question here"), nobody)
     const use = (input: Record<string, unknown>) => tool.run(a, chat, input, new AbortController().signal, undefined, true)

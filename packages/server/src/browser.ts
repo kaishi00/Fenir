@@ -46,6 +46,24 @@ function parseShot(x: unknown): Shot {
   if (!/^\/9j\/[\w+/]+={0,2}$/.test(jpeg)) throw new Error("Not a valid message: jpeg")
   return { jpeg, width: integer(p.width, "width", 1, 10_000), height: integer(p.height, "height", 1, 10_000) }
 }
+/** How long a live picture can be in base64, so that no computer fills the server's memory. What the largest screens show is well below it. */
+const mostOfPicture = 96 << 20
+/** A large picture comes in pieces, and is there with the last one. */
+function putTogether(): (part: unknown) => Picture | undefined {
+  let pieces: string[] = [], length = 0
+  return (part) => {
+    const p = object(part, "picture")
+    if (p.piece === undefined) {
+      const all = pieces
+      pieces = []; length = 0
+      return parsePicture(all.length ? { ...p, jpeg: all.join("") + text(p.jpeg, "jpeg") } : p)
+    }
+    const piece = text(p.piece, "piece")
+    if ((length += piece.length) > mostOfPicture) throw new Error("Not a valid message: picture")
+    pieces.push(piece)
+    return undefined
+  }
+}
 function parsePicture(x: unknown): Picture {
   const p = object(x, "picture"), jpeg = p.jpeg === undefined ? undefined : Buffer.from(text(p.jpeg, "jpeg"), "base64")
   if (jpeg && !(jpeg[0] === 0xff && jpeg[1] === 0xd8)) throw new Error("Not a valid message: jpeg")
@@ -89,8 +107,8 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
   }
   /** Who watches a bot's browser, by space and bot. They go on where it is now once it moved. */
   const watched = new Map<string, Set<AbortController>>()
-  /** How large people show their bots' pages, by space and chat. */
-  const sizes = new Map<string, BrowserSize>()
+  /** How large people show their bots' pages, by space and chat, while anyone watches there. */
+  const shown = new Map<string, { by: number; size?: BrowserSize }>()
   const follow = (key: string) => { for (const moved of watched.get(key) ?? []) moved.abort() }
   function choose(a: Access, bot: string, app: string): void {
     inApp.set(keyOf(a, bot), app)
@@ -362,19 +380,20 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     /** False if it didn't count, because the person doesn't have the browser. */
     input: async (a: Access, chat: string, input: Input): Promise<boolean> => await ask(a, { do: "input", bot: botOf(a, chat), chat, input }) === true,
     /** As large as whoever watches shows the page. It is only for how it looks, so an older Fenir on that computer may not know it. */
-    size: async (a: Access, chat: string, size: BrowserSize): Promise<void> => { const bot = botOf(a, chat); if (watched.get(keyOf(a, bot))?.size) sizes.set(`${a.space} ${chat}`, size); await ask(a, { do: "size", bot, chat, size }) },
+    size: async (a: Access, chat: string, size: BrowserSize): Promise<void> => { const bot = botOf(a, chat); const s = shown.get(`${a.space} ${chat}`); if (s) s.size = size; await ask(a, { do: "size", bot, chat, size }) },
     /** Until `signal`. The next picture comes when `send` is done with one. */
     watch: async (a: Access, chat: string, send: (p: Picture) => Promise<void> | void, signal: AbortSignal): Promise<void> => {
-      const bot = botOf(a, chat), all = watched.getOrInsertComputed(keyOf(a, bot), () => new Set())
+      const bot = botOf(a, chat), all = watched.getOrInsertComputed(keyOf(a, bot), () => new Set()), key = `${a.space} ${chat}`, here = shown.getOrInsertComputed(key, () => ({ by: 0 }))
+      here.by++
       try { for (let goes = true, again = false; goes; again = true) {
         const moved = new AbortController()
         all.add(moved)
         // Where it is now doesn't know it yet.
-        const size = again && sizes.get(`${a.space} ${chat}`)
+        const size = again && here.size, whole = putTogether()
         if (size) ask(a, { do: "size", bot, chat, size }).catch(() => {})
-        try { await ask(a, { do: "watch", bot, chat }, { signal: AbortSignal.any([signal, moved.signal]), part: (p) => { if (!moved.signal.aborted) return send(parsePicture(p)) } }) } catch (e) { if (signal.aborted || !moved.signal.aborted) throw e } finally { all.delete(moved) }
+        try { await ask(a, { do: "watch", bot, chat }, { signal: AbortSignal.any([signal, moved.signal]), part: (p) => { if (!moved.signal.aborted) { const picture = whole(p); if (picture) return send(picture) } } }) } catch (e) { if (signal.aborted || !moved.signal.aborted) throw e } finally { all.delete(moved) }
         goes = moved.signal.aborted && !signal.aborted
-      } } finally { if (!all.size) sizes.delete(`${a.space} ${chat}`) } // someone else may still watch
+      } } finally { if (!--here.by) shown.delete(key) } // someone else may still watch
     },
     /** Whether this person's bots can have a browser now, here or in the app that they have open. */
     there: (a: Access): boolean => isHere(a) || !!appAsks?.of(a.space).length,
