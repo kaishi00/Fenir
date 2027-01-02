@@ -4,7 +4,7 @@
 // the bot are told what is missing and how to get it.
 import fs from "node:fs"
 import { Refused } from "../commands.ts"
-import { canPass, isTooMuch, limitsFor, linesOf, mostMemory, readInto, reasons, type Limits, type TooMuch } from "../long/apart.ts"
+import { canPass, isTooMuch, limitsFor, mostMemory, readInto, reasons, type About, type Limits, type TooMuch } from "../long/apart.ts"
 import { readers } from "./types.ts"
 
 /** `text`: how many bytes of a text are read at once. `ms`, `letters`: after how much a PDF goes on in another process. */
@@ -51,18 +51,20 @@ const smallest = 32
 
 /** Puts it into `to`, for `linesOf`. `left`: what wasn't read, and what can be done about it. `memory`: how many bytes reading may take, null for as many as it needs. `room`: how many are free for its text. */
 export async function readFile(to: string, file: string, type: string, signal: AbortSignal, { memory, room, again, limits, parts = usual }: { memory: number | null; room: () => number; /** It is tried again later if the reader was ended or broke off, or there is no space for more text, from there on. */ again?: Place | undefined; limits?: Limits | undefined; parts?: Parts | undefined }): Promise<{ type: string; left?: string }> {
-  const place = again ?? beginning(), { size } = await fs.promises.stat(file), next = `${to}.next`
+  const place = again ?? beginning(), { size } = await fs.promises.stat(file)
   /** What was written and isn't part of it, as after a go that failed, takes no space from the next one. */
-  const tidy = async () => { await fs.promises.rm(next, { force: true }); if (place.bytes) await fs.promises.truncate(to, place.bytes); else await fs.promises.rm(to, { force: true }) }
-  /** For a go that writes into `into`. What goes into `next` is there twice for a moment. */
-  const go = (into: string, bytes = size) => limits ?? limitsFor(bytes, memory, into === next ? room() / 2 : room())
-  const more = (texts: Iterable<{ text: string; page?: number }>) => { for (const t of texts) fs.appendFileSync(to, `\n${JSON.stringify(t)}`) }
+  const tidy = () => (place.bytes ? fs.promises.truncate(to, place.bytes) : fs.promises.rm(to, { force: true }))
+  /** One more go, of `bytes` of the file, whose texts come behind those that are there. */
+  async function go(from: { start?: number; end?: number }, about: About, reader: string, bytes = size): Promise<Awaited<ReturnType<typeof readInto>>> {
+    await tidy()
+    return readInto(to, readers[reader]!, { file, ...from }, about, signal, limits ?? limitsFor(bytes, memory, room()), place.bytes)
+  }
   const keep = () => { place.bytes = fs.statSync(to).size }
-  await tidy() // a full disk may have left half a line
   /** `what`: as a sentence that goes on with why. */
-  function leave(what: string, { of }: TooMuch): string {
+  async function leave(what: string, { of }: TooMuch): Promise<string> {
     const left = `${what}, because ${of === "room" ? "there is no space for its text on Fenir's computer" : reasons[of]}. The file itself is here and can be downloaded. ${of === "room" ? "To have all of it read, add it again once there is more space." : of === "ended" || of === "broke" ? "To have all of it read, add it again when the computer has less to do, or split it into smaller files." : `To have all of it read, split it into smaller files${of === "memory" && memory !== null && memory < mostMemory ? ", or have the owner of this Fenir allow more memory for reading and add it again" : ""}.`}`
-    more([{ text: `[${left}]` }])
+    await tidy()
+    await fs.promises.appendFile(to, `${place.bytes ? "" : "{}"}\n${JSON.stringify({ text: `[${left}]` })}`, { mode: 0o600 })
     return left
   }
   async function inParts(): Promise<{ type: string; left?: string }> {
@@ -70,54 +72,53 @@ export async function readFile(to: string, file: string, type: string, signal: A
     try {
       const { charset, some } = await writtenIn(from, size)
       if (!some) throw new Refused("There is no text in this file.")
-      if (!place.at) await fs.promises.writeFile(to, "{}", { mode: 0o600 })
       for (let most = parts.text; place.at < size;) {
         const { at } = place
         const end = at + await partFrom(from, at, size, most, charset)
         try {
-          await readInto(next, readers["text/plain"]!, { file, start: at, end: end - 1 }, { charset }, signal, go(next, end - at))
-          more(linesOf(next))
+          await go({ start: at, end: end - 1 }, { charset }, "text/plain", end - at)
           place.at = end
           keep()
         } catch (e) {
           if (!isTooMuch(e)) throw e
-          await fs.promises.rm(next, { force: true })
           if (canPass(e) && again && most <= parts.text / smallest) throw e
-          if (most <= parts.text / smallest) return { type, left: leave(at ? `Fenir could read only the first ${Math.floor(at / size * 100)}% of it` : "Fenir couldn't read what is in it", e) }
+          if (most <= parts.text / smallest) return { type, left: await leave(at ? `Fenir could read only the first ${Math.floor(at / size * 100)}% of it` : "Fenir couldn't read what is in it", e) }
           most = Math.ceil(most / 2)
         }
       }
       return { type }
-    } finally { await from.close(); await fs.promises.rm(next, { force: true }) }
+    } finally { await from.close() }
   }
-  if ((type === "text/plain" && size > parts.text) || place.at) return await inParts()
   let each = parts
+  /** All of it, or of a PDF some pages. If they are too much together, one after the other, so that only what can't be read is missing. */
+  async function pages(): Promise<Awaited<ReturnType<typeof go>>> {
+    const some = () => go({}, type === "application/pdf" ? { parts: each, page: place.page } : {}, type)
+    try { return await some() } catch (e) {
+      if (!isTooMuch(e) || type !== "application/pdf" || each !== parts) throw e
+      each = { ...parts, letters: -1 }
+      return await some()
+    }
+  }
   try {
-    /** All of it, or of a PDF some pages. If they are too much together, one after the other, so that only what can't be read is missing. */
-    const pages = async (into: string) => {
-      const some = () => readInto(into, readers[type]!, { file }, type === "application/pdf" ? { parts: each, page: place.page } : {}, signal, go(into))
-      try { return await some() } catch (e) {
-        if (!isTooMuch(e) || type !== "application/pdf" || each !== parts) throw e
-        each = { ...parts, letters: -1 }
-        await tidy()
-        return await some()
+    if ((type === "text/plain" && size > parts.text) || place.at) return await inParts()
+    try {
+      while (place.page) {
+        const part = await pages()
+        if (part.type) place.type = part.type
+        place.some += part.texts
+        place.page = part.next ?? 0
+        keep()
       }
+      type = place.type ?? type
+      if (!place.some && type !== "application/zip") throw new Refused(type === "application/pdf" ? "There is no text in this PDF, only pictures of pages. Fenir can't read those yet." : "There is no text in this file.")
+      return { type }
+    } catch (e) {
+      if (!isTooMuch(e) || (canPass(e) && again && !(e.of === "broke" && type === "text/html"))) throw e // a page that breaks its reader can be read as it is written
+      if (type === "text/html") return await inParts() // with its tags, which is better than nothing
+      return { type, left: await leave(place.page > 1 ? `Fenir couldn't read it from page ${place.page} on` : "Fenir couldn't read what is in it", e) }
     }
-    while (place.page) {
-      const from = place.page, part = await pages(from === 1 ? to : next)
-      if (from !== 1) more(linesOf(next))
-      if (part.type) place.type = part.type
-      place.some += part.texts
-      place.page = part.next ?? 0
-      keep()
-    }
-    type = place.type ?? type
-    if (!place.some && type !== "application/zip") throw new Refused(type === "application/pdf" ? "There is no text in this PDF, only pictures of pages. Fenir can't read those yet." : "There is no text in this file.")
-    return { type }
   } catch (e) {
-    if (!isTooMuch(e) || (canPass(e) && again && !(e.of === "broke" && type === "text/html"))) { await tidy(); throw e } // a page that breaks its reader can be read as it is written
-    if (type === "text/html") return await inParts() // with its tags, which is better than nothing
-    if (place.page === 1) await fs.promises.writeFile(to, "{}", { mode: 0o600 })
-    return { type, left: leave(place.page > 1 ? `Fenir couldn't read it from page ${place.page} on` : "Fenir couldn't read what is in it", e) }
-  } finally { await fs.promises.rm(next, { force: true }) }
+    if (isTooMuch(e)) await tidy() // it goes on later, and until then others can have the space
+    throw e
+  }
 }

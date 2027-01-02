@@ -1,5 +1,5 @@
 // Tries stage 2 with real models, real plans and a real phone, and saves what happened in contract/checks.json.
-//   node scripts/stage2/run-all.ts models              the owner's ChatGPT plan, keys and addresses, one after the other
+//   node scripts/stage2/run-all.ts models              the owner's ChatGPT and Grok plans, keys and addresses, one after the other
 //   node scripts/stage2/run-all.ts cache               how much of a chat each of those reads again at its lower price
 //   node scripts/stage2/run-all.ts together            two people at once, with models of their own, if they have any, and a shared one
 //   node scripts/stage2/run-all.ts reconnect | mobile  with a phone
@@ -15,7 +15,7 @@ import type { System } from "../../contract/behaviors.ts"
 import { openClaude } from "../../packages/server/src/claude.ts"
 import { openServer } from "../../packages/server/src/storage.ts"
 import { keep, signIn } from "../checks.ts"
-import { account, accounts, chatgpt, claudePlans, mobile, notified, reconnect, reuse, together, type Live } from "./live.ts"
+import { account, accounts, claudePlans, grok, mobile, notified, plans, reconnect, reuse, together, type Live } from "./live.ts"
 
 const names = { openai: "OpenAI", anthropic: "Anthropic", google: "Google", openrouter: "OpenRouter" }
 const { values, positionals: [check] } = parseArgs({ allowPositionals: true, options: {
@@ -24,7 +24,7 @@ const { values, positionals: [check] } = parseArgs({ allowPositionals: true, opt
   dir: { type: "string" }, log: { type: "string" }, claude: { type: "string", default: "claude" },
 } })
 const two = check === "together" || check === "claude"
-if (!["models", "cache", "together", "reconnect", "mobile", "notified", "claude"].includes(check ?? "")) throw new Error("Usage: models | cache | together | reconnect | mobile | notified | claude")
+if (!["models", "grok", "cache", "together", "reconnect", "mobile", "notified", "claude"].includes(check ?? "")) throw new Error("Usage: models | grok | cache | together | reconnect | mobile | notified | claude")
 if (check === "claude" && !values.dir) throw new Error("claude runs on Fenir's own computer and needs --dir, the server's folder")
 
 const { FENIR_SERVER: address, FENIR_NAME: name, FENIR_PASSWORD: password, FENIR_OTHER: other = "", FENIR_OTHER_PASSWORD: others = "" } = process.env
@@ -38,9 +38,9 @@ try {
   if (check === "models" || check === "cache") {
     const cache = check === "cache", titled = (what: string) => (cache ? `What is read again: ${what}` : what)
     const all = await accounts(owner)
-    const plan = parseModels(await owner.api("GET", "/v1/models")).models.some((m) => m.ref.account === chatgpt.id)
-    if (plan) await keep(values.results, "Server", titled("A ChatGPT plan"), () => (cache ? reuse : account)(l, chatgpt), () => (cache ? ["tokens.reuse"] : ["chat.reply", "tokens.every-request"]))
-    if (!all.length && !plan) {
+    const { models } = parseModels(await owner.api("GET", "/v1/models")), theirs = plans.filter((p) => models.some((m) => m.ref.account === p.id))
+    for (const plan of theirs) await keep(values.results, "Server", titled(`A ${plan.name} plan`), () => (cache ? reuse : account)(l, plan), () => (cache ? ["tokens.reuse"] : ["chat.reply", "tokens.every-request"]))
+    if (!all.length && !theirs.length) {
       console.log("There is no key or address yet. Add one in Fenir under Settings, Models.")
       process.exitCode = 1
     }
@@ -50,7 +50,8 @@ try {
       seen.set(what, nr)
       await keep(values.results, "Server", titled(nr > 1 ? `${what} (${nr})` : what), () => (cache ? reuse : account)(l, a), () => (cache ? ["tokens.reuse"] : ["chat.reply", a.kind === "key" ? "models.keys" : "models.custom", "tokens.every-request"]))
     }
-  } else if (check === "together") await keep(values.results, "Server", "Two people at once", () => together(l, values), () => ["household.isolation", "models.shared", "settings.live"])
+  } else if (check === "grok") await keep(values.results, "Server", "Grok plan sign-in", () => grok(l), () => ["grok.sign-in"])
+  else if (check === "together") await keep(values.results, "Server", "Two people at once", () => together(l, values), () => ["household.isolation", "models.shared", "settings.live"])
   else if (check === "reconnect") await keep(values.results, "Phone", "Locked, and from Wi-Fi to mobile data, during an answer", () => reconnect(l), () => ["chat.reconnect"])
   else if (check === "mobile") await keep(values.results, "Phone", "Opened and written on over mobile data", () => mobile(l), () => ["app.saved-copy", "app.slow-connection"])
   else if (check === "notified") await keep(values.results, "Phone", "Told of answers while locked", () => notified(l), () => ["notify.answer"])

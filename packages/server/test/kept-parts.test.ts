@@ -95,6 +95,14 @@ describe("a file that is too much for one go", { tags: ["file.read"] }, () => {
     disk = 120_000 // less than twice what it takes
     assert.deepEqual(await go(), { type: "text/plain" })
     assert.equal([...linesOf(to)].map((x) => x.text).join(""), text)
+    // And so for the later parts of one.
+    Object.assign(again, beginning())
+    fs.rmSync(to)
+    const long = "Two ".repeat(400).trim()
+    fs.writeFileSync(file, pdf([page("One"), page(long)]))
+    disk = 2200
+    assert.deepEqual(await readFile(to, file, "application/pdf", new AbortController().signal, { memory: null, room, parts, again }), { type: "application/pdf" })
+    assert.deepEqual([...linesOf(to)].map((x) => [x.page, x.text.trim()]), [[1, "One"], [2, long]])
   })
   test("more memory is offered only where that helps", async (t) => {
     const bytes = pdf([page("One")]), limits: Limits = { ms: 60_000, megabytes: 50, output: 2 ** 25 }

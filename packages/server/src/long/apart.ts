@@ -61,29 +61,26 @@ export async function readApart(reader: Source, bytes: Uint8Array, about: About,
   const [head, ...texts] = Buffer.concat(all).toString().split("\n")
   return { ...asked(parsed(head!) as Head), texts: texts.map((t) => parsed(t) as Read["texts"][number]) }
 }
-/** The same for what can be long: the texts go into a file, for `linesOf`, and never through the server's own memory. `bytes`: if they are in a file, they don't either. */
-export async function readInto(file: string, reader: Source, bytes: Uint8Array | OnDisk, about: About, signal: AbortSignal, o: Limits = limits): Promise<Head> {
-  const to = fs.createWriteStream(file, { mode: 0o600 }), saved = new Promise<void>((resolve, reject) => { to.on("close", resolve); to.on("error", reject) })
+/** The same for what can be long: the texts go into a file, for `linesOf`, and never through the server's own memory. `bytes`: if they are in a file, they don't either. `from`: after this many bytes of a file that has other texts already, so that none of them is there twice. */
+export async function readInto(file: string, reader: Source, bytes: Uint8Array | OnDisk, about: About, signal: AbortSignal, o: Limits = limits, from = 0): Promise<Head> {
+  const to = fs.createWriteStream(file, from ? { flags: "r+", start: from } : { mode: 0o600 }), saved = new Promise<void>((resolve, reject) => { to.on("close", resolve); to.on("error", reject) })
   let goOn = () => {}, broken = false
   to.on("drain", () => goOn())
   saved.catch(() => { broken = true; goOn() }) // it is waited for below
+  if (from) to.write("\n")
   try { await run(reader, bytes, about, signal, o, (c) => broken || to.write(c) || new Promise<void>((r) => { goOn = r })) } finally { to.end(); await saved }
-  const lines = jsonLines(file)
+  const lines = jsonLines(file, from && from + 1)
   try { return asked(lines.next().value as Head) } finally { lines.return(undefined) }
 }
-/** The texts in a file from `readInto`, one after the other as they are asked for. */
+/** The texts in a file from `readInto`, one after the other as they are asked for. What was put in by several goes has a line of each about itself between them. */
 export function* linesOf(file: string): Generator<Read["texts"][number]> {
-  const lines = jsonLines(file)
-  try {
-    lines.next()
-    yield* lines as Generator<Read["texts"][number]>
-  } finally { lines.return(undefined) }
+  for (const line of jsonLines(file)) if ("text" in (line as object)) yield line as Read["texts"][number]
 }
-function* jsonLines(file: string): Generator<unknown, void, undefined> {
+function* jsonLines(file: string, start = 0): Generator<unknown, void, undefined> {
   const from = fs.openSync(file, "r"), some = Buffer.alloc(1 << 16)
   try {
     let line: Buffer[] = []
-    for (let n; (n = fs.readSync(from, some));) {
+    for (let n; (n = fs.readSync(from, some, 0, some.length, start)); start += n) {
       let at = 0
       for (let end; (end = some.subarray(0, n).indexOf(10, at)) >= 0; at = end + 1) {
         yield parsed(Buffer.concat([...line, some.subarray(at, end)]).toString())
