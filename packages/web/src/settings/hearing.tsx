@@ -29,6 +29,8 @@ export function Hearing() {
       onLost={() => refresh("hearing")} onDone={(on) => { put("hearing", (now) => ({ ...now, on })); refresh("hearing") }} />
     {h.fetching && <p className="small muted">{say("Downloading, {got} of {all} MB.", { got: mb(h.fetching.got), all: mb(h.fetching.size) })}</p>}
     {h.on && h.problem && <p className="small broken" role="alert">{h.problem}</p>}
+    {h.on && <Allow name={say("Let bots hear recordings")} brief={say("Models that can hear get the sound too, so it goes to their provider.")} note={say("Most models only read what was written out. Some can also hear, such as Gemini, and GPT-6.3 Astra with an API key. A ChatGPT plan takes no sound. They then get the sound of voice messages, recordings and videos beside the words, for tone, music and noises. It goes to the provider of the model that answers, like pictures do. Without this, only the words go.")} on={h.sounds} path="/v1/hearing" body={(sounds) => ({ sounds })}
+      onLost={() => refresh("hearing")} onDone={(sounds) => put("hearing", (now) => ({ ...now, sounds }))} />}
     {h.on && <Keeps now={h.keeps} />}
   </section>
 }

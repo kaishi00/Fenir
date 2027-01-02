@@ -1,5 +1,6 @@
 // The models each person can use. Which there are is saved, so nobody waits for
 // a provider to see them. Each look at the list brings it up to date beside it.
+import { notHeard } from "./looks.ts"
 import { EngineError, efforts, type Answer, type Asker, type AskRequest, type Model, type PlanId, type Wait } from "@fenir/engine"
 import { planAccounts, type Account, type Choice, type Count, type ModelRef, type Models as Listed, type Offered } from "@fenir/protocol"
 import { saveList, savedList, type Accounts } from "./accounts.ts"
@@ -21,6 +22,8 @@ export interface Models {
   takesTools(a: Access, ref: ModelRef): boolean
   /** Whether it takes pictures. Null if nobody says. */
   sees(a: Access, ref: ModelRef): boolean | null
+  /** Whether it is known to take sound, and the owner lets recordings go to models. */
+  hears(a: Access, ref: ModelRef): boolean
   /** Throws if the model can't answer the way that was chosen. */
   check(a: Access, choice: Choice): void
   /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. What the model can't do any more of what was chosen is left out. `about`: the chat, or the bot if it is about several, so that the provider finds what it has read of that. `beside`: nobody asked for it, so it leaves the last fifth of a limit alone. */
@@ -48,11 +51,13 @@ class NoTools extends EngineError {
 class NoPictures extends EngineError {
   constructor(status?: number) { super("refused", "This model can't see pictures, so it didn't answer. Ask again, and it answers without them.", status) }
 }
+/** Without what it can't hear. The words of a recording are in the message anyway. */
+const silent = (r: AskRequest): AskRequest => ({ ...r, tools: r.tools.filter((t) => t.name !== "hear_recording"), messages: r.messages.map((m) => { if (!("sounds" in m)) return m; const { sounds: _, ...rest } = m; return rest.from === "tool" ? { ...rest, text: notHeard } : rest }) })
 /** `problem`: what the last try ended with. */
 type Look = { at: number; busy: boolean; problem?: string | undefined }
 
-/** `standin`: canned answers, for tests and for trying the app without an account. `tell`: says to a person's apps that there is something new. */
-export function openModels(server: Server, accounts: Accounts, shares: Shares, own: Record<PlanId, Plan>, claude: Claude, tell: (person?: string) => void, o: { standin?: Asker; lookAgainMs?: number } = {}): Models {
+/** `sounds`: whether recordings may go to models that hear. `standin`: canned answers, for tests and for trying the app without an account. `tell`: says to a person's apps that there is something new. */
+export function openModels(server: Server, accounts: Accounts, shares: Shares, own: Record<PlanId, Plan>, claude: Claude, tell: (person?: string) => void, o: { sounds?: () => boolean; standin?: Asker; lookAgainMs?: number } = {}): Models {
   const looks = new Map<string, Look>(), closing = new AbortController()
   const key = (a: Access, account: string) => `${a.space}/${account}`
 
@@ -135,10 +140,22 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, o
   /** The words for it differ from server to server, and some say it with an error of their own. The model's name says nothing, even if it is "large". */
   const refusesPictures = (e: EngineError, model: string): boolean => [400, 404, 415, 422, 500, 501].includes(e.status ?? 0)
     && e.message.split("answered with an error (").at(-1)!.replace(new RegExp(`(?<![\\w-])${RegExp.escape(model)}(?![\\w-])`, "g"), "this model").split(/\.(?!\d)|\n/).some((x) => /at most 0 image|unknown variant `image/i.test(x) || /\b(images?|image_url|image input|pictures?|vision|multi-?modal)\b/i.test(x) && /support|accept|only text|text.only|not a /i.test(x) && /\bno\b|\bnot\b|n't|cannot|unsupported|only/i.test(x) && !/format|type|size|large|dimension|corrupt|decod/i.test(x))
-  const forgetLacks = (a: Access, account: string) => { for (const all of [toolless, sightless]) for (const k of all) if (k.startsWith(`${key(a, account)}/`)) all.delete(k) }
+  /** Models that refused sound, and when. A provider can learn it later, so after a day one is tried again. */
+  const deaf = new Map<string, number>(), deafMs = 24 * 3600_000
+  const hears = (at: Access | undefined, account: string, m: Model | undefined): boolean => !!m?.hears && !(at && Date.now() - (deaf.get(toollessKey(at, account, m.id)) ?? -Infinity) < deafMs)
+  /** A refused request never reached the model, so it goes again without the sound, and the person gets their answer. */
+  async function withSound(at: Access, account: string, r: AskRequest, asks: (r: AskRequest) => Promise<Answer | Wait>): Promise<Answer | Wait> {
+    try { return await asks(r) } catch (e) {
+      if (r.signal.aborted || !(e instanceof EngineError) || e.reason !== "refused" || !r.messages.some((m) => "sounds" in m && m.sounds?.length) || !/\b(audio|input_audio\w*|sounds?|audio_\w+|modalit(y|ies))\b/i.test(e.message.replaceAll(r.model, ""))) throw e
+      // That one recording is too large says nothing about the next.
+      if (!/too.(large|long|many)|exceed|duration|corrupt|decod/i.test(e.message)) deaf.set(toollessKey(at, account, r.model), Date.now())
+      return await asks(silent(r))
+    }
+  }
+  const forgetLacks = (a: Access, account: string) => { for (const all of [toolless, sightless, deaf]) for (const k of all.keys()) if (k.startsWith(`${key(a, account)}/`)) all.delete(k) }
   /** Nobody's list says which models can't use tools, and not all say which can't see, but their answer does. It gets none from then on, and the person decides whether it is asked again. */
   async function askAccount(at: Access, account: string, r: AskRequest): Promise<Answer | Wait> {
-    try { return await accounts.ask(at, account, r) } catch (e) {
+    try { return await withSound(at, account, r, (r) => accounts.ask(at, account, r)) } catch (e) {
       if (!(e instanceof EngineError)) throw e
       const blind = r.messages.some((m) => "pictures" in m && m.pictures?.length) && refusesPictures(e, r.model)
       if (!blind && !(r.tools.length && refusesTools(e))) throw e
@@ -176,6 +193,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, o
     },
     takesTools: (a, ref) => takesTools(sharedWith(a, ref.account)?.owner ?? a, ref.account, ref.model),
     sees(a, ref) { const found = find(a, ref); return seen(found?.s?.at, ref.account, found?.m) },
+    hears(a, ref) { if (!(o.sounds?.() ?? false)) return false; const found = find(a, ref); return hears(found?.s?.at ?? a, ref.account, found?.m) },
     check(a, choice) {
       if (!choice.effort && !choice.fast) return
       const m = this.find(a, choice), name = m?.name ?? "This model"
@@ -200,9 +218,9 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, o
         ...(effort ? { effort } : {}), ...(m?.effort ? { usual: m.effort } : {}), ...(fast ? { fast } : {}) }
       try {
         const plan = planOf(ref.account)
-        if (plan) return await plan.ask(a, request)
-        if (ref.account === "claude") return await claude.ask(a, request)
-        if (ref.account === "stand-in" && o.standin) return await o.standin.ask(request)
+        if (plan) return await plan.ask(a, silent(request))
+        if (ref.account === "claude") return await claude.ask(a, silent(request))
+        if (ref.account === "stand-in" && o.standin) return await withSound(a, "stand-in", request, (r) => o.standin!.ask(r))
         const s = sharedWith(a, ref.account)
         return await (s ? askShared(a, s, id, request, beside) : askAccount(a, ref.account, request))
       } catch (e) {
