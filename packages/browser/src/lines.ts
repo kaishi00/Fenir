@@ -1,7 +1,7 @@
 // What the browsers' process and whoever started it say to each other: one JSON
 // value in each line.
 import type { Readable } from "node:stream"
-import type { Act, Done, Given, Input, Kept, Picture, Waits } from "./browsers.ts"
+import type { Act, Done, Given, Input, Kept, Picture, Size, Waits } from "./browsers.ts"
 
 /** `n` is the number of a call, and everything about it carries that. */
 export type ToBrowsers = { n: number } & (
@@ -10,6 +10,7 @@ export type ToBrowsers = { n: number } & (
   | { do: "turn" | "watch" | "hold" | "dropChat"; bot: string; chat: string }
   | { do: "takeOver"; bot: string; chat: string }
   | { do: "handBack"; bot: string; chat: string; from?: string | undefined }
+  | { do: "size"; bot: string; chat: string; size: Size }
   | { do: "rest"; bot: string }
   | { do: "dropBot" | "leave" | "epoch"; bot: string }
   | { do: "bring"; bot: string; epoch: number; size: number; from: number; data: string; secrets: string[]; gone?: string | undefined }

@@ -2,7 +2,7 @@
 // they were here.
 import type { Readable, Writable } from "node:stream"
 import { NoBrowser, type Place } from "./place.ts"
-import type { Act, Done, Given, Input, Kept, Picture, Waits } from "./browsers.ts"
+import type { Act, Done, Given, Input, Kept, Picture, Size, Waits } from "./browsers.ts"
 import type { Parcel } from "./state.ts"
 import { readLines, type FromBrowsers, type ToBrowsers } from "./lines.ts"
 
@@ -75,6 +75,7 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
     takeOver: (bot: string, chat: string) => ask<null>({ do: "takeOver", bot, chat }).then(() => {}),
     handBack: (bot: string, chat: string, { from }: { from?: string | undefined } = {}) => ask<null>({ do: "handBack", bot, chat, from }).then(() => {}),
     input: (bot: string, chat: string, input: Input) => ask<boolean>({ do: "input", bot, chat, input }),
+    size: (bot: string, chat: string, size: Size) => ask<null>({ do: "size", bot, chat, size }).then(() => {}),
     /** Until `signal` says it's over. Rejected if there is nothing to watch, or not anymore. */
     watch: (bot: string, chat: string, send: NonNullable<Call["send"]>, signal: AbortSignal) => ask<null>({ do: "watch", bot, chat }, signal, send).then(() => {}),
     /** Keeps it from being stopped until `signal`, for a while at most. */

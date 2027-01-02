@@ -10,7 +10,8 @@ import { inApp, linux, person, ref, until } from "./rig.ts"
 const one = { "/": `<title>Shop</title><h1>Shop</h1><p>For walnut42</p><button onclick="fetch('/clicked')">Buy</button>`, "/two": "<title>Two</title><h1>Two</h1>", "/in": `<title>Sign in</title><form action=/code><input id=p type=password autofocus><button>Next</button></form>`, "/code": "<title>Code</title><p>Look at your phone</p>" , "/asks": `<body style="margin:0"><button style="width:200px;height:200px" onclick="this.textContent = confirm('Sure?') ? 'Yes' : 'No'">Ask</button>` }
 const at = "http://site.test/"
 
-describe("one browser for both", { skip: !linux && !inApp, timeout: 60_000, concurrency: 2, tags: ["browser.shared"] }, () => {
+// The time is for all of them together.
+describe("one browser for both", { skip: !linux && !inApp, timeout: 180_000, concurrency: 2, tags: ["browser.shared"] }, () => {
   async function both(t: Parameters<typeof person>[0], quietMs: number) {
     const p = await person(t, one, { quietMs }), b = p.browsers, told: Stand[] = [], over = new AbortController()
     t.after(() => over.abort())

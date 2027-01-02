@@ -459,6 +459,9 @@ export const behaviors: Record<string, Behavior> = {
   "code.beside": {
     promise: "Tasks in one repository hear once when they work on the same file, and when one ends, whether its changes still go together with the others'. Changes come into a repository one after the other, each looked at again on top of the one before.",
   },
+  "code.newest": {
+    promise: "A task begins from the newest code there is, in the repository's folder and where that is from. If the newest can't be had, it is tried again, and then the task waits and its person hears why. It begins from an older state only if they say so.",
+  },
   "code.files": {
     promise: "In its copy a bot reads, searches and changes files without a question, and never one outside it, also not through a link that leads there.",
   },
@@ -525,6 +528,10 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Phone"],
     joined: true,
     open: "Tested in a phone's size. It hasn't been tried on a real phone yet.",
+  },
+  "browser.sharp": {
+    promise: "A bot's browser is as large as its place beside the chat and as sharp as the screen, and follows when that changes. On a slow connection it is rougher while the page moves, and sharp again once it rests.",
+    joined: true,
   },
   "browser.waits": {
     promise: "A bot that needs its person in the browser, or whose browser they have, waits for as long as it takes and holds up no other task. It goes on when they are done, or without it when they say so, and never by itself while they sign in.",

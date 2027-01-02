@@ -54,6 +54,13 @@ const shop = (q: IncomingMessage, r: ServerResponse, body: string): void => {
   const inside = q.headers.cookie?.includes("in=yes")
   r.end(`<title>Shop</title>${style}${q.url === "/bought" ? "<h1>Thanks for your order</h1>" : inside ? "<h1>Hello, Ana</h1><a href=/bought>Buy coffee</a>" : "<h1>Sign in</h1><form method=post action=/in><label>Name <input name=name></label><label>Password <input type=password name=password></label><button>Sign in</button></form>"}`)
 }
+/** The page has the size that it is shown in, and a dot for each of the screen's, up to two for each of its pixels. */
+async function fits(page: Page): Promise<void> {
+  await expect.poll(async () => page.getByRole("img", { name: /page/ }).evaluate((e: HTMLImageElement) => {
+    const { width, height } = e.getBoundingClientRect(), frame = e.parentElement!.getBoundingClientRect(), wide = Number(e.getAttribute("width")), dots = Math.min(2, devicePixelRatio * Math.min(1, width / wide)) * wide
+    return [wide >= 500 && Math.abs(width - frame.width) < 2 && Math.abs(height - frame.height) < 2, Math.abs(e.naturalWidth - dots) < 2]
+  }), { timeout: 20_000 }).toEqual([true, true])
+}
 /** Presses the page itself, at a place on it that is given in its own pixels. */
 async function press(page: Page, at: { x: number; y: number }): Promise<void> {
   const image = page.getByRole("img", { name: /page/ }), box = (await image.boundingBox())!, width = Number(await image.getAttribute("width")), height = Number(await image.getAttribute("height"))
@@ -62,7 +69,7 @@ async function press(page: Page, at: { x: number; y: number }): Promise<void> {
   else await page.mouse.click(x, y)
 }
 
-for (const kind of ["computer", "phone"] as const) test(`on a ${kind}, Ana watches a bot's browser, signs in there herself and gives it back`, { ...linux, tags: ["browser.use", "browser.box", "browser.takeover", "browser.secrets"] }, async (t) => {
+for (const kind of ["computer", "phone"] as const) test(`on a ${kind}, Ana watches a bot's browser, signs in there herself and gives it back`, { ...linux, tags: ["browser.use", "browser.box", "browser.takeover", "browser.sharp", "browser.secrets"] }, async (t) => {
   const { client, bot, seen, p, enter } = await start(t, shop), ana = await enter(kind), its = `${bot.name}’s browser`
   const use = async (input: object) => { await write(ana, `use browser ${JSON.stringify(input)}`) }
 
@@ -81,6 +88,7 @@ for (const kind of ["computer", "phone"] as const) test(`on a ${kind}, Ana watch
   await ana.getByRole("button", { name: "See the page" }).click()
   const panel = ana.getByRole("complementary", { name: its })
   await expect(panel.getByRole("img", { name: `${bot.name}’s page: Shop` })).toBeVisible()
+  await fits(ana)
 
   await panel.getByRole("button", { name: "Take over" }).click()
   await expect(panel.getByRole("button", { name: "Give it back" })).toBeVisible()

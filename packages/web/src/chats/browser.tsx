@@ -20,18 +20,37 @@ export function openBrowser(chat: string): void {
 }
 
 export function BotBrowser({ chat, bot }: { chat: string; bot: Bot }) {
-  const { now, act, take, seen, again } = useWatching(chat), { picture: p, asked, problem, trouble, lost } = now, mine = p?.turn === "person", yours = asked ? asked === "person" : mine
-  const bar = useRef<HTMLDivElement>(null), was = useRef(mine), page = useRef<HTMLTextAreaElement>(null)
+  const { now, act, take, seen, fits, again } = useWatching(chat), { picture: p, asked, problem, trouble, lost } = now, mine = p?.turn === "person", yours = asked ? asked === "person" : mine
+  const bar = useRef<HTMLDivElement>(null), was = useRef(mine), page = useRef<HTMLTextAreaElement>(null), screen = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (was.current === mine) return
     was.current = mine
     rise(bar.current)
     if (mine && p?.tabs && !onPhone()) page.current?.focus({ preventScroll: true })
   }, [mine])
+  // The page takes the size of its place here, once that holds still.
+  useEffect(() => {
+    const e = screen.current
+    if (!e) return
+    let wait: ReturnType<typeof setTimeout> | undefined, last = ""
+    const on = () => {
+      clearTimeout(wait)
+      wait = setTimeout(() => {
+        const c = getComputedStyle(e), width = Math.round(e.clientWidth - parseFloat(c.paddingLeft) * 2), height = Math.round(e.clientHeight - parseFloat(c.paddingTop) * 2), size = JSON.stringify({ width, height, sharp: devicePixelRatio })
+        // A phone's keyboard takes room only for a while.
+        if (size === last || width < 1 || height < 1 || (last && onPhone() && document.activeElement === page.current)) return
+        last = size
+        fits(size)
+      }, last ? 250 : 0)
+    }, looks = new ResizeObserver(on)
+    looks.observe(e)
+    addEventListener("resize", on) // also when the window went to a screen with more dots, or was zoomed
+    return () => { clearTimeout(wait); looks.disconnect(); removeEventListener("resize", on) }
+  }, [chat, !problem])
   if (problem) return <div className="browser"><p role="alert"><b>There’s nothing to see.</b> <span className="muted">{problem}</span></p><div><button type="button" className="button" onClick={again}>Try again</button></div></div>
-  return <div className="browser">
+  return <div className="browser live">
     <Address key={p?.address} of={p} mine={mine} act={act} />
-    <div className="screen" data-turn={yours ? "person" : "bot"} data-lost={lost || undefined}>
+    <div className="screen" ref={screen} data-turn={yours ? "person" : "bot"} data-lost={lost || undefined}>
       {p?.jpeg ? <Page of={p} mine={mine} act={act} seen={seen} input={page} name={bot.name} />
         : <p className="muted">{!p ? "Opening" : p.queued ? `As many browsers are in use here as can run at once. ${mine ? "Yours" : `${bot.name}’s`} opens when one is free.` : p.tabs ? "The page is on its way" : mine ? "Type an address above to open a page." : `No page is open. ${bot.name} opens one when it needs it, or you take over and open one yourself.`}</p>}
       {p?.asks !== undefined && mine && <Asks key={p.asks} what={p.asks} words={p.words} act={act} />}
@@ -179,8 +198,8 @@ function Page({ of: p, mine, act, seen, input, name }: { of: BrowserPicture; min
     e.stopPropagation()
     act({ do: "key", key: `${control ? "Control+" : ""}${e.altKey ? "Alt+" : ""}${e.shiftKey ? "Shift+" : ""}${e.key}` })
   }
-  return <div className="page-frame" ref={frame} onPointerDown={down} onPointerMove={drag} onPointerUp={up} onPointerCancel={up} onMouseDown={(e) => e.preventDefault() /* or a tap takes the letters away from their box */} onClick={tapped} data-near={near.by > 1 || undefined}>
-    <img ref={image} alt={`${name}’s page${p.title ? `: ${p.title}` : ""}`} draggable={false} width={p.width} height={p.height} src={`data:image/jpeg;base64,${p.jpeg}`} onLoad={() => seen(p.n)} onError={() => seen(p.n)} style={{ transform: `translate(${near.x}px,${near.y}px) scale(${near.by})` }} />
+  return <div className="page-frame" ref={frame} onPointerDown={down} onPointerMove={drag} onPointerUp={up} onPointerCancel={up} onMouseDown={(e) => e.preventDefault() /* or a tap takes the letters away from their box */} onClick={tapped}>
+    <img ref={image} alt={`${name}’s page${p.title ? `: ${p.title}` : ""}`} draggable={false} width={p.width} height={p.height} src={`data:image/jpeg;base64,${p.jpeg}`} onLoad={() => seen(p.n)} onError={() => seen(p.n)} style={{ "--wide": p.width, "--high": p.height, transform: `translate(${near.x}px,${near.y}px) scale(${near.by})` } as React.CSSProperties} />
     {pressed && <i className="pressed" key={pressed.n} ref={ring} style={{ left: pressed.x, top: pressed.y }} />}
     {mine && <textarea ref={(e) => { input.current = e; if (e && !e.value) clear(e) }} className="typing" aria-label={`Type into ${name}’s page`} autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} onKeyDown={key}
       onInput={(e) => { if (!(e.nativeEvent as InputEvent).isComposing) written(e.currentTarget, /^insertFrom/.test((e.nativeEvent as InputEvent).inputType)) }} onCompositionEnd={(e) => written(e.currentTarget)} />}
