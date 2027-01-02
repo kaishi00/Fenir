@@ -13,7 +13,7 @@ import { NoBrowser } from "./place.ts"
 
 /** How a site sees the computer of the person. Where the browser goes on, it says the same, since many sites end a sign-in that changes its computer. */
 export type Like = { agent: string; platform: string; language: string; zone: string; about?: object }
-export type Db = { name: string; version: number; stores: { name: string; keyPath: any; auto: boolean; indexes: any[] }[] }
+export type Db = { name: string; version: number; stores: { name: string; keyPath: any; auto: boolean; next?: number; indexes: any[] }[] }
 type Row = [key: any, value: any]
 /** What a site keeps, as it is written down, so that never more than a part of it is in memory: whose it is, with its local storage. Then each database, followed by parts of what its stores hold, by their number. At the end, if some of it couldn't be read, that. */
 export type SitePart = ["site", origin: string, local: Record<string, string>] | ["db", Db] | ["rows", store: number, Row[]] | ["lost"]
@@ -143,6 +143,13 @@ async function openDb(name: string): Promise<Db | undefined> {
   const g = globalThis as any, r = g.indexedDB.open(name)
   const db = await Promise.race([new Promise<any>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) }), new Promise<undefined>((ok) => setTimeout(ok, 2000))])
   if (!db) { r.onsuccess = () => r.result.close(); return }
+  // The number that a store gives next is only told to whoever adds something, which is taken back.
+  const next: Record<string, number> = {}
+  for (const s of [...db.objectStoreNames]) if (db.transaction(s).objectStore(s).autoIncrement) await new Promise<void>((ok) => {
+    const t = db.transaction(s, "readwrite"), st = t.objectStore(s), r = st.keyPath === null ? st.add(0) : st.add({})
+    r.onsuccess = () => { next[s] = r.result; t.abort() }
+    t.onabort = t.oncomplete = () => ok()
+  })
   const names = [...db.objectStoreNames], f: { over: boolean; failed?: unknown; ask?: { run: (t: any, then: () => void) => void; no: (e: unknown) => void } | undefined; end: () => void } = g.fenirReads = { over: false, end: () => { f.over = true; db.close() } }
   db.onversionchange = () => { f.failed = new Error("The site changes it"); f.end() } // the site goes first
   if (names.length) {
@@ -158,7 +165,7 @@ async function openDb(name: string): Promise<Db | undefined> {
     }
     turn()
   }
-  return { name, version: db.version, stores: names.map((s) => { const st = db.transaction(s).objectStore(s); return { name: s, keyPath: st.keyPath, auto: st.autoIncrement, indexes: [...st.indexNames].map((n) => { const i = st.index(n); return { name: n, keyPath: i.keyPath, unique: i.unique, multiEntry: i.multiEntry } }) } }) }
+  return { name, version: db.version, stores: names.map((s) => { const st = db.transaction(s).objectStore(s); return { name: s, keyPath: st.keyPath, auto: st.autoIncrement, ...(next[s] ? { next: next[s] } : {}), indexes: [...st.indexNames].map((n) => { const i = st.index(n); return { name: n, keyPath: i.keyPath, unique: i.unique, multiEntry: i.multiEntry } }) } }) }
 }
 /** In the page: the next of a store's rows as JSON, until they are about that large. `lost`: one of them is of a kind that can't go anywhere else. */
 async function readRows({ store, first, most }: { store: string; first: boolean; most: number }): Promise<{ rows: string; more: boolean; lost: boolean }> {
@@ -168,7 +175,7 @@ async function readRows({ store, first, most }: { store: string; first: boolean;
   const follows = (v: any): boolean => {
     if (!v.buffer.resizable) return false
     const c = structuredClone(v), { buffer: b } = c
-    if (!c.byteLength) { b.resize(b.maxByteLength); return c.byteLength > 0 }
+    if (!c.byteLength) { const some = c.byteOffset + (c.BYTES_PER_ELEMENT ?? 1); if (some > b.maxByteLength) return false; b.resize(some); return c.byteLength > 0 }
     b.resize(c.byteOffset)
     try { return c instanceof DataView ? c.byteLength === 0 : c.at(0) === undefined } catch { return false }
   }
@@ -286,7 +293,14 @@ function fill(d: Db): void {
   const g = globalThis as any, rows: Row[][] = g.fenirRows ?? [], f: { n: number; end?: "in" | "theirs" | "failed"; over?: Promise<void> } = g.fenirFill = { n: 0 }
   g.fenirRows = undefined
   const done = (r: any) => new Promise<any>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
-  const put = (t: any) => { for (const [i, s] of d.stores.entries()) { const st = t.objectStore(s.name); for (const [k, v] of rows[i] ?? []) (st.keyPath === null ? st.put(v, k) : st.put(v)).onsuccess = () => { f.n++ } } }
+  /** It goes on counting where it was, also if what had the last number is gone. */
+  const counted = (st: any, next = 1) => {
+    if (next < 2) return
+    if (st.keyPath === null) st.put(0, next - 1)
+    else st.put(st.keyPath.split(".").reduceRight((v: any, k: string) => ({ [k]: v }), next - 1))
+    st.delete(next - 1)
+  }
+  const put = (t: any) => { for (const [i, s] of d.stores.entries()) { const st = t.objectStore(s.name); counted(st, s.next); for (const [k, v] of rows[i] ?? []) (st.keyPath === null ? st.put(v, k) : st.put(v)).onsuccess = () => { f.n++ } } }
   const run = async (tries = 0): Promise<"in" | "theirs"> => {
     const is = (await g.indexedDB.databases()).find((x: any) => x.name === d.name)
     let made = false, changes = false
