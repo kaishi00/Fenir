@@ -223,22 +223,33 @@ const onIts = (): boolean => ["127.0.0.1", "localhost", "[::1]"].includes(locati
  * Fenir's app brings it otherwise. From any other browser one brings the address by hand.
  */
 function PlanForm({ back, onDone }: Form<undefined>) {
-  const [url, setUrl] = useState(""), [address, setAddress] = useState(""), [byHand, setByHand] = useState(false), input = useRef<HTMLInputElement>(null), link = useRef<HTMLAnchorElement>(null), newest = useRef("")
+  const [url, setUrl] = useState(""), [address, setAddress] = useState(""), [byHand, setByHand] = useState(false), /** How what the app caught gets to Fenir. */ [sends, setSends] = useState<"now" | "again">(), input = useRef<HTMLInputElement>(null), link = useRef<HTMLAnchorElement>(null), newest = useRef("")
   const signIn = fenirApp?.signIn, itself = !byHand && (!!signIn || onIts())
   const start = useSend(async () => { const to = new URL(text(object(await ask("POST", "/v1/chatgpt/sign-in"), "answer").url, "url")); if (to.protocol !== "https:") throw new Error(say("That isn’t OpenAI’s page.")); return to.href }, (to) => { setUrl(to); void caught(to) })
   const finish = useSend(async () => {
-    try { await ask("POST", "/v1/chatgpt/sign-in/finish", { address: brought.current.trim() }) } catch (e) { if (!(e instanceof Refused && await works("chatgpt"))) throw e } // the first try may have worked, with its answer lost
+    try { await ask("POST", "/v1/chatgpt/sign-in/finish", { address: address.trim() }) } catch (e) { if (!(e instanceof Refused && await works("chatgpt"))) throw e } // the first try may have worked, with its answer lost
     return undefined
-  }, onDone), brought = useRef("")
-  brought.current = address
-  /** In Fenir's app, which opens the page too. */
+  }, onDone)
+  /** In Fenir's app, which opens the page too. Without a connection it sends what was caught again, later each time, until Fenir says something or someone starts again. Fenir asks OpenAI once about it, however often it comes. */
   async function caught(to: string) {
     newest.current = to
     const end = await signIn?.(to).catch(() => undefined)
     if (!end || newest.current !== to) return
     setAddress(end)
-    brought.current = end
-    finish.send()
+    setByHand(false)
+    finish.setProblem("")
+    setSends("now")
+    for (let wait = 1000; ; wait = Math.min(wait * 2, 10_000)) {
+      const no = await ask("POST", "/v1/chatgpt/sign-in/finish", { address: end }).then(() => undefined, (e: Error) => e)
+      // It may have worked before, with its answer lost.
+      const over = !no || await works("chatgpt")
+      if (newest.current !== to) return
+      if (over) return onDone(undefined)
+      if (!(no instanceof NoAnswer)) { setSends(undefined); return finish.setProblem(no!.message) }
+      setSends("again")
+      await new Promise((go) => setTimeout(go, wait))
+      if (newest.current !== to) return
+    }
   }
   useEffect(() => () => { newest.current = "" }, [])
   useEffect(() => { if (url) (byHand ? input : link).current?.focus() }, [url, byHand])
@@ -249,14 +260,14 @@ function PlanForm({ back, onDone }: Form<undefined>) {
     <p className="problem" role="alert">{start.problem}</p>
     <Submit busy={start.busy ? say("Asking OpenAI") : undefined} beside={back}>{say("Sign in at OpenAI")}</Submit>
   </form>
-  const again = <button type="button" className="text-button" onClick={() => { newest.current = ""; setUrl(""); setAddress(""); setByHand(false); finish.setProblem("") }}>{say("Start again")}</button>
+  const again = <button type="button" className="text-button" onClick={() => { newest.current = ""; setUrl(""); setAddress(""); setByHand(false); setSends(undefined); finish.setProblem("") }}>{say("Start again")}</button>
   const open = <a className={itself ? "button first" : "button"} ref={link} href={url} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (signIn) { e.preventDefault(); void caught(url) } }}>{say("Open OpenAI’s page")}</a>
   if (itself) return <form onSubmit={(e) => e.preventDefault()}>
     <p>{signIn ? say("OpenAI’s page is open in your browser. Sign in there.") : say("Sign in on OpenAI’s page, in a new tab.")}</p>
-    <p className="muted" role="status">{finish.busy ? say("Finishing", "while an account is added") : say("Fenir goes on by itself once you agreed there.")}</p>
+    <p className="muted" role="status">{sends === "now" ? say("Finishing", "while an account is added") : sends ? say("You are signed in at OpenAI, but there’s no connection to Fenir. It goes on by itself once that is back.") : say("Fenir goes on by itself once you agreed there.")}</p>
     <p className="problem" role="alert">{finish.problem}</p>
-    {!finish.busy && <div className="submit">{open}{again}</div>}
-    {!finish.busy && <button type="button" className="text-button" onClick={() => setByHand(true)}>{say("Did you end up on a page that can’t be reached?")}</button>}
+    {sends !== "now" && <div className="submit">{!sends && open}{again}</div>}
+    {!sends && <button type="button" className="text-button" onClick={() => setByHand(true)}>{say("Did you end up on a page that can’t be reached?")}</button>}
   </form>
   return <form onSubmit={(e) => { if (address.trim()) finish.send(e); else { e.preventDefault(); input.current?.focus() } }}>
     <ol className="steps">
