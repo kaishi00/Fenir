@@ -58,10 +58,10 @@ export async function machine(t: Pick<TestContext, "after">, o: { shell?: string
     else join()
   }).listen(0, "127.0.0.1")
   await once(line, "listening")
-  await start()
   const port = (line.address() as net.AddressInfo).port
   const cut = () => { for (const s of open) s.destroy() }
   t.after(async () => { cut(); line.close(); await halt() })
+  await start()
   return {
     home, port, user: os.userInfo().username,
     get key() { return own.key },
