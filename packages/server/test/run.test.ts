@@ -173,8 +173,8 @@ describe("a bot that runs commands", () => {
       await until("it to be sent", async () => (id = (await h.sync([])).run[0]?.id ?? "") !== "")
       await h.sync([{ id, state: "running" }])
       const code = `f-${id.slice(0, 8)}`
-      await h.a.answered(h.ana, h.chat)
       for (let n = 0; n < times; n++) {
+        await h.a.answered(h.ana, h.chat) // the one before goes on by itself after the restart
         await h.use({ code, minutes: 30 })
         await until("it to wait", async () => (await h.a.messages(h.ana, h.chat)).at(-1)!.from === "model" && h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE result IS NULL AND started IS NOT NULL").get() !== undefined)
         await h.restart()
@@ -258,7 +258,7 @@ describe("a bot that runs commands", () => {
     })
 
     test("one whose end nobody knows, and one that is over, are said to be that", async (t) => {
-      const h = await waits(t), again = async () => { await h.use({ code: h.code, minutes: 30 }); await until("it to wait", () => h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE result IS NULL AND started IS NOT NULL").get() !== undefined) }
+      const h = await waits(t), again = async () => { await h.a.answered(h.ana, h.chat); await h.use({ code: h.code, minutes: 30 }); await until("it to wait", () => h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE result IS NULL AND started IS NOT NULL").get() !== undefined) }
       for (const [outcome, says, cut] of [[{ kind: "ended", exitCode: 3 }, /^Fenir was restarted\. That ended only this wait, and not the command, which has ended by now/, "over"], [{ kind: "unknown", why: "holder-lost" }, /^Fenir was restarted, and nobody knows how the command ended\. Don't run it again before you found out/, "unknown"]] as const) {
         await again()
         await h.a.stop()
