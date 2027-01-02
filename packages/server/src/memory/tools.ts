@@ -8,24 +8,31 @@ import { Refused } from "../commands.ts"
 import { askedBefore, markOf, readOutside } from "../outside.ts"
 import type { Access, Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
-import { codeOf, idOf, memoryLine, passageLine, type OldMessage } from "./lines.ts"
+import { codeAt, codeOf, idOf, memoryLine, offsetOf, partOf, passageLine, type OldMessage } from "./lines.ts"
 import { notices } from "../reader/notice.ts"
 import { sentFrom } from "../reader/summaries.ts"
 import type { AsksOpen, Wanted } from "./asks.ts"
 import { editsOnly, saidOf } from "./edit.ts"
 import { stillNamed } from "./forget.ts"
-import { alike, changedSince } from "./given.ts"
-import { factOf, naming } from "./places.ts"
+import { alike, changesOf } from "./given.ts"
+import { factOf, naming, toldIn } from "./places.ts"
 import { asksFor, asksToForget, copied, leavesOpen, quoted } from "./quotes.ts"
 import { readable } from "./readable.ts"
 import { looksSecret, withoutSecrets } from "./secrets.ts"
 import { addsTo, sourceOf } from "./source.ts"
+import { excerpt } from "./search.ts"
 import { wordsOf } from "./words.ts"
 import type { Boundary } from "./boundary.ts"
 
-/** Tokens that one search gives at most, and how many of them its memories take if there are messages too. */
-const most = 800, mostMemories = 400
-const beside = 3, besideLetters = 600
+/** Tokens that one search gives at most, and how many of them its memories take if there are messages too. What doesn't fit is said. */
+const most = 1500, mostMemories = 400
+/** The same for what was said and done around an old message. What is asked for is shown longer than what is beside it. */
+const mostAround = 2000, beside = 3, besideLetters = 600, askedLetters = 1800
+/** What one tool gave. */
+type Step = { nr: number; name: string; input: string; result: string }
+/** Room for the line that says so. */
+const forRest = 120
+const oldestFirst = "From your old chats, oldest first. A later one can have changed what an earlier one says:"
 /** How many memories it is told of that are like one it forgot. */
 const mostAlike = 3
 
@@ -35,8 +42,8 @@ const whenToKeep = "Use it when they ask, or say something that will matter late
 const onlyAsked = "Use it only when they ask, as they chose. Never for secrets or a diagnosis of yours."
 const described = {
   search_memory: {
-    name: "search_memory", description: "Looks through your memories and your old chats with this person. Use it for something from before that isn't here.",
-    input: { type: "object", properties: { words: { type: "string" }, around: text("Instead: code of an old message, such as p-1a2b3c4d, to read around it") } },
+    name: "search_memory", description: "Looks through your memories and your old chats, with what your tools gave. Use it for something from before that isn't here.",
+    input: { type: "object", properties: { words: { type: "string" }, around: text("Code of an old message, such as p-1a2b3c4d, to read around it") } },
   },
   remember: {
     name: "remember",
@@ -124,33 +131,62 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
     if (now && db.prepare("SELECT 1 FROM messages WHERE outside > 0 AND id IN (SELECT value FROM json_each(?))").get(JSON.stringify(messages))) readOutside(db, now.id)
   }
 
-  /** What was said right before and after an old message of this bot. */
-  function around(a: Access, chat: string, bot: string, code: string): string {
-    const db = chats.open(a), m = passageOf(db, bot, code), columns = "id AS message, sender AS \"from\", created, text, (SELECT day FROM messages d WHERE d.chat = m.chat AND d.created <= m.created AND d.day IS NOT NULL ORDER BY d.created DESC LIMIT 1) AS day", ended = "chat = ? AND text <> '' AND state IS NOT 'writing' AND sender <> 'fenir'"
-    const all = [
-      ...db.prepare(`SELECT ${columns} FROM messages m WHERE ${ended} AND created <= ? ORDER BY created DESC LIMIT ?`).all(m.chat, m.created, beside + 1).reverse(),
-      ...db.prepare(`SELECT ${columns} FROM messages m WHERE ${ended} AND created > ? ORDER BY created LIMIT ?`).all(m.chat, m.created, beside),
-    ] as unknown as OldMessage[]
-    // From the one that was asked for outward, so that it is there however long the others are.
-    const at = all.findIndex((x) => x.message === m.id), read = readable(db), lines = new Map<number, string>()
-    for (const i of all.keys().toArray().sort((x, y) => Math.abs(x - at) - Math.abs(y - at))) {
-      const x = all[i]!, now = changedSince(db, bot, x.message), clean = withoutSecrets(read(x.message, x.text))
-      const line = passageLine({ ...x, text: clean.length > besideLetters ? `${clean.slice(0, besideLetters).replace(/[\ud800-\udbff]$/, "")}…` : clean, ...(now ? { now } : {}) })
-      if (estimate([...lines.values(), line].join("\n")) <= most) lines.set(i, line)
+  /** What was said and done around an old message of this bot: what the person asked, what each tool gave, the answer, and what is beside that. */
+  function around(a: Access, chat: string, bot: string, code: string, words = ""): string {
+    const db = chats.open(a), m = passageOf(db, bot, code), step = partOf(code), columns = "id AS message, sender AS \"from\", created, text, (SELECT day FROM messages d WHERE d.chat = m.chat AND d.created <= m.created AND d.day IS NOT NULL ORDER BY d.created DESC LIMIT 1) AS day"
+    // A step of an answer that is still being written can be found already.
+    const ended = "chat = ?1 AND (text <> '' OR EXISTS (SELECT 1 FROM results_found WHERE message = m.id)) AND (state IS NOT 'writing' OR id = ?2) AND sender <> 'fenir'", get = (sql: string, at: number) => db.prepare(`SELECT ${columns} FROM messages m WHERE ${ended} AND ${sql}`).all(m.chat, m.id, at) as unknown as OldMessage[]
+    // The person's message that it is in or that it answers, and all answers to that, up to their next one.
+    const begin = Number(db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND sender = 'person' AND created <= ?").get(m.chat, m.created)!.at ?? 0), end = Number(db.prepare("SELECT min(created) AS at FROM messages WHERE chat = ? AND sender = 'person' AND created > ?").get(m.chat, m.created)!.at ?? Number.MAX_SAFE_INTEGER)
+    const before = get(`created < ?3 ORDER BY created DESC LIMIT ${beside}`, begin).reverse(), its = get(`created >= ?3 AND created < ${end} ORDER BY created`, begin), all = [...before, ...its, ...get(`created >= ?3 ORDER BY created LIMIT ${beside}`, end)]
+    const at = all.findIndex((x) => x.message === m.id), from = before.length, to = from + its.length - 1, read = readable(db), low = wordsOf(words).map((w) => w.toLowerCase())
+    const gave = db.prepare("SELECT p.nr, p.name, p.input, p.result FROM results_found f JOIN parts p ON p.message = f.message AND p.nr = f.part WHERE f.message = ? ORDER BY p.nr")
+    /** One text from a place in it on, as much as fits, and where the rest begins. */
+    const from0 = offsetOf(code)
+    if (from0 !== undefined) {
+      const p = step ? (gave.all(m.id) as Step[]).find((x) => x.nr === step) : undefined, whole = withoutSecrets(step ? p?.result ?? "" : read(m.id, all[at]?.text ?? "")), old = all[at]
+      if (!old || from0 >= whole.length) return "There is no more of this."
+      const line = (size: number) => { const text = whole.slice(from0, from0 + size).replace(/[\ud800-\udbff]$/, ""), now = changesOf(db, bot, [{ ...old, text }])[0], rest = from0 + text.length; return { now, text: `${passageLine({ ...old, text, ...(p ? { part: p.nr, used: withoutSecrets(`${p.name} ${toldIn(p.input)}`).slice(0, 300) } : {}), ...(now ? { now } : {}) })}${rest < whole.length ? `\nIt goes on at ${codeAt(m.id, step, rest)}` : ""}` } }
+      let size = mostAround * 4, one = line(size)
+      while (estimate(one.text) > mostAround && size > 100) one = line(size = Math.floor(size * 0.8))
+      spread(db, chat, [m.id])
+      if (one.now?.source) { const answer = writing(db, chat); if (answer) readOutside(db, answer.id) }
+      return one.text
     }
-    spread(db, chat, [...lines.keys()].map((i) => all[i]!.message))
-    return [...lines].sort(([x], [y]) => x - y).map(([, l]) => l).join("\n")
+    /** `first`: what is asked for is there however long the others are. Then comes what has the words, and what is beside it. */
+    const some = all.flatMap((x, i) => {
+      const { text, ...of } = x, near = Math.abs(i - at), calls = i < from || i > to ? [] : gave.all(x.message) as Step[]
+      const results = calls.map((p) => { const has = `${p.input}\n${p.result}`.toLowerCase(); return { at: [i, p.nr], first: x.message === m.id && p.nr === step ? -1 : 1 + near / 10 - low.filter((w) => has.includes(w)).length / 100, longest: p.nr === step && x.message === m.id ? askedLetters : besideLetters, old: { ...of, part: p.nr, used: withoutSecrets(`${p.name} ${toldIn(p.input)}`).slice(0, 300), text: p.result } } })
+      return [...results, ...(text ? [{ at: [i, Infinity], first: near === 0 ? 0 : i >= from && i <= to ? 0.5 : 2 + near, longest: near === 0 ? askedLetters : besideLetters, old: { ...of, text: read(x.message, text) } }] : [])]
+    }).sort((x, y) => x.first - y.first || x.at[0]! - y.at[0]! || x.at[1]! - y.at[1]!)
+    const answer = writing(db, chat), readMark = () => { if (answer) readOutside(db, answer.id) }
+    const left: { at: number[]; code: string }[] = [], shown: { at: number[]; message: string; line: string }[] = []
+    for (const { at, longest, old } of some) {
+      const whole = withoutSecrets(old.text), clean = { ...old, text: excerpt(whole, words, longest) }, now = changesOf(db, bot, [clean])[0]
+      const line = `${passageLine({ ...clean, ...(now ? { now } : {}) })}${whole.length > longest ? ` (all of it: ${codeAt(old.message, "part" in old ? old.part : undefined, 0)})` : ""}`
+      if (estimate([...shown.map((x) => x.line), line].join("\n")) <= mostAround - forRest) { shown.push({ at, message: old.message, line }); if (now?.source) readMark() }
+      else left.push({ at, code: codeAt(old.message, "part" in old ? old.part : undefined, 0) })
+    }
+    spread(db, chat, shown.map((x) => x.message))
+    const inOrder = (x: { at: number[] }, y: { at: number[] }) => x.at[0]! - y.at[0]! || x.at[1]! - y.at[1]!, rest = [...Map.groupBy(left.sort(inOrder), (x) => x.at[0]!).values()].map((of) => (of.length > 1 ? `${of[0]!.code} to ${of.at(-1)!.code}` : of[0]!.code))
+    return [...shown.sort(inOrder).map((x) => x.line), ...(left.length ? [`${left.length} more didn't fit: ${rest.slice(0, 8).join(", ")}${rest.length > 8 ? " and later ones" : ""}. Give one of these codes to read it, or this one with words to find the part that has them.`] : [])].join("\n")
   }
 
   async function search(a: Access, chat: string, bot: string, words: string, signal: AbortSignal): Promise<string> {
-    const found = await memory.search(a, bot, words), db = chats.open(a), now = writing(db, chat), start = now?.start ?? 0
+    const start = writing(chats.open(a), chat)?.start ?? 0 // the rest of this chat is there anyway
+    const found = await memory.search(a, bot, words, { chat, start }), db = chats.open(a), now = writing(db, chat)
     const lines: string[] = [], fits = (line: string, room: number) => { const ok = estimate([...lines, line].join("\n")) <= room; if (ok) lines.push(line); return ok }
-    const passages = found.passages.filter((p) => !(p.chat === chat && p.created >= start)) // the rest of this chat is there anyway
+    const { passages } = found
     for (const m of found.memories) fits(memoryLine(m, (await memory.history(a, bot, m.id)).slice(0, 2)), passages.length ? mostMemories : most)
     signal.throwIfAborted() // another answer could be written by now, and this isn't for that
     if (now && found.memories.some((m) => m.source)) readOutside(db, now.id)
-    spread(db, chat, passages.filter((p) => fits(passageLine(p), most)).map((p) => p.message))
-    return lines.length ? lines.join("\n") : "Nothing about this is in your memory or your old chats with them."
+    const remembered = lines.length
+    if (passages.length) lines.push(oldestFirst)
+    const shown = passages.filter((p) => fits(passageLine(p), most - forRest)).sort((x, y) => x.created - y.created || (x.part ?? Infinity) - (y.part ?? Infinity)), left = passages.length - shown.length
+    spread(db, chat, shown.map((p) => p.message))
+    if (now && shown.some((p) => p.now?.source)) readOutside(db, now.id)
+    if (!remembered && !shown.length) return "Nothing about this is in your memory or your old chats with them."
+    return [...lines.slice(0, remembered), ...(shown.length ? [oldestFirst, ...shown.map(passageLine)] : []), ...(left ? [`${left} more didn't fit. Look again with fewer or other words.`] : [])].join("\n")
   }
 
   return [
@@ -159,7 +195,7 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
       async run(a, chat, input, signal) {
         const { bot } = chats.get(a, chat), code = given(input, "around"), words = given(input, "words")
         if (code === undefined && words === undefined) throw new Refused("Say which words to look for.")
-        return { text: code === undefined ? await search(a, chat, bot, words!, signal) : around(a, chat, bot, code), did: { kind: "searched" } }
+        return { text: code === undefined ? await search(a, chat, bot, words!, signal) : around(a, chat, bot, code, words), did: { kind: "searched" } }
       },
     },
     {

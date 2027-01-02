@@ -9,6 +9,7 @@ import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { NotFound, type Access } from "../storage.ts"
 import type { Limits } from "./given.ts"
+import type { Here } from "./search.ts"
 import type { Added, Found, Looked, Memory, NewMemory, Replaced } from "./store.ts"
 import type { MemoryRow } from "./rank.ts"
 import { isSource } from "./source.ts"
@@ -205,10 +206,10 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
         own.undoForget(a, bot, id)
       })
     },
-    async search(a: Access, bot: string, text: string): Promise<Found> {
+    async search(a: Access, bot: string, text: string, here?: Here): Promise<Found> {
       const o = other(a), name = nameOf({ a, bot })
-      if (!o) return own.search(a, bot, text)
-      const { passages } = await own.search(a, bot, text), forgot = own.forgot(a, bot), memories = some({ a, bot }, await ask(answersMs, (signal) => o.find(name, text, signal)))
+      if (!o) return own.search(a, bot, text, here)
+      const { passages } = await own.search(a, bot, text, here), forgot = own.forgot(a, bot), memories = some({ a, bot }, await ask(answersMs, (signal) => o.find(name, text, signal)))
       return own.forgot(a, bot) === forgot ? { memories: memories.slice(0, 10), passages: passages.map(({ now: _, ...p }) => p) } : { memories: [], passages: [] }
     },
     /** Memories that a model was shown in the messages of a chat that are sent from `start` on, by their codes. */

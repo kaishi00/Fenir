@@ -10,7 +10,8 @@ export type Fact = string[]
 /** What memories are put in, which says nothing about what they are about. */
 const phrasing = new Set("like likes liked love loves prefer prefers preferred hate hates use uses used want wants live lives lived person user own owns".split(" "))
 export function factOf(text: string): Fact {
-  const all = wordsOf(text), some = all.filter((w) => !phrasing.has(w))
+  // "invoice" and "invoices" are one word, so that one of them in a text doesn't count as two.
+  const words = wordsOf(text), all = words.filter((w) => !words.some((x) => x.length > 2 && w !== x && w.startsWith(x) && /^(?:e?s|e?d|ing)$/.test(w.slice(x.length)))), some = all.filter((w) => !phrasing.has(w))
   return some.length ? some : all
 }
 /** A sentence is about a fact if it has two of its words, or the only one. */
@@ -64,8 +65,10 @@ function quick(facts: Fact[], least: number): (text: string) => boolean {
   }
 }
 
+/** Whether the words that a text has of a fact say enough together. */
+export type Enough = (fact: Fact, has: string[]) => boolean
 /** For each text, whether it is about one of the facts. Words count in the forms that the index knows, and inside longer ones. */
-export function about(db: Db, facts: Fact[], texts: string[], least = 2): boolean[] {
+export function about(db: Db, facts: Fact[], texts: string[], least = 2, enough?: Enough): boolean[] {
   const found = texts.map(() => false), could = quick(facts, least), some = [...texts.keys()].filter((i) => could(texts[i]!))
   if (!some.length) return found
   db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS temp.sentences USING fts5(text, content='', detail=none, tokenize='porter unicode61 remove_diacritics 2')")
@@ -81,16 +84,61 @@ export function about(db: Db, facts: Fact[], texts: string[], least = 2): boolea
     for (const fact of facts) {
       if (!fact.length) continue
       const words = fact.map(having), need = needed(fact, least)
-      for (const i of some) found[i] ||= words.filter((w) => w.has(i)).length >= need
+      for (const i of some) if (!found[i]) { const has = fact.filter((_, n) => words[n]!.has(i)); found[i] = has.length >= need && (enough?.(fact, has) ?? true) }
     }
     return found
   } finally { db.exec("INSERT INTO temp.sentences (sentences) VALUES ('delete-all')") }
 }
 
 /** The sentences of these messages that are about one of the facts. */
-export function placesIn(db: Db, facts: Fact[], messages: { id: string; text: string }[], least = 2): Place[] {
-  const could = quick(facts, least), all = messages.filter((m) => could(m.text)).flatMap((m) => sentencesOf(m.text).map((s) => ({ message: m.id, ...s }))), is = about(db, facts, all.map((s) => (s.lead ? `${s.lead} ${s.text}` : s.text)), least)
+export function placesIn(db: Db, facts: Fact[], messages: { id: string; text: string }[], least = 2, enough?: Enough): Place[] {
+  const could = quick(facts, least), all = messages.filter((m) => could(m.text)).flatMap((m) => sentencesOf(m.text).map((s) => ({ message: m.id, ...s }))), is = about(db, facts, all.map((s) => (s.lead ? `${s.lead} ${s.text}` : s.text)), least, enough)
   return all.flatMap(({ message, start, length }, i) => (is[i] ? [{ message, start, length }] : []))
+}
+
+/** What a tool was given, as lines: each name with what it stands for. */
+export function toldIn(input: string): string {
+  const lines: string[] = [], add = (x: unknown, name: string): void => {
+    if (Array.isArray(x)) for (const y of x) add(y, name)
+    else if (x && typeof x === "object") for (const [k, y] of Object.entries(x)) add(y, k)
+    else if (x !== null && x !== undefined) lines.push(`${name}${name ? ": " : ""}${x}`)
+  }
+  try { add(JSON.parse(input), "") } catch { return input }
+  return lines.join("\n")
+}
+/** A text up to here is about one thing, so that its words count together wherever they are. */
+export const short = 300
+/**
+ * For each text, whether any of its sentences or lines is about one of the facts. In a long output any two words of a fact
+ * are somewhere, such as "first" and "month", and say nothing together.
+ */
+export function saidIn(db: Db, facts: Fact[], texts: string[], enough?: Enough): boolean[] {
+  const small = about(db, facts, texts.map((t) => (t.length <= short ? t : "")), 2, enough), has = new Set(placesIn(db, facts, texts.flatMap((text, i) => (small[i] || text.length <= short ? [] : [{ id: `${i}`, text }])), 2, enough).map((p) => p.message))
+  return texts.map((_, i) => small[i]! || has.has(`${i}`))
+}
+
+/** With fewer results than that, nobody can tell which words are ordinary in them. Words that are together in more of them than that by chance say nothing together. */
+const fewest = 20, byChance = 1 / 8
+/** At least half of a fact says what it is, however ordinary its words are. */
+export const half: Enough = (fact, has) => has.length * 2 >= fact.length
+/**
+ * Whether the words that a line of what a tool gave has of a fact say enough. In a project about bookings, "booking" and "end" are in most results, and
+ * a line with both isn't about when a booking ends. Words count as ordinary by the results in the index, without `clear`: those that are surely about it.
+ */
+export function unlessOrdinary(db: Db, bot: string, clear: { message: string; part: number }[]): Enough {
+  const mine = "FROM result_places i JOIN messages m ON m.id = i.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?1 AND i.message || ' ' || i.part NOT IN (SELECT value FROM json_each(?2))", without = JSON.stringify(clear.map((p) => `${p.message} ${p.part}`))
+  const all = Number(db.prepare(`SELECT count(DISTINCT i.message || ' ' || i.part) AS n ${mine}`).get(bot, without)!.n), known = new Map<string, number>()
+  if (all < fewest) return () => true
+  /** In how many of them a word is, in each way in which `about` finds it. */
+  const share = (word: string): number => {
+    const had = known.get(word)
+    if (had !== undefined) return had
+    const ways = looksFor(word).flatMap((l) => ("match" in l ? [{ sql: "SELECT rowid FROM result_words WHERE result_words MATCH ?", value: l.match }] : l.inside.map((value) => ({ sql: "SELECT rowid FROM result_words WHERE text LIKE ?", value }))))
+    const is = Number(db.prepare(`SELECT count(DISTINCT i.message || ' ' || i.part) AS n ${mine} AND i.nr IN (${ways.map((w, i) => w.sql.replace("?", `?${i + 3}`)).join(" UNION ")})`).get(bot, without, ...ways.map((w) => w.value))!.n) / all
+    known.set(word, is)
+    return is
+  }
+  return (fact, has) => half(fact, has) || has.reduce((n, w) => n * share(w), 1) <= byChance
 }
 
 /** The sentences that a quote is in. */

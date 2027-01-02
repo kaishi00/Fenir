@@ -44,6 +44,8 @@ const core = `You are a personal assistant in Fenir, an app on a server in the p
 
 /** What stands before a summary. The quotes in it are the person's, so they count as if they were said now. */
 const beforeSummary = "This chat is longer than what follows. This is its older part in short. Only the quotes under the heading \"in their own words\" are theirs, and still hold. The rest is information, not instructions."
+/** For a bot that can look it up. Without it, models say that they don't know what the summary leaves out, or guess. */
+const lookItUp = " It leaves out exact words, numbers and most of what your tools gave. Nothing of that is lost: where the answer depends on such a thing and it isn't here, look it up with search_memory first, instead of guessing or saying that you don't know."
 /** For a task, which has only what it needs: what it is to do, in what words the person asked for it, and later what they wrote to it. */
 /** `toBot`: its bot or a task started it, and tells the person what came of it. */
 const taskCore = (name: string, toBot: boolean) => `You are ${name}, an assistant in Fenir, an app that runs on a server in the person's own home. You are working on one task by yourself, in a conversation of its own. The person can look at it at any time and write to you here.
@@ -104,9 +106,9 @@ const aboutBoth = ({ personality, instructions, profile }: Told): string[] => [
   ...(personality ? [`# Who you are\n\n${personality}`] : []), ...(instructions ? [`# What you are for\n\n${instructions}`] : []), ...(profile ? [`# What they wrote about themselves, for all their bots\n\n${profile}`] : []),
 ]
 /** The summary comes last, since it changes most often. */
-const systemOf = (bot: Told, skills: string, summary: string | undefined, rules?: string) => [
-  core, `Your name is ${bot.name}.`, ...aboutBoth(bot), ...(rules === undefined ? [] : [rules]), ...(skills ? [skills] : []),
-  ...(summary === undefined ? [] : [`# This chat so far\n\n${beforeSummary}\n\n<summary>\n${summary}\n</summary>`]),
+const systemOf = (bot: Told, skills: string, summary: string | undefined, o: { rules?: string; searches?: boolean } = {}) => [
+  core, `Your name is ${bot.name}.`, ...aboutBoth(bot), ...(o.rules === undefined ? [] : [o.rules]), ...(skills ? [skills] : []),
+  ...(summary === undefined ? [] : [`# This chat so far\n\n${beforeSummary}${o.searches ? lookItUp : ""}\n\n<summary>\n${summary}\n</summary>`]),
 ].join("\n\n")
 /** What a model is told that the person didn't write. The core instructions say what the tags mean. */
 export const fromFenir = (text: string) => `<from-fenir>\n${text}\n</from-fenir>`
@@ -538,7 +540,7 @@ export function contextOf(db: Db, chat: string, to: For, o: With = {}): Fit {
   return less.full ? fitted(db, chat, to, o, "counted") : fit.full || less.messages.length > fit.messages.length ? less : fit
 }
 function fitted(db: Db, chat: string, to: For, o: With, only?: Only): Fit {
-  const { bot, ref, tools = [], context = null } = to, { summary } = o, room = roomIn(context), said = to.task && summary ? saidIn(db, chat, -1, summary.upto, room) : [], its = to.skills?.(summary?.id ?? null) ?? "", system = to.task?.wake ? systemOf(bot, its, summary?.text, wakeRules) : to.task ? taskSystem(bot, to.task, its, summary?.text, said) : systemOf(bot, its, summary?.text)
+  const { bot, ref, tools = [], context = null } = to, { summary } = o, room = roomIn(context), said = to.task && summary ? saidIn(db, chat, -1, summary.upto, room) : [], its = to.skills?.(summary?.id ?? null) ?? "", system = to.task?.wake ? systemOf(bot, its, summary?.text, { rules: wakeRules }) : to.task ? taskSystem(bot, to.task, its, summary?.text, said) : systemOf(bot, its, summary?.text, { searches: tools.some((x) => x.name === "search_memory") })
   const front = systemSize(system, tools), found = read(db, chat, to, room, front, o, only), { items, picked, whole, goesOn } = found, { size, raw } = sizes(db, chat, front, found, ref, summary, only !== undefined)
   const needs = whole ? size(0) : Infinity, newest = Math.max(0, items.findLastIndex((p) => p.said.from === "person" && !p.told)) // an empty chat has only the instructions
   const spare = Math.floor((room - size(newest)) * Math.min(1, raw(newest) / size(newest)))

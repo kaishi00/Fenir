@@ -11,7 +11,7 @@ import { openThreads } from "../threads.ts"
 import { estimate } from "../tokens.ts"
 import { countOf, ended, forget, lookFor, staysGone, takeBack, type Forgotten } from "./forget.ts"
 import { savedSource } from "./source.ts"
-import { changedSince, give, sentIn, shown, type Limits } from "./given.ts"
+import { changesOf, give, sentIn, shown, type Limits } from "./given.ts"
 import { idOf } from "./lines.ts"
 import { indexFirst, indexSome } from "./queue.ts"
 import { saidIn } from "../skills/forget.ts"
@@ -22,7 +22,7 @@ import { hasMeanings, keepMeaning, likeness, sameFrom, unmeant, searchedNear, ty
 import { columns, ranked, rowOf, type Kept, type MemoryRow } from "./rank.ts"
 import { readable } from "./readable.ts"
 import type { Asked as InFiles, Found as FileFound } from "./files-worker.ts"
-import { openSearch, type Passage } from "./search.ts"
+import { openSearch, type Here, type Passage } from "./search.ts"
 import { looksSecret } from "./secrets.ts"
 import { wordsOf } from "./words.ts"
 
@@ -383,18 +383,20 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       })
     },
     /** That, and passages of this bot's old messages, which another thread looks for. */
-    async search(a: Access, bot: string, text: string): Promise<Found> {
+    async search(a: Access, bot: string, text: string, here?: Here): Promise<Found> {
       const words = wordsOf(text)
       let db = open(a, bot), before: number, passages: Passage[], memories: MemoryRow[]
       do {
         transaction(db, () => indexFirst(db, bot)) // what was said just now. The rest follows by itself
         before = forgot(db, bot)
-        passages = words.length ? await search.passages(server.fileOf(a), bot, words) : []
+        passages = words.length ? await search.passages(server.fileOf(a), bot, words, here) : []
         memories = (meaning?.ready() ? await foundBy(a, bot, text, searchMs, searchedNear) : ranked(open(a, bot), bot, text)).slice(0, mostFound)
         db = open(a, bot) // meanwhile the person may have lost access
       } while (forgot(db, bot) !== before) // or forgotten something that this has found
       const there = db.prepare("SELECT 1 FROM indexed i JOIN messages m ON m.id = i.message WHERE i.message = ? AND m.chat = ?")
-      return { memories, passages: passages.filter((p) => there.get(p.message, p.chat)).map((p) => { const now = changedSince(db, bot, p.message); return now ? { ...p, now } : p }) }
+      const gave = db.prepare("SELECT 1 FROM result_places i JOIN messages m ON m.id = i.message WHERE i.message = ? AND i.part = ? AND m.chat = ?")
+      const still = passages.filter((p) => (p.part === undefined ? there.get(p.message, p.chat) : gave.get(p.message, p.part, p.chat))), now = changesOf(db, bot, still)
+      return { memories, passages: still.map((p, i) => (now[i] ? { ...p, now: now[i] } : p)) }
     },
     /**
      * Saves what a model noticed in old messages, each only if the person's own words are in the message it names. One that

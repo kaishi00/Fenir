@@ -7,7 +7,7 @@ import { answers, expect, house, write } from "./house.ts"
 import { provider } from "./provider.ts"
 
 // Without counts, since the ones that this provider makes up are far too small for what it is sent.
-const part = (n: number) => `no count Part ${n}: ${"and so the story went on ".repeat(130)}` // 800 tokens, and as many for the answer
+const part = (n: number) => `no count Part ${n}: ${"and so the story went on ".repeat(126)}` // Almost 800 tokens, and as many for the answer. With more, a second summary comes before the small model is picked.
 const pick = async (page: Awaited<ReturnType<Awaited<ReturnType<typeof house>>["enter"]>>, name: string) => {
   await page.getByRole("button", { name: /model$/ }).click()
   await page.getByRole("listitem").getByRole("button", { name, exact: true }).click()

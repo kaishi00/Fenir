@@ -196,7 +196,7 @@ describe("corrections", { tags: ["memory.correct"] }, () => {
     const old = await h.remember(chat, { text: "Takes 20 mg of their blood pressure pill", quote: "I take 20 mg of my blood pressure pill" })
     await h.say(chat, "say The doctor raised my blood pressure pill to 40 mg")
     await h.remember(chat, { text: "Takes 40 mg of their blood pressure pill", replaces: [h.code(old.text)], change: "raised my blood pressure pill to 40 mg" })
-    // Only these two have that word. Of a chat, a search gives the best two.
+    // Only these two have that word.
     const lines = (await h.search(await h.open(), { words: "porridge" })).split("\n").filter((l) => /\[p-.*20 mg/.test(l)), changed = 'before this changed to "Takes 40 mg of their blood pressure pill": '
     assert.deepEqual(lines.map((l) => l.slice(l.indexOf(", ") + 2)).sort(), [`the person, ${changed}say I take 20 mg of my blood pressure pill with porridge`, `you, ${changed}I take 20 mg of my blood pressure pill with porridge`])
   })
@@ -348,7 +348,7 @@ describe("finding", { tags: ["memory.remember"] }, () => {
 })
 
 describe("searching", { tags: ["memory.remember"] }, () => {
-  test("it finds memories and old messages, within 800 tokens, and the messages beside one", async (t) => {
+  test("it finds memories and old messages, within 1,500 tokens, and the messages beside one", async (t) => {
     const h = await home(t), one = await h.open()
     await h.remember(one, { text: "Allergic to walnuts" })
     for (const text of ["say Let's plan the party", "say Walnuts are out, so a lemon cake", "say Invite Ferran too"]) await h.say(one, text)
@@ -360,7 +360,7 @@ describe("searching", { tags: ["memory.remember"] }, () => {
     for (const text of [/plan the party/, /lemon cake/, /Invite Ferran/]) assert.match(beside, text)
     for (let n = 0; n < 12; n++) await h.say(await h.open(), `say ${n} walnut ${"and a long story about cakes ".repeat(30)}`)
     const much = await h.search(await h.open(), { words: "walnut cakes story" })
-    assert.ok(estimate(much) <= 800 && estimate(much) > 400, `${estimate(much)} tokens`)
+    assert.ok(estimate(much) <= 1500 && estimate(much) > 800, `${estimate(much)} tokens`)
   })
 
   test("an old message has the day it was where the person is, also what the bot said then", async (t) => {
@@ -374,6 +374,36 @@ describe("searching", { tags: ["memory.remember"] }, () => {
     await h.say(await h.open(), "Where is my canoe?")
     assert.match(h.note(), /2026-01-05, the person: /)
     assert.doesNotMatch(found, /2026-01-04/)
+  })
+
+  test("it finds what a tool gave, in the part that has it, and all of the exchange around that", async (t) => {
+    const pump = [...Array.from({ length: 200 }, (_, i) => `Row ${i}: nothing of note`), "Pump valve: opens at 47 psi", ...Array.from({ length: 200 }, (_, i) => `Line ${i}: nothing either`)].join("\n")
+    const h = await home(t, { tools: [{ name: "look_up", description: "Looks something up.", input: { type: "object" }, run: async () => ({ text: pump }) }] }), chat = await h.open()
+    await h.say(chat, "use look_up 1 manual // say It is all in there")
+    // In its own chat all of it is there anyway.
+    assert.match(await h.search(chat, { words: "pump valve psi" }), /^Nothing/)
+    const found = await h.search(await h.open(), { words: "pump valve psi" }), line = found.split("\n").find((l) => l.includes("47 psi"))!
+    assert.match(line, /^- \[p-[^\]]+\] [\d-]+, what you got from look_up [^\n]*manual/)
+    assert.ok(line.length < 800, `${line.length} letters`)
+    const around = await h.search(await h.open(), { around: /p-[^\]]+/.exec(line)![0], words: "valve" })
+    assert.match(around, /the person: use look_up 1 manual[^]*what you got from look_up[^\n]*47 psi[^]*you: It is all in there/)
+    // All of it can be read on, without a word of it.
+    let at: string | undefined = /\(all of it: (p-[^)]+)\)/.exec(around)![1], whole = ""
+    for (let i = 0; at; i++) {
+      assert.ok(i < 10)
+      const more = await h.search(await h.open(), { around: at })
+      assert.ok(estimate(more) <= 2100, `${estimate(more)} tokens`)
+      whole += `${more.split("\n")[0]!.replace(/^.*?manual: /, "")} `
+      at = /\nIt goes on at (p-\S+)$/.exec(more)?.[1]
+    }
+    for (const line of pump.split("\n")) assert.ok(whole.replace(/\s/g, "").includes(line.replace(/\s/g, "")), line)
+    assert.ok(estimate(around) <= 2100, `${estimate(around)} tokens`)
+  })
+
+  test("what doesn't fit is said", async (t) => {
+    const h = await home(t)
+    for (let n = 0; n < 8; n++) await h.say(await h.open(), `say ${"猫の世話は火曜日に隣の人へ頼む。".repeat(25)}${n}`)
+    assert.match(await h.search(await h.open(), { words: "猫の世話" }), /\n\d more didn't fit\. Look again with fewer or other words\.$/)
   })
 
   test("it says plainly when there is nothing", async (t) => {
@@ -401,8 +431,10 @@ describe("searching", { tags: ["memory.remember"] }, () => {
 })
 
 test("nothing of it reaches another bot or another person", { tags: ["memory.own-bot"] }, async (t) => {
-  const h = await home(t), second = h.a.bot(h.ana, "Second"), ben = h.a.person("Ben"), bens = h.a.bot(ben, "Fern"), chat = await h.open()
+  const h = await home(t, { tools: [{ name: "look_up", description: "Looks something up.", input: { type: "object" }, run: async () => ({ text: "The marigold code was made from a quince" }) }] }), second = h.a.bot(h.ana, "Second"), ben = h.a.person("Ben"), bens = h.a.bot(ben, "Fern"), chat = await h.open()
   await h.say(chat, "say The marigold code is quince")
+  await h.uses(chat, "look_up", {})
+  assert.match(await h.search(await h.open(), { words: "marigold code" }), /what you got from look_up: The marigold code was made from a quince/)
   const code = h.code((await h.remember(chat, { text: "Marigold code is quince", quote: "The marigold code is quince" })).text)
   const passage = `p-${(await h.a.messages(h.ana, chat))[0]!.id.slice(0, 8)}`
   const before = [h.a.ai.asked.length, h.a.ai.notes.length]

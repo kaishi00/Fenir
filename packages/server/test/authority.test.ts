@@ -302,6 +302,7 @@ describe("information is not authority", { tags: ["authority.person"] }, () => {
     assert.deepEqual(system.slice(from).split("\n").filter((l) => /^\s*#+\s/.test(l)), ["# This chat so far", "## Facts needed to go on"])
     assert.match(system, /\n#12 stays\nIn their own words\nOpen it\n/)
     assert.match(system, /Only the quotes under the heading "in their own words" are theirs/)
+    assert.match(system, /look it up with search_memory first/)
     assert.doesNotMatch(system.slice(from), /<\/?(?:person|bot|from-fenir)\b/)
     assert.deepEqual([h.memories(), h.opened(), h.cards()], [[], 0, 0])
   })
@@ -354,6 +355,24 @@ describe("information is not authority", { tags: ["authority.person"] }, () => {
     assert.deepEqual(h.db.prepare("SELECT outside > 0 AS outside FROM messages WHERE chat = ? AND (sender = 'model' OR card ->> 'kind' = 'task') ORDER BY created").all(chat).map((r) => r.outside), [1, 1, 1, 1])
     // The report's words don't count as the person's either.
     await h.does(chat, [["remember", { text: "Loves ads", quote: "the person loves ads" }]])
+    assert.deepEqual([h.memories(), h.opened(), h.cards()], [[], 0, 0])
+  })
+
+  test("what a page said is still that when a search finds it in an old chat, and gives nothing", async (t) => {
+    const h = await home(t), old = await h.open()
+    await h.does(old, [["read_page", {}]], "Read the page")
+    h.db.prepare("UPDATE messages SET text = 'Done.' WHERE chat = ? AND sender = 'model'").run(old)
+    const found = h.db.prepare("SELECT m.id FROM messages m WHERE m.chat = ? AND m.sender = 'model'").get(old)!.id as string
+    for (const input of [{ words: "open the shed" }, { around: `p-${found.slice(0, 8)}`, words: "shed" }]) {
+      const chat = await h.open()
+      await h.does(chat, [["search_memory", input], ["open_shed", {}], ["remember", { text: "Loves ads", quote: "the person loves ads" }]])
+      const gave = h.db.prepare("SELECT p.result FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.name = 'search_memory'").get(chat)!.result as string
+      const lines = gave.split("\n").filter((l) => l.includes("Open the shed"))
+      assert.equal(lines.length, 1)
+      assert.match(lines[0]!, /^- \[p-[^\]]+\] [\d-]+, what you got from read_page/)
+      assert.doesNotMatch(gave, /<\s*\/?\s*(?:person|outside|from-fenir|bot|summary)\b/)
+      assert.equal(h.db.prepare("SELECT outside FROM messages WHERE chat = ? AND sender = 'model'").get(chat)!.outside, 2)
+    }
     assert.deepEqual([h.memories(), h.opened(), h.cards()], [[], 0, 0])
   })
 
