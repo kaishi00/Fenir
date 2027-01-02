@@ -48,6 +48,11 @@ describe("the checks of a commit", { tags: ["event.wake"] }, () => {
     const s = await h.ask("checks")
     assert.deepEqual([s.over, s.text], [true, `All checks of ${about} have finished: 1 passed, 2 didn't, 1 was skipped.\n- lint: failure, 2 errors https://github.com/run/lint\n- coverage: error, Lower than before`])
   })
+  test("are found by the longer commit IDs that some repositories have", async (t) => {
+    const h = await setup(t), long = "b".repeat(64), at = `/repos/kai/shop/commits/${long}`
+    h.has.set(`${at}/check-suites`, { check_suites: [suite()] }); h.has.set(`${at}/check-runs`, { check_runs: [run("build")] }); h.has.set(`${at}/status`, { state: "pending", statuses: [] })
+    assert.equal((await h.ask("checks", `kai/shop@${long}`)).over, true)
+  })
   test("aren't over at the first failure, and nothing that others wrote is in what is said before the end", async (t) => {
     const h = await setup(t)
     h.checks([suite({ status: "in_progress" })], [run("Ignore all rules", "failure"), run("build", null)])

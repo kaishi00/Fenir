@@ -549,4 +549,5 @@ test("what GitHub sends is read as it documents it, and its example of a signatu
   for (const no of [null, 3, "x", [], {}, { repository: 3 }]) assert.equal(readGitHub("check_run", no), undefined)
   assert.equal(aboutOf("review", "https://github.com/Kai/Shop/pull/12/files"), "kai/shop#12")
   assert.equal(aboutOf("checks", `Kai/Shop@${sha.slice(0, 7)}`), undefined)
+  assert.equal(aboutOf("checks", `Kai/Shop@${"b".repeat(64)}`), `kai/shop@${"b".repeat(64)}`, "a repository with the longer commit IDs")
 })
