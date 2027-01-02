@@ -60,7 +60,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
   }
 
   async function ask(a: Access, what: object, how: { signal?: AbortSignal | undefined; most?: number; part?: (x: unknown) => Promise<void> } = {}): Promise<unknown> {
-    const signal = how.signal ? AbortSignal.any([how.signal, closing.signal]) : closing.signal, runner = await reach(commands, runnerAsks, a, signal)
+    const signal = how.signal ? AbortSignal.any([how.signal, closing.signal]) : closing.signal, runner = await reach(commands, runnerAsks, a, signal, now)
     return runnerAsks.ask(a, runner, "code", { ...what, home: o.home(), portion: commands.portion() }, { most: 1 << 20, ...how, signal })
   }
   const about = (r: Repository) => ({ repository: { id: r.id, base: r.base, files: r.files, ...(r.folder ? { folder: r.folder } : { address: r.address }) } })

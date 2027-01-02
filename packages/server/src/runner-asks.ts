@@ -100,11 +100,11 @@ export type RunnerAsks = ReturnType<typeof openRunnerAsks>
 
 const startMs = 60_000
 /** The runner on Fenir's own computer that works for this person, once it can be asked something. */
-export async function reach(commands: Pick<Commands, "ready">, asks: Pick<RunnerAsks, "connected">, a: Access, signal?: AbortSignal): Promise<string> {
+export async function reach(commands: Pick<Commands, "ready">, asks: Pick<RunnerAsks, "connected">, a: Access, signal?: AbortSignal, now: () => number = Date.now): Promise<string> {
   const runner = commands.ready(a)
-  for (const end = Date.now() + startMs; !asks.connected(runner); await pause(100)) {
+  for (const end = now() + startMs; !asks.connected(runner); await pause(100)) {
     if (signal?.aborted) throw new Refused("This was stopped")
-    if (Date.now() > end) throw new Away("The part of Fenir that works on this computer didn't start")
+    if (now() > end) throw new Away("The part of Fenir that works on this computer didn't start")
   }
   return runner
 }

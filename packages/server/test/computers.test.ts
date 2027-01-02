@@ -156,9 +156,8 @@ describe("a task's command on a second computer", { skip }, () => {
   })
 
   test("brings back what it changed, however often Fenir's own computer was away meanwhile", { tags: ["computers.files"], timeout: 90_000 }, async (t) => {
-    const h = await home(t), c = await other(t, h), { now } = Date
-    let ahead = 0
-    t.mock.method(Date, "now", () => now() + ahead)
+    // Its clock is moved on below, and no computer may seem gone by that.
+    const h = await home(t, { goneAfterMs: 1e9 }), c = await other(t, h)
     await h.add()
     await connected(h, c.runner)
     const task = await h.task(run("while [ ! -f go ]; do sleep 0.1; done; rm go; echo built > out.txt", "Studio")), card = async () => (await h.cards("command", task))[0]
@@ -168,11 +167,11 @@ describe("a task's command on a second computer", { skip }, () => {
     await until("its end", async () => (await card())!.state === "ended")
     // Each time it is waited for, that takes a minute.
     const says = async () => /didn't get through so far/.test((await card())!.why ?? "")
-    for (let n = 0; n < 150 && !await says(); n++) { ahead += 61_000; await new Promise((f) => setTimeout(f, 250)) }
+    for (let n = 0; n < 150 && !await says(); n++) { h.clock.ahead += 61_000; await new Promise((f) => setTimeout(f, 250)) }
     assert.ok(await says())
     assert.ok(!fs.existsSync(path.join(h.work(task), "out.txt")))
     h.on()
-    for (let n = 0; n < 100 && !fs.existsSync(path.join(h.work(task), "out.txt")); n++) { ahead += 10_000; await new Promise((f) => setTimeout(f, 250)) }
+    for (let n = 0; n < 100 && !fs.existsSync(path.join(h.work(task), "out.txt")); n++) { h.clock.ahead += 10_000; await new Promise((f) => setTimeout(f, 250)) }
     await h.ended(task)
     assert.match(h.results(task)[0]!, /now in your copy too: out\.txt\.\nexit 0/)
   })

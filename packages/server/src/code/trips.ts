@@ -23,7 +23,7 @@ const keptAs = (x: unknown) => { const at = list(x ?? [], "kept", (f) => text(f,
 const unsure = "Some of its files may have come into your copy before, and nobody knows which. Look at what changed in it."
 const gone = "The computer was removed from Fenir, so what this changed in files stays there."
 
-export function openTrips(server: Server, chats: Chats, commands: Pick<Commands, "wait" | "release" | "refuse" | "tell" | "slowed">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, work: Pick<Work, "here" | "of">) {
+export function openTrips(server: Server, chats: Chats, commands: Pick<Commands, "wait" | "release" | "refuse" | "tell" | "slowed">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, work: Pick<Work, "here" | "of">, now: () => number = Date.now) {
   const closing = new AbortController(), under = new Map<string, Promise<void>>()
   /** By the task and the computer. */
   const last = new Map<string, Promise<void>>()
@@ -57,7 +57,7 @@ export function openTrips(server: Server, chats: Chats, commands: Pick<Commands,
   /** Once more after a while, unless nobody wants it any more. */
   async function again(a: Access, db: Db, t: Trip, tries: number, why: string): Promise<boolean> {
     if (tries > 1) commands.slowed(a, t.command, why)
-    for (const end = Date.now() + later(tries); Date.now() < end; await pause(Math.min(lookMs, Math.max(1, end - Date.now())), undefined, { signal: closing.signal })) if (!goesOn(db, t)) return false
+    for (const end = now() + later(tries); now() < end; await pause(Math.min(lookMs, Math.max(1, end - now())), undefined, { signal: closing.signal })) if (!goesOn(db, t)) return false
     return goesOn(db, t)
   }
   const stateIn = (x: unknown) => text(object(x, "saved").now, "now")
