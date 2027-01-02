@@ -169,7 +169,7 @@ export type Step = { at: number; state: Task["state"]; why: Task["why"]; by: "pe
  * One in the chat of the task that said it says that its own finished work is wrong. "question": what it asks. `reads`: the other wasn't at work then, so it could only read. "answer": to what this one had asked. `wrong`: what was finished is wrong.
  * `said`, in "then": the findings about work that was finished by then.
  */
-export type Card = { kind: "goal"; with?: string[] } | { kind: "part" | "check" | "how" | "back" } | { kind: "told"; from: string; asked?: string[]; words?: true } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number; said?: string[]; /** Those whose changes to code don't go together, and in which files. */ apart?: { tasks: [string, string]; files: string[] }[] } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task"; helper?: true } & Came)
+export type Card = { kind: "goal"; with?: string[] } | { kind: "part" | "check" | "how" | "back" } | { kind: "told"; from: string; asked?: string[]; words?: true } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number; said?: string[]; /** Those whose changes to code don't go together, and in which files. */ apart?: { tasks: [string, string]; files: string[] }[] } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task"; helper?: true; /** Its bot goes on once all of them have ended, and says what came of them. */ then?: true } & Came)
   | { kind: "finding"; task: string; title: string } | { kind: "question"; task: string; title: string; reads?: true } | { kind: "answer"; task: string | null; title: string; wrong?: true } | Reminded | Resulted
 /** A scheduled task has ended, and its bot acts on what came of it, as `act` says. `schedule`: null once that is gone. `for`: the bot that did the run, by which the answer's rights go. The server says so, never the report. */
 export type Resulted = { kind: "result"; schedule: string | null; for: string; act: string } & Came
@@ -181,8 +181,8 @@ export type Came = { task: string | null; title: string; state: Task["state"]; w
 export type Message = { id: string; chat: string; n: number; created: number; text: string } & (
   /** `files`: what they added to it. `skills`: those that the person picked for it. `name`: null once one isn't available any more. */
   | { from: "person"; files?: AddedFile[]; skills?: PickedSkill[] }
-  /** `card`: null for one that only a newer server knows. */
-  | { from: "fenir"; card: Card | null }
+  /** `card`: null for one that only a newer server knows. `during`: the answer that was still written when it came. That one goes on after it, although it began before. */
+  | { from: "fenir"; card: Card | null; during?: string }
   /** `count`: of all its requests together, as sure as the least sure of them. None: the provider refused the request, or never got one. `until`: when it can work again, if the provider said so. `since`: the first message the model was given, if the chat was too long for it to get them all. `said`: if it used tools, where in `text` each thing it said begins. The last one that is there is the answer, or the newest that it said while it is still at work. One beyond the text is still to come. */
   | { from: "model"; model: ModelRef; state: State; problem?: string; until?: number; since?: string; count?: Count; did?: Did[]; work?: Work; said?: number[] }
 )
@@ -253,7 +253,7 @@ export type Did =
   /** It changed files of its task's repository, by their paths there. */
   | { kind: "edited"; files: string[] }
   /** It started one. As it is now. */
-  | { kind: "task"; task: string; title: string; state: Task["state"] }
+  | { kind: "task"; task: string; title: string; state: Task["state"]; /** What it waits for, or why it ended as it did. */ why: Task["why"] }
   /** What it asked of the web. `words`: exactly what was sent, null once it was forgotten. `pages`: those that it read. `now`: what it waits for, the site that it reads or null for a search. */
   | { kind: "web"; searches: { words: string | null }[]; pages: { title: string; address: string }[]; now?: { site: string | null } }
   /** It made a file, or without a `source` got it from a page or, with `folder`, gave it from where its commands work. `name`: null once that is deleted. `newer`: there is a version after this one. `wide`, `high`: of a picture that "/picture" gives. */
@@ -427,7 +427,7 @@ export function parseDid(x: unknown): Did | undefined {
   switch (d.kind) {
     case "remembered": return { kind: d.kind, memory: id(d.memory, "memory"), text: d.text === null ? null : text(d.text, "text"), undone: d.undone === true, ...(d.source === undefined ? {} : { source: parseSource(d.source) }), ...(d.now === undefined ? {} : { now: text(d.now, "now") }) }
     case "forgot": return { kind: d.kind, forget: id(d.forget, "forget"), count: integer(d.count, "count"), until: d.until === null ? null : integer(d.until, "until"), undone: d.undone === true }
-    case "task": return { kind: d.kind, task: id(d.task, "task"), title: text(d.title, "title"), state: oneOf(d.state, "state", taskStates) }
+    case "task": return { kind: d.kind, task: id(d.task, "task"), title: text(d.title, "title"), state: oneOf(d.state, "state", taskStates), why: reasons.find((r) => r === d.why) ?? null }
     case "searched": return { kind: d.kind }
     case "administered": { const name = adminSettings.find((n) => n === d.name); return name && { kind: d.kind, id: id(d.id), name, ...(d.bot === undefined ? {} : { bot: text(d.bot, "bot") }), was: text(d.was, "was"), now: text(d.now, "now") } }
     case "browsed": return { kind: d.kind, ...(d.queued === true ? { queued: true } : {}) }
@@ -480,7 +480,7 @@ function parseCard(x: unknown): Card | null {
     case "told": return { kind: c.kind, from: id(c.from, "from"), ...(c.asked === undefined ? {} : { asked: list(c.asked, "asked", (x) => id(x, "message")) }), ...(c.words === true ? { words: true } : {}) }
     case "then": return { kind: c.kind, tasks: list(c.tasks, "tasks", parseCame), ...(c.group === undefined ? {} : { group: id(c.group, "group") }), ...(c.early === true ? { early: true } : {}), ...(c.idle === undefined ? {} : { idle: integer(c.idle, "idle", 1) }), ...(c.said === undefined ? {} : { said: list(c.said, "said", (x) => id(x, "said")) }), ...(c.apart === undefined ? {} : { apart: list(c.apart, "apart", parseApart) }) }
     case "limit": return { kind: c.kind, group: id(c.group, "group"), ...(c.most === undefined ? {} : { most: integer(c.most, "most") }), ...(c.now === undefined ? {} : { now: c.now === null ? null : integer(c.now, "now") }) }
-    case "task": return { kind: c.kind, ...parseCame(c), ...(c.helper === true ? { helper: true } : {}) }
+    case "task": return { kind: c.kind, ...parseCame(c), ...(c.helper === true ? { helper: true } : {}), ...(c.then === true ? { then: true } : {}) }
     case "finding": return { kind: c.kind, task: id(c.task, "task"), title: text(c.title, "title") }
     case "question": return { kind: c.kind, task: id(c.task, "task"), title: text(c.title, "title"), ...(c.reads === true ? { reads: true } : {}) }
     case "answer": return { kind: c.kind, task: c.task === null ? null : id(c.task, "task"), title: text(c.title, "title"), ...(c.wrong === true ? { wrong: true } : {}) }
@@ -531,7 +531,7 @@ export function parseMessage(x: unknown): Message {
   const all = { id: id(m.id), chat: id(m.chat, "chat"), n: integer(m.n, "n"), created: integer(m.created, "created"), text: text(m.text, "text") }
   const from = oneOf(m.from, "from", senders)
   if (from === "person") return { ...all, from, ...(m.files === undefined ? {} : { files: list(m.files, "files", parseAdded) }), ...(m.skills === undefined ? {} : { skills: list(m.skills, "skills", parsePicked) }) }
-  if (from === "fenir") return { ...all, from, card: parseCard(m.card) }
+  if (from === "fenir") return { ...all, from, card: parseCard(m.card), ...(m.during === undefined ? {} : { during: id(m.during, "during") }) }
   return {
     ...all, from: "model", model: parseModel(m.model), state: oneOf(m.state, "state", states),
     ...(m.problem === undefined ? {} : { problem: text(m.problem, "problem") }),

@@ -21,7 +21,7 @@ import { handOn } from "./kept/told.ts"
 import { handFiles, handText, worksFor } from "./handing.ts"
 import { nameTo, unreadable } from "./long/store.ts"
 import { came, stuck } from "./loops.ts"
-import { anew, askedAtRest, atLimit, beforeIt, begun, circle, goOnNow, groupOf, groupRow, hasAsked, historyOf, isUsedUp, leftOpen, questionsTo, readBy, ready, repair, settle, toldIn, toTell, usedInGroup, waitAgain, waitFor, waitNoMore } from "./together.ts"
+import { anew, askedAtRest, atLimit, beforeIt, begun, circle, goOnNow, groupOf, groupRow, hasAsked, historyOf, isSingle, isUsedUp, leftOpen, questionsTo, readBy, ready, repair, settle, toldIn, toTell, usedInGroup, waitAgain, waitFor, waitNoMore } from "./together.ts"
 import { takenIn, usedByTask } from "./tokens.ts"
 import { lastWords, turnsOf } from "./turns.ts"
 import { hold as holdWaiting } from "./waiting.ts"
@@ -95,7 +95,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   let deliver: (db: Db, chat: string, o: Outcome) => boolean = () => false, afterwards: (a: Access) => void = () => {}
 
   chats.showsDid("task", (a, id): Did | undefined => {
-    try { const { title, task } = chats.get(a, id); return task && { kind: "task", task: id, title, state: task.state } } catch (e) { if (e instanceof NotFound) return undefined; throw e }
+    try { const { title, task } = chats.get(a, id); return task && { kind: "task", task: id, title, state: task.state, why: task.why } } catch (e) { if (e instanceof NotFound) return undefined; throw e }
   })
   chats.showsCard("task", (a, card) => { const now = chats.open(a).prepare("SELECT title FROM chats WHERE id = ?").get(card.task); const files = madeIn(chats.open(a), card.task); return { card: { ...card, ...(now ? { title: now.title as string } : { task: null }), ...(files.length ? { files } : {}) } } })
   chats.showsCard("limit", (a, card) => { 
@@ -141,7 +141,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     const outside = isOutside(db, chat)
     if (deliver(db, chat, { title, state, why, text, outside, message })) return
     handFiles(db, parent, madeIn(db, chat).map((f) => f.file!))
-    const { id } = fenirSays(db, parent, { kind: "task", task: chat, title, state, why, ...(to ? { helper: true } : {}) } satisfies Card, { now: now(), text, outside, wakes: hears && state !== "waiting" ? 2 : false })
+    const { id } = fenirSays(db, parent, { kind: "task", task: chat, title, state, why, ...(to ? { helper: true } : {}), ...(state !== "waiting" && (goesOn !== null || hears) ? { then: true } : {}) } satisfies Card, { now: now(), text, outside, wakes: hears && state !== "waiting" ? 2 : false })
     if (!quiet && (state === "waiting" || (goesOn === null && !hears))) note(db, id, state === "done" ? "done" : "failed", now()) // else its bot says something once all of them have ended
   }
   const goOn = (db: Db, chat: string) => fenirSays(db, chat, { kind: "part" }, { now: now(), wakes: true })
@@ -447,10 +447,10 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     const limits = limitsOf(db), most = o.most === undefined ? (o.next || lead ? 0 : limits.one) : o.most ?? 0
     if (o.skills?.length) answers?.pick(db, o.id, said, o.skills)
     if (o.asked) handOn(db, o.from, o.asked, said)
-    if (o.next) db.prepare("INSERT INTO together (id, chat, next, most) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET next = CASE WHEN instr(next, ?3) THEN next ELSE next || char(10) || ?3 END").run({ 1: o.next.together, 2: o.from, 3: o.next.what, 4: limits.together })
+    // A single one that its bot only says something about is one on its own. With a second one the limit for all of them counts.
+    if (o.next && db.prepare("INSERT INTO together (id, chat, next, most) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET told = NULL, next = CASE WHEN instr(next, ?3) THEN next WHEN next = '' THEN ?3 ELSE next || char(10) || ?3 END RETURNING own, most").get({ 1: o.next.together, 2: o.from, 3: o.next.what, 4: o.next.what ? limits.together : limits.one })!.own === 0
+      && db.prepare("SELECT 1 FROM tasks WHERE together = ? LIMIT 1").get(o.next.together)) limitAll(db, o.next.together, limits.together, false)
     const after = [...new Set(o.next?.after ?? [])]
-    // One that was started on its own belongs with them from here on. In a group only the group's limit counts.
-    if (o.next) for (const t of db.prepare("UPDATE tasks SET together = ?1, most = CASE WHEN own THEN most ELSE 0 END WHERE together IS NULL AND chat IN (SELECT id FROM chats WHERE id IN (SELECT value FROM json_each(?2)) OR parent IN (SELECT value FROM json_each(?2))) RETURNING chat").all({ 1: o.next.together, 2: JSON.stringify(after) })) touch(db, t.chat as string)
     db.prepare("INSERT INTO tasks (chat, asked, state, why, most, own, began, together, hurry, giver) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, JSON.stringify(o.asked ?? [said]), after.length ? "waiting" : "queued", after.length ? "others" : null, most, Number(o.most !== undefined), created, o.next?.together ?? (lead ? db.prepare("SELECT together FROM tasks WHERE chat = ?").get(o.from)!.together! : null), Number(o.next?.hurry ?? false), giver)
     nameTo(db, o.from, o.id, [goal, ...db.prepare("SELECT text FROM messages WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify(o.asked ?? [])).map((m) => m.text as string)].join("\n")) // it gets their words too
     // The files with what the person said last, and what a helper's task was given itself.
@@ -718,7 +718,10 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       transaction(db, () => {
         const was = limitsOf(db)
         if (o.one !== undefined && (o.one ?? 0) !== was.one) for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE own = 0 AND together IS NULL").all()) limitOne(db, chat as string, o.one, false)
-        if (o.together !== undefined && (o.together ?? 0) !== was.together) for (const { id } of db.prepare("SELECT id FROM together WHERE own = 0").all()) limitAll(db, id as string, o.together, false)
+        for (const which of ["one", "together"] as const) {
+          const most = o[which]
+          if (most !== undefined && (most ?? 0) !== was[which]) for (const { id } of db.prepare(`SELECT id FROM together g WHERE own = 0 AND ${which === "one" ? "" : "NOT "}${isSingle}`).all()) limitAll(db, id as string, most, false)
+        }
         setLimits(db, { ...(o.one === undefined ? {} : { one: o.one ?? 0 }), ...(o.together === undefined ? {} : { together: o.together ?? 0 }) })
       })
       changed(a.person)

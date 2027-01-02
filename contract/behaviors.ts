@@ -185,7 +185,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Nobody but the person decides that a bot acts on what came of a scheduled task. Without that no model is asked, and a bot that acts does it once and treats the result as information. For what was agreed it sets, changes and cancels further schedules without asking, never the same one twice, and looks that keep finding the same wait longer in between.",
   },
   "task.run": {
-    promise: "A bot does long work in a task of its own, several of a person's at once, and what comes of it arrives in the chat that it belongs to, once: done, partly done with what is missing, or what it needs from them.",
+    promise: "A bot does long work in a task of its own, several of a person's at once, and the chat that it belongs to has one line for it, which opens it: done, partly done, or what it needs from them. Its report stays in the task.",
   },
   "task.steer": {
     promise: "A person looks at a task at any time, writes to it, which counts from its next step on, and stops it. One that has ended goes on when they write to it, and one that was stopped only when they write to it or ask for exactly that, never by itself or because of what a bot read.",
@@ -197,7 +197,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person can also start a task themselves. They say how many of all of theirs run at once and how many tokens they may use, or that there is no limit. The others wait for their turn, however many there are.",
   },
   "task.together": {
-    promise: "When a bot starts several tasks for one thing, it answers once when all of them have ended, with what each came to and what is missing. One that needs the person keeps the others' answer waiting until they answer or go on without it.",
+    promise: "When a bot starts tasks, it answers once when all of them have ended, and says what came of them and what is missing. One that needs the person keeps the others' answer waiting until they answer or go on without it.",
   },
   "task.order": {
     promise: "A task can wait for others and begins with what came of them. If one of them isn't done, it says so or goes on with what there is, as was said before. Tasks never wait for each other in a circle.",

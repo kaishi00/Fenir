@@ -172,6 +172,26 @@ describe("a task", { tags: ["task.run"] }, () => {
     for (const x of all) await is(x, "done")
   })
 
+  test("what comes of one while its bot still writes says so, and isn't read before that answer has ended", async (t) => {
+    const g = gate(), a = await app(t, { tools: [noting(g.go).tool], tasks: true }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+    const came = async () => (await a.messages(ana, chat)).filter((m): m is Fenir => m.from === "fenir" && m.card?.kind === "task")
+    a.ai.next.push({ name: "start_task", input: { title: "One", goal: "ask Which one?" } }, { name: "note", input: { text: "x" } })
+    await a.send(ana, chat, "Please look into the boiler")
+    await until("what came of it", async () => (await came()).length === 1)
+    const [one] = await came(), by = (await a.messages(ana, chat)).find((m) => m.from === "model")!
+    // Who sees it now hasn't read the end of the answer that it came in.
+    const unread = async () => { const { chat: c } = await a.ok(ana, "GET", `/v1/chats/${chat}`) as { chat: { answered: number; read: number } }; return c.answered > c.read }
+    await a.ok(ana, "PUT", `/v1/chats/${chat}/read`, { message: one!.id })
+    assert.ok(await unread())
+    assert.deepEqual([one!.during, one!.created > by.created, one!.card!.kind === "task" && one!.card!.then], [by.id, true, undefined])
+    const answers = (n: number) => until("its answer", async () => (await a.messages(ana, chat)).filter((m) => m.from === "model" && m.state === "done").length === n)
+    await g.next()
+    await answers(1)
+    assert.ok(await unread())
+    await a.ok(ana, "PUT", `/v1/chats/${chat}/read`, { message: one!.id })
+    assert.ok(!await unread(), "it was the last thing there")
+  })
+
   test("a bot starts one from a chat, with the person's words, sees how it is, passes something on and stops it", async (t) => {
     const g = gate(), tool = noting(g.go).tool, a = await app(t, { tools: [tool], tasks: true }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
     a.ai.next.push({ name: "start_task", input: { title: "Look into it", goal: "use note 2 it // say Found it" } })
@@ -179,7 +199,7 @@ describe("a task", { tags: ["task.run"] }, () => {
     const said = await a.answered(ana, chat), did = said.did![0]!
     assert.ok(did.kind === "task" && did.title === "Look into it")
     const code = `t-${did.task.slice(0, 8)}`
-    assert.match(said.text, new RegExp(`^Started: ${code}.+You aren't asked to go on then, as it has no "then"\\.$`))
+    assert.match(said.text, new RegExp(`^Started: ${code}.+You are asked to go on once all of them have ended\\.$`))
     await until("its request", () => a.ai.asked.some((r) => r.system.includes("# The task")))
     const own = a.ai.asked.find((r) => r.system.includes("# The task"))!
     assert.match(own.system, /in their own words\n\n<person>\nPlease look into the boiler\n<\/person>\nThey sent this on \w+, \w+ \d+, \d+ at [^\n]+ \(UTC\)\.$/, "and when, since \"tomorrow\" counts from there")
@@ -194,7 +214,7 @@ describe("a task", { tags: ["task.run"] }, () => {
     assert.match(await use({ code: "t-ffff" }), /no such task/)
     assert.equal((await get(a, ana, did.task)).task.state, "stopped")
     const shown = (await a.messages(ana, chat))[1]! as Extract<Message, { from: "model" }>
-    assert.deepEqual(shown.did, [{ kind: "task", task: did.task, title: "Look into it", state: "stopped" }]) // as it is now
+    assert.deepEqual(shown.did, [{ kind: "task", task: did.task, title: "Look into it", state: "stopped", why: null }]) // as it is now
     assert.deepEqual(await reports(a, ana, chat), [])
   })
 
@@ -337,7 +357,7 @@ describe("steering a task", { tags: ["task.steer"] }, () => {
     const ends = a.db(ana).prepare("SELECT p.failed, p.result FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.name = 'end_task' ORDER BY m.created, p.nr").all(task) as { failed: number; result: string }[]
     assert.deepEqual(ends.map((e) => e.failed), [1, 0])
     assert.match(ends[0]!.result, /isn't over yet/)
-    assert.deepEqual(await reports(a, ana, chat), [[task, "done", "Verde"]])
+    assert.deepEqual((await reports(a, ana, chat))[0], [task, "done", "Verde"])
   })
 
   test("what a bot passes on only counts like the person's words if they wrote to it, and it read nothing from outside in that answer", { tags: ["task.steer"] }, async (t) => {

@@ -142,6 +142,11 @@ function idleOf(db: Db, g: { id: string; chat: string; early: number }): number 
 /** Groups whose bot can be told something now: it isn't in the middle of the answer that started them, or of what it was told of one before. So each of its answers is about one group. */
 const canTell = `told IS NULL AND NOT EXISTS (SELECT 1 FROM messages WHERE id = g.id AND state = 'writing') AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat = g.chat AND m.wakes = 1 AND m.card ->> 'kind' = 'then'
   AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = m.chat AND created > m.created AND sender = 'model' AND state <> 'writing'))`, open = "SELECT 1 FROM tasks WHERE together = g.id AND state IN ('queued', 'running', 'waiting')"
+/** In SQL, for the group `g`: one task of which its bot only says what came of it, so it counts as one on its own. */
+export const isSingle = "(g.next = '' AND (SELECT count(*) FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = g.id AND c.parent = g.chat) = 1)"
+/** Whether the bot has read what came of all of them in the answer that started them, and had nothing else to do with it. Then it has said so there. */
+const hasRead = `(next = '' AND EXISTS (SELECT 1 FROM messages WHERE id = g.id AND state = 'done') AND NOT EXISTS (SELECT 1 FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = g.id AND c.parent = g.chat
+  AND NOT EXISTS (SELECT 1 FROM parts WHERE message = g.id AND name = 'tasks' AND result LIKE '%t-' || substr(t.chat, 1, 8) || ' ' || t.state || ':%It said last, %')))`
 type Tell = { id: string; chat: string; next: string; early: number; idle: number }
 /**
  * The next group whose bot hears of it, once: nothing in it is open any more. Or something failed that the bot wanted to hear of at once while others go on.
@@ -149,6 +154,7 @@ type Tell = { id: string; chat: string; next: string; early: number; idle: numbe
  */
 export function toTell(db: Db, now: number): Tell | undefined {
   const failed = "together = g.id AND hurry = 1 AND state IN ('failed', 'partly')"
+  db.prepare(`UPDATE together AS g SET told = ? WHERE ${canTell} AND NOT EXISTS (${open}) AND ${hasRead}`).run(now)
   const g = db.prepare(`SELECT id, chat, next, EXISTS (${open}) AS early FROM together g WHERE ${canTell} AND (NOT EXISTS (${open}) OR EXISTS (SELECT 1 FROM tasks WHERE ${failed})) ORDER BY early, rowid LIMIT 1`).get() as Omit<Tell, "idle"> | undefined
   if (!g) return undefined
   if (!g.early) db.prepare("UPDATE together SET told = ? WHERE id = ?").run(now, g.id)

@@ -91,8 +91,8 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     const m = db.prepare("SELECT card ->> 'group' AS \"group\" FROM messages WHERE chat = ? AND created < ? AND (sender = 'person' OR wakes = 1) ORDER BY created DESC LIMIT 1").get(chat, before)
     return { asked: askedByPerson(db, chat, before), group: m?.group as string | null ?? null }
   }
-  /** Those that a bot started for one thing and means, by their titles or codes. Also one that it started on its own in this answer, which then belongs with them: real models often leave "then" out of the first one. */
-  const namedIn = (db: Db, chat: string, group: string, now: { id: string }, names: unknown): string[] => named(db.prepare("SELECT c.id, c.title FROM tasks t JOIN chats c ON c.id = t.chat WHERE c.parent = ?1 AND (t.together = ?2 OR (t.together IS NULL AND c.id IN (SELECT value ->> 'id' FROM json_each((SELECT did FROM messages WHERE id = ?3)) WHERE value ->> 'kind' = 'task'))) ORDER BY t.nr").all({ 1: chat, 2: group, 3: now.id }) as { id: string; title: string }[],
+  /** Those that a bot started for one thing and means, by their titles or codes. */
+  const namedIn = (db: Db, chat: string, group: string, names: unknown): string[] => named(db.prepare("SELECT c.id, c.title FROM tasks t JOIN chats c ON c.id = t.chat WHERE c.parent = ? AND t.together = ? ORDER BY t.nr").all(chat, group) as { id: string; title: string }[],
     names, "after", (name) => `There is no task "${name}" for this. Start the ones that it needs first.`).map((t) => t.id)
   /** Whether a task is for this chat's bot. One that another bot handed over is for that one, so the other chats of the bot that does it can't look at it or tell it something. */
   const isFor = "coalesce(t.giver, c.bot) = (SELECT bot FROM chats WHERE id = ?)"
@@ -124,7 +124,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     if (some.length !== 1) throw new Refused(some.length ? `Several bots are called "${name}". Ask the person to give one another name.` : `There is no other bot called "${name}".${all.length ? ` There are: ${all.map((b) => b.name).join(", ")}.` : ""}`)
     return some[0]!.id
   }
-  const goal = { type: "object", properties: { title: words("A few words"), goal: words("What to do, with all it needs to know, and how to tell that it is done"), then: words("What to do here once all have ended"), after: { type: "array", items: { type: "string" }, description: "With then: titles or codes it begins after" }, anyway: { type: "boolean", description: "Also if one of those isn't done" }, hurry: { type: "boolean", description: "With then: hear at once if it fails" } }, required: ["title", "goal"] }
+  const goal = { type: "object", properties: { title: words("A few words"), goal: words("What to do, with all it needs to know, and how to tell that it is done"), then: words("What else to do here once all have ended"), after: { type: "array", items: { type: "string" }, description: "Titles or codes it begins after" }, anyway: { type: "boolean", description: "Also if one of those isn't done" }, hurry: { type: "boolean", description: "Hear at once if it fails" } }, required: ["title", "goal"] }
   return [
     {
       name: "start_task", there, acts: () => true,
@@ -136,18 +136,17 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
           ...(all ? { repository: words(`Only to change code: ${all.length ? `${all.map((r) => r.name).join(", ")}, or the` : "the"} folder or address of ${all.length ? "another" : "its"} Git repository`) } : {}),
         } } } : {}
       },
-      description: "Starts long work beside this chat. It runs by itself, sees nothing of this chat but the goal, the person's last words and their files, and what comes of it arrives here. Answer short questions yourself. One task does all that they ask for, also several parts: more are slower, and miss what another finds. Start more only for long parts that need nothing of each other, or if they want that. To do something here with what comes of them, give each \"then\", else you aren't asked to go on.",
+      description: "Starts long work beside this chat. It runs by itself, sees nothing of this chat but the goal, the person's last words and their files, and what comes of it arrives here. Answer short questions yourself. One task does all that they ask for, also several parts: more are slower, and miss what another finds. Start more only for long parts that need nothing of each other, or if they want that. You are asked to go on once all have ended, and say then what came of it: the person only sees that they ended.",
       input: goal,
       async run(a, chat, input, signal) {
         const db = chats.open(a), now = writing(db, chat), id = randomUUID(), name = text(input, "repository"), bot = text(input, "bot") ? botCalled(a, chat, text(input, "bot")) : undefined
         const what = text(input, "then"), { asked, group } = ledBy(db, chat, now.created), together = (asked ? undefined : group) ?? now.id
-        const after = input.after === undefined ? [] : what ? namedIn(db, chat, together, now, input.after) : undefined
-        if (!after) throw new Refused('"after" needs "then": only tasks for one thing wait for each other.')
+        const after = input.after === undefined ? [] : namedIn(db, chat, together, input.after)
         const led = askedBefore(db, chat, now.created), skills = db.prepare("SELECT p.skill FROM skill_picks p JOIN skills s ON s.id = p.skill AND s.off = 0 JOIN skill_bots b ON b.skill = s.id AND b.bot = ? WHERE p.message IN (SELECT value FROM json_each(?)) GROUP BY p.skill ORDER BY min(p.rowid)").all(bot ?? chats.get(a, chat).bot, JSON.stringify(led)).map((r) => r.skill as string) // what the person picked for this is for the task too, as far as whoever does it has it
         if (name && !places) throw new Refused("You can't work in repositories.")
         const repository = name ? await places!.get(a, chat, now.id, name, signal, bot) : undefined
-        tasks.start(a, { id, by: "bot", ...(what ? { next: { together, what, repair: !asked, after, anyway: input.anyway === true, hurry: input.hurry === true } } : {}), from: chat, title: text(input, "title"), goal: text(input, "goal"), ...(repository ? { repository: repository.id } : {}), asked: led, skills, outside: markOf(db, now.id) > 0, ...(bot ? { bot } : {}) })
-        return { text: `Started: ${codeOf(id)}. The person can open it. ${what ? `What comes of it arrives here by itself, so don't wait for it.${after.length ? " It begins when the others have ended." : ""} You are asked to go on once all of them have ended.` : "The person gets here what comes of it, so don't wait for it. You aren't asked to go on then, as it has no \"then\"."}`, did: { kind: "task", id } }
+        tasks.start(a, { id, by: "bot", next: { together, what, repair: !asked, after, anyway: input.anyway === true, hurry: input.hurry === true }, from: chat, title: text(input, "title"), goal: text(input, "goal"), ...(repository ? { repository: repository.id } : {}), asked: led, skills, outside: markOf(db, now.id) > 0, ...(bot ? { bot } : {}) })
+        return { text: `Started: ${codeOf(id)}. The person can open it. What comes of it arrives here by itself, so don't wait for it.${after.length ? " It begins when the others have ended." : ""} You are asked to go on once all of them have ended.`, did: { kind: "task", id } }
       },
     },
     {
@@ -187,8 +186,8 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
         if (what !== "look") throw new Refused('"do" has to be look, tell or stop.')
         if (db.prepare("SELECT 1 FROM messages WHERE chat = ? AND outside > 0 LIMIT 1").get(id)) readOutside(db, now.id) // a stranger can have written what it says
         const clean = readable(db), steps = db.prepare("SELECT p.name, p.failed, p.result IS NULL AS open FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.call IS NOT NULL ORDER BY m.created DESC, p.nr DESC LIMIT 10").all(id).reverse()
-        const last = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(id), said = last ? clean(last.id as string, last.text as string) : ""
-        return { text: [line(chats.get(a, id)), ...(tasks.isHeld(a, id) ? ["What it did is kept. If the person wants it to go on, use tell with this code and don't start another one."] : []), ...(steps.length ? [`Its last steps: ${steps.map((s) => `${s.name}${s.open ? " (not finished)" : s.failed ? " (failed)" : ""}`).join(", ")}`] : []), said ? `It said last:\n${said.length > longest ? `…${said.slice(-longest)}` : said}` : "It has said nothing yet."].join("\n\n") }
+        const isEnded = chats.get(a, id).task!.ended !== null, last = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(id), said = last ? clean(last.id as string, last.text as string) : ""
+        return { text: [line(chats.get(a, id)), ...(tasks.isHeld(a, id) ? ["What it did is kept. If the person wants it to go on, use tell with this code and don't start another one."] : []), ...(steps.length ? [`Its last steps: ${steps.map((s) => `${s.name}${s.open ? " (not finished)" : s.failed ? " (failed)" : ""}`).join(", ")}`] : []), said ? `It said last${isEnded ? ", which the person hasn't read" : ""}:\n${said.length > longest ? `…${said.slice(-longest)}` : said}` : "It has said nothing yet."].join("\n\n") }
       },
     },
   ]

@@ -26,12 +26,12 @@ const states = {
 const uses: Record<string, () => string> = { search_web: () => say("Searching", "a chat's or task's state"), read: () => say("Reading", "a chat's or task's state"), browser: () => say("Browsing", "a chat's or task's state"), run: () => say("Running", "a chat's or task's state"), make_file: () => say("Making a file") }
 /** How a task is, whether or not anybody has looked at it. */
 export function taskSays({ state, why }: Task): State {
-  if (state === "queued") return { doing: "queued", words: say("Waits its turn") }
-  if (state === "running") return { doing: "working", words: say("Working", "a chat's or task's state") }
-  if (state === "waiting") return why === "model" ? { doing: "waiting", words: say("Waits for its model") } : why === "others" ? { doing: "waiting", words: say("Waits for other tasks") } : { doing: "attention", words: why === "limit" ? say("Out of tokens") : why === "approval" ? say("Asks you") : say("Needs you") }
+  if (state === "queued") return { doing: "queued", words: say("Queued", "a chat's or task's state") }
+  if (state === "running") return { doing: "working", words: say("Running", "a chat's or task's state") }
+  if (state === "waiting") return why === "model" ? { doing: "waiting", words: say("Waiting for the model") } : why === "others" ? { doing: "waiting", words: say("Waiting for other tasks") } : { doing: "attention", words: why === "limit" ? say("Out of tokens") : why === "approval" ? say("Needs approval") : say("Needs you") }
   if (state === "failed") return { doing: "failed", words: say("Failed", "a chat's or task's state") }
   if (state === "stopped") return { doing: "stopped", words: say("Stopped", "a chat's or task's state") }
-  return { doing: "done", words: state === "partly" ? say("Partly done") : say("Done", "a chat's or task's state") }
+  return { doing: "done", words: state === "partly" ? say("Partly completed") : say("Completed", "a chat's or task's state") }
 }
 export function stateOf(a: App, chat: string, told: boolean): State {
   const mine = a.unsent.length ? a.unsent.filter((u) => u.chat === chat) : [], c = chatIn(a, chat)

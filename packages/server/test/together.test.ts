@@ -145,7 +145,6 @@ describe("tasks that begin after others", { tags: ["task.order", "task.together"
   test("the bot is told what it can't have wait: another name, two of the same, and one that belongs to nothing", async (t) => {
     const { does, a, ana, chat, messages, all } = await setup(t), then = "Tell them"
     const refused = async (...some: Start[]) => { does(...some); await a.send(ana, chat, "Do it"); return (await a.answered(ana, chat)).text }
-    assert.match(await refused({ title: "One", goal: "hang", after: ["Other"] }), /"after" needs "then"/)
     assert.match(await refused({ title: "One", goal: "hang", then, after: ["Other"] }), /There is no task "Other" for this/)
     does({ title: "Same", goal: "hang", then }, { title: "same", goal: "hang", then })
     assert.match(await refused({ title: "One", goal: "hang", then, after: ["Same"] }), /Two tasks are called "Same"\. Use the code: t-[0-9a-f]{8} or t-/)
@@ -183,12 +182,38 @@ describe("tasks that begin after others", { tags: ["task.order", "task.together"
     assert.ok((await get(id)).task.most)
   })
 
-  test("one that comes to belong with them is sent to the apps again", async (t) => {
-    const { a, ana, get, starts } = await setup(t)
-    const all = await starts({ title: "Look up", goal: "hang" }, { title: "Write", goal: "say Written", then: "Tell them", after: ["Look up"] }), { n } = a.db(ana).prepare("SELECT n FROM chats WHERE id = ?").get(all.get("Look up")!)!
-    const { n: began } = a.db(ana).prepare("SELECT min(n) AS n FROM messages WHERE chat = ?").get(all.get("Write")!)!
-    assert.ok((await get(all.get("Look up")!)).task.group)
-    assert.ok(Number(n) > Number(began), "its place comes after what the apps had")
+  test("a single one without \"then\" counts as one on its own, and its bot says what came of it", async (t) => {
+    const { a, ana, starts, go, get, all: every, rest, messages } = await setup(t), set = (to: object) => a.ok(ana, "PATCH", "/v1/tasks/budget", to), before = a.ai.asked.length
+    const one = (await starts({ title: "Look up", goal: "use note 1 look // say The price is 54" })).get("Look up")!, group = (await get(one)).task.group!
+    const most = () => a.db(ana).prepare("SELECT most FROM together WHERE id = ?").get(group)!.most
+    assert.equal(await most(), 2_000_000)
+    await set({ one: 1_500_000, together: 3_000_000 })
+    assert.equal(await most(), 1_500_000)
+    await go("look")
+    await rest(2)
+    const report = (await messages()).find((m) => m.from === "fenir" && m.card?.kind === "task")!
+    assert.ok(report.from === "fenir" && report.card?.kind === "task" && report.card.then && report.during === undefined)
+    assert.match(JSON.stringify(a.ai.asked.slice(before).at(-1)!.messages), /Say now what came of it, once for all of them\. The person sees only that they ended/)
+    // With a second one in the same answer the limit for all of them counts.
+    await starts({ title: "Second", goal: "say Two" }, { title: "Third", goal: "say Three" })
+    const second = (await get((await every()).get("Third")!)).task.group!
+    assert.equal(a.db(ana).prepare("SELECT most FROM together WHERE id = ?").get(second)!.most, 3_000_000)
+  })
+
+  test("a bot that read what came of them in the answer that started them isn't asked for it again, unless it wanted to do something then", async (t) => {
+    const { a, ana, chat, does, go, come, answers, told, all } = await setup(t)
+    for (const [n, title, then] of [[1, "First", undefined], [3, "Second", "Tell them"]] as const) {
+      does({ title, goal: `say Found ${title}`, ...(then ? { then } : {}) })
+      a.ai.next.push({ name: "note", input: { text: title } })
+      await a.send(ana, chat, "Look for it")
+      await until("the task", async () => (await all()).has(title))
+      const task = (await all()).get(title)!
+      await come(task)
+      a.ai.next.push({ name: "tasks", input: { code: code(task) } })
+      await go(title)
+      await until("its answers", async () => (await answers()) === n)
+    }
+    assert.deepEqual(await told(), [{ early: false, came: { Second: "done" } }])
   })
 
   test("one that has ended already is no wait", async (t) => {
