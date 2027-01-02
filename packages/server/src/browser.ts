@@ -89,6 +89,8 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
   }
   /** Who watches a bot's browser, by space and bot. They go on where it is now once it moved. */
   const watched = new Map<string, Set<AbortController>>()
+  /** How large people show their bots' pages, by space and chat. */
+  const sizes = new Map<string, BrowserSize>()
   const follow = (key: string) => { for (const moved of watched.get(key) ?? []) moved.abort() }
   function choose(a: Access, bot: string, app: string): void {
     inApp.set(keyOf(a, bot), app)
@@ -357,16 +359,19 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     /** False if it didn't count, because the person doesn't have the browser. */
     input: async (a: Access, chat: string, input: Input): Promise<boolean> => await ask(a, { do: "input", bot: botOf(a, chat), chat, input }) === true,
     /** As large as whoever watches shows the page. It is only for how it looks, so an older Fenir on that computer may not know it. */
-    size: async (a: Access, chat: string, size: BrowserSize): Promise<void> => { await ask(a, { do: "size", bot: botOf(a, chat), chat, size }) },
+    size: async (a: Access, chat: string, size: BrowserSize): Promise<void> => { const bot = botOf(a, chat); sizes.set(`${a.space} ${chat}`, size); await ask(a, { do: "size", bot, chat, size }) },
     /** Until `signal`. The next picture comes when `send` is done with one. */
     watch: async (a: Access, chat: string, send: (p: Picture) => Promise<void> | void, signal: AbortSignal): Promise<void> => {
       const bot = botOf(a, chat), all = watched.getOrInsertComputed(keyOf(a, bot), () => new Set())
-      for (let goes = true; goes;) {
+      try { for (let goes = true, again = false; goes; again = true) {
         const moved = new AbortController()
         all.add(moved)
+        // Where it is now doesn't know it yet.
+        const size = again && sizes.get(`${a.space} ${chat}`)
+        if (size) ask(a, { do: "size", bot, chat, size }).catch(() => {})
         try { await ask(a, { do: "watch", bot, chat }, { signal: AbortSignal.any([signal, moved.signal]), part: (p) => { if (!moved.signal.aborted) return send(parsePicture(p)) } }) } catch (e) { if (signal.aborted || !moved.signal.aborted) throw e } finally { all.delete(moved) }
         goes = moved.signal.aborted && !signal.aborted
-      }
+      } } finally { sizes.delete(`${a.space} ${chat}`) }
     },
     /** Whether this person's bots can have a browser now, here or in the app that they have open. */
     there: (a: Access): boolean => isHere(a) || !!appAsks?.of(a.space).length,
