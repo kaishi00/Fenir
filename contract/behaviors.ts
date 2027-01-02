@@ -555,7 +555,7 @@ export const behaviors: Record<string, Behavior> = {
   },
   "computers.run": {
     promise: "A bot runs a command on such a computer when the person or the work asks for it, as its settings allow, and the answer says where it ran.",
-    open: "Tested with a second Fenir on the same computer. It hasn't been tried with a real Mac or PC yet.",
+    open: "Tested with a second Fenir on the same computer. A real Mac and a real PC were tried by hand on an earlier state, and aren't among the checks yet.",
     real: ["Mac", "Windows"],
   },
   "computers.files": {
