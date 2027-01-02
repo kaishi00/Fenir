@@ -9,15 +9,40 @@ import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic"
 import { googleProvider } from "@earendil-works/pi-ai/providers/google"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter"
+import { xaiProvider } from "@earendil-works/pi-ai/providers/xai"
+import { signInWithCode, type Device } from "./device.ts"
 import { cacheWord, effortOf, effortsOf, guarded, listed, lookedUp, looksUp, passing, retryAt, said, distrustedIn, unreachedIn, whyIn, type Endpoint, type Provider } from "./providers.ts"
-import { efforts, EngineError, type Answer, type Asker, type AskRequest, type Effort, type Engine, type Message, type Model, type Picture, type SignIns, type Sound, type Tokens, type ToolCall, type Wait } from "./types.ts"
+import { efforts, EngineError, type Answer, type Asker, type AskRequest, type Effort, type Engine, type Message, type Model, type Picture, type PlanId, type SignIns, type Sound, type Tokens, type ToolCall, type Wait } from "./types.ts"
 
 export * from "./loop.ts"
 export { passing, providerIds, providers, styles, tidyAddress, type Endpoint, type Provider, type Style } from "./providers.ts"
 export * from "./types.ts"
 
-const provider = "openai"
-const issuer = "https://auth.openai.com"
+/** `device`: how one signs in with a code, where the library's own way isn't used. `offered`: the models in what the plan's own list says. `known` is what the library knows of one. */
+type Plan = { provider: string; name: string; issuer: string; device?: Omit<Device, "name">; sells: () => PiProvider; offered(list: any, known: (id: string) => PiModel<Api> | undefined): Model[] }
+const plans: Record<PlanId, Plan> = {
+  chatgpt: {
+    provider: "openai", name: "ChatGPT", issuer: "https://auth.openai.com", sells: openaiProvider,
+    offered(list, find) {
+      type Offered = { slug: string; display_name?: string; visibility: string; supported_reasoning_levels?: { effort: string }[]; default_reasoning_level?: string; additional_speed_tiers?: string[]; service_tiers?: { id: string }[] }
+      return (list as { models: Offered[] }).models.flatMap((m) => {
+        const fastTier = [...(m.additional_speed_tiers ?? []), ...(m.service_tiers ?? []).map((s) => s.id)].some((s) => s === "fast" || s === faster)
+        const known = m.visibility === "list" ? find(m.slug) : undefined, levels = m.supported_reasoning_levels, effort = effortOf(m.default_reasoning_level)
+        if (!known) return []
+        const { fast, ...choice } = choices(known, { ...(levels ? { efforts: effortsOf(levels.map((l) => l.effort)) } : {}), ...(effort ? { effort } : {}), ...(fastTier ? { fast: { costs: "plan" } } : {}) })
+        return [{ id: m.slug, name: m.display_name ?? m.slug, context: known.contextWindow, ...seesOf(known), ...cacheOf(known), ...choice, ...(fast?.costs === "plan" ? { fast } : {}) }]
+      })
+    },
+  },
+  // This signs in, as the library does, with the public client of xAI's own Grok Build, as the assistants that xAI names do: https://grok.com/news/grok-openclaw
+  grok: {
+    provider: "xai", name: "Grok", issuer: "https://auth.x.ai",
+    device: { codeAt: "https://auth.x.ai/oauth2/device/code", tokenAt: "https://auth.x.ai/oauth2/token", client: "b1a00492-073a-47ea-816f-4c329264a828", scope: "openid profile email offline_access grok-cli:access api:access" },
+    sells: xaiProvider,
+    // It also lists models that only draw or speak, which the library leaves out.
+    offered: (list, find) => (list as { data: { id: string }[] }).data.flatMap(({ id }) => { const m = find(id); return m ? [{ id, name: m.name, context: m.contextWindow, ...seesOf(m), ...cacheOf(m), ...choices(m, {}) }] : [] }),
+  },
+}
 
 /** A model's own name, which OpenRouter puts its maker in front of. */
 const bare = (id: string) => id.replace(/^(openai|anthropic)\//, "")
@@ -81,8 +106,9 @@ const seesOf = (m: PiModel<Api>): Pick<Model, "sees"> => ({ sees: m.input.includ
 const hearing: Partial<Record<string, RegExp>> = { openai: /^gpt-6\.3-astra$/, google: /^gemini-(?!.*(image|tts|live|embedding|computer-use))/ }
 const hearsOf = (m: PiModel<Api>, listed?: Pick<Model, "hears">): Pick<Model, "hears"> => (listed?.hears || hearing[m.provider]?.test(m.id) ? { hears: true } : {})
 
-/** One person's ChatGPT plan. */
-export function openChatGPTEngine(signIns: SignIns): Engine {
+/** One person's plan. */
+export function openPlanEngine(id: PlanId, signIns: SignIns): Engine {
+  const plan = plans[id], { provider, name } = plan
   const parse = (s: string | undefined) => (s === undefined ? undefined : (JSON.parse(s) as Credential))
   const credentials: CredentialStore = {
     read: async (id) => parse(await signIns.read(id)),
@@ -99,7 +125,7 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
     authContext: { env: async () => undefined, fileExists: async () => false },
     identity: { userAgent: { custom: "fenir" } },
   })
-  models.setProvider(openaiProvider())
+  models.setProvider(plan.sells())
 
   /** Renews the token if it is about to end. A renewal that has started isn't cut off by `signal`. */
   async function token(signal: AbortSignal): Promise<string> {
@@ -109,30 +135,23 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
     } catch (e) {
       signal.throwIfAborted()
       const status = statusOf((e as Error).cause)
-      if (status === 400 || status === 401) throw new EngineError("sign-in-ended", "ChatGPT ended this sign-in. Sign in again.")
-      throw new EngineError("refused", `The ChatGPT sign-in couldn't be renewed${status ? ` (${status})` : ""}. Try again later.`, undefined, { passes: true })
+      if (status === 400 || status === 401) throw new EngineError("sign-in-ended", `${name} ended this sign-in. Sign in again.`)
+      throw new EngineError("refused", `The ${name} sign-in couldn't be renewed${status ? ` (${status})` : ""}. Try again later.`, undefined, { passes: true })
     }
-    throw new EngineError("not-signed-in", "Not signed in to ChatGPT.")
+    throw new EngineError("not-signed-in", `Not signed in to ${name}.`)
   }
 
   return {
-    // Pi lists every model OpenAI sells. A plan offers only some of them, and OpenAI says which. None hears there: https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations, as read on 2027-01-02
+    // Pi lists every model that is sold. A plan offers only some of them, and its provider says which. None hears with a ChatGPT plan: https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations, as read on 2027-01-02
     async models(signal) {
       const secret = await token(signal)
-      const failed = (why: string) => new EngineError("failed", `ChatGPT didn't say which models the plan offers${why}. Try again later.`)
+      const failed = (why: string) => new EngineError("failed", `${name} didn't say which models the plan offers${why}. Try again later.`)
       try {
         const r = await fetch(`${models.getProvider(provider)!.baseUrl}/models`, {
           headers: { authorization: `Bearer ${secret}`, "user-agent": "fenir" }, redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
         })
         if (!r.ok) throw failed(` (${r.status})`)
-        type Offered = { slug: string; display_name?: string; visibility: string; supported_reasoning_levels?: { effort: string }[]; default_reasoning_level?: string; additional_speed_tiers?: string[]; service_tiers?: { id: string }[] }
-        return (await r.json() as { models: Offered[] }).models.flatMap((m) => {
-          const fastTier = [...(m.additional_speed_tiers ?? []), ...(m.service_tiers ?? []).map((s) => s.id)].some((s) => s === "fast" || s === faster)
-          const known = m.visibility === "list" ? models.getModel(provider, m.slug) : undefined, levels = m.supported_reasoning_levels, effort = effortOf(m.default_reasoning_level)
-          if (!known) return []
-          const { fast, ...choice } = choices(known, { ...(levels ? { efforts: effortsOf(levels.map((l) => l.effort)) } : {}), ...(effort ? { effort } : {}), ...(fastTier ? { fast: { costs: "plan" } } : {}) })
-          return [{ id: m.slug, name: m.display_name ?? m.slug, context: known.contextWindow, ...seesOf(known), ...cacheOf(known), ...choice, ...(fast?.costs === "plan" ? { fast } : {}) }]
-        })
+        return plan.offered(await r.json(), (id) => models.getModel(provider, id))
       } catch (e) {
         signal.throwIfAborted()
         throw e instanceof EngineError ? e : failed("")
@@ -148,15 +167,20 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
         const res = await fetch(...given)
         return res.body ? new Response(res.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(part, c) { cached.read(part); c.enqueue(part) } })), res) : res
       }
-      const m = await run(models, model, r, cached.said, { fetch: hear, onResponse: (res) => { status = res.status; until = retryAt(res.headers["retry-after"]) } })
+      const m = await run(models, model, r, cached.said, { fetch: hear, onResponse: (res) => { status = res.status; until = retryAt(res.headers["retry-after"]) }, onPayload: ({ max_output_tokens: _, ...given }) => given }) // the library counts what is left of the room, which would change with each request, and an answer needs no length here
       if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m, cached.said())
       const problem = m.errorMessage ?? "The model stopped without saying why."
-      if (problem.includes("model_not_found")) throw new EngineError("unknown-model", `Your ChatGPT plan doesn't offer ${r.model}. Choose another model.`)
+      if (problem.includes("model_not_found")) throw new EngineError("unknown-model", `Your ${name} plan doesn't offer ${r.model}. Choose another model.`)
       const later = wait(problem)
-      return later ? { ...later, ...(until === undefined ? {} : { until }) } : fail(plain(problem).replaceAll(secret, "[token]"), status ? status >= 400 && status < 500 : unreachedIn(problem), { passes: status ? status < 400 || passing(status) : !distrustedIn(problem), until }) // once it has answered, what it says about a connection isn't about ours
+      return later ? { ...later, ...(until === undefined ? {} : { until }) } : fail(plain(name, problem).replaceAll(secret, "[token]"), status ? status >= 400 && status < 500 : unreachedIn(problem), { passes: status ? status < 400 || passing(status) : !distrustedIn(problem), until }) // once it has answered, what it says about a connection isn't about ours
     },
 
     async signIn(s) {
+      if (plan.device) {
+        const given = await signInWithCode({ name, ...plan.device }, s.signal, s.open, s.withinMs)
+        await credentials.modify(provider, async () => { s.signal.throwIfAborted(); return { type: "oauth", ...given } }, { signal: s.signal })
+        return
+      }
       try {
         await models.login(provider, "oauth", {
           signal: s.signal,
@@ -171,7 +195,7 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
         }, { agentName: "Fenir", getDeviceId: () => s.host })
       } catch (e) {
         s.signal.throwIfAborted()
-        throw signInProblem(e as Error)
+        throw signInProblem(name, e as Error)
       }
     },
 
@@ -179,7 +203,7 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
       const removed = await signIns.remove(provider)
       if (removed === null) return { revoked: false }
       const c = parse(removed)
-      return { revoked: c?.type === "oauth" ? await revoke(c) : true }
+      return { revoked: c?.type === "oauth" ? await revoke(plan, c) : true }
     },
   }
 }
@@ -351,40 +375,42 @@ function fail(problem: string, refused: boolean, later: { passes: boolean; until
   throw new EngineError(refused ? "refused" : "failed", problem, undefined, later)
 }
 
-/** What OpenAI said went wrong, without the JSON it came in. */
-function plain(problem: string): string {
+/** What a plan's provider said went wrong, without the JSON it came in. */
+function plain(name: string, problem: string): string {
   const why = whyIn(problem)
-  return why === undefined ? problem : `ChatGPT answered with an error: ${why}`
+  return why === undefined ? problem : `${name} answered with an error: ${why}`
 }
 
 function wait(problem: string): Wait | undefined {
   if (problem.includes("subscription_sharing_usage_limit_exceeded")) return { wait: "plan-limit" }
   if (/subscription_sharing_(usage|user)_unavailable/.test(problem)) return { wait: "plan-unavailable" }
+  // xAI says the same when the plan is used up and when there is none.
+  if (/personal-team-blocked:spending-limit|run out of credits or need a Grok subscription/.test(problem)) return { wait: "grok-limit" }
   return undefined
 }
 
-const statusOf = (e: unknown) => Number(/request failed \((\d{3})\)/.exec((e as Error | undefined)?.message ?? "")?.[1]) || undefined
+const statusOf = (e: unknown) => Number(/ failed \((?:HTTP )?(\d{3})\)/.exec((e as Error | undefined)?.message ?? "")?.[1]) || undefined
 
 /** Pi's messages can hold the whole answer of the sign-in service, so only what is known to be safe goes on. */
-function signInProblem(e: Error): EngineError {
+function signInProblem(name: string, e: Error): EngineError {
   if (e.message.includes("is in use")) return new EngineError("port-busy", "Another program on the server is using port 1455, which a ChatGPT sign-in needs.")
   const status = statusOf(e)
   const refused = /authorization failed: ([a-z_]{1,40})$/.exec(e.message)?.[1]
-  const why = refused ? `ChatGPT refused it (${refused})`
-    : status ? `ChatGPT answered with an error (${status})`
+  const why = refused ? `${name} refused it (${refused})`
+    : status ? `${name} answered with an error (${status})`
     : /callback URL|state|authorization code|client ID/.test(e.message) ? "that isn't the address this sign-in ended at"
-    : "ChatGPT couldn't be reached or gave an unexpected answer"
+    : `${name} couldn't be reached or gave an unexpected answer`
   return new EngineError("sign-in-failed", `The sign-in didn't work: ${why}. Start again.`)
 }
 
-async function revoke(c: Extract<Credential, { type: "oauth" }>): Promise<boolean> {
+async function revoke({ issuer, device }: Plan, c: Extract<Credential, { type: "oauth" }>): Promise<boolean> {
   try {
     const signal = AbortSignal.timeout(15_000)
     const found = await fetch(`${issuer}/.well-known/openid-configuration`, { signal })
     const { revocation_endpoint: at } = (await found.json()) as { revocation_endpoint: string }
     // The token goes to the service that made it and nowhere else.
     if (new URL(at).origin !== issuer) return false
-    const body = new URLSearchParams({ token: c.refresh, token_type_hint: "refresh_token", client_id: String(c.clientId) })
+    const body = new URLSearchParams({ token: c.refresh, token_type_hint: "refresh_token", client_id: device?.client ?? String(c.clientId) })
     return (await fetch(at, { method: "POST", body, signal, redirect: "error" })).ok
   } catch {
     return false

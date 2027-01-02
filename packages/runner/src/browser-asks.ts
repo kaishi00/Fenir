@@ -1,11 +1,17 @@
 // What the server asks of a person's browsers, wherever those are: in a process of this computer, or in Fenir's app.
 import type { Browsers, JoinedBrowsers } from "@fenir/browser"
 import { NoBrowser } from "@fenir/browser/place"
-import { integer, isId, text } from "@fenir/protocol"
+import { integer, isId, parseBrowserSize, text } from "@fenir/protocol"
+import { setTimeout as pause } from "node:timers/promises"
 import { CantDo, type Doing } from "./asks.ts"
 
 /** Until `signal`, as the other end expects it. */
 const over = (signal: AbortSignal) => new Promise<void>((end) => { if (signal.aborted) end(); else signal.addEventListener("abort", () => end(), { once: true }) })
+
+/** What goes in one message, which has 8 MB. Without a rest when written in base64, so that the pieces only have to be put together. */
+const pieceBytes = 3 << 20
+/** When it is tried again after a picture didn't get to the server. */
+const againMs = 1000
 
 /** Their shapes are the server's to check. Nothing in them says whose browser it is. */
 export async function doInBrowser(b: Browsers | JoinedBrowsers, w: Record<string, unknown>, { signal, part }: Parameters<Doing>[2]): Promise<unknown> {
@@ -14,13 +20,21 @@ export async function doInBrowser(b: Browsers | JoinedBrowsers, w: Record<string
     switch (w.do) {
       case "act": {
         let told = Promise.resolve()
-        const done = await b.act(bot(), chat(), w.act as never, signal, (queued) => { told = told.then(() => part({ queued })).catch(() => {}) })
+        const done = await b.act(bot(), chat(), w.act as never, signal, (waits) => { told = told.then(() => part({ waits })).catch(() => {}) })
         await told
         return done
       }
       case "input": return await b.input(bot(), chat(), w.input as never)
+      case "size": return await b.size(bot(), chat(), parseBrowserSize(w.size))
       case "watch":
-        await b.watch(bot(), chat(), ({ jpeg, ...rest }) => part({ ...rest, ...(jpeg ? { jpeg: jpeg.toString("base64") } : {}) }), signal)
+        await b.watch(bot(), chat(), async ({ jpeg, ...rest }) => {
+          for (;;) try {
+            let from = 0, nr = 0
+            // A large one comes in pieces, the last one with everything else.
+            for (; jpeg && jpeg.length - from > pieceBytes; from += pieceBytes) await part({ piece: jpeg.toString("base64", from, from + pieceBytes), nr: nr++ })
+            return await part({ ...rest, ...(jpeg ? { jpeg: jpeg.toString("base64", from) } : {}), ...(nr ? { nr } : {}) })
+          } catch { await pause(againMs, undefined, { signal }) } // from its beginning, until nobody watches
+        }, signal)
         return await over(signal)
       case "hold": return await b.hold(bot(), chat(), signal)
       case "takeOver": case "handBack": return await b[w.do](bot(), chat(), { move: w.move === undefined ? undefined : text(w.move, "move") })
@@ -29,6 +43,7 @@ export async function doInBrowser(b: Browsers | JoinedBrowsers, w: Record<string
       case "give": return await b.give(bot(), chat(), w.file as never, integer(w.from, "from"), Buffer.from(text(w.data, "data"), "base64"))
       case "dropBot": return await b.dropBot(bot())
       case "rest": return await b.rest(bot())
+      case "cannot": return await b.cannot() ?? null
       case "kept": return await b.kept()
       default: throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")
     }

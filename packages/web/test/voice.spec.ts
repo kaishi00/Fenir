@@ -237,13 +237,12 @@ test("the owner says how much memory has to be free for more recordings at once,
   expect(h.asked).toEqual([{ keeps: null }])
 })
 
-test("with ten files in the box nothing is recorded, and it says why", { tag: "@chat.voice" }, async ({ page, open }) => {
+test("with many files in the box one can still speak", { tag: "@chat.voice" }, async ({ page, open }) => {
   await hears(page, await open("files", inChat))
-  await page.locator("input[type=file]").setInputFiles(Array.from({ length: 10 }, (_, i) => ({ name: `${i}.txt`, mimeType: "text/plain", buffer: Buffer.from("a") })))
-  await expect(added(page).getByRole("listitem")).toHaveCount(10)
+  await page.locator("input[type=file]").setInputFiles(Array.from({ length: 30 }, (_, i) => ({ name: `${i}.txt`, mimeType: "text/plain", buffer: Buffer.from("a") })))
+  await expect(added(page).getByRole("listitem")).toHaveCount(30)
   await button(page, "Speak a message").click()
-  await expect(problem(page)).toContainText("A message can have up to 10 files")
-  await expect(page.getByRole("group", { name: "Voice message" })).toHaveCount(0)
+  await expect(page.getByRole("group", { name: "Voice message" })).toBeVisible()
 })
 
 test("one that couldn’t be written out can be heard as another language", { tag: "@file.heard" }, async ({ page, open }) => {

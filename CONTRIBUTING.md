@@ -191,6 +191,11 @@ reader's rules, on a narrow screen and with large text. The first time,
     pnpm test:web       # the app in a browser, against recorded answers
     pnpm test:joined    # e2e/: the real server and the real app together
 
+People can make the whole app larger, which is CSS's zoom on the page. What a browser tells of a place on the
+screen is then no longer in the app's pixels, so a rect, the pointer and the window go through `rectOf`, `pointOf`
+and `room` in `src/look/size.ts`, and a style divides `vw` and `vh` by `var(--zoom)`.
+What is only for a narrow window goes in `:where([data-phone])`, not in a media query. A test finds what doesn't.
+
 The app for computers is in `packages/desktop`. It shows the same pages, in Electron, whose program a plain
 install leaves out because it is 100 MB. To get it, run the app and test it against a real server:
 

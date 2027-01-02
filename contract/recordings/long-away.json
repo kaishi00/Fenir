@@ -65,7 +65,7 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
+      "browser": true,
       "commands": "contained",
       "administers": false
      }
@@ -660,6 +660,30 @@
       "kind": "changed",
       "what": "repositories"
      }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "machines"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "away"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "handing"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "events"
+     }
     }
    ]
   },
@@ -686,7 +710,7 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
+      "browser": true,
       "commands": "contained",
       "administers": false
      }

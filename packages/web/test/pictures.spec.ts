@@ -69,6 +69,32 @@ test("a photo is cut as one wants it, and shows at once wherever the bot does", 
   await expect.poll(() => s.removed).toBe(1)
 })
 
+test("a picture moves with its frame while its bot is busy, in the header, the list and under the answer, and keeps its place in a header that got small", { tag: "@bot.picture" }, async ({ page, open }, { project }) => {
+  const server = await open("own-bots", kiko)
+  await start(page)
+  await pick(page, photo())
+  await button(page, "Use it").click()
+  await expect(face(page).locator("img")).toBeVisible()
+  if (project.name === "phone") await page.goBack()
+  const header = page.locator(".top-face .own-picture")
+  await expect(header).toBeVisible()
+  const box = async () => { const b = (await header.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2, b.width].map(Math.round) }, small = async (on: boolean) => { await page.locator(".page").filter({ visible: true }).evaluate((e, on) => e.toggleAttribute("data-down", on), on); await page.waitForTimeout(400) }
+  const large = await box()
+  await small(true)
+  const [x, y, wide] = await box()
+  expect(wide).toBeLessThan(large[2]!)
+  expect(x).toBeLessThan(large[0]!)
+  await small(false)
+  const chat = await page.evaluate(async () => (await (await fetch("/v1/chats")).json()).chats.find((c: any) => c.id === "chat-2"))
+  server.tell({ kind: "message", message: { id: "busy", n: 1e6 + 5, chat: "chat-2", from: "model", model: { account: "stand-in", model: "stand-in" }, text: "", state: "writing", created: Date.now() } } as never, { kind: "chat", chat: { ...chat, n: 1e6 + 6, doing: "thinking" } } as never)
+  const busy = page.locator(".own-picture[data-does=thinking]").filter({ visible: true })
+  await expect(busy).toHaveCount(project.name === "phone" ? 2 : 3)
+  for (const one of await busy.all()) expect(await one.evaluate((e) => [getComputedStyle(e).animationName, e.firstElementChild!.getAnimations().length, getComputedStyle(e.firstElementChild!).transform])).toEqual(["face-nod", 0, "none"])
+  await small(true)
+  await expect.poll(async () => { const [x2, y2] = await box(); return Math.abs(x2! - x!) + Math.abs(y2! - y!) }).toBeLessThanOrEqual(2) // it turns around its own middle
+  await small(false)
+})
+
 test("dragging moves the picture along, and never past its end", { tag: "@bot.picture" }, async ({ page, open }) => {
   await open("own-bots", kiko)
   await start(page)

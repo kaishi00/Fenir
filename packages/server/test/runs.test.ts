@@ -79,7 +79,8 @@ describe("a scheduled task", { tags: ["schedule.run"] }, () => {
     assert.equal(asked(), before)
     assert.equal(before, 4, "one request for each run")
     assert.deepEqual((await inbox()).map((x) => x.chat.title), ["inbox"])
-    assert.deepEqual([(await fenir(chat)).map((m) => m.text), (await fenir(home)).map((m) => m.text)], [["From chat"], ["From bot-chat"]])
+    const results = (m: Awaited<ReturnType<typeof fenir>>) => m.map((x) => [x.text, x.card?.kind === "task" && x.card.result])
+    assert.deepEqual([results(await fenir(chat)), results(await fenir(home))], [[["From chat", true]], [["From bot-chat", true]]])
     const quiet = (await a.ok(ana, "GET", `/v1/chats/${await run(ids.history!)}`)).chat
     assert.equal(quiet.read, quiet.answered, "only in its history, so it isn't news")
   })
@@ -205,6 +206,34 @@ describe("a scheduled task under way", { tags: ["schedule.run"] }, () => {
     assert.match((await fenir(last)).at(-1)!.text, /^It failed, so it is paused/)
     for (const no of [{}, { fails: 0 }, { fails: "many" }]) assert.equal((await a.call(ana, "PUT", "/v1/schedules/fails", no)).status, 400)
     assert.deepEqual([await fails(), await fails(other)], [1, 3])
+  })
+
+  test("what comes up while one is still going is done once after it, and never beside it", async (t) => {
+    const gate = Promise.withResolvers<void>(), { set, run, one, clock, calls } = await setup(t, { wait: () => gate.promise }), id = await set("use note 1 it // say Done")
+    clock.now = first
+    await until("the first to be at it", () => calls.length === 1)
+    for (const n of [1, 2]) { clock.now = first + n * day; await until("the next to come up", async () => (await one(id)).comings[0]!.due === first + n * day) }
+    assert.deepEqual([calls.length, (await one(id)).comings[0]!.waits], [1, true])
+    gate.resolve()
+    await run(id)
+    await run(id, first + 2 * day)
+    await pause(100)
+    assert.deepEqual([calls.length, (await one(id)).comings.map((c) => [c.due, c.state, c.more])], [2, [[first + 2 * day, "came", 1], [first, "came", 0]]])
+  })
+
+  for (const [how, body, stays] of [["other words", { words: "Water the herbs" }, true], ["another time", { at: "2027-01-07T18:00" }, false], ["leaving out what came up meanwhile", { missed: "skip" }, false]] as const) test(`one that waits is ${stays ? "still done" : "left out"} after a change to ${how}`, async (t) => {
+    const gate = Promise.withResolvers<void>(), { set, run, one, clock, calls, a, ana } = await setup(t, { wait: () => gate.promise }), id = await set("use note 1 it // say Done")
+    clock.now = first
+    await until("the first to be at it", () => calls.length === 1)
+    clock.now = first + day
+    await until("the next to come up", async () => (await one(id)).comings[0]!.waits === true)
+    await a.ok(ana, "PATCH", `/v1/schedules/${id}`, body)
+    assert.equal((await one(id)).comings[0]!.waits, stays || undefined)
+    gate.resolve()
+    await run(id)
+    if (stays) await run(id, first + day)
+    await pause(100)
+    assert.equal((await one(id)).comings[0]!.state, stays ? "came" : "skipped")
   })
 
   test("the person can have it done now, which moves none of its times", async (t) => {
@@ -639,6 +668,22 @@ describe("setting a scheduled task", { tags: ["schedule.run", "remind.consent"] 
     await a.ok(ana, "DELETE", `/v1/bots/${bot}/memory/${memory.id}`)
     assert.deepEqual(a.db(ana).prepare("SELECT schedule FROM schedule_forgets").all().map((s) => s.schedule).sort(), [named, acts].sort())
     assert.ok(!JSON.stringify((await one(other)).schedule).includes("olonoscopy"))
+  })
+
+  test("what a result was to be used for is forgotten with it, also after the scheduled task was changed", async (t) => {
+    const { a, ana, clock, home, set, run, one } = await setup(t), id = await set("say 🦊 Done", { act: "say Prepare the colonoscopy" })
+    clock.now = first
+    await run(id)
+    await until("the bot to act", async () => (await a.messages(ana, home)).at(-1)!.text === "Prepare the colonoscopy")
+    const { job, bot } = (await one(id)).schedule, told = async () => { await a.send(ana, home, "say Hello"); await a.answered(ana, home); return JSON.stringify(a.ai.asked.at(-1)!.messages) }
+    await a.ok(ana, "PATCH", `/v1/schedules/${id}`, { job: { ...job, title: " Morning report ", act: " say Good morning " } })
+    assert.deepEqual((await one(id)).schedule.job, { ...job, title: "Morning report", act: "say Good morning" })
+    assert.match(await told(), /colonoscopy/)
+    const { memory } = await a.ok(ana, "POST", `/v1/bots/${bot}/memory`, { id: randomUUID(), text: "Colonoscopy" })
+    await a.ok(ana, "DELETE", `/v1/bots/${bot}/memory/${memory.id}`)
+    const after = await told()
+    assert.ok(!/colonoscopy|Done|🦊/.test(after), after)
+    assert.match(after, /do this with it: \[removed by the person, so do nothing\]/)
   })
 
   test("what was forgotten starts no task any more", async (t) => {

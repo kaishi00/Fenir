@@ -90,6 +90,35 @@ export const behaviors: Record<string, Behavior> = {
   "account.end-session": {
     promise: "A device that is signed out loses access at once, from any other device.",
   },
+  "admin.access": {
+    promise: "A bot that may administer Fenir can say how Fenir is reached, try the owner's own address, and name what is in the way. It changes that only once the person said yes to exactly the change.",
+  },
+  "home.open": {
+    promise: "A browser at home opens Fenir at the address of its computer, with nothing set up first. From outside the home, that address answers nobody.",
+    real: ["Phone"],
+    open: "No real phone or second computer has opened it yet.",
+  },
+  "home.https": {
+    promise: "The owner can let browsers in only over HTTPS. Fenir's own computer and its app still get in.",
+  },
+  "away.reach": {
+    promise: "A phone reaches Fenir from anywhere, the way the owner chose: through a relay, without one, at an address of their own, or not at all.",
+    real: ["Phone"],
+    open: "The app can't yet, and Fenir's own relay isn't there. No real phone has tried it.",
+  },
+  "away.keys": {
+    promise: "From outside, only a phone that someone signed in on gets further than signing in, and what was copied from it opens nothing from another phone.",
+  },
+  "away.found": {
+    promise: "The app finds a Fenir on the same network by itself, also one that nobody has set up yet.",
+    real: ["Phone"],
+    open: "The phone app doesn't look for it yet.",
+  },
+  "away.scan": {
+    promise: "A phone that scans an invitation or a set-up code knows which Fenir it is for and how to get there, wherever it is.",
+    real: ["Phone"],
+    open: "The phone app can't read them yet.",
+  },
   "chat.reply": {
     promise: "Fenir answers what a person writes, one after the other, and they can stop an answer and keep what is there.",
     joined: true,
@@ -181,11 +210,14 @@ export const behaviors: Record<string, Behavior> = {
   "schedule.quiet": {
     promise: "A scheduled task that is to tell only what is new knows what it said last. When there is nothing to tell, the person doesn't hear of it, and one that is to tell once ends after it did.",
   },
+  "schedule.check": {
+    promise: "A check runs a command at set times without a model. When all is well nobody hears of it. What it found reaches the person once, until it is something else, and a bot looks into it only if they wanted that. It runs once for each time, also over a restart, and one that couldn't run says so. It takes as long as it needs, unless someone set a limit for it. While it runs the person sees for how long and can stop it, hears once if it takes much longer than usual, and times that come meanwhile are left out and shown.",
+  },
   "schedule.act": {
     promise: "Nobody but the person decides that a bot acts on what came of a scheduled task. Without that no model is asked, and a bot that acts does it once and treats the result as information. For what was agreed it sets, changes and cancels further schedules without asking, never the same one twice, and looks that keep finding the same wait longer in between.",
   },
   "task.run": {
-    promise: "A bot does long work in a task of its own, several of a person's at once, and what comes of it arrives in the chat that it belongs to, once: done, partly done with what is missing, or what it needs from them.",
+    promise: "A bot does long work in a task of its own, several of a person's at once, and the chat that it belongs to has one line for it, which opens it: done, partly done, or what it needs from them. Its report stays in the task.",
   },
   "task.steer": {
     promise: "A person looks at a task at any time, writes to it, which counts from its next step on, and stops it. One that has ended goes on when they write to it, and one that was stopped only when they write to it or ask for exactly that, never by itself or because of what a bot read.",
@@ -197,13 +229,13 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person can also start a task themselves. They say how many of all of theirs run at once and how many tokens they may use, or that there is no limit. The others wait for their turn, however many there are.",
   },
   "task.together": {
-    promise: "When a bot starts several tasks for one thing, it answers once when all of them have ended, with what each came to and what is missing. One that needs the person keeps the others' answer waiting until they answer or go on without it.",
+    promise: "When a bot starts tasks, it answers once when all of them have ended, and says what came of them and what is missing. One that needs the person keeps the others' answer waiting until they answer or go on without it.",
   },
   "task.order": {
-    promise: "A task can wait for others and begins with what came of them. If one of them isn't done, it says so or goes on with what there is, as was said before. Tasks never wait for each other in a circle.",
+    promise: "A task can wait for others and begins with what came of them. If one of them isn't done, it goes on with what there is, if that was said before. Otherwise it is blocked: it says by what, and whether it can begin by now, its bot hears once that it can, and it begins when the bot or the person wants that, with the newest of what it needed. Tasks never wait for each other in a circle.",
   },
   "task.tell": {
-    promise: "Tasks for one thing tell each other what they find, and the bot hears of what was found about work that was finished by then. That never counts as the person's words, a permission or an order.",
+    promise: "Tasks for one thing tell each other what they find, and the bot hears of what was found about work that was finished by then. One that someone writes to hears first what the others have done, so nothing is done twice. That never counts as the person's words, a permission or an order.",
   },
   "task.ask": {
     promise: "A task can ask another one and waits for the answer. One whose own work doesn't go on, since it is finished or waits, answers without changing anything.",
@@ -220,6 +252,18 @@ export const behaviors: Record<string, Behavior> = {
   "task.long": {
     promise: "A task can go on for as long as its tokens last, and what the person wrote to it stays word for word.",
   },
+  "event.wake": {
+    promise: "A task or a bot can wait for something outside of Fenir, such as the checks of a pull request or a review. No model is asked anything until it has happened. Then it goes on once, however often and by however many ways that is told, and nothing that it doesn't wait for wakes it.",
+  },
+  "event.recover": {
+    promise: "What is waited for outlasts a stop of the server. What happened meanwhile is found if Fenir can look it up, and what had arrived isn't lost or answered twice.",
+  },
+  "event.end": {
+    promise: "No wait lasts for ever: when its time is over, the bot is told how things stand and goes on. The person can have it go on sooner, and a task that is stopped or deleted is never woken.",
+  },
+  "event.rights": {
+    promise: "What comes from outside reaches only the person whose address it was sent to, has to be signed where that was agreed, and allows nothing. A bot wakes with what it may do now, not with what it might do when it began to wait.",
+  },
   "work.loops": {
     promise: "Work goes on for as many steps and rounds as it needs while they bring something new. A bot that only repeats itself is told, isn't let do it again, and then says what is in its way and what it needs from the person.",
   },
@@ -233,6 +277,9 @@ export const behaviors: Record<string, Behavior> = {
   "bot.hand-over": {
     promise: "A bot can hand work to another of the same person's bots, which may then do only what both may, unless the person allowed more. It gets what the first one named and nothing else of it.",
   },
+  "bot.exceptions": {
+    promise: "Everything that a person lets one of their bots do only in work from another one is in one place, where they add to it and take it back. Their other devices show a change at once.",
+  },
   "bot.picture": {
     promise: "A person gives a bot a picture of their own: a photo, a GIF or a part of a video. It shows wherever the bot's face does, on all their devices, and never holds up a chat.",
     joined: true,
@@ -240,6 +287,9 @@ export const behaviors: Record<string, Behavior> = {
   "bot.make": {
     promise: "A person makes, changes and deletes their own bots. A change counts from the next message, and everything of a deleted bot is gone.",
     joined: true,
+  },
+  "bot.order": {
+    promise: "A person puts their bots in the order they want, by dragging, by touch or by keyboard, and all of their devices show them that way. A new one comes last, and nobody else's change.",
   },
   "bot.texts": {
     promise: "What a person writes for a bot or about themselves can be as long as they want, and nothing of it is cut off. The app says what it adds to every message, and warns when it leaves the model too little room.",
@@ -311,6 +361,9 @@ export const behaviors: Record<string, Behavior> = {
   "app.colors": {
     promise: "Each person picks the colors they see, and the words stay readable in all of them.",
   },
+  "app.size": {
+    promise: "Each person picks on each device how large everything is, how large the words are and how wide a chat gets, which by itself follows its window until lines would be hard to read. What doesn't fit in a window is only as large as it can be there.",
+  },
   "app.language": {
     promise: "Fenir is in the language of the device or the one chosen there, with its plurals, dates and numbers, turned around where people read from the right, and a text that isn't translated is in English.",
   },
@@ -344,6 +397,11 @@ export const behaviors: Record<string, Behavior> = {
   "chatgpt.sign-in": {
     promise: "A person signs in to their own ChatGPT plan from a computer or a phone, and it still answers hours later.",
     real: ["Server"],
+  },
+  "grok.sign-in": {
+    promise: "A person signs in to their own Grok plan on xAI's page, from a computer or a phone, and only their own chats use it. The owner can turn that off for everyone else.",
+    real: ["Server"],
+    open: "xAI's real sign-in service gave a page and a code to sign in with. Nobody has signed in with a real plan yet (`scripts/stage2/run-all.ts grok` tries one), so which models it offers and what it says at its limit rest on xAI's documentation and the library.",
   },
   "claude.sign-in": {
     promise: "A person signs in to their own Claude plan in Claude Code on Fenir's computer, once the owner allows it, and only their own chats use it.",
@@ -418,7 +476,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A command that takes long holds up nobody: the bot hears that it still runs, can do something else, and comes back to it. Whoever stops the answer or the task stops it too, and a task isn't done while one runs.",
   },
   "commands.restart": {
-    promise: "When the server stops, a bot's commands go on and it can find each of them again. A question about one still waits, and a yes runs it once.",
+    promise: "When the server stops, a bot's commands go on and it can find each of them again. Where that ended its wait, it and the person are told so, and never that the command failed. A question about one still waits, and a yes runs it once.",
     joined: true,
   },
   "commands.see": {
@@ -475,7 +533,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Something planted in a copy, such as a hook, a setting or a program, never runs outside the box.",
   },
   "code.good": {
-    promise: "A person sees what a task changed file by file, and \"Looks good\" brings exactly that into their repository, once, without losing what they had there. Whoever may not do that can download it.",
+    promise: "A person sees what a task changed file by file, and \"Looks good\" brings exactly that into their repository, once, without losing what they had there. It names other tasks whose changes come along. Whoever may not do that can download it.",
     joined: true,
   },
   "code.push": {
@@ -501,6 +559,34 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Once a skill is changed, turned off or deleted, no request holds the old text any more, and the chat still shows what was said.",
     joined: true,
   },
+  "machine.add": {
+    promise: "The owner adds another machine by its address. They see who answers there, and get a line that lets Fenir in if none of their own keys does. No key ever leaves Fenir's computer.",
+    open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
+    joined: true,
+  },
+  "machine.owner": {
+    promise: "Only the owner's bots can use other machines. A member or guest hears of none, and nothing that they or their bots send reaches one.",
+    open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
+  },
+  "machine.ask": {
+    promise: "A bot asks before each command on another machine until the person answers \"always on this machine\", unless it may do everything without asking. That ends when the machine is removed.",
+    open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
+    joined: true,
+  },
+  "machine.here": {
+    promise: "Fenir's own computer can be one of the owner's machines, with any account that lets Fenir in. Only bots that may run commands outside the box there can use it, and one that is put back in the box loses it at once.",
+    open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
+  },
+  "machine.lost": {
+    promise: "A command on another machine goes on when the connection is lost or Fenir starts anew. It runs once, and its result is picked up. One for a machine that is away begins once it is back, and a stop goes there then too. When that can't be known, nobody runs it again without the person.",
+    open: "Tested with an SSH server on the same computer. It hasn't been tried with another machine yet.",
+    real: ["Server"],
+    joined: true,
+  },
+  "machine.identity": {
+    promise: "A machine that shows another identity than when it was added gets no command until the person confirms the new one.",
+    open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
+  },
   "browser.box": {
     promise: "A bot's browser reaches the web only through Fenir's filter, never the home, another person's or bot's profile, or the computer's files. Where that can't be kept, there is no browser.",
     real: ["Linux", "Mac", "Windows"],
@@ -524,13 +610,21 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "browser.turns": {
-    promise: "Two browsers run at once for everyone who shares Fenir's computer. The next one gets its turn once one has rested for a minute, and whoever waits sees why.",
+    promise: "As many of the bots' browsers run at once on Fenir's computer as fit into its memory, or as the owner says. The next one gets its turn once one has rested for a minute, and whoever waits sees why.",
   },
   "browser.takeover": {
     promise: "A person watches a bot's browser and takes it over at once. Nothing the bot had planned happens afterwards: it sees the page as it is then, and decides anew.",
     real: ["Phone"],
     joined: true,
     open: "Tested in a phone's size. It hasn't been tried on a real phone yet.",
+  },
+  "browser.sharp": {
+    promise: "A bot's browser is as large as its place beside the chat and as sharp as the screen, and follows when that changes. On a slow connection it is rougher while the page moves, and sharp again once it rests.",
+    joined: true,
+    open: "Tested on Linux, the only system where Fenir's own computer has a browser for bots. In the app a page is a real one, which has its size and sharpness by itself.",
+  },
+  "browser.waits": {
+    promise: "A bot that needs its person in the browser, or whose browser they have, waits for as long as it takes and holds up no other task. It goes on when they are done, or without it when they say so, and never by itself while they sign in.",
   },
   "browser.app": {
     promise: "In Fenir's app a bot's browser is made of real pages beside the chat, which both use, also with the window closed. Each bot's is in one place at a time, and never moves while the bot is in the middle of something.",

@@ -473,7 +473,7 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     const inTask = () => h.a.ai.asked.find((r) => r.tools.some((x) => x.name === "end_task"))
     await until("the task", () => inTask() !== undefined)
     assert.ok(inTask()!.tools.some((x) => x.name === "hear_recording"))
-    await until("its end", async () => (await h.a.messages(h.ana, h.chat)).at(-1)?.from === "fenir")
+    await until("what the bot says of it", async () => (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model" && m.state === "done").length === 2)
     // As if the bot had downloaded it.
     const answer = db.prepare("SELECT id FROM messages WHERE chat = ? AND sender = 'model' ORDER BY created LIMIT 1").get(h.chat)!.id as string
     db.prepare("DELETE FROM message_files").run()

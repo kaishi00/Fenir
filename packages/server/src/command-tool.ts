@@ -6,7 +6,7 @@
 // it is known whether one was started, and none is ever started twice.
 import { randomUUID } from "node:crypto"
 import { hasPublicName, isPublic } from "@fenir/home"
-import type { Bot, Command, Did, Outcome } from "@fenir/protocol"
+import type { Bot, Command, Did, MachineAt, Outcome } from "@fenir/protocol"
 import type { Tool } from "./answers.ts"
 import { askPerson, closing, type Approvals, type Later, type Question, type Said } from "./approvals.ts"
 import { addDid, type Chats } from "./chats.ts"
@@ -20,11 +20,14 @@ import { transaction, type Access, type Db, type Server } from "./storage.ts"
 import type { Tasks } from "./tasks.ts"
 import type { Work } from "./code/work.ts"
 import { carriesIn } from "./web/carries.ts"
+import type { Machines } from "./machines.ts"
+import { came } from "./loops.ts"
 import { mayUseWeb, writingIn } from "./web/pages.ts"
+import { commandOf, cutSays, withCode } from "./waited.ts"
 
 export type Level = Bot["commands"]
-/** What is sent once it may run. `id`: the command's own from the beginning, so that it is never started twice. `asked`: those of its sites that the person is asked about. */
-type Order = { id: string; level: Level; command: string; hosts: string[]; web?: true; asked?: string[]; minutes: number }
+/** What is sent once it may run. `machine`: another one of the owner's that it runs on. `id`: the command's own from the beginning, so that it is never started twice. `asked`: those of its sites that the person is asked about. */
+type Order = { id: string; level: Level; command: string; hosts: string[]; web?: true; asked?: string[]; minutes: number; machine?: { id: string; name: string } }
 /** A command that nobody knows the end of, and what it would be once more. */
 type Doubt = { of: string; again: Order }
 
@@ -43,6 +46,7 @@ const lostBy: Record<Extract<Outcome, { kind: "unknown" }>["why"], string> = {
   "stop-unconfirmed": "it was to be stopped, and nobody saw it end",
   shutdown: "the computer was turned off meanwhile",
   "computer-removed": "the computer was removed from Fenir",
+  "machine-lost": "the connection to that machine was lost, or it started anew meanwhile",
 }
 
 type Own = Pick<Pairing, "handed">
@@ -59,6 +63,7 @@ export function reachOf(mayWeb: boolean, level: Level, sites: unknown[], carries
   return !carries && mayWeb ? { hosts: hosts.filter((h) => !hasPublicName(h) && !isPublic(h)), web: true } : { hosts }
 }
 const heldBack = (hosts: string[]) => `It reached ${hosts.length ? `only ${hosts.join(", ")}` : "no site"}, because it has something from your memories or the person's files in it, and you read something here that others wrote, which may want that. If it has to go to a site, name that in "sites", and the person is asked.`
+export const whyBoxed = (own: Own): string | undefined => (oneAccount(own) ? onlyBoxed : undefined)
 /** What a person can allow their bots here. `why`: why it isn't more, for the owner. */
 export function mayRun(server: Server, commands: Pick<Commands, "platform">, own: Own, a: Access): { levels: Level[]; why?: string } {
   if (commands.platform(a) === undefined) return { levels: [] }
@@ -85,17 +90,25 @@ export const levelsIn = (server: Server, chats: Chats, own: Own) => (a: Access, 
 export const narrowest = (all: Level[]): Level => (["off", "contained", "ask", "trusted"] as const).find((l) => all.includes(l)) ?? "off"
 
 /** `work`: the repository that a task works in, whose copy has to be there first. */
-export function commandTool(server: Server, chats: Chats, commands: Commands, levels: (a: Access, chat: string) => Level[], approvals: Approvals, tasks: Tasks, long: () => Pick<Long, "shortened">, work: () => Pick<Work, "of" | "ready" | "sites">, o: { atFirstMs?: number; files?: { fetch: Jobs["fetch"]; got: Kept["got"] } } = {}): Tool {
+export function commandTool(server: Server, chats: Chats, commands: Commands, levels: (a: Access, chat: string) => Level[], approvals: Approvals, tasks: Tasks, long: () => Pick<Long, "shortened">, work: () => Pick<Work, "of" | "ready" | "sites">, machines: Pick<Machines, "names" | "namesBoxed" | "named" | "has">, o: { atFirstMs?: number; files?: { fetch: Jobs["fetch"]; got: Kept["got"] } } = {}): Tool {
   const levelOf = (a: Access, chat: string) => narrowest(levels(a, chat))
   /** Whether each command needs a yes. Also in the box, if that is what one of two bots may use and the other one has to ask. */
   const mustAsk = (a: Access, chat: string): boolean => levels(a, chat).includes("ask")
+  /** Fenir's own computer can be one of them. A command there isn't in the box, so a bot that stays in it has no use of that one. */
+  function farOf(a: Access, m: { name: string; id: string }, level: Level): MachineAt {
+    const { at, here } = machines.named(a, m.name, m.id)
+    if (here && level !== "ask" && level !== "trusted") throw new Refused(`${at.name} is the computer that Fenir runs on, and this bot's commands stay in a box there. SSH is no way around that. The person can change it in the bot's profile, if Fenir was installed with its own account.`)
+    return at
+  }
   const sent = (a: Access, chat: string, x: Order): Omit<Command, "id" | "space"> => ({
     job: chat, command: x.command, shell: commands.platform(a) === "win32" ? "powershell" : "bash",
     level: x.level === "contained" ? "contained" : "trusted", hosts: x.hosts, ...(x.web ? { web: true as const } : {}), timeoutMs: x.minutes * minute,
+    // There is no box there, and nobody but the owner's bots gets this far (limits.ts).
+    ...(x.machine ? { shell: "bash", level: "trusted", hosts: [], machine: farOf(a, x.machine, x.level) } : {}),
   })
   /** Saves it, and shows it. Throws if the person changed their mind about the bot since it was asked for. `seen`: they said yes to the command itself, not only to its sites. */
   function start(a: Access, chat: string, message: string, part: number, x: Order, seen: boolean): void {
-    if (levelOf(a, chat) !== x.level || (!seen && mustAsk(a, chat))) throw new Refused("What this bot may do with commands was changed meanwhile, so this didn't run.")
+    if (x.level === "off" || levelOf(a, chat) !== x.level || (!seen && mustAsk(a, chat))) throw new Refused("What this bot may do with commands was changed meanwhile, so this didn't run.")
     const db = chats.open(a), own = x.hosts.length ? work().sites(a, chat) : [], back = x.hosts.filter((h) => !own.includes(h) && !x.asked?.includes(h) && !approvals.allowed(a, chat, "site", h))
     if (back.length) throw new Refused(`The person took back that it may reach ${back.join(", ")}, so this didn't run.`)
     if (x.web && !mayUseWeb(db, chat)) throw new Refused("The person turned the web off for this bot meanwhile, so this didn't run.")
@@ -113,9 +126,9 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
     if (!row) return undefined
     const c = JSON.parse(row.command as string) as Command & { command: string | null }, v = commands.view(a, id), end = v.outcome
     return {
-      kind: "command", id, text: c.command, boxed: c.level === "contained", sites: c.hosts, ...(c.web ? { web: true as const } : {}), state: end?.kind ?? (v.state === "running" ? "running" : "waiting"),
-      code: end?.kind === "ended" ? end.exitCode : null, output: v.output ?? null, ...(v.whole === "lost" || v.whole === "saved" ? { rest: v.whole } : {}),
-      why: end?.kind === "refused" ? end.why : end?.kind === "stopped" && end.by === "timeout" ? `It ran longer than the ${Math.round(c.timeoutMs / minute)} minutes it had.` : end?.kind === "stopped" && end.by === "disk" ? "There was no room left for its files. Its output says how to make some." : end?.kind === "unknown" ? `Nobody knows how it ended, because ${lostBy[end.why]}.` : v.waiting ?? null,
+      kind: "command", id, text: c.command, ...(c.machine ? { machine: c.machine.name } : {}), boxed: c.level === "contained", sites: c.hosts, ...(c.web ? { web: true as const } : {}), state: end?.kind ?? (v.state === "running" ? "running" : "waiting"),
+      code: end?.kind === "ended" ? end.exitCode : null, output: v.output ?? null, ...(v.whole === "lost" || v.whole === "saved" ? { rest: v.whole } : {}), ...(v.stopping ? { stopping: true as const } : {}),
+      why: end?.kind === "refused" ? end.why : end?.kind === "stopped" && end.by === "timeout" ? `It ran longer than the ${Math.round(c.timeoutMs! / minute)} minutes it had.` : end?.kind === "stopped" && end.by === "disk" ? "There was no room left for its files. Its output says how to make some." : end?.kind === "unknown" ? `Nobody knows how it ended, because ${lostBy[end.why]}.` : v.waiting ?? null,
     }
   })
 
@@ -124,13 +137,19 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
   const give = (db: Db, message: string, part: number, text: string, failed: boolean) => db.prepare("UPDATE parts SET result = ?, failed = ? WHERE message = ? AND nr = ? AND result IS NULL").run(text, Number(failed), message, part)
 
   // The server stopped in the middle of a call. What was started is saved, so nobody has to guess.
-  chats.onOpen((db) => {
-    for (const p of db.prepare("SELECT message, nr FROM parts WHERE name = 'run' AND call IS NOT NULL AND result IS NULL").all() as { message: string; nr: number }[]) {
+  chats.onOpen((db) => transaction(db, () => {
+    for (const p of db.prepare("SELECT message, nr, input, started FROM parts WHERE name = 'run' AND call IS NOT NULL AND result IS NULL").all() as { message: string; nr: number; input: string; started: number | null }[]) {
       if (db.prepare("SELECT 1 FROM approvals WHERE message = ? AND part = ? AND answer IS NULL AND later IS NOT NULL").get(p.message, p.nr)) continue
-      const c = db.prepare("SELECT id FROM commands WHERE message = ? AND part = ? ORDER BY created DESC, rowid DESC LIMIT 1").get(p.message, p.nr)
-      give(db, p.message, p.nr, c ? `Fenir was restarted. The command goes on by itself. To see how it went, call this with the code ${codeOf(c.id as string)}.` : "Fenir was restarted, and this call started nothing.", !c)
+      // Of several at once, those after the one that it was at did nothing, and a stop among them stopped nothing.
+      if (p.started === null) { give(db, p.message, p.nr, "Fenir was restarted before this ran, so it did nothing. Call it again if you still need it.", true); continue }
+      const c = commandOf(db, p.message, p.nr, p.input)
+      give(db, p.message, p.nr, c ? cutSays(c, codeOf(c.id)) : "Fenir was restarted, and this call started nothing.", !c)
+      if (!c) continue
+      db.prepare("UPDATE parts SET cut = 1 WHERE message = ? AND nr = ?").run(p.message, p.nr)
+      // It didn't lead nowhere, and isn't in doubt. Otherwise a few restarts would keep the bot from waiting on.
+      db.prepare("UPDATE step_counts SET came = ?2, failed = 0 WHERE message = ?1 AND came IS NULL AND nr = (SELECT max(nr) FROM step_counts WHERE message = ?1)").run({ 1: p.message, 2: came.waits })
     }
-  })
+  }))
 
   const yes = (said: Said) => said === "once" || said === "chat" || said === "always"
   const no: Record<"declined" | "withdrawn", string> = {
@@ -155,7 +174,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
     if (said !== "withdrawn" || task) tasks.goesOn(db, r.chat)
     return () => { if (said !== "withdrawn") tasks.next(a) }
   }
-  for (const kind of ["command", "site"] as const) approvals.late(kind, (a, db, r, said) => afterRestart(a, db, r, said, (JSON.parse(r.later!) as Later).what as Order, no[said === "withdrawn" ? said : "declined"]))
+  for (const kind of ["command", "site", "machine"] as const) approvals.late(kind, (a, db, r, said) => afterRestart(a, db, r, said, (JSON.parse(r.later!) as Later).what as Order, no[said === "withdrawn" ? said : "declined"]))
   approvals.late("doubt", (a, db, r, said) => afterRestart(a, db, r, said, ((JSON.parse(r.later!) as Later).what as Doubt).again, toDoubt(said)))
   tasks.onStop((a, chat) => { approvals.withdraw(a, chat); for (const id of commands.open(a, chat)) commands.requestStop(a, id) })
 
@@ -171,7 +190,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
   /** What a model gets of a command that ended, or still runs. */
   async function told(a: Access, chat: string, id: string, v: View, wait: (enough: (v: View) => boolean, ms: number) => Promise<View>, news?: AbortSignal): Promise<{ text: string; failed?: true }> {
     const code = codeOf(id), end = v.outcome, c = JSON.parse(chats.open(a).prepare("SELECT command FROM commands WHERE id = ?").get(id)!.command as string) as Command, boxed = c.level === "contained"
-    if (!end) return { text: `${v.waiting ? `It hasn't ended. ${v.waiting}` : v.state === "running" ? "It still runs." : "It is about to start."} Its code is ${code}. Call this with the code to wait for it, or to stop it. ${news?.reason === "asked" ? "Another task asks you something. Answer that first. The command goes on." : news?.aborted ? "Something new was said to you meanwhile. End your answer now, so that you can read it. The command goes on." : "Until then you can do something else."}` }
+    if (!end) return { text: `${v.waiting ? `It hasn't ended. ${v.waiting}` : v.state === "running" ? "It still runs." : "It is about to start."} Its code is ${code}. Call this with the code to wait for it, or to stop it. ${news?.reason === "asked" ? "Another task asks you something. Answer that first. The command goes on." : news?.aborted ? "Something new was said to you meanwhile. End your answer now, so that you can read it. The command goes on." : v.waiting ? "Don't run it again meanwhile. This one goes on or begins by itself once that is over, and you can do something else until then." : "Until then you can do something else."}` }
     if (end.kind === "refused") return { text: `It didn't run. ${end.why}`, failed: true }
     const how = (boxed && !c.web && c.command && mayUseWeb(chats.open(a), chat) && carriesIn(chats.open(a), chat, c.command) ? `${heldBack(c.hosts)}\n` : "") + (end.kind === "ended" ? `exit ${end.exitCode}` : end.kind === "stopped" ? (end.by === "timeout" ? "Stopped, because its time was over. What it had done stays." : end.by === "disk" ? "Stopped, because there was no room left for its files. What it had done stays." : "Stopped. What it had done stays.")
       : `Nobody knows how it ended, because ${lostBy[end.why]}.${!boxed ? "" : c.web || c.hosts.length ? " On this computer it could change nothing but the folder of this chat. But it may have sent something to a site, so look there and in the folder before you run anything again." : " It could change nothing but the folder of this chat, so look there before you run anything again."}`)
@@ -204,21 +223,29 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
 
   const what = "Runs a command on Fenir's own computer and gives what it prints. This chat has a folder there, where it starts and where files stay."
   const shellOf = (a: Access) => commands.platform(a) === "win32" ? "powershell" : "bash"
+  /** Without an ID it is gone, and nothing can run there again, whatever has its name now. */
+  const nowOf = (a: Access, { id, name }: MachineAt) => ({ id: machines.has(a, id) ? id! : "", name })
+  /** Only where there are any, since each request carries it. */
+  const withMachines = (a: Access, chat: string) => {
+    const names = levelOf(a, chat) === "contained" ? machines.namesBoxed(a) : machines.names(a)
+    return names.length ? { input: { ...input, properties: { ...input.properties, machine: { type: "string", enum: names, description: "To run it on this other machine of the person's instead, over SSH. It starts in the home folder there, and can do all that the account there can" } } } } : {}
+  }
+  const input = {
+    type: "object",
+    properties: {
+      command: { type: "string", description: "Nobody can type into it" },
+      sites: { type: "array", items: { type: "string" }, description: "Names of the sites it has to reach, where it can't reach them anyway" },
+      minutes: { type: "integer", description: `How long it may run, ${usual} if you don't say. With a code: how long to wait, ${again} if you don't say` },
+      code: { type: "string", description: "In place of a command: one that you started. Waits until it ends" },
+      stop: { type: "boolean", description: "With a code: stops it" },
+      give: { type: "array", items: { type: "string" }, description: "Files from there that the person gets to see, play or save. Also without a command" },
+    },
+  }
   return {
     name: "run", outside: true, work: true, reads: false, watches: () => true, // a build, a test and a site all change what the same command gives. And one that nobody knows the end of is asked about below
     description: what,
-    as: (a, chat) => ({ description: `${work().of(a, chat) ? "Runs a command in your copy of the repository and gives what it prints." : what} It runs in ${shellOf(a) === "bash" ? "bash" : "PowerShell"}. ${levelOf(a, chat) === "contained" ? `It can change nothing but that folder, and reaches ${mayUseWeb(chats.open(a), chat) ? "any public site" : `only the sites that you name${work().of(a, chat) ? " and those of the repository, such as package registries" : ""}`}.` : "It can do all that the person's own account there can, so be careful."}` }),
-    input: {
-      type: "object",
-      properties: {
-        command: { type: "string", description: "Nobody can type into it" },
-        sites: { type: "array", items: { type: "string" }, description: "Names of the sites it has to reach, where it can't reach them anyway" },
-        minutes: { type: "integer", description: `How long it may run, ${usual} if you don't say. With a code: how long to wait, ${again} if you don't say` },
-        code: { type: "string", description: "In place of a command: one that you started. Waits until it ends" },
-        stop: { type: "boolean", description: "With a code: stops it" },
-        give: { type: "array", items: { type: "string" }, description: "Files from there that the person gets to see, play or save. Also without a command" },
-      },
-    },
+    as: (a, chat) => ({ ...withMachines(a, chat), description: `${work().of(a, chat) ? "Runs a command in your copy of the repository and gives what it prints." : what} It runs in ${shellOf(a) === "bash" ? "bash" : "PowerShell"}. ${levelOf(a, chat) === "contained" ? `It can change nothing but that folder, and reaches ${mayUseWeb(chats.open(a), chat) ? "any public site" : `only the sites that you name${work().of(a, chat) ? " and those of the repository, such as package registries" : ""}`}.` : "It can do all that the person's own account there can, so be careful."}` }),
+    input,
     there: (a, chat) => commands.platform(a) !== undefined && levelOf(a, chat) !== "off",
     async run(a, chat, input, signal, news) {
       const db = chats.open(a), message = writingIn(db, chat), part = partIn(db, message), minutes = input.minutes ?? undefined
@@ -229,29 +256,32 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
       let id: string, note = "", longest = o.atFirstMs ?? atFirst * minute
       if (typeof input.code === "string" && input.code) {
         if (input.command) throw new Refused("Give a command or a code, not both.")
-        const start = /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(input.code.trim())?.[1], all = start === undefined ? [] : db.prepare("SELECT id FROM commands WHERE chat = ? AND id >= ? AND id < ? || '~' LIMIT 2").all(chat, start, start)
+        const all = withCode(db, chat, input.code)
         if (all.length !== 1) throw new Refused("No command of this chat has this code.")
-        id = all[0]!.id as string
+        id = all[0]!
         longest = Number(minutes ?? again) * minute
         if (input.stop === true) commands.requestStop(a, id)
       } else {
         const command = input.command
         if (typeof command !== "string" || !command.trim() || command.length > longestCommand || command.includes("\0")) throw new Refused(`"command" is what to run, in at most ${longestCommand} characters. Put a longer script in a file first.`)
         if (input.sites !== undefined && input.sites !== null && !Array.isArray(input.sites)) throw new Refused('"sites" is a list of names.')
-        const level = levelOf(a, chat), bot = chats.bot(a, chats.get(a, chat).bot), boxed = level === "contained", own = boxed ? work().sites(a, chat) : []
-        const to = reachOf(mayUseWeb(db, chat), level, [...(input.sites ?? []) as unknown[], ...own], boxed && carriesIn(db, chat, command)), wants = to.hosts
-        const x: Order = { id: randomUUID(), level, command, ...to, minutes: Number(minutes ?? usual) }, never = commands.refuses(a, sent(a, chat, x))
+        // Left out is Fenir's own computer. Anything else that names none is a mistake, and isn't run here instead.
+        if (input.machine !== undefined && input.machine !== null && (typeof input.machine !== "string" || !input.machine.trim())) throw new Refused('"machine" is the name of one of the person\'s machines. Leave it out to run this on Fenir\'s own computer.')
+        const level = levelOf(a, chat), bot = chats.bot(a, chats.get(a, chat).bot), there = typeof input.machine === "string" ? machines.named(a, input.machine) : undefined, boxed = level === "contained" && !there, own = boxed ? work().sites(a, chat) : []
+        const to = reachOf(mayUseWeb(db, chat), there ? "trusted" : level, [...(input.sites ?? []) as unknown[], ...own], boxed && carriesIn(db, chat, command)), wants = to.hosts
+        const x: Order = { id: randomUUID(), level, command, ...to, minutes: Number(minutes ?? usual), ...(there ? { machine: { id: there.id, name: there.at.name } } : {}) }, never = commands.refuses(a, sent(a, chat, x))
         if (level === "off") throw new Refused("This bot may not run commands.")
         if (never) throw new Refused(never)
-        if (work().of(a, chat)) note = await work().ready(a, chat, signal)
+        if (!there && work().of(a, chat)) note = await work().ready(a, chat, signal)
         const later: Later = { part, what: x, command, ...(boxed ? { boxed } : {}) }, open = wants.filter((h) => !own.includes(h) && !approvals.allowed(a, chat, "site", h))
         x.asked = open
         const may: Question["may"] = ["once", "chat", "always"], giver = worksFor(db, chat)?.giver, whose = giver ? `For ${chats.bot(a, giver).name}, ${bot.name}` : bot.name // "always" is for these two then
         const all = [...wants, ...(x.web ? ["any public site"] : [])].join(", ")
-        const q: Question | undefined = mustAsk(a, chat) ? { of: "command", value: all ? `${command}\n\nIt reaches ${all}.` : command, title: `${whose} wants to run a command on Fenir’s computer${all ? ` that reaches ${all}` : ""}.`, may, later }
+        const q: Question | undefined = there ? (level === "trusted" ? undefined : { of: "machine", value: there.at.name, title: `${whose} wants to run a command on ${there.at.name}.`, may, later })
+          : mustAsk(a, chat) ? { of: "command", value: all ? `${command}\n\nIt reaches ${all}.` : command, title: `${whose} wants to run a command on Fenir’s computer${all ? ` that reaches ${all}` : ""}.`, may, later }
           : open.length ? { of: "site", value: open.join(" "), title: `${whose} wants to run a command that reaches ${open.length === 1 ? open[0] : `${open.length} sites`}${x.web ? " and can reach any public site" : ""}.`, may, later } : undefined
         id = x.id
-        const begin = (said: Said) => { if (yes(said)) { start(a, chat, message, part, x, q?.of === "command"); chats.saved(a.space) } }
+        const begin = (said: Said) => { if (yes(said)) { start(a, chat, message, part, x, q?.of === "command" || q?.of === "machine"); chats.saved(a.space) } }
         if (q) {
           const said = await ask(a, chat, message, q, signal, x.id, begin)
           if (!yes(said)) return { text: no[said === "withdrawn" ? said : "declined"], failed: true }
@@ -270,6 +300,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
           const said = await told(a, chat, of, v, (e, ms) => commands.wait(a, of, e, ms, news ? [signal, news] : [signal]), news)
           const all = note ? { ...said, text: `${note}\n\n${said.text}` } : said
           if (!files.length) return all
+          if (c.machine) return { ...all, text: `${all.text}\n(No file was given. This ran on ${c.machine.name}, and \`give\` takes files only from this chat's folder on Fenir's own computer.)` }
           if (v.outcome?.kind === "ended" && v.outcome.exitCode === 0) return { ...all, text: `${all.text}\n${(await giveFiles(a, chat, files as string[], signal, runner)).text}` }
           return { ...all, text: `${all.text}\n(No file was given, since ${v.outcome ? "it didn't end well" : "it hasn't ended"}. Call this with \`give\` ${v.outcome ? "alone to give one all the same" : "again once it has"}.)` }
         }
@@ -278,8 +309,8 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
         if (newer) { id = newer.id as string; continue } // it was run again, and that is what counts
         if (before) return { text: toDoubt(before), failed: true }
         if (c.command === null) return { text: "Nobody knows how it ended, and what it was is forgotten. So it can't be run again.", failed: true }
-        const now = levelOf(a, chat), next: Order = { id: randomUUID(), level: now, command: c.command, hosts: c.hosts, minutes: Math.round(c.timeoutMs / minute) }
-        const said = await ask(a, chat, message, { of: "doubt", value: of, title: `Nobody knows how this command ended, because ${lostBy[v.outcome.why]}.`, may: now === "ask" || now === "trusted" ? ["happened", "again"] : ["happened"], later: { part, what: { of, again: next } satisfies Doubt, command: c.command } }, signal, next.id,
+        const now = levelOf(a, chat), next: Order = { id: randomUUID(), level: now, command: c.command, hosts: c.hosts, minutes: Math.round(c.timeoutMs! / minute), ...(c.machine ? { machine: nowOf(a, c.machine) } : {}) }
+        const said = await ask(a, chat, message, { of: "doubt", value: of, title: `Nobody knows how this command${c.machine ? ` on ${c.machine.name}` : ""} ended, because ${lostBy[v.outcome.why]}.`, may: (c.machine ? now !== "off" && next.machine?.id : now === "ask" || now === "trusted") ? ["happened", "again"] : ["happened"], later: { part, what: { of, again: next } satisfies Doubt, command: c.command } }, signal, next.id,
           (x) => { if (x === "again") { start(a, chat, message, part, next, true); chats.saved(a.space) } })
         if (said !== "again") return { text: toDoubt(said), failed: true }
         id = next.id

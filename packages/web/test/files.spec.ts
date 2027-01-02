@@ -37,8 +37,9 @@ test("a file goes while one still writes, and its message shows at once", { tag:
 })
 
 test("a message can be only a file", async ({ page, open }) => {
-  await open("files", { ...inChat, after: "PUT /v1/files/file-2/bytes?at=0" })
+  const server = await open("files", { ...inChat, after: "PUT /v1/files/file-2/bytes?at=0" })
   await add(page, { name: "Shopping list for the weekend and the days after it.md", mimeType: "", buffer: Buffer.from("# Shopping\n\n- Milk\n- Bread\n") })
+  await expect.poll(() => files(server.asked)).toHaveLength(2) // the recording has its bytes before the message, and the app waits for neither
   await button(page, "Send").click()
   await expect(answers(page)).toHaveCount(2)
   await expect(sent(page).last()).toContainText("Shopping list for the weekend")
@@ -73,17 +74,14 @@ test("files are dropped and pasted, and what doesn’t fit is said", async ({ pa
   await expect(added(page).getByRole("listitem")).toHaveCount(3)
   await give(page, "drop", ["empty.txt"], { size: 0 })
   await expect(problem(page).filter({ hasText: "“empty.txt” is empty." })).toBeVisible()
-  await give(page, "drop", ["film.mov"], { size: 25 * 2 ** 20 + 1 })
-  await expect(added(page).getByRole("alert")).toHaveText("It is too large. Only sound and video can have more than 25 MB.")
   await give(page, "drop", Array.from({ length: 9 }, (_, i) => `more ${i}.txt`))
-  await expect(added(page).getByRole("listitem")).toHaveCount(10)
-  await expect(problem(page).filter({ hasText: "A message can have up to 10 files." })).toBeVisible()
+  await expect(added(page).getByRole("listitem")).toHaveCount(12)
   // Each page has its own, as with what one writes.
   await still()
   await page.goto(new URL("/", page.url()).href)
   await expect(added(page)).toHaveCount(0)
   await page.goBack()
-  await expect(added(page).getByRole("listitem")).toHaveCount(10)
+  await expect(added(page).getByRole("listitem")).toHaveCount(12)
   await still()
 })
 
@@ -110,6 +108,53 @@ test("without a connection a file waits, also after the app was closed, and goes
   await expect(chat(page).getByText("say Sow them")).toHaveCount(1)
   expect(server.asked.filter((a) => a.startsWith("POST") && a.endsWith("/messages"))).toHaveLength(1)
   await expect.poll(() => pieces).toEqual([1520])
+})
+
+test("a file waits while the disk is full, lets others go ahead, smaller and larger, and arrives once there is space", { tag: "@file.add" }, async ({ page, open }) => {
+  await open("files", inChat)
+  let full = true
+  const arrived: string[] = [], deleted: string[] = [], names = new Map<string, { name: string; size: number }>()
+  const file = (id: string, has: number) => ({ file: { id, name: names.get(id)!.name, type: null, size: names.get(id)!.size, has, created: 1, state: has ? "reading" : "arriving", chats: [] } })
+  await page.route("**/v1/files", (r) => { if (r.request().method() !== "POST") return r.fallback(); const f = r.request().postDataJSON(); names.set(f.id, f); return r.fulfill({ json: file(f.id, 0) }) })
+  await page.route("**/v1/files/*", (r) => { if (r.request().method() === "DELETE") deleted.push(r.request().url()); return r.fallback() })
+  await page.route("**/bytes?at=*", (r) => {
+    const id = /files\/([^/]+)/.exec(r.request().url())![1]!, f = names.get(id)!
+    if (full && f.name === garden.name) return r.fulfill({ status: 507, json: { error: "There is no space left on Fenir's computer." } })
+    arrived.push(f.name)
+    return r.fulfill({ json: file(id, f.size) })
+  })
+  await add(page, garden)
+  await expect(added(page)).toContainText("There is no space left on Fenir's computer. It goes on once there is some.")
+  await add(page, { name: "small.txt", mimeType: "text/plain", buffer: Buffer.from("Water it.") })
+  await expect.poll(() => arrived, { timeout: 15_000 }).toEqual(["small.txt"])
+  await add(page, { name: "larger.txt", mimeType: "text/plain", buffer: Buffer.alloc(5000, "a") })
+  await expect.poll(() => arrived, { timeout: 15_000 }).toEqual(["small.txt", "larger.txt"])
+  full = false
+  await expect.poll(() => arrived, { timeout: 15_000 }).toEqual(["small.txt", "larger.txt", "garden.txt"])
+  await expect(added(page)).not.toContainText("no space")
+  expect(deleted).toEqual([])
+})
+
+test("a file is refused only by the limit as it is now, not by one that was seen before", { tag: "@file.add" }, async ({ page, open }) => {
+  await open("files", inChat)
+  let file = 2 ** 20, media = 500 * 2 ** 20
+  await page.route("**/v1/space", (r) => r.fulfill({ json: { people: [{ person: "person-1", name: "Ana", used: 0, limit: null }], largest: { file, media }, memory: null } }))
+  await page.goto(new URL("/settings/people", page.url()).href)
+  await expect(page.getByText("Up to 1 MB, for everyone")).toBeVisible()
+  file = 25 * 2 ** 20
+  await page.evaluate(() => { history.pushState(null, "", "/chat/chat-1"); dispatchEvent(new PopStateEvent("popstate")) })
+  await expect(box(page)).toBeVisible()
+  await page.route(/\/v1\/files(\/|$)/, (r) => { const f = r.request().method() === "POST" ? r.request().postDataJSON() : undefined; return f ? r.fulfill({ json: { file: { id: f.id, name: f.name, type: null, size: f.size, has: 0, created: 1, state: "arriving", chats: [] } } }) : r.abort() })
+  const large = { ...garden, buffer: Buffer.alloc(2 * 2 ** 20, "a") }
+  await add(page, large)
+  await expect(added(page)).toContainText("Sending")
+  await button(page, "Take out garden.txt").click()
+  file = media = 2 ** 20
+  await add(page, { ...large, buffer: Buffer.alloc(26 * 2 ** 20, "a") })
+  await expect(added(page).getByRole("alert")).toHaveText("It is too large. Only sound and video can have more than 1 MB.")
+  await button(page, "Take out garden.txt").click()
+  await add(page, { name: "film.mp4", mimeType: "video/mp4", buffer: Buffer.concat([Buffer.from("\0\0\0\x18ftypisom"), large.buffer]) })
+  await expect(added(page).getByRole("alert")).toHaveText("It is too large. Even sound and video can have only up to 1 MB.")
 })
 
 test("a message that is taken back brings its files", async ({ page, open }) => {
@@ -193,22 +238,50 @@ test("the owner sets how much room each person has for files", async ({ page, op
   await page.keyboard.press("Enter")
   await expect(page.getByText("2 KB of at most 5 GB")).toBeVisible()
   await expect(button(page, "Change the limit for Ana")).toBeFocused()
-  // And how large one sound or video can be, with 500 MB at first.
-  await expect(page.getByText("At most 500 MB")).toBeVisible()
-  await button(page, "Change the limit for one sound or video").click()
-  await page.getByLabel("GB for one sound or video").fill("0.01")
+  // How large one file can be is for everyone.
+  await expect(page.getByText("As large as there is space for", { exact: true })).toBeVisible()
+  await button(page, "Change how large one file can be").click()
+  await page.getByLabel("MB for one file").fill("100")
   await page.keyboard.press("Enter")
-  await expect(problem(page).filter({ hasText: "this can’t be less" })).toBeVisible()
-  // No less than any file can have. What was saved is what it says.
-  await page.route("**/v1/largest", (r) => (r.request().postDataJSON()?.bytes ? r.fulfill({ json: r.request().postDataJSON() }) : r.fallback()))
-  await page.getByLabel("GB for one sound or video").fill("0.025")
+  await expect(page.getByText("Up to 100 MB, for everyone")).toBeVisible()
+  await expect(button(page, "Change how large one file can be")).toBeFocused()
+  // From then on a message box says so at once.
+  await page.goto(new URL("/chat/chat-2", page.url()).href)
+  await expect(box(page)).toBeVisible()
+  await give(page, "drop", ["film.mov"], { size: 500 * 2 ** 20 + 1 })
+  await expect(added(page).getByRole("alert")).toHaveText("It is too large. Only sound and video can have more than 100 MB.")
+  await button(page, "Take out film.mov").click()
+  await give(page, "drop", ["film.mov"], { size: 100 * 2 ** 20 + 1 })
+  await expect(added(page).getByRole("alert")).toHaveText("It is too large. Only sound and video can have more than 100 MB.")
+  // And how large one sound or video can be.
+  await page.goto(new URL("/settings/people", page.url()).href)
+  await expect(page.getByText("As large as there is space for", { exact: true })).toBeVisible()
+  const now = { people: [], largest: { file: 100 * 2 ** 20, media: 500 * 2 ** 20 as number | null }, memory: 4 * 2 ** 30 as number | null }, asked: unknown[] = []
+  await page.route("**/v1/space", (r) => {
+    if (r.request().method() !== "PUT") return r.fallback()
+    const b = r.request().postDataJSON()
+    asked.push(b)
+    return r.fulfill({ json: Object.assign(now, { people: [{ person: "person-1", name: "Ana", used: 2000, limit: null }], largest: { ...now.largest, ...b.largest }, ...("memory" in b ? { memory: b.memory } : {}) }) })
+  })
+  await button(page, "Change how large one sound or video can be").click()
+  await page.getByLabel("MB for one sound or video").fill("50")
   await page.keyboard.press("Enter")
-  await expect(page.getByText("At most 26 MB")).toBeVisible()
-  await expect(page.getByText("A sound or video can have up to 26 MB now.")).toBeVisible()
-  await button(page, "Change the limit for one sound or video").click()
+  await expect(problem(page).filter({ hasText: "It can’t be less than 100 MB." })).toBeVisible() // as any other file
+  await page.getByLabel("MB for one sound or video").fill("2000")
+  await page.keyboard.press("Enter")
+  await expect(page.getByText("Up to 2,000 MB, for everyone")).toBeVisible()
+  await button(page, "Change how large one sound or video can be").click()
   await button(page, "No limit").click()
-  await expect(page.getByText("No limit. Other files can have up to 25 MB.")).toBeVisible()
-  await expect(button(page, "Set a limit for one sound or video")).toBeFocused()
+  await expect(page.getByText("As large as there is space for", { exact: true })).toBeVisible()
+  await expect(button(page, "Change how large one sound or video can be")).toBeFocused()
+  // And how much memory reading may take.
+  await button(page, "Change how much memory reading a file may take").click()
+  await page.getByLabel("MB of memory for reading a file").fill("100")
+  await page.keyboard.press("Enter")
+  await expect(problem(page).filter({ hasText: "It can’t be less than 256 MB." })).toBeVisible()
+  await button(page, "No limit").click()
+  await expect(page.getByText("As much as it needs")).toBeVisible()
+  expect(asked).toEqual([{ largest: { media: 2000 * 2 ** 20 } }, { largest: { media: null } }, { memory: null }])
 })
 
 const photo = (name = "bean.png", wide = 2400, high = 1200) => ({ name, mimeType: "", buffer: painted(wide, high) })

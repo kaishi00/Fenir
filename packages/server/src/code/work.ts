@@ -7,6 +7,7 @@ import { setTimeout as pause } from "node:timers/promises"
 import { hasPublicName } from "@fenir/home"
 import { object, parseChanges, parseHanded, parsePatch, text, type Changes, type Did, type Handed, type Handing, type Repository } from "@fenir/protocol"
 import { closing as shutting, type AskPerson } from "../approvals.ts"
+import { titled } from "../between.ts"
 import { addDid, touch, type Chats } from "../chats.ts"
 import { reachOf, type Level } from "../command-tool.ts"
 import { Refused, type Commands } from "../commands.ts"
@@ -15,7 +16,7 @@ import { NotFound, transaction, type Access, type Db, type Server } from "../sto
 import type { Tasks } from "../tasks.ts"
 import { untagged } from "../outside.ts"
 import { mayUseWeb, writingIn } from "../web/pages.ts"
-import { beforeEnd, beginsWith, begunWith, news, reachable, toCompare, type Begun, type Compared } from "./beside.ts"
+import { beforeEnd, beginsWith, begunWith, news, reachable, toCompare, leftOut, type Begun, type Compared } from "./beside.ts"
 
 /** Where the languages that people use most get their packages from. A repository begins with these, and its person can change them. */
 export const usualSites = ["registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org", "crates.io", "index.crates.io", "static.crates.io", "proxy.golang.org", "sum.golang.org", "rubygems.org", "index.rubygems.org", "repo.maven.apache.org"]
@@ -38,6 +39,9 @@ function filesOf(all: string[]): string[] {
 }
 const keepsOf = (x: number | null) => { if (x !== null && (!Number.isSafeInteger(x) || x < 1)) throw new Refused("Copies stay for a day at least, or for as long as their tasks."); return x }
 const setupOf = (x: string) => { if (x.length > 2000 || x.includes("\0")) throw new Refused("The set-up command can have at most 2,000 characters."); return x.trim() }
+
+/** That folder can't be a repository for tasks: Fenir keeps its own things there, and the files of chats and tasks. */
+export class InStorage extends Refused { constructor() { super("That folder is in Fenir's own storage. Choose one outside of it.") } }
 
 export function openWork(server: Server, chats: Chats, commands: Commands, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, tasks: Tasks, o: { levelOf(a: Access, chat: string): Level; asks: AskPerson; /** Takes back whether a chat may begin from an older state, since nobody has to answer that any more. */ withdraw(a: Access, chat: string): void; newestAgainMs?: number | undefined; home(): string[]; changed(person: string): void; now?: (() => number) | undefined; clearEveryMs?: number | undefined }) {
   const now = o.now ?? Date.now, closing = new AbortController()
@@ -76,6 +80,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     if (!at.folder === !at.address) throw new Refused("Give a folder on Fenir's computer or an address.")
     if (at.folder && !isOwner(a)) throw new Refused("Only Fenir's owner can add a folder of this computer. Use the repository's address.")
     const x = object(await ask(a, { do: "look", ...(at.folder ? { folder: at.folder } : { address: at.address }), ...(at.base ? { base: at.base } : {}) }), "repository")
+    if (x.own === true) throw new InStorage()
     return { folder: x.folder === undefined ? null : text(x.folder, "folder"), address: x.address === undefined ? null : text(x.address, "address"), base: text(x.base, "base"), remote: x.remote === null ? null : text(x.remote, "remote"), name: text(x.name, "name").slice(0, 60) || "Repository" }
   }
 
@@ -199,9 +204,15 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
   /** What the person can do with the changes. */
   const can = (a: Access, r: Repository): Handing[] => (!isOwner(a) ? [] : [...(r.folder ? ["bring" as const] : []), ...(r.remote ? ["push" as const, "pull" as const, "merge" as const] : [])])
   async function changes(a: Access, chat: string, signal?: AbortSignal): Promise<Changes> {
-    const { c, r } = mine(a, chat)
+    const { db, c, r } = mine(a, chat)
     const x = parseChanges({ ...object(await ask(a, { do: "changes", ...about(r), chat }, { signal, most: 4 << 20 }), "changes"), url: c.url, end: null, can: can(a, r) })
-    return { ...x, end: c.ended !== null && (c.now === x.now || x.now === null) ? c.ended : null }
+    const end = c.ended !== null && (c.now === x.now || x.now === null) ? c.ended : null
+    return { ...x, end, apart: leftOut(db, c.begun), also: x.now === null || end ? [] : await within(a, chat, signal).then((all) => all.map((o) => { const { id, title } = titled(db, o); return { chat: id, title } }), (e) => { signal?.throwIfAborted(); if (!(e instanceof Refused || e instanceof NotFound || e instanceof OutcomeUnknown)) throw e; return null }) }
+  }
+  /** Those whose changes are in its own, and didn't come in yet. */
+  async function within(a: Access, chat: string, signal?: AbortSignal): Promise<string[]> {
+    const { db, r } = mine(a, chat), all = reachable(db, chat).map((o) => ({ chat: o.chat, live: false }))
+    return all.length ? (await ask(a, { do: "compare", ...about(r), chat, with: all }, { signal }) as Compared).all.filter((x) => x.inside).map((x) => x.chat) : []
   }
 
   /** Carries it out, for exactly the changes that `state` names, and only while nothing else came since. `to`: where a push goes, as it was asked about. Who may is the caller's to check. Asked again, it finds what was done before. */
@@ -334,11 +345,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
       const { db, r } = mine(a, chat), all = reachable(db, chat), x = object(await ask(a, { do: "update", ...about(r), chat, also: all.map(({ chat, branch }) => ({ chat, branch })) }, { signal }), "update")
       return { behind: Number(x.behind), ...(x.older === undefined ? {} : { older: text(x.older, "older") }), ...(x.apart === undefined ? {} : { apart: x.apart as { branch: string; behind: number; files: string[] } }), also: (x.also as { chat: string; behind: number }[] | undefined ?? []).flatMap((y) => { const o = all.find((z) => z.chat === y.chat); return o ? [{ ...o, behind: Number(y.behind) }] : [] }) }
     },
-    /** Those whose changes are in its own, and didn't come in yet. */
-    async within(a: Access, chat: string, signal: AbortSignal): Promise<string[]> {
-      const { db, r } = mine(a, chat), all = reachable(db, chat).map((o) => ({ chat: o.chat, live: false }))
-      return all.length ? (await ask(a, { do: "compare", ...about(r), chat, with: all }, { signal }) as Compared).all.filter((x) => x.inside).map((x) => x.chat) : []
-    },
+    within,
     /** All that a task has now, also if it did nothing yet. */
     async state(a: Access, chat: string, signal: AbortSignal): Promise<string | undefined> {
       const c = copyOf(chats.open(a), chat)

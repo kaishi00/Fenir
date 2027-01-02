@@ -29,6 +29,7 @@ import { signedIn } from "../packages/server/test/session.ts"
 import { standin } from "../packages/server/test/standin.ts"
 import { meaningStandIn } from "../packages/server/test/meaning.ts"
 import { services } from "../packages/server/test/search-services.ts"
+import * as away from "./cases/away.ts"
 import * as bots from "./cases/bots.ts"
 import * as admin from "./cases/admin.ts"
 import * as browser from "./cases/browser.ts"
@@ -39,7 +40,10 @@ import * as code from "./cases/code.ts"
 import * as commands from "./cases/commands.ts"
 import * as follows from "./cases/follows.ts"
 import * as files from "./cases/files.ts"
+import * as events from "./cases/events.ts"
+import * as grok from "./cases/grok.ts"
 import * as handing from "./cases/handing.ts"
+import * as machines from "./cases/machines.ts"
 import * as memory from "./cases/memory.ts"
 import * as models from "./cases/models.ts"
 import * as newer from "./cases/newer.ts"
@@ -80,6 +84,8 @@ export type Person = {
   repository: string
   /** What a bot of theirs wants to save as a skill, which waits for their answer. */
   skillCard: string
+  /** Another machine, only the owner's. */
+  machine?: string
   /** What Claude Code saved for them. Gia has nothing. */
   claude?: string
 }
@@ -87,7 +93,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, newer, people, commands, chats, tasks, code, schedules, follows, files, bots, handing, admin, browser, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, newer, people, commands, chats, tasks, code, machines, schedules, events, follows, files, bots, handing, admin, browser, memory, skills, notices, tokens, models, web, away, claude, grok, chatgpt] // the last three sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -209,6 +215,11 @@ export async function household(t: TestContext) {
     const signIn = JSON.stringify({ type: "oauth", access: mark(p.name, "ChatGPT token"), refresh: mark(p.name, "ChatGPT renewal token"), expires: Date.now() + 1e10, clientId: "c" })
     server.space(server.access(p.id, p.space)).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('openai', ?)").run(server.secrets.seal(signIn, `sign-in/${p.space}/openai`))
   }
+  // The same for Grok plans, which others may use from the start.
+  for (const p of [people.ana, people.ben]) {
+    const signIn = JSON.stringify({ type: "oauth", access: mark(p.name, "Grok token"), refresh: mark(p.name, "Grok renewal token"), expires: Date.now() + 1e10 })
+    server.space(server.access(p.id, p.space)).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('xai', ?)").run(server.secrets.seal(signIn, `sign-in/${p.space}/xai`))
+  }
   // The same for Claude plans.
   await ok(people.ana.key, "PUT", "/v1/claude/plans", { on: true })
   for (const p of [people.ana, people.ben]) {
@@ -263,6 +274,8 @@ export async function household(t: TestContext) {
     p.repository = randomUUID()
     mine.open(a).prepare("INSERT INTO repositories (id, name, address, base, remote, setup, sites, files, created) VALUES (?, ?, ?, 'main', ?, ?, '[]', ?, 1)")
       .run(p.repository, mark(p.name, "repository's name"), `https://example.org/${mark(p.name, "repository's address")}`, `https://example.org/${mark(p.name, "where a repository is from")}`, `echo ${mark(p.name, "set-up command")}`, JSON.stringify([mark(p.name, "file to copy")]))
+    if (p.name === "ana") mine.open(a).prepare("INSERT INTO machines (id, name, host, user, key, plain, system, created) VALUES (?, ?, ?, ?, ?, 0, ?, 1)")
+      .run(p.machine = randomUUID(), mark(p.name, "machine's name"), `${mark(p.name, "machine's address")}.example`, mark(p.name, "name on a machine"), `ssh-ed25519 ${mark(p.name, "machine's key")}`, mark(p.name, "machine's system"))
     p.skill = randomUUID()
     const skill = () => [["SKILL.md", `---\nname: ${named}\ndescription: ${mark(p.name, "skill's description")}\n---\n${mark(p.name, "skill's text")}`], ["notes.md", mark(p.name, "skill's file")]].map(([path, text]) => ({ path, data: Buffer.from(text!).toString("base64") })), named = mark(p.name, "skill's name")
     await ok(p.key, "POST", "/v1/skills", { id: p.skill, bots: [p.bot], files: skill() })

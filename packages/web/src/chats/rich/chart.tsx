@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Code, CopyIt } from "./code.tsx"
 import { every, exact, inUnit, range, short, ticks } from "./scale.ts"
+import { pointOf, rectOf } from "../../look/size.ts"
 
 const color = (i: number) => ({ "--series": `var(--series-${i + 1})` })
 const wide = (words: string) => words.length * 7
@@ -48,7 +49,7 @@ function Plot({ of: c }: { of: Of }) {
   // The chart may have become shorter since.
   const at = picked !== undefined && picked < n ? picked : undefined
   const near = (e: React.PointerEvent<SVGSVGElement>) => {
-    const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.x, y = e.clientY - r.y
+    const r = rectOf(e.currentTarget), at = pointOf(e), x = at.x - r.x, y = at.y - r.y
     let best = 0, least = Infinity
     for (let i = 0; i < n; i++) {
       const [px, py] = p!.middle(i), far = c.kind === "points" ? Math.min(...c.series.flatMap((s) => (s.y[i] === null ? [] : [Math.hypot(px - x, p!.along(s.y[i]!) - y)]))) : p!.lying ? Math.abs(py - y) : Math.abs(px - x)

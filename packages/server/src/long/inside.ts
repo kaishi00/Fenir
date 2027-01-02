@@ -4,7 +4,7 @@
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads"
 import type { About, Reader } from "./apart.ts"
 
-const tooMuch = 3 // apart.ts knows it
+const tooMuch = 3, tooLong = 4 // apart.ts knows them
 type Work = { reader: string; about: About; bytes: Uint8Array<ArrayBuffer> }
 
 if (isMainThread) {
@@ -20,7 +20,7 @@ if (isMainThread) {
   process.permission.drop("worker") // that was the only one
   let done = false
   w.on("message", (text: string) => { done = true; process.stdout.write(text, () => process.exit(0)) })
-  w.on("error", (e: NodeJS.ErrnoException) => process.exit(e.code === "ERR_WORKER_OUT_OF_MEMORY" ? tooMuch : 1))
+  w.on("error", (e: NodeJS.ErrnoException) => process.exit(e.code === "ERR_WORKER_OUT_OF_MEMORY" ? tooMuch : e.message === "Invalid string length" ? tooLong : 1))
   w.on("exit", () => { if (!done) process.exit(1) }) // it left by itself
 } else {
   process.permission.drop("worker")

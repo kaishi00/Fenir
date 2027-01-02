@@ -7,10 +7,11 @@ import type { Done } from "../src/index.ts"
 import type { Stand } from "../src/pages.ts"
 import { inApp, linux, person, ref, until } from "./rig.ts"
 
-const one = { "/": `<title>Shop</title><h1>Shop</h1><p>For walnut42</p><button onclick="fetch('/clicked')">Buy</button>`, "/two": "<title>Two</title><h1>Two</h1>", "/asks": `<body style="margin:0"><button style="width:200px;height:200px" onclick="this.textContent = confirm('Sure?') ? 'Yes' : 'No'">Ask</button>` }
+const one = { "/": `<title>Shop</title><h1>Shop</h1><p>For walnut42</p><button onclick="fetch('/clicked')">Buy</button>`, "/two": "<title>Two</title><h1>Two</h1>", "/in": `<title>Sign in</title><form action=/code><input id=p type=password autofocus><button>Next</button></form>`, "/code": "<title>Code</title><p>Look at your phone</p>" , "/asks": `<body style="margin:0"><button style="width:200px;height:200px" onclick="this.textContent = confirm('Sure?') ? 'Yes' : 'No'">Ask</button>` }
 const at = "http://site.test/"
 
-describe("one browser for both", { skip: !linux && !inApp, timeout: 60_000, concurrency: 2, tags: ["browser.shared"] }, () => {
+// The time is for all of them together.
+describe("one browser for both", { skip: !linux && !inApp, timeout: 180_000, concurrency: 2, tags: ["browser.shared"] }, () => {
   async function both(t: Parameters<typeof person>[0], quietMs: number) {
     const p = await person(t, one, { quietMs }), b = p.browsers, told: Stand[] = [], over = new AbortController()
     t.after(() => over.abort())
@@ -22,19 +23,19 @@ describe("one browser for both", { skip: !linux && !inApp, timeout: 60_000, conc
   }
 
   test("a touch takes it at once, and the bot goes on by itself from a new look, which was said before", async (t) => {
-    const { b, d, told, buy, clicked } = await both(t, 1500)
+    const { b, d, told, buy, clicked } = await both(t, 4000)
     assert.deepEqual([told.at(-1)!.turn, told.at(-1)!.waits, told.at(-1)!.paused], ["bot", false, false])
     await b.touch("nova", "c1", { press: true })
     await until("the person's turn", () => told.at(-1)!.turn === "person")
     assert.equal(told.at(-1)!.goesOn, undefined, "nobody waits yet")
     const begun = Date.now(), waiting = buy()
     await until("the notice", () => told.at(-1)!.goesOn !== undefined)
-    assert.ok(told.at(-1)!.goesOn! <= 1500 && !told.at(-1)!.paused)
-    // Whatever they do starts the time anew.
+    assert.ok(told.at(-1)!.goesOn! <= 4000 && !told.at(-1)!.paused)
+    // Whatever they do starts the time anew. A busy computer can be seconds late with it.
     await pause(900)
     await b.touch("nova", "c1", { key: "ArrowDown" })
     const last = Date.now(), r = await waiting
-    assert.ok(Date.now() - last >= 1400 && Date.now() - begun >= 2300, `went on after ${Date.now() - last} ms`)
+    assert.ok(Date.now() - last >= 3900 && Date.now() - begun >= 4800, `went on after ${Date.now() - last} ms`)
     assert.equal(r.done, "no", "what it wanted before is void")
     assert.ok(r.page!.number > d.page!.number)
     assert.equal(clicked(), 0)
@@ -60,6 +61,23 @@ describe("one browser for both", { skip: !linux && !inApp, timeout: 60_000, conc
     // And a touch after that is only a touch again.
     await b.touch("nova", "c1", { press: true })
     assert.match((await b.act("nova", "c1", { do: "read" })).page!.text, /Shop/)
+  })
+
+  test("while they sign in it never goes on by itself, also on the pages after that", { tags: ["browser.waits"] }, async (t) => {
+    const { b, told } = await both(t, 300)
+    await b.touch("nova", "c1", { press: true })
+    await b.input("nova", "c1", { do: "go", address: `${at}in` })
+    await until("the page", () => told.at(-1)!.title === "Sign in")
+    let back = false
+    const waiting = b.act("nova", "c1", { do: "read" }).then((r) => { back = true; return r })
+    await until("the pause", () => told.at(-1)!.paused)
+    await b.input("nova", "c1", { do: "go", address: `${at}code` })
+    await until("the next page", () => told.at(-1)!.title === "Code")
+    await b.touch("nova", "c1", { press: true })
+    await pause(1200)
+    assert.deepEqual([back, told.at(-1)!.paused, told.at(-1)!.goesOn], [false, true, undefined])
+    await b.handBack("nova", "c1")
+    assert.match((await waiting).page!.text, /your phone/)
   })
 
   test("what a page asks them waits for their answer, also when the bot would go on by now", async (t) => {

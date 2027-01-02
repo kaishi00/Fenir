@@ -1,7 +1,7 @@
 // Which task waits for which, and what holds for all that a bot started for one thing. Only this
 // file writes who waits, so every wait goes through the same look for a circle, whatever it is for.
 // Nothing here answers or lets anything run: that is in tasks.ts. All of it is in the caller's transaction.
-import type { Group, Step, Task } from "@fenir/protocol"
+import type { Between, Came, Card, Group, Step, Task } from "@fenir/protocol"
 import { titleFor } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { idleMost } from "./loops.ts"
@@ -71,7 +71,7 @@ export const hasAsked = (db: Db, chat: string): boolean => db.prepare("SELECT 1 
 /** The one that asked has the answer. What it had asked the same one before and went on without counts as answered too. */
 export const heard = (db: Db, q: Question, now: number): void => { db.prepare("UPDATE waits SET heard = 1, came = CASE WHEN over IS NULL THEN 'answered' ELSE came END, over = coalesce(over, ?) WHERE kind = 'question' AND heard = 0 AND chat = ? AND of IS ? AND nr <= ?").run(now, q.chat, q.of, q.nr) }
 /** Tasks that were asked something while they don't work, so that they have to be woken for it. */
-export const askedAtRest = (db: Db): string[] => db.prepare("SELECT w.of FROM waits w JOIN tasks t ON t.chat = w.of WHERE w.kind = 'question' AND w.over IS NULL AND t.state NOT IN ('queued', 'running') AND t.why IS NOT 'approval' GROUP BY w.of ORDER BY min(w.nr)").all().map((r) => r.of as string)
+export const askedAtRest = (db: Db): string[] => db.prepare("SELECT w.of FROM waits w JOIN tasks t ON t.chat = w.of WHERE w.kind = 'question' AND w.over IS NULL AND t.state NOT IN ('queued', 'running') AND coalesce(t.why, '') NOT IN ('approval', 'browser') GROUP BY w.of ORDER BY min(w.nr)").all().map((r) => r.of as string)
 /** Tasks that had begun and wait for nobody any more. */
 export const goOnNow = (db: Db): string[] => db.prepare(`SELECT t.chat FROM tasks t WHERE t.state = 'waiting' AND t.why = 'others' AND ${hasBegun}
   AND NOT EXISTS (SELECT 1 FROM waits WHERE chat = t.chat AND (over IS NULL OR (kind = 'question' AND heard = 0 AND came IS NOT NULL))) ORDER BY t.nr`).all().map((r) => r.chat as string)
@@ -81,6 +81,14 @@ export const beforeIt = (db: Db, chat: string) => db.prepare("SELECT of AS task,
 const hasBegun = "EXISTS (SELECT 1 FROM task_states WHERE chat = t.chat AND state = 'running')"
 export const begun = (db: Db, chat: string): boolean => db.prepare(`SELECT ${hasBegun} AS begun FROM (SELECT ? AS chat) t`).get(chat)!.begun === 1
 const isMissing = "SELECT 1 FROM waits WHERE chat = t.chat AND kind = 'start' AND anyway = 0 AND came <> 'done'"
+/** What kept one from beginning that is blocked: `came` is how that had ended, and `state` how it is now. Both are null for one that is deleted by now. */
+export const blockedBy = (db: Db, chat: string) => db.prepare("SELECT w.of AS task, CASE WHEN w.of IS NULL THEN NULL ELSE w.came END AS came, t.state, t.why FROM waits w LEFT JOIN tasks t ON t.chat = w.of WHERE w.chat = ? AND w.kind = 'start' AND w.anyway = 0 AND w.came <> 'done' ORDER BY w.nr").all(chat) as { task: string | null; came: Task["state"] | null; state: Task["state"] | null; why: Task["why"] }[]
+/** Whether all that it needed is done by now. */
+export const canBegin = (db: Db, chat: string): boolean => blockedBy(db, chat).every((b) => b.state === "done")
+/** Those that are blocked since this one wasn't done. */
+export const blocks = (db: Db, chat: string): string[] => db.prepare("SELECT DISTINCT w.chat FROM waits w JOIN tasks t ON t.chat = w.chat WHERE w.of = ? AND w.kind = 'start' AND w.anyway = 0 AND w.came <> 'done' AND t.why = 'before'").all(chat).map((w) => w.chat as string)
+/** Its bot hears of it once more, with all that belong together with it. */
+export const tellAgain = (db: Db, chat: string): void => { db.prepare("UPDATE together SET told = NULL WHERE id = (SELECT together FROM tasks WHERE chat = ?)").run(chat) }
 /** Those that wait to begin, once all that they wait for is over. `missing`: something that they need isn't done, so they can't. */
 export const ready = (db: Db) => db.prepare(`SELECT t.chat, EXISTS (${isMissing}) AS missing FROM tasks t WHERE t.state = 'waiting' AND t.why = 'others' AND NOT ${hasBegun} AND NOT EXISTS (SELECT 1 FROM waits WHERE chat = t.chat AND kind = 'start' AND over IS NULL) ORDER BY t.nr`).all() as { chat: string; missing: number }[]
 
@@ -94,6 +102,20 @@ const membersOf = (db: Db, group: string) => db.prepare("SELECT t.chat FROM task
 export const usedInGroup = (db: Db, g: GroupRow): number => usedByGroup(db, g.id) + g.gone
 export function groupOf(db: Db, g: GroupRow): Group {
   return { id: g.id, from: g.chat, tasks: membersOf(db, g.id), most: g.most || null, used: usedInGroup(db, g) }
+}
+/** How the message of the person begins that the bot started it for. Undefined if something else led to it, such as what Fenir said. */
+export function topicOf(db: Db, group: string): string | undefined {
+  const m = db.prepare("SELECT m.sender, substr(m.text, 1, 400) AS text FROM messages g JOIN messages m ON m.chat = g.chat AND m.created < g.created AND m.sender <> 'model' WHERE g.id = ? ORDER BY m.created DESC LIMIT 1").get(group) as { sender: string; text: string } | undefined
+  return m?.sender === "person" && m.text.trim() ? [...m.text.trim()].slice(0, 200).join("") : undefined
+}
+const page = 50
+/** What they told and asked each other, helpers too, the latest first. A question that one was reminded of is there once. */
+export function toldIn(db: Db, group: string, before?: string): { told: Between[]; next: string | null } {
+  const at = before === undefined ? Number.MAX_SAFE_INTEGER : Number(db.prepare("SELECT rowid AS at FROM messages WHERE id = ?").get(before)?.at ?? 0)
+  const all = db.prepare(`SELECT m.id, m.card ->> 'kind' AS kind, t.chat AS "from", m.chat AS "to", m.text, m.created FROM messages m LEFT JOIN tasks t ON t.chat = m.card ->> 'task'
+    WHERE m.chat IN (SELECT chat FROM tasks WHERE together = ?) AND m.sender = 'fenir' AND m.card ->> 'kind' IN ('finding', 'question', 'answer') AND m.rowid < ?
+    AND (m.card ->> 'kind' <> 'question' OR EXISTS (SELECT 1 FROM waits WHERE message = m.id)) ORDER BY m.rowid DESC LIMIT ?`).all(group, at, page + 1) as Between[]
+  return { told: all.slice(0, page), next: all.length > page ? all[page - 1]!.id : null }
 }
 /** The group of a task, if that has used all that it may use together. That also holds for one that goes on after its bot was told. */
 export function atLimit(db: Db, chat: string): GroupRow | undefined {
@@ -128,19 +150,44 @@ function idleOf(db: Db, g: { id: string; chat: string; early: number }): number 
 /** Groups whose bot can be told something now: it isn't in the middle of the answer that started them, or of what it was told of one before. So each of its answers is about one group. */
 const canTell = `told IS NULL AND NOT EXISTS (SELECT 1 FROM messages WHERE id = g.id AND state = 'writing') AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat = g.chat AND m.wakes = 1 AND m.card ->> 'kind' = 'then'
   AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = m.chat AND created > m.created AND sender = 'model' AND state <> 'writing'))`, open = "SELECT 1 FROM tasks WHERE together = g.id AND state IN ('queued', 'running', 'waiting')"
-type Tell = { id: string; chat: string; next: string; early: number; idle: number }
+/** In SQL, for the group `g`: one task of which its bot only says what came of it, so it counts as one on its own. */
+export const isSingle = "(g.next = '' AND (SELECT count(*) FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = g.id AND c.parent = g.chat) = 1)"
+/** Whether the bot has read what came of all of them in the answer that started them, and had nothing else to do with it. Then it has said so there. Whoever stopped one knows that. */
+const hasRead = `(next = '' AND EXISTS (SELECT 1 FROM messages WHERE id = g.id AND state = 'done') AND NOT EXISTS (SELECT 1 FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = g.id AND c.parent = g.chat AND t.state <> 'stopped'
+  AND t.seen IS NOT g.id || ' ' || (SELECT max(nr) FROM task_states WHERE chat = t.chat)))`
+/** The bot reads in this answer what came of a task that has ended, as it is now. Only the answer that started it says it then, so no other counts. */
+export const sees = (db: Db, chat: string, answer: string): void => { db.prepare("UPDATE tasks SET seen = ?2 || ' ' || (SELECT max(nr) FROM task_states WHERE chat = ?1) WHERE chat = ?1 AND together = ?2").run({ 1: chat, 2: answer }) }
+type Apart = NonNullable<Extract<Card, { kind: "then" }>["apart"]>[number]
+/** `wants`: what the bot wanted to do once all have ended, as far as it wasn't asked to do that yet. */
+type Tell = { id: string; chat: string; wants: string; early: number; idle: number }
 /**
  * The next group whose bot hears of it, once: nothing in it is open any more. Or something failed that the bot wanted to hear of at once while others go on.
  * Undefined if there is none. What the bot is told has to be saved before the next one is asked for.
  */
 export function toTell(db: Db, now: number): Tell | undefined {
   const failed = "together = g.id AND hurry = 1 AND state IN ('failed', 'partly')"
-  const g = db.prepare(`SELECT id, chat, next, EXISTS (${open}) AS early FROM together g WHERE ${canTell} AND (NOT EXISTS (${open}) OR EXISTS (SELECT 1 FROM tasks WHERE ${failed})) ORDER BY early, rowid LIMIT 1`).get() as Omit<Tell, "idle"> | undefined
+  db.prepare(`UPDATE together AS g SET told = ? WHERE ${canTell} AND NOT EXISTS (${open}) AND ${hasRead}`).run(now)
+  const g = db.prepare(`SELECT id, chat, wants, EXISTS (${open}) AS early FROM together g WHERE ${canTell} AND (NOT EXISTS (${open}) OR EXISTS (SELECT 1 FROM tasks WHERE ${failed})) ORDER BY early, rowid LIMIT 1`).get() as Omit<Tell, "idle"> | undefined
   if (!g) return undefined
-  if (!g.early) db.prepare("UPDATE together SET told = ? WHERE id = ?").run(now, g.id)
+  if (!g.early) db.prepare("UPDATE together SET told = ?, wants = '' WHERE id = ?").run(now, g.id)
   const idle = idleOf(db, g)
   db.prepare("UPDATE tasks SET hurry = 0 WHERE together = ? AND state IN ('failed', 'partly')").run(g.id) // it hears of those now
   return { ...g, idle }
+}
+
+/**
+ * Those of a group as its bot is told of them now. They stay one group as long as the bot goes on by itself, since what they may use and the rounds that bring nothing
+ * count together. So it says which of them the bot knows from the time before.
+ */
+export function toldNow(db: Db, g: { id: string; chat: string }, all: Came[], apart: Apart[]): { tasks: Came[]; apart: Apart[] } {
+  const last = db.prepare("SELECT rowid AS row, card FROM messages WHERE chat = ? AND sender = 'fenir' AND card ->> 'kind' = 'then' AND card ->> 'group' = ? AND card ->> 'early' IS NULL ORDER BY rowid DESC LIMIT 1").get(g.chat, g.id) as { row: number; card: string } | undefined
+  if (!last) return { tasks: all, apart }
+  const was = JSON.parse(last.card) as { tasks: Came[]; apart?: Apart[] }, said = db.prepare("SELECT 1 FROM messages WHERE chat = ? AND rowid > ? AND sender = 'fenir' AND card ->> 'kind' = 'task' AND card ->> 'task' = ? LIMIT 1")
+  const tasks = all.map((t): Came => {
+    const had = was.tasks.find((x) => x.task === t.task)
+    return had ? { ...t, known: had.state === t.state && had.why === t.why && had.can === t.can && !said.get(g.chat, last.row, t.task) ? "same" : "again" } : t
+  }), same = new Set(tasks.flatMap((t) => (t.known === "same" ? [t.task] : []))), pair = (x: Apart) => [...x.tasks].sort().join()
+  return { tasks, apart: apart.filter((x) => !(x.tasks.every((t) => same.has(t)) && was.apart?.some((y) => pair(x) === pair(y)))) }
 }
 
 /** All that a task was, and what it waited for, for the person. */

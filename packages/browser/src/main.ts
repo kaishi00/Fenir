@@ -1,5 +1,5 @@
 // One person's browsers as a process of their own, so that it can run inside
-// that person's limits. Run as: node main.ts <the person's folder> <the folder with each bot's filter> [<how long a bot waits for the person, in ms>]
+// that person's limits. Run as: node main.ts <the person's folder> <the folder with each bot's filter>
 //
 // It takes its orders from its input and ends when that ends. Whoever starts it
 // uses joinBrowsers in join.ts.
@@ -8,7 +8,7 @@ import { openBrowsers } from "./browsers.ts"
 import { NoBrowser } from "./place.ts"
 import { readLines, type FromBrowsers, type ToBrowsers } from "./lines.ts"
 
-const [folder, ways, waitMs] = process.argv.slice(2)
+const [folder, ways] = process.argv.slice(2)
 if (!folder || !ways) throw new Error("Run as: node main.ts <folder> <folder of sockets>")
 
 const say = (line: FromBrowsers) => { process.stdout.write(`${JSON.stringify(line)}\n`) }
@@ -26,11 +26,12 @@ const browsers = openBrowsers({
     over.addEventListener("abort", () => { turns.delete(n); say({ n, over: true }) }, { once: true })
     say({ n, turn: true })
   }),
-}, waitMs ? { waitMs: Number(waitMs) } : {})
+})
 
 function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" | "queued" | "go" }>, signal: AbortSignal, call: { seen: (() => void) | undefined }): unknown {
   switch (m.do) {
-    case "act": return browsers.act(m.bot, m.chat, m.act, signal, (queued) => say({ n: m.n, queued }))
+    case "act": return browsers.act(m.bot, m.chat, m.act, signal, (waits) => say({ n: m.n, waits }))
+    case "size": return browsers.size(m.bot, m.chat, m.size)
     case "input": return browsers.input(m.bot, m.chat, m.input)
     case "watch": return (async () => {
       await browsers.watch(m.bot, m.chat, async ({ jpeg, ...rest }) => {
@@ -51,6 +52,7 @@ function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" | "queued"
     case "running": return browsers.running()
     case "spare": return browsers.spare(m.ms)
     case "kept": return browsers.kept()
+    case "cannot": return browsers.cannot()
     case "rest": return browsers.rest(m.bot)
     case "dropBot": return browsers.dropBot(m.bot)
     case "takeOver": case "handBack": return browsers[m.do](m.bot, m.chat, { move: m.move })

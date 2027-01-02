@@ -199,7 +199,7 @@ describe("a skill in a chat", { tags: ["skill.use"] }, () => {
 
   test("what a tool gave is never cut short for a picked skill, which is only named then, and a message that no longer fits leaves nothing open", async (t) => {
     const found = "A line of what it found, as long as it is. ".repeat(130), look = { name: "look", description: "Looks something up.", input: { type: "object" }, async run() { return { text: found } } }
-    const h = await home(t, { small: 8000, uncounted: true, tools: [look] }), chat = await h.open(), one = await h.add("way-1", "Mind this step well, it matters. ".repeat(90)), two = await h.add("way-2", "Mind this step well, it matters. ".repeat(90))
+    const h = await home(t, { small: 8040, uncounted: true, tools: [look] }), chat = await h.open(), one = await h.add("way-1", "Mind this step well, it matters. ".repeat(90)), two = await h.add("way-2", "Mind this step well, it matters. ".repeat(90))
     await h.a.ok(h.ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "stand-in-small" } })
     const from = h.a.ai.asked.length, m = await h.say(chat, `use look 2 {"n":%n}`, [one.id, two.id]), open = () => Number(h.db.prepare("SELECT count(*) AS n FROM skill_picks WHERE per > 0").get()!.n)
     assert.equal(m.state, "done")

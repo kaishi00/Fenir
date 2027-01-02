@@ -4,11 +4,14 @@ import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { until } from "../../runner/test/helpers.ts"
+import { leftOut } from "../src/code/beside.ts"
 import { g, home, write, type Step } from "./coding.ts"
 
 type Plan = (Step | string | (() => Promise<void> | void))[]
 const helper = (title: string): Step => ({ name: "start_helper", input: { title, goal: `follow ${title}` } })
 const update: Step = { name: "repository", input: { do: "update" } }, tea = (line: string) => write("tea.txt", `one\n${line}\n`)
+/** Each copy takes some fifteen starts of Git, and a busy Windows computer needs seconds for them: five tasks took 44 to 66 seconds there, with the checks after them. */
+const long = 240_000
 /** In a plan, a function is done before the next step, such as to wait for another task. */
 async function kitchen(t: TestContext, o: Parameters<typeof home>[1] = {}) {
   const h = await home(t, o), { a, ana, chat, repository } = h, db = a.db(ana), { ask } = a.ai, all: Record<string, Plan> = {}
@@ -30,11 +33,11 @@ async function kitchen(t: TestContext, o: Parameters<typeof home>[1] = {}) {
       a.ai.next.push(starts.map((title) => ({ name: "start_task", input: { title, goal: `follow ${title}`, then: "Tell them", repository: "kitchen", ...(after[title] ? { after: after[title] } : {}) } })))
       await a.send(ana, chat, `Do these in ${repository}`)
       const told = () => a.ai.asked.map((r) => r.messages.at(-1)).find((m) => m?.from === "person" && m.text.includes("All the tasks that you started for this have ended"))
-      await until("the end of all", () => told() !== undefined, 60_000)
+      await until("the end of all", () => told() !== undefined, long)
       return (told() as { text: string }).text
     },
-    done: (title: string) => until(`the end of ${title}`, () => id(title) !== undefined && db.prepare("SELECT state FROM tasks WHERE chat = ?").get(id(title))?.state === "done", 60_000),
-    made: (title: string, file: string) => until(`${file} of ${title}`, () => id(title) !== undefined && fs.existsSync(path.join(at(title), file)), 60_000),
+    done: (title: string) => until(`the end of ${title}`, () => id(title) !== undefined && db.prepare("SELECT state FROM tasks WHERE chat = ?").get(id(title))?.state === "done", long),
+    made: (title: string, file: string) => until(`${file} of ${title}`, () => id(title) !== undefined && fs.existsSync(path.join(at(title), file)), long),
     /** What its tools gave, one after the other. */
     gave: (title: string) => h.results(id(title)),
     merge: (title: string, other: string) => { const b = db.prepare("SELECT branch FROM copies WHERE chat = ?").get(id(other))!.branch as string; g(at(title), "add", "-A"); g(at(title), "commit", "-qm", title, "--allow-empty"); try { g(at(title), "merge", "-q", "--no-edit", b) } catch { fs.writeFileSync(path.join(at(title), "tea.txt"), "one\nall\n"); g(at(title), "commit", "-aqm", "Both") } },
@@ -51,6 +54,10 @@ describe("a task that waits for others in its repository", { tags: ["code.after"
     const [first] = h.gave("D")
     assert.match(first!, /^Your copy begins with the changes of "A" and "C"\.\nThe changes of "B" aren't in it, because the same places were changed in tea\.txt\. Do this first: merge fenir\/b-\w+, which is in your copy, and keep what both are for\.\n\nMade d\.txt/)
     assert.equal(h.gave("D").filter((x) => x.includes("Your copy begins")).length, 1)
+    // Its person sees that too, and nothing where all of it went together.
+    assert.deepEqual([(await h.changes(h.id("D"))).apart, (await h.changes(h.id("E"))).apart], [[{ title: "B", files: ["tea.txt"] }], []])
+    // What the folder's address has is another thing than what the folder has.
+    assert.deepEqual(leftOut(h.a.db(h.ana), JSON.stringify([{ chat: null, files: ["a.txt"], branch: "elsewhere/main" }, { chat: null, files: ["b.txt"] }])), [{ title: null, files: ["a.txt"], elsewhere: true }, { title: null, files: ["b.txt"] }])
     assert.match(h.gave("E")[0]!, /^Your copy begins with the changes of "D"\.\n\n/)
     assert.deepEqual(["a", "b", "c", "d", "e"].map((x) => fs.existsSync(path.join(h.at("E"), `${x}.txt`))), [true, true, true, true, true])
     assert.ok(!fs.existsSync(path.join(h.dir, "a.txt")))
@@ -127,8 +134,11 @@ describe("tasks side by side in one repository", { tags: ["code.beside"] }, () =
     await until("B", () => h.id("B") !== undefined)
     const q = await h.open(h.id("B"))
     assert.match(q.title, /wants to bring its changes into main of kitchen, with those of "A"\.$/)
+    // Whoever looks at the changes sees that too, until they are there.
+    assert.deepEqual([(await h.changes(h.id("B"))).also, (await h.changes(h.id("A"))).also], [[{ chat: h.id("A"), title: "A" }], []])
     await h.say(q, "once")
     await going
+    assert.deepEqual((await h.changes(h.id("B"))).also, [])
     assert.ok(fs.existsSync(path.join(h.dir, "a.txt")))
   })
 })

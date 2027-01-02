@@ -27,6 +27,14 @@ describe("what the server gets of an output", { tags: ["work.output"] }, () => {
     assert.ok(Buffer.byteLength(all) < keptOfBeginning + keptOfEnd + 200)
   })
 
+  test("of one whose middle stayed on another machine, no character is made of both ends", async (t) => {
+    const { records, at } = received(folder(t), "c1", "x")
+    fs.writeFileSync(path.join(at, "output.log"), Buffer.concat([Buffer.alloc(keptOfBeginning - 1, "x"), Buffer.from("é").subarray(0, 1), Buffer.from("é").subarray(1), Buffer.alloc(keptOfEnd - 1, "y")]))
+    fs.writeFileSync(path.join(at, "cut.json"), JSON.stringify({ bytes: 1000, lines: 0 }))
+    const { text, gap } = await wholeOutput(records, "c1")
+    assert.deepEqual([/[^xy]+/.exec(text)![0], gap!.bytes], ["\n[…]\n", 1002])
+  })
+
   test("without colors, and of a line that is written over only its end", async (t) => {
     const { records, at } = received(folder(t), "c1", "x")
     fs.writeFileSync(path.join(at, "output.log"), "\x1b[31mr\x1b[38:2:255:0:0med\x1b[0m\r\n 10%\r 50%\r\r100%\n\ndone\r\n\x1b]0;title\x07end\r")

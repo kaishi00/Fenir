@@ -1,5 +1,5 @@
 // The message box. On Home it says where a message goes: on in a bot's Bot Chat, or into a new session.
-import { mostFiles, type Bot, type Chat, type Choice as Chosen, type How } from "@fenir/protocol"
+import { type Bot, type Chat, type Choice as Chosen, type How } from "@fenir/protocol"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { InBox, useDrop } from "../files/files.tsx"
@@ -27,6 +27,7 @@ import { app, chatIn, inOrder, messagesIn, modelFor, nameOf, same, waitsFor, wri
 import { Waits } from "./waits.tsx"
 import { allWays, staysOut, useUsual, wayIn, ways, worksIn } from "./ways.ts"
 import { dayOf } from "./when.ts"
+import { rectOf, size } from "../look/size.ts"
 
 /** What Home remembers while one looks elsewhere. */
 const home = { bot: undefined as string | undefined, fresh: false }
@@ -37,7 +38,7 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
   const [target, setTarget] = useState(home), [picked, setPicked] = useState<{ where: string; model: Chosen | null }>(), [problem, setProblem] = useState("")
   const field = beside !== undefined ? "message-beside" : nr ? `message-${nr + 1}` : "message", where = pathOf(place), chatId = place.id === "chat" ? place.chat : undefined
   const chat = useStore(app, (a) => (chatId ? chatIn(a, chatId) : undefined)), models = useStore(app, (a) => a.models)
-  const all = inOrder(bots)
+  const order = useStore(app, (a) => a.order), all = inOrder({ data: { ...app.get().data, bots }, order })
   const bot: Bot | undefined = bots[(place.id === "chat" ? chat?.bot : place.id === "new" ? place.bot : target.bot) ?? ""] ?? (place.id === "chat" ? undefined : all[0])
   // The model picker starts anew for another bot, and stays open when the first one comes after it.
   const [turn, setTurn] = useState({ bot: bot?.id, nr: 0 })
@@ -72,9 +73,11 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
     unread.current = "" // Send says it again
     if (!onPhone() && !touch.matches && !text.current!.closest(".page:not([data-on])") && (place.id === "chat" || place.id === "new")) text.current!.focus({ preventScroll: true })
   }, [where])
+  const words = useStore(size, (s) => s.text)
+  useLayoutEffect(fit, [words])
   // The same box goes along to the next page, and only its size changes.
   useLayoutEffect(() => {
-    const now = box.current!.getBoundingClientRect(), was = at.current
+    const now = rectOf(box.current!), was = at.current
     at.current = now
     if (was && was.width && now.width && Math.abs(was.x - now.x) + Math.abs(was.width - now.width) > 2) move(box.current, [{ transform: `translateX(${was.x - now.x}px)`, width: `${was.width}px` }, { transform: "none", width: `${now.width}px` }], 320)
   }, [where])
@@ -106,7 +109,6 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
     const said = text.current!.value, files = inBox(where), bad = files.find((u) => u.state === "refused")
     if (!said.trim() && !files.length) return
     if (bad) { setProblem(`Take out “${bad.name}” first, or add it again.`); return }
-    if (files.length > mostFiles) { setProblem(`A message can have up to ${mostFiles} files.`); return }
     const reads = files.find((u) => u.write && (u.heard ? u.heard.state === "waits" : u.state !== "read"))
     if (reads && unread.current !== reads.id) { unread.current = reads.id; setProblem(say("What you said is still being written out, so that you can read it first. Press Send once more to send it as it is.")); return }
     // A chat opened by its address can be written in before anything about it has come. The server knows its bot.
@@ -115,7 +117,7 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
     setProblem("")
     setWish(undefined)
     // Words that don’t all show in the box have no place there to come from.
-    const box = text.current!, from = box.scrollHeight > box.clientHeight + 1 ? undefined : box.getBoundingClientRect(), picked = skills.take()
+    const box = text.current!, from = box.scrollHeight > box.clientHeight + 1 ? undefined : rectOf(box), picked = skills.take()
     keep(where, "")
     text.current!.value = ""
     fit()
@@ -136,7 +138,6 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
   const setSpeaks = (s: typeof spoken) => { speaks.current = s; setSpoken(s) }
   async function speak() {
     if (speaks.current) return
-    if (inBox(where).length >= mostFiles) return setProblem(say("{n, plural, one {A message can have # file} other {A message can have up to # files}}, so there is no room for what you say. Take one out first.", { n: mostFiles }))
     setProblem("")
     const mine: NonNullable<typeof spoken> = { where, times: entered.times }, still = () => speaks.current === mine
     setSpeaks(mine)

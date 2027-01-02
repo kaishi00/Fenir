@@ -1,6 +1,6 @@
 // What the models took, by day and by account. The provider's own counts, our estimates and what nobody knows stay
 // apart, and none of them is ever added to another. How the input splits up is an estimate too, and says so.
-import type { Part, Spent, Totals } from "@fenir/protocol"
+import { planAccounts, type Part, type Spent, type Totals } from "@fenir/protocol"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { accountOf, app } from "../chats/state.ts"
 import { dayOf, dateOf } from "../chats/when.ts"
@@ -10,6 +10,7 @@ import { forward, localeNow, number, rich, say } from "../words.ts"
 import { daysAgo, useList } from "./lists.ts"
 import { Choice } from "./settings.tsx"
 import { about, both, counted, estimated, makeupOf, percent, reused, together, unknown, type Makeup } from "./totals.ts"
+import { pointOf, rectOf } from "../look/size.ts"
 
 const keyOf = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }
 
@@ -39,7 +40,7 @@ export function TokensPage() {
   const days = far ? lastMonths(months!, range === "year" ? 12 : undefined) : lastDays(all, Number(range)), day = days.find((d) => d.at === picked), shown = day ? day.of : days.flatMap((d) => d.of), sum = together(shown), made = makeupOf(shown), { input } = sum.final, first = days[0]!.at
   const when = day ? (far ? say("in {month}", { month: monthOf(day.at) }) : say("on {date}", { date: dateOf(day.at) })) : range === "all" ? say("since {month}", { month: monthOf(first) }) : far ? say("{n, plural, one {in # month} other {in # months}}", { n: days.length }) : say("{days, plural, one {in # day} other {in # days}}", { days: days.length })
   const from = (id: string) => { const m = models?.models.find((m) => m.ref.account === id); return m && accountOf(m) }
-  const nameOf = (id: string) => (id === "chatgpt" ? say("ChatGPT plan") : id === "claude" ? say("Claude plan") : accounts?.find((a) => a.id === id)?.name ?? from(id) ?? (accounts && models ? say("An account that was removed") : say("Loading its name")))
+  const nameOf = (id: string) => (id === "chatgpt" ? say("ChatGPT plan") : id === planAccounts.grok ? say("Grok plan") : id === "claude" ? say("Claude plan") : accounts?.find((a) => a.id === id)?.name ?? from(id) ?? (accounts && models ? say("An account that was removed") : say("Loading its name")))
   return <div className="usage">
     <section className="part">
       <div className="amounts">
@@ -117,6 +118,7 @@ const rows: Row[] = [
   { name: () => say("Dates and times"), more: () => say("When you wrote, and when a bot answered"), of: ["times"] },
   { name: () => say("Memory", "what was sent to a model"), more: () => say("Memories and passages from other chats"), of: ["memory"] },
   { name: () => say("Skills", "what was sent to a model"), more: () => say("Their list, and those that were opened"), of: ["skills"] },
+  { name: () => say("Follow-ups", "what was sent to a model"), more: () => say("What your bots mean to come back to"), of: ["follows"] },
   { name: () => say("Personality and instructions"), more: () => say("Of each bot"), of: ["bot"] },
   { name: () => say("About you"), of: ["about"] },
 ]
@@ -143,7 +145,7 @@ function Sent({ made: { parts, split }, input, when }: { made: Makeup; input: nu
 function Days({ days, months, picked, onPick }: { days: Day[]; months: boolean; picked: Day | undefined; onPick: (at: number | undefined) => void }) {
   const frame = useRef<HTMLDivElement>(null), [near, setNear] = useState<number>()
   const amounts = days.map((d) => both(d.sum.final)), most = Math.max(1, ...amounts), at = picked && days.indexOf(picked), read = near !== undefined && near < days.length ? near : at ?? amounts.indexOf(most), every = months ? Math.max(1, Math.ceil(days.length / (days.length > 12 ? 4 : 6))) : days.length > 14 ? 7 : days.length > 7 ? 3 : 1
-  const under = (e: React.PointerEvent | React.MouseEvent) => { const r = frame.current!.getBoundingClientRect(); return Math.max(0, Math.min(days.length - 1, Math.floor((forward() > 0 ? e.clientX - r.left : r.right - e.clientX) / r.width * days.length))) }
+  const under = (e: React.PointerEvent | React.MouseEvent) => { const r = rectOf(frame.current!), { x } = pointOf(e); return Math.max(0, Math.min(days.length - 1, Math.floor((forward() > 0 ? x - r.left : r.right - x) / r.width * days.length))) }
   const words = (d: Day) => [say("{amount} counted", { amount: counted(d.sum) }), ...notCounted(d.sum)]
   const said = picked ?? days.at(-1)!
   return <div className="chart"><div className="days" ref={frame} role="slider" tabIndex={0} aria-label={months ? say("Tokens a month") : say("Tokens a day")} aria-valuemin={1} aria-valuemax={days.length} aria-valuenow={(at ?? days.length - 1) + 1} aria-valuetext={`${months ? monthOf(said.at) : dateOf(said.at)}: ${words(said).join("; ")}`}

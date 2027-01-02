@@ -12,7 +12,7 @@ Eric approved the plan on 2026-12-30. Runs with real models and installs on Eric
 | 2. Commands with approvals | After the isolation work has its own account for commands and its box on Linux | Built, see below |
 | 3. Coding in a repository | After 2 | Built, see below |
 | 4. Screens | After 1 | Built, see below. Commands and code have theirs with their own parts |
-| 5. SSH | After 2 | |
+| 5. SSH | After 2 | [Section 5](#5-other-machines-over-ssh) |
 | 6. Mac and Windows as extra computers, optional | After 3 | |
 | 7. Tried with real models | After 4, with Eric's yes to its tokens | |
 
@@ -43,7 +43,8 @@ A task is a chat of the kind `task` that belongs to another one, its `parent`, a
 - **An answer that ended isn't work that is done.** A task says how it came out with `end_task`, beside its last words, so it takes no extra request: `done`, `partly` with what is missing, which its report ends with, or `person`, which waits for an answer. One that doesn't say is asked once, and then counts as `partly` with the reason `unsaid`.
 - **What stopped stays stopped.** The person writes to it, or asks for it in another chat in their own words, after they stopped it (`resume.ts`). What a file, a page or a bot wants never counts, and nobody is asked because of it. Where no other task is stopped, "go on with that task" is enough, and it goes on at once (Eric, 2027-01-01). Below other text, as in a mail that they pasted, it only gets them a button. Where the person's words could mean the task but don't make it clear, they get a button. It counts for that one stop. Taking it back in the same message, or in a later one that the bot hasn't read yet, counts too. An answer that Fenir began, a restart and a group never have it go on. It counts as ended for its group.
 - **Nothing runs twice.** After a restart, the request that was cut off is asked once more, and counted. A tool that was cut off isn't run again: the model hears that nobody knows how it ended. Twice in the same step, so in the same request or in the same call of a tool, and the task waits for the person.
-- **Several for one thing wake the bot once.** `start_task` has `then`. Tasks of one answer with it share a row in `together`. When none is open, `toTell` in `together.ts` finds it, and `tellBots` writes one `then` card. That is the only place that decides when a group is over. It can go on with the one it was told of, as long as that brings something new (`together.ts`, [stage-4-together.md](stage-4-together.md)).
+- **A report stays in its task** (Eric, 2027-01-02). The chat has one line for each, its name and how it is, in the answer that started it, and more than three are one line that opens. Its words stand there only where it needs the person or isn't done. The bot gets the whole report, and says what came of it. A task that the person started has its line and no answer. What a scheduled task tells in a chat stands there in full, since no bot says it. What a task says is information for its bot, never the person's yes, and it says how things are, not what the person should do.
+- **What tasks came to wakes the bot once.** All that one answer starts share a row in `together`, and `then` says what else the bot does once they have ended. Without it, it only says what came of them, and isn't asked if it has read all of it in the answer that started them. A single one without `then` has the limit of a task on its own. When none is open, `toTell` in `together.ts` finds it, and `tellBots` writes one `then` card. That is the only place that decides when a group is over. It can go on with the one it was told of, as long as that brings something new (`together.ts`, [stage-4-together.md](stage-4-together.md)).
 - **No limit on rounds, only on going in circles** (Eric, 2026-12-31: "The goal is to stop demonstrably unproductive work, not interrupt productive work just because an arbitrary number of rounds has passed"). `loops.ts` decides it from what is saved of each step (`step_counts`: what was asked, what came of it, both only as fingerprints) and of each round, so it holds after a restart and costs no request.
   - *New* is a result that this call hadn't given yet, or, where a tool only looks (`looks`), that the tool hadn't given for other words either. Codes in a result don't count. So a change followed by the same test, a new finding and a status that moves are never a loop.
   - With nothing new since, the same call is told so from the second time on and doesn't run a fourth time. Different calls of one tool that bring nothing are told from the third on.
@@ -125,6 +126,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - **A yes is for what was shown.** The question and what will run are saved together before anyone sees it (`later`). Changed by one character, it is another command. "Always" is for exactly this command, or for one site, never for a pattern, and can be taken back at the bot.
 - **Nothing written is a yes.** A message to a bot that waits means no, whatever it says. What a page or a file says never counts.
 - **A question has no time limit,** gives a task's place to another meanwhile, and is still there after a restart. Then a yes starts the command, and the bot goes on in a new answer.
+- **The end of a wait isn't the end of a command** (Eric, 2027-01-02: "A disconnected observer isn't a failed command"). A restart, a computer out of reach and something new that was said all end only the wait. The bot hears that the command goes on, not to run it again, and its code. The step isn't a failed one, for the person and for a bot that looks at the task (`waited.ts`). One whose end nobody knows is said to be that.
 - **A command gets its ID before it is asked about,** and an ID starts one command once.
 - **After a minute the bot hears that a command still runs,** with a code to wait for it, read it or stop it. It has an hour if the bot doesn't say otherwise, and a week at most. The command goes on when the server stops.
 - **The person can save all that a command printed,** with a link in its card, if it is longer than what the card shows.
@@ -194,3 +196,47 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - **`status.tsx` alone picks a sign,** also for tasks (`taskSays`).
 - **Saved on the device:** the tasks that were loaded stay, as chats do. After everything had to be loaded again, a page of the list says which of them are gone (`putTasks`).
 - **New things that a task shows,** such as changes to code, go into the task's own chat or its profile (`AboutTask`), not into the list.
+
+## 5. Other machines over SSH
+
+| Where | What |
+| --- | --- |
+| `packages/runner/src/ssh.ts` | How a machine is reached and looked at, Fenir's own key, and what the owner's SSH settings suggest |
+| `packages/runner/src/far.ts` | One command there: started once, followed, and its result picked up |
+| `packages/server/src/machines.ts` | The machines that the owner added. `command-tool.ts` asks before a command there |
+| `packages/web/src/settings/machines.tsx` | Adding, looking again, confirming another identity and removing |
+
+### Rules
+
+- **Only the owner has machines.** `machines.ts` gives nobody else any, `limits.ts` refuses the command, and a runner for everyone else refuses it too.
+- **Keys stay with the runner on Fenir's own computer.** It uses the owner's SSH as it is. When none of their keys is let in, it makes one of its own in its folder and gives the line to add. The server only has a machine's address and its public key.
+- **A machine has to show the key that the owner saw,** whatever else that computer's SSH knows of its name. Another key gets no command until the owner confirms exactly that one.
+- **Fenir's own computer can be one of them** (Eric, 2027-01-01), for bots that may run commands outside the box there, which is the same setting as without SSH. It can be another account, such as root, so the page says what that means. A bot that stays in the box has no use of it, also where "always" was given before, and where Fenir and its commands have one account it can't be added. It is known by its SSH key, looked at when it is added and when another identity is confirmed.
+- **A command goes on there by itself** in `~/.fenir/commands/<its ID>`. Every connection tries to start it, and the folder `run` in there, which can be made only once, lets one start count. Its time limit is kept there too.
+- **Nothing is started again on a guess.** `sent.json` is written before anything goes there, with which start of the machine it was. If `run` is gone after that, though it was seen there or the machine started anew meanwhile, how it ended is unknown, and the person is asked. `run` is on the disk there before the command begins.
+- **A machine that is away ends nothing.** Fenir tries again, later each time. What wasn't sent begins once the machine is back, if the person still allows it: the runner asks the server again at that moment. What was sent is picked up whenever that is. Only another identity ends it, or the person.
+- **A stop stays** until the machine says that it is over there, also after Fenir started anew. The card says that it isn't confirmed. The person can stop waiting for it: then how it ended is unknown, and Fenir still goes on trying.
+- **A folder there goes only once its result is saved here.** If the connection is lost just then, the next command there removes it.
+- **A runner that comes back** gives such a command a new holder, which follows it. One that wasn't seen there yet could still start, so the server is asked first.
+- **A machine without an ordinary shell,** such as a router, gets the command as it is, and only once it let Fenir in and the server said then that it still may run. If the connection is lost there, how it ended is unknown. SSH sends such a command as soon as it is let in, so it connects only to Fenir's own process (`between.ts`), which passes on what it can show to be from before that and holds back the rest until the server answered. Without that process there is no connection, and if it can't tell, such as with a full disk, it holds back too.
+- **A question names the machine and shows the command.** "Always on this machine" counts for one bot until it is taken back or the machine is removed.
+
+### Values
+
+Between two tries 1, 2, 4 seconds and so on, at most a minute, without an end. There the machine says something at least every ten seconds, and a connection that is silent for a minute is made anew.
+
+### Left open
+
+- No passwords: a command that asks for one fails, as `sudo` does. A key with a passphrase works only with an agent that the runner can reach.
+- A machine that ends everything of an account when its last connection closes ends such a command too. Then how it ended is unknown.
+- `pull`, `push` and files between the two computers have no tool. A bot uses commands for them.
+
+### Tests
+
+- [x] The connection cut at many moments, Fenir started again, a holder killed: it runs once and its result comes. `packages/runner/test/machines.test.ts`, `packages/server/test/machines.test.ts`, `e2e/web-machines.test.ts`
+- [x] Another identity, a machine that is away before the command is sent, while it runs and while it is to be stopped, and a folder that is gone there or has lost its `run`, as after a power cut.
+- [x] Nobody but the owner reaches a machine or hears of one. `gate/cases/machines.ts`
+- [x] Tried by hand with BusyBox in place of the usual programs, as many a NAS has them, and without `setsid`, as on a Mac.
+- [x] From a real PC to a real Mac, by `scripts/stage4/other-machine.ts`: ten minutes long, with the connection cut twice and Fenir started again meanwhile.
+- [x] That Mac started anew while a command ran: it ran once, and its end is unknown.
+- [ ] With a real NAS.

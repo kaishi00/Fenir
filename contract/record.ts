@@ -46,7 +46,10 @@ async function house(dir: string, can: string[]) {
   // What is searched with, and one site.
   const ends: (() => void)[] = [], internet = await services({ after: (f: () => void) => { ends.push(f) } }), site = "http://garden.example"
   internet.page = "<title>Beans in the garden</title><h1>Beans</h1><p>Sow them from the middle of May."
-  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, clockEveryMs: 20, mostMissed: 12, parallelAt: internet.parallelAt, openAt: { address: "127.0.0.1", port: Number(new URL(internet.base).port) }, providers: home.providers, tryAgainMs: [1000], tools: (own) => [lookUp, ...own.filter((t) => can.includes(t.name))] })
+  server.changeSetting("memory-for-reading", String(4 * 2 ** 30)) // otherwise it goes by the computer
+  // Nothing here is open to anyone, and every relay answers.
+  const away = { relay: "https://relay.fenir.example/", bind: async ({ relay }: { relay: string | null }) => ({ key: "5e".repeat(32), at: () => ["203.0.113.7:45203", "192.168.1.20:45203"], up: () => relay !== null, close: async () => {} }), home: async () => ["http://192.168.1.20:8420"] }
+  const web = serve(server, { people, away, standin: ai, now, lookEveryMs: 200, clockEveryMs: 20, mostMissed: 12, parallelAt: internet.parallelAt, openAt: { address: "127.0.0.1", port: Number(new URL(internet.base).port) }, providers: home.providers, tryAgainMs: [1000], tools: (own) => [lookUp, ...own.filter((t) => can.includes(t.name))] })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   const base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
@@ -258,6 +261,23 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await opened(ana)
     await ana.ask("GET", "/v1/invites")
     await ana.ask("POST", "/v1/join", { ...his, code: ben.code })
+  },
+  // How Fenir is reached from outside, and an invitation that a phone scans.
+  away: async (h, ana) => {
+    await home(h, ana)
+    await ana.ask("GET", "/v1/away")
+    const change = async (body: object) => { await ana.ask("PUT", "/v1/away", body); await ana.ask("GET", "/v1/away") }
+    await change({ way: "fenir" })
+    await change({ way: "relay", relay: "relay.example.com" })
+    await change({ way: "relay", relay: "https://relay.example.com" })
+    await ana.ask("GET", "/v1/people")
+    await ana.ask("GET", "/v1/invites")
+    await ana.ask("POST", "/v1/invites", { name: "Ben", role: "member" })
+    await ana.ask("GET", "/v1/invites")
+    await change({ way: "address", address: "https://fenir.example.com" })
+    await change({ way: "straight" })
+    await change({ way: "home" })
+    await ana.updates(changed("away"))
   },
   // Going on with a bot's Bot Chat, and starting sessions with it, for two bots.
   "bots": async (h, ana) => {
@@ -1023,8 +1043,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     const { person } = await ana.ask("GET", "/v1/me")
     await ana.ask("PUT", "/v1/space", { person, limit: 5_000_000_000 })
     await ana.updates(changed("files"))
-    await ana.ask("GET", "/v1/largest")
-    await ana.ask("PUT", "/v1/largest", { bytes: null })
+    await ana.ask("PUT", "/v1/space", { largest: { file: 100 * 2 ** 20 } })
     await ana.updates(changed("files"))
     const { files: [{ id }] } = await ana.ask("GET", "/v1/files")
     await ana.ask("DELETE", `/v1/files/${id}`)

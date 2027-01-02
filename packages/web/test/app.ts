@@ -8,6 +8,12 @@ export const test = base.extend<{ open: (recording: string | Recording, o?: Para
   open: async ({ page }, use) => {
     const players: Player[] = [], errors: string[] = []
     page.on("pageerror", (e) => errors.push(e.message))
+    // A browser tells the app of its new size with the next picture, and a test could measure before that.
+    const resize = page.setViewportSize.bind(page)
+    page.setViewportSize = async (to) => {
+      await resize(to)
+      await page.waitForFunction(() => { const e = document.documentElement, zoom = Number(e.style.zoom) || 1; return !document.getElementById("app") || (e.hasAttribute("data-phone") === matchMedia(`(max-width: ${760 * zoom}px)`).matches && e.hasAttribute("data-low") === matchMedia(`(max-height: ${560 * zoom}px)`).matches) })
+    }
     // The browser says so when the server's rules for a page forbid something the app does.
     page.on("console", (m) => { if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) errors.push(m.text()) })
     await use(async (recording, o = {}) => {

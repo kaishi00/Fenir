@@ -8,7 +8,7 @@ test("a task that waits for an answer is answered on Home, and then stands with 
   const server = await open("tasks", tasks), card = page.getByRole("article", { name: "Fenir needs you in “Find a plumber”" }), answer = page.getByLabel("Your answer to Fenir, for “Find a plumber”")
   await expect(page.getByRole("heading", { name: "Fenir needs you." })).toBeVisible()
   await expect(card).toContainText("Which day suits you?")
-  await expect(section(page, "Going on").getByRole("link")).toContainText([/Sort the garage list.*Waits its turn/, /Plan a week in Portugal.*Thinking/])
+  await expect(section(page, "Going on").getByRole("link")).toContainText([/Sort the garage list.*Queued/, /Plan a week in Portugal.*Thinking/])
   await expect(section(page, "New").getByRole("link")).toContainText([/New answer/])
   // What isn't sent yet stays, also when one looks elsewhere.
   await answer.fill("Tuesday")
@@ -48,6 +48,18 @@ test("what a bot asks is there on Home also when it didn't load at first", { tag
   await expect(card.getByRole("status").filter({ hasText: "Loading what it asks" })).toBeVisible()
   await expect(card.getByRole("button", { name: "Run once" })).toBeVisible({ timeout: 15_000 })
   expect(tries).toBe(3)
+})
+
+test("a task whose browser the person has says so on Home, and can go on without it", { tag: "@browser.waits" }, async ({ page, open }) => {
+  await open(JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" ? { ...x, why: "browser" } : x)) as ReturnType<typeof recording>, tasks)
+  const card = page.getByRole("article", { name: "Fenir needs you in “Find a plumber”" }), told = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/browser/without"))
+  await page.route("**/browser/without", (r) => r.fulfill({ status: 409, json: { error: "Not now." } }))
+  await expect(card).toContainText("You have Fenir’s browser.")
+  await card.getByRole("button", { name: "Go on without it" }).click()
+  await told
+  await expect(card.getByRole("alert")).toHaveText("Not now.")
+  await card.getByRole("button", { name: "Open the browser" }).click()
+  await expect(page).toHaveURL(/\/chat/)
 })
 
 test("a task without tokens gets more on Home", { tag: "@task.steer" }, async ({ page, open }) => {

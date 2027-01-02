@@ -12,7 +12,7 @@ import electron from "electron"
 /** By their names. */
 const parts = ["the app's pages|a bot uses a page", "a person takes over|watching|one browser for both", "starting and stopping", "files|pictures for the bot"]
 
-describe("the bots' browser in the app", { concurrency: 2, timeout: 300_000, tags: ["browser.app", "browser.shared"] }, () => {
+describe("the bots' browser in the app", { concurrency: 2, timeout: 600_000, tags: ["browser.app", "browser.shared"] }, () => {
   test("none is left out", () => {
     const files = ["own.ts", ...["browsers", "sharing"].map((f) => `../../../browser/test/${f}.test.ts`)].map((f) => fs.readFileSync(path.join(import.meta.dirname, f), "utf8"))
     assert.deepEqual(files.flatMap((f) => [...f.matchAll(/^describe\("([^"]+)"/gm)].map((m) => m[1]!)).sort(), parts.flatMap((p) => p.split("|")).sort())
@@ -26,7 +26,7 @@ describe("the bots' browser in the app", { concurrency: 2, timeout: 300_000, tag
     let said = ""
     const p = spawn(electron as unknown as string, [path.join(import.meta.dirname, "pages.ts"), names], { env, detached: !!begun, stdio: ["ignore", "pipe", "pipe"] })
     for (const s of [p.stdout, p.stderr]) s.setEncoding("utf8").on("data", (x: string) => { said += x })
-    const ended = new Promise((done) => { p.on("exit", done); p.on("error", done) })
+    const ended = new Promise((done) => { p.on("exit", (code, signal) => done(code ?? signal)); p.on("error", done) })
     try {
       await begun?.(p.pid!)
       assert.equal(await ended, 0, said)

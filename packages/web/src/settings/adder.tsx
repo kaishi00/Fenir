@@ -5,17 +5,18 @@ import { newId } from "../ids.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import { rise } from "../motion.ts"
 import { ask, NoAnswer, Refused } from "../server.ts"
-import { say } from "../words.ts"
+import { rich, say } from "../words.ts"
 import { Choice } from "./settings.tsx"
 
-export type Plans = "chatgpt" | "claude"
+export type Plans = "chatgpt" | "grok" | "claude"
 type From = Account["provider"] | "address" | Plans
-const isPlan = (f: From | undefined): f is Plans => f === "chatgpt" || f === "claude"
+const isPlan = (f: From | undefined): f is Plans => f === "chatgpt" || f === "grok" || f === "claude"
 /** Whether a plan can still be added, is there already, or isn't allowed. */
 export type Offer = "free" | "taken" | "off"
 export const offer = (allowed: boolean | undefined, signedIn: boolean | undefined): Offer => (!allowed ? "off" : signedIn ? "taken" : "free")
 const all = (): Record<From, { name: string; what: string }> => ({
   chatgpt: { name: say("ChatGPT plan"), what: say("The plan you already pay for. Only for your own chats.") },
+  grok: { name: say("Grok plan"), what: say("SuperGrok or X Premium, if you already pay for it. Only for your own chats.") },
   claude: { name: say("Claude plan"), what: say("The plan you already pay for, through Claude Code on Fenir’s computer. Only for your own chats.") },
   anthropic: { name: "Anthropic", what: say("API key") },
   openai: { name: "OpenAI", what: say("API key") },
@@ -29,7 +30,7 @@ export const unfolds = (e: HTMLElement | null): void => {
   if (!e || e.dataset.open) return
   e.dataset.open = ""
   rise(e)
-  ;(e.querySelector<HTMLElement>("input:not([aria-hidden])") ?? e.querySelector<HTMLElement>("form button"))?.focus()
+  ;(e.querySelector<HTMLElement>("input:not([aria-hidden]), select") ?? e.querySelector<HTMLElement>("form button"))?.focus()
 }
 
 export function Adder({ owner, plans, onOpen, onAdded }: { owner: boolean; plans: Record<Plans, Offer>; /** One of them is open. */ onOpen?: () => void; onAdded: (one: Account | Plans) => void }) {
@@ -43,7 +44,7 @@ export function Adder({ owner, plans, onOpen, onAdded }: { owner: boolean; plans
   const back = <button type="button" className="text-button" onClick={() => setFrom(undefined)}>{say("Pick another")}</button>
   return <div className="unfolds" ref={unfolds}>
     <h3>{all()[from].name}</h3>
-    {from === "chatgpt" ? <PlanForm back={back} onDone={() => onAdded("chatgpt")} /> : from === "claude" ? <ClaudeForm back={back} onDone={() => onAdded("claude")} /> : from === "address" ? <AddressForm back={back} onDone={onAdded} /> : <KeyForm provider={from} name={all()[from].name} back={back} onDone={onAdded} />}
+    {from === "chatgpt" ? <PlanForm back={back} onDone={() => onAdded("chatgpt")} /> : from === "grok" ? <GrokForm back={back} onDone={() => onAdded("grok")} /> : from === "claude" ? <ClaudeForm back={back} onDone={() => onAdded("claude")} /> : from === "address" ? <AddressForm back={back} onDone={onAdded} /> : <KeyForm provider={from} name={all()[from].name} back={back} onDone={onAdded} />}
   </div>
 }
 
@@ -158,6 +159,52 @@ function ClaudeForm({ back, onDone }: Form<undefined>) {
     <p className="problem" role="alert">{type.problem || start.problem}</p>
     {now.open ? <Submit busy={type.busy ? say("Waiting for Claude Code") : start.busy ? say("Starting again") : undefined} beside={!busy && <>{again}{back}</>}>{say("Send", "a button that sends a code")}</Submit>
       : <Submit busy={start.busy ? say("Starting Claude Code") : undefined} beside={start.busy ? null : back}>{say("Start again")}</Submit>}
+  </form>
+}
+/** xAI's page shows a code and asks whether it is the same here. Once the person agreed there, on any device, Fenir hears of it by itself. */
+function GrokForm({ back, onDone }: Form<undefined>) {
+  const [now, setNow] = useState<{ id: string; url: string; code: string }>(), [ended, setEnded] = useState(""), link = useRef<HTMLAnchorElement>(null), form = useRef<HTMLFormElement>(null), [later, setLater] = useState(""), here = useRef(new AbortController())
+  useEffect(() => { const c = here.current = new AbortController(); return () => c.abort() }, [])
+  const start = useSend(async () => {
+    let s = object(await ask("POST", "/v1/grok/sign-in"), "answer")
+    // xAI doesn't answer right now. Nothing has begun, so this asks again until the person leaves.
+    for (let wait = 2000; typeof s.later === "string"; wait = Math.min(wait * 2, 30_000)) {
+      setLater(say("{problem} Fenir keeps trying.", { problem: s.later }))
+      await new Promise((r) => setTimeout(r, wait))
+      here.current.signal.throwIfAborted()
+      s = object(await ask("POST", "/v1/grok/sign-in"), "answer")
+    }
+    const to = new URL(text(s.url, "url"))
+    if (to.protocol !== "https:") throw new Error(say("That isn’t xAI’s page."))
+    return { id: text(s.id, "id"), url: to.href, code: text(s.code, "code") }
+  }, (s) => { setEnded(""); setLater(""); setNow(s) })
+  useEffect(() => {
+    if (!now) return
+    link.current?.focus()
+    let over = false
+    const look = () => void ask("GET", "/v1/grok/sign-in").then((x) => {
+      const s = object(x, "answer"), last = s.now == null ? undefined : object(s.now, "now"), mine = last?.id === now.id
+      if (over || (mine && last.worked !== true && last.problem === null)) return
+      // A server that was started again knows only whether they are signed in.
+      if (mine ? last.worked === true : !last && s.signedIn === true) { over = true; onDone(undefined) }
+      else { over = true; setNow(undefined); setEnded(mine ? text(last.problem, "problem") : say("This sign-in was ended. Start again.")) }
+    }, () => {}) // the next one can get through
+    const timer = setInterval(look, 2000), back = () => { if (document.visibilityState === "visible") look() }
+    document.addEventListener("visibilitychange", back)
+    return () => { over = true; clearInterval(timer); document.removeEventListener("visibilitychange", back) }
+  }, [now?.id])
+  // The link that had the focus is gone.
+  useEffect(() => { if (ended) form.current?.querySelector<HTMLElement>(".submit button")?.focus() }, [ended])
+  if (!now) return <form ref={form} onSubmit={start.send}>
+    <p className="muted">{say("xAI’s own page opens for this. Fenir never sees your password.")}</p>
+    <p className="problem" role="alert">{start.problem || (start.busy ? "" : ended)}</p>
+    <p className="muted" role="status">{start.busy && later}</p>
+    <Submit busy={start.busy ? say("Asking xAI") : undefined} beside={start.busy && !later ? null : back}>{say("Sign in at xAI")}</Submit>
+  </form>
+  return <form onSubmit={(e) => e.preventDefault()}>
+    <p>{rich("Open xAI’s page and sign in there. It should show this code: <b>{code}</b>", { code: now.code, b: (x: React.ReactNode) => <b>{x}</b> })}</p>
+    <p className="muted" role="status">{say("Fenir goes on by itself once you agreed there.")}</p>
+    <div className="submit"><a className="button first" ref={link} href={now.url} target="_blank" rel="noopener noreferrer">{say("Open xAI’s page")}</a>{back}</div>
   </form>
 }
 /** OpenAI sends the browser to an address on this computer when it's done, which reaches Fenir only if Fenir runs here too. Otherwise one brings the address by hand. */

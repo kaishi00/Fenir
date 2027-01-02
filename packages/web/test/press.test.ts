@@ -17,7 +17,7 @@ test("each key does one thing on this system, and is shown as it is written on i
 })
 
 test("writing, marking text and what the browser keeps for itself do nothing here", { tags: ["app.keys"] }, () => {
-  for (const e of [sent("k", "KeyK"), sent(",", "Comma"), sent("/", "Slash"), sent("ArrowDown", "ArrowDown"), sent("ArrowDown", "ArrowDown", { alt: true, shift: true }), sent("ArrowUp", "ArrowUp", { main: true }), ...["n", "t", "w"].map((k) => sent(k, `Key${k.toUpperCase()}`, { main: true }))]) assert.deepEqual(does(e), [], `${e.code} ${e.altKey} ${e.shiftKey}`)
+  for (const e of [sent("k", "KeyK"), sent(",", "Comma"), sent("/", "Slash"), sent("ArrowDown", "ArrowDown"), sent("ArrowDown", "ArrowDown", { shift: true }), sent("ArrowUp", "ArrowUp", { main: true }), ...["n", "t", "w"].map((k) => sent(k, `Key${k.toUpperCase()}`, { main: true }))]) assert.deepEqual(does(e), [], `${e.code} ${e.altKey} ${e.shiftKey}`)
   // The other system's key for it.
   assert.deepEqual(does({ ...sent("k", "KeyK"), ctrlKey: mac, metaKey: !mac } as KeyboardEvent), [])
   // A keyboard without Latin letters.

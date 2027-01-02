@@ -64,10 +64,12 @@ const forget = (app: ElectronApplication) => app.evaluate(({ session }) => sessi
 async function quit(app: ElectronApplication): Promise<void> { const p = app.process(), gone = p.exitCode === null ? once(p, "exit") : undefined; await app.evaluate(({ app }) => app.quit()).catch(() => {}); await gone }
 const windows = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible()))
 const type = async (page: Page, at: string): Promise<void> => { await page.getByLabel("Address").fill(at); await page.getByRole("button", { name: "Connect" }).click() }
-/** It looks for up to 8 seconds at each step. If Fenir's page doesn't come, this says what the window shows instead. */
+/** It looks for up to 8 seconds at each step, which a busy computer that just started the app can need more than. Then this presses Connect again, as a person would. If Fenir's page doesn't come, it says what the window shows instead. */
 async function connect(page: Page, at: string): Promise<void> {
   await type(page, at)
-  await page.waitForURL((u) => u.protocol !== "file:", { timeout: 40_000, waitUntil: "commit" }).catch(async (e) => { throw new Error(`Fenir's page didn't come. The window shows: ${await page.locator("body").innerText().catch(() => "nothing")}`, { cause: e }) })
+  const again = page.getByText("There’s no Fenir at", { exact: false }).waitFor({ timeout: 40_000 }).then(() => type(page, at))
+  again.catch(() => {}) // It came at once.
+  await page.waitForURL((u) => u.protocol !== "file:", { timeout: 60_000, waitUntil: "commit" }).catch(async (e) => { throw new Error(`Fenir's page didn't come. The window shows: ${await page.locator("body").innerText().catch(() => "nothing")}`, { cause: e }) })
 }
 async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Name").fill("Ana")
@@ -95,6 +97,48 @@ test("it finds the person's Fenir, shows their chats, and goes on without its wi
   await quit(app)
   ;({ app, page } = await start(t, kept))
   await expect(page.getByRole("link", { name: "Home" }).first()).toBeVisible()
+})
+
+test("its page goes up to the window's top edge, with nothing to press under the system's buttons", { tags: ["desktop.open"] }, async (t) => {
+  const f = await fenir(t), { app, page } = await start(t, folder(t))
+  if (process.platform !== "darwin") await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]!, all: unknown[] = (globalThis as any).marks = [], set = w.setTitleBarOverlay.bind(w); w.setTitleBarOverlay = (o) => { all.push(o.symbolColor); set(o) } })
+  await connect(page, f.at)
+  await signIn(page)
+  await page.getByRole("link", { name: /^New session|^Fenir/ }).first().click()
+  const top = page.locator(".top.its")
+  await expect(top).toBeVisible()
+  const at = await page.evaluate(() => { const e = document.body.appendChild(document.createElement("div")); e.style.height = "env(titlebar-area-height, 0px)"; const over = e.offsetHeight; e.remove(); return { over, top: document.querySelector(".top.its")!.getBoundingClientRect().top, under: [...document.querySelectorAll("a, button, input, textarea")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.bottom > 0 && r.top < over - 1 }).map((e) => e.textContent) } })
+  assert.ok(at.over > 0, "the system's buttons lie in a title bar of their own")
+  assert.equal(at.top, 0)
+  assert.deepEqual(at.under, [])
+  // Dark signs on a bot's pale color, and light ones on the dark page.
+  if (process.platform === "darwin") return
+  await expect.poll(() => app.evaluate(() => (globalThis as any).marks.at(-1))).toBe("#080b14")
+  await page.getByRole("link", { name: "Files" }).first().click()
+  await expect.poll(() => app.evaluate(() => (globalThis as any).marks.at(-1)), { timeout: 15_000 }).toBe(await page.evaluate(() => document.documentElement.dataset.brightness) === "light" ? "#080b14" : "#eef2ff")
+})
+
+test("a Fenir from before that gets a window with a title bar, also at the next start, until it is updated", { tags: ["desktop.open"] }, async (t) => {
+  const f = await fenir(t), at = `http://${f.at}/`, kept = folder(t), asked: string[] = []
+  const before = async (app: ElectronApplication) => app.context().route(at, async (r) => { asked.push(r.request().url()); const a = await r.fetch(); await r.fulfill({ response: a, body: (await a.text()).replace(/<meta name="fenir-top"[^>]*>/, "") }) })
+  /** How high the system's buttons lie over the page, and how many windows there are. */
+  const over = async (app: ElectronApplication): Promise<unknown> => {
+    const all = app.windows(), e = all[0] && await all[0].evaluate(() => { if (location.protocol === "file:" || !document.querySelector("label")) return; const e = document.body.appendChild(document.createElement("div")); e.style.height = "env(titlebar-area-height, 0px)"; const high = e.offsetHeight; e.remove(); return high }).catch(() => undefined)
+    return [all.length, e === undefined ? undefined : e > 0]
+  }
+  const one = await start(t, kept)
+  await before(one.app)
+  await connect(one.page, f.at).catch(() => {}) // its window can be gone by then
+  await expect.poll(() => over(one.app), { timeout: 20_000 }).toEqual([1, false])
+  await expect.poll(() => windows(one.app)).toEqual([true])
+  await quit(one.app)
+  // By now it is updated. The window of this start still has its title bar, and the one after it none.
+  const two = await start(t, kept)
+  await expect.poll(() => over(two.app), { timeout: 20_000 }).toEqual([1, false])
+  await quit(two.app)
+  const three = await start(t, kept)
+  await expect.poll(() => over(three.app), { timeout: 20_000 }).toEqual([1, true])
+  assert.ok(asked.length >= 2)
 })
 
 for (const keeps of [false, true]) test(`when Fenir doesn't answer it says so, and opens by itself once it does${keeps ? ", also where the web app keeps itself" : ""}`, { tags: ["desktop.open"] }, async (t) => {
@@ -201,7 +245,7 @@ test("a bot's browser is a real page beside the chat: both use it, and the bot g
   const f = await fenir(t), kept = folder(t), { app, page } = await start(t, kept), person = (f.server.db.prepare("SELECT id FROM people").get() as { id: string }).id, a = f.server.access(person, f.server.personalSpace(person)), chats = openChats(f.server)
   const bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id, chat = chats.make(a, randomUUID(), bot).id
   chats.open(a).prepare("UPDATE bots SET browser = 1 WHERE id = ?").run(bot)
-  const b = openBrowser(chats, { ready: () => { throw new Refused("There is none here") }, preparing: () => undefined, platform: () => "linux", portion: () => usualPortion }, { connected: () => false, ask: async () => undefined }, () => [], () => ({ home: "closed", administer: false, fenir: { port: 0, doors: [], addresses: [] } }), f.appAsks)
+  const b = openBrowser(chats, { ready: () => { throw new Refused("There is none here") }, runnerOf: () => undefined, preparing: () => undefined, platform: () => "linux", portion: () => usualPortion }, { connected: () => false, ask: async () => undefined }, () => [], () => ({ home: "closed", administer: false, fenir: { port: 0, doors: [], addresses: [] } }), f.appAsks)
   await connect(page, f.at)
   await signIn(page)
   // A site without the internet, for this bot's pages only.

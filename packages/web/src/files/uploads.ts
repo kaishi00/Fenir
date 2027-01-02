@@ -1,6 +1,6 @@
 // Files on their way to the server. One begins to go as soon as it is added, while the person still writes. Its bytes are
 // kept on this device until a message has it and the server has all of it, so it goes on after a lost connection or a closed app.
-import { largestFile, largestPiece, mediaOf, isMedia, isVideo, mostFiles, object, parseFile, type AddedFile, type KeptFile } from "@fenir/protocol"
+import { largestPiece, mediaOf, isMedia, isVideo, object, parseFile, type AddedFile, type KeptFile } from "@fenir/protocol"
 import { line, onUpdate } from "../chats/connection.ts"
 import { addWords } from "../chats/drafts.ts"
 import * as saves from "../chats/saves.ts"
@@ -9,8 +9,9 @@ import { during } from "../busy.ts"
 import { app, askMine, change, Over, unkept } from "../chats/state.ts"
 import { newId } from "../ids.ts"
 import { entered, Refused } from "../server.ts"
+import { current, lists } from "../settings/lists.ts"
 import { firstLanguages } from "../settings/languages.ts"
-import { say } from "../words.ts"
+import { number, say } from "../words.ts"
 import { copyOf, forgetPicture, isPicture, keepPicture, Unreadable } from "./pictures.ts"
 
 /** Of those that were added since the app was opened, or read from what is kept. */
@@ -72,7 +73,8 @@ async function looks(id: string): Promise<void> {
   if (!upload(id) || upload(id)!.copy !== undefined || upload(id)!.state === "refused") return
   try {
     const all = await bytesOf(id), media = mediaOf(new Uint8Array(await all.slice(0, 12).arrayBuffer()))
-    if (!media && all.size > largestFile) return set(id, { state: "refused", why: say("It is too large. Only sound and video can have more than {mb} MB.", { mb: largestFile / 2 ** 20 }) })
+    const most = await mostOf(all.size, media ? "media" : "file")
+    if (all.size > most) return set(id, { state: "refused", why: media ? say("It is too large. Even sound and video can have only up to {n} MB.", { n: number(megabytes(most)) }) : say("It is too large. Only sound and video can have more than {n} MB.", { n: number(megabytes(most)) }) })
     if (!media && await isPicture(all)) set(id, { picture: true }) // others may be before it, and the person can send it before that
     if (media) await firstLanguages() // before the server hears it
     const made = media ? undefined : await copyOf(all)
@@ -82,6 +84,12 @@ async function looks(id: string): Promise<void> {
     set(id, { copy, ...(media ? { plays: true, ...(isVideo(media) && !upload(id)!.voice ? { film: true } : {}) } : {}) })
   } catch (e) { set(id, { state: "refused", why: e instanceof Unreadable ? `This browser can’t open this picture, so nothing of it was sent. Save it as a JPEG and add that.` : gone }) }
 }
+/** How large one can be. What is saved here may be old, so a file is only refused by what the server says now. Without an answer it goes, and the server says it then. */
+async function mostOf(size: number, kind: "file" | "media"): Promise<number> {
+  const known = lists.get().space
+  if (!known || size <= (known.largest[kind] ?? Infinity)) return Infinity
+  return current("space").then((s) => s.largest[kind] ?? Infinity, () => Infinity)
+}
 const gone = "This device can’t read it any more. Add it again."
 async function bytesOf(id: string): Promise<Blob> {
   const all = bytes.get(id) ?? (await saves.bytesOf(id))
@@ -90,16 +98,16 @@ async function bytesOf(id: string): Promise<Blob> {
   return all
 }
 
+/** As one says how large a file may be. */
+export const megabytes = (bytes: number): number => Number((bytes / 2 ** 20).toFixed(bytes < 10 * 2 ** 20 ? 1 : 0))
 /** Puts them into a message box. Gives a sentence about those that can't be. `spoken`: into the app, right now. */
 export function add(where: string, files: File[], spoken?: { write: boolean }): string {
   const { person } = app.get(), problems: string[] = [], fit: { u: Upload; f: File }[] = []
   // Right after signing in, what is kept here is still being read.
   if (!person) { const { times } = entered, off = app.on(() => { if (times !== entered.times) off(); else if (app.get().person) { off(); queueMicrotask(() => { if (times === entered.times) add(where, files, spoken) }) } }); return "" }
-  let room = mostFiles - inBox(where).length
   for (const f of files) {
     const name = f.name || "File"
     if (!f.size) problems.push(`“${name}” is empty.`)
-    else if (room-- <= 0) { problems.push(`A message can have up to ${mostFiles} files.`); break }
     else fit.push({ f, u: { id: newId(), name, size: f.size, where, created: Date.now(), has: 0, state: "going", ...(spoken ? { voice: true, ...(spoken.write ? { write: true } : {}) } : {}) } })
   }
   change((a) => ({ ...a, uploads: [...a.uploads, ...fit.map((x) => x.u)] }))
@@ -175,29 +183,41 @@ let piece = first
 
 /** What someone waits for goes ahead: those of a message that was sent. Then the one with the least left, so that a photo doesn't wait for a video. */
 const left = (u: Upload) => u.size - u.has + (u.copy ? u.copy.size - u.copy.has : 0)
-const next = () => app.get().uploads.filter((u) => u.state === "going").reduce<Upload | undefined>((a, b) => (!a || (b.where === null) > (a.where === null) || ((b.where === null) === (a.where === null) && left(b) < left(a)) ? b : a), undefined)
+const next = () => app.get().uploads.filter((u) => u.state === "going" && !full.has(u.id)).reduce<Upload | undefined>((a, b) => (!a || (b.where === null) > (a.where === null) || ((b.where === null) === (a.where === null) && left(b) < left(a)) ? b : a), undefined)
+/** Those that the server's disk had no space for. Smaller ones may still fit, so these wait until nothing else is left. */
+const full = new Set<string>()
 let running = ""
 /** News of files came while one was still going. It may have been of that one, before the answer to its last bytes. */
 let early = false
 /** One after the other, so that each is there as early as it can be. */
 async function run(): Promise<void> {
   const { person } = app.get()
-  if (!person || running === person) return
+  if (!person) return
+  if (running === person) { if (full.size) for (const w of [...wakes]) w(); return } // something new doesn't wait with those for the disk
   running = person
   try {
-    for (let tries = 0, u; app.get().person === person && (u = next());) {
+    for (let tries = 0; app.get().person === person;) {
+      const u = next()
+      if (!u) {
+        if (![...full].some(upload)) return
+        await pause(waits[Math.min(tries++, waits.length - 1)]!)
+        full.clear()
+        continue
+      }
       try {
         await step(u)
         tries = 0
+        if (upload(u.id)?.why && upload(u.id)!.state !== "refused") set(u.id, { why: undefined })
         const now = upload(u.id)
         if (early && now?.state === "there" && now.where !== null) { early = false; void lookAgain() }
       } catch (e) {
         if (e instanceof Over || app.get().person !== person) return
         if (e instanceof Refused && e.status !== 401 && e.status !== 429 && e.status < 500) { refuse(u, e); continue }
+        if (e instanceof Refused && e.status === 507) { full.add(u.id); set(u.id, { why: e.message }); continue }
         await pause(e instanceof Refused && e.wait ? e.wait * 1000 : waits[Math.min(tries++, waits.length - 1)]!)
       }
     }
-  } finally { if (running === person) running = "" }
+  } finally { if (running === person) { running = ""; full.clear() } }
 }
 function refuse(u: Upload, e: Refused): void {
   if (e.has !== undefined) return set(u.id, u.has < u.size || !u.copy ? { has: e.has } : { copy: { ...u.copy, has: e.has } })

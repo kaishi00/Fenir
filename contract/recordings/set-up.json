@@ -7,7 +7,9 @@
    },
    "status": 200,
    "answer": {
-    "setUp": false
+    "setUp": false,
+    "key": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "port": 45203
    }
   },
   {
@@ -79,7 +81,9 @@
    },
    "status": 200,
    "answer": {
-    "setUp": true
+    "setUp": true,
+    "key": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "port": 45203
    }
   },
   {
@@ -114,6 +118,7 @@
      "searxng": null,
      "firecrawl": null,
      "home": [],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -145,6 +150,7 @@
      "searxng": null,
      "firecrawl": null,
      "home": [],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -189,7 +195,7 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
+      "browser": true,
       "commands": "contained",
       "administers": false
      }

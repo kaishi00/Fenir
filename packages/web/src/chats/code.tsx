@@ -1,12 +1,13 @@
 // What a task changed in a repository, file by file, and "Looks good", which brings it to where it belongs.
 import { object, parseHanded, type ChangedFile, type Chat, type Did, type Handed, type Handing, type Task } from "@fenir/protocol"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { openChanges } from "../frame/panels.ts"
+import { linkToTask, openChanges } from "../frame/panels.ts"
 import { Icon } from "../icon.tsx"
 import { rise } from "../motion.ts"
 import { NoAnswer } from "../server.ts"
 import { useList } from "../settings/lists.ts"
 import { useStore } from "../store.ts"
+import { all as allNames, allOf, rich, say } from "../words.ts"
 import { look, looked, patch, type Looked } from "./looked.ts"
 import { Lines } from "./rich/changes.tsx"
 import { readChanges } from "./rich/diff.ts"
@@ -33,7 +34,10 @@ export function CodeChanges({ chat }: { chat: Has }) {
   if (code.repository === null) return <div className="about"><p>{code.name} was removed from Fenir, and with it what this task changed there and nobody brought in.</p></div>
   return <div className="about">
     <section><p>{code.name}, on the branch <code className="branch">{code.branch}</code></p>
-      <p className="small muted">It works in a copy. {repository?.folder ? "Your own folder" : "The repository"} stays as it is until you say so here.</p></section>
+      <p className="small muted">It works in a copy. {repository?.folder ? "Your own folder" : "The repository"} stays as it is until you say so here.</p>
+      {c?.apart.map((x, i) => <p key={i} className="small">{x.elsewhere ? say("When it began, the code of {branch} at the repository’s address didn’t go together with what your folder has, in {files}. So it began with your folder’s, and was told to bring both together first.", { branch: repository?.base ?? code.name, files: allNames(x.files) })
+        : x.title === null ? say("When it began, the newest code of {branch} didn’t go together with what it builds on, in {files}. So it began without that, and was told to bring both together first.", { branch: repository?.base ?? code.name, files: allNames(x.files) })
+        : say("When it began, the changes of “{task}” didn’t go together with the rest, in {files}. So it began without them, and was told to bring both together first.", { task: x.title, files: allNames(x.files) })}</p>)}</section>
     <section aria-label="Files">
       {c && <div className="changes-top"><p className="muted" role="status">{c.now === null || !c.files.length ? (state === "running" ? "Nothing is changed yet." : "Nothing is changed.") : <>{count(c.files.length + c.more, "file")} <span className="changed"><span className="added">+{lines![0]}<span className="unseen"> lines</span></span> <span className="removed">−{lines![1]}<span className="unseen"> lines</span></span></span></>}</p>
         <button type="button" className="text-button small" aria-disabled={of?.busy} onClick={() => void look(chat.id)}>{of?.busy ? "Looking" : "Look again"}</button></div>}
@@ -90,6 +94,8 @@ function Good({ chat, of: c, base, folder }: { chat: Has; of: NonNullable<Looked
   const press = (how: Handing, name: string, now: string, first = false) => <button type="button" className={first ? "button first" : "button"} aria-disabled={!!busy} onClick={() => hand(how)}>{busy === how ? now : name}</button>
   return <section aria-label="What to do with it">
     {c.end ? <p role="status"><b>{c.end === "merged" ? "All of it is merged." : `All of it is in ${base ?? "your folder"}.`}</b></p> : c.can.length > 0 && <>
+      {c.also === null ? <p>{say("Fenir can’t tell now whether changes of other tasks come along. You can look again above.")}</p>
+        : c.also.length > 0 && <p>{rich("{n, plural, one {The changes of another task come along, since this one builds on them: <tasks></tasks>} other {The changes of # other tasks come along, since this one builds on them: <tasks></tasks>}}", { n: c.also.length, tasks: () => allOf(c.also!.map((o) => <a key={o.chat} className="text-button" {...linkToTask(o.chat)}>{o.title}</a>)) })}</p>}
       {c.loose && <p className="small muted">Some of it isn’t committed yet. It goes along.</p>}
       <div className="buttons">
         {can("bring") && press("bring", `Looks good, bring it into ${base ?? "my folder"}`, "Bringing it in", true)}

@@ -41,7 +41,7 @@ async function home(t: TestContext, aliveMs = 100) {
   const chats = openChats(server), clock = { now: Date.now(), system: "linux" }, own: any[] = []
   const runnerAsks = { connected: () => true, ask: async (_a: unknown, _r: string, _to: string, what: any, _how?: any): Promise<any> => { own.push(what); return what.do === "kept" ? [] : what.do === "act" ? { done: "yes", page } : null } }
   const far = openReaches(server, { saved: () => ({ home: "closed", administer: false }), port: () => undefined, doors: () => ["fenir.example.com"] })
-  const browser = openBrowser(chats, { ready: () => "own", preparing: () => undefined, platform: () => clock.system, portion: () => usualPortion }, runnerAsks, () => [], far, appAsks, () => clock.now)
+  const browser = openBrowser(chats, { ready: () => "own", runnerOf: () => undefined, preparing: () => undefined, platform: () => clock.system, portion: () => usualPortion }, runnerAsks, () => [], far, appAsks, () => clock.now)
   async function of(secret: string) {
     const me = (await call(secret, "GET", "/v1/me")).body, a = server.access(me.person, me.space), bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id
     return { secret, me, a, bot, chat: chats.make(a, randomUUID(), bot).id, here: async (as = secret) => (await call(as, "PUT", `/v1/bots/${bot}/browser/here`)) }
@@ -74,16 +74,19 @@ test("a bot's browser comes to the app that asks for it, and is back on Fenir's 
 
 test("whoever watches a browser sees it where it is now once it moved, and no old picture", { tags: ["browser.app"] }, async (t) => {
   const picture = { width: 1280, height: 800, address: "", tab: 1, tabs: 1, turn: "bot" }, until1 = (signal?: AbortSignal) => new Promise((_, no) => signal?.addEventListener("abort", () => no(new Error("over")), { once: true }))
-  const h = await home(t), { ana } = h, ask = h.runnerAsks.ask, seen: string[] = []
-  await h.app(ana.secret, async (_s, what, { part, signal }) => { if ((what as any).do === "watch") { await part({ ...picture, title: "In the app" }); return until1(signal) } return (what as any).do === "kept" ? [] : null })
+  const h = await home(t), { ana } = h, ask = h.runnerAsks.ask, seen: string[] = [], sizes: string[] = [], size = { width: 900, height: 1100, sharp: 1.5 }
+  await h.app(ana.secret, async (_s, what, { part, signal }) => { if ((what as any).do === "size") sizes.push(JSON.stringify((what as any).size)); if ((what as any).do === "watch") { await part({ ...picture, title: "In the app" }); return until1(signal) } return (what as any).do === "kept" ? [] : null })
   await until("the app", () => h.appAsks.connected(ana.me.session))
   h.runnerAsks.ask = async (...x) => { if (x[3].do !== "watch") return ask(...x); await x[4].part({ ...picture, title: "On Fenir's computer" }); return until1(x[4].signal) }
   const over = new AbortController(), watching = h.browser.watch(ana.a, ana.chat, (p) => { seen.push(p.title) }, over.signal)
   watching.catch(() => {})
   await until("the first", () => seen.length)
+  await h.browser.size(ana.a, ana.chat, size)
   assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), true)
   await until("the one in the app", () => seen.length > 1)
   assert.deepEqual(seen, ["On Fenir's computer", "In the app"])
+  await until("how large it is shown", () => sizes.length)
+  assert.deepEqual(sizes, [JSON.stringify(size)])
   over.abort()
   await assert.rejects(watching)
 })
@@ -336,7 +339,7 @@ test("a deleted bot's sign-ins go from the app too if only the person used its b
   assert.equal(await h.browser.into(ana.a, other, ana.me.session), true)
   assert.equal(h.chats.open(ana.a).prepare("SELECT browsed FROM bots WHERE id = ?").get(other)!.browsed, 1)
   // This one never brought anything to the app since it started.
-  const again = openBrowser(h.chats, { ready: () => "own", preparing: () => undefined, platform: () => "linux", portion: () => usualPortion }, h.runnerAsks, () => [], h.far, h.appAsks)
+  const again = openBrowser(h.chats, { ready: () => "own", runnerOf: () => undefined, preparing: () => undefined, platform: () => "linux", portion: () => usualPortion }, h.runnerAsks, () => [], h.far, h.appAsks)
   h.chats.removeBot(ana.a, other, "Remy")
   again.gone(ana.a)
   await until("its end", dropped)
