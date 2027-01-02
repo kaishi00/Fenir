@@ -47,7 +47,7 @@ async function house(dir: string, can: string[]) {
   const ends: (() => void)[] = [], internet = await services({ after: (f: () => void) => { ends.push(f) } }), site = "http://garden.example"
   internet.page = "<title>Beans in the garden</title><h1>Beans</h1><p>Sow them from the middle of May."
   // Nothing here is open to anyone, and every relay answers.
-  const away = { relay: "https://relay.fenir.example/", bind: async ({ relay }: { relay: string | null }) => ({ key: "5e".repeat(32), at: () => ["203.0.113.7:45203", "192.168.1.20:45203"], up: () => relay !== null, close: async () => {} }) }
+  const away = { relay: "https://relay.fenir.example/", bind: async ({ relay }: { relay: string | null }) => ({ key: "5e".repeat(32), at: () => ["203.0.113.7:45203", "192.168.1.20:45203"], up: () => relay !== null, close: async () => {} }), home: async () => ["http://192.168.1.20:8420"] }
   const web = serve(server, { people, away, standin: ai, now, lookEveryMs: 200, clockEveryMs: 20, mostMissed: 12, parallelAt: internet.parallelAt, openAt: { address: "127.0.0.1", port: Number(new URL(internet.base).port) }, providers: home.providers, tryAgainMs: [1000], tools: (own) => [lookUp, ...own.filter((t) => can.includes(t.name))] })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")

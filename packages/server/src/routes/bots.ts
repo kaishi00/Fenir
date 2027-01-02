@@ -58,6 +58,7 @@ route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
   if (bot.commands !== commands) c.approvals.withdrawOf(a, bot.id, ["command", "site", "machine", "repository", "push", "merge", "older", "doubt"]) // a yes would be for what it may no longer do in that way
   if (bot.commands !== commands && bot.commands !== "trusted") c.commands.narrow(a, bot.id, bot.commands)
   c.commands.lookAgainAt(a)
+  if (about.administers === false) c.approvals.withdrawOf(a, bot.id, ["access"])
   if (about.browser === false) { c.approvals.withdrawOf(a, bot.id, ["file", "browser", "at-browser"]); c.browser.off(a, bot.id) }
   for (const m of [about.model, about.taskModel]) if (m) c.pins.used(a, m)
   return { bot }

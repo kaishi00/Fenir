@@ -267,6 +267,17 @@ test("a bot asks for what only its person can do in the browser", { tag: "@brows
   await expect(page.getByRole("button", { name: "Open the browser" })).toBeVisible()
 })
 
+test("a bot asks before it changes how Fenir is reached", { tag: "@admin.access" }, async ({ page, open }) => {
+  const s = await switched(page, open), is = { kind: "approval" as const, id: "need-1", of: "access" as const, value: "address https://fenir.example.com/", title: "Kiki wants Fenir to be reached at https://fenir.example.com/", may: ["once" as const] }
+  s.did([{ ...is, answer: "open" }], true)
+  const card = page.getByRole("group", { name: "Kiki asks first" })
+  await expect(card).toContainText("https://fenir.example.com/")
+  await expect(card).toContainText("It counts for everyone here")
+  await expect(card.getByRole("button")).toHaveText(["Change it", "Leave it as it is"])
+  s.did([{ ...is, answer: "once" }], true)
+  await expect(page.getByText("You had it changed.")).toBeVisible()
+})
+
 test("from Home, what a bot needs in its browser opens that browser beside its chat", { tag: "@browser.waits" }, async ({ page, open }) => {
   const s = await switched(page, open)
   s.did([{ kind: "approval", id: "need-1", of: "at-browser", value: "chat-2", title: "Kiki needs you in its browser: Sign in to the shop", may: ["once"], answer: "open" }], true)
