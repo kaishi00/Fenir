@@ -141,14 +141,17 @@ describe("asking GitHub", { tags: ["event.look"] }, () => {
     h.has.clear()
     await assert.rejects(ask(), (e: Error) => !(e instanceof NotThere) && e.message === "It broke off")
   })
-  test("still waits for the sign-in where that takes long, and reads what is public meanwhile", async (t) => {
-    const h = await hub(t), look = openStanding({ at: h.at, now: () => clock, isOwner: () => true, besideMs: 5, signed: async (_a, path, same) => { await new Promise((r) => setTimeout(r, 100)); return h.answer(`/${path}`, same) } })
-    const ask = () => look.now(ana, { kind: "checks", about, newer: 0, told: [], till: 0 }, AbortSignal.timeout(10_000))
+  test("reads what is public in the look after one that the part with the sign-in never answered, and asks that again after it", async (t) => {
+    const h = await hub(t), by: string[] = [], look = openStanding({ at: h.at, now: () => clock, isOwner: (a) => a.person === "ana", signed: (a, _path, _same, signal) => { by.push(a.person); return a.person === "ana" ? new Promise((_, no) => signal.addEventListener("abort", () => no(new Error("No answer")))) : Promise.resolve(undefined) } })
+    const ask = (a: Access, ms: number) => look.now(a, { kind: "checks", about, newer: 0, told: [], till: 0 }, AbortSignal.timeout(ms))
     h.checks([suite()], [run("build")])
-    assert.equal((await ask()).over, true)
-    assert.ok(h.asked.length > 0)
-    const open = h.answer, hidden = openStanding({ at: `${h.at}/nothing`, now: () => clock, isOwner: () => true, besideMs: 5, signed: async (_a, path, same) => { await new Promise((r) => setTimeout(r, 100)); return open(`/${path}`, same) } })
-    assert.equal((await hidden.now(ana, { kind: "checks", about, newer: 0, told: [], till: 0 }, AbortSignal.timeout(10_000))).over, true) // it isn't public
+    await assert.rejects(ask(ana, 50))
+    assert.equal((await ask(ben, 10_000)).over, true) // nothing of that is another person's
+    const before = by.filter((p) => p === "ana").length
+    assert.equal((await ask(ana, 10_000)).over, true)
+    assert.equal(by.filter((p) => p === "ana").length, before)
+    await assert.rejects(ask(ana, 50))
+    assert.equal(by.filter((p) => p === "ana").length, before + 1)
   })
   test("uses the sign-in of Fenir's owner for the owner alone, and keeps what it saw with it apart", async (t) => {
     const h = await hub(t), by: string[] = []
