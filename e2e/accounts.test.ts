@@ -2,12 +2,10 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { asked, expect, home, house } from "./house.ts"
 
-test("Ana sets up Fenir, invites Ben, and each is signed in as themselves", { tags: ["account.sign-in"] }, async (t) => {
+test("Ana sets up Fenir, invites Ben, and each is signed in as themselves", { tags: ["account.sign-in", "account.start-link"] }, async (t) => {
   const { base: url, setUpCode, browser } = await house(t)
   const ana = await browser(), ben = await browser("phone")
-  await ana.goto(url)
-  await ana.getByLabel("Set-up code").fill(setUpCode())
-  await ana.getByRole("button", { name: "Continue" }).click()
+  await ana.goto(`${url}/start#${setUpCode()}`)
   await ana.getByLabel("Name").fill("Ana")
   await ana.getByLabel("Choose a password").fill("Ana's own password")
   await ana.getByRole("button", { name: "Continue" }).click()

@@ -140,7 +140,7 @@ function timesOf(m: Row, [first, ...later]: Begun[]): string[] {
   return [...(on ? [`${m.sender === "person" ? "The person sent this" : "This came"} on ${on}.`] : []), ...(first ? [`It is now ${words(first)}.`] : []), ...later.map(askedAgain)]
 }
 /** What a model hears of a call that was cut off. It is never run again by itself. */
-const unfinished = "This didn't finish. It isn't known whether it took effect. If it only looks something up, call it again if you still need that."
+export const unfinished = "This didn't finish. It isn't known whether it took effect. If it only looks something up, call it again if you still need that."
 
 /** For the answer that did it, since the call and what was asked for are gone with what they named. */
 const justForgot = "You just forgot something, because the person asked for it here. It is done. Tell them so in a few words, without guessing what it was. If a memory or an old message here is marked as like it and is about the same thing, say which one stays and ask whether to forget that too. If it only shares a word, leave it out."
@@ -152,6 +152,8 @@ const forgets = (db: Db, message: string): boolean => db.prepare("SELECT 1 FROM 
  * What a model did in steps that lost their hidden notes, since a skill changed that it had read. Some providers refuse such a turn
  * without its notes, each by other rules, so it goes with the message that it was for.
  */
+/** What a model hears where a stop of the server cut off what it wrote. Without it, the model would begin anew. */
+const wentOn = fromFenir("Fenir was restarted while you wrote this answer. The person has what you wrote up to here. Go on right after it: don't repeat any of it, and don't say that you go on.")
 const asText = (steps: PartRow[]): string => (steps.length ? ["What you did for this already:", ...steps.flatMap((p) => (p.call !== null ? [`- You used ${p.name} with ${p.input}. It gave:\n${p.result ?? unfinished}`] : p.text ? [`- You said: ${p.text}`] : []))].join("\n").replace(/<(?=\s*\/?\s*from-fenir)/gi, "(") : "")
 
 type Row = { id: string; sender: Message["from"]; created: number; card: string | null; text: string; kept: string | null; count: string | null; since: string | null; account: string | null; model: string | null; steps: number; day: string | null; zone: string | null; state: string | null; written: number | null }
@@ -266,9 +268,11 @@ function read(db: Db, chat: string, { ref, task, tools = [], blind = false, hear
         items.push({ id: m.id, said: { from: "person", text, fenir: true }, size, of: { summary: size }, told: true, again: true })
       }
       const put = (said: Said, ...texts: string[]) => { const item = { id: m.id, said, size: estimate(...texts) }; items.push(item); if (said.from === "model") spoke = item }
-      for (const p of steps) {
-        if (p.call === null) put({ from: "model", kept: p.kept! }, p.text)
-        else {
+      for (const [i, p] of steps.entries()) {
+        if (p.call === null) {
+          put({ from: "model", kept: p.kept! }, p.text)
+          if (steps[i + 1]?.call == null) items.push({ id: m.id, said: { from: "person", text: wentOn, fenir: true }, size: estimate(wentOn), of: { rules: estimate(wentOn) }, told: true, again: true }) // it was cut off there
+        } else {
           const had = looks?.of(m.id, p.nr), look = !blind && had && "jpeg" in had ? had : undefined, clip = had && "mp3" in had ? had : undefined, sound = hears && clip?.mp3 ? clip : undefined, result = clip && !sound ? (hears ? madeRoom(clip.of) : notHeard) : p.result ?? unfinished
           put({ from: "tool", call: p.call, name: p.name, text: result, ...(p.failed || p.result === null ? { failed: true } : {}), ...(look ? { pictures: [pictureOf(look)] } : {}), ...(sound ? { sounds: [{ read: async () => sound.mp3 }] } : {}) }, p.input, result)
           const item = items.at(-1)!, seen = look ? pictureSize({ wide: look.width, high: look.height }) : sound ? soundSize(sound.seconds) : 0
@@ -391,8 +395,10 @@ function fromCard(db: Db, chat: string, m: Row, room: number): { text: string; a
         const what = untagged(readable(db)(id, f.text))
         return [`- About "${title(f.chat, f.title)}", ${own ? "which says itself that it is wrong" : `from "${title(by.task, by.title)}"`}: ${cutTo(what, readableOf(what, known(room) / card.said!.length))}`] // all of them together take what one may
       }).join("\n")
-      const apart = (card.apart ?? []).map(({ tasks, files }) => `- ${tasks.map((id) => { const t = db.prepare("SELECT title FROM chats WHERE id = ?").get(id); return t ? `"${title(id, t.title as string)}"` : "a deleted task" }).join(" and ")} in ${untagged(files.slice(0, 20).join(", "))}${files.length > 20 ? ` and ${files.length - 20} more` : ""}`).join("\n")
-      const some = [before, about && `This was said about work that was finished by then, and nobody has dealt with it:\n${about}`, apart && `The changes of these don't go together. A task that begins after both gets them in one copy, to bring them together there:\n${apart}`].filter(Boolean)
+      const called = (id: string) => { const t = db.prepare("SELECT title FROM chats WHERE id = ?").get(id); return t ? `"${title(id, t.title as string)}"` : "a deleted task" }
+      const between = ({ tasks, files }: NonNullable<typeof card.apart>[number]) => `- ${tasks.map(called).join(" and ")} in ${untagged(files.slice(0, 20).join(", "))}${files.length > 20 ? ` and ${files.length - 20} more` : ""}`
+      const apart = (card.apart ?? []).filter((x) => !x.by).map(between).join("\n"), joined = (card.apart ?? []).flatMap((x) => (x.by ? [`${between(x)}: ${called(x.by.task)} has all of both, as of ${x.by.at.slice(0, 7)}. ${x.by.came ? "That is in the repository's branch" : "Fenir hasn't brought that into the repository's branch yet"}.`] : [])).join("\n")
+      const some = [before, about && `This was said about work that was finished by then, and nobody has dealt with it:\n${about}`, apart && `The changes of these don't go together. A task that begins after both gets them in one copy, to bring them together there:\n${apart}`, joined && `The changes of these didn't go together, and have been brought together since, so don't start a task for that:\n${joined}`].filter(Boolean)
       return { asks: true, text: card.early ? `Something isn't done that you wanted to know at once. The others go on, and you are asked again when all have ended:\n${all}\n\nWhat they said is above.${before ? `\n\n${before}\n\n` : " "}If something has to change now because of it, do that: start another task for the same thing, or pass something on. Otherwise say in one line what you wait for.${idle}`
         : `${!further ? `All the tasks that you started for this have ended:\n${all}\n\nWhat they said is above.` : all ? `What you started for this since then has ended:\n${all}\n\nWhat they said is above.` : "What you started for this since then was deleted."}${some.length ? `\n\n${some.join("\n\n")}\n\n` : " "}${said ? `What you wanted to do then: ${said}\n\nDo that now, once for all of them.` : further ? "You aren't asked again for what you wanted to do when the others had ended: do now only what of it is still open, or what this changes, and say only what is new." : "Say now what came of it, once for all of them."} The person sees only that they ended: tell them what came of it and what you need from them, not how it was done. If more is needed for what the person asked for, and that can go on without them, start the next tasks for it, as often as they bring something new. Otherwise say what is missing because of that.${idle}` }
     }

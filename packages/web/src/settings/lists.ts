@@ -18,7 +18,9 @@ export type Claude = { on: boolean; signedIn: boolean; note: string }
 export type Reader = { model: ModelRef | null }
 /** What can still come, the next one first, the person's time zone, and after how many failures in a row a scheduled task is paused. */
 export type Reminders = { schedules: Schedule[]; zone: Zones; fails: number | null; checks: string[] }
-type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; grok: Plan; claude: Claude; tokens: Spent[]; months: Spent[]; profile: string; room: Carried[]; meaning: MeaningState; hearing: HearingState; newer: NewerState; away: HowReached; schedules: Reminders; repositories: Repository[]; machines: Machine[]; handing: ReturnType<typeof parseExceptions>; web: Web; space: Spaces; portion: Portion; skills: Skill[]; "skill-limits": SkillLimits; inbox: { runs: InInbox[]; next: string | null } }
+/** Whether Fenir keeps its computer awake. Null if that isn't for this person, or not possible. */
+export type Awake = { on: boolean | null }
+type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; grok: Plan; claude: Claude; tokens: Spent[]; months: Spent[]; profile: string; room: Carried[]; meaning: MeaningState; hearing: HearingState; newer: NewerState; awake: Awake; away: HowReached; schedules: Reminders; repositories: Repository[]; machines: Machine[]; handing: ReturnType<typeof parseExceptions>; web: Web; space: Spaces; portion: Portion; skills: Skill[]; "skill-limits": SkillLimits; inbox: { runs: InInbox[]; next: string | null } }
 type Name = keyof All
 
 /** A computer that runs commands: Fenir's own, or one of the person's that was paired. */
@@ -44,6 +46,7 @@ const read: { [N in List]: (x: unknown) => Lists[N] } = {
   web: parseWeb,
   away: parseAway,
   newer: parseNewer,
+  awake: (x) => { const { on } = object(x, "answer"); return { on: typeof on === "boolean" ? on : null } },
   space: (x) => { const s = object(x, "answer"); return parseSpaces(s.space ?? s) },
   portion: parsePortion,
   skills: parseSkills,
@@ -64,7 +67,7 @@ function saved(): Partial<Lists> {
   try {
     const copy = object(JSON.parse(kept.get(file)!), "lists")
     if (copy.person !== me()?.person) return {}
-    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "grok" || n === "claude" || n === "reader" || n === "meaning" || n === "hearing" || n === "web" || n === "newer" || n === "away" || n === "schedules" || n === "inbox" || n === "portion" || n === "skill-limits" || n === "handing" ? copy[n] : copy)]])))
+    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "grok" || n === "claude" || n === "reader" || n === "meaning" || n === "hearing" || n === "web" || n === "newer" || n === "awake" || n === "away" || n === "schedules" || n === "inbox" || n === "portion" || n === "skill-limits" || n === "handing" ? copy[n] : copy)]])))
   } catch { return {} }
 }
 export const lists = store<Partial<Lists>>(saved())

@@ -364,4 +364,4 @@ fi
 # One that the person looks after by another program stays as it is, and a failure here doesn't keep Fenir from running.
 sh "$app/scripts/setup/firewall.sh" open "$app/node" || echo "This computer's firewall couldn't be changed, so other devices may not reach Fenir." >&2
 echo "Fenir runs at $at"
-log | grep "Set-up code: " | tail -n 1
+log | grep -e "Set-up code: " -e "Set it up at " | tail -n 2

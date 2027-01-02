@@ -46,21 +46,21 @@ test("Ana steers, interrupts and queues on her computer, her phone shows the sam
     await expect(waits(page)).toHaveCount(0)
   }
 
-  // The server goes away while one waits. It is still there, and goes only when she sends it.
+  // The server goes away while one waits. The answer goes on by itself. The one that waits is still there, and goes only when she sends it.
   await write(computer, story)
   await expect(answers(phone).last()).toContainText("One word")
   await other(computer, "say Still here", "Queue")
   await expect(waits(phone)).toContainText("say Still here")
+  const before = p.asked.length
   await h.kill()
   await h.start()
   const send = phone.getByRole("button", { name: "Send “say Still here”" })
   await expect(send).toBeVisible({ timeout: 20_000 })
-  const asked = p.asked.length
-  await phone.waitForTimeout(500)
-  assert.equal(p.asked.length, asked)
+  await expect.poll(() => p.asked.length).toBe(before + 1)
+  await expect(answers(phone).last()).toContainText("One word")
   await send.click()
-  for (const page of [computer, phone]) await expect(answers(page).last()).toContainText("Still here", { timeout: 20_000 })
-  assert.equal(p.asked.length, asked + 1)
+  for (const page of [computer, phone]) await expect(answers(page).last()).toContainText("Still here", { timeout: 60_000 })
+  assert.equal(p.asked.length, before + 2)
 })
 
 test("a file goes along with what waits: Ana steers with one that is slow, and takes a queued one back with its file", { tags: ["chat.steer", "chat.interrupt", "chat.queue", "file.read"] }, async (t) => {
