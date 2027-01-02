@@ -29,7 +29,7 @@ import { Suggested } from "./suggested.tsx"
 import { MoreTogether } from "./tasks.tsx"
 import type { Attached, Unsent } from "./saves.ts"
 import { SkillCard, SkillsIn, With } from "./skills.tsx"
-import { again, sentAt, tryAgain } from "./send.ts"
+import { again, goOnNow, sentAt, tryAgain } from "./send.ts"
 import { app, messagesIn, nameOf, unkept } from "./state.ts"
 import { Walker } from "./walker.tsx"
 import { dateOf, sameDay, timeOf } from "./when.ts"
@@ -90,9 +90,17 @@ const now = {
   asks: { doing: "attention", says: (bot: string) => say("{bot} is waiting for your answer", { bot }) }, lost: { doing: "disconnected", says: () => say("No connection. The answer goes on, and you’ll see it when it’s back.") },
 } as const
 const states = { doing: { doing: "thinking", words: "" }, writes: { doing: "writing", words: "" }, asks: { doing: "attention", words: "" }, lost: { doing: "disconnected", words: "" } } as const // the same ones each time
-/** While its model can't be asked. */
-function Waits({ problem, until }: { problem: string; until: number | undefined }) {
-  return <p className="now small muted" role="status"><Sign of="attention" /><span>{problem} {until === undefined || until < Date.now() + 60_000 ? say("It tries again in a moment.") : sameDay(until, Date.now()) ? say("It tries again at {time}.", { time: timeOf(until) }) : say("It tries again on {day} at {time}.", { day: dateOf(until), time: timeOf(until) })}</span></p>
+/** While its model can't be asked, or after Fenir broke down in it. */
+function Waits({ of: m }: { of: Extract<Message, { from: "model" }> }) {
+  const { problem, until } = m, [trying, setTrying] = useState(false), [failed, setFailed] = useState("")
+  useEffect(() => setTrying(false), [until])
+  async function now() {
+    if (trying) return
+    setTrying(true)
+    setFailed("")
+    try { await goOnNow(m.chat, m.id) } catch (e) { setTrying(false); setFailed((e as Error).message) }
+  }
+  return <div className="held-up"><p className="now small muted" role="status"><Sign of="attention" /><span>{problem} {until === undefined || until < Date.now() + 60_000 ? say("It tries again in a moment.") : sameDay(until, Date.now()) ? say("It tries again at {time}.", { time: timeOf(until) }) : say("It tries again on {day} at {time}.", { day: dateOf(until), time: timeOf(until) })}</span></p><button type="button" className="text-button small" aria-disabled={trying} onClick={() => void now()}>{say("Try now")}</button><p className="problem small" role="alert">{failed}</p></div>
 }
 function Again({ of: m, word = say("Ask again") }: { of: Message; word?: string }) {
   const [asking, setAsking] = useState(false), [problem, setProblem] = useState("")
@@ -208,7 +216,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task, open,
       <div><p><b>{end.title(!m.text)}</b>{((task === false && end.more(!m.text)) || m.problem) && <span className="muted">{[m.state === "stopped" ? "" : m.problem, m.until && m.until > Date.now() ? sameDay(m.until, Date.now()) ? say("It can work again at {time}.", { time: timeOf(m.until) }) : say("It can work again on {date} at {time}.", { date: dateOf(m.until), time: timeOf(m.until) }) : "", task === false ? end.more(!m.text) : ""].filter(Boolean).join(" ")}</span>}</p>
         {last && task !== undefined && m.state !== "too-long" && (task ? <p className="muted">{say("Write to it to go on.")}</p> : <Again of={m} />)}</div>
     </div>}
-    {writing && <Walker chat={m.chat} of={m.id} bot={bot} does={waits ? "attention" : does === "doing" && (m.work?.now?.tool || m.did?.some((d) => d.kind === "browsed" && d.queued)) ? "working" : states[does].doing} wrote={says} tool={(!waits && does === "doing" && m.work?.now?.tool) || null} came={came.current && fresh.current}>{waits ? <Waits problem={m.problem!} until={m.until} /> : <Does of={m} state={states[does]} words={now[does].says(bot?.name ?? "Fenir")} beads={!up} open={steps} onOpen={() => setSteps(!steps)} list={list} />}</Walker>}
+    {writing && <Walker chat={m.chat} of={m.id} bot={bot} does={waits ? "attention" : does === "doing" && (m.work?.now?.tool || m.did?.some((d) => d.kind === "browsed" && d.queued)) ? "working" : states[does].doing} wrote={says} tool={(!waits && does === "doing" && m.work?.now?.tool) || null} came={came.current && fresh.current}>{waits ? <Waits of={m} /> : <Does of={m} state={states[does]} words={now[does].says(bot?.name ?? "Fenir")} beads={!up} open={steps} onOpen={() => setSteps(!steps)} list={list} />}</Walker>}
     {!writing && <div className="by"><p className={`small muted ${m.text ? "on-hover" : "" /* there is nothing to tab to */}`}><time dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time>{" "}<span>{[model, count].filter(Boolean).join(", ")}</span></p>{m.text && menu}</div>}
     {below}
   </article>

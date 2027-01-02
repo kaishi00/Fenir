@@ -26,17 +26,6 @@ test("a task that waits for an answer is answered on Home, and then stands with 
   server.unknown.length = 0 // what it answers isn't recorded
 })
 
-test("a task that stopped twice says so on Home, and goes on with what is written there", { tag: "@task.steer" }, async ({ page, open }) => {
-  const server = await open(JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" ? { ...x, why: "stopped-twice" } : x)) as ReturnType<typeof recording>, tasks)
-  const card = page.getByRole("article", { name: "Fenir needs you in “Find a plumber”" })
-  await expect(card).toContainText("Fenir stopped twice in the same step. Write to it, and it tries again.")
-  await expect(card.getByRole("button", { name: "Stop the task" })).toBeVisible()
-  await page.getByLabel("Your answer to Fenir, for “Find a plumber”").fill("Try the other one")
-  await card.getByRole("button", { name: "Send" }).click()
-  await expect.poll(() => server.asked.filter((a) => /^POST \/v1\/chats\/[^/]+\/messages$/.test(a)).length).toBe(1)
-  server.unknown.length = 0 // what it answers isn't recorded
-})
-
 test("what a bot asks is there on Home also when it didn't load at first", { tag: ["@commands.ask", "@app.slow-connection"] }, async ({ page, open }) => {
   const server = await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2" })
   await expect(page.getByRole("heading", { name: "Nothing needs you right now." })).toBeVisible()

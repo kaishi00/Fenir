@@ -16,7 +16,7 @@ import { sinceOf } from "../src/follows/pack.ts"
 import { openIn } from "../src/follows/store.ts"
 import { whenOf } from "../src/follows/tool.ts"
 import { known } from "../src/web/addresses.ts"
-import { app } from "./app.ts"
+import { app, crash } from "./app.ts"
 import { carrier } from "./carrier.ts"
 import { dueIn } from "./standin.ts"
 
@@ -486,6 +486,20 @@ describe("while it looks", () => {
     h.clock.now = at("2027-01-05T09:00")
     await h.ended()
     assert.deepEqual([await h.told(), h.a.ai.looked.length, h.wakes()[0]!.state, (await h.one(id))!.next], [[], 2, "failed", at("2027-01-05T10:00")])
+  })
+
+  test("one that the server breaks down in again and again waits longer each time, and still ends", async (t) => {
+    const h = await setup(t, { looks: async (r, n) => { if (n < 6) await new Promise((_, no) => r.signal.addEventListener("abort", () => no(r.signal.reason))); return finish(r, "It is out.", { now: "closed" }) } })
+    await h.promise(h.home, "say Look at three", { what: "The page", at: "2027-01-05T15:00" })
+    h.clock.now = at("2027-01-05T15:00")
+    for (let n = 1; n < 6; n++) {
+      await until("the look", () => h.a.ai.looked.length === n)
+      await crash(h.a, h.ana)
+      assert.equal(h.wakes()[0]!.state, "open")
+      if (n > 1) await h.a.ok(h.ana, "POST", `/v1/tasks/${h.wakes()[0]!.chat}/begin`, {}) // or a few seconds to an hour later by itself
+    }
+    await h.ended()
+    assert.deepEqual([await h.told(), h.wakes().length], [["It is out."], 1])
   })
 
   test("where the model is only busy, it looks again once that is over", async (t) => {

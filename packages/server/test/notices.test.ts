@@ -174,7 +174,7 @@ test("a server that stops at any moment tells it after its next start, before an
   const { a, c, ana: d, chat } = await ana(t, { settleMs: 10_000, now: () => Date.now() + ahead })
   // While the answer is being written.
   await a.send(d, chat, "hang")
-  a.db(d).prepare("UPDATE messages SET starts = 3 WHERE state = 'writing'").run() // it broke off so often that it doesn't go on by itself
+  a.db(d).prepare("UPDATE messages SET began = NULL WHERE state = 'writing'").run() // as one of an older Fenir, which doesn't go on by itself
   await a.stop()
   await a.start()
   await until("the start to find it", () => { ahead += 1000; return ahead > 12_000 })

@@ -389,6 +389,6 @@ export function serve(server: Server, o: {
   far.emit("listening") // it never does, and only then looks at what takes too long
   const lookUps = openLookUps(server, chats, models, { ...o, counted: tasks.next })
   web.on("listening", () => { void away.start(); void notices.start(); void schedules.start(); void tasks.resume((a) => answers.goOn(a)); void events.resume(); void reader.start(); void kept.start(); void work.start(); trips.resume() })
-  web.on("close", () => { void away.close(); far.close(); views.close(); trips.close(); work.close(); runnerAsks.close(); appAsks.close(); schedules.close(); wakes.close(); clearTimeout(soon); notices.close(); lookUps.close(); events.close(); tasks.close(); kept.close(); void hearing.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); plans.chatgpt.close(); plans.grok.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
+  web.on("close", () => { void away.close(); far.close(); views.close(); trips.close(); work.close(); runnerAsks.close(); appAsks.close(); schedules.close(); wakes.close(); clearTimeout(soon); notices.close(); lookUps.close(); events.close(); tasks.close(); kept.close(); void hearing.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); plans.chatgpt.close(); plans.grok.close(); claude.close(); void memory.close(); void long.close(); void meaning.close(); chats.close() })
   return web
 }

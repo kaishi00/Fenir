@@ -13,6 +13,7 @@ import { settle } from "../src/together.ts"
 import { estimate } from "../src/tokens.ts"
 import { workTools } from "../src/tasktools.ts"
 import { openServer, type Db } from "../src/storage.ts"
+import { crash } from "./app.ts"
 import { setup as group } from "./group.ts"
 import { summary, type Call } from "./standin.ts"
 
@@ -382,6 +383,22 @@ describe("what one asks another", { tags: ["task.ask"] }, () => {
     assert.equal((await come(all.Asks!)).state, "done")
     assert.match(sent("Asks"), /It can't go on now, so it doesn't answer/)
     assert.equal((await get(all.Knows!)).task.state, "done")
+  })
+
+  test("one that the server broke down in answers once it goes on", async (t) => {
+    const { a, ana, plans, come, asked, is, sent } = await setup(t)
+    const all = await plans({ Asks: [note("a"), note("b"), ask("Knows"), "say Opened"], Knows: [] }) // the one that knows hangs
+    await until("both", () => asked(all.Asks!) === 1 && asked(all.Knows!) === 1)
+    await crash(a, ana)
+    await until("both again", () => asked(all.Asks!) === 2 && asked(all.Knows!) === 2)
+    await crash(a, ana)
+    await is(all.Knows!, "stopped-twice")
+    await is(all.Asks!, "others")
+    assert.equal(asked(all.Knows!), 2)
+    a.ai.plans.get("Knows")!.push("say The key is blue")
+    await a.ok(ana, "POST", `/v1/tasks/${all.Knows}/begin`, {})
+    assert.equal((await come(all.Asks!)).state, "done")
+    assert.match(sent("Asks"), /The key is blue/)
   })
 
   test("one that never began can't be asked, and neither can one that was stopped", async (t) => {
