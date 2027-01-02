@@ -45,9 +45,6 @@ export type FromBrowsers =
   /** What was asked for waits, or doesn't anymore. */
   | { n: number; waits: Waits | null }
 
-/** Something large in pieces, each once the one before was taken. */
-export async function cut(data: Buffer, send: (piece: Buffer) => Promise<void>): Promise<void> { for (let at = 0; at < data.length; at += 1 << 20) await send(data.subarray(at, at + (1 << 20))) }
-
 /** The longest line, which the largest picture still fits into. */
 const longest = 260 * 1024 * 1024
 

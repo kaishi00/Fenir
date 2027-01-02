@@ -1,7 +1,6 @@
 // What the server asks of a person's browsers, wherever those are: in a process of this computer, or in Fenir's app.
 import type { Browsers, JoinedBrowsers } from "@fenir/browser"
 import { NoBrowser } from "@fenir/browser/place"
-import { cut } from "@fenir/browser/lines"
 import { integer, isId, list, parseBrowserSize, text } from "@fenir/protocol"
 import { setTimeout as pause } from "node:timers/promises"
 import { CantDo, type Doing } from "./asks.ts"
@@ -46,11 +45,11 @@ export async function doInBrowser(b: Browsers | JoinedBrowsers, w: Record<string
       case "rest": return await b.rest(bot())
       case "epoch": return await b.epoch(bot())
       // All that it holds goes to the server, which keeps it for where the browser goes on.
-      case "leave": { const { data, secrets } = await b.leave(bot()); await cut(data, (p) => part({ piece: p.toString("base64") })); return secrets }
+      case "leave": return await b.leave(bot(), (p) => part({ piece: p.toString("base64") }))
       case "bring": return await b.bring(bot(), integer(w.epoch, "epoch"), { size: integer(w.size, "size"), from: integer(w.from, "from"), data: Buffer.from(text(w.data, "data"), "base64"), secrets: list(w.secrets, "secrets", (s) => text(s, "secret")), gone: w.gone === undefined ? undefined : text(w.gone, "gone") })
       case "follow":
         if (!("follow" in b)) throw new CantDo("This is only for Fenir's app")
-        return await b.follow(bot(), async ({ data, secrets }) => { let first = true; await cut(data, (p) => { const x = { piece: p.toString("base64"), ...(first ? { first } : {}) }; first = false; return part(x) }); await part({ whole: true, secrets }) }, signal)
+        return await b.follow(bot(), async (pieces, secrets) => { let first = true; for (const p of pieces) { await part({ piece: p.toString("base64"), ...(first ? { first } : {}) }); first = false } await part({ whole: true, secrets }) }, signal)
       case "cannot": return await b.cannot() ?? null
       case "kept": return await b.kept()
       default: throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")

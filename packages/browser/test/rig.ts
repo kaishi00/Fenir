@@ -7,7 +7,9 @@ import path from "node:path"
 import { once } from "node:events"
 import type { AddressInfo } from "node:net"
 import type { TestContext } from "node:test"
+import { gunzipSync, gzipSync } from "node:zlib"
 import { openBrowsers, type Browsers, type Place } from "../src/index.ts"
+import { pieces, type Rest, type Site } from "../src/state.ts"
 
 export const linux = process.platform === "linux"
 type Options = Parameters<typeof openBrowsers>[1] & object
@@ -65,4 +67,21 @@ export async function until(what: string, is: () => unknown, ms = 30_000): Promi
     if (Date.now() > end) throw new Error(`Waited in vain for ${what}`)
     await new Promise((r) => setTimeout(r, 20))
   }
+}
+
+/** What a browser holds, all at once. */
+export type State = Rest & { sites: Record<string, Site> }
+export type Parcel = { data: Buffer; secrets: string[] }
+export const pack = ({ sites, ...rest }: State): Buffer => Buffer.concat([...pieces({ rest, sites: () => Object.entries(sites).map((x) => gzipSync(JSON.stringify(x))) })])
+export function unpack(b: Buffer): State {
+  const all: any[] = []
+  for (let at = 0, n; at < b.length; at += 4 + n) { n = b.readUInt32BE(at); all.push(JSON.parse(gunzipSync(b.subarray(at + 4, at + 4 + n)).toString())) }
+  const [rest, ...sites] = all
+  return { ...rest, sites: Object.fromEntries(sites) }
+}
+export async function leave(b: Browsers, bot: string): Promise<Parcel> { const all: Buffer[] = [], secrets = await b.leave(bot, async (p) => { all.push(p) }); return { data: Buffer.concat(all), secrets } }
+/** In two pieces, as a large one comes. */
+export async function arrive(b: Browsers, bot: string, { data, secrets }: Parcel, epoch: number, gone?: string): Promise<void> {
+  const half = data.length >> 1
+  for (const [from, to] of [[0, half], [half, data.length]] as const) await b.bring(bot, epoch, { size: data.length, from, data: data.subarray(from, to), secrets, gone })
 }

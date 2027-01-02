@@ -7,7 +7,7 @@ import { describe, test } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
 import { startChromium } from "../src/box.ts"
 import type { Picture, Waits } from "../src/index.ts"
-import { inApp, linux, person, ref, until } from "./rig.ts"
+import { arrive, inApp, leave, linux, person, ref, until } from "./rig.ts"
 
 const real = { skip: !linux && !inApp, concurrency: 3, timeout: 120_000 }
 /** What `start` starts otherwise, for a test that changes something about it. */
@@ -243,13 +243,13 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
     const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus>` }), b = p.browsers, turn = () => b.turn("nova", "c1")
     let epoch = 0
     /** As from an app that was gone by then, in which the person had it. */
-    const comes = async (gone?: string) => { await b.takeOver("nova", "c1"); await b.arrive("nova", await b.leave("nova"), ++epoch, gone) }
+    const comes = async (gone?: string) => { await b.takeOver("nova", "c1"); await arrive(b, "nova", await leave(b, "nova"), ++epoch, gone) }
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await comes("app")
     await b.handBack("nova", "c1", { from: "another" })
     assert.equal(turn(), "person")
     // It goes on elsewhere and comes back, and nobody did anything.
-    await b.arrive("nova", await b.leave("nova"), ++epoch)
+    await arrive(b, "nova", await leave(b, "nova"), ++epoch)
     await b.handBack("nova", "c1", { from: "app" })
     assert.equal(turn(), "bot")
     await comes()

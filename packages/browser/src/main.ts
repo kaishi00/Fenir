@@ -6,7 +6,7 @@
 import path from "node:path"
 import { openBrowsers } from "./browsers.ts"
 import { NoBrowser } from "./place.ts"
-import { cut, readLines, type FromBrowsers, type ToBrowsers } from "./lines.ts"
+import { readLines, type FromBrowsers, type ToBrowsers } from "./lines.ts"
 
 const [folder, ways] = process.argv.slice(2)
 if (!folder || !ways) throw new Error("Run as: node main.ts <folder> <folder of sockets>")
@@ -57,7 +57,7 @@ function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" | "queued"
     case "cannot": return browsers.cannot()
     case "rest": return browsers.rest(m.bot)
     case "epoch": return browsers.epoch(m.bot)
-    case "leave": return (async () => { const { data, secrets } = await browsers.leave(m.bot); await cut(data, (p) => pieces(m.n, p, signal, call)); return secrets })()
+    case "leave": return browsers.leave(m.bot, (p) => pieces(m.n, p, signal, call))
     case "bring": return browsers.bring(m.bot, m.epoch, { ...m, data: Buffer.from(m.data, "base64") })
     case "dropBot": return browsers.dropBot(m.bot)
     case "handBack": return browsers.handBack(m.bot, m.chat, { from: m.from })

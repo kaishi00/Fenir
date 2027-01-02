@@ -3,7 +3,6 @@
 import type { Readable, Writable } from "node:stream"
 import { NoBrowser, type Place } from "./place.ts"
 import type { Act, Done, Given, Input, Kept, Picture, Size, Waits } from "./browsers.ts"
-import type { Parcel } from "./state.ts"
 import { readLines, type FromBrowsers, type ToBrowsers } from "./lines.ts"
 
 /** Without its number, which `ask` gives it. */
@@ -94,10 +93,7 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
     rest: (bot: string) => ask<null>({ do: "rest", bot }).then(() => {}),
     epoch: (bot: string) => ask<number>({ do: "epoch", bot }),
     /** As `take`, with all that the browser holds. It ends there. */
-    async leave(bot: string): Promise<Parcel> {
-      const all: Buffer[] = [], secrets = await ask<string[]>({ do: "leave", bot }, undefined, undefined, async (p) => { all.push(p) })
-      return { data: Buffer.concat(all), secrets }
-    },
+    leave: (bot: string, piece: (p: Buffer) => Promise<void>) => ask<string[]>({ do: "leave", bot }, undefined, undefined, piece),
     bring: (bot: string, epoch: number, { data, ...p }: { size: number; from: number; data: Buffer; secrets: string[]; gone?: string | undefined }) => ask<null>({ do: "bring", bot, epoch, ...p, data: data.toString("base64") }).then(() => {}),
     dropBot: (bot: string) => ask<null>({ do: "dropBot", bot }).then(() => {}),
     /** The process stops its browsers and ends by itself. */

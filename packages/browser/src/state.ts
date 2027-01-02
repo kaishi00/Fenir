@@ -2,6 +2,7 @@
 // out of one Chromium and put into another, whatever system each runs on. What can't be read stays behind: the Back
 // list, what was typed but not sent, and keys that a site bound to this one.
 import { constants } from "node:buffer"
+import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
@@ -12,22 +13,72 @@ import type { KeptChat } from "./kept.ts"
 /** How a site sees the computer of the person. Where the browser goes on, it says the same, since many sites end a sign-in that changes its computer. */
 export type Like = { agent: string; platform: string; language: string; zone: string; about?: object }
 /** `lost`: a part of it couldn't be read. */
-type Site = { local: Record<string, string>; dbs: unknown[]; lost?: true }
-type Cookie = Record<string, unknown> & { name: string; domain: string; path: string; secure: boolean; session: boolean; expires: number }
-export type State = { cookies: Cookie[]; sites: Record<string, Site>; chats: Record<string, KeptChat>; like?: Like }
-/** As it travels. `secrets`: what the person typed, which the bot must not read there either. They are apart, since they are never written down. */
-export type Parcel = { data: Buffer; secrets: string[] }
+export type Site = { local: Record<string, string>; dbs: unknown[]; lost?: true }
+export type Cookie = Record<string, unknown> & { name: string; domain: string; path: string; secure: boolean; session: boolean; expires: number }
+/** All but what sites keep. */
+export type Rest = { cookies: Cookie[]; chats: Record<string, KeptChat>; like?: Like }
+/** What a browser holds, as it travels: first the rest and then each site, one at a time, so that there is never more than one of them in memory. `sum` changes when anything in it did. */
+export type Copy = { rest: Rest; sites(): Iterable<Buffer>; sum: string; size: number }
 
-/** Each site is a text of its own, since one text ends at 512 MB. */
-export function pack({ sites, ...rest }: State): Buffer {
-  return gzipSync(Buffer.concat([rest, ...Object.entries(sites)].map((x) => Buffer.from(`${JSON.stringify(x)}\n`))))
+const packed = (x: unknown): Buffer => gzipSync(JSON.stringify(x))
+const open = <T>(b: Buffer): T => JSON.parse(gunzipSync(b, { maxOutputLength: constants.MAX_LENGTH }).toString()) as T
+const headed = (b: Buffer): Buffer => { const head = Buffer.alloc(4); head.writeUInt32BE(b.length); return Buffer.concat([head, b]) }
+/** How much of a copy goes in one piece. */
+const pieceBytes = 1 << 20
+/** A copy from its beginning to its end. */
+export function* pieces({ rest, sites }: Pick<Copy, "rest" | "sites">): Generator<Buffer> {
+  let some: Buffer[] = [], size = 0
+  for (const b of (function* () { yield packed(rest); yield* sites() })()) {
+    some.push(headed(b))
+    if ((size += b.length + 4) < pieceBytes) continue
+    const all = Buffer.concat(some)
+    for (let at = 0; at < all.length; at += pieceBytes) yield all.subarray(at, at + pieceBytes)
+    some = []
+    size = 0
+  }
+  if (some.length) yield Buffer.concat(some)
 }
-export function unpack(b: Buffer): State {
-  const all = gunzipSync(b, { maxOutputLength: constants.MAX_LENGTH }), lines: any[] = []
-  for (let from = 0, to; (to = all.indexOf(10, from)) >= 0; from = to + 1) lines.push(JSON.parse(all.toString("utf8", from, to)))
-  const [rest, ...sites] = lines
-  return { ...rest, sites: Object.fromEntries(sites) }
+function* partsOf(file: string): Generator<Buffer> {
+  const fd = fs.openSync(file, "r")
+  const next = (n: number) => { const b = Buffer.alloc(n); let has = 0; while (has < n) { const got = fs.readSync(fd, b, has, n - has, null); if (!got) break; has += got } return b.subarray(0, has) }
+  try {
+    for (let left = fs.fstatSync(fd).size; left > 0;) {
+      const head = next(4), n = head.length === 4 ? head.readUInt32BE() : Infinity
+      if (n > (left -= 4)) throw new Error("This copy isn't whole")
+      left -= n
+      yield next(n)
+    }
+  } finally { fs.closeSync(fd) }
 }
+export function restIn(file: string): Rest { for (const b of partsOf(file)) return open<Rest>(b); throw new Error("This copy isn't whole") }
+export function* sitesIn(file: string): Generator<Buffer> { let first = true; for (const b of partsOf(file)) { if (!first) yield b; first = false } }
+export const siteIn = (b: Buffer): [origin: string, Site] => open(b)
+
+/** What sites keep, each in a file of its own in this folder. */
+export function openSites(dir: string) {
+  /** One that keeps nothing has no file. */
+  const all = new Map<string, { sum: string; size: number } | undefined>(), at = (origin: string) => path.join(dir, `${createHash("sha256").update(origin).digest("hex")}.gz`), sumOf = (b: Buffer) => ({ sum: createHash("sha256").update(b).digest("base64"), size: b.length })
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (f.endsWith(".gz")) { const b = fs.readFileSync(path.join(dir, f)); all.set(siteIn(b)[0], sumOf(b)) }
+  return {
+    has: (origin: string) => all.has(origin),
+    origins: () => [...all.keys()],
+    get: (origin: string): Site | undefined => (all.get(origin) ? siteIn(fs.readFileSync(at(origin)))[1] : undefined),
+    set(origin: string, x: Site): void {
+      if (!x.lost && !x.dbs.length && !Object.keys(x.local).length) { this.delete(origin); all.set(origin, undefined); return }
+      const b = packed([origin, x]), file = at(origin)
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+      fs.writeFileSync(`${file}.new`, b, { mode: 0o600 })
+      fs.renameSync(`${file}.new`, file)
+      all.set(origin, sumOf(b))
+    },
+    delete(origin: string): void { all.delete(origin); fs.rmSync(at(origin), { force: true }) },
+    clear(): void { all.clear(); fs.rmSync(dir, { recursive: true, force: true }) },
+    *packed(): Generator<Buffer> { for (const [origin, is] of [...all]) if (is) yield fs.readFileSync(at(origin)) },
+    sums: () => [...all].filter(([, is]) => is).map(([origin, is]) => [origin, is!.sum]),
+    size: () => [...all.values()].reduce((n, is) => n + (is?.size ?? 0), 0),
+  }
+}
+export type Sites = ReturnType<typeof openSites>
 
 /** A site whose databases are larger isn't taken along: all of them are in its page at once to be read. Its sign-in is. */
 const largestSite = 32 << 20
@@ -189,17 +240,15 @@ async function putSite(page: Page, origin: string, x: Site): Promise<Site | unde
   }
   return left.length ? { local: {}, dbs: left } : undefined
 }
-/** `on` opens a page for it. Gives what of these sites couldn't be put back. Throws if the browser itself is gone. It can be done at any time, also while the site is open, and again after it broke off. */
-export async function putSites(on: <T>(run: (page: Page) => Promise<T>) => Promise<T>, sites: State["sites"]): Promise<State["sites"]> {
-  const left: State["sites"] = {}
-  for (const [origin, x] of Object.entries(sites)) {
+/** `on` opens a page for it. `did`: told of each what couldn't be put back, if anything. Throws if the browser itself is gone. It can be done at any time, also while the site is open, and again after it broke off. */
+export async function putSites(on: <T>(run: (page: Page) => Promise<T>) => Promise<T>, sites: Iterable<[origin: string, Site]>, did: (origin: string, left: Site | undefined) => void): Promise<void> {
+  for (const [origin, x] of sites) {
     const once = (what: Site) => on((page) => putSite(page, origin, what).catch(() => what))
     let rest = await once(x)
     if (rest) rest = await once(rest)
-    if (rest) left[origin] = rest
+    await on(async () => {}) // it is still there
+    did(origin, rest)
   }
-  await on(async () => {}) // it is still there
-  return left
 }
 /** What a site keeps now, and what of it still waits to be put back. What it made itself since counts. */
 export function joined(now: Site, waits: Site | undefined): Site {
@@ -226,7 +275,7 @@ export function openLedger(own: string) {
   const read = <T>(name: string, none: T): T => { try { return JSON.parse(fs.readFileSync(file(name), "utf8")) as T } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT" && !(e instanceof SyntaxError)) throw e; return none } }
   const write = (name: string, data: string | Buffer) => { fs.mkdirSync(own, { recursive: true, mode: 0o700 }); fs.writeFileSync(file(`${name}.new`), data, { mode: 0o600 }); fs.renameSync(file(`${name}.new`), file(name)) }
   const sites = new Set(read<string[]>("sites.json", []))
-  let waits: State["sites"] | undefined
+  const waits = openSites(file("waits")), coming = file("coming.gz")
   return {
     sites,
     at(origin: string): void { if (!sites.has(origin)) { sites.add(origin); write("sites.json", JSON.stringify([...sites])) } },
@@ -235,21 +284,33 @@ export function openLedger(own: string) {
     epoch: () => read("epoch.json", 0),
     /** All of that move is here. */
     begins(epoch: number): void { write("epoch.json", String(epoch)) },
-    /** It counts from `begins` on, also if this process ends before it is put in. */
-    arrive(data: Buffer, { like, sites: all }: State): void {
-      write("arrived.gz", data)
-      waits = undefined
-      fs.rmSync(file("waits.gz"), { force: true }) // it is in what arrived
+    /** Takes the next piece of a copy, in order. */
+    takes(from: number, data: Buffer): void {
+      fs.mkdirSync(own, { recursive: true, mode: 0o700 })
+      if (!from) fs.writeFileSync(coming, "", { mode: 0o600 })
+      else if (fs.statSync(coming, { throwIfNoEntry: false })?.size !== from) throw new Error("A piece is missing")
+      fs.appendFileSync(coming, data)
+    },
+    coming,
+    /** What came takes the place of all that was here. It counts from `begins` on, also if this process ends before it is put in. */
+    arrive({ like }: Rest, origins: string[]): void {
+      waits.clear() // it is in what arrived
+      fs.rmSync(file("session.gz"), { force: true })
       sites.clear()
-      for (const s of Object.keys(all)) sites.add(s)
+      for (const s of origins) sites.add(s)
       write("sites.json", JSON.stringify([...sites]))
       if (like) write("like.json", JSON.stringify(like))
+      fs.renameSync(coming, file("arrived.gz"))
     },
-    arrived(): State | undefined { try { return unpack(fs.readFileSync(file("arrived.gz"))) } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return; throw e } },
-    /** What sites kept and couldn't be put back yet. It goes along wherever the browser goes, until it is. */
-    waits(): State["sites"] { return waits ??= fs.existsSync(file("waits.gz")) ? unpack(fs.readFileSync(file("waits.gz"))).sites : {} },
-    wait(its: State["sites"]): void { waits = its; if (Object.keys(its).length) write("waits.gz", pack({ cookies: [], chats: {}, sites: its })); else fs.rmSync(file("waits.gz"), { force: true }) },
+    /** The file with what arrived, until it is in the browser. */
+    arrived: (): string | undefined => (fs.existsSync(file("arrived.gz")) ? file("arrived.gz") : undefined),
     isIn(): void { fs.rmSync(file("arrived.gz"), { force: true }) },
+    /** What sites kept and couldn't be put back yet. It goes along wherever the browser goes, until it is. */
+    waits,
+    /** Sign-ins that only last until a browser closes, when it was closed to go elsewhere. If it doesn't, it goes on here with them. */
+    stays(cookies: Cookie[]): void { write("session.gz", packed(cookies)) },
+    stayed: (): Cookie[] => (fs.existsSync(file("session.gz")) ? open<Cookie[]>(fs.readFileSync(file("session.gz"))) : []),
+    isBack(): void { fs.rmSync(file("session.gz"), { force: true }) },
   }
 }
 export type Ledger = ReturnType<typeof openLedger>
