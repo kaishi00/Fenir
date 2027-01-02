@@ -27,10 +27,10 @@ export async function home(t: TestContext, o: { level?: Bot["commands"]; role?: 
   const at = homeFolder(t), dir = path.join(homeFolder(t), "kitchen"), { ask } = a.ai
   a.db(ana).prepare("UPDATE bots SET commands = ?").run(level)
   /** So often it says that what comes back has to wait, since its files change just then. */
-  const late = { times: 0 }
+  const late = { times: 0, files: [] as string[] }
   let stop = async () => {}
   function runs(): void {
-    const closing = new AbortController(), code = openCode({ dir: at, shared: role !== "owner" && !o.folders }), records = openRecords(path.join(at, "records")), asks = openAsks({ address: a.base, secret, can: { code: async (space, what, how) => ((what as { do: string }).do === "take" && late.times > 0 ? (late.times--, { late: true, files: [], more: 0 }) : code.doing(space, what, how)), jobs: openJobs({ dir: at, records, clear: code.clear }).doing } })
+    const closing = new AbortController(), code = openCode({ dir: at, shared: role !== "owner" && !o.folders }), records = openRecords(path.join(at, "records")), asks = openAsks({ address: a.base, secret, can: { code: async (space, what, how) => ((what as { do: string }).do === "take" && late.times > 0 ? (late.times--, { late: true, files: late.files.splice(0), more: 0 }) : code.doing(space, what, how)), jobs: openJobs({ dir: at, records, clear: code.clear }).doing } })
     const loop = runLoop({ address: a.base, secret, records, closing: closing.signal, log: () => {} })
     stop = async () => { closing.abort(); await asks.close(); await code.close(); await loop }
   }
@@ -70,7 +70,7 @@ export async function home(t: TestContext, o: { level?: Bot["commands"]; role?: 
     /** Fenir's own computer goes away. */
     async off() { await stop() },
     on() { runs() },
-    async restart() { await a.stop(); await a.start(); await stop(); runs() },
+    async restart(before = () => {}) { await a.stop(); await a.start(); await stop(); before(); runs() },
   }
   return h
 }

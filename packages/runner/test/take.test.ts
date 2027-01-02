@@ -80,6 +80,7 @@ fs.renameSync = (from, to) => {
   inside.stdin.write(`${JSON.stringify({ n: 1, do: "take", was, now })}\n`)
   const { none } = await said, kept = /is kept as (.+)\.$/.exec(none ?? "")?.[1]
   assert.ok(kept, none)
+  assert.doesNotMatch(none!, /just now/) // that would be tried again, and nobody would hear of it
   assert.equal(fs.readFileSync(path.join(work, kept), "utf8"), "start\nlate\n")
   assert.equal(fs.readFileSync(path.join(work, "notes"), "utf8"), "a file now\n")
 })

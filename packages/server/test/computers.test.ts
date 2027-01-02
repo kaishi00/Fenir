@@ -263,8 +263,12 @@ describe("a task's command on a second computer", { skip }, () => {
     await h.add()
     await connected(h, c.runner)
     h.late.times = 1000
+    h.late.files = ["half.txt"]
     const task = await h.task(run("echo built > out.txt", "Studio")), stop = async () => h.a.ok(h.ana, "POST", `/v1/chats/${task}/commands/${(await h.cards("command", task)).at(-1)!.id}/stop`, {})
     await until("the wait", () => h.late.times < 1000)
+    // Nothing is under way any more that could say how it ended.
+    await h.off()
+    await new Promise((f) => setTimeout(f, 500))
     // As if the server had been stopped while files were put in place, before it knew that the command ended.
     h.a.db(h.ana).prepare("UPDATE trips SET state = 'there', taking = 1").run()
     await stop()
@@ -272,7 +276,23 @@ describe("a task's command on a second computer", { skip }, () => {
     await h.restart()
     await until("its end", () => trip().state === "done")
     assert.equal(trip().behind, 1)
-    assert.match(String(trip().note), /nobody knows which of them are there/)
+    assert.match(String(trip().note), /now in your copy[^\n]*half\.txt/)
+    assert.match(String(trip().note), /may have come into your copy before, and nobody knows which/)
+  })
+
+  test("files that were put in place in a moment nobody heard the end of come all the same, and it says so", { tags: ["computers.files", "computers.away"], timeout: 60_000 }, async (t) => {
+    const h = await home(t), c = await other(t, h), trip = () => h.a.db(h.ana).prepare("SELECT state, taking, note FROM trips ORDER BY rowid DESC LIMIT 1").get()!
+    await h.add()
+    await connected(h, c.runner)
+    h.late.times = 1000
+    await h.task(run("echo built > out.txt", "Studio"))
+    await until("the wait", () => h.late.times < 1000)
+    await c.off()
+    await h.restart(() => { h.late.times = 0; h.a.db(h.ana).prepare("UPDATE trips SET taking = 1").run() })
+    c.on()
+    await until("its end", () => trip().state === "done")
+    assert.equal(trip().taking, 0)
+    assert.match(String(trip().note), /nobody knows which[^]*out\.txt/)
   })
 
   test("doesn't write over what was changed in the same places here meanwhile", { tags: ["computers.files"], timeout: 60_000 }, async (t) => {

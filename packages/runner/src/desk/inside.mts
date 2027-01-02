@@ -233,7 +233,7 @@ const does: Record<string, (x: Asked) => unknown> = {
         if (there?.same !== before.get(f)) throw just()
         if (there) tried(() => fs.renameSync(at, old))
         /** What was taken away is back, unless something newer is there. If that was changed too, it lies beside it. */
-        const back = () => { if (!is(old)) return; const changed = is(old)!.same !== there?.same; try { put(old, at) } catch { if (changed) try { put(old, `${at}.${own}`) } catch { const kept = `${aside}.kept`; fs.renameSync(old, kept); throw new No(`${f} was changed there just now and its folder went, so that version is kept as ${path.relative(work, kept)}.`) } } }
+        const back = () => { if (!is(old)) return; const changed = is(old)!.same !== there?.same; try { put(old, at) } catch { if (changed) try { put(old, `${at}.${own}`) } catch { const kept = `${aside}.kept`; fs.renameSync(old, kept); throw new No(`${f} was changed while files were put there, and its folder went, so that version is kept as ${path.relative(work, kept)}.`) } } }
         try {
           if (is(old)?.same !== there?.same) throw just()
           if (comes) put(path.join(aside, "new", f), at)
