@@ -12,12 +12,14 @@ import { forward, say } from "../words.ts"
 import { AboutYou } from "./about-you.tsx"
 import { Account, SignOut, Writing } from "./account.tsx"
 import { AwayPage, shortly } from "./away.tsx"
+import { BetweenPage } from "./between.tsx"
 import { KeysPage } from "./keys.tsx"
 import { useList } from "./lists.ts"
 import { LookPage } from "./look.tsx"
 import { Machines } from "./machines.tsx"
 import { ModelsPage } from "./models.tsx"
 import { Notify } from "./notify.tsx"
+import { OutsidePage } from "./outside.tsx"
 import { People } from "./people.tsx"
 import { Repositories } from "./repositories.tsx"
 import { lastDays, TokensPage } from "./tokens.tsx"
@@ -27,7 +29,7 @@ import { WebPage } from "./web.tsx"
 
 const tabs = places.find((p) => p.id === "settings")!.tabs
 type Id = (typeof tabs)[number]["id"]
-const pages: Record<Id, (p: { me: Me }) => ReactNode> = { about: AboutYou, account: Account, notify: Notify, look: LookPage, keys: KeysPage, writing: Writing, models: ModelsPage, web: WebPage, repositories: Repositories, tokens: TokensPage, machines: Machines, people: People, away: AwayPage, updates: UpdatesPage }
+const pages: Record<Id, (p: { me: Me }) => ReactNode> = { about: AboutYou, account: Account, notify: Notify, look: LookPage, keys: KeysPage, writing: Writing, models: ModelsPage, web: WebPage, repositories: Repositories, between: BetweenPage, tokens: TokensPage, machines: Machines, outside: OutsidePage, people: People, away: AwayPage, updates: UpdatesPage }
 
 /** Whether only one of the two fits, which the styles decide at the same width. */
 function useNarrow(of: React.RefObject<HTMLElement | null>): boolean {
@@ -62,7 +64,7 @@ export function Settings({ tab, me }: { tab: string | undefined; me: Me }) {
     <div className="set-list" ref={all}>
       <div className="myself"><span className="person" data-letter={[...me.name][0]} /><div><p className="its-name">{me.name}</p><p className="muted">{roles[me.role]?.() ?? me.role}</p></div></div>
       <nav aria-label={say("Settings", "the page with all of them")}>{[...new Set(tabs.map((t) => t.under))].map((under) => <section key={under}>{under && <h2>{under}</h2>}
-        <ul>{tabs.filter((t) => t.under === under && !(t.id === "keys" && phone) && (t.id !== "machines" || t.id === tab || me.role === "owner" /* nobody else can have any */)).map((t) => <Line key={t.id} of={t} on={t === shown && (!!tab || !narrow)} />)}</ul></section>)}</nav>
+        <ul>{tabs.filter((t) => t.under === under && !(t.id === "keys" && phone)).map((t) => <Line key={t.id} of={t} on={t === shown && (!!tab || !narrow)} />)}</ul></section>)}</nav>
       <SignOut at={tab} />
     </div>
     <div className="set-page" ref={page} key={shown.id}>
@@ -89,7 +91,7 @@ const values: Partial<Record<Id, () => ReactNode>> = {
   notify: () => (useStore(telling) ? say("On", "how something is set") : say("Off", "how something is set")),
   look: () => <><i className="petals"><i /><i /></i>{{ auto: say("Like my device"), dark: say("Dark", "the colors of the app"), light: say("Light", "the colors of the app") }[useStore(look).brightness]}</>,
   writing: () => ways[useUsual()].name(),
-  models: () => { const own = useList("accounts"), gpt = useList("chatgpt"), claude = useList("claude"); return own && gpt && claude && own.length + Number(gpt.signedIn) + Number(claude.signedIn) },
+  models: () => { const own = useList("accounts"), gpt = useList("chatgpt"), grok = useList("grok"), claude = useList("claude"); return own && gpt && grok && claude && own.length + Number(gpt.signedIn) + Number(grok.signedIn) + Number(claude.signedIn) },
   web: () => { const w = useList("web"); return w && (w.on ? services[w.service] : say("Off", "how something is set")) },
   repositories: () => useList("repositories")?.length,
   tokens: () => {
@@ -99,10 +101,10 @@ const values: Partial<Record<Id, () => ReactNode>> = {
     if (!most) return null // nothing, or nothing that a provider counted, which is no zero
     return <><i className="spark-line">{days.map((n, i) => <i key={i} style={n ? { height: `${n / most * 100}%` } : { visibility: "hidden" }} />)}</i>{inShort(days.reduce((a, b) => a + b))}</>
   },
-  machines: () => useList("machines")?.length,
   updates: () => { const s = useList("newer"); return s && (s.owner?.newest ? say("{version} is ready", { version: s.owner.newest }) : s.version) },
   people: () => { const all = useList("people"); return all && (all.length > 4 ? all.length : <i className="initials">{all.map((p) => <span key={p.id} className="person" data-letter={[...p.name][0]} />)}</i>) },
   away: () => { const a = useList("away"); return a && shortly(a) },
+  outside: () => useList("events")?.sources.length,
 }
 const services: Record<Web["service"], string> = { parallel: "Parallel", searxng: "SearXNG" }
 

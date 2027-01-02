@@ -12,7 +12,7 @@ Eric approved the plan on 2026-12-30. Runs with real models (part 3 and the codi
 | --- | --- | --- |
 | 1. Waits, groups and history. Built | Once tasks are on main | New: `packages/server/src/together.ts`, `packages/server/test/together.test.ts`. Changes `tasks.ts`, `tasktools.ts`, `fromCard` in `context.ts` |
 | 2. Findings, questions and helpers. Built | After 1 | New: `packages/server/src/between.ts`, `packages/server/test/between.test.ts`. Changes `tasks.ts`, `tasktools.ts`, `context.ts`, and `runTool` and `send` in `answers.ts` |
-| 3. First measurement | After 2, and web search and files. With Eric's yes | `scripts/stage4/together/` |
+| 3. First measurement. Done without code | After 2, and web search and files. With Eric's yes | `scripts/stage4/together/` |
 | 4. Handing work to another bot. Built | After 2, and commands with approvals | New: `packages/server/src/handing.ts`, `routes/handing.ts`, `gate/cases/handing.ts` |
 | 5. Code. Built | After 2, and coding in a repository | New: `packages/server/src/code/beside.ts`. Changes the coding tasks' files |
 | 6. Screens | After 2, and the screens for tasks. The exceptions in Settings after 4 | `packages/web` |
@@ -86,7 +86,7 @@ export function settle(db: Db, chat: string, came: Task["state"] | "deleted", no
 ## 1.2 Starting after others
 
 - `start_task` gets `after` (titles or codes of tasks in the same group), `anyway` and `hurry`. A title works, so a bot can start three that depend on each other in one answer. A title that two of them have is refused: "Two tasks are called that. Use the code."
-- `after` needs `then`, since only tasks of one group wait for each other.
+- Only tasks of one group wait for each other. All that one answer starts are in one.
 - Such a task has the state `waiting` with the new reason `others`. Once its last wait is over, it is `queued`, and what came of the others is in its chat before its first answer, as cards of the kind `task`.
 - One that ended already counts as over at once, in the transaction that starts the new one.
 - It may open the addresses that the tasks whose results it has could open (`known` in `web/addresses.ts`), so it can go on with a page that the one before it found.
@@ -234,7 +234,30 @@ Recorded for each run, all from what Fenir saves: work completed against the kno
 
 **Fixed before the first run:** a group has to be faster or more often right than one task, or bots are told to split less. A second look is built only if findings miss something that matters in more than 2 of the 12 jobs, a trial over the saved events catches at least half of that, and it raises fewer false alarms than it finds connections. It is then tried on the runs that missed something, and a sample of what it passed over is read too.
 
-About 2,000,000 tokens for one pass, an estimate. **Ask Eric first.**
+About 2,000,000 tokens for one pass, an estimate. Eric said yes on 2027-01-01, for up to that many and without the coding job, which needs its own yes.
+
+**What came of it,** on 2027-01-01 with GLM-5.4, each of the eleven jobs without code once each way, with the same words to the bot but whether to start one task or several:
+
+| | One task | Several |
+|---|---|---|
+| Right | 10 of 11 | 10 of 11 |
+| Seconds, all added up | 816 | 1,908 |
+| Tokens, new and reused | 209,281 | 795,666 |
+| Requests | 68 | 136 |
+| Written by the model, in tokens | 25,441 | 142,565 |
+
+One task was marked wrong by a check that was too strict, which is corrected. Several were wrong once for real: a task that the person wrote to did the other one's work a second time. In two more jobs the bot hadn't tied its tasks together, and a wrong text stood there for a while before the right one was saved. None of the 8 messages between tasks changed what the one that got it did. Each was tried once, so a single number can be chance.
+
+So by the rule above:
+
+- **Bots are told to split less.** `start_task` says that one task does all that is asked, and when several make sense.
+- **No second look.** One job missed something that mattered, and the rule asks for more than 2.
+- A task that someone writes to hears first what those that belong with it have done (`hearsOfDone` in `tasks.ts`).
+- Every task that a bot starts belongs to a group, also without `then`, so another one can begin `after` it. That was refused before, and then the bot did the work twice.
+
+**A second round after that change,** on the same day: left to itself the bot started no task in any of the eleven jobs, and 9 were right. One was cut off by a restart in the bot's own chat, which nothing takes up again there, and in one the bot asked first, since the family's own rule spoke against what the person had named. Three jobs were also tried as several tasks: 2 of 3 right both ways, in 767 seconds against 96. The task that had done the other one's work before now heard that it was done, and repeated nothing. Seen again: a task can take on all that the person asked for, and not only its own goal.
+
+**Seen beside it:** one answer's tool calls run one after the other (`packages/engine/src/loop.ts`), also those that only look something up. In the first job 64 of one task's 89 seconds were 12 such calls.
 
 # Part 4: Handing work to another bot
 
@@ -264,13 +287,16 @@ About 2,000,000 tokens for one pass, an estimate. **Ask Eric first.**
 `packages/server/src/code/beside.ts` says what tasks in one repository have to do with each other. Git is asked by `work.ts`, and answers in `packages/runner/src/code.ts` (`begins`, `compare`, `update`). All of it is tried in Fenir's own store of the repository, so no copy changes by it.
 
 - A task `after` others begins from their commits, not from main, also with what they hadn't committed. With several, they are brought together in the order they were named. One that doesn't go together with those before it is left out, and the task is told which and in which files, as the first thing to do. Its branch is in the copy, to be merged. So nothing is ever missing without a word.
+- **A new task can be given the changes of earlier ones** (`changes` of `start_task`), also if nobody planned that when those began. Waiting for a task and having its changes are two things: this one waits for nobody. What each of them has at that moment is fixed by its commit (`given_changes`) and goes together with the newest state of the branch. The bot hears at once how many files that are, and the task hears of each one that isn't in its copy, and why. Only tasks of the same bot in the same repository can be named. Another bot's or person's is like none.
+- `after` also takes the code of a task from an earlier answer. That one stays in its own group. Its title alone isn't enough, since something from long ago can have the same one, and the refusal gives the code.
 - **A helper has a copy of its own,** which begins as its task's is when it starts it. Its changes get to the task with `repository` and `update`, as those of every task that belongs together with it, and the task merges them. If a helper's changes aren't in when the task wants to end, it hears that first.
 - When two tasks change the same file with their tools, both hear it once, with whatever a tool gives next. So it takes no request of its own, and wakes nobody.
 - **When one ends, the changes are tried together,** with those of the tasks that belong to it and of all others at work in the repository. Only real conflicts are told: one that still works hears it with its next step, and the one that ends last hears it before it may end. Said once for each state, so a task can always end by calling `end_task` again. What stays apart is in the message that wakes the bot, which can start a task `after` both.
+- **Once a later task has all of two that didn't go together, that is no open work.** The message that wakes the bot names that task, its commit, and whether that is in the repository's branch. Git says so when a task ends (`taken_changes`), never what a task wrote, and it counts only for the two as they are: something newer in one of them opens it again. If a task that waits for both is there already, bringing them together is its part, and the two aren't asked to do anything before they end.
 - Merging and bringing in go one after the other in a repository. The next one is checked again against what is there now, and a conflict names its files. That needs no model. A question before a merge names whose changes come in with the task's own.
 - Rules about tests, reviews and releases stay with coding tasks.
 
-**Left for later:** two tasks that change the same file only with commands hear it when one of them ends, not before. Whose changes are in a task's own, beside "Looks good", comes with the screens.
+**Left for later:** two tasks that change the same file only with commands hear it when one of them ends, not before.
 
 - [x] `packages/runner/test/code.test.ts`, "tasks that build on each other" and "is looked at again once something else came in before it"
 - [x] `packages/server/test/code-beside.test.ts`
@@ -278,7 +304,16 @@ About 2,000,000 tokens for one pass, an estimate. **Ask Eric first.**
 
 # Part 6: Screens
 
-A group is one line, such as "Mum's 60th, 2 of 3 done". In it: each task, what it waits for by name, what they told each other, "Go on without it", "Begin now", and writing to all or some. Exceptions are listed in one place in Settings, and can be taken back there. That list comes after part 4.
+A group is one line, such as "Mum's 60th, 2 of 3 done". In it: each task, what it waits for by name, what they told each other, "Go on without it", "Begin now", and writing to all or some. Exceptions are listed in one place in Settings, and can be taken back there.
+
+**Done:**
+
+- The group is a line in the list of tasks, with what most needs the person in front. It opens to its tasks, their waits, what they told each other, the tokens, and writing to several.
+- "Work between bots" in Settings lists what was allowed for each pair of bots, takes it back, and can allow it before a card asks. Allowing the browser also answers the cards about it that still wait.
+- "Changes" of a task names the tasks whose changes come along with its own, and what it had to begin without because it didn't go together.
+
+- [x] `packages/server/test/together.test.ts`, `handing.test.ts` and `code-beside.test.ts`
+- [x] `packages/web/test/group.spec.ts`, `between.spec.ts`, `code.spec.ts`, and both in `screens.spec.ts`
 
 **The person can change the limits,** as the approved plan says. The tokens of a group can be changed already. How many tasks a group may have has no limit, and how many run at once is a setting already (Eric, 2026-12-31).
 
@@ -286,8 +321,8 @@ A group is one line, such as "Mum's 60th, 2 of 3 done". In it: each task, what i
 
 | Id | Part | Promise |
 | --- | --- | --- |
-| `task.together` | 1 | Changes to: When a bot starts several tasks for one thing, it answers once when all of them have ended, with what each came to and what is missing. |
-| `task.order` | 1 | A task can wait for others and begins with what came of them. If one of them isn't done, it says so or goes on with what there is, as was said before. Tasks never wait for each other in a circle. |
+| `task.together` | 1 | Changes to: When a bot starts tasks, it answers once when all of them have ended, and says what came of them and what is missing. One that needs the person keeps the others' answer waiting until they answer or go on without it. |
+| `task.order` | 1 | A task can wait for others and begins with what came of them. If one of them isn't done, it goes on with what there is, if that was said before. Otherwise it is blocked: it says by what, and whether it can begin by now, its bot hears once that it can, and it begins when the bot or the person wants that, with the newest of what it needed. Tasks never wait for each other in a circle. |
 | `task.tell` | 2 | Tasks for one thing tell each other what they find, and the bot hears of what was found about work that was finished by then. That never counts as the person's words, a permission or an order. |
 | `task.ask` | 2 | A task can ask another one and waits for the answer. One whose own work doesn't go on, since it is finished or waits, answers without changing anything. |
 | `task.helpers` | 2 | A task can start helpers for parts of its work, and goes on with what came of them. They end when it does. |

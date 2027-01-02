@@ -97,6 +97,18 @@ export const cases: Cases = {
       await closed(h, "GET", `/v1/bots/${them.bot}/picture/${id}${rest}`)
     }
   }),
+  "bots-order": async (h) => {
+    const before = await all(h)
+    // Someone else's bot in the list is as one that there isn't: it says nothing, and moves nothing of theirs.
+    await others(h, async (me, them) => {
+      const mine = (await h.ok(me.key, "GET", "/v1/bots")).bots, [with1, without] = [await h.ok(me.key, "PUT", "/v1/bots/order", { bots: [them.bot, me.bot] }), await h.ok(me.key, "PUT", "/v1/bots/order", { bots: [h.madeUp, me.bot] })]
+      assert.deepEqual(with1, without)
+      assert.deepEqual(with1.bots.map((b: any) => b.id).sort(), mine.map((b: any) => b.id).sort())
+      for (const b of mine) h.server.space(h.server.access(me.id, me.space)).prepare("UPDATE bots SET place = NULL, n = ? WHERE id = ?").run(b.n, b.id)
+    })
+    await closed(h, "PUT", "/v1/bots/order", { bots: [h.people.ana.bot] })
+    assert.equal(await all(h), before)
+  },
   "bot-remove": async (h) => {
     const before = await all(h)
     await others(h, async (me, them) => {

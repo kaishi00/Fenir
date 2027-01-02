@@ -17,6 +17,7 @@ import { openMemory } from "../packages/server/src/memory/store.ts"
 import { openPeople } from "../packages/server/src/people.ts"
 import { openPairing } from "../packages/server/src/pairing.ts"
 import { openRunnerAsks } from "../packages/server/src/runner-asks.ts"
+import { openAwake } from "../packages/server/src/awake.ts"
 import { openKeeper } from "../packages/server/src/newer/keeper.ts"
 import { openProfile } from "../packages/server/src/profile.ts"
 import { serve } from "../packages/server/src/routes.ts"
@@ -40,10 +41,14 @@ import * as code from "./cases/code.ts"
 import * as commands from "./cases/commands.ts"
 import * as follows from "./cases/follows.ts"
 import * as files from "./cases/files.ts"
+import * as events from "./cases/events.ts"
+import * as grok from "./cases/grok.ts"
 import * as handing from "./cases/handing.ts"
 import * as machines from "./cases/machines.ts"
 import * as memory from "./cases/memory.ts"
 import * as models from "./cases/models.ts"
+import * as awake from "./cases/awake.ts"
+import * as welcome from "./cases/welcome.ts"
 import * as newer from "./cases/newer.ts"
 import * as notices from "./cases/notices.ts"
 import * as people from "./cases/people.ts"
@@ -91,7 +96,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, newer, people, commands, chats, tasks, code, machines, schedules, follows, files, bots, handing, admin, browser, memory, skills, notices, tokens, models, web, away, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, newer, awake, welcome, people, commands, chats, tasks, code, machines, schedules, events, follows, files, bots, handing, admin, browser, memory, skills, notices, tokens, models, web, away, claude, grok, chatgpt] // the last three sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -113,7 +118,9 @@ export async function household(t: TestContext) {
   // The computers here report once and not all the time, so none counts as gone while a slow run lasts.
   const keeper = openKeeper(server, { than: { version: "0.1.0", system: "none" }, looks: false, folder: folder(t), install: () => {} })
   t.after(() => keeper.close())
-  const searching = await services(t), house = openPeople(server), runnerAsks = openRunnerAsks(server), web = serve(server, { goneAfterMs: 3_600_000, log: { async *read() { yield [...logs] }, gone: () => false }, people: house, runnerAsks, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t), parallelAt: searching.parallelAt, openAt: { address: "127.0.0.1", port: Number(new URL(searching.base).port) }, newer: keeper })
+  const stays = openAwake(server, { does: { file: process.execPath, args: ["-e", "setInterval(() => {}, 1000)"] } })
+  t.after(() => stays.close())
+  const searching = await services(t), house = openPeople(server), runnerAsks = openRunnerAsks(server), web = serve(server, { goneAfterMs: 3_600_000, log: { async *read() { yield [...logs] }, gone: () => false }, people: house, runnerAsks, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t), parallelAt: searching.parallelAt, openAt: { address: "127.0.0.1", port: Number(new URL(searching.base).port) }, newer: keeper, awake: stays })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   t.after(() => { web.closeAllConnections(); web.close(); server.close() })
@@ -212,6 +219,11 @@ export async function household(t: TestContext) {
   for (const p of [people.ana, people.ben]) {
     const signIn = JSON.stringify({ type: "oauth", access: mark(p.name, "ChatGPT token"), refresh: mark(p.name, "ChatGPT renewal token"), expires: Date.now() + 1e10, clientId: "c" })
     server.space(server.access(p.id, p.space)).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('openai', ?)").run(server.secrets.seal(signIn, `sign-in/${p.space}/openai`))
+  }
+  // The same for Grok plans, which others may use from the start.
+  for (const p of [people.ana, people.ben]) {
+    const signIn = JSON.stringify({ type: "oauth", access: mark(p.name, "Grok token"), refresh: mark(p.name, "Grok renewal token"), expires: Date.now() + 1e10 })
+    server.space(server.access(p.id, p.space)).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('xai', ?)").run(server.secrets.seal(signIn, `sign-in/${p.space}/xai`))
   }
   // The same for Claude plans.
   await ok(people.ana.key, "PUT", "/v1/claude/plans", { on: true })

@@ -79,7 +79,8 @@ describe("a scheduled task", { tags: ["schedule.run"] }, () => {
     assert.equal(asked(), before)
     assert.equal(before, 4, "one request for each run")
     assert.deepEqual((await inbox()).map((x) => x.chat.title), ["inbox"])
-    assert.deepEqual([(await fenir(chat)).map((m) => m.text), (await fenir(home)).map((m) => m.text)], [["From chat"], ["From bot-chat"]])
+    const results = (m: Awaited<ReturnType<typeof fenir>>) => m.map((x) => [x.text, x.card?.kind === "task" && x.card.result])
+    assert.deepEqual([results(await fenir(chat)), results(await fenir(home))], [[["From chat", true]], [["From bot-chat", true]]])
     const quiet = (await a.ok(ana, "GET", `/v1/chats/${await run(ids.history!)}`)).chat
     assert.equal(quiet.read, quiet.answered, "only in its history, so it isn't news")
   })

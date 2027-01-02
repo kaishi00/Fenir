@@ -4,6 +4,8 @@
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; }
 body { background: var(--bg); color: var(--ink); font: 0.9375rem/1.5 system-ui, sans-serif; }
+/* The strip beside the window's buttons moves the window. */
+body::before { content: ""; position: fixed; inset: env(titlebar-area-y, 0px) auto auto env(titlebar-area-x, 0px); width: env(titlebar-area-width, 100%); height: env(titlebar-area-height, 0px); -webkit-app-region: drag; app-region: drag; }
 main { min-height: 100%; display: flex; flex-wrap: wrap; gap: 28px clamp(24px, 6vw, 72px); align-items: center; justify-content: center; align-content: center; padding: 32px 24px; }
 form { width: min(392px, 100%); display: grid; gap: 12px; }
 img { border-radius: 16px; }

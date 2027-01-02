@@ -105,6 +105,7 @@ describe("other machines", { skip }, () => {
     await h.say(own, "declined")
     // A bot that may run nothing is no way to a machine through another one either.
     const { ask } = h.a.ai
+    await until("the end of the second", async () => (await h.a.messages(h.ana, second)).some((m) => m.from === "model" && m.state === "done")) // what Nova still asks for that isn't for the third
     h.a.ai.ask = async (r) => { if (r.system.startsWith("You are Nova")) may(h.bot.id, "off"); return ask(r) } // a bot that may do none of it can't hand it over
     const third = await hand("Third")
     await until("the end", async () => (await h.a.messages(h.ana, third)).some((m) => m.from === "model" && m.state === "done"))
@@ -224,7 +225,10 @@ describe("other machines", { skip }, () => {
       h.m.cut(true)
       await h.use({ command: tally(h.tally), machine: "nas" })
       await until("it to wait", async () => /nas is out of reach\. It begins there/.test((await h.cards("command")).at(-1)?.why ?? ""))
-      return last()
+      const c = await last()
+      assert.equal(c.began, undefined, "it doesn't run yet")
+      assert.ok(!("timeoutMs" in JSON.parse(h.a.db(h.ana).prepare("SELECT command FROM commands WHERE id = ?").get(c.id)!.command as string)), "and nothing will end it for its length")
+      return c
     }
     // Its watcher is lost, and the person stops it before the next one is there.
     const first = await waits()

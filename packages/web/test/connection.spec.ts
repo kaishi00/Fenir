@@ -27,6 +27,14 @@ test("the saved copy is there at once with a server that takes 3 seconds, and wh
   await expect((await lists(page)).getByRole("link", { name: /Renamed elsewhere/ })).toBeVisible({ timeout: 8000 })
 })
 
+test("a list of the settings that an older version of this app saved in another shape leaves the others as they are", { tag: "@app.saved-copy" }, async ({ page, open }) => {
+  await open("sign-in", { signedIn: true, path: "/settings/account" })
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("fenir.lists") ?? "{}").devices?.length)).toBeGreaterThan(0)
+  await page.evaluate(() => { const all = JSON.parse(localStorage.getItem("fenir.lists")!); localStorage.setItem("fenir.lists", JSON.stringify({ ...all, space: [] })) })
+  await page.route("**/v1/**", (r) => r.abort())
+  await page.reload()
+  await expect(page.getByText("This device")).toBeVisible()
+})
 test("a message is in the chat at once, waits without a connection, and arrives once", { tag: "@app.slow-connection" }, async ({ page, open }) => {
   const server = await open("first-chat", { ...inChat, after: "PATCH /v1/chats/chat-2" })
   await expect(answers(page)).toHaveCount(1)
@@ -137,8 +145,16 @@ test("an app at rest asks for nothing, and one that hears nothing for 45 seconds
   await expect(answers(page)).toContainText("Hello Ana")
   await expect.poll(() => server.asked).toContain("GET /v1/models")
   await expect.poll(() => server.asked).toContain("PUT /v1/chats/chat-2/read") // the answer on the screen, once
+  await expect.poll(() => server.asked).toContain("GET /v1/chats") // it asks for the list once it is connected
+  // What is told comes in order. So once it asks for the models again, it also took the beginning of the updates, by which it asks for some things a second time. At rest is when nothing more came for a second after that. The app's own clock goes on only a little at each look, however slow this computer is, since it connects again 45 seconds after the last thing it was told
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000)
+  const models = () => server.asked.filter((a) => a === "GET /v1/models").length, asked = models()
+  server.tell({ kind: "changed", what: "models" })
+  await expect.poll(async () => { await page.clock.runFor(50); return models() }).toBeGreaterThan(asked)
+  let last = -1
+  await expect.poll(async () => { await page.clock.runFor(50); const more = server.asked.length !== last; last = server.asked.length; return more }, { intervals: [1000] }).toBe(false)
   const before = server.asked.length
-  await page.clock.runFor(40_000)
+  await page.clock.runFor(38_000)
   expect(server.asked.slice(before)).toEqual([])
   await page.clock.runFor(8000)
   await expect.poll(() => server.asked.slice(before)).toContain("GET /v1/updates")
@@ -349,7 +365,7 @@ test.describe("with the app kept on the device", () => {
     await page.getByRole("link", { name: "Home", exact: true }).click()
     await expect.poll(old).toBe(false)
   })
-  for (const step of ["first", "set-up", "web", "in"] as const) test(`a new version that came while someone is setting Fenir up opens ${{ first: "after the code", "set-up": "once the server is set up", web: "before the last step", in: "on coming in" }[step]}`, { tag: "@app.saved-copy" }, async ({ page, open }) => {
+  for (const step of ["first", "set-up", "in"] as const) test(`a new version that came while someone is setting Fenir up opens ${{ first: "after the code", "set-up": "once the server is set up", in: "on coming in" }[step]}`, { tag: "@app.saved-copy" }, async ({ page, open }) => {
     const server = await open("set-up"), old = () => page.evaluate(() => (window as any).old === true).catch(() => true), note = page.getByText("Fenir was updated, and this page is still the old version.")
     const comes = async () => {
       await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
@@ -372,10 +388,6 @@ test.describe("with the app kept on the device", () => {
     await button(page, "Continue").click()
     if (step === "set-up") return expect.poll(old).toBe(false)
     await expect(page.getByRole("heading", { name: "What should answer?" })).toBeVisible()
-    if (step === "web") await comes()
-    await button(page, "Later").click()
-    if (step === "web") return expect.poll(old).toBe(false)
-    await expect(page.getByRole("heading", { name: "May bots search the web?" })).toBeVisible()
     await comes()
     await button(page, "Later").click()
     await expect.poll(old).toBe(false)
@@ -405,12 +417,10 @@ test.describe("with the app kept on the device", () => {
     await page.getByLabel("Set-up code").fill("code-1")
     await button(page, "Continue").click()
     await secret(page, "Choose a password").fill(password)
-    await button(page, "Continue").click()
-    await button(page, "Later").click()
-    await page.route("**/v1/web", async (r) => { if (r.request().method() === "PUT") await answer.promise; await r.fallback() })
+    server.holds = { ask: "POST /v1/set-up", until: answer.promise }
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
     await page.evaluate(() => { (window as any).old = true })
-    await button(page, "Turn it on").click()
+    await button(page, "Continue").click()
     await comes(page, server)
     await button(page, "Load the new version").click()
     await expect(button(page, "Loading the new version")).toBeVisible()
@@ -418,7 +428,7 @@ test.describe("with the app kept on the device", () => {
     expect(await old()).toBe(true)
     answer.resolve()
     await expect.poll(old).toBe(false)
-    expect(await page.evaluate(() => [!!localStorage.getItem("fenir.me"), localStorage.getItem("fenir.first")])).toEqual([true, null])
+    await expect(page.getByRole("heading", { name: "What should answer?" })).toBeVisible()
   })
   test("a newer version that already came opens without waiting for another", async ({ page, open }) => {
     const server = await open("first-chat", { ...inChat, path: "/settings/account" })

@@ -5,7 +5,7 @@ import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
 import { EngineError, type AskRequest } from "@fenir/engine"
-import { parseFollows, type Follow, type Message } from "@fenir/protocol"
+import { parseFollows, planAccounts, type Follow, type Message } from "@fenir/protocol"
 import { runLoop } from "../../runner/src/loop.ts"
 import { openRecords } from "../../runner/src/records.ts"
 import { folder, until } from "../../runner/test/helpers.ts"
@@ -70,6 +70,7 @@ describe("something that is due", { tags: ["bot.follow-up"] }, () => {
   test("is looked at when it was announced and told in the Bot Chat, without another word of the person", async (t) => {
     const page: Tool = { name: "read_page", description: "Reads a page.", work: true, outside: true, input: { type: "object", properties: {} }, run: async () => ({ text: "Harbor 4.2 is out." }) }
     const h = await setup(t, { tools: [page], looks: (r, n) => (n === 1 ? { name: "read_page", input: {} } : finish(r, "Harbor 4.2 is out, and your driver still works.", { now: "closed" })) }), chat = await h.open()
+    await h.a.ok(h.ana, "POST", "/v1/events/sources", { id: randomUUID(), name: "GitHub", kind: "github" }) // a look waits for nothing outside, its tasks do
     const id = await h.promise(chat, "say Harbor 4.2 comes out on Friday at three", { what: "Harbor 4.2: is it out?", look: "The release page", at: "2027-01-08T15:00", quote: "Harbor 4.2 comes out on Friday at three" })
     h.clock.now = at("2027-01-08T14:59")
     await h.quiet()
@@ -398,6 +399,16 @@ describe("off", { tags: ["bot.follow-up"] }, () => {
     await until("its answer", () => db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'model'").get(task) !== undefined, 5000)
   })
 
+  test("what a task that a look had started comes to stands in the Bot Chat in full, since its bot isn't asked about it", async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>
+    h = await setup(t, { looks: (r, n) => (n === 1 ? { name: "start_help", input: { code: dueIn(r)[0], title: "Compare", goal: "say They work" } } : finish(r, "I compare them.")) })
+    await h.promise(h.home, "say Look tomorrow", { what: "The drivers", at: "2027-01-05" })
+    h.clock.now = at("2027-01-05T09:00")
+    const came = async () => (await h.a.messages(h.ana, h.home)).filter((m) => m.from === "fenir" && m.card?.kind === "task")
+    await until("what came of it", async () => (await came()).length > 0, 5000)
+    assert.deepEqual((await came()).map((m) => [m.text, m.from === "fenir" && m.card?.kind === "task" && [m.card.state, m.card.result, m.card.then]]), [["They work", ["done", true, undefined]]])
+  })
+
   test("a second task for the same in one look starts, once the first has ended and there is something new", async (t) => {
     let h!: Awaited<ReturnType<typeof setup>>
     h = await setup(t, { looks: async (r, n) => {
@@ -410,9 +421,9 @@ describe("off", { tags: ["bot.follow-up"] }, () => {
     assert.deepEqual([h.a.db(h.ana).prepare("SELECT count(*) AS n FROM helps").get()!.n, h.wakes()[0]!.state], [2, "told"])
   })
 
-  test("a plan is only used after a yes for that bot", async (t) => {
+  for (const [plan, account] of Object.entries(planAccounts)) test(`a ${plan} plan is only used after a yes for that bot`, async (t) => {
     const h = await setup(t), id = await h.promise(h.home, "say Look tomorrow", { what: "The page", at: "2027-01-05" })
-    h.a.db(h.ana).prepare("UPDATE bots SET follow_model = ?").run(JSON.stringify({ account: "chatgpt", model: "gpt-5.4" }))
+    h.a.db(h.ana).prepare("UPDATE bots SET follow_model = ?").run(JSON.stringify({ account, model: "one" }))
     h.clock.now = at("2027-01-05T09:00")
     await h.quiet()
     assert.deepEqual([h.wakes().length, (await h.one(id))!.state], [0, "open"])

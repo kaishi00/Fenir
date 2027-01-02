@@ -153,6 +153,22 @@ echo "${mark} gone"
 main
 `
 
+/** What it has printed until now: how much, from where on this is, and that part, or its beginning and its end. `waits`: first until there is something after `after`. Each second it says that it is still there, which also ends it once nobody listens. */
+export const soFarThere = (id: string, mark: string, after: number, waits: boolean, most: number) => `main() {
+${folder(id)}size() { echo $(($(wc -c < "$d/output" 2>/dev/null || echo 0))); }
+a=${after}; b=$(size)
+${waits ? `while [ "$b" -le "$a" ] && [ -d "$d" ] && [ ! -e "$d/end" ]; do echo "${mark} on" || return; sleep 1; b=$(size); done
+i=0; while [ $i -lt 3 ] && [ ! -e "$d/end" ]; do sleep 1; c=$(size); [ "$c" -eq "$b" ] && break; b=$c; i=$((i+1)); done
+` : ""}[ "$a" -gt "$b" ] && a=$b
+echo "${mark} at $b $a"
+if [ $((b-a)) -le ${most} ]; then [ "$b" -eq "$a" ] || tail -c +$((a+1)) "$d/output" | head -c $((b-a))
+else tail -c +$((a+1)) "$d/output" | head -c ${most / 2}; tail -c +$((b-${most / 2}+1)) "$d/output" | head -c ${most / 2}
+fi
+echo "${mark} over"
+}
+main
+`
+
 type Far = { command: Command; recordDir: string; runner: string; asked: Promise<By>; /** Else `answerMs`. */ silentMs?: number; /** Once the result is saved here for good. */ save(outcome: Outcome, bytes?: number): Promise<void> }
 
 const has = (dir: string, name: string) => fs.existsSync(path.join(dir, name))
@@ -359,29 +375,32 @@ async function plainOnce(o: Far, m: MachineAt, known: string, stopping: (by: By)
   if (said === undefined || by()) { fs.closeSync(output); return by() ? { kind: "stopped", by: "person" } : undefined }
   let gone = false, waits = false, none = false, sent = false, from = Date.now()
   // It sends the command only after the machine let it in and the server then said that it still may.
-  const line = await between(settingsOf(said), m.host, log, async () => {
+  const to = (set: string[]) => sshTo(m, { runner: o.runner, known, set }), line = await between(settingsOf(said), m.host, log, async (lost) => {
     waits = true
-    await untilAllowed(o.recordDir, () => gone || by() !== undefined)
-    if (gone || by()) throw new Error("It may not begin") // who stopped it also ended SSH
+    await untilAllowed(o.recordDir, () => gone || lost() || by() !== undefined)
+    if (gone || lost() || by()) throw new Error("It may not begin") // who stopped it also ended SSH
     from = Date.now()
     waits = false
-  }).catch(() => undefined)
+  }, to).catch(() => undefined)
   if (!line) { fs.closeSync(output); return undefined } // no room here
-  const child = startSsh(["-E", log, ...sshTo(m, { runner: o.runner, known, set: line.set }), o.command.command])
-  child.on("exit", () => { gone = true })
-  ends(() => { line.close(); child.kill() })
-  if (by()) child.kill()
-  child.stdin!.on("error", () => {})
-  child.stdin!.end()
-  for (const s of [child.stdout!, child.stderr!]) s.on("data", (d: Buffer) => { try { fs.writeSync(output, d) } catch { /* no room for it, but how it ended still counts */ } })
-  const clock = setInterval(() => { // its own time begins when it is sent
-    if (!sent && line.past()) { sent = true; from = Date.now(); setAway(o.recordDir) }
-    if (sent) try { if (fs.statSync(log).size > 1 << 20) fs.truncateSync(log) } catch { /* only its end is needed */ }
-    if (waits) return
-    if (sent ? Date.now() - from > (o.command.timeoutMs ?? Infinity) : Date.now() - from > answerMs) { if (sent) stopping("timeout"); else child.kill() }
-  }, 300)
-  const code = await new Promise<number | null>((r) => { child.on("close", r); child.on("error", (e) => { none = (e as NodeJS.ErrnoException).code === "ENOENT"; gone = true; r(null) }) })
-  clearInterval(clock)
+  const child = await line.open(() => by() !== undefined || (!waits && Date.now() - from > answerMs)) ? startSsh(["-E", log, ...to(line.set), o.command.command]) : undefined
+  let code: number | null = null
+  if (child) {
+    child.on("exit", () => { gone = true })
+    ends(() => { line.close(); child.kill() })
+    if (by()) child.kill()
+    child.stdin!.on("error", () => {})
+    child.stdin!.end()
+    for (const s of [child.stdout!, child.stderr!]) s.on("data", (d: Buffer) => { try { fs.writeSync(output, d) } catch { /* no room for it, but how it ended still counts */ } })
+    const clock = setInterval(() => { // its own time begins when it is sent
+      if (!sent && line.past()) { sent = true; from = Date.now(); setAway(o.recordDir) }
+      if (sent) try { if (fs.statSync(log).size > 1 << 20) fs.truncateSync(log) } catch { /* only its end is needed */ }
+      if (waits) return
+      if (sent ? Date.now() - from > (o.command.timeoutMs ?? Infinity) : Date.now() - from > answerMs) { if (sent) stopping("timeout"); else child.kill() }
+    }, 300)
+    code = await new Promise<number | null>((r) => { child.on("close", r); child.on("error", (e) => { none = (e as NodeJS.ErrnoException).code === "ENOENT"; gone = true; r(null) }) })
+    clearInterval(clock)
+  }
   fs.closeSync(output)
   sent = line.past()
   line.close()

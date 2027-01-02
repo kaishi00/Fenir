@@ -11,13 +11,10 @@ export type Getting =
   /** Not known yet. `lost`: the server can't be reached. */
   | { at: "looking"; lost: boolean }
   | { at: "in"; me: Me }
-  /** Set up just now, with steps left to do. */
-  | { at: "begins"; me: Me; step: FirstStep }
+  /** Set up just now, and nothing answers yet. */
+  | { at: "begins"; me: Me }
   /** `ended`: this device was signed out from somewhere else. */
   | { at: "out"; setUp: boolean; ended: boolean }
-
-/** The steps that come once the server is set up, as gate.tsx shows them. */
-export type FirstStep = "first" | "web"
 
 function parseMe(x: unknown): Me {
   const m = object(x, "me")
@@ -32,11 +29,15 @@ const saved = read("fenir.me", parseMe)
 export const getting = store<Getting>(saved ? { at: "in", me: saved } : names().length ? { at: "out", setUp: true, ended: false } : { at: "looking", lost: false })
 export const me = (): Me | undefined => { const g = getting.get(); return g.at === "in" ? g.me : undefined }
 wear(saved?.person)
+/** What someone began to type in this tab to set Fenir up, before another one came in. */
+const dropTyped = () => { try { sessionStorage.removeItem("fenir.set-up") } catch { /* not allowed */ } }
+if (saved) dropTyped()
 
-/** Which step someone who just set Fenir up is at, so that loading the page again goes on there. */
+/** Whether someone who just set Fenir up is still to add a model, so that loading the page again goes on there. */
 export const firstStep = {
-  of: (m: Me): FirstStep | undefined => read("fenir.first", (x) => { const { person, step } = x as { person?: unknown; step?: unknown }; return person === m.person && (step === "first" || step === "web") ? step : undefined }),
-  set: (m: Me, step: FirstStep) => void kept.set("fenir.first", JSON.stringify({ person: m.person, step })),
+  of: (m: Me): boolean => read("fenir.first", (x) => (x as { person?: unknown }).person === m.person) ?? false,
+  set: (m: Me) => void kept.set("fenir.first", JSON.stringify({ person: m.person })),
+  drop: () => kept.drop("fenir.first"),
 }
 
 /** Everything on this device that belongs to whoever was signed in. Their look isn't secret, and waits for them. */
@@ -44,10 +45,16 @@ function forget(): void {
   kept.drop("fenir.me")
   wear(undefined)
 }
+/** The set-up code in the link that the installer shows, such as /start#ABC. In the one to scan, what Fenir's app needs comes after a dot. */
+export const codeToStart = (): string => (location.pathname === "/start" ? location.hash.slice(1).split(".")[0]! : "")
+/** One that was used or is out of date goes from the address, and from what the browser remembers of this page. */
+export const dropStart = (): void => { if (codeToStart()) history.replaceState(null, "", "/") }
 export function enter(m: Me): void {
+  dropStart()
   if (me()?.session !== m.session) entered.times++
   if (me() && me()!.person !== m.person) { forget(); void quiet() }
   kept.drop("fenir.first")
+  dropTyped()
   kept.set("fenir.me", JSON.stringify(m))
   kept.set("fenir.names", JSON.stringify([m.name, ...names().filter((n) => n !== m.name)].slice(0, 6)))
   wear(m.person)
@@ -57,14 +64,15 @@ function leave(ended: boolean): void {
   entered.times++
   forget()
   void quiet()
-  // The next person starts at home, not where this one was. An invitation that is open stays.
-  if (location.pathname !== "/join") go({ id: "home" })
+  // The next person starts at home, not where this one was. A link with a code that is open stays.
+  if (!["/join", "/start"].includes(location.pathname)) go({ id: "home" })
   getting.set({ at: "out", setUp: true, ended })
   void house().then(here).catch(() => {}) // it may be a new one
 }
 const house = async (): Promise<boolean> => object(await ask("GET", "/v1/house"), "house").setUp === true
 /** Whether this Fenir is set up. It matters only while nobody is in. */
 function here(setUp: boolean): void {
+  if (setUp) dropStart()
   const now = getting.get()
   if (now.at === "looking" || (now.at === "out" && now.setUp !== setUp)) getting.set({ at: "out", setUp, ended: now.at === "out" && now.ended && setUp })
 }
@@ -131,8 +139,7 @@ export async function look(): Promise<void> {
     const asked = house()
     asked.catch(() => {}) // counts only if nobody is signed in
     const m = await mine
-    const step = m && firstStep.of(m)
-    if (step && getting.get().at !== "in") return getting.set({ at: "begins", me: m, step })
+    if (m && firstStep.of(m) && getting.get().at !== "in") return getting.set({ at: "begins", me: m })
     if (m && getting.get().at !== "in") return enter(m)
     here(await asked)
   } catch {

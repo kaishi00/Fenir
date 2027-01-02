@@ -96,3 +96,29 @@ test("the steps show how long each took, what was cut off, a command from before
   await expect(last.getByText(note)).toBeVisible()
   await expect(last.getByText("npm ci")).toBeVisible()
 })
+
+test("a wait that a restart ended isn't shown as a command that failed", { tag: "@commands.restart" }, async ({ page, open }) => {
+  const server = await open("bots", there), last = answers(page).last(), cut = (cut: string, more: object = {}) => ({ kind: "tool", tool: "run", of: "make all", started: began, command: "c", cut, ...more })
+  await page.route("**/messages/a/steps", (r) => r.fulfill({ json: { steps: [cut("goes-on"), cut("over"), cut("unknown"), { kind: "tool", tool: "run", of: "make none", started: began, ms: 100, failed: true }, { kind: "tool", tool: "end_task", of: null, started: began, ms: 100, failed: true }] } }))
+  server.tell(answer("All good.", { work: { tools: [{ tool: "run", times: 4 }, { tool: "end_task", times: 1 }], ms: 3000 } }, "done"))
+  await last.getByRole("button", { name: /^\S+ .*3 s$/ }).click()
+  await expect(last.getByRole("listitem")).toHaveText([
+    "Fenir was restarted. Only the wait for this command ended, and the command goes on.make all", "Fenir was restarted. Only the wait for this command ended, and the command is over by now.make all",
+    "Fenir was restarted, and nobody knows how this command ended.make all", "This command didn’t work make none", "The task couldn’t end yet",
+  ])
+})
+
+test("a command that takes long says for how long, its person hears of it, and it can be stopped there", { tag: "@commands.long" }, async ({ page, open }) => {
+  const server = await open("bots", there), render = { kind: "command", id: "render", text: "render film.blend", boxed: true, sites: [], state: "running", began: Date.now() - 3600_000, code: null, why: null, output: null }
+  let stopped = 0
+  await page.route("**/commands/render/stop", (r) => { stopped++; return r.fulfill({ json: {} }) })
+  server.tell(answer("It renders.", { did: [render], work: { tools: did("run"), ms: 9000 } }, "done"))
+  server.tell({ kind: "message", message: { id: "long-1", chat: "chat-1", n: 100_000, created: Date.now() + 1, text: "A command has been running for an hour. It goes on until it ends, and you can stop it at any time.", from: "fenir", card: { kind: "going", command: "render" } } })
+  const told = page.getByRole("article").filter({ hasText: "A command takes long" })
+  await expect(told).toContainText("Running for 60 minutes")
+  await told.getByRole("button", { name: "Stop render film.blend" }).click()
+  await expect.poll(() => stopped).toBe(1)
+  server.tell(answer("It renders.", { did: [{ ...render, state: "stopped", began: undefined }], work: { tools: did("run"), ms: 9000 } }, "done"))
+  await expect(told).toContainText("Stopped")
+  await expect(told.getByRole("button", { name: "Stop render film.blend" })).toHaveCount(0)
+})

@@ -99,6 +99,8 @@
 .steps { display: grid; gap: 18px; margin: 0; padding-inline-start: 20px; }
 .steps li { display: grid; gap: 10px; justify-items: start; }
 .steps .field { width: 100%; }
+.to-enter { display: grid; gap: 8px; margin: 0; padding-inline-start: 22px; list-style: decimal; }
+.lines .to-enter li { display: list-item; min-height: 0; padding: 0; }
 .speaks { display: flex; flex-wrap: wrap; gap: 6px; }
 .speaks li { display: flex; align-items: center; min-height: 40px; padding-inline: 14px 6px; border-radius: calc(11px * var(--k)); background: var(--raised-more); }
 .speaks li:not(:has(button)) { padding-inline-end: 14px; }
@@ -178,6 +180,11 @@
 .keys dt { flex: 1 1 12rem; }
 .keys dd { display: flex; gap: 5px; margin: 0; }
 .keys kbd { display: grid; place-items: center; min-width: 30px; height: 28px; padding: 0 8px; border-radius: calc(7px * var(--k)); background: var(--raised-more); font-family: inherit; font-size: 0.875rem; font-weight: 500; line-height: 1; }
+.pairs { display: grid; gap: 20px; }
+.pairs h2 { margin-bottom: 4px; }
+.pairs li { min-height: 44px; }
+.pairs li > div { min-width: 0; overflow-wrap: anywhere; }
+.pairs .text-button { flex: none; }
 
 .ways { display: grid; gap: 4px; margin: 0 -10px; isolation: isolate; }
 .ways li { display: grid; gap: 6px; }
@@ -188,3 +195,6 @@
 .ways li > :not(.pick) { margin: 0 10px 8px; }
 @media (forced-colors: active) { .ways [data-chosen] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .scan { width: min(260px, 100%); border-radius: calc(8px * var(--k)); forced-color-adjust: none; }
+.at-home { display: grid; gap: 6px; }
+.at-home bdi { font-weight: 600; overflow-wrap: anywhere; user-select: all; }
+.part .switch[aria-disabled="true"] { opacity: 0.5; cursor: default; }

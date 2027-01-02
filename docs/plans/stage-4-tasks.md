@@ -13,7 +13,7 @@ Eric approved the plan on 2026-12-30. Runs with real models and installs on Eric
 | 3. Coding in a repository | After 2 | Built, see below |
 | 4. Screens | After 1 | Built, see below. Commands and code have theirs with their own parts |
 | 5. SSH | After 2 | [Section 5](#5-other-machines-over-ssh) |
-| 6. Mac and Windows as extra computers, optional | After 3 | |
+| 6. Mac and Windows as extra computers, optional | After 3 | [Section 6](#6-other-computers-of-ones-own) |
 | 7. Tried with real models | After 4, with Eric's yes to its tokens | |
 
 **Not here:** tasks that wait for each other, tell each other what they found or start helpers, and work handed to another bot. They have [a plan of their own](https://claude.ai/artifact/MN1MDmkF4YuaAv3L64WckH), which Eric approved the same day. Reminders and schedules too. Leave no stubs.
@@ -43,7 +43,8 @@ A task is a chat of the kind `task` that belongs to another one, its `parent`, a
 - **An answer that ended isn't work that is done.** A task says how it came out with `end_task`, beside its last words, so it takes no extra request: `done`, `partly` with what is missing, which its report ends with, or `person`, which waits for an answer. One that doesn't say is asked once, and then counts as `partly` with the reason `unsaid`.
 - **What stopped stays stopped.** The person writes to it, or asks for it in another chat in their own words, after they stopped it (`resume.ts`). What a file, a page or a bot wants never counts, and nobody is asked because of it. Where no other task is stopped, "go on with that task" is enough, and it goes on at once (Eric, 2027-01-01). Below other text, as in a mail that they pasted, it only gets them a button. Where the person's words could mean the task but don't make it clear, they get a button. It counts for that one stop. Taking it back in the same message, or in a later one that the bot hasn't read yet, counts too. An answer that Fenir began, a restart and a group never have it go on. It counts as ended for its group.
 - **Nothing runs twice.** After a restart, the request that was cut off is asked once more, and counted. A tool that was cut off isn't run again: the model hears that nobody knows how it ended. Twice in the same step, so in the same request or in the same call of a tool, and the task waits for the person.
-- **Several for one thing wake the bot once.** `start_task` has `then`. Tasks of one answer with it share a row in `together`. When none is open, `toTell` in `together.ts` finds it, and `tellBots` writes one `then` card. That is the only place that decides when a group is over. It can go on with the one it was told of, as long as that brings something new (`together.ts`, [stage-4-together.md](stage-4-together.md)).
+- **A report stays in its task** (Eric, 2027-01-02). The chat has one line for each, its name and how it is, in the answer that started it, and more than three are one line that opens. Its words stand there only where it needs the person or isn't done. The bot gets the whole report, and says what came of it. A task that the person started has its line and no answer. What a scheduled task tells in a chat stands there in full, since no bot says it. What a task says is information for its bot, never the person's yes, and it says how things are, not what the person should do.
+- **What tasks came to wakes the bot once.** All that one answer starts share a row in `together`, and `then` says what else the bot does once they have ended. Without it, it only says what came of them, and isn't asked if it has read all of it in the answer that started them. A single one without `then` has the limit of a task on its own. When none is open, `toTell` in `together.ts` finds it, and `tellBots` writes one `then` card. That is the only place that decides when a group is over. It can go on with the one it was told of, as long as that brings something new (`together.ts`, [stage-4-together.md](stage-4-together.md)).
 - **No limit on rounds, only on going in circles** (Eric, 2026-12-31: "The goal is to stop demonstrably unproductive work, not interrupt productive work just because an arbitrary number of rounds has passed"). `loops.ts` decides it from what is saved of each step (`step_counts`: what was asked, what came of it, both only as fingerprints) and of each round, so it holds after a restart and costs no request.
   - *New* is a result that this call hadn't given yet, or, where a tool only looks (`looks`), that the tool hadn't given for other words either. Codes in a result don't count. So a change followed by the same test, a new finding and a status that moves are never a loop.
   - With nothing new since, the same call is told so from the second time on and doesn't run a fourth time. Different calls of one tool that bring nothing are told from the third on.
@@ -125,8 +126,10 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - **A yes is for what was shown.** The question and what will run are saved together before anyone sees it (`later`). Changed by one character, it is another command. "Always" is for exactly this command, or for one site, never for a pattern, and can be taken back at the bot.
 - **Nothing written is a yes.** A message to a bot that waits means no, whatever it says. What a page or a file says never counts.
 - **A question has no time limit,** gives a task's place to another meanwhile, and is still there after a restart. Then a yes starts the command, and the bot goes on in a new answer.
+- **The end of a wait isn't the end of a command** (Eric, 2027-01-02: "A disconnected observer isn't a failed command"). A restart, a computer out of reach and something new that was said all end only the wait. The bot hears that the command goes on, not to run it again, and its code. The step isn't a failed one, for the person and for a bot that looks at the task (`waited.ts`). One whose end nobody knows is said to be that.
 - **A command gets its ID before it is asked about,** and an ID starts one command once.
-- **After a minute the bot hears that a command still runs,** with a code to wait for it, read it or stop it. It has an hour if the bot doesn't say otherwise, and a week at most. The command goes on when the server stops.
+- **After a minute the bot hears that a command still runs,** with a code to wait for it, read it or stop it. It runs until it ends, unless the bot gave it a time or the owner set one for that person. The command goes on when the server stops.
+- **While it runs, the bot sees what it has printed** (`so-far.ts`, on the server and in the runner), each time that it hears that it still runs. With `soon` it hears that as soon as something was printed, such as a link and a code to sign in with, and with `after` it gets only what is new. Of more than 8,000 bytes it gets the beginning, the end, and where to read on. That place also counts once the command has ended: the bot gets what came after it, and the piece of the saved output to read on with. Its computer is asked only when the bot looks, and for another machine over a connection of its own. Nothing more is written to a disk, and looking changes nothing about the command. Once the person had something forgotten, what such a command printed isn't shown any more.
 - **The person can save all that a command printed,** with a link in its card, if it is longer than what the card shows.
 - **What is forgotten** goes from a command that has ended and a question that was answered at once, and from those still open as soon as they are over. What was always allowed and has it in its text is asked about again.
 - **Stopping the answer or the task stops the command** that it waits for. A task can't say that it is done, or partly done, while one of its commands runs.
@@ -145,6 +148,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - [x] A page's text, a member and a guest get none through. `packages/server/test/authority.test.ts`, `gate/cases/browser.ts`
 - [x] Long ones, a restart while one runs and while a question waits, and an end that nobody knows.
 - [x] In its box a real command changes nothing outside its folder.
+- [x] What one has printed so far: in pieces, much of it, after a lost connection, and never to another person. `packages/server/test/so-far.test.ts`, `packages/runner/test/so-far.test.ts`
 - [ ] With real models: whether they read on when it is needed. That is part 7.
 
 ## 3. Coding in a repository
@@ -216,7 +220,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - **A stop stays** until the machine says that it is over there, also after Fenir started anew. The card says that it isn't confirmed. The person can stop waiting for it: then how it ended is unknown, and Fenir still goes on trying.
 - **A folder there goes only once its result is saved here.** If the connection is lost just then, the next command there removes it.
 - **A runner that comes back** gives such a command a new holder, which follows it. One that wasn't seen there yet could still start, so the server is asked first.
-- **A machine without an ordinary shell,** such as a router, gets the command as it is, and only once it let Fenir in and the server said then that it still may run. If the connection is lost there, how it ended is unknown. SSH sends such a command as soon as it is let in, so it connects only to Fenir's own process (`between.ts`), which passes on what it can show to be from before that and holds back the rest until the server answered. Without that process there is no connection, and if it can't tell, such as with a full disk, it holds back too.
+- **A machine without an ordinary shell,** such as a router, gets the command as it is, and only once it let Fenir in and the server said then that it still may run. If the connection is lost there, how it ended is unknown. SSH sends such a command as soon as it is let in, so it connects only to Fenir's own process (`between.ts`), which passes on what it can show to be from before that and holds back the rest until the server answered. Without that process there is no connection, and if it can't tell, such as with a full disk, it holds back too. With `ProxyUseFdpass` in the owner's settings only SSH can take the connection. There it connects without a command first, and sends the command through that open connection after the answer, or not at all.
 - **A question names the machine and shows the command.** "Always on this machine" counts for one bot until it is taken back or the machine is removed.
 
 ### Values
@@ -238,3 +242,48 @@ Between two tries 1, 2, 4 seconds and so on, at most a minute, without an end. T
 - [x] From a real PC to a real Mac, by `scripts/stage4/other-machine.ts`: ten minutes long, with the connection cut twice and Fenir started again meanwhile.
 - [x] That Mac started anew while a command ran: it ran once, and its end is unknown.
 - [ ] With a real NAS.
+
+## 6. Other computers of one's own
+
+A Mac or a PC that someone in the household pairs, for work that Fenir's own computer can't do, such as building an iPhone app. Fenir is complete without one.
+
+| Where | What |
+| --- | --- |
+| `packages/server/src/computers.ts` | Whose computers there are, the code with a name, and removing one |
+| `packages/server/src/code/trips.ts` | A task's work goes there before the command, and what changed comes back after it |
+| `packages/server/src/command-tool.ts` | Finds the computer by the name that a bot gives, in the same place as a machine over SSH |
+| `packages/runner/src/code.ts` | Lays the work down there and packs what changed, in parts of 512 KB |
+| `packages/web/src/settings/computers.tsx` | Adding one with a name and a code, whether it is there, and removing it |
+
+### Rules
+
+- **Everyone can pair their own,** and only their own bots use it. Nobody else hears of it, and a member's or guest's bots stay in the box there too.
+- **From a computer of their own they can reach what is around it** (Eric, 2027-01-01), such as a NAS. The bot names it in `sites`, and its person is asked as for any site, with the computer's name. A yes counts from that computer alone and is forgotten with it. Whole networks and patterns can't be named. Fenir's own computer never opens: with each such command the server sends where Fenir is (`near`), and the filter on that computer closes those addresses and names whatever was allowed. If Fenir itself runs there, `localhost` is closed too. A runner that doesn't know `near` yet opens nothing in the home. Where Fenir runs in a container such as Docker's, it can't tell which address in the home is its computer's, so there this stays closed until its owner can say it (a setting to build with that deployment). A device in another home that happens to have the same private address as Fenir's computer can't be reached either. This guards against what a bot does, not against the person, whose computer it is.
+- **The bot's setting counts there as it does here.** With "Ask first" it asks about each command, with the computer's name. "Always" is for exactly this command, on this computer, with what it reaches. As on Fenir's own computer it counts in all of the bot's chats, and it ends when the computer is removed.
+- **A name is one computer's.** Two computers or machines of one person never have the same.
+- **A command for a computer that is away waits** and says so. It starts once, when that computer is back.
+- **A task's work goes along by Git:** its commits and what isn't committed yet. What Git ignores stays where it is, and the bot is told.
+- **Files that the owner listed for a repository go there too,** such as `.env` (Eric, 2027-01-01). They come from the owner's folder when a task's first command begins there, as they do for its copy here, and only to that person's own computers. What is changed in them stays there. They pass through the server, which keeps none of it.
+- **What changed there comes back into the task's copy.** A file whose same places changed here meanwhile isn't overwritten. The other version comes along as a commit in the task's copy. The bot is told which files and how to see them, and the next command there has what is here.
+- **Several commands of a task can run there at once,** such as an app and the tests that try it. They share their files there. What the others changed comes here before a new one begins, and only files that differ change under them.
+- **What can pass ends no trip,** such as a lost connection to either computer, or another command that keeps changing the same files. Fenir tries again, later each time and at most a minute apart, and says what it waits for. The person or the bot can stop it. Then it says what came by then, and the rest comes with the next command there, before anything is written over.
+- **Nothing that something writes meanwhile is lost,** here or there. Each file is taken away, looked at once more and replaced. If it was changed just then it stays, and the rest waits.
+- **A command begins with the newest state of the task's copy,** the one when its files go there and not when it was asked for.
+- **A trip goes on after a restart of Fenir** from the step it had reached. The command itself is started once, as everywhere.
+- **Fenir there reaches the server only over https.** The page asks for that address if it was opened without encryption.
+
+### Left open
+
+- It works only while its window is open there. Starting by itself belongs to the installer, stage 5.
+- The repository's set-up command doesn't run there by itself. The bot is told to.
+- If that computer restarts while a command runs, how it ended is unknown.
+- On Windows a task's commands can read the files of the same person's other tasks there, and can't change them. Another person's stay closed.
+
+### Tests
+
+- [x] Work goes there, a command changes it, and it comes back, also with a change here meanwhile and with Fenir started again. `packages/server/test/computers.test.ts`
+- [x] Away, back, and removed. The same file.
+- [x] Nobody reaches or hears of another's. `gate/cases/runners.ts`
+- [x] Adding one on the page. `packages/web/test/machines.spec.ts`
+- [x] With a real Mac and a real PC, by `scripts/stage4/other-computer.ts`.
+

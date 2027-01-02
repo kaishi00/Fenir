@@ -7,6 +7,7 @@ import { test } from "node:test"
 import { runLoop } from "../packages/runner/src/loop.ts"
 import { openRecords } from "../packages/runner/src/records.ts"
 import { homeFolder, until, windows } from "../packages/runner/test/helpers.ts"
+import type { Tool } from "../packages/server/src/answers.ts"
 import { app, model, type Device } from "../packages/server/test/app.ts"
 import { openApprovals } from "../packages/server/src/approvals.ts"
 import { openChats } from "../packages/server/src/chats.ts"
@@ -80,4 +81,52 @@ for (const by of ["a task that a guest's bot starts", "a task that a guest's sch
   checks.stop(a.server.access(gia.person, gia.space), his)
   assert.deepEqual([boxes(ben), boxes(gia)], [["contained"], ["contained"]])
   assert.equal(a.db(gia).prepare("SELECT count(*) AS n FROM approvals").get()!.n, 0)
+})
+
+test("what a task did, and the files it made, reach only the tasks of its own person that belong together with it, also those that get their turn later", { tags: ["household.isolation", "task.tell"] }, async (t) => {
+  const waiting = new Map<string, () => void>(), note: Tool = { name: "note", description: "Waits.", work: true, input: { type: "object" }, run: (_, __, { text }) => new Promise((r) => { waiting.set(String(text), () => r({ text: "noted" })) }) }
+  const a = await app(t, { memory: true, tasks: true, tools: [note] }), all = [a.person("Ana", "owner"), a.person("Ben", "member")].map((d, i) => ({ d, mark: `mark-${i}-${randomUUID()}` }))
+  const at = (x: (typeof all)[number], title: string) => a.db(x.d).prepare("SELECT c.id, t.state FROM chats c JOIN tasks t ON t.chat = c.id WHERE c.title = ?").get(title) as { id: string; state: string } | undefined
+  // The same for both: one task makes a file, and the next one gets its turn after it, with something that was written to it meanwhile.
+  for (const x of all) {
+    a.ai.plans.set(x.mark, [{ name: "note", input: { text: x.mark } }, { name: "make_file", input: { name: `${x.mark}.txt`, content: x.mark } }, `say ${x.mark} is reserved`])
+    await a.ok(x.d, "PUT", "/v1/tasks/at-once", { n: 1 })
+    const chat = await a.chat(x.d)
+    a.ai.next.push(...[["Books", `follow ${x.mark}`], ["Waits", "say Done"]].map(([title, goal]) => ({ name: "start_task", input: { title, goal, then: "Tell them" } })))
+    await a.send(x.d, chat, "Do these")
+    await a.answered(x.d, chat) // so that the next person's calls aren't taken by this chat
+    await until("its turn", () => waiting.has(x.mark) && at(x, "Waits")?.state === "queued")
+    await a.send(x.d, at(x, "Waits")!.id, "And now?")
+  }
+  const has = async (x: (typeof all)[number]) => ({ said: JSON.stringify(await a.messages(x.d, at(x, "Waits")!.id)), files: a.db(x.d).prepare("SELECT f.name FROM handed_files h JOIN files f ON f.id = h.file WHERE h.chat = ?").all(at(x, "Waits")!.id).map((f) => f.name) }), before = await has(all[0]!)
+  waiting.get(all[1]!.mark)!()
+  await until("his end", () => at(all[1]!, "Waits")!.state === "done")
+  assert.deepEqual([await has(all[0]!), at(all[0]!, "Waits")!.state], [before, "queued"])
+  waiting.get(all[0]!.mark)!()
+  await until("her end", () => at(all[0]!, "Waits")!.state === "done")
+  for (const [i, x] of all.entries()) {
+    const now = await has(x), other = all[1 - i]!.mark
+    assert.deepEqual([now.files, now.said.includes(x.mark), now.said.includes(other)], [[`${x.mark}.txt`], true, false])
+    assert.ok(!JSON.stringify(a.db(x.d).prepare("SELECT * FROM messages").all()).includes(other))
+  }
+  for (const r of a.ai.asked) assert.ok(all.filter((x) => JSON.stringify(r).includes(x.mark)).length < 2, "no model is sent both")
+})
+
+test("another person's task can't be named for its changes, nor to begin after it, and looks like none", { tags: ["household.isolation", "code.given"] }, async (t) => {
+  const look: Tool = { name: "look", description: "Looks.", work: true, input: { type: "object" }, run: async () => ({ text: "seen" }) }
+  const a = await app(t, { tasks: true, tools: [look] }), [ana, ben] = [a.person("Ana", "owner"), a.person("Ben", "member")], chats = [await a.chat(ana), await a.chat(ben)] as const
+  const id = randomUUID(), title = `secret-${randomUUID()}`
+  await a.ok(ana, "POST", "/v1/tasks", { id, from: chats[0], goal: "say Done", title })
+  await until("her task's end", () => a.db(ana).prepare("SELECT state FROM tasks WHERE chat = ?").get(id)?.state === "done")
+  const gave = async (input: object) => {
+    a.ai.next.push({ name: "start_task", input: { title: "Mine", goal: "say Done", ...input } })
+    await a.send(ben, chats[1], "Go on")
+    await a.answered(ben, chats[1])
+    return String(a.db(ben).prepare("SELECT result FROM parts WHERE name = 'start_task' ORDER BY rowid DESC LIMIT 1").get()!.result)
+  }
+  for (const field of ["changes", "after"]) for (const name of [`t-${id.slice(0, 8)}`, title]) {
+    assert.equal(await gave({ [field]: [name] }), `You have no task "${name}". Use tasks without a code to see them.`)
+    assert.equal(await gave({ [field]: ["t-00000000"] }), 'You have no task "t-00000000". Use tasks without a code to see them.')
+  }
+  assert.equal(a.db(ben).prepare("SELECT count(*) AS n FROM tasks").get()!.n, 0)
 })

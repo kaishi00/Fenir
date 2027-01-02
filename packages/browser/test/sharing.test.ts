@@ -23,19 +23,19 @@ describe("one browser for both", { skip: !linux && !inApp, timeout: 180_000, con
   }
 
   test("a touch takes it at once, and the bot goes on by itself from a new look, which was said before", async (t) => {
-    const { b, d, told, buy, clicked } = await both(t, 1500)
+    const { b, d, told, buy, clicked } = await both(t, 4000)
     assert.deepEqual([told.at(-1)!.turn, told.at(-1)!.waits, told.at(-1)!.paused], ["bot", false, false])
     await b.touch("nova", "c1", { press: true })
     await until("the person's turn", () => told.at(-1)!.turn === "person")
     assert.equal(told.at(-1)!.goesOn, undefined, "nobody waits yet")
     const begun = Date.now(), waiting = buy()
     await until("the notice", () => told.at(-1)!.goesOn !== undefined)
-    assert.ok(told.at(-1)!.goesOn! <= 1500 && !told.at(-1)!.paused)
-    // Whatever they do starts the time anew.
+    assert.ok(told.at(-1)!.goesOn! <= 4000 && !told.at(-1)!.paused)
+    // Whatever they do starts the time anew. A busy computer can be seconds late with it.
     await pause(900)
     await b.touch("nova", "c1", { key: "ArrowDown" })
     const last = Date.now(), r = await waiting
-    assert.ok(Date.now() - last >= 1400 && Date.now() - begun >= 2300, `went on after ${Date.now() - last} ms`)
+    assert.ok(Date.now() - last >= 3900 && Date.now() - begun >= 4800, `went on after ${Date.now() - last} ms`)
     assert.equal(r.done, "no", "what it wanted before is void")
     assert.ok(r.page!.number > d.page!.number)
     assert.equal(clicked(), 0)

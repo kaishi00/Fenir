@@ -21,7 +21,7 @@ export function sshTo(m: MachineAddress, o: { runner: string; known: string; set
     ...o.set ?? [], `UserKnownHostsFile=${inSettings(o.known)}`, `GlobalKnownHostsFile=${inSettings(o.known)}`, "HostKeyAlias=fenir", "StrictHostKeyChecking=yes", "UpdateHostKeys=no", "CheckHostIP=no", "VerifyHostKeyDNS=no", "HashKnownHosts=no",
     "BatchMode=yes", `ConnectTimeout=${connectSeconds}`, "ServerAliveInterval=15", "ServerAliveCountMax=3", "LogLevel=ERROR",
     // Whatever else the owner has set for this name is for their own use of it.
-    "ControlMaster=no", "ControlPath=none", "ClearAllForwardings=yes", "ForwardAgent=no", "ForwardX11=no", "PermitLocalCommand=no", "RemoteCommand=none", "RequestTTY=no",
+    "ControlMaster=no", "ControlPath=none", "ControlPersist=no", "ClearAllForwardings=yes", "ForwardAgent=no", "ForwardX11=no", "PermitLocalCommand=no", "RemoteCommand=none", "RequestTTY=no",
   ]
   return [...set.flatMap((s) => ["-o", s]), ...(fs.existsSync(own) ? ["-i", own] : []), ...(m.user ? ["-l", m.user] : []), ...(m.port ? ["-p", String(m.port)] : []), "--", m.host]
 }

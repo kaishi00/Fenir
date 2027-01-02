@@ -1,6 +1,6 @@
 // Commands on another machine over SSH, against a real SSH server on this computer.
 import assert from "node:assert/strict"
-import { execFileSync, spawn } from "node:child_process"
+import { execFileSync, spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
 import fs from "node:fs"
 import path from "node:path"
@@ -297,7 +297,7 @@ test("what SSH sends once a machine let it in waits for a yes, also if its log s
   for (const logs of [true, false]) {
     const log = path.join(dir, `log-${logs}`), yes = Promise.withResolvers<void>()
     let asked = 0
-    const line = await between(said, "nas", log, async () => { asked++; await yes.promise })
+    const line = await between(said, "nas", log, async () => { asked++; await yes.promise }, (set) => sshTo(m.at(), { runner, known, set }))
     // Without a log every answer of the machine can be the one that lets SSH in, so each time it is asked.
     const ssh = startSsh([...(logs ? ["-E", log] : []), ...sshTo(m.at(), { runner, known, set: line.set }), `log ${logs}`]), over = new Promise((r) => ssh.on("exit", r))
     await until("it to ask", () => asked > 0)
@@ -310,7 +310,7 @@ test("what SSH sends once a machine let it in waits for a yes, also if its log s
     line.close()
   }
   // A no, and nobody there any more.
-  const no = await between(said, "nas", path.join(dir, "no"), () => Promise.reject(new Error("no")))
+  const no = await between(said, "nas", path.join(dir, "no"), () => Promise.reject(new Error("no")), (set) => sshTo(m.at(), { runner, known, set }))
   assert.equal(await new Promise((r) => startSsh(["-E", path.join(dir, "no"), ...sshTo(m.at(), { runner, known, set: no.set }), "three"]).on("exit", r)), 255)
   assert.equal(await new Promise((r) => startSsh([...sshTo(m.at(), { runner, known, set: no.set }), "three"]).on("exit", r)), 255)
   assert.deepEqual([no.past(), ran()], [false, "log true\nlog false\n"])
@@ -324,7 +324,7 @@ test("one without an ordinary shell still has to show its own key, and is reache
   const go = async (key: string) => {
     writeKnown(known, key)
     fs.rmSync(log, { force: true })
-    const all = ["-F", config, ...sshTo(at, { runner, known })], line = await between(settingsOf(execFileSync("ssh", ["-G", ...all], { encoding: "utf8" })), at.host, log, async () => {})
+    const all = ["-F", config, ...sshTo(at, { runner, known })], line = await between(settingsOf(execFileSync("ssh", ["-G", ...all], { encoding: "utf8" })), at.host, log, async () => {}, (set) => sshTo(at, { runner, known, set }))
     try { return await new Promise((r) => startSsh(["-F", config, "-E", log, ...sshTo(at, { runner, known, set: line.set }), "exit 7"]).on("exit", r)) } finally { line.close() }
   }
   assert.deepEqual([await go(m.key), fs.readFileSync(used, "utf8")], [7, `far.example ${m.port} 100%`])
@@ -332,6 +332,40 @@ test("one without an ordinary shell still has to show its own key, and is reache
   await m.other()
   assert.equal(await go(first), 255)
   assert.match(fs.readFileSync(log, "utf8"), /Host key verification failed/)
+})
+
+test("one without an ordinary shell waits for a yes also where a proxy hands over its connection", { skip: skip || (spawnSync("python3", ["--version"]).status === 0 ? false : "This needs Python"), tags: ["machine.ask"] }, async (t) => {
+  const dir = folder(t), shell = path.join(dir, "router"), file = path.join(dir, "ran"), known = path.join(dir, "known"), config = path.join(dir, "config"), hands = path.join(dir, "hands.py")
+  fs.writeFileSync(shell, `#!/bin/sh\necho "$SSH_ORIGINAL_COMMAND" >> "${file}"\nexit 255\n`, { mode: 0o755 })
+  const { m, dir: runner } = await pair(t, { shell }), at = { ...m.at(), host: "far.example" }, ran = () => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "")
+  fs.writeFileSync(hands, `import array, socket\ns = socket.create_connection(("127.0.0.1", ${m.port}))\nsocket.socket(fileno=1).sendmsg([b"\\0"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [s.fileno()]))])\n`)
+  fs.writeFileSync(config, `Host far.example\n  ProxyCommand python3 "${hands}"\n  ProxyUseFdpass yes\n  ControlPersist yes\n`)
+  writeKnown(known, m.key)
+  const to = (set: string[]) => ["-F", config, ...sshTo(at, { runner, known, set })], said = settingsOf(execFileSync("ssh", ["-G", ...to([])], { encoding: "utf8" }))
+  const way = async (name: string, may: Parameters<typeof between>[3]) => { const log = path.join(dir, name), line = await between(said, at.host, log, may, to); t.after(line.close); return { line, log, run: () => new Promise((r) => startSsh(["-E", log, ...to(line.set), name]).on("exit", r)) } }
+  assert.equal(said.handsOver, true)
+  const yes = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>(), one = await way("one", () => { asked.resolve(); return yes.promise }), open = one.line.open(() => false)
+  await asked.promise
+  await new Promise((r) => setTimeout(r, 500))
+  assert.deepEqual([one.line.past(), ran()], [false, ""])
+  yes.resolve()
+  assert.deepEqual([await open, await one.run(), one.line.past(), ran()], [true, 255, true, "one\n"])
+  assert.match(fs.readFileSync(one.log, "utf8"), /^debug1: client_input_channel_req: .*rtype exit-status/m) // it ended with that itself, and wasn't lost
+  one.line.close()
+  await until("its connection to end", () => m.open() === 0) // whatever the owner set for their own use
+  const no = await way("no", () => Promise.reject(new Error("no")))
+  assert.deepEqual([await no.line.open(() => false), no.line.past()], [false, false])
+  // The connection is lost while the answer is still out: nobody waits for that any more, and it is tried anew.
+  let noticed = false
+  const cut = Promise.withResolvers<void>(), gone = await way("gone", async (lost) => { cut.resolve(); await until("it to be lost", lost); noticed = true; throw new Error("lost") }), waits = gone.line.open(() => false)
+  await cut.promise
+  m.cut()
+  assert.deepEqual([await waits, noticed, gone.line.past(), ran()], [false, true, false, "one\n"])
+  // The open connection is gone: there is no other way to send it.
+  const lost = await way("lost", async () => {})
+  assert.equal(await lost.line.open(() => false), true)
+  lost.line.close()
+  assert.deepEqual([await lost.run(), ran()], [255, "one\n"])
 })
 
 test("one without an ordinary shell gets the command only once it let Fenir in and the server then said again that it may", { skip, tags: ["machine.lost", "machine.ask"] }, async (t) => {

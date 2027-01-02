@@ -7,7 +7,6 @@ set -eu
 
 words() {
   case $1 in
-    root) echo "Run this from your own account instead of root. It asks for your password when it needs it. If there is only root here, make an account with: adduser <name> && usermod -aG sudo <name>" ;;
     system) echo "Fenir has no download for this computer ($2). It runs on Linux and Mac, with an Intel, AMD or 64-bit Arm processor. For Windows there is a download of its own." ;;
     systemd) echo "Fenir needs systemd on Linux, which starts it with the computer." ;;
     needs) echo "This needs $2. Install it, then run this again." ;;
@@ -17,11 +16,12 @@ words() {
     install) echo "This installs Fenir $2. It downloads $3 MB, puts the program in /opt/fenir and starts it with the computer." ;;
     changed) echo "The download isn't the file that belongs to Fenir $2, so nothing was installed. Try again, and if it happens again, tell us: https://github.com/kaishi00/fenir/issues" ;;
     password) echo "Your password is needed to install it." ;;
-    far) echo "To open it from another computer, run this there, and then open http://127.0.0.1:8420 in its browser: ssh -L 8420:127.0.0.1:8420 $2" ;;
     later) echo "Later: fenir status, fenir update, fenir remove" ;;
   esac
 }
 fail() { words "$@" >&2; exit 1; }
+
+as_root() { if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi; }
 
 # Whether what is installed runs and has the browser for bots, so that another try can mend one that didn't get that far.
 whole() {
@@ -32,7 +32,6 @@ whole() {
 # All in a function, so that a script that was cut off on its way does nothing.
 main() {
   version=@VERSION@ from=${FENIR_FROM:-https://github.com/kaishi00/fenir/releases/download/v@VERSION@} again=${1:-}
-  [ "$(id -u)" -ne 0 ] || fail root
   case "$(uname -s) $(uname -m)" in
     "Linux x86_64") system=linux-x64 ;;
     "Linux aarch64" | "Linux arm64") system=linux-arm64 ;;
@@ -44,7 +43,6 @@ main() {
   # @FILES@
   [ -n "$sum" ] || fail system "$system"
   if [ "${system%%-*}" = linux ] && [ ! -d /run/systemd/system ]; then fail systemd; fi
-  for tool in curl tar sudo; do command -v "$tool" >/dev/null || fail needs "$tool"; done
 
   has=$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' /opt/fenir/release.json 2>/dev/null || true)
   if [ "$has" = "$version" ] && [ "$again" != --again ] && whole; then words newest "$version"; exit 0; fi
@@ -55,14 +53,22 @@ main() {
   else words install "$version" "$size"
   fi
 
-  # A bare Linux may not have what opens the download.
-  if [ "${system%%-*}" = linux ] && ! command -v xz >/dev/null; then
-    words password
+  # A bare Linux may not have what this needs, sudo among it where there is only root.
+  missing=
+  for tool in curl tar sudo xz; do
+    if [ "$tool" = xz ] && [ "${system%%-*}" != linux ]; then continue; fi
+    command -v "$tool" >/dev/null || missing="$missing $tool"
+  done
+  if [ -n "$missing" ]; then
+    if [ "$(id -u)" -ne 0 ]; then command -v sudo >/dev/null || fail needs sudo; words password; fi
     if command -v apt-get >/dev/null; then
-      sudo apt-get update -q || true # an old list can still do
-      sudo apt-get install -qy xz-utils
-    elif command -v dnf >/dev/null; then sudo dnf install -y xz
-    else fail needs xz
+      as_root apt-get update -q || true # an old list can still do
+      # shellcheck disable=SC2046
+      as_root apt-get install -qy $(echo "$missing" | sed 's/ xz/ xz-utils/')
+    elif command -v dnf >/dev/null; then
+      # shellcheck disable=SC2086
+      as_root dnf install -y $missing
+    else fail needs "${missing# }"
     fi
   fi
 
@@ -73,14 +79,10 @@ main() {
   if command -v sha256sum >/dev/null; then got=$(sha256sum "$work/fenir.tar.xz"); else got=$(shasum -a 256 "$work/fenir.tar.xz"); fi
   [ "${got%% *}" = "$sum" ] || fail changed "$version"
   tar -xJf "$work/fenir.tar.xz" -C "$work"
-  sudo -n true 2>/dev/null || words password
-  sudo sh "$work/fenir-$version-$system/scripts/setup/server.sh"
-  if [ -n "${SSH_CONNECTION:-}" ]; then
-    # Where this computer was reached: the third of four.
-    # shellcheck disable=SC2086
-    set -- $SSH_CONNECTION
-    words far "$(id -un)@$3"
-  fi
+  [ "$(id -u)" -eq 0 ] || sudo -n true 2>/dev/null || words password
+  # Where someone came in over SSH is an address that works for them, so that one is shown first.
+  as_root env SSH_CONNECTION="${SSH_CONNECTION:-}" sh "$work/fenir-$version-$system/scripts/setup/server.sh"
+  echo
   words later
 }
 main "$@"

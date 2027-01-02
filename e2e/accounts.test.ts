@@ -2,18 +2,28 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { asked, expect, home, house } from "./house.ts"
 
-test("Ana sets up Fenir, invites Ben, and each is signed in as themselves", { tags: ["account.sign-in"] }, async (t) => {
+test("Ana sets up Fenir, invites Ben, and each is signed in as themselves", { tags: ["account.sign-in", "account.start-link", "account.first-chat"] }, async (t) => {
   const { base: url, setUpCode, browser } = await house(t)
   const ana = await browser(), ben = await browser("phone")
-  await ana.goto(url)
-  await ana.getByLabel("Set-up code").fill(setUpCode())
-  await ana.getByRole("button", { name: "Continue" }).click()
+  await ana.goto(`${url}/start#${setUpCode()}`)
   await ana.getByLabel("Name").fill("Ana")
   await ana.getByLabel("Choose a password").fill("Ana's own password")
   await ana.getByRole("button", { name: "Continue" }).click()
   await ana.getByRole("button", { name: "Later" }).click()
-  await expect(ana.getByRole("heading", { name: "May bots search the web?" })).toBeVisible()
-  await ana.getByRole("button", { name: "Later" }).click()
+  await expect(ana.getByRole("heading", { name: "Hello, Ana" })).toBeVisible()
+  await expect(ana.getByRole("link", { name: /^Add a model/ })).toBeVisible() // she left that for later
+  // What is done goes from the first chat by itself, and the rest once she puts it away.
+  await ana.getByRole("button", { name: /^Let Fenir look after its own settings/ }).click()
+  await ana.getByRole("switch", { name: "Allow this bot to administer Fenir" }).click()
+  await expect(ana.getByRole("button", { name: /^Let Fenir look after its own settings/ })).toHaveCount(0)
+  await ana.reload()
+  await expect(ana.getByRole("link", { name: /^Use Fenir away from home/ })).toBeVisible()
+  await ana.getByRole("button", { name: "Put this away" }).click()
+  await expect(ana.getByRole("heading", { name: "Hello, Ana" })).toHaveCount(0)
+  await ana.reload()
+  await expect(ana.getByRole("heading", { name: "Your Bot Chat with Fenir" })).toBeVisible()
+  await expect(ana.getByRole("heading", { name: "Hello, Ana" })).toHaveCount(0)
+  await ana.getByRole("link", { name: "Home", exact: true }).click()
   await home(ana, "Ana")
 
   await ana.getByRole("link", { name: /Settings$/ }).click()

@@ -1,13 +1,13 @@
 // The tool with which a bot uses its browser. It reads a page as text, acts on
 // what it read by references, and each time gets what changed.
-import { largestFile } from "@fenir/protocol"
-import type { Act, BrowserOf, Done, Waits } from "./browser.ts"
+import { largestFile, type Act, type BrowserOf, type Done, type Waits } from "./browser.ts"
 import type { Tool } from "./answers.ts"
 import type { AskPerson } from "./approvals.ts"
 import { addDid, type Chats } from "./chats.ts"
 import type { Kept } from "./kept/store.ts"
 import { Refused } from "./commands.ts"
 import { bothMay, useOf, whoseRights } from "./handing.ts"
+import { waitsForBrowser } from "./handback.ts"
 import { codeOf, short } from "./long/store.ts"
 import { OutcomeUnknown } from "./runner-asks.ts"
 import { transaction, type Access, type Db } from "./storage.ts"
@@ -30,7 +30,7 @@ export function actOf(input: Record<string, unknown>): Act {
   }
   const number = (k: string): number => {
     const v = typeof input[k] === "string" && /^\d{1,9}$/.test(input[k]) ? Number(input[k]) : input[k]
-    if (!Number.isSafeInteger(v) || (v as number) < 0) throw new Refused(`\`${input.do}\` needs \`${k}\`, a number.`)
+    if (!Number.isSafeInteger(v) || (v as number) < 0) throw new Refused(k === "tab" ? `\`${input.do}\` needs \`tab\`: 1 for the first, and so on, as the page lists them if there are several.` : `\`${input.do}\` needs \`${k}\`, a number.`)
     return v as number
   }
   const given = (k: string) => input[k] !== undefined && input[k] !== null && input[k] !== ""
@@ -82,7 +82,7 @@ async function askPair(chats: Chats, ask: AskPerson, a: Access, chat: string, si
 export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take" | "give" | "hold" | "there" | "takeOver" | "handBack">, kept: () => Pick<Kept, "got" | "forPage">, ask: AskPerson, places: Pick<Tasks, "holds" | "placeFor">): Tool {
   /** The answers that wait for a browser, because as many run already as may, or for the person who has it. */
   const waiting = new Map<string, Waits>()
-  chats.showsDid("browsed", (_, message) => ({ kind: "browsed", ...(waiting.get(message) === "turn" ? { queued: true } : waiting.has(message) ? { yours: true } : {}) }))
+  chats.showsDid("browsed", (a, message) => ({ kind: "browsed", ...(waiting.get(message) === "turn" ? { queued: true } : waiting.has(message) || waitsForBrowser(chats.open(a), message) ? { yours: true } : {}) }))
   /** Puts what the page offered below the answer, and says of each what became of it. */
   async function keep(a: Access, chat: string, files: NonNullable<Done["files"]>, signal: AbortSignal): Promise<string[]> {
     const all: string[] = []
@@ -143,7 +143,7 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
     return { ...now, why: `The person says that it's done, and gave the browser back. Go by what the page shows now. ${now.why ?? ""}`.trim() }
   }
   return {
-    name: "browser", outside: true, work: true, reads: false, aside: (input) => Object.keys(input).filter((k) => k !== "do" && !(does.includes(input.do as "ask") && uses[input.do as "ask"].includes(k))), watches: ({ do: what }) => looks(what), acts: ({ do: what }) => (looks(what) ? false : "again"), // a page can change by itself
+    name: "browser", outside: true, work: true, reads: false, aside: (input) => Object.keys(input).filter((k) => k !== "do" && !(does.includes(input.do as "ask") && uses[input.do as "ask"].includes(k))), watches: ({ do: what }) => looks(what), acts: ({ do: what }) => (looks(what) && what !== "open" ? false : "again"), // a page can change by itself, and some addresses do something when they are opened
     description: "A web browser of your own, for pages that need clicks or typing. It keeps sign-ins. To only read a page, use `read` or `search_web` if you have them. Pages come as numbered lines with references like [e12]. Give the page number that you read last with everything that changes something. Where a page wants a password, a code, card details or anything else that only the person can do, `ask` them: they get the browser, and you go on from there once they are done.",
     input: {
       type: "object", required: ["do"],
@@ -155,7 +155,7 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
         enter: { type: "boolean", description: "Press Enter after typing" },
         address: { type: "string" },
         new_tab: { type: "boolean" },
-        tab: { type: "integer" },
+        tab: { type: "integer", description: "For tab and close, from 1" },
         from: { type: "integer", description: "The line to read on from" },
       },
     },

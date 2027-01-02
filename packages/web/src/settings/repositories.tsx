@@ -104,7 +104,7 @@ function Change({ of: r, onClose }: { of: Repository; onClose: (said: string) =>
     <Field label="Branch that work begins from and goes back to" value={base} onChange={setBase} maxLength={200} autoComplete="off" autoCapitalize="none" spellCheck={false} />
     <SetUp value={setup} onChange={setSetup} />
     <Long label="Sites its commands may reach" value={sites} onChange={setSites}>One on each line. Your bots don’t ask for these when they work here. Those that may use the web reach every public site anyway.</Long>
-    {r.folder !== null && <Long label="Files to copy that aren’t in Git" value={files} onChange={setFiles} placeholder=".env">One on each line, such as .env. Bots can read what is in them.</Long>}
+    {r.folder !== null && <Long label="Files to copy that aren’t in Git" value={files} onChange={setFiles} placeholder=".env">One on each line, such as .env. Bots can read what is in them. They also go to another computer of yours when a task works there.</Long>}
     <Field label="Days until a copy that nobody uses is cleared" type="number" min={1} step={1} value={keeps} onChange={setKeeps} aria-describedby={`keeps-${r.id}`} />
     <p className="small muted" id={`keeps-${r.id}`}>Leave it empty to keep each copy as long as its task. All changes to the code are saved first, and the next message brings them back. Files that Git ignores, such as downloaded packages, aren’t saved.</p>
     <p className="problem" role="alert">{problem}</p>

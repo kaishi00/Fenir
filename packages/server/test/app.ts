@@ -17,6 +17,7 @@ import type { Approvals } from "../src/approvals.ts"
 import type { Long } from "../src/long/store.ts"
 import type { Options as MeaningOptions } from "../src/memory/meaning.ts"
 import type { OtherMemory } from "../src/memory/boundary.ts"
+import type { Look } from "../src/events/store.ts"
 import { openPeople, type People } from "../src/people.ts"
 import { serve } from "../src/routes.ts"
 import { openServer, type Access, type Db, type Role, type Server } from "../src/storage.ts"
@@ -27,7 +28,56 @@ export const model = { account: "stand-in", model: "stand-in" }
 export type Device = { person: string; space: string; session: string; secret: string }
 
 /** `memory`: its bots have all of the server's own tools, and `tasks`: only those for tasks. `noticing`: they notice things by themselves, also as soon as there is another chat. Most tests are about something else, and count what a request holds. In those, a bot that remembers something was asked to in the message it answers, whatever that says. */
-export async function app(t: TestContext, o: { small?: number; hearing?: NonNullable<Parameters<typeof serve>[1]>["hearing"] & {}; uncounted?: boolean; thinks?: NonNullable<Parameters<typeof standin>[0]>["thinks"] & {}; more?: Model[]; slowMs?: number; between?: () => Promise<void>; looks?: NonNullable<Parameters<typeof standin>[0]>["looks"] & {}; reads?: NonNullable<Parameters<typeof standin>[0]>["reads"] & {}; notices?: NonNullable<Parameters<typeof standin>[0]>["notices"] & {}; scopes?: NonNullable<Parameters<typeof standin>[0]>["scopes"] & {}; readEveryMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: Tool[] | ((long: Long, approvals: Approvals, own: Tool[], tasks: Tasks) => Tool[]); memory?: boolean; tasks?: boolean; noticing?: boolean; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; goneAfterMs?: number; newestAgainMs?: number; dir?: string; away?: AwayOptions } = {}) {
+export async function app(t: TestContext, o: {
+  small?: number
+  hearing?: NonNullable<Parameters<typeof serve>[1]>["hearing"] & {}
+  uncounted?: boolean
+  thinks?: NonNullable<Parameters<typeof standin>[0]>["thinks"] & {}
+  more?: Model[]
+  slowMs?: number
+  between?: () => Promise<void>
+  looks?: NonNullable<Parameters<typeof standin>[0]>["looks"] & {}
+  reads?: NonNullable<Parameters<typeof standin>[0]>["reads"] & {}
+  notices?: NonNullable<Parameters<typeof standin>[0]>["notices"] & {}
+  scopes?: NonNullable<Parameters<typeof standin>[0]>["scopes"] & {}
+  readEveryMs?: number
+  lookEveryMs?: number
+  mostMissed?: number
+  lookAgainMs?: number
+  claude?: string[]
+  providers?: Partial<Record<Provider, string>>
+  tryAgainMs?: number[]
+  lookUp?: Asker["lookUp"]
+  lookUpEveryMs?: number
+  transports?: Transport[]
+  pushAt?: string[]
+  relayAt?: string[]
+  settleMs?: number
+  againMs?: number
+  jobsAgainMs?: number
+  clockEveryMs?: number
+  sweepEveryMs?: number
+  free?: () => number
+  now?: () => number
+  tools?: Tool[] | ((long: Long, approvals: Approvals, own: Tool[], tasks: Tasks) => Tool[])
+  memory?: boolean
+  tasks?: boolean
+  noticing?: boolean
+  meaning?: MeaningOptions
+  otherMemory?: (a: Access) => OtherMemory | undefined
+  openAt?: { address: string; port: number }
+  parallelAt?: string
+  searchMs?: number
+  atFirstMs?: number
+  goneAfterMs?: number
+  newestAgainMs?: number
+  dir?: string
+  away?: AwayOptions
+  itself?: (req: http.IncomingMessage) => boolean
+  look?: Look
+  github?: string
+  lookTriesMs?: number[]
+} = {}) {
   const dir = o.dir ?? folder(t), ai = standin(o)
   let server!: Server, web!: http.Server, people!: People, base = ""
   const asked = (tools: Tool[]): Tool[] => (o.noticing ? tools : tools.map((x) => (x.name !== "remember" ? x : {
@@ -36,7 +86,7 @@ export async function app(t: TestContext, o: { small?: number; hearing?: NonNull
   async function start(): Promise<void> {
     server = openServer(dir)
     people = openPeople(server)
-    web = serve(server, { people, standin: ai, ...o, tools: (own, long, approvals, tasks) => [...(o.memory ? asked(own) : []), ...(typeof o.tools === "function" ? o.tools(long, approvals, own, tasks) : o.tools ?? []), ...(o.tasks && !o.memory ? own.filter((x) => x.name === "start_task" || x.name === "tasks") : [])] })
+    web = serve(server, { people, standin: ai, hidden: () => false, github: "http://127.0.0.1:1", ...o, tools: (own, long, approvals, tasks) => [...(o.memory ? asked(own) : []), ...(typeof o.tools === "function" ? o.tools(long, approvals, own, tasks) : o.tools ?? []), ...(o.tasks && !o.memory ? own.filter((x) => x.name === "start_task" || x.name === "tasks") : [])] })
     web.listen(0, "127.0.0.1")
     await once(web, "listening")
     base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`

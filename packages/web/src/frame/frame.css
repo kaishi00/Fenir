@@ -59,10 +59,11 @@
 .top.its { position: relative; z-index: 6; background: var(--c); border-end-end-radius: var(--foot); border-end-start-radius: var(--foot-start); }
 .with-about .page[data-on] .top.its { width: calc(100% + var(--about)); padding-inline-end: var(--about); }
 .top.its [aria-expanded="true"] { background: var(--on-c); color: var(--c); --muted: var(--c); --turn-text: var(--c); }
-.top-face { flex: none; align-self: flex-start; position: relative; width: 84px; height: 52px; }
-.top-face .face { position: absolute; inset-inline-start: 0; top: 10px; width: 80px; height: 80px; font-size: 2.125rem; transform-origin: calc(50% - 50% * var(--way)) 0; box-shadow: 0 0 0 5px var(--bg); transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1), box-shadow 0.28s; }
+.top-face { flex: none; align-self: flex-start; position: relative; width: 84px; height: 52px; transform-origin: calc(50% - 50% * var(--way)) 10px; transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1); }
+.top-face .face { position: absolute; inset-inline-start: 0; top: 10px; width: 80px; height: 80px; font-size: 2.125rem; box-shadow: 0 0 0 5px var(--bg); transition: box-shadow 0.28s; }
 .its-name { min-width: 0; transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1); }
-.page[data-down] .top-face .face { transform: scale(0.64); }
+/* Its place gets small and not the face itself, which moves with what its bot does. */
+.page[data-down] .top-face { transform: scale(0.64); }
 .page[data-down] .top-face + * { transform: translateX(calc(-26px * var(--way))); }
 .top.its h1 { font-size: 1.3125rem; line-height: 1.2; letter-spacing: -0.012em; transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1); }
 .its-state { display: flex; align-items: center; gap: 10px; line-height: 1.35; font-weight: 500; overflow: clip; overflow-clip-margin: 6px; }
@@ -73,22 +74,22 @@
 /* A narrow chat, on a phone or between two panels: the name needs the room more than the face. */
 @container page (max-width: 480px) {
   .top .to-split { display: none; }
-  .top-face { width: 52px; height: 40px; }
+  .top-face { width: 52px; height: 40px; transform-origin: calc(50% - 50% * var(--way)) 8px; }
   .top-face .face { top: 8px; width: 52px; height: 52px; font-size: 1.375rem; box-shadow: 0 0 0 4px var(--bg); }
-  .page[data-down] .top-face .face { transform: translateY(6px) scale(0.77); }
+  .page[data-down] .top-face { transform: translateY(6px) scale(0.77); }
   .page[data-down] .top-face + * { transform: translateX(calc(-10px * var(--way))); }
   .top.its h1 { font-size: 1.125rem; }
 }
 
-/* A face goes along with what its bot does. */
+/* A face goes along with what its bot does. A picture moves with its frame, or the corners would show what is behind it. */
 .face > :is(svg, img), .face[data-letter]::before { transition: transform 0.28s; }
-.own-picture:is([data-does="working"], [data-does="writing"]) > img, .face:is([data-does="working"], [data-does="writing"])[data-letter]::before { animation: face-busy 1.1s ease-in-out infinite; }
-.own-picture[data-does="thinking"] > img, .face[data-does="thinking"][data-letter]::before { animation: face-nod 1.9s ease-in-out infinite; }
-.own-picture[data-does="attention"] > img, .face[data-does="attention"][data-letter]::before { animation: face-lean 5s 1s ease-in-out infinite; }
+.own-picture:is([data-does="working"], [data-does="writing"]), .face:is([data-does="working"], [data-does="writing"])[data-letter]::before { animation: face-busy 1.1s ease-in-out infinite; }
+.own-picture[data-does="thinking"], .face[data-does="thinking"][data-letter]::before { animation: face-nod 1.9s ease-in-out infinite; }
+.own-picture[data-does="attention"], .face[data-does="attention"][data-letter]::before { animation: face-lean 5s 1s ease-in-out infinite; }
 @keyframes face-busy { 0%, 100% { transform: translateY(5%); } 50% { transform: translateY(-7%); } }
 @keyframes face-nod { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
 @keyframes face-lean { 0%, 78%, 100% { transform: none; } 84% { transform: scale(1.16); } 90% { transform: scale(1.16) rotate(-6deg); } 94% { transform: scale(1.16) rotate(5deg); } }
-.unwatched .face > :is(svg, img), .unwatched .face::before { animation-play-state: paused; }
+.unwatched :is(.face, .face > :is(svg, img)), .unwatched .face::before { animation-play-state: paused; }
 
 /* The page, or several beside each other. */
 .pages { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; }
@@ -128,7 +129,22 @@
 .list-in li:hover .row-more, .row-more:focus-visible { opacity: 1; }
 .list-in li:hover a[data-chosen] ~ .row-more { color: var(--on-c); }
 .sessions li:hover .pick > .status { visibility: hidden; }
-.collapsed .row-more, .as-page .row-more { display: none; }
+.collapsed .row-more, .as-page :not(.can-move) > li > .row-more { display: none; }
+/* A finger can hold a bot to move it, and nothing shows itself under one, so there the button is always there. */
+.as-page li { position: relative; }
+.as-page .can-move .row-more { width: 44px; height: 44px; opacity: 1; }
+.as-page .can-move > li[data-bot] > .pick { padding-inline-end: 52px; }
+@media (hover: none) { .can-move .row-more { opacity: 1; } }
+.bot-rows a { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.bot-rows li[data-held] { z-index: 1; }
+.bot-rows li[data-held="mouse"] { opacity: 0.45; }
+/* Or a row that glides under a mouse at rest would take the place of the list, and letting go there would do nothing. */
+.bot-rows:has([data-held="mouse"]) > li { pointer-events: none; }
+.bot-rows li > .pick { transition: scale 0.2s cubic-bezier(0.2, 0.9, 0.25, 1), box-shadow 0.2s, background-color 0.14s; }
+.bot-rows li[data-held="finger"] > .pick { scale: 1.03; background: var(--raised-more); box-shadow: var(--shadow); }
+.open-menu [aria-disabled="true"] { opacity: 0.45; }
+.open-menu .pick .words { flex: 1; text-align: start; }
+.open-menu kbd { font-family: inherit; }
 .menu.open-menu { position: fixed; inset: auto; z-index: 30; min-width: 220px; max-width: 320px; }
 .open-menu .pick { width: 100%; }
 .drop-zone, .drop-line { position: fixed; z-index: 20; pointer-events: none; border-radius: var(--cut); background: color-mix(in srgb, var(--turn) 26%, transparent); box-shadow: inset 0 0 0 2px var(--turn); transition: left 0.2s, top 0.2s, width 0.2s, height 0.2s; }
@@ -178,7 +194,7 @@
 .side-top { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 60px; padding: 0 16px 0 20px; }
 .side-top h2 { font: 600 1.0625rem/1.3 "Red Hat Display Variable", sans-serif; }
 /* As wide as the panel will be, so that nothing in it moves away from under a press while it slides. */
-.side-in { flex: 1; overflow: hidden auto; padding: 4px 20px 24px; width: var(--wide); scrollbar-width: thin; scrollbar-color: var(--raised-more) transparent; }
+.side-in { position: relative; /* what only a screen reader finds scrolls along, or it would move the whole page */ flex: 1; overflow: hidden auto; padding: 4px 20px 24px; width: var(--wide); scrollbar-width: thin; scrollbar-color: var(--raised-more) transparent; }
 /* A task there is a chat of its own. Beside another bot's place, or none, it brings its bot's color along. */
 .side-whole { flex: 1; min-height: 0; width: var(--wide); }
 .side-task { display: flex; flex-direction: column; height: 100%; min-height: 0; container: page / inline-size; }

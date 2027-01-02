@@ -20,15 +20,17 @@ export const g = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", 
 export const day = 24 * 3600_000
 
 export type Step = { name: string; input: Record<string, unknown> }
-export async function home(t: TestContext, o: { level?: Bot["commands"]; role?: Role; setup?: string; files?: string[]; /** Its computer takes folders from a member too. */ folders?: boolean; /** When it first looks again for a newest state that it couldn't have. */ newestAgainMs?: number } = {}) {
-  const { level = "contained", role = "owner" } = o, clock = { ahead: 0 }, a = await app(t, { memory: true, dir: homeFolder(t), now: () => Date.now() + clock.ahead, ...(o.newestAgainMs === undefined ? {} : { newestAgainMs: o.newestAgainMs }) }), ana = a.person("Ana", role), chat = await a.chat(ana)
+export async function home(t: TestContext, o: { level?: Bot["commands"]; role?: Role; setup?: string; files?: string[]; /** Its computer takes folders from a member too. */ folders?: boolean; /** When it first looks again for a newest state that it couldn't have. */ newestAgainMs?: number; goneAfterMs?: number } = {}) {
+  const { level = "contained", role = "owner" } = o, clock = { ahead: 0 }, a = await app(t, { memory: true, dir: homeFolder(t), now: () => Date.now() + clock.ahead, ...(o.newestAgainMs === undefined ? {} : { newestAgainMs: o.newestAgainMs }), ...(o.goneAfterMs === undefined ? {} : { goneAfterMs: o.goneAfterMs }) }), ana = a.person("Ana", role), chat = await a.chat(ana)
   const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind)
   pairing.local(ana.person, "home", process.platform, kind)
   const at = homeFolder(t), dir = path.join(homeFolder(t), "kitchen"), { ask } = a.ai
   a.db(ana).prepare("UPDATE bots SET commands = ?").run(level)
+  /** So often it says that what comes back has to wait, since its files change just then. */
+  const late = { times: 0, files: [] as string[], kept: [] as string[] }
   let stop = async () => {}
   function runs(): void {
-    const closing = new AbortController(), code = openCode({ dir: at, shared: role !== "owner" && !o.folders }), records = openRecords(path.join(at, "records")), asks = openAsks({ address: a.base, secret, can: { code: code.doing, jobs: openJobs({ dir: at, records, clear: code.clear }).doing } })
+    const closing = new AbortController(), code = openCode({ dir: at, shared: role !== "owner" && !o.folders }), records = openRecords(path.join(at, "records")), asks = openAsks({ address: a.base, secret, can: { code: async (space, what, how) => ((what as { do: string }).do === "take" && late.times > 0 ? (late.times--, { late: true, files: late.files.splice(0), more: 0, kept: late.kept.splice(0) }) : code.doing(space, what, how)), jobs: openJobs({ dir: at, records, clear: code.clear }).doing } })
     const loop = runLoop({ address: a.base, secret, records, closing: closing.signal, log: () => {} })
     stop = async () => { closing.abort(); await asks.close(); await code.close(); await loop }
   }
@@ -64,8 +66,34 @@ export async function home(t: TestContext, o: { level?: Bot["commands"]; role?: 
     changes: async (task: string): Promise<Changes> => (await a.ok(ana, "GET", `/v1/tasks/${task}/changes`)).changes,
     hand: async (task: string, how: string, now: string | null) => a.call(ana, "POST", `/v1/tasks/${task}/changes`, { how, now }),
     work: (task: string) => path.join(at, "jobs", ana.space, task, "work"),
-    async restart() { await a.stop(); await a.start(); await stop(); runs() },
+    late,
+    /** Fenir's own computer goes away. */
+    async off() { await stop() },
+    on() { runs() },
+    async restart(before = () => {}) { await a.stop(); await a.start(); await stop(); before(); runs() },
   }
   return h
 }
 export const write = (file: string, text: string) => ({ name: "write_file", input: { path: file, text } })
+
+/** Another computer of Ana's, as it is after `pair` and `run` there. */
+export async function other(t: TestContext, h: Awaited<ReturnType<typeof home>>, name: string | undefined = "Studio") {
+  const { code } = await h.a.ok(h.ana, "POST", "/v1/runners/code", name === undefined ? undefined : { name })
+  const r = await fetch(`${h.a.base}/v1/pair`, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify({ code, name: "studio.local", platform: process.platform }) }), { runner, secret } = await r.json() as { runner: string; secret: string }
+  const at = homeFolder(t), records = openRecords(path.join(at, "records")), kept: string[] = []
+  let stop: (() => Promise<void>) | undefined
+  const c = {
+    /** Versions that had no place to go back to, when files come there the next time. */
+    kept, runner, at, work: (task: string) => path.join(at, "jobs", h.ana.space, task, "work"),
+    on(): void {
+      const closing = new AbortController(), work = openCode({ dir: at }), asks = openAsks({ address: h.a.base, secret, can: { code: async (space, what, how) => ((what as { do: string }).do === "lay" && kept.length ? { late: true, kept: kept.splice(0) } : work.doing(space, what, how)), jobs: openJobs({ dir: at, records, desks: work.desks, clear: work.clear }).doing } })
+      const loop = runLoop({ address: h.a.base, secret, records, closing: closing.signal, log: () => {} }).catch(() => {}) // it ends when the computer is removed
+      stop = async () => { stop = undefined; closing.abort(); await asks.close(); await work.close(); await loop }
+    },
+    off: async () => { await stop?.() },
+  }
+  t.after(c.off)
+  c.on()
+  return c
+}
+export const connected = (h: Awaited<ReturnType<typeof home>>, runner: string) => until("the other computer", async () => (await h.a.ok(h.ana, "GET", "/v1/runners")).runners.find((r: { id: string }) => r.id === runner)?.connection === "connected")

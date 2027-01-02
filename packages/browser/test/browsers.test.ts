@@ -6,7 +6,7 @@ import path from "node:path"
 import { describe, test } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
 import { startChromium } from "../src/box.ts"
-import type { Picture, Waits } from "../src/index.ts"
+import type { Done, Picture, Waits } from "../src/index.ts"
 import { inApp, linux, person, ref, until } from "./rig.ts"
 
 const real = { skip: !linux && !inApp, concurrency: 3, timeout: 120_000 }
@@ -38,7 +38,7 @@ describe("a bot uses a page", real, () => {
     assert.match(second.page!.text, /Buy/)
     const again = await p.browsers.act("nova", "c1", { do: "click", ref: link, page })
     assert.equal(again.done, "no")
-    assert.match(again.why!, /changed since you read it/)
+    assert.match(again.why!, /it is page \d+ now, and you gave page \d+/)
     assert.equal((await p.browsers.act("nova", "c1", { do: "click", ref: link })).done, "no")
     assert.ok(!p.web.seen.includes("/bought"))
   })
@@ -134,7 +134,12 @@ describe("a bot uses a page", real, () => {
     const popped = await b.act("nova", "c1", { do: "click", ref: ref(d.page!.text, /Open/), page: d.page!.number })
     assert.match(popped.page!.text, /Popped[^]*Tabs: 1 http:\/\/site\.test\/, 2 http:\/\/site\.test\/pop \(in front\)/)
     assert.doesNotMatch((await b.act("nova", "c2", { do: "read" })).page!.text, /Tabs|Popped/)
-    const back = await b.act("nova", "c1", { do: "close", tab: 2, page: popped.page!.number })
+    // From an old look nothing is closed, and it hears which page that was and which it is now.
+    const now = popped.page!.number, late = await b.act("nova", "c1", { do: "close", tab: 2, page: now - 1 })
+    assert.deepEqual([late.done, late.why], ["no", `This was not done, because it is page ${now} now, and you gave page ${now - 1}. Decide again from what it shows now.`])
+    assert.match(late.page!.text, /Tabs: 1 [^]*, 2 /)
+    assert.match((await b.act("nova", "c1", { do: "open", address: "http://site.test/", tab: "new" })).why!, new RegExp(`with its number as \`page\`\\. It is ${now} now`))
+    const back = await b.act("nova", "c1", { do: "close", tab: 2, page: now })
     assert.match(back.page!.text, /First/)
   })
 
@@ -151,8 +156,11 @@ describe("a bot uses a page", real, () => {
     assert.match(d.page!.text, /Page \/t2\n[^]*, 10 http:\/\/site\.test\/t10/)
     d = await b.act("nova", "c2", { do: "open", address: "http://site.test/many" })
     await b.act("nova", "c2", { do: "click", ref: ref(d.page!.text, /Open/), page: d.page!.number })
+    // A busy computer can take seconds to open them all. Once the last one that may stay is there, one too many gets its time to show.
+    const read = async () => (await b.act("nova", "c2", { do: "read" })).page!.text
+    for (const end = Date.now() + 30_000; Date.now() < end && !/, 9 http/.test(await read());) await pause(200)
     await pause(1500)
-    const after = (await b.act("nova", "c2", { do: "read" })).page!.text
+    const after = await read()
     assert.match(after, /, 9 http/)
     assert.doesNotMatch(after, /, 10 http/)
   })
@@ -215,18 +223,22 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
   })
 
   test("a page that hangs keeps nothing for after the hand back", async (t) => {
-    const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus onkeydown="for (const end = Date.now() + 25000; Date.now() < end;);" oninput="fetch('/late')">` }), b = p.browsers
+    // It hangs until this test lets it go, so that a slow computer has all the time that it needs.
+    const go = Promise.withResolvers<void>()
+    const p = await person(t, async (q, r) => { if (q.url === "/held") await go.promise; r.end(`<h1>Form</h1><input id=x autofocus onkeydown="const x = new XMLHttpRequest(); x.open('GET', '/held', false); x.send()" oninput="fetch('/late')">`) }), b = p.browsers
+    t.after(() => go.resolve())
     const d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await b.takeOver("nova", "c1")
-    const begun = Date.now()
-    assert.equal(await b.input("nova", "c1", { do: "text", text: "walnut" }), true, "it goes on")
-    await b.handBack("nova", "c1")
-    const took = Date.now() - begun, after = await b.act("nova", "c1", { do: "read" })
-    assert.ok(Date.now() - begun < 24_000, `the page was still hanging, ${Date.now() - begun} ms after that. Until the person had it or gave it back: ${took} ms`)
+    const begun = Date.now(), within = async <T>(what: string, x: Promise<T>) => { const r = await Promise.race([x.then((done) => ({ done })), pause(60_000, undefined, { ref: false })]); assert.ok(r, `${what} waited for the page that hangs, ${Date.now() - begun} ms after the key`); return r.done }
+    assert.equal(await within("the key", b.input("nova", "c1", { do: "text", text: "walnut" })), true, "it goes on")
+    await until("that it hangs", () => p.web.seen.includes("/held"), 60_000)
+    await within("the hand back", b.handBack("nova", "c1"))
+    const after = await within("the bot", b.act("nova", "c1", { do: "read" }))
     assert.ok(after.page!.number > d.page!.number)
     assert.match(after.page!.text, /didn't answer anymore and was opened again/)
     assert.match(after.page!.text, /Form/)
-    await pause(begun + 27_000 - Date.now())
+    go.resolve()
+    await pause(2000)
     assert.ok(!p.web.seen.includes("/late"))
   })
 
@@ -440,7 +452,7 @@ describe("watching", { ...real, tags: ["browser.takeover"] }, () => {
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     const quick: Picture[] = [], slow: Picture[] = [], end = new AbortController()
     await b.watch("nova", "c1", (x) => void quick.push(x), end.signal)
-    await b.watch("nova", "c1", async (x) => { slow.push(x); await pause(400) }, end.signal)
+    await b.watch("nova", "c1", async (x) => { slow.push(x); const n = quick.length; await until("more pictures", () => quick.length >= n + 4 || end.signal.aborted) }, end.signal) // slow beside the other, however fast this computer draws
     await until("pictures", () => quick.filter((x) => x.jpeg).length > 20 && slow.length > 3, 20_000)
     assert.ok(slow.length < quick.length / 2)
     const last = quick.at(-1)!
@@ -450,6 +462,102 @@ describe("watching", { ...real, tags: ["browser.takeover"] }, () => {
     const then = quick.length
     await pause(500)
     assert.equal(quick.length, then)
+  })
+
+  /** How large the picture itself is. */
+  const dots = (jpeg: Buffer): [number, number] => { for (let i = 2; ; i += 2 + jpeg.readUInt16BE(i + 2)) if (jpeg[i + 1]! >= 0xc0 && jpeg[i + 1]! <= 0xc2) return [jpeg.readUInt16BE(i + 7), jpeg.readUInt16BE(i + 5)] }
+  const large = (p: Picture | undefined) => p?.jpeg && [p.width, p.height, ...dots(p.jpeg)].join()
+  const apart = { skip: inApp && "There a page is as large as its place in the window", tags: ["browser.sharp"] }
+
+  test("the page takes the size that it is shown in, and its picture is as sharp as that screen", apart, async (t) => {
+    const p = await person(t, { "/": "<h1 id=x></h1><script>onresize=()=>x.textContent=innerWidth+' by '+innerHeight</script>" }), b = p.browsers, seen: Picture[] = [], end = new AbortController()
+    const { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.watch("nova", "c1", (x) => void seen.push(x), end.signal)
+    await until("a picture", () => large(seen.at(-1)) === "1280,800,1280,800")
+    await b.size("nova", "c1", { width: 900, height: 1100, sharp: 1.5 })
+    await until("a sharp one", () => large(seen.at(-1)) === "900,1100,1350,1650")
+    // No narrower than a window can be: then it is shown smaller, and has no more dots than are seen.
+    await b.size("nova", "c1", { width: 400, height: 600, sharp: 2 })
+    await until("a narrow one", () => large(seen.at(-1)) === "500,750,800,1200")
+    // Also on a screen with more than 4K has.
+    await b.size("nova", "c1", { width: 5120, height: 2880, sharp: 1 })
+    await until("a large one", () => large(seen.at(-1)) === "5120,2880,5120,2880")
+    await b.size("nova", "c1", { width: 900, height: 1100, sharp: 1.5 })
+    // The bot's own numbers still count, and nothing counts as another page.
+    let d = await b.act("nova", "c1", { do: "read" })
+    for (const end = Date.now() + 20_000; !/900 by 1100/.test(d.page!.text) && Date.now() < end; d = await b.act("nova", "c1", { do: "read" })) await pause(100) // a busy page hears of it later
+    assert.match(d.page!.text, /900 by 1100/)
+    assert.equal(d.page!.number, page!.number)
+    end.abort()
+  })
+
+  test("each tab takes the size when it comes to the front, whoever opened it, and the usual one once nobody watches", apart, async (t) => {
+    const p = await person(t, { "/": "<h1 id=x></h1><script>(onresize=()=>x.textContent=innerWidth+' by '+innerHeight)()</script>" }), b = p.browsers, seen: Picture[] = [], end = new AbortController()
+    await b.watch("nova", "c1", (x) => void seen.push(x), end.signal)
+    await b.size("nova", "c1", { width: 900, height: 1100, sharp: 1 }) // no page is there yet
+    await b.takeOver("nova", "c1")
+    await b.input("nova", "c1", { do: "go", address: "http://site.test/" })
+    await until("the first tab", () => seen.at(-1)?.tab === 1 && /site/.test(seen.at(-1)!.address) && large(seen.at(-1)) === "900,1100,900,1100")
+    await b.input("nova", "c1", { do: "new" })
+    await until("another", () => seen.at(-1)?.tab === 2 && large(seen.at(-1)) === "900,1100,900,1100")
+    await b.size("nova", "c1", { width: 1000, height: 700, sharp: 1 })
+    await until("its new size", () => large(seen.at(-1)) === "1000,700,1000,700")
+    await b.input("nova", "c1", { do: "tab", tab: 1 })
+    await until("the first again", () => seen.at(-1)?.tab === 1 && large(seen.at(-1)) === "1000,700,1000,700")
+    end.abort()
+    await b.handBack("nova", "c1")
+    let d = await b.act("nova", "c1", { do: "read" })
+    for (const end = Date.now() + 20_000; !/1280 by 800/.test(d.page!.text) && Date.now() < end; d = await b.act("nova", "c1", { do: "read" })) await pause(100)
+    assert.match(d.page!.text, /1280 by 800/)
+  })
+
+  const noise = "<body style='margin:0'><canvas id=x width=4000 height=3000 style='width:2000px'></canvas><script>const c=x.getContext('2d'),d=c.createImageData(4000,3000);for(let i=0;i<d.data.length;i++)d.data[i]=i%4==3?255:Math.random()*256;c.putImageData(d,0,0)</script>"
+  test("a picture with much detail keeps all of its dots", apart, async (t) => {
+    const p = await person(t, { "/": noise }), b = p.browsers, seen: Picture[] = [], end = new AbortController()
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.size("nova", "c1", { width: 2000, height: 1500, sharp: 2 })
+    await b.watch("nova", "c1", (x) => void seen.push(x), end.signal)
+    await until("all of it", () => { const x = seen.at(-1)?.jpeg; return x && dots(x)[0] === 4000 && x.length > 5 << 20 })
+    end.abort()
+  })
+
+  test("the page stays as it is while its bot does something, and takes the size after that", apart, async (t) => {
+    const go = Promise.withResolvers<void>()
+    const p = await person(t, async (q, r) => { if (q.url === "/held") await go.promise; r.end(`<script>onresize=()=>fetch("/resized")</script><button onclick="fetch('/held')">Wait</button>`) }), b = p.browsers, seen: Picture[] = [], end = new AbortController()
+    const { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.watch("nova", "c1", (x) => void seen.push(x), end.signal)
+    const click = b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Wait/), page: page!.number })
+    await until("the step", () => p.web.seen.includes("/held"))
+    await b.size("nova", "c1", { width: 900, height: 1100, sharp: 1 })
+    await pause(500)
+    assert.ok(!p.web.seen.includes("/resized"))
+    go.resolve()
+    assert.equal((await click).done, "yes")
+    await until("its size", () => p.web.seen.includes("/resized") && large(seen.at(-1)) === "900,1100,900,1100")
+    end.abort()
+  })
+
+  test("a slow connection gets rougher pictures while the page moves, and a sharp one once it rests", apart, async (t) => {
+    const p = await person(t, { "/": `<h1 id=x></h1><script>let n=0;const t=setInterval(()=>{x.textContent=++n;if(n>120)clearInterval(t)},30)</script>` }), b = p.browsers, seen: Picture[] = [], end = new AbortController()
+    await b.size("nova", "c1", { width: 1000, height: 800, sharp: 2 })
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.watch("nova", "c1", async (x) => { seen.push(x); await pause(300) }, end.signal)
+    await until("a rougher one", () => large(seen.at(-1)) === "1000,800,1000,800")
+    await until("a sharp one", () => large(seen.at(-1)) === "1000,800,2000,1600", 20_000)
+    await pause(1500)
+    assert.equal(large(seen.at(-1)), "1000,800,2000,1600")
+    end.abort()
+  })
+
+  test("a picture for the bot costs no more when its page is shown larger", { ...apart, tags: ["browser.look"] }, async (t) => {
+    const p = await person(t, { "/": "<body style='background:red'><h1>Large</h1>" }), b = p.browsers, end = new AbortController()
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.watch("nova", "c1", () => {}, end.signal)
+    await b.size("nova", "c1", { width: 1600, height: 1600, sharp: 2 })
+    let picture: Done["picture"]
+    await until("a picture", async () => (picture = (await b.act("nova", "c1", { do: "look" })).picture), 60_000) // a busy computer can need longer for one this large than an action waits
+    assert.deepEqual([picture!.width, picture!.height, ...dots(Buffer.from(picture!.jpeg, "base64"))], [1012, 1012, 1012, 1012])
+    end.abort()
   })
 
   test("whoever looks again never gets a picture from before, when the page may have been another one", async (t) => {
@@ -810,7 +918,7 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
       : `<h1>Shop</h1>${Object.keys(scripts).map((s) => `<iframe name=${s.slice(1)} src='http://other.test${s}'></iframe>`).join("")}<iframe name=own></iframe><script>frames.own.document.body.innerHTML = "${field("Own")}"</script>`))
     const b = p.browsers
     let page = (await b.act("nova", "c1", { do: "open", address: "http://site.test/" })).page!
-    await until("all of them", async () => { page = (await b.act("nova", "c1", { do: "read" })).page!; return ["Data", "Blob", "Blank", "Own"].every((x) => page.text.includes(`${x} paper`)) })
+    await until("all of them", async () => { page = (await b.act("nova", "c1", { do: "read" })).page!; return ["Data", "Blob", "Blank", "Own"].every((x) => page.text.includes(`${x} paper`)) }).catch((e: Error) => { throw new Error(`${e.message}. The page said:\n${page.text}`) })
     const site = async (line: RegExp) => (await b.act("nova", "c1", { do: "attach", ref: ref(page.text, line), page: page.number })).site
     assert.deepEqual([await site(/Data paper/), await site(/Blob paper/), await site(/Blank paper/), await site(/Own paper/)], [undefined, "http://other.test", undefined, "http://site.test"])
   })

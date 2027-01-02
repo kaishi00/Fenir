@@ -76,7 +76,7 @@ test("words are found with what is around them", () => {
 })
 test("after an action only what changed is told, or the whole if that is more", () => {
   const page = Array.from({ length: 40 }, (_, i) => `line ${i}`)
-  assert.equal(changed(page, page), "(Nothing on the page looks different.)")
+  assert.equal(changed(page, page), "(Nothing looks different since you read it last.)")
   assert.match(changed(page, [...page.slice(1), "new"])!, /^New or different:\n40: new\nGone:\nline 0\n/)
   assert.equal(changed(page, [page[3]!, ...page.slice(0, 3), ...page.slice(4)]), undefined, "the same lines in another order")
   assert.equal(changed(page, page.map((l) => `${l}!`)), undefined)

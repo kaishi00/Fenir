@@ -49,7 +49,7 @@ describe("a repository on Fenir's computer", () => {
     assert.deepEqual(await h.run({ do: "look", folder: path.join(h.at, "src") }), { folder: fs.realpathSync.native(h.at), base: "main", name: "kitchen", remote: null })
     await refuses(h.run({ do: "look", folder: h.marks }), /no Git repository/)
     await refuses(h.run({ do: "look", folder: "kitchen" }), /whole path/)
-    await refuses(h.run({ do: "look", folder: h.dir }), /Fenir's own/)
+    for (const own of [h.dir, path.join(h.dir, "jobs", "nowhere"), `${h.dir}${path.sep}jobs${path.sep}..`]) assert.deepEqual(await h.run({ do: "look", folder: own }), { own: true }, own)
     await refuses(h.run({ do: "look", folder: h.at, base: "other" }), /no branch "other"/)
     await refuses(openCode({ dir: h.dir, shared: true }).doing("s-ben", { do: "look", folder: h.at }, { signal, part: async () => {} }), /Only Fenir's owner/)
   })
@@ -330,6 +330,26 @@ function github(t: TestContext, h: ReturnType<typeof kitchen>) {
   return { far, state, pulls: () => JSON.parse(fs.readFileSync(state, "utf8")) as Any[] }
 }
 
+test("what GitHub says is asked with its owner's sign-in, for reading only, and not at all where others use this computer", { tags: ["event.look"], skip: windows && "the stand-in for GitHub is a script for a Unix shell" }, async (t) => {
+  const h = kitchen(t), { state } = github(t, h), bin = path.join(path.dirname(state), "bin", "gh"), asks = (path: string, more: object = {}) => h.run({ do: "github", path, ...more })
+  const says = (out: string, code: number) => fs.writeFileSync(bin, `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(state)}, JSON.stringify(process.argv.slice(2))); process.stdout.write(${JSON.stringify(out)}); process.exitCode = ${code}\n`, { mode: 0o755 })
+  says('HTTP/2.0 200 OK\r\nEtag: "x"\r\nDate: Mon, 04 Jan 2027 12:00:00 GMT\r\n\r\n{"check_runs":[{"name":"build","output":{"title":"Good","text":"long"}}]}', 0)
+  assert.deepEqual(await asks("repos/ana/kitchen/commits/abc/check-runs?per_page=100", { same: '"w"' }), { status: 200, headers: { etag: '"x"', date: "Mon, 04 Jan 2027 12:00:00 GMT" }, body: { check_runs: [{ name: "build", output: { title: "Good" } }] } })
+  assert.deepEqual(JSON.parse(fs.readFileSync(state, "utf8")), ["api", "--hostname", "github.com", "-X", "GET", "-i", "-H", 'If-None-Match: "w"', "repos/ana/kitchen/commits/abc/check-runs?per_page=100"])
+  says('HTTP/2.0 304 Not Modified\r\nEtag: "x"\r\n\r\n', 1)
+  assert.deepEqual(await asks("repos/ana/kitchen/pulls/1"), { status: 304, headers: { etag: '"x"' }, body: null })
+  says("", 4)
+  assert.deepEqual(await asks("repos/ana/kitchen/pulls/1"), { signedIn: false })
+  says("", 1) // no network
+  await assert.rejects(asks("repos/ana/kitchen/pulls/1"))
+  fs.rmSync(state)
+  for (const bad of ["user", "repos/ana/../../user", "repos/../user/x", "--input=x", "repos/ana/kitchen/pulls/1 -X", "repos/ana/kitchen/./x", "graphql"]) await assert.rejects(asks(bad), bad)
+  await assert.rejects(asks("repos/ana/kitchen/pulls/1", { same: "x\r\nAuthorization: y" }))
+  const others = kitchen(t, { shared: true })
+  await assert.rejects(others.run({ do: "github", path: "repos/ana/kitchen/pulls/1" }), /Only Fenir's owner/)
+  assert.ok(!fs.existsSync(state), "the program wasn't even started")
+})
+
 describe("tasks that build on each other", { tags: ["code.after"] }, () => {
   /** A task that changed some files, committed, and is as its server saved it. */
   const did = async (h: ReturnType<typeof kitchen>, chat: string, files: Record<string, string>, more: object = {}) => {
@@ -353,6 +373,17 @@ describe("tasks that build on each other", { tags: ["code.after"] }, () => {
     assert.equal(g(h.work("c"), "status", "--porcelain"), "")
     assert.deepEqual(await after(h, "c", from("a", "b")), made) // asked again, the same
     assert.ok(!fs.existsSync(path.join(h.at, "a.txt")))
+  })
+
+  test("one that is given what another had at some moment gets that on the newest state, and hears if it isn't there any more", { tags: ["code.given"] }, async (t) => {
+    const h = kitchen(t), was = await did(h, "a", { "a.txt": "a\n" })
+    await did(h, "a", { "later.txt": "later\n" })
+    fs.writeFileSync(path.join(h.at, "new.txt"), "new\n")
+    g(h.at, "add", ".")
+    g(h.at, "commit", "-qm", "New")
+    const made = await after(h, "b", { from: [{ chat: "a", branch: "fenir/a", at: was, newest: true }, { chat: "x", branch: "fenir/x", at: "1".repeat(40), newest: true }] })
+    assert.deepEqual(made.from, [{ chat: "a", files: [] }, { chat: "x", files: [], gone: true }])
+    assert.deepEqual(["a.txt", "later.txt", "new.txt"].map((f) => fs.existsSync(path.join(h.work("b"), f))), [true, false, true])
   })
 
   test("what doesn't go together is left out, named with its files, and there to be merged", async (t) => {
@@ -384,13 +415,31 @@ describe("tasks that build on each other", { tags: ["code.after"] }, () => {
     assert.deepEqual([textOf(path.join(h.work("c"), "src", "tea.txt")), textOf(path.join(h.work("c"), "b.txt"))], ["one\nA2\nthree\n", "b\n"])
   })
 
+  test("what is new where the others began from is there too, and where it doesn't go together with theirs, that is said", async (t) => {
+    const h = kitchen(t)
+    await did(h, "a", { "a.txt": "a\n" })
+    await did(h, "b", { "src/tea.txt": "one\nB\nthree\n" })
+    const commit = (path_: string, text: string, words: string) => { fs.writeFileSync(path.join(h.at, path_), text); g(h.at, "add", "-A"); g(h.at, "commit", "-qm", words) }
+    commit("new.txt", "new\n", "Something else, by the person")
+    const made = await after(h, "c", from("a", "b"))
+    assert.deepEqual(made.from, [{ chat: "a", files: [] }, { chat: "b", files: [] }])
+    assert.deepEqual(["a.txt", "new.txt", "src/tea.txt"].map((f) => textOf(path.join(h.work("c"), f))), ["a\n", "new\n", "one\nB\nthree\n"])
+    assert.equal(g(h.work("c"), "merge-base", "--is-ancestor", "origin/main", "HEAD"), "")
+    commit("src/tea.txt", "one\nmine\nthree\n", "The same place, by the person")
+    const then = await after(h, "d", from("a", "b"))
+    assert.deepEqual(then.from, [{ chat: "a", files: [] }, { chat: "b", files: [] }, { chat: null, files: ["src/tea.txt"] }])
+    assert.equal(textOf(path.join(h.work("d"), "src", "tea.txt")), "one\nB\nthree\n")
+    assert.equal(g(h.work("d"), "show", "origin/main:src/tea.txt"), "one\nmine\nthree") // there to be merged
+  })
+
   test("a helper begins as its task was when it started it, and its changes get there with an update", async (t) => {
     const h = kitchen(t), at = await did(h, "a", { "a.txt": "a\n" })
     await h.file("a", { do: "write", path: "later.txt", text: "later\n" })
+    fs.writeFileSync(path.join(h.at, "new.txt"), "new\n"); g(h.at, "add", "-A"); g(h.at, "commit", "-qm", "New, which its task doesn't have either")
     await did(h, "h", { "h.txt": "h\n" }, { from: [{ chat: "a", branch: "fenir/a", at }] })
-    assert.deepEqual(["a.txt", "later.txt"].map((f) => fs.existsSync(path.join(h.work("h"), f))), [true, false])
+    assert.deepEqual(["a.txt", "later.txt", "new.txt"].map((f) => fs.existsSync(path.join(h.work("h"), f))), [true, false, false])
     const more = await h.run({ do: "update", chat: "a", also: [{ chat: "h", branch: "fenir/h" }, { chat: "none", branch: "fenir/none" }] })
-    assert.deepEqual(more, { behind: 0, also: [{ chat: "h", behind: 1 }] })
+    assert.deepEqual(more, { behind: 1, also: [{ chat: "h", behind: 1 }] })
     g(h.work("a"), "merge", "-q", "--no-edit", "fenir/h")
     assert.equal(textOf(path.join(h.work("a"), "h.txt")), "h\n")
     assert.deepEqual((await h.run({ do: "update", chat: "a", also: [{ chat: "h", branch: "fenir/h" }] })).also, [{ chat: "h", behind: 0 }])
@@ -621,6 +670,9 @@ describe("what a copy begins from", { tags: ["code.newest"], skip: windows && "t
     const next = await h.run({ do: "make", chat: "t2", nr: 1, branch: "fenir/t2", begin: "new", from: [{ chat: "t1", branch: "fenir/t1" }] })
     assert.ok(next.head && next.older)
     assert.ok(has(h, "t2", "one.txt"))
+    // One that was only given what that one had once is as new as any other, so someone has to say so first.
+    const at = (await h.run({ do: "save", chat: "t1" })).now as string, given = (more: object = {}) => h.run({ do: "make", chat: "t3", nr: 1, branch: "fenir/t3", begin: "new", from: [{ chat: "t1", branch: "fenir/t1", at, newest: true }], ...more })
+    assert.deepEqual([(await given()).head, (await given({ older: true })).head !== undefined, has(h, "t3", "one.txt")], [undefined, true, true])
   })
 
   test("what an address had before counts only once someone says so", async (t) => {

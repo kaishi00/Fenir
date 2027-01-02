@@ -14,7 +14,7 @@ import { openBrowsing } from "../../runner/src/browsers.ts"
 import { folder, until } from "../../runner/test/helpers.ts"
 import { browserTool } from "../src/browser-tool.ts"
 import { openReaches } from "../src/browser-reach.ts"
-import { openBrowser, type Picture } from "../src/browser.ts"
+import { openBrowser, putTogether, type Picture } from "../src/browser.ts"
 import { openChats } from "../src/chats.ts"
 import { Refused } from "../src/commands.ts"
 import { openPairing } from "../src/pairing.ts"
@@ -108,6 +108,33 @@ describe("a person's browser, asked for by the server", real, () => {
     assert.deepEqual([(await b.act(a, chat, click)).done, out.seen.includes("/bought")], ["yes", true])
     stop.abort()
     await watching
+  })
+
+  test("a large picture comes whole", { tags: ["browser.sharp"] }, async (t) => {
+    const { browser: b, ana: { a, chat } } = await home(t, (_, r) => r.end("<body style='margin:0'><canvas id=x width=4000 height=3000 style='width:2000px'></canvas><script>const c=x.getContext('2d'),d=c.createImageData(4000,3000);for(let i=0;i<d.data.length;i++)d.data[i]=i%4==3?255:Math.random()*256;c.putImageData(d,0,0)</script>"))
+    await b.act(a, chat, { do: "open", address: "http://shop.test/" })
+    const seen: Picture[] = [], stop = new AbortController(), watching = b.watch(a, chat, (p) => { seen.push(p) }, stop.signal)
+    await until("a picture", () => seen.some((p) => p.jpeg))
+    await b.size(a, chat, { width: 2000, height: 1500, sharp: 2 })
+    await until("all of it", () => (seen.at(-1)?.jpeg?.length ?? 0) > 5 << 20)
+    const { jpeg, width } = seen.at(-1)!
+    assert.deepEqual([width, jpeg!.subarray(0, 2).toString("hex"), jpeg!.subarray(-2).toString("hex")], [2000, "ffd8", "ffd9"])
+    stop.abort()
+    await watching
+  })
+
+  test("a picture that broke off is forgotten, and pieces can't fill the server's memory", () => {
+    const whole = putTogether(), jpeg = Buffer.alloc(9 << 20, 7), rest = { width: 10, height: 10, address: "", title: "", tab: 1, tabs: 1, turn: "bot" }, piece = (n: number) => jpeg.toString("base64", n * (3 << 20), (n + 1) * (3 << 20))
+    jpeg.set([0xff, 0xd8])
+    assert.equal(whole({ piece: piece(0), nr: 0 }), undefined)
+    assert.equal(whole({ piece: piece(0), nr: 0 }), undefined)
+    assert.equal(whole({ piece: piece(1), nr: 1 }), undefined)
+    assert.ok(whole({ ...rest, jpeg: piece(2), nr: 2 })?.jpeg?.equals(jpeg))
+    whole({ piece: piece(0), nr: 0 })
+    assert.equal(whole({ ...rest, jpeg: "/9j/" })?.jpeg?.length, 3)
+    for (const bad of [{ piece: "", nr: 0 }, { piece: "AAAA", nr: 0 }, { piece: piece(0), nr: 1 }, { ...rest, jpeg: "AAAA", nr: 1 }]) assert.throws(() => putTogether()(bad))
+    const many = putTogether()
+    assert.throws(() => { for (let nr = 0; nr < 1000; nr++) many({ piece: piece(1), nr }) })
   })
 
   test("a bot's tool reads a page, fills in a field and presses a link", { tags: ["browser.use"] }, async (t) => {

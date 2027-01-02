@@ -44,8 +44,8 @@ export type End = {
   up(): boolean
   close(): Promise<void>
 }
-/** `relay`: null for none. `port`: the one it had before, which it gets again if that is free. `router`: whether it may ask the router for a port. `near`: who may connect, by their address, if not everyone. `on`: whoever connects. `changed`: something it says is another now. */
-export type Bind = (o: { secret: Uint8Array; relay: string | null; port: number | null; router: boolean; near: ((ip: string) => boolean) | null; on: (c: Connection) => void; changed: () => void }) => Promise<End>
+/** `relay`: null for none. `ports`: what it may have, the first one that is free, or any if none is. `router`: whether it may ask the router for a port. `near`: who may connect, by their address, if not everyone. `on`: whoever connects. `changed`: something it says is another now. */
+export type Bind = (o: { secret: Uint8Array; relay: string | null; ports: number[]; router: boolean; near: ((ip: string) => boolean) | null; on: (c: Connection) => void; changed: () => void }) => Promise<End>
 
 /** With the program built for Fenir, where there is one for this computer. Iroh's own can't leave the router alone. */
 let loaded: Promise<typeof import("@number0/iroh")> | undefined
@@ -73,7 +73,11 @@ export const binds: Bind = async (o) => {
     if (port !== null) b.bindAddr(`0.0.0.0:${port}`)
     return b.bind()
   }
-  const end: Endpoint = await open(o.port).catch((e) => { if (o.port === null) throw e; return open(null) })
+  const free = async (): Promise<Endpoint> => {
+    for (const port of o.ports) { const end = await open(port).catch(() => undefined); if (end) return end }
+    return open(null)
+  }
+  const end = await free()
   const watching = [end.watchAddr(o.changed), end.watchHomeRelay(o.changed)]
   void (async () => {
     for (let next; (next = await end.acceptNext()); ) {

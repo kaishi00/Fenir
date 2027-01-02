@@ -37,6 +37,8 @@ export interface Server {
   /** For a runner: the space of the person it belongs to, and no other. The household's has everyone's but the owner's. */
   runnerAccess(runner: string, space: string): Access
   runnerSpaces(runner: string): string[]
+  /** Whose it is. */
+  runnerPerson(runner: string): string
   space(a: Access): Db
   /** Where a space's database is, for `openToRead` in another thread. */
   fileOf(a: Access): string
@@ -184,6 +186,7 @@ export function openServer(dir: string): Server {
       return grant(owner ?? "", space, () => runnerSpaces(runner).includes(space))
     },
     runnerSpaces,
+    runnerPerson: (runner) => String(db.prepare("SELECT person FROM runners WHERE id = ?").get(runner)?.person),
     space(a) {
       if (!checks.get(a)?.() || !isId(a.space)) throw new NotFound()
       let found = spaces.get(a.space)

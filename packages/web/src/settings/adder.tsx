@@ -1,21 +1,22 @@
 // Adding where models come from, the same on a new server and in the settings: pick one, and it opens.
 import { parseAccount, text, object, type Account } from "@fenir/protocol"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { newId } from "../ids.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import { rise } from "../motion.ts"
 import { ask, NoAnswer, Refused } from "../server.ts"
-import { say } from "../words.ts"
+import { rich, say } from "../words.ts"
 import { Choice } from "./settings.tsx"
 
-export type Plans = "chatgpt" | "claude"
+export type Plans = "chatgpt" | "grok" | "claude"
 type From = Account["provider"] | "address" | Plans
-const isPlan = (f: From | undefined): f is Plans => f === "chatgpt" || f === "claude"
+const isPlan = (f: From | undefined): f is Plans => f === "chatgpt" || f === "grok" || f === "claude"
 /** Whether a plan can still be added, is there already, or isn't allowed. */
 export type Offer = "free" | "taken" | "off"
 export const offer = (allowed: boolean | undefined, signedIn: boolean | undefined): Offer => (!allowed ? "off" : signedIn ? "taken" : "free")
 const all = (): Record<From, { name: string; what: string }> => ({
   chatgpt: { name: say("ChatGPT plan"), what: say("The plan you already pay for. Only for your own chats.") },
+  grok: { name: say("Grok plan"), what: say("SuperGrok or X Premium, if you already pay for it. Only for your own chats.") },
   claude: { name: say("Claude plan"), what: say("The plan you already pay for, through Claude Code on Fenir’s computer. Only for your own chats.") },
   anthropic: { name: "Anthropic", what: say("API key") },
   openai: { name: "OpenAI", what: say("API key") },
@@ -29,21 +30,25 @@ export const unfolds = (e: HTMLElement | null): void => {
   if (!e || e.dataset.open) return
   e.dataset.open = ""
   rise(e)
-  ;(e.querySelector<HTMLElement>("input:not([aria-hidden])") ?? e.querySelector<HTMLElement>("form button"))?.focus()
+  ;(e.querySelector<HTMLElement>("input:not([aria-hidden]), select") ?? e.querySelector<HTMLElement>("form button"))?.focus()
 }
 
-export function Adder({ owner, plans, onOpen, onAdded }: { owner: boolean; plans: Record<Plans, Offer>; /** One of them is open. */ onOpen?: () => void; onAdded: (one: Account | Plans) => void }) {
-  const [from, setFrom] = useState<From>(), list = useRef<HTMLUListElement>(null), was = useRef<From>(undefined)
+/** `first`: for someone who may not know what a key is, so the ways without one come alone. */
+export function Adder({ owner, plans, first = false, onOpen, onAdded }: { owner: boolean; first?: boolean; plans: Record<Plans, Offer>; /** One of them is open. */ onOpen?: () => void; onAdded: (one: Account | Plans) => void }) {
+  const [from, setFrom] = useState<From>(), [keys, setKeys] = useState(!first), list = useRef<HTMLUListElement>(null), was = useRef<From>(undefined)
   // A sign-in can also end without this page.
   const now = isPlan(from) ? plans[from] : undefined
   useEffect(() => { if (isPlan(from) && now === "taken") onAdded(from); else if (now === "off") setFrom(undefined) }, [now])
   useEffect(() => { if (!from && was.current) (list.current?.querySelector<HTMLElement>(`[data-from="${was.current}"]`) ?? list.current?.querySelector("button"))?.focus(); was.current = from }, [from])
-  if (!from) return <ul className="offers" ref={list}>{(Object.keys(all()) as From[]).filter((f) => (isPlan(f) ? plans[f] === "free" : f !== "address" || owner)).map((f) =>
-    <li key={f}><button type="button" className="pick" data-from={f} onClick={() => { setFrom(f); onOpen?.() }}><b>{all()[f].name}</b><span className="small muted">{all()[f].what}</span></button></li>)}</ul>
+  // What the button for keys opens comes after it, also for someone with a keyboard.
+  const offer = (fs: From[]) => fs.map((f) => <li key={f}><button type="button" className="pick" data-from={f} onClick={() => { setFrom(f); onOpen?.() }}><b>{all()[f].name}</b><span className="small muted">{all()[f].what}</span></button></li>), froms = Object.keys(all()) as From[]
+  if (!from) return <ul className="offers" ref={list}>{offer(froms.filter((f) => isPlan(f) && plans[f] === "free"))}
+    {first && <li><button type="button" className="pick" aria-expanded={keys} onClick={() => setKeys(!keys)}><b>{say("An API key, or a model of your own")}</b><span className="small muted">{say("A secret text from a provider’s website. What is used is billed there, apart from any plan.")}</span></button></li>}
+    {keys && offer(froms.filter((f) => !isPlan(f) && (f !== "address" || owner)))}</ul>
   const back = <button type="button" className="text-button" onClick={() => setFrom(undefined)}>{say("Pick another")}</button>
   return <div className="unfolds" ref={unfolds}>
     <h3>{all()[from].name}</h3>
-    {from === "chatgpt" ? <PlanForm back={back} onDone={() => onAdded("chatgpt")} /> : from === "claude" ? <ClaudeForm back={back} onDone={() => onAdded("claude")} /> : from === "address" ? <AddressForm back={back} onDone={onAdded} /> : <KeyForm provider={from} name={all()[from].name} back={back} onDone={onAdded} />}
+    {from === "chatgpt" ? <PlanForm back={back} onDone={() => onAdded("chatgpt")} /> : from === "grok" ? <GrokForm back={back} onDone={() => onAdded("grok")} /> : from === "claude" ? <ClaudeForm back={back} onDone={() => onAdded("claude")} /> : from === "address" ? <AddressForm back={back} onDone={onAdded} /> : <KeyForm provider={from} name={all()[from].name} back={back} onDone={onAdded} />}
   </div>
 }
 
@@ -74,11 +79,15 @@ function useAdd(change: (body: Record<string, unknown>) => object) {
 const accountIn = (x: unknown): Account => parseAccount(object(x, "answer").account)
 export const secret = { type: "password", autoComplete: "off", autoCapitalize: "none", spellCheck: false, dir: "ltr", "data-1p-ignore": "", "data-lpignore": "true" } as const
 
+/** Where each of them makes keys. */
+const madeAt: Record<Account["provider"], string> = { anthropic: "https://platform.claude.com/settings/keys", openai: "https://platform.openai.com/api-keys", google: "https://aistudio.google.com/apikey", openrouter: "https://openrouter.ai/settings/keys" }
+
 function KeyForm({ provider, name, back, onDone }: Form<Account> & { provider: Account["provider"]; name: string }) {
   const [key, setKey] = useState(""), add = useAdd(({ key }) => ({ key })), input = useRef<HTMLInputElement>(null)
   const { busy, problem, send } = useSend(() => add({ kind: "key", provider, key: key.trim() }), onDone)
   return <form onSubmit={(e) => { if (key.trim()) send(e); else { e.preventDefault(); input.current?.focus() } }}>
     <Field label={say("Key", "a secret text from a model provider")} ref={input} value={key} onChange={setKey} {...secret} />
+    <p className="small muted">{rich("You make one on <a>their website</a>, with an account there. Copy it from there, and paste it here.", { a: (x: ReactNode) => <a className="text-button" href={madeAt[provider]} target="_blank" rel="noopener noreferrer">{x}</a> })}</p>
     <p className="problem" role="alert">{problem}</p>
     <Submit busy={busy ? say("Trying it at {name}", { name }) : undefined} beside={busy ? null : back}>{say("Try this key")}</Submit>
   </form>
@@ -158,6 +167,52 @@ function ClaudeForm({ back, onDone }: Form<undefined>) {
     <p className="problem" role="alert">{type.problem || start.problem}</p>
     {now.open ? <Submit busy={type.busy ? say("Waiting for Claude Code") : start.busy ? say("Starting again") : undefined} beside={!busy && <>{again}{back}</>}>{say("Send", "a button that sends a code")}</Submit>
       : <Submit busy={start.busy ? say("Starting Claude Code") : undefined} beside={start.busy ? null : back}>{say("Start again")}</Submit>}
+  </form>
+}
+/** xAI's page shows a code and asks whether it is the same here. Once the person agreed there, on any device, Fenir hears of it by itself. */
+function GrokForm({ back, onDone }: Form<undefined>) {
+  const [now, setNow] = useState<{ id: string; url: string; code: string }>(), [ended, setEnded] = useState(""), link = useRef<HTMLAnchorElement>(null), form = useRef<HTMLFormElement>(null), [later, setLater] = useState(""), here = useRef(new AbortController())
+  useEffect(() => { const c = here.current = new AbortController(); return () => c.abort() }, [])
+  const start = useSend(async () => {
+    let s = object(await ask("POST", "/v1/grok/sign-in"), "answer")
+    // xAI doesn't answer right now. Nothing has begun, so this asks again until the person leaves.
+    for (let wait = 2000; typeof s.later === "string"; wait = Math.min(wait * 2, 30_000)) {
+      setLater(say("{problem} Fenir keeps trying.", { problem: s.later }))
+      await new Promise((r) => setTimeout(r, wait))
+      here.current.signal.throwIfAborted()
+      s = object(await ask("POST", "/v1/grok/sign-in"), "answer")
+    }
+    const to = new URL(text(s.url, "url"))
+    if (to.protocol !== "https:") throw new Error(say("That isn’t xAI’s page."))
+    return { id: text(s.id, "id"), url: to.href, code: text(s.code, "code") }
+  }, (s) => { setEnded(""); setLater(""); setNow(s) })
+  useEffect(() => {
+    if (!now) return
+    link.current?.focus()
+    let over = false
+    const look = () => void ask("GET", "/v1/grok/sign-in").then((x) => {
+      const s = object(x, "answer"), last = s.now == null ? undefined : object(s.now, "now"), mine = last?.id === now.id
+      if (over || (mine && last.worked !== true && last.problem === null)) return
+      // A server that was started again knows only whether they are signed in.
+      if (mine ? last.worked === true : !last && s.signedIn === true) { over = true; onDone(undefined) }
+      else { over = true; setNow(undefined); setEnded(mine ? text(last.problem, "problem") : say("This sign-in was ended. Start again.")) }
+    }, () => {}) // the next one can get through
+    const timer = setInterval(look, 2000), back = () => { if (document.visibilityState === "visible") look() }
+    document.addEventListener("visibilitychange", back)
+    return () => { over = true; clearInterval(timer); document.removeEventListener("visibilitychange", back) }
+  }, [now?.id])
+  // The link that had the focus is gone.
+  useEffect(() => { if (ended) form.current?.querySelector<HTMLElement>(".submit button")?.focus() }, [ended])
+  if (!now) return <form ref={form} onSubmit={start.send}>
+    <p className="muted">{say("xAI’s own page opens for this. Fenir never sees your password.")}</p>
+    <p className="problem" role="alert">{start.problem || (start.busy ? "" : ended)}</p>
+    <p className="muted" role="status">{start.busy && later}</p>
+    <Submit busy={start.busy ? say("Asking xAI") : undefined} beside={start.busy && !later ? null : back}>{say("Sign in at xAI")}</Submit>
+  </form>
+  return <form onSubmit={(e) => e.preventDefault()}>
+    <p>{rich("Open xAI’s page and sign in there. It should show this code: <b>{code}</b>", { code: now.code, b: (x: React.ReactNode) => <b>{x}</b> })}</p>
+    <p className="muted" role="status">{say("Fenir goes on by itself once you agreed there.")}</p>
+    <div className="submit"><a className="button first" ref={link} href={now.url} target="_blank" rel="noopener noreferrer">{say("Open xAI’s page")}</a>{back}</div>
   </form>
 }
 /** OpenAI sends the browser to an address on this computer when it's done, which reaches Fenir only if Fenir runs here too. Otherwise one brings the address by hand. */

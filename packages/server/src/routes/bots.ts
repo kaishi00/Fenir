@@ -1,5 +1,5 @@
 // A person's bots, what they wrote about themselves, and their answers to what a bot suggests.
-import { bad, commandLevels, faceColors, id, object, oneOf, parseChoice, shapes, text, yeses, type Fields } from "@fenir/protocol"
+import { bad, commandLevels, faceColors, id, list, object, oneOf, parseChoice, shapes, text, yeses, type Fields } from "@fenir/protocol"
 import { mayLet, onlyOwners } from "../admin.ts"
 import type { About } from "../bots.ts"
 import { mayChoose, mayRun } from "../command-tool.ts"
@@ -58,10 +58,13 @@ route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
   if (bot.commands !== commands) c.approvals.withdrawOf(a, bot.id, ["command", "site", "machine", "repository", "push", "merge", "older", "doubt"]) // a yes would be for what it may no longer do in that way
   if (bot.commands !== commands && bot.commands !== "trusted") c.commands.narrow(a, bot.id, bot.commands)
   c.commands.lookAgainAt(a)
+  if (about.administers === false) c.approvals.withdrawOf(a, bot.id, ["access"])
   if (about.browser === false) { c.approvals.withdrawOf(a, bot.id, ["file", "browser", "at-browser"]); c.browser.off(a, bot.id) }
   for (const m of [about.model, about.taskModel]) if (m) c.pins.used(a, m)
   return { bot }
 }, longest)
+/** `bots`: the person's own, as they want to see them everywhere. The whole order, so that asking twice changes nothing. */
+route("bots-order", "PUT", "/v1/bots/order", (c) => ({ bots: c.chats.orderBots(account(c), list(object(c.body, "body").bots, "bots", (x) => id(x, "bot"))) }))
 /** With all that is its own. `name`: what the person typed, which has to be the bot's. */
 route("bot-remove", "DELETE", "/v1/bots/:bot", async (c) => {
   const a = account(c), name = text(object(c.body, "body").name, "name")
