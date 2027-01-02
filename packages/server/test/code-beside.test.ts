@@ -221,7 +221,8 @@ describe("a task that is given the changes of earlier ones", { tags: ["code.give
     await h.made("A", "a.txt")
     assert.match(await h.later("Now", [write("n.txt", "n\n"), "say Now done"], { changes: ["A"] }), /- "A": 1 changed file, as of [0-9a-f]{7}\. It still works on them, and what it does from now on isn't in it\./)
     await h.done("Now")
-    await h.later("After", [write("n.txt", "n\n"), "say After done"], { repository: "kitchen", then: "Tell them", after: [h.code("A")], changes: ["A"] })
+    // Named both ways, it is the one that the new task waits for, and says in which repository that works.
+    assert.match(await h.later("After", [write("n.txt", "n\n"), "say After done"], { then: "Tell them", after: [h.code("A")], changes: ["A"] }), /in kitchen:\n- "A": what it has once it has ended\./)
     assert.equal(h.db.prepare("SELECT state FROM tasks WHERE chat = ?").get(h.id("After"))!.state, "waiting")
     go.resolve()
     await h.done("After")
@@ -258,6 +259,15 @@ describe("a task that is given the changes of earlier ones", { tags: ["code.give
     g(path.dirname(h.dir), "clone", "-q", h.dir, garden)
     await a.ok(ana, "POST", "/v1/repositories", { id, folder: garden, setup: "", files: [] })
     assert.match(await other(["A"], { repository: "garden" }), /Those tasks changed kitchen, and not garden\./)
+    // One that isn't there yet isn't added for a task that can't begin.
+    const shed = path.join(path.dirname(h.dir), "shed"), known = async () => (await a.ok(ana, "GET", "/v1/repositories")).repositories.length, were = await known()
+    g(path.dirname(h.dir), "clone", "-q", h.dir, shed)
+    assert.match(await other(["A"], { repository: shed }), /Those tasks changed kitchen, and not /)
+    assert.equal(await known(), were)
+    // Without commands it hears nothing of them, not even where they were.
+    await a.ok(ana, "PATCH", `/v1/bots/${bot}`, { commands: "off" })
+    for (const changes of [["A"], ["Talk"]]) assert.match(await other(changes), /You can't work in repositories\./)
+    await a.ok(ana, "PATCH", `/v1/bots/${bot}`, { commands: "contained" })
     const bots = (await a.ok(ana, "GET", "/v1/bots")).bots as { id: string }[], second = bots.find((b) => b.id !== bot)
     if (second) h.db.prepare("UPDATE chats SET bot = ? WHERE id = ?").run(second.id, h.id("A"))
     else { h.db.exec("PRAGMA foreign_keys = OFF"); h.db.prepare("UPDATE chats SET bot = 'another' WHERE id = ?").run(h.id("A")) }
@@ -285,7 +295,7 @@ describe("changes that didn't go together", { tags: ["code.beside"] }, () => {
     assert.deepEqual(h.gave("B").filter((x) => x.startsWith("Before you end")), [])
     assert.match(h.gave("D")[0]!, /The changes of "B" aren't in it/)
     const at = g(h.at("D"), "rev-parse", "--short=7", "HEAD")
-    assert.match(told, new RegExp(`The changes of these didn't go together, and have been brought together since, so don't start a task for that:\\n- "B" and "A" in tea\\.txt: "D" has all of both, as of ${at}\\. It hasn't brought that into the repository's branch yet\\.`))
+    assert.match(told, new RegExp(`The changes of these didn't go together, and have been brought together since, so don't start a task for that:\\n- "B" and "A" in tea\\.txt: "D" has all of both, as of ${at}\\. Fenir hasn't brought that into the repository's branch yet\\.`))
     assert.doesNotMatch(told, /don't go together/)
   })
 
@@ -293,6 +303,23 @@ describe("changes that didn't go together", { tags: ["code.beside"] }, () => {
     const h = await kitchen(t, { level: "trusted" }), told = await conflict(h, [write("d.txt", "d\n"), () => h.merge("D", "B"), { name: "repository", input: { do: "merge" } }, "say D done"])
     assert.match(told, /"D" has all of both, as of [0-9a-f]{7}\. That is in the repository's branch\./)
     assert.ok(fs.existsSync(path.join(h.dir, "d.txt")))
+  })
+
+  test("the bot hears that they are together also if it knew of them before, whether it goes on by itself or is asked anew", async (t) => {
+    const h = await kitchen(t), then = () => h.db.prepare("SELECT card FROM messages WHERE chat = ? AND card ->> 'kind' = 'then' ORDER BY rowid").all(h.chat).map((m) => JSON.parse(m.card as string) as { apart?: { tasks: string[]; by?: { task: string } }[] })
+    h.plan("D", [write("d.txt", "d\n"), () => h.merge("D", "B"), "say D done"])
+    await h.group({
+      A: [tea("A"), "say A done", "say A done, apart"],
+      // What its bot does once it hears of the two.
+      B: [() => h.done("A"), tea("B"), "say B done", () => { h.a.ai.next.push([{ name: "start_task", input: { title: "D", goal: "follow D", then: "Tell them", changes: ["A", "B"] } }]) }, "say B done, apart"],
+    })
+    await h.done("D")
+    await until("what came of D", () => then().length === 2, long)
+    assert.deepEqual(then().map((c) => c.apart?.map((x) => x.by?.task)), [[undefined], [h.id("D")]])
+    await h.later("E", [write("e.txt", "e\n"), () => h.merge("E", "B"), "say E done"], { changes: ["A", "B"] })
+    await h.done("E")
+    await until("what came of E", () => then().length === 3, long)
+    assert.deepEqual(then()[2]!.apart?.map((x) => [[...x.tasks].sort(), x.by?.task]), [[[h.id("A"), h.id("B")].sort(), h.id("E")]])
   })
 
   test("stay open work while the later task has only one of them, whatever it says", async (t) => {

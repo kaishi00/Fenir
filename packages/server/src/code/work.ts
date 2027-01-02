@@ -17,7 +17,7 @@ import { NotFound, transaction, type Access, type Db, type Server } from "../sto
 import type { Given, Tasks } from "../tasks.ts"
 import { untagged } from "../outside.ts"
 import { mayUseWeb, writingIn } from "../web/pages.ts"
-import { beforeEnd, beginsWith, begunWith, news, reachable, toCompare, leftOut, type Begun, type Compared } from "./beside.ts"
+import { beforeEnd, beginsWith, begunWith, isTaken, news, reachable, toCompare, leftOut, type Begun, type Compared } from "./beside.ts"
 
 /** Where the languages that people use most get their packages from. A repository begins with these, and its person can change them. */
 export const usualSites = ["registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org", "crates.io", "index.crates.io", "static.crates.io", "proxy.golang.org", "sum.golang.org", "rubygems.org", "index.rubygems.org", "repo.maven.apache.org"]
@@ -354,18 +354,19 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
       if (c.state === "new") await begin(a, chat, signal)
       return save(a, chat, signal)
     },
-    /** What these have now, for a new task to begin with. Nothing of theirs changes, and nothing is pushed. `say`: that in words. Refused if one of them has nothing that could be handed on, with the reason. */
-    async given(a: Access, all: string[], signal: AbortSignal): Promise<{ repository: Repository; changes: Given[]; say: string }> {
+    /** What these have now, for a new task to begin with. Nothing of theirs changes, and nothing is pushed. `say`: that in words. `later`: those of them that the new one waits for, which hand on what they have by then. Refused if one of them has nothing that could be handed on, with the reason. */
+    async given(a: Access, all: string[], later: string[], signal: AbortSignal): Promise<{ repository: Repository; changes: Given[]; say: string }> {
       const db = chats.open(a), its = (of: string) => `"${untagged(titled(db, of).title)}"`, rows = all.map((of) => {
         const c = copyOf(db, of)
         if (!c) throw new Refused(`${its(of)} worked in no repository, so it has no changes to begin with. What came of it can go into the goal.`)
         if (c.repository === null) throw new Refused(`The repository that ${its(of)} worked in, ${c.name}, was removed from Fenir, and its changes with it.`)
-        if (!hasBegun(db, of)) throw new Refused(`${its(of)} hasn't begun, so it has no changes yet. Name it in "after" to begin once it has ended.`)
+        if (!later.includes(of) && !hasBegun(db, of)) throw new Refused(`${its(of)} hasn't begun, so it has no changes yet. Name it in "after" to begin once it has ended.`)
         return { of, c, r: repository(a, c.repository) }
       }), first = rows[0]!, other = rows.find((x) => x.r.id !== first.r.id)
       if (other) throw new Refused(`${its(first.of)} worked in ${first.r.name} and ${its(other.of)} in ${other.r.name}. One task can only begin with changes of one repository.`)
       const changes: Given[] = [], lines: string[] = []
       for (const { of, c, r } of rows) {
+        if (later.includes(of)) { lines.push(`${its(of)}: what it has once it has ended.`); continue }
         const x = parseChanges({ ...object(await ask(a, { do: "changes", ...about(r), chat: of }, { signal, most: 4 << 20 }), "changes"), url: null, end: null, can: [] }), files = x.files.length + x.more, has = x.now !== null && files > 0 && !(c.ended !== null && c.now === x.now)
         changes.push({ of, now: has ? x.now : null })
         lines.push(has ? `${its(of)}: ${files.toLocaleString("en-US")} changed file${files === 1 ? "" : "s"}, as of ${x.now!.slice(0, 7)}.${tasks.works(db, of) ? " It still works on them, and what it does from now on isn't in it." : ""}` : `${its(of)}: nothing that isn't in ${r.base} already.`)
@@ -380,7 +381,8 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
       if (!copyOf(db, chat)?.repository) return undefined
       const { r } = mine(a, chat), all = toCompare(db, chat)
       let x: Compared | undefined
-      if (all.length) try { x = await ask(a, { do: "compare", ...about(r), chat, with: all }, { signal }) as Compared } catch (e) { signal.throwIfAborted(); if (!(e instanceof Refused || e instanceof NotFound || e instanceof OutcomeUnknown)) throw e }
+      // Also with nobody to compare it with, if others took what it had: only so it shows whether that is still what it has.
+      if (all.length || isTaken(db, chat)) try { x = await ask(a, { do: "compare", ...about(r), chat, with: all }, { signal }) as Compared } catch (e) { signal.throwIfAborted(); if (!(e instanceof Refused || e instanceof NotFound || e instanceof OutcomeUnknown)) throw e }
       return beforeEnd(db, chat, r.base, x)
     },
     async patch(a: Access, chat: string, x: { now: string; path: string; was?: string | undefined }, signal?: AbortSignal): Promise<{ patch: string; cut: boolean }> {

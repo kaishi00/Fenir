@@ -48,8 +48,10 @@ export type Places = {
   all(a: Access, chat: string, doer?: string): Repository[] | undefined
   /** By its name, folder or address. One that isn't there yet is added, and the person asked if they have to be. */
   get(a: Access, chat: string, message: string, what: string, signal: AbortSignal, doer?: string): Promise<Repository>
-  /** What tasks have changed in theirs, for a new one to begin with. Whether they are this bot's is the caller's to check. */
-  changes: Work["given"]
+  /** The one that is there by that name, folder or address. Nothing is added. */
+  known(a: Access, what: string): Repository | undefined
+  /** What tasks have changed in theirs, for a new one to begin with. Whether they are this bot's is the caller's to check. `later`: those that it waits for, which hand on what they have by then. */
+  changes(a: Access, chat: string, all: string[], later: string[], signal: AbortSignal, doer?: string): ReturnType<Work["given"]>
 }
 export function openPlaces(chats: Chats, work: Pick<Work, "list" | "look" | "add" | "ownsFolders" | "given">, levelOf: (a: Access, chat: string, doer?: string) => Level, ask: AskPerson): Places {
   const all: Places["all"] = (a, chat, doer) => (levelOf(a, chat, doer) === "off" ? undefined : work.list(a))
@@ -58,13 +60,18 @@ export function openPlaces(chats: Chats, work: Pick<Work, "list" | "look" | "add
     const db = chats.open(a), read = readable(db)
     return db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person'").all(chat).some((m) => namesPlace(read(m.id as string, m.text as string), place))
   }
+  const refusal = (a: Access, doer?: string) => (doer === undefined ? "You can't work in repositories." : `${chats.bot(a, doer).name} can't work in repositories for you: that takes commands, and it may do only what both of you may.`)
+  const known: Places["known"] = (a, what) => work.list(a).find((r) => r.name === what) ?? work.list(a).find((r) => r.name.toLowerCase() === what.toLowerCase() || same(what, r.folder) || same(what, r.address) || same(what, r.remote))
   return {
-    all, changes: work.given,
+    all, known,
+    async changes(a, chat, them, later, signal, doer) {
+      if (!all(a, chat, doer)) throw new Refused(refusal(a, doer))
+      return work.given(a, them, later, signal)
+    },
     async get(a, chat, message, what, signal, doer) {
-      const no = doer === undefined ? "You can't work in repositories." : `${chats.bot(a, doer).name} can't work in repositories for you: that takes commands, and it may do only what both of you may.`
-      const there = all(a, chat, doer), known = () => work.list(a).find((r) => r.name === what) ?? work.list(a).find((r) => r.name.toLowerCase() === what.toLowerCase() || same(what, r.folder) || same(what, r.address) || same(what, r.remote))
+      const no = refusal(a, doer), there = all(a, chat, doer)
       if (!there) throw new Refused(no)
-      const has = known()
+      const has = known(a, what)
       if (has) return has
       const folder = isFolder(what)
       if (!folder && !/^(?:https|ssh):\/\/[^\s]+$|^[\w.-]+@[\w.-]+:[^\s]+$/i.test(what)) throw new Refused(`There is no repository "${what}". Give its folder, such as ~/code/kitchen, or its address, which starts with https:// or looks like git@github.com:someone/something.git. Ask the person if you don't know it.`)

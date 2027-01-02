@@ -182,15 +182,16 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
       async run(a, chat, input, signal) {
         const db = chats.open(a), now = writing(db, chat), id = randomUUID(), name = text(input, "repository"), bot = text(input, "bot") ? botCalled(a, chat, text(input, "bot")) : undefined
         const what = text(input, "then"), { asked, group } = ledBy(db, chat, now.created), together = (asked ? undefined : group) ?? now.id
-        const after = input.after === undefined ? [] : namedIn(db, chat, together, input.after)
+        const after = input.after == null ? [] : namedIn(db, chat, together, input.after)
         const led = askedBefore(db, chat, now.created), skills = db.prepare("SELECT p.skill FROM skill_picks p JOIN skills s ON s.id = p.skill AND s.off = 0 JOIN skill_bots b ON b.skill = s.id AND b.bot = ? WHERE p.message IN (SELECT value FROM json_each(?)) GROUP BY p.skill ORDER BY min(p.rowid)").all(bot ?? chats.get(a, chat).bot, JSON.stringify(led)).map((r) => r.skill as string) // what the person picked for this is for the task too, as far as whoever does it has it
         if (name && !places) throw new Refused("You can't work in repositories.")
         // Those that it waits for come with what they have by then.
-        const from = input.changes === undefined ? [] : named(own(db, chat), input.changes, "changes", unknown).map((t) => t.id).filter((t) => !after.includes(t))
+        const from = input.changes == null ? [] : named(own(db, chat), input.changes, "changes", unknown).map((t) => t.id)
         if (from.length && !places) throw new Refused("You can't work in repositories.")
-        const given = from.length ? await places!.changes(a, from, signal) : undefined
-        const repository = name || given ? await places!.get(a, chat, now.id, name || given!.repository.name, signal, bot) : undefined
-        if (given && repository!.id !== given.repository.id) throw new Refused(`Those tasks changed ${given.repository.name}, and not ${repository!.name}. Leave "repository" out, or name that one.`)
+        const given = from.length ? await places!.changes(a, chat, from, after, signal, bot) : undefined
+        // Before one is added for nothing.
+        if (given && name && places!.known(a, name)?.id !== given.repository.id) throw new Refused(`Those tasks changed ${given.repository.name}, and not ${name}. Leave "repository" out, or name that one.`)
+        const repository = given?.repository ?? (name ? await places!.get(a, chat, now.id, name, signal, bot) : undefined)
         tasks.start(a, { id, by: "bot", next: { together, what, repair: !asked, after, anyway: input.anyway === true, hurry: input.hurry === true }, from: chat, title: text(input, "title"), goal: text(input, "goal"), ...(repository ? { repository: repository.id } : {}), ...(given ? { changes: given.changes } : {}), asked: led, skills, outside: markOf(db, now.id) > 0, ...(bot ? { bot } : {}) })
         return { text: `Started: ${codeOf(id)}. The person can open it. ${given ? `${given.say}\n` : ""}What comes of it arrives here by itself, so don't wait for it.${after.length ? " It begins when the others have ended." : ""} You are asked to go on once all of them have ended.`, did: { kind: "task", id } }
       },

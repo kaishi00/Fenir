@@ -19,9 +19,10 @@ const near = `SELECT c.chat, c.branch, c.ended, c.now, c.state = 'there' AS ther
   (SELECT bot FROM chats WHERE id = c.chat) = (SELECT bot FROM chats WHERE id = me.chat) AND t.giver IS (SELECT giver FROM tasks WHERE chat = me.chat) AS own
   FROM copies me JOIN copies c ON c.repository = me.repository AND c.chat <> me.chat JOIN tasks t ON t.chat = c.chat
   WHERE me.chat = ? AND EXISTS (SELECT 1 FROM task_states WHERE chat = t.chat AND state = 'running') ORDER BY t.nr`
-/** Those whose changes a task was given or waited for, and those that these had from others in the same way. */
+/** Those whose changes a task was given or waited for, and those that these had from others in the same way. One that worked elsewhere hands nothing on. */
 const sourcesOf = (db: Db, chat: string) => db.prepare(`WITH RECURSIVE link (chat, of) AS (SELECT chat, of FROM given_changes UNION SELECT chat, of FROM waits WHERE kind = 'start'),
-  source (of) AS (SELECT of FROM link WHERE chat = ? UNION SELECT l.of FROM source s JOIN link l ON l.chat = s.of) SELECT of FROM source WHERE of IS NOT NULL`).all(chat).map((r) => r.of as string)
+  near (chat, of) AS (SELECT l.chat, l.of FROM link l JOIN copies me ON me.chat = l.chat JOIN copies c ON c.chat = l.of AND c.repository = me.repository),
+  source (of) AS (SELECT of FROM near WHERE chat = ? UNION SELECT l.of FROM source s JOIN near l ON l.chat = s.of) SELECT of FROM source`).all(chat).map((r) => r.of as string)
 const givenTo = (db: Db, chat: string) => db.prepare("SELECT of, now FROM given_changes WHERE chat = ? ORDER BY nr").all(chat) as { of: string | null; now: string | null }[]
 /** Every other task of this person that has done something in the same repository. `with`: it belongs together with this one, or this one builds on it. */
 function others(db: Db, chat: string): (Near & { with: boolean })[] {
@@ -140,21 +141,24 @@ export function beforeEnd(db: Db, chat: string, base: string, x: Compared | unde
   })
   return lines.length ? `Before you end:\n${lines.map((l) => `- ${l}`).join("\n")}` : undefined
 }
-/** Who has all of both, each as it is now. The first that did that, since whoever builds on it has it too. `came`: whether that is where it belongs. */
-function bothIn(db: Db, one: string, other: string): { task: string; at: string; came: boolean } | undefined {
-  const all = db.prepare("SELECT a.chat AS task, a.at, c.ended IS NOT NULL AND c.now = a.at AS came FROM taken_changes a JOIN taken_changes b ON b.chat = a.chat JOIN tasks t ON t.chat = a.chat JOIN copies c ON c.chat = a.chat WHERE a.other = ? AND b.other = ? AND t.state IN ('done', 'partly') ORDER BY t.nr").all(one, other) as { task: string; at: string; came: number }[]
-  return all[0] && { task: all[0].task, at: all[0].at, came: all.some((x) => x.came) }
+/** Whether others had all that this one has, when they ended. */
+export const isTaken = (db: Db, chat: string) => db.prepare("SELECT 1 FROM taken_changes WHERE other = ? LIMIT 1").get(chat) !== undefined
+/** Who has all of both, each as it is now: the one that brought that to where it belongs, as `came` says, else the first, since whoever builds on that has it too. `group`: only of those. */
+function bothIn(db: Db, one: string, other: string, group?: string): { task: string; at: string; came: boolean } | undefined {
+  const all = db.prepare("SELECT a.chat AS task, a.at, c.ended IS NOT NULL AND c.now = a.at AS came FROM taken_changes a JOIN taken_changes b ON b.chat = a.chat JOIN tasks t ON t.chat = a.chat JOIN copies c ON c.chat = a.chat WHERE a.other = ?1 AND b.other = ?2 AND t.state IN ('done', 'partly') AND (?3 IS NULL OR t.together = ?3) ORDER BY came DESC, t.nr").all({ 1: one, 2: other, 3: group ?? null }) as { task: string; at: string; came: number }[]
+  return all[0] && { task: all[0].task, at: all[0].at, came: all[0].came === 1 }
 }
 /** Whether it has nothing to do about what doesn't go together between it and another one: a later task did that, or will. */
 const isSettled = (db: Db, chat: string, other: string) => joins(db, chat, other) !== undefined || bothIn(db, chat, other) !== undefined
 type Apart = NonNullable<Extract<Card, { kind: "then" }>["apart"]>
-/** Those of a group that ended with changes which don't go together, for the bot that began them. `by`: who has brought them together since. */
+/** Those of a group that ended with changes which don't go together, for the bot that began them, and those of earlier groups that one of this group brought together. `by`: who has done that since. */
 export const apartIn = (db: Db, group: string): Apart => {
   const some = new Map<string, Apart[number]>()
-  for (const r of db.prepare("SELECT x.chat, x.other, x.files FROM crossings x JOIN tasks a ON a.chat = x.chat JOIN tasks b ON b.chat = x.other WHERE x.file = '' AND a.together = ?1 AND b.together = ?1 AND a.state IN ('done', 'partly') AND b.state IN ('done', 'partly') ORDER BY a.nr, b.nr").all({ 1: group })) {
+  for (const r of db.prepare(`SELECT x.chat, x.other, x.files, a.together IS ?1 AND b.together IS ?1 AS own FROM crossings x JOIN tasks a ON a.chat = x.chat JOIN tasks b ON b.chat = x.other WHERE x.file = '' AND a.state IN ('done', 'partly') AND b.state IN ('done', 'partly')
+    AND ((a.together = ?1 AND b.together = ?1) OR EXISTS (SELECT 1 FROM taken_changes y JOIN taken_changes z ON z.chat = y.chat JOIN tasks t ON t.chat = y.chat WHERE y.other = x.chat AND z.other = x.other AND t.together = ?1)) ORDER BY a.nr, b.nr`).all({ 1: group })) {
     const files = JSON.parse(r.files as string) as string[], tasks = [r.chat as string, r.other as string] as [string, string]
-    const by = bothIn(db, ...tasks)
-    if (files.length) some.set([...tasks].sort().join(), { tasks, files, ...(by ? { by } : {}) })
+    const by = bothIn(db, ...tasks, r.own ? undefined : group)
+    if (files.length && (by || r.own)) some.set([...tasks].sort().join(), { tasks, files, ...(by ? { by } : {}) })
   }
   return [...some.values()]
 }
