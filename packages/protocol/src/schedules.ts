@@ -10,11 +10,11 @@ const places = ["inbox", "chat", "bot-chat", "history"] as const
 /**
  * With it a schedule starts a task each time, called a run, and `words` say what it is to do. `to`: where what came of it goes: Inbox, the chat it was
  * asked for in, the Bot Chat, or only its own history. One that failed or waits for the person is in Inbox whatever this says. `act`: what the bot does
- * with the result. Null: nothing, so no model is asked. `tell`: "news" is only when there is something to tell, and "once" only until there was, which ends it. `model`: null for the one the bot has by then. A plan is only used if it was picked here.
+ * with the result. Null: nothing, so no model is asked. `by`: another bot does that, and may do only what both may. `tell`: "news" is only when there is something to tell, and "once" only until there was, which ends it. `model`: null for the one the bot has by then. A plan is only used if it was picked here.
  * `check`: a command that runs first, without a model. If it prints nothing and ends well, that was all. Otherwise a task starts, which has what it found, and
  * the bot does what `words` say. Without `words` it is only told, and no model is asked. "news" is then also only what isn't as it was the last time.
  */
-export type Job = { title: string; to: (typeof places)[number]; act: string | null; tell: (typeof tells)[number]; model: Choice | null; check?: Check }
+export type Job = { title: string; to: (typeof places)[number]; act: string | null; /** Another bot that does that, in its own Bot Chat, for the one whose task it is. */ by?: string; tell: (typeof tells)[number]; model: Choice | null; /** To change code: each run works there, in a copy of its own that begins with the newest state. */ repository?: string; check?: Check }
 /** `sites`: what it may reach, where it runs in a box. `minutes`: after so many it is stopped. Null: never, it takes as long as it needs. */
 export type Check = { command: string; sites: string[]; minutes: number | null }
 
@@ -57,7 +57,7 @@ export function parseRepeat(x: unknown): Repeat | null {
 export function parseJob(x: unknown): Job | null {
   if (x === null || x === undefined) return null
   const j = object(x, "job"), check = j.check === undefined || j.check === null ? undefined : parseCheck(j.check)
-  return { title: text(j.title, "title"), to: oneOf(j.to ?? "inbox", "to", places), act: j.act === null || j.act === undefined ? null : text(j.act, "act"), tell: oneOf(j.tell ?? (check ? "news" : "always"), "tell", tells), model: j.model === null || j.model === undefined ? null : parseChoice(j.model), ...(check ? { check } : {}) }
+  return { title: text(j.title, "title"), to: oneOf(j.to ?? "inbox", "to", places), act: j.act === null || j.act === undefined ? null : text(j.act, "act"), ...(j.by === null || j.by === undefined ? {} : { by: id(j.by, "by") }), tell: oneOf(j.tell ?? (check ? "news" : "always"), "tell", tells), model: j.model === null || j.model === undefined ? null : parseChoice(j.model), ...(j.repository === null || j.repository === undefined ? {} : { repository: id(j.repository, "repository") }), ...(check ? { check } : {}) }
 }
 function parseCheck(x: unknown): Check {
   const c = object(x, "check"), sites = c.sites === undefined ? [] : list(c.sites, "sites", (s) => text(s, "sites"))

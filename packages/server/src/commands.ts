@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { type Away, Told, type Bot, type Command, type Gap, type Outcome, type Output, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
+import { whoseRights } from "./handing.ts"
 import { refusal } from "./limits.ts"
 import { portionOf } from "./portion.ts"
 import { codeOf, type Long } from "./long/store.ts"
@@ -200,7 +201,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
 
     /** A bot may do less now than when these were asked for, by it or for it. What its computer doesn't have yet doesn't start any more. */
     narrow(a: Access, bot: string, level: Exclude<Bot["commands"], "trusted">): void {
-      const s = server.space(a), ids = s.prepare("SELECT c.id FROM commands c JOIN chats h ON h.id = c.chat WHERE (h.bot = ?1 OR EXISTS (SELECT 1 FROM tasks t WHERE t.chat = h.id AND t.giver = ?1 AND NOT EXISTS (SELECT 1 FROM exceptions x WHERE x.giver = ?1 AND x.doer = h.bot AND x.of = 'commands' AND x.back IS NULL))) AND c.state = 'queued' AND (?2 = 'off' OR c.command ->> 'level' <> 'contained')").all(bot, level).map((r) => r.id as string)
+      const s = server.space(a), ids = s.prepare("SELECT c.id, c.chat FROM commands c JOIN chats h ON h.id = c.chat WHERE c.state = 'queued' AND (? = 'off' OR c.command ->> 'level' <> 'contained')").all(level).filter((r) => whoseRights(s, r.chat as string, "commands").includes(bot)).map((r) => r.id as string)
       transaction(s, () => { for (const id of ids) settle(s, id, { kind: "refused", why: "What its bot may do with commands was changed before this started" }) })
       changed(a.space, ids)
     },

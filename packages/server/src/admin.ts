@@ -45,7 +45,7 @@ export const mayAdminister = (server: Server, a: Access, bot: string): boolean =
 /** Whether it is so in a chat: for its bot, and for the one that it works for, if another handed it the work. Nobody gets more by handing work over. */
 const mayIn = (server: Server, a: Access, chat: string): boolean => {
   const w = worksFor(server.space(a), chat)
-  return w !== undefined && [w.bot, w.giver ?? w.bot].every((bot) => mayAdminister(server, a, bot))
+  return w !== undefined && [w.bot, ...w.givers].every((bot) => mayAdminister(server, a, bot))
 }
 /** Whether this person can allow it to a bot of theirs. */
 export const mayLet = isOwner

@@ -12,10 +12,12 @@ import { quoted } from "../memory/quotes.ts"
 import { readable } from "../memory/readable.ts"
 import { vouches } from "../memory/tools.ts"
 import { askedBefore, askedByPerson, markOf } from "../outside.ts"
+import { worksFor } from "../handing.ts"
 import type { Access, Db } from "../storage.ts"
 import { isPlan, isWake } from "../follows/is.ts"
 import { aimsOf, closest, covers, familyOf, mayLead, stands } from "./follow.ts"
 import { hereZone, isHidden, ownZone, type Change, type Schedules } from "./store.ts"
+import type { Places } from "../code/adding.ts"
 import { namedModel } from "./named.ts"
 import { nextAfter, clockIn, momentInWords, repeatInWords } from "./times.ts"
 
@@ -27,6 +29,9 @@ const whereTo: Record<Job["to"], string> = { inbox: "result to Inbox", chat: "re
 const tells: Record<Job["tell"], string> = { always: "", news: "only when there is something to tell", once: "until there is something to tell, once" }
 /** The same words, whatever their capitals and the spaces between them. */
 const isLike = (one: string, other: string) => { const [x, y] = [one, other].map((t) => t.normalize("NFKC").toLowerCase().replace(/[\s\p{P}]+/gu, " ").trim()); return x === y }
+/** A bot's name. */
+const nameIn = (db: Db, bot: string): string => (db.prepare("SELECT name FROM bots WHERE id = ?").get(bot)?.name ?? "a bot that is deleted") as string
+const repositoryIn = (db: Db, id: string): string => (db.prepare("SELECT name FROM repositories WHERE id = ?").get(id)?.name ?? "that was removed") as string
 const codeOf = (id: string) => `r-${id.slice(0, 8)}`
 
 function text(input: Record<string, unknown>, name: string): string | undefined {
@@ -37,15 +42,28 @@ function text(input: Record<string, unknown>, name: string): string | undefined 
 }
 
 /** `reaches`: whether the person has a device that is told. `models`: those that they can use. */
-export function reminderTool(chats: Chats, schedules: Schedules, reaches: (person: string) => boolean, models: (a: Access) => Promise<Offered[]>, now: () => number = Date.now): Tool {
+export function reminderTool(chats: Chats, schedules: Schedules, reaches: (person: string) => boolean, models: (a: Access) => Promise<Offered[]>, places: Places, now: () => number = Date.now): Tool {
   function find(a: Access, chat: string, code: string | undefined): Schedule {
-    const { bot } = chats.get(a, chat), start = code?.replace(/^r-/, "") ?? "", all = start ? schedules.list(a, true).filter((s) => s.bot === bot && s.id.startsWith(start)) : []
+    const { bot } = chats.get(a, chat), start = code?.replace(/^r-/, "") ?? "", also = actsFor(a, chat), all = start ? schedules.list(a, true).filter((s) => (s.bot === bot || also.includes(s.id)) && s.id.startsWith(start)) : []
     if (all.length !== 1) throw new Refused('There is no such reminder. Use "list" to see them.')
     return all[0]!
   }
+  /** What an answer may see and change of another bot, whose result it acts on: all that the person set that for. */
+  function actsFor(a: Access, chat: string): string[] {
+    const db = chats.open(a), at = db.prepare("SELECT created FROM messages WHERE chat = ? AND state = 'writing'").get(chat)?.created as number | undefined
+    return at === undefined || !worksFor(db, chat)?.givers.length ? [] : aimsOf(db, chat, at).flatMap((x) => familyOf(db, x))
+  }
+  const others = (a: Access, bot: string) => chats.bots(a).filter((b) => b.id !== bot)
+  /** The bot that acts on the result, by its name. Null: the one whose task it is. */
+  function actor(a: Access, bot: string, name: string | undefined): string | null | undefined {
+    if (name === undefined) return undefined
+    const all = chats.bots(a), same = (x: string) => x.normalize("NFC").trim().toLowerCase(), some = all.filter((b) => same(b.name) === same(name))
+    if (some.length !== 1) throw new Refused(some.length ? `Several bots are called "${name}". Ask the person to give one another name.` : `There is no bot called "${name}". There are: ${all.map((b) => b.name).join(", ")}.`)
+    return some[0]!.id === bot ? null : some[0]!.id
+  }
   const line = (db: Db, s: Schedule) => {
     const when = s.next !== null ? momentInWords(s.next, s.zone) : s.state === "proposed" ? `${s.at} (${s.zone})` : ""
-    return `${codeOf(s.id)} ${[isHidden(db, s.id) ? "[removed by the person]" : s.job ? `task "${s.job.title}": ${s.words.length > 300 ? `${s.words.slice(0, 300)}…` : s.words}` : s.words, s.job?.check && !isHidden(db, s.id) && `after ${JSON.stringify(s.job.check.command)}${s.job.check.sites.length ? ` (reaches ${s.job.check.sites.join(", ")})` : ""} found something`, s.job && whereTo[s.job.to], s.job && tells[s.job.tell], s.job?.act && !isHidden(db, s.id) && `then you: ${s.job.act}`, s.job?.model && `with the model ${s.job.model.model}`, when, s.repeat && repeatInWords(s.repeat), s.now && `at work now, since ${momentInWords(s.now.run?.asked ?? s.now.due, s.zone)}`, s.state === "on" ? "" : s.state === "proposed" ? "waits for the person's yes" : s.state].filter(Boolean).join(", ")}`
+    return `${codeOf(s.id)} ${[isHidden(db, s.id) ? "[removed by the person]" : s.job ? `task "${s.job.title}": ${s.words.length > 300 ? `${s.words.slice(0, 300)}…` : s.words}` : s.words, s.job?.check && !isHidden(db, s.id) && `after ${JSON.stringify(s.job.check.command)}${s.job.check.sites.length ? ` (reaches ${s.job.check.sites.join(", ")})` : ""} found something`, s.job?.repository && `in the repository ${repositoryIn(db, s.job.repository)}`, s.job && whereTo[s.job.to], s.job && tells[s.job.tell], s.job?.act && !isHidden(db, s.id) && `then ${s.job.by ? nameIn(db, s.job.by) : "you"}: ${s.job.act}`, s.job?.model && `with the model ${s.job.model.model}`, when, s.repeat && repeatInWords(s.repeat), s.now && `at work now, since ${momentInWords(s.now.run?.asked ?? s.now.due, s.zone)}`, s.state === "on" ? "" : s.state === "proposed" ? "waits for the person's yes" : s.state].filter(Boolean).join(", ")}`
   }
   function checkOf(x: unknown): Check | undefined {
     if (x === undefined || x === null) return undefined
@@ -57,7 +75,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
     return { command, sites: (sites as string[]).map(siteOf), minutes: minutes as number | null }
   }
   /** What the tool was given, as far as it was. `old`: what is changed. `like`: what it goes on with, whose settings it has unless it says otherwise. */
-  function given(db: Db, input: Record<string, unknown>, old?: Schedule, like = old?.job): Change {
+  function given(db: Db, input: Record<string, unknown>, old?: Schedule, like = old?.job, who?: string | null, where?: string | null): Change {
     const named = text(input, "zone"), at = text(input, "at"), minutes = input.in_minutes, missed = text(input, "missed"), said = text(input, "text")
     let job: Job | undefined
     if (input.task !== undefined && input.task !== null) {
@@ -66,7 +84,10 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
       if (title === undefined) throw new Refused('Say in "title" what the task is called.')
       if (to !== "inbox" && to !== "chat" && to !== "bot-chat" && to !== "history") throw new Refused('"to" is inbox, chat, bot-chat or history.')
       if (tell !== "always" && tell !== "news" && tell !== "once") throw new Refused('"tell" is always, news or once.')
-      job = { title, to, act, tell, model: like?.model ?? null, ...(check ? { check } : {}) }
+      const by = who === undefined ? like?.by : who ?? undefined
+      if (by && !act) throw new Refused('Say in "act" what that bot is to do with the result.')
+      const repository = where === undefined ? like?.repository : where
+      job = { title, to, act, tell, model: like?.model ?? null, ...(repository ? { repository } : {}), ...(check ? { check } : {}), ...(by ? { by } : {}) } // in the order in which it is saved
     }
     let repeat: Planned["repeat"] | undefined
     try { repeat = input.repeat === undefined ? undefined : parseRepeat(input.repeat) } catch { throw new Refused('"repeat" isn\'t right. For example {"unit": "week", "every": 2, "days": [2]} for every other Tuesday.') }
@@ -88,19 +109,19 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
     description: "Fenir sends the person a text at a set time, without you. With task, you work on it then instead. Set one only if they ask. For \"in 20 minutes\" use in_minutes. Ask if the day or time isn't clear. Say the day, time and zone that come back.",
     input: {
       type: "object", required: ["do"], properties: {
-        do: { type: "string", enum: ["set", "change", "cancel", "pause", "resume", "list"] }, code: words("Such as r-1a2b3c4d"),
+        do: { type: "string", enum: ["set", "change", "cancel", "pause", "resume", "list"] }, code: { type: "string" },
         text: words("What of, in their language, or all of what to do"), at: words("Local time, the first if it repeats: 2027-01-08T15:00"), in_minutes: { type: "number" },
         repeat: { type: "object", description: "every 2: every other. days: 1 is Monday. nth, with month and a day: 1 to 4, -1 for last. until: last day", properties: { unit: { type: "string", enum: ["minute", "day", "week", "month", "year"] }, every: { type: "integer" }, days: { type: "array", items: { type: "integer" } }, nth: { type: "integer" }, until: { type: "string" } } },
-        task: { type: "object", properties: { title: { type: "string" }, to: { type: "string", enum: ["inbox", "chat", "bot-chat", "history"], description: "Else inbox" }, act: words("If asked: what you do with the result"), model: words("If asked"), tell: { type: "string", enum: ["always", "news", "once"], description: "news: only what is new. once: then end" } } },
-        zone: words("If another place: Asia/Tokyo"), missed: { type: "string", enum: ["once", "skip"], description: "If Fenir was off or still at the last run" },
-        quote: words("Their exact words asking for this"),
+        task: { type: "object", properties: { title: { type: "string" }, to: { type: "string", enum: ["inbox", "chat", "bot-chat", "history"] }, act: words("If asked: what you do with the result"), model: words("If asked"), tell: { type: "string", enum: ["always", "news", "once"], description: "news: only what is new. once: then end" } } },
+        zone: words("If another place: Asia/Tokyo"), missed: { type: "string", enum: ["once", "skip"], description: "If Fenir was off or busy with it" },
+        quote: words("Their exact words for this"),
       },
     },
     as: (a, chat) => (isWake(chats.open(a), chat) ? { description: "Fenir sends the person a text at a set time, without you. With task, you work on it then instead, on your own. Set, change or cancel what helps with something that is due, without asking. For \"in 20 minutes\" use in_minutes. quote isn't needed here." } : {}),
-    async run(a, chat, input) {
+    async run(a, chat, input, signal) {
       const db = chats.open(a), what = text(input, "do"), { bot } = chats.get(a, chat), answer = db.prepare("SELECT id, created FROM messages WHERE chat = ? AND state = 'writing'").get(chat) as { id: string; created: number }
       if (what === "list") {
-        const all = schedules.list(a).filter((s) => s.bot === bot)
+        const also = actsFor(a, chat), all = schedules.list(a).filter((s) => s.bot === bot || also.includes(s.id))
         return { text: all.length ? [...all.slice(0, listed).map((s) => line(db, s)), ...(all.length > listed ? [`And ${all.length - listed} more, which the person sees in Fenir.`] : [])].join("\n") : "There are no reminders." }
       }
       /** Whether the person's own words, since the last answer, ask for something about this. Where something from outside was read, they also have to name it, since a page may want what they never said. Reading alone asks for nothing. */
@@ -125,7 +146,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
       // Several results can have come at once. What is there already belongs to one of them, and what is new to the one that says the most of it.
       const raw = input.task as { title?: unknown } | null | undefined, code = text(input, "code"), one = what === "set" ? undefined : find(a, chat, code)
       const aim = (one && aims.find((x) => familyOf(db, x).includes(one.id))) ?? closest(db, aims, one ? `${one.job?.title ?? ""}\n${one.words}` : `${typeof raw?.title === "string" ? raw.title : ""}\n${text(input, "text") ?? ""}`) ?? aims[0], family = aim && familyOf(db, aim)
-      const alike = (s: Schedule, p: Planned): boolean => !s.job === !p.job && JSON.stringify(s.repeat) === JSON.stringify(p.repeat) && JSON.stringify(s.job?.check) === JSON.stringify(p.job?.check) && ((p.words !== "" && isLike(s.words, p.words)) || (s.job !== null && isLike(s.job.title, p.job!.title)))
+      const alike = (s: Schedule, p: Planned): boolean => !s.job === !p.job && JSON.stringify(s.repeat) === JSON.stringify(p.repeat) && JSON.stringify(s.job?.check) === JSON.stringify(p.job?.check) && s.job?.repository === p.job?.repository && ((p.words !== "" && isLike(s.words, p.words)) || (s.job !== null && isLike(s.job.title, p.job!.title)))
       /** Another one that is set for the same and comes at the same moment, whatever it is called and in which time zone. */
       const twin = (p: Planned, next: number, but?: string, already = (_: Schedule) => false) => schedules.list(a, true).find((s) => s.id !== but && family!.includes(s.id) && ((s.state === "on" && s.next === next) || ((s.state === "on" || s.state === "over") && already(s))) && alike(s, p))
       /** What the person paused, canceled or said no to isn't set for the same moment again by a result. One that comes every few minutes has no moment of its own. */
@@ -148,11 +169,29 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         const read = readable(db), one = db.prepare("SELECT text FROM messages WHERE id = ?"), said = askedBefore(db, chat, answer.created).map((id) => read(id, one.get(id)!.text as string)).join("\n")
         if (aim ? !covers(db, aim, [wants], [], 0.5) : !vouches(said, [wants], 0.5)) throw new Refused("Not done: they didn't name this model, and what you read can't choose one. Leave model out.")
       }
+      /** Whose the schedule is: what follows from another bot's stays with that one, and comes back to this one. */
+      const owner = aim?.schedule === undefined ? bot : schedules.get(a, aim.schedule).bot
+      const named = raw && typeof raw === "object" ? text(raw as Record<string, unknown>, "by") : undefined, by = actor(a, one?.bot ?? owner, named)
+      if (named !== undefined && by !== undefined) {
+        const read = readable(db), one_ = db.prepare("SELECT text FROM messages WHERE id = ?"), is = (one?.job ?? (aim?.schedule === undefined ? undefined : schedules.get(a, aim.schedule).job))?.by ?? null
+        if (by !== is && (aim || (markOf(db, answer.id) > 0 && !vouches(askedBefore(db, chat, answer.created).map((id) => read(id, one_.get(id)!.text as string)).join("\n"), [named], 0.5)))) throw new Refused("Not done: only the person chooses another bot to act on a result, and they didn't name this one here. Leave by out.")
+      }
+      /** Where it changes code. One that Fenir doesn't know yet is added as for a task, and the person asked if they have to be. */
+      const at = raw && typeof raw === "object" ? (raw as Record<string, unknown>).repository : undefined, whose = one?.bot ?? owner, place = at === "" ? null : raw && typeof raw === "object" ? text(raw as Record<string, unknown>, "repository") : undefined
+      if (place && !aim && !(places.all(a, chat) ?? []).some((r) => r.name.toLowerCase() === place.toLowerCase())) mayAsk(`${place}\n${typeof raw?.title === "string" ? raw.title : ""}\n${text(input, "text") ?? ""}`)
+      const where = place ? (await places.get(a, chat, answer.id, place, signal, whose === bot ? undefined : whose)).id : place
+      /** A command that one bot sets up for another has to be one that both may run. Where they may do different things, the person says so. */
+      const needsYes = (whose: string, check: Check): string | undefined => {
+        const needs = schedules.needsYes(a, whose, check, chat)
+        if (whose === bot) return needs
+        if (!schedules.canCheck(a, bot)) throw new Refused("Not done: you may not run commands, so you can't set one up for another bot either.")
+        return needs ?? schedules.needsYes(a, bot, check, chat) ?? (chats.bot(a, whose).commands === chats.bot(a, bot).commands ? undefined : "These two bots may do different things with commands.")
+      }
       const withModel = (job: Job | null | undefined, had: Job | null | undefined, words = ""): void => { if (job && (words || !job.check)) /* a check that only tells uses none */ job.model = picked ?? (had ? job.model : wake ? ofLook() : schedules.setsWith(a, bot, chat)) }
       /** The Bot Chat's or the one for its tasks, as if the person had asked for it there. A plan only if they let the bot use one for what it starts by itself, else the one that it looks with. */
       const ofLook = (): Choice | null => { const home = db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat)!.parent as string, own = schedules.usual(a, bot, home); return own && isPlan(own.account) && db.prepare("SELECT follow_plan FROM bots WHERE id = ?").get(bot)!.follow_plan !== 1 ? chats.modelOf(a, chat) : schedules.setsWith(a, bot, home) }
       if (what === "set") {
-        const from = aim?.schedule === undefined ? undefined : schedules.get(a, aim.schedule), c = given(db, input, undefined, from?.job), where = from?.chat ?? (wake ? db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat)!.parent as string : chat)
+        const from = aim?.schedule === undefined ? undefined : schedules.get(a, aim.schedule), c = given(db, input, undefined, from?.job, by, where), comesTo = from?.chat ?? (wake ? db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat)!.parent as string : chat)
         if (wake && c.job && !(input.task as { to?: unknown }).to) c.job.to = "bot-chat" // that is where it speaks
         if (c.words === undefined && c.job?.check) c.words = "" // it only tells what it found
         withModel(c.job, from?.job, c.words)
@@ -165,22 +204,22 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         const already = (s: Schedule): boolean => { const set = db.prepare("SELECT created FROM schedules WHERE id = ?").get(s.id)!.created as number; return typeof minutes === "number" && begun !== null && set >= begun && s.at === clockIn(minuteFrom(set, minutes), s.zone) }
         /** Another model in the chat meanwhile doesn't make it another task. One that they named does. */
         const unnamed = (job: Job | null) => (picked || !job ? job : { ...job, model: null })
-        const same = schedules.list(a, true).find((s) => s.bot === bot && (s.state === "on" || (s.state === "over" && already(s)) || (s.state === "proposed" && (!family || family.includes(s.id)))) && s.missed === p.missed && s.words === p.words && (s.at === p.at || already(s)) && s.own === (p.repeat !== null && !often && p.zone === null) && (p.zone === null || s.zone === p.zone) && JSON.stringify(s.repeat) === JSON.stringify(p.repeat) && JSON.stringify(unnamed(s.job)) === JSON.stringify(unnamed(p.job)))
+        const same = schedules.list(a, true).find((s) => s.bot === owner && (s.state === "on" || (s.state === "over" && already(s)) || (s.state === "proposed" && (!family || family.includes(s.id)))) && s.missed === p.missed && s.words === p.words && (s.at === p.at || already(s)) && s.own === (p.repeat !== null && !often && p.zone === null) && (p.zone === null || s.zone === p.zone) && JSON.stringify(s.repeat) === JSON.stringify(p.repeat) && JSON.stringify(unnamed(s.job)) === JSON.stringify(unnamed(p.job)))
           ?? (aim && twin(p, schedules.nextOf(a, p).next, undefined, already)) // another result says the same in other words
         if (same && same.state !== "proposed") return { text: `It is set already: ${told(same)}`, did: { kind: "schedule", id: same.id } }
-        const names = p.job ? `${p.job.title}\n${p.words}` : p.words, needs = p.job?.check && JSON.stringify(p.job.check) !== JSON.stringify(from?.job?.check) && schedules.needsYes(a, bot, p.job.check, chat), may = within([names, ...(p.job?.act && p.job.act !== from?.job?.act ? [p.job.act] : [])], p.words ? [p.words] : []), ok = !needs && may
+        const names = p.job ? `${p.job.title}\n${p.words}` : p.words, needs = p.job?.check && JSON.stringify(p.job.check) !== JSON.stringify(from?.job?.check) && needsYes(owner, p.job.check), may = within([names, ...(p.job?.act && p.job.act !== from?.job?.act ? [p.job.act] : [])], p.words ? [p.words] : []), ok = !needs && may
         if (!ok && !aim) mayAsk(names)
         if (aim) { const { next, zone } = schedules.nextOf(a, p); notAgain(p, next, zone); mayLead(db, aim, p.job, next, now(), zone, true) }
-        const s = same ? (ok ? schedules.answer(a, same.id, true, undefined, true) : same) : schedules.set(a, randomUUID(), { ...p, bot, chat: where, byBot: true, proposed: !ok, outside: markOf(db, answer.id) > 0, parent: aim?.schedule, follow: aim?.follow, wake }), here = hereZone(db)
+        const s = same ? (ok ? schedules.answer(a, same.id, true, undefined, true) : same) : schedules.set(a, randomUUID(), { ...p, bot: owner, chat: comesTo, byBot: true, proposed: !ok, outside: markOf(db, answer.id) > 0, parent: aim?.schedule, follow: aim?.follow, wake }), here = hereZone(db)
         const other = s.own && here !== null && here !== s.zone ? ` It goes by the person's own time zone, though their device says ${here} now.` : ""
         return { text: ok ? `Set. ${told(s)}${other}${quiet}${family ? besides(s.id) : ""}` : `${waits} ${told(s)}`, did: { kind: "schedule", id: s.id } }
       }
       const about = (x: Schedule) => `${x.job?.title ?? ""}\n${x.words}`, s = one!, did = { kind: "schedule" as const, id: s.id }
       if (what === "change") {
-        const c = given(db, input, s)
+        const c = given(db, input, s, undefined, by, where)
         withModel(c.job, s.job, c.words ?? s.words)
         if (!Object.keys(c).length) throw new Refused("Say what to change.")
-        const needs = c.job?.check && JSON.stringify(c.job.check) !== JSON.stringify(s.job?.check) && schedules.needsYes(a, bot, c.job.check, chat)
+        const needs = c.job?.check && JSON.stringify(c.job.check) !== JSON.stringify(s.job?.check) && needsYes(s.bot, c.job.check)
         if (aim) {
           if (!family!.includes(s.id)) { within([about(s)]); schedules.propose(a, s.id, "change", c, wake); return { text: waits, did } } // the person set that for itself, so it is theirs to say
           const v = { words: s.words, at: s.at, zone: s.own ? null : s.zone, repeat: s.repeat, missed: s.missed, job: s.job, ...c }
@@ -208,6 +247,10 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
   // Only where its bot can run commands, since every request pays for it.
   const input = tool.input as { properties: { task: { properties: object } } }, { task } = input.properties
   const checks = { type: "object", description: "Runs a command first, without you. No output and code 0: all is well. Else you do the text with what it found, or without text they are told", properties: { command: { type: "string" }, sites: { type: "array", items: { type: "string" } }, minutes: { type: "integer", description: "Stops it then. Only if they want a limit" } } }
-  tool.as = (a, chat) => (schedules.canCheck(a, chats.get(a, chat).bot) ? { input: { ...input, properties: { ...input.properties, task: { ...task, properties: { ...task.properties, check: checks } } } } } : {})
+  const forLook = tool.as!
+  tool.as = (a, chat) => {
+    const { bot } = chats.get(a, chat), can = schedules.canCheck(a, bot), more = others(a, bot)
+    return { ...forLook(a, chat, false), ...(can || more.length ? { input: { ...input, properties: { ...input.properties, task: { ...task, properties: { ...task.properties, ...(can ? { check: checks, repository: words("Only to change code, as for start_task") } : {}), ...(more.length ? { by: words("If asked: another bot") } : {}) } } } } } : {}) }
+  }
   return tool
 }

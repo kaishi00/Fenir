@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto"
 import type { Bot, Did } from "@fenir/protocol"
 import { addDid, nextN, showAgain, titleFor, touch, type Chats } from "./chats.ts"
-import { whoseRights, worksFor } from "./handing.ts"
+import { giversOf, whoseRights, worksFor } from "./handing.ts"
 import { unread } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 import type { Tasks } from "./tasks.ts"
@@ -58,7 +58,9 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     ...(r.later === null ? {} : whatOf(r, JSON.parse(r.later) as Later)), answer: r.answer ?? (isOpen(a, r) ? "open" : "withdrawn"),
   })
   /** The bot that the work is for, if that is another one: a yes for good is then for these two alone. */
-  const giverOf = (db: Db, r: Row): { giver?: string } => { const giver = r.of === "resume" || r.of === "doubt" || r.of === "at-browser" || r.of === "access" ? null : worksFor(db, r.chat)?.giver; return giver ? { giver } : {} }
+  const giverOf = (db: Db, r: Row): { giver?: string } => { const [giver] = r.of === "resume" || r.of === "doubt" || r.of === "at-browser" || r.of === "access" ? [] : r.of === "browser" ? [r.value] : giversOf(db, r.message); return giver ? { giver } : {} }
+  /** Whether its chat still works for those that it did when this was asked, whose rights count for what is done now. */
+  const forAs = (db: Db, r: Row): boolean => { const then = giversOf(db, r.message), now = worksFor(db, r.chat)?.givers ?? []; return then.length === now.length && then.every((g) => now.includes(g)) }
   const each = (of: Shown["of"], value: string) => (of === "site" ? value.split(" ") : [value])
   chats.showsDid("approval", (a, id) => { const r = find(chats.open(a), id); return r && shown(a, r) })
 
@@ -68,13 +70,13 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     return rest.reduce((all, x) => (all && x ? (x === "chat" ? x : all) : undefined), first)
   }
   function one(a: Access, chat: string, of: Shown["of"], value: string, target: string | null): "chat" | "always" | undefined {
-    const db = chats.open(a), has = db.prepare("SELECT 1 FROM allowed WHERE bot = ? AND of = ? AND value = ? AND target IS ? AND chat IS ? AND giver IS ?"), { bot: own, giver = null } = worksFor(db, chat) ?? {}
-    if (own && giver && has.get(own, of, value, target, null, giver)) return "always"
-    if (of === "browser") return own && whoseRights(db, chat, of).length === 1 ? "always" : undefined
+    const db = chats.open(a), has = db.prepare("SELECT 1 FROM allowed WHERE bot = ? AND of = ? AND value = ? AND target IS ? AND chat IS ? AND giver IS ?"), { bot: own, givers = [], once = false } = worksFor(db, chat) ?? {}
+    if (of === "browser") return own && (whoseRights(db, chat, of).length === 1 || has.get(own, of, value, target, null, value)) ? "always" : undefined // `value` is the bot that it is for
+    if (own && givers.length && givers.every((giver) => has.get(own, of, value, target, null, giver))) return "always"
     // For work that another bot handed over, each of the two that would have to ask needs its own, unless the person said it for both.
     const needs = whoseRights(db, chat, "commands").filter((bot) => { const now = level(a, chats.bot(a, bot).commands); return of === "command" ? now === "ask" : of === "site" ? now === "contained" : bot === own })
     if (own && (needs.length ? needs : [own]).every((bot) => has.get(bot, of, value, target, null, null))) return "always"
-    return own && has.get(own, of, value, target, chat, null) ? "chat" : undefined
+    return own && !once && has.get(own, of, value, target, chat, null) ? "chat" : undefined // what was said for its own work there isn't for another bot's
   }
 
   /** What it may do is part of what the apps show of a bot. */
@@ -87,13 +89,13 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     const said: Said = r.goes && (answered === "chat" || answered === "always") ? "once" : answered
     db.prepare("UPDATE approvals SET answer = ?, at = ? WHERE id = ?").run(said, now(), id)
     if (said === "chat" || said === "always") {
-      const giver = said === "always" ? giverOf(db, r).giver ?? null : null
-      for (const v of each(r.of, r.value)) db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, target, title, at, giver) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, v, r.target, r.title, now(), giver)
+      const givers = said !== "always" || !giverOf(db, r).giver ? [null] : r.of === "browser" ? [r.value] : giversOf(db, r.message)
+      for (const giver of givers) for (const v of each(r.of, r.value)) db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, target, title, at, giver) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, v, r.target, r.title, now(), giver)
       news(db, r.bot)
     }
     unread(db, r.message, false, now())
     showAgain(db, id)
-    const does = w ? undefined : late.get(r.of), after = does?.(a, db, r, said)
+    const does = w ? undefined : late.get(r.of), after = forAs(db, r) ? does?.(a, db, r, said) : undefined
     if (does && !after) db.prepare("UPDATE approvals SET answer = 'withdrawn' WHERE id = ?").run(id)
     emptyAnswered(db, id)
     return () => {
@@ -126,7 +128,8 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     /** What does it when the answer that asked is gone. */
     late: (of: Shown["of"], f: (a: Access, db: Db, r: Row, said: Said) => (() => void) | undefined): void => { late.set(of, f) },
     /** Waits for the person, without an end unless `mostMs` says so. `waits` hears when that begins, and when it is over. */
-    async ask(a: Access, chat: string, message: string, q: Question, signal: AbortSignal, o: { mostMs?: number; waits?: (on: boolean) => void } = {}): Promise<Said> {
+    async ask(a: Access, chat: string, message: string, asked: Question, signal: AbortSignal, o: { mostMs?: number; waits?: (on: boolean) => void } = {}): Promise<Said> {
+      const q = worksFor(chats.open(a), chat)?.once ? { ...asked, may: asked.may.filter((m) => m !== "chat") } : asked // the next answer there is its own bot's again
       const before = allowed(a, chat, q.of, q.value, q.target)
       if (before) return before
       signal.throwIfAborted()
@@ -173,7 +176,7 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     /** What a bot asked about something that the person just decided anew, and what another one asked for its work. */
     withdrawOf(a: Access, bot: string, kinds: Shown["of"][]): void {
       const db = chats.open(a)
-      for (const r of open(db)) if (kinds.includes(r.of) && (r.bot === bot || worksFor(db, r.chat)?.giver === bot)) settle(a, r.id, "withdrawn")
+      for (const r of open(db)) if (kinds.includes(r.of) && (r.bot === bot || giversOf(db, r.message).includes(bot))) settle(a, r.id, "withdrawn")
     },
     /** An exception was made between two bots, so nobody waits for a yes to the same. */
     allowedNow(a: Access): void {

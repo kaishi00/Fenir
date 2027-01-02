@@ -186,7 +186,7 @@ export type Long = { kind: "long"; schedule: string }
 /** What the command of a scheduled task found, before a bot was asked. `code`: what it ended with, null if it didn't end by itself. The words are from outside, whoever wrote the command. */
 export type Found = { kind: "found"; command: string; code: number | null }
 /** A scheduled task has ended, and its bot acts on what came of it, as `act` says. `schedule`: null once that is gone. `for`: the bot that did the run, by which the answer's rights go. The server says so, never the report. */
-export type Resulted = { kind: "result"; schedule: string | null; for: string; act: string } & Came
+export type Resulted = { kind: "result"; schedule: string | null; for: string; /** Another bot that acts on it, for that one. */ by?: string; act: string } & Came
 /** A reminder came. `schedule`: null once that is gone. `due`: when it was meant for, on a clock in `zone`. `more` and `done`: see Coming. `again`: it had been put off. */
 export type Reminded = { kind: "reminder"; schedule: string | null; due: number; zone: string; more: number; done: number | null; again: boolean }
 /** Two tasks whose changes don't go together. `by`: the one that has all of both since, as of its commit `at`, and whether that `came` to where it belongs. */
@@ -514,7 +514,7 @@ function parseCard(x: unknown): Card | null {
     case "finding": return { kind: c.kind, task: id(c.task, "task"), title: text(c.title, "title") }
     case "question": return { kind: c.kind, task: id(c.task, "task"), title: text(c.title, "title"), ...(c.reads === true ? { reads: true } : {}) }
     case "answer": return { kind: c.kind, task: c.task === null ? null : id(c.task, "task"), title: text(c.title, "title"), ...(c.wrong === true ? { wrong: true } : {}) }
-    case "result": return { kind: c.kind, ...parseCame(c), schedule: c.schedule === null ? null : id(c.schedule, "schedule"), for: id(c.for, "for"), act: text(c.act, "act") }
+    case "result": return { kind: c.kind, ...parseCame(c), schedule: c.schedule === null ? null : id(c.schedule, "schedule"), for: id(c.for, "for"), ...(c.by === undefined || c.by === null ? {} : { by: id(c.by, "by") }), act: text(c.act, "act") }
     case "found": return { kind: c.kind, command: text(c.command, "command"), code: c.code === null ? null : integer(c.code, "code", -Number.MAX_SAFE_INTEGER) }
     case "long": return { kind: c.kind, schedule: id(c.schedule, "schedule") }
     case "event": return { kind: c.kind, what: text(c.what, "what"), how: oneOf(c.how, "how", eventHows), ...(c.whole === undefined ? {} : { whole: ((w) => ({ id: id(w.id), size: integer(w.size, "size") }))(object(c.whole, "whole")) }) }

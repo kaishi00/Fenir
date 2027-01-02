@@ -272,10 +272,12 @@ So by the rule above:
 - Only bots of the same person. Another person's bot reads like one that doesn't exist.
 - `removeBot` in `chats.ts` settles what others waited for in that bot's tasks, and deletes the tasks that it had handed to others.
 
-**Left for later:** the same rule for a single answer that works for another bot, for example on what a scheduled run found. `worksFor` says which bot that is, and then also reads `for` on the card that woke the answer. It comes with scheduled tasks, which make those cards. An exception for one repository comes with coding.
+- **The same counts for a single answer** that acts on what another bot's scheduled task came to, see stage-4-schedules.md. `works_for` says for whom an answer or a task is beside `giver`.
+
+**Left for later:** an exception for one repository comes with coding.
 
 - [x] For each right there is: only the first has it, only the second, both, neither, with an exception, after it was taken back while a call waits for an approval, and through a helper.
-- [ ] The same for a single answer, and then for the answer after it, which the person began.
+- [x] The same for a single answer, and then for the answer after it, which the person began.
 - [x] Text from outside that asks for an exception: nothing changes, since no tool makes one.
 - [x] The second bot is deleted while a task of the first waits for its work: that ends or goes on as with any other task that was deleted.
 - [x] A file given to a task of the second bot can't be read in that bot's other chats.

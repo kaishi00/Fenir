@@ -71,11 +71,12 @@ function said(d: Done & { skipped?: true }, files: string[] = []): { text: strin
 
 /** Before a bot works for another one in its own browser, where it is signed in and the other isn't, the person is asked, once for the two. Gives whether it may. */
 async function askPair(chats: Chats, ask: AskPerson, a: Access, chat: string, signal: AbortSignal): Promise<boolean> {
-  const db = chats.open(a), [own, giver] = whoseRights(db, chat, "browser")
-  if (!own || !giver) return true
-  const { name } = chats.bot(a, own), other = chats.bot(a, giver).name
-  const may = async () => ["always", "once"].includes(await ask(a, chat, writingIn(db, chat), { of: "browser", value: giver, title: `${name} wants to use its own browser for work that ${other} gave it. ${name} may be signed in to sites there that ${other} isn’t.`, may: ["always"] }, signal))
-  return await may() && await may() // it can have waited for its turn since, and the person can have taken their yes back
+  const db = chats.open(a), [own, ...givers] = whoseRights(db, chat, "browser")
+  if (!own || !givers.length) return true
+  const { name } = chats.bot(a, own)
+  const may = async (giver: string, other = chats.bot(a, giver).name) => ["always", "once"].includes(await ask(a, chat, writingIn(db, chat), { of: "browser", value: giver, title: `${name} wants to use its own browser for work that ${other} gave it. ${name} may be signed in to sites there that ${other} isn’t.`, may: ["always"] }, signal))
+  for (const giver of [...givers, ...givers]) if (!await may(giver)) return false // it can have waited for its turn since, and the person can have taken their yes back
+  return true
 }
 
 /** `kept`: comes later, since that needs what needs the tools. */

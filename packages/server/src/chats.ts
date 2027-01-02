@@ -219,6 +219,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
 
     /** The oldest first. */
     bots: (a: Access): Bot[] => allBots(open(a)).map(botOf),
+    hasBot: (a: Access, bot: string): boolean => open(a).prepare("SELECT 1 FROM bots WHERE id = ?").get(bot) !== undefined,
     bot: (a: Access, bot: string): Bot => botOf(findBot(open(a), bot)),
     /** Without a model it gets the one that their first bot has. If there is one with this ID already, it stays as it is. */
     makeBot(a: Access, id: string, o: About & { name: string }): Bot {
@@ -257,7 +258,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
     /** Whether there is a message with this ID. */
     has: (a: Access, message: string): boolean => open(a).prepare("SELECT 1 FROM messages WHERE id = ?").get(message) !== undefined,
     /** Whether it used a browser once, or another one may have for what it handed over. */
-    browsed: (a: Access, bot: string): boolean => findBot(open(a), bot).browsed === 1 || open(a).prepare("SELECT 1 FROM tasks t JOIN chats c ON c.id = t.chat JOIN bots b ON b.id = c.bot WHERE t.giver = ? AND b.browsed = 1 LIMIT 1").get(bot) !== undefined,
+    browsed: (a: Access, bot: string): boolean => findBot(open(a), bot).browsed === 1 || open(a).prepare("SELECT 1 FROM tasks t JOIN chats c ON c.id = t.chat JOIN bots b ON b.id = c.bot WHERE t.giver = ?1 AND b.browsed = 1 UNION ALL SELECT 1 FROM works_for w LEFT JOIN messages m ON m.id = w.message JOIN chats c ON c.id = coalesce(w.chat, m.chat) JOIN bots b ON b.id = c.bot WHERE w.giver = ?1 AND b.browsed = 1 LIMIT 1").get({ 1: bot }) !== undefined,
     /** Without `picture`, it has its face again. Its bytes come in one piece, since both are small. */
     pictureBot(a: Access, bot: string, id: string, picture?: { still: Buffer; moving: Buffer | null; color: string | null }): Bot {
       const db = open(a)

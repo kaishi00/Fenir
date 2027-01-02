@@ -1,0 +1,115 @@
+// Scheduled tasks that change code: each run works in a copy of its own, from the newest state.
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
+import { describe, test, type TestContext } from "node:test"
+import { parseSchedules, type Schedule } from "@fenir/protocol"
+import { until } from "../../runner/test/helpers.ts"
+import { model } from "./app.ts"
+import { g, home, type Step } from "./coding.ts"
+
+async function setup(t: TestContext, o: Parameters<typeof home>[1] = {}) {
+  const h = await home(t, o), { a, ana, chat } = h, bot = (await a.bots(ana))[0]!, id = randomUUID()
+  await h.add()
+  await a.ok(ana, "PATCH", `/v1/bots/${bot.id}`, { model })
+  await a.ok(ana, "PUT", "/v1/zone", { zone: "UTC" })
+  const all = async (): Promise<Schedule[]> => parseSchedules(await a.ok(ana, "GET", "/v1/schedules?all=true")).schedules
+  const runs = async (of = id) => (await a.ok(ana, "GET", `/v1/schedules/${of}`)).comings.map((c: { run: { task: string; how: string | null } }) => c.run) as { task: string; how: string | null }[]
+  return {
+    ...h, bot, id, all, runs,
+    set: (job: object = {}) => a.call(ana, "POST", "/v1/schedules", { id, bot: bot.id, chat, words: "Say which tea is missing from the list", at: "2030-01-05T07:00", repeat: { unit: "day", every: 1 }, job: { title: "Tidy the tea", repository: h.repository, ...job } }),
+    /** Does it now, and gives its task once that is over. */
+    now: async (...calls: Step[]): Promise<string> => {
+      h.steps.push(...calls)
+      await a.ok(ana, "POST", `/v1/schedules/${id}/turn`, { what: "try" })
+      await until("the run's end", async () => (await runs())[0]!.how !== null)
+      return (await runs())[0]!.task
+    },
+  }
+}
+
+describe("scheduled tasks that change code", { tags: ["schedule.code"] }, () => {
+  test("each run has a copy and a branch of its own, which begins with the newest state", async (t) => {
+    const h = await setup(t)
+    assert.equal((await h.set()).status, 200)
+    const one = await h.now({ name: "read_file", input: { path: "tea.txt" } })
+    assert.match(h.results(one).join(), /two/)
+    fs.writeFileSync(path.join(h.dir, "tea.txt"), "three\n")
+    g(h.dir, "commit", "-qam", "Three")
+    const two = await h.now({ name: "read_file", input: { path: "tea.txt" } }), [a, b] = [await h.of(one), await h.of(two)]
+    assert.match(h.results(two).join(), /three/)
+    assert.deepEqual([a.code?.repository, b.code?.repository, a.code?.branch === b.code?.branch], [h.repository, h.repository, false])
+  })
+
+  test("once the repository is removed, or its bot may run no commands, a run fails and says why, without asking a model", async (t) => {
+    const h = await setup(t)
+    await h.set()
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { commands: "off" })
+    const asked = h.a.ai.asked.length, first = await h.now()
+    assert.match(JSON.stringify(await h.a.messages(h.ana, first)), /may not run commands\. So nothing was done/)
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { commands: "contained" })
+    await h.a.ok(h.ana, "DELETE", `/v1/repositories/${h.repository}`)
+    const second = await h.now()
+    assert.match(JSON.stringify(await h.a.messages(h.ana, second)), /was removed from Fenir\. So nothing was done/)
+    assert.deepEqual([(await h.runs()).map((r) => r.how), h.a.ai.asked.length], [["failed", "failed"], asked])
+    assert.equal((await h.a.ok(h.ana, "GET", "/v1/inbox")).runs.length, 2)
+  })
+
+  test("a bot without commands, and a repository that isn't there, are refused", async (t) => {
+    const h = await setup(t)
+    assert.match(JSON.stringify((await h.set({ repository: randomUUID() })).body), /removed from Fenir/)
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { commands: "off" })
+    assert.match(JSON.stringify((await h.set()).body), /may not run commands/)
+    assert.deepEqual(await h.all(), [])
+  })
+
+  test("an older app takes the repository away only if it says so", async (t) => {
+    const h = await setup(t)
+    await h.set()
+    const change = async (job: object) => (await h.a.ok(h.ana, "PATCH", `/v1/schedules/${h.id}`, { job: { title: "Tea", ...job } })).schedule.job.repository
+    assert.deepEqual([await change({}), await change({ repository: null })], [h.repository, undefined])
+  })
+
+  test("a bot sets one by the repository's name, twice is one, and another repository that the person named is added", async (t) => {
+    const h = await setup(t), { a, ana, chat } = h, task = (repository: string) => ({ name: "reminder", input: { do: "set", at: "2030-01-05T07:00", repeat: { unit: "week" }, text: "Update what the kitchen needs", quote: "each week update what the kitchen needs", task: { title: "Kitchen updates", repository } } })
+    const say = async (words: string, ...calls: object[]) => { a.ai.next.push(...calls.map((c) => [c] as never)); await a.send(ana, chat, words); await a.answered(ana, chat) }
+    await say("Please each week update what the kitchen needs", task("Kitchen"))
+    await say("And once more: each week update what the kitchen needs", task("kitchen"))
+    const [s, ...more] = await h.all()
+    assert.deepEqual([s!.state, s!.job!.repository, more.length], ["on", h.repository, 0])
+    assert.match(JSON.stringify(a.ai.asked.at(-1)!.messages), /It is set already: .*in the repository kitchen/)
+    const garden = path.join(path.dirname(h.dir), "garden")
+    fs.mkdirSync(garden)
+    g(garden, "init", "-q", "-b", "main"); g(garden, "commit", "-q", "--allow-empty", "-m", "Begin")
+    await say(`Please each week update what the kitchen needs, in ${garden}`, task(garden))
+    const added = (await a.ok(ana, "GET", "/v1/repositories")).repositories.find((r: { name: string }) => r.name === "garden")
+    assert.deepEqual((await h.all()).map((x) => x.job!.repository).sort(), [h.repository, added.id].sort())
+  })
+
+  test("what its bot sets to follow up on a result works in the same repository", async (t) => {
+    const h = await setup(t), { a, ana } = h
+    await h.set({ act: "Look again later if the list still misses a tea" })
+    const before = (await a.messages(ana, h.bot.chat)).length
+    const { ask } = a.ai
+    let did = false
+    a.ai.ask = async (r) => {
+      if (did || r.system.includes("# The task") || !r.tools.some((x) => x.name === "reminder")) return ask(r)
+      did = true
+      return { text: "", calls: [{ id: "f1", name: "reminder", input: { do: "set", at: "2030-01-08T09:00", text: "Say which tea is still missing from the list", task: { title: "Tidy the tea again" } } }], tokens: { input: 20, output: 5, cached: 0 }, cut: false, kept: "{}" }
+    }
+    await h.now()
+    await until("the bot's answer", async () => { const all = await a.messages(ana, h.bot.chat), last = all.at(-1); return all.length > before && last?.from === "model" && last.state === "done" })
+    const [next, ...more] = (await h.all()).filter((s) => s.id !== h.id)
+    assert.deepEqual([next?.job?.repository, next?.state, more.length], [h.repository, "on", 0])
+  })
+
+  test("with a check first, a copy is only made when that found something", async (t) => {
+    const h = await setup(t, { level: "trusted" })
+    await h.set({ check: { command: "echo old tea", sites: [], minutes: null } })
+    const found = await h.now({ name: "read_file", input: { path: "tea.txt" } })
+    assert.match(h.results(found).join(), /two/)
+    await h.a.ok(h.ana, "PATCH", `/v1/schedules/${h.id}`, { job: { title: "Tea", check: { command: "true", sites: [], minutes: null } } })
+    assert.equal(await h.now(), null)
+  })
+})

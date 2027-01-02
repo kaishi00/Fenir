@@ -3,6 +3,7 @@
 // Nothing here receives anything or asks anyone: that is in store.ts. All of it is in the caller's transaction.
 import type { Card } from "@fenir/protocol"
 import { fenirSays, touch } from "../chats.ts"
+import { gives, giversOf } from "../handing.ts"
 import type { Db } from "../storage.ts"
 
 /** `kind` and `about`: what has to happen and to what, in lower case, as github.ts says it. `words`: that are all in it, for a source that Fenir knows nothing of. `what`: how the person and the bot are told of it. */
@@ -29,13 +30,14 @@ export const firstSince = (db: Db, chat: string, then: number, message: string):
 const atRest = "SELECT 1 FROM tasks WHERE chat = ? AND state = 'waiting' AND why = 'event'"
 /** A wait is over. False if it was before. `event`: the number of the one that ended it, if one did. `silent`: whoever asks gets to know it otherwise. */
 export function endWait(db: Db, id: string, how: How, o: { now: number; event?: number; text?: string; whole?: { id: string; size: number } | undefined; silent?: true }): boolean {
-  const w = db.prepare("UPDATE event_waits SET over = ?, how = ?, seen = coalesce(?, (SELECT max(nr) FROM events), 0) WHERE id = ? AND over IS NULL RETURNING chat, what").get(o.now, how, o.event ?? null, id) as { chat: string; what: string } | undefined
+  const w = db.prepare("UPDATE event_waits SET over = ?, how = ?, seen = coalesce(?, (SELECT max(nr) FROM events), 0) WHERE id = ? AND over IS NULL RETURNING chat, what, message").get(o.now, how, o.event ?? null, id) as { chat: string; what: string; message: string | null } | undefined
   if (!w) return false
   touch(db, w.chat)
   if (o.silent) return true
   // One that works reads it before its next request. Only one that sleeps because of this still has to be woken for it.
   if (db.prepare(atRest).get(w.chat)) db.prepare("UPDATE event_waits SET heard = 0 WHERE id = ?").run(id)
-  fenirSays(db, w.chat, { kind: "event", what: w.what, how, ...(o.whole ? { whole: o.whole } : {}) } satisfies Card, { now: o.now, text: o.text ?? "", wakes: true, outside: o.text !== undefined })
+  const { id: card } = fenirSays(db, w.chat, { kind: "event", what: w.what, how, ...(o.whole ? { whole: o.whole } : {}) } satisfies Card, { now: o.now, text: o.text ?? "", wakes: true, outside: o.text !== undefined })
+  if (w.message !== null && !db.prepare("SELECT 1 FROM tasks WHERE chat = ?").get(w.chat)) for (const giver of giversOf(db, w.message)) gives(db, card, giver) // what was begun for another bot goes on for it
   return true
 }
 /** Lets go of what was in the events that nobody can begin to wait for any more, since all that is at work began later, and says whether any is left. A chat that was just asked to go on is at work too. */

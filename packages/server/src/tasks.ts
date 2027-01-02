@@ -19,7 +19,7 @@ import { NotFound, transaction, type Access, type Db, type Server } from "./stor
 import { aboutFinished, answer, answerRead, ask, askAgain, endedAnswer, hasToRead, leaveUnread, named, peersOf, readUnread, reportOf, tell, titled } from "./between.ts"
 import { madeIn, waitsForFiles } from "./kept/rows.ts"
 import { handOn } from "./kept/told.ts"
-import { handFiles, handText, worksFor } from "./handing.ts"
+import { handFiles, handText, taskFor, worksFor } from "./handing.ts"
 import { beganToWait, dropWaits, endWait, toWake, waitsIn, woken } from "./events/waits.ts"
 import { nameTo, unreadable } from "./long/store.ts"
 import { came, stuck } from "./loops.ts"
@@ -61,7 +61,7 @@ export const endTool = "end_task"
 export type End = { state: State; text: string; problem?: string | undefined; until?: number | undefined; wait?: true; pause?: Pause | undefined; said?: Said | undefined; canSay?: boolean; /** It wanted a tool instead of its last words. */ stray?: true; /** What went wrong can go by itself. `until`: when it does, if anybody said. */ passes?: { until: number | undefined } }
 /** What a task has in its repository, by commit. `now`: null if that is nothing of its own. */
 export type Given = { of: string; now: string | null }
-export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; repository?: string | undefined; /** For a helper: what its task's copy is now. */ at?: string; /** Those whose changes it begins with, each as it is at this moment. */ changes?: Given[]; next?: Next | undefined; by?: Step["by"]; model?: Choice | null; helper?: true; /** Those that it is to work with from the start. */ skills?: string[]; bot?: string | undefined; /** Fenir wrote it, so it can be longer. */ long?: true }
+export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; repository?: string | undefined; /** For a helper: what its task's copy is now. */ at?: string; /** Those whose changes it begins with, each as it is at this moment. */ changes?: Given[]; next?: Next | undefined; by?: Step["by"]; model?: Choice | null; helper?: true; /** Those that it is to work with from the start. */ skills?: string[]; bot?: string | undefined; /** Bots whose rights count in it too. */ works?: string[]; /** Fenir wrote it, so it can be longer. */ long?: true }
 /** What came of a run of a scheduled task, or what it waits for. `message`: its last words, if it is that which says so. */
 /**
  * Tasks that a bot began by itself, to look at what is due, see follows/wakes.ts. They run beside the others, and what they come to is their own. All of it in the caller's transaction.
@@ -469,7 +469,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     const lead = rowOf(db, o.from)
     if (lead && !o.helper) throw new Refused("A task can't start another one.")
     if (lead && helps(db, o.from)) throw new Refused("A helper can't start another one.")
-    const bot = o.bot ?? from.bot, giver = lead ? worksFor(db, o.from)!.giver : bot === from.bot ? null : from.bot
+    const bot = o.bot ?? from.bot, giver = lead ? db.prepare("SELECT giver FROM tasks WHERE chat = ?").get(o.from)!.giver as string | null : bot === from.bot ? null : from.bot, rest = worksFor(db, o.from)!.givers.filter((g) => g !== giver)
+    if (giver && !lead && rest.length) throw new Refused("This is work for another bot already, so it can't be handed on. Start a task of your own for it.")
     if (!db.prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) throw new NotFound()
     const own = o.model ?? (lead ? null : modelFor(a, bot)) ?? (bot === from.bot ? choiceOf(from) : null) // a helper goes on with its task's, and another bot with its own
     if (o.model === undefined && !own && !(bot === from.bot ? chats.modelOf(a, o.from) : chats.bot(a, bot).model)) throw new Refused("Choose a model first.") // one of a schedule is there in any case, and says what it lacks
@@ -487,6 +488,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       && db.prepare("SELECT 1 FROM tasks WHERE together = ? LIMIT 1").get(o.next.together)) limitAll(db, o.next.together, limits.together, false)
     const after = [...new Set(o.next?.after ?? [])]
     db.prepare("INSERT INTO tasks (chat, asked, state, why, most, own, began, together, hurry, giver) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, JSON.stringify(o.asked ?? [said]), after.length ? "waiting" : "queued", after.length ? "others" : null, most, Number(o.most !== undefined), created, o.next?.together ?? (lead ? db.prepare("SELECT together FROM tasks WHERE chat = ?").get(o.from)!.together! : null), Number(o.next?.hurry ?? false), giver)
+    taskFor(db, o.id, [...rest, ...(o.works ?? [])]) // also what an answer starts that acts on what came of another bot's scheduled task
     nameTo(db, o.from, o.id, [goal, ...db.prepare("SELECT text FROM messages WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify(o.asked ?? [])).map((m) => m.text as string)].join("\n")) // it gets their words too
     // The files with what the person said last, and what a helper's task was given itself.
     handText(db, o.id, db.prepare("SELECT l.id FROM message_files x JOIN long l ON l.file = x.file AND l.bot = ?1 AND l.whole = 1 WHERE x.message IN (SELECT value FROM json_each(?2)) UNION SELECT long FROM handed WHERE chat = ?3").all({ 1: from.bot, 2: JSON.stringify(o.asked ?? []), 3: lead ? o.from : null }).map((r) => r.id as string))
@@ -502,7 +504,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     /** In the caller's transaction: it can't begin with its model, and says why. */
     hold(db: Db, chat: string, problem: string): void { waits(db, chat, "model", { problem }) },
     /** In the caller's transaction: it is over without a model. `message`: what says so in its chat. */
-    ends(db: Db, chat: string, state: "done" | "failed", text: string, message: string): void { put(db, chat, state); report(db, chat, text, false, message) },
+    ends(db: Db, chat: string, state: "done" | "failed", text: string, message?: string): void { put(db, chat, state); report(db, chat, text, false, message) },
     /** `then`: called for a person once that is saved. */
     delivers(f: typeof deliver, then: typeof afterwards): void { deliver = f; afterwards = then },
     /** Those that a bot begins by itself. */
