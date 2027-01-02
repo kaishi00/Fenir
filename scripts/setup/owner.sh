@@ -5,7 +5,7 @@ runs_as=$(sed -n -e 's/^User=//p' -e 's/.*<key>UserName<\/key><string>\(.*\)<\/s
 # Where there is only root, as on many rented servers, server.sh made an account for the owner's bots, and wrote down which
 # one it is. Another one of that name isn't ours.
 ours=/etc/fenir-owner made=
-which_owner() { [ -d /home/fenir-owner ] && echo "$(id -u fenir-owner) $(TZ=UTC0 stat -c '%i %w' /home/fenir-owner)"; }
+which_owner() { its=$(getent passwd fenir-owner | cut -d: -f3,6) && [ -d "${its#*:}" ] && echo "$its $(TZ=UTC0 stat -c '%i %w' "${its#*:}")"; }
 if [ -f "$ours" ] && id -u fenir-owner >/dev/null 2>&1 && [ "$(cat "$ours")" = "$(which_owner)" ]; then made=fenir-owner; fi
 if [ -z "$owner" ] || [ "$owner" = root ]; then owner=$made; fi
 if [ -n "$runs_as" ] && id -u "$runs_as" >/dev/null 2>&1; then owner=$runs_as; fi
