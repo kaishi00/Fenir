@@ -650,6 +650,9 @@ describe("what a copy begins from", { tags: ["code.newest"], skip: windows && "t
     const next = await h.run({ do: "make", chat: "t2", nr: 1, branch: "fenir/t2", begin: "new", from: [{ chat: "t1", branch: "fenir/t1" }] })
     assert.ok(next.head && next.older)
     assert.ok(has(h, "t2", "one.txt"))
+    // One that was only given what that one had once is as new as any other, so someone has to say so first.
+    const at = (await h.run({ do: "save", chat: "t1" })).now as string, given = (more: object = {}) => h.run({ do: "make", chat: "t3", nr: 1, branch: "fenir/t3", begin: "new", from: [{ chat: "t1", branch: "fenir/t1", at, newest: true }], ...more })
+    assert.deepEqual([(await given()).head, (await given({ older: true })).head !== undefined, has(h, "t3", "one.txt")], [undefined, true, true])
   })
 
   test("what an address had before counts only once someone says so", async (t) => {

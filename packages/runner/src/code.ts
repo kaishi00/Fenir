@@ -228,7 +228,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
 
   /** `branch`: what is to be merged for it, if that isn't what its name says. `gone`: the state of it that was asked for isn't there any more. */
   type Begun = { chat: string | null; files: string[]; branch?: string; gone?: true }
-  /** What a new copy begins with: what those tasks did, in this order, and the newest state, also if that moved on since they began. What doesn't go together with what came before it is left out, and `files` says where. A helper is on what its task had, and on nothing that its task doesn't know of. `newest`: whether it needs that state, since something came in there. Otherwise it goes on from what those did also where that can't be had, and hears it. */
+  /** What a new copy begins with: what those tasks did, in this order, and the newest state, also if that moved on since they began. What doesn't go together with what came before it is left out, and `files` says where. A helper is on what its task had, and on nothing that its task doesn't know of. `newest`: whether it needs that state, since something came in there, or it only took what others had once. One that waited for them goes on from what they did also where that can't be had, and hears it. */
   async function begins(space: string, r: Repository, at: string, tip: string, all: Other[], how: Signal): Promise<{ now: string; from: Begun[]; there: { branch: string; now: string }[]; newest: boolean }> {
     const from: Begun[] = [], there: { branch: string; now: string }[] = []
     let now: string | undefined, came = false
@@ -244,7 +244,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     if (now === undefined) return { now: tip, from, there, newest: true }
     const helps = all.some((o) => o.at !== undefined && !o.newest), both = !helps ? await together(at, now, tip, `Take in ${r.base}`, how) : { to: now }
     if ("files" in both) from.push({ chat: null, files: both.files })
-    return { now: "to" in both ? both.to : now, from, there, newest: came && !helps }
+    return { now: "to" in both ? both.to : now, from, there, newest: !helps && (came || all.some((o) => o.newest)) }
   }
 
   /** What the folder's address has, where that doesn't go together with what the folder has. */
