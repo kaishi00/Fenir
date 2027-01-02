@@ -3,14 +3,16 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
-import { firstLargest, largestFile, parseFile, parseFiles, parseSpaces, parseSteps, type AddedFile, type KeptFile, type Message } from "@fenir/protocol"
+import { pathToFileURL } from "node:url"
+import { parseFile, parseFiles, parseSpaces, parseSteps, type AddedFile, type KeptFile, type Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { picturesWith } from "../src/kept/rows.ts"
 import { namedIn, names } from "../src/kept/store.ts"
 import { handOn, shares, tell } from "../src/kept/told.ts"
-import { bare, typeOf } from "../src/kept/types.ts"
+import { bare, readers, typeOf } from "../src/kept/types.ts"
 import { zipped } from "../src/zip.ts"
 import { app, model, type Device } from "./app.ts"
 import { clip as media } from "../../../e2e/clips.ts"
@@ -19,6 +21,9 @@ import { docx, jpeg, p, page, pdf } from "./made.ts"
 import { openai } from "./openai.ts"
 
 const day = 24 * 3600_000, minute = 60_000
+/** What an owner may have set. */
+const limits = { file: 25 * 2 ** 20, media: 500 * 2 ** 20 }
+const opened = fs.promises.open.bind(fs.promises)
 async function home(t: TestContext, o: Parameters<typeof app>[1] = {}) {
   let ahead = 0
   const a = await app(t, { memory: true, now: () => Date.now() + ahead, sweepEveryMs: 50, ...o }), ana = a.person("Ana", "owner"), bot = a.bot(ana, "Fern")
@@ -117,7 +122,8 @@ describe("adding", { tags: ["file.add"] }, () => {
   })
   test("too large, empty, more than was said, or nothing that Fenir can read: refused, and nothing stays", async (t) => {
     const h = await home(t), no = async (size: number) => (await h.a.call(h.ana, "POST", "/v1/files", { id: randomUUID(), name: "x", size })).body.error
-    assert.match(await no(firstLargest + 1), /up to 25 MB, and sound or video up to 500 MB/)
+    await h.a.ok(h.ana, "PUT", "/v1/space", { largest: limits })
+    assert.match(await no(limits.media + 1), /up to 25 MB, and sound or video up to 500 MB/)
     assert.match(await no(0), /empty/)
     const { id } = await h.begin("x.txt", 5)
     assert.match((await h.put(id, 0, "123456")).body.error, /more than/)
@@ -158,15 +164,143 @@ describe("adding", { tags: ["file.add"] }, () => {
     assert.deepEqual(h.onDisk(), [])
     assert.equal(h.a.ai.asked.length, 0) // nothing is sent by itself
   })
+  test("the owner says how large a file can be, or that only the disk decides, for everyone", async (t) => {
+    let free = 1e12
+    const h = await home(t, { free: () => free }), ben = h.a.person("Ben"), size = 30 * 2 ** 20, set = (d: Device, file: number | null) => h.a.call(d, "PUT", "/v1/space", { largest: { file } })
+    /** What the server says against a text of this size, at once or with its first piece. */
+    const begin = async (size: number) => {
+      const id = randomUUID(), { error } = (await h.a.call(ben, "POST", "/v1/files", { id, name: "x.txt", size })).body
+      return (error ?? (await h.a.call(ben, "PUT", `/v1/files/${id}/bytes?at=0`, Buffer.from("It is a text. ".repeat(100)))).body.error) as string | undefined
+    }
+    assert.deepEqual(parseSpaces(await h.a.ok(ben, "GET", "/v1/space")).largest, { file: null, media: null })
+    assert.equal(await begin(size), undefined)
+    await h.a.ok(h.ana, "PUT", "/v1/space", { largest: limits })
+    assert.match((await begin(size))!, /up to 25 MB/)
+    assert.match((await set(ben, null)).body.error, /Only the owner/)
+    assert.equal((await set(h.ana, 0)).status, 409)
+    assert.equal(parseSpaces((await set(h.ana, size)).body).largest.file, size)
+    assert.equal(await begin(size), undefined)
+    assert.match((await begin(size + 1))!, /up to 30 MB/)
+    // How much memory reading one may take is the owner's too, and not so little that nothing could be read.
+    const memory = async (d: Device, memory: number | null) => (await h.a.call(d, "PUT", "/v1/space", { memory })).body
+    assert.ok(parseSpaces(await h.a.ok(ben, "GET", "/v1/space")).memory! >= 512 * 2 ** 20)
+    assert.match((await memory(ben, null)).error, /Only the owner/)
+    assert.match((await memory(h.ana, 1e6)).error, /256 MB/)
+    assert.deepEqual([parseSpaces(await memory(h.ana, 2 ** 30)).memory, parseSpaces(await memory(h.ana, null)).memory], [2 ** 30, null])
+    // Sound and video never have less than other files.
+    assert.deepEqual(parseSpaces((await set(h.ana, 2 ** 30)).body).largest, { file: 2 ** 30, media: 2 ** 30 })
+    assert.deepEqual(parseSpaces((await set(h.ana, null)).body).largest, { file: null, media: null })
+    assert.equal(await begin(1e11), undefined)
+    // 1 GB stays free, for what people write.
+    assert.match((await begin(free))!, /no space left on Fenir's computer/)
+    const { id } = await h.begin("late.txt", 5)
+    free = 1e9
+    const full = await h.put(id, 0, "Hello")
+    assert.equal(full.status, 507) // an app tries this again
+    assert.match(full.body.error, /no space left/)
+    free = 1e12
+    assert.equal((await h.put(id, 0, "Hello")).status, 200)
+  })
+  test("one that is here waits for space to be read, says so, and is read once there is some", async (t) => {
+    let free = 1e12
+    const h = await home(t, { free: () => free }), { id } = await h.begin("late.txt", 30)
+    const real = free
+    // The disk fills up with its last bytes.
+    t.mock.method(fs.promises, "open", async function (this: unknown, ...x: unknown[]) { free = 1; return (opened as any)(...x) })
+    await h.put(id, 0, "The key hangs behind the door.")
+    await until("what it waits for", async () => /no space left on Fenir's computer. It is read once/.test((await h.get(id)).problem ?? ""))
+    for (let hours = 0; hours < 30; hours += 6) { h.forward(6 * 3600_000); await new Promise((r) => setTimeout(r, 150)) } // nobody sent it, and it stays
+    assert.equal((await h.get(id)).state, "reading")
+    t.mock.restoreAll()
+    free = real
+    h.forward(61_000)
+    await h.over(id)
+    const { state, problem } = await h.get(id)
+    assert.deepEqual([state, problem], ["ready", undefined])
+  })
+  test("one whose text needs more space than there is waits for it too, and is read whole", async (t) => {
+    let free = 1e12
+    const text = "The well is checked in spring.\n".repeat(60_000), h = await home(t, { free: () => free }), { id } = await h.begin("log.txt", text.length)
+    await h.put(id, 0, text.slice(0, 2 ** 20))
+    free = 1e9 + 1e6 // enough for the last piece
+    await h.put(id, 2 ** 20, text.slice(2 ** 20))
+    await until("what it waits for", async () => /no space left on Fenir's computer. It is read once/.test((await h.get(id)).problem ?? ""))
+    assert.equal((await h.get(id)).state, "reading")
+    free = 1e12
+    await until("its text", async () => { h.forward(600_000); return (await h.get(id)).state !== "reading" })
+    const { state, problem } = await h.get(id)
+    assert.deepEqual([state, problem], ["ready", undefined])
+  })
+  for (const [by, says] of [["SIGKILL", /too little memory to read it now/], ["SIGABRT", /Reading it broke off/]] as const) test(`one whose reader ends with ${by} again and again waits, says so, and is read once that is over`, { skip: process.platform === "win32" }, async (t) => {
+    const h = await home(t), dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fenir-killed-"))), killed = path.join(dir, "reader.ts"), usual = readers["text/plain"]!
+    fs.writeFileSync(killed, `export const read = () => new Promise((r) => setTimeout(r, ${by === "SIGABRT" ? 1500 : 0})).then(() => process.kill(process.pid, "${by}"))`) // it takes a while, in which a day passes here
+    const back = () => Object.defineProperty(readers, "text/plain", { configurable: true, enumerable: true, writable: true, value: usual })
+    t.after(() => { back(); fs.rmSync(dir, { recursive: true, force: true }) })
+    let times = 0
+    Object.defineProperty(readers, "text/plain", { configurable: true, enumerable: true, get: () => { times++; return pathToFileURL(killed) } })
+    const { id } = await h.begin("notes.txt", 30)
+    await h.put(id, 0, "The key hangs behind the door.")
+    for (let n = 1; n <= 5; n++) {
+      await until("another try", () => { if (times < n) h.forward(3600_000); return times >= n }) // as often as it takes, since the last one may still end
+      await until("what it waits for", async () => says.test((await h.get(id)).problem ?? ""))
+      assert.equal((await h.get(id)).state, "reading")
+    }
+    back()
+    await until("its text", async () => { h.forward(3600_000); return (await h.get(id)).state === "ready" })
+    const { state, problem } = await h.get(id)
+    assert.deepEqual([state, problem], ["ready", undefined])
+  })
+  test("nothing that only waits for space is given up, however long that takes", async (t) => {
+    let free = 1e12
+    const large = jpeg(4000, 3000), small = jpeg(1600, 1200)
+    const h = await home(t, { free: () => free }), { id } = await h.begin("half.txt", 10), picture = await h.begin("bean.jpg", large.length), copy = randomUUID()
+    await h.put(id, 0, "Hello")
+    await h.put(picture.id, 0, large)
+    await h.a.ok(h.ana, "POST", "/v1/files", { id: copy, name: "bean.jpg", size: small.length, smallOf: picture.id })
+    free = 1
+    for (let hours = 0; hours < 30; hours += 6) { // their device tries all the time
+      h.forward(6 * 3600_000)
+      assert.equal((await h.put(id, 5, "there")).status, 507)
+      assert.equal((await h.put(copy, 0, small)).status, 507)
+      await new Promise((r) => setTimeout(r, 150)) // some rounds of looking through
+    }
+    free = 1e12
+    assert.equal((await h.put(id, 5, "there")).status, 200)
+    assert.equal((await h.put(copy, 0, small)).status, 200)
+    await h.over(id)
+    await h.over(picture.id)
+    assert.deepEqual([(await h.get(id)).state, (await h.get(picture.id)).state], ["ready", "ready"])
+  })
+  test("a large one is read whole, and a byte that no text has is found also far behind its beginning", async (t) => {
+    const h = await home(t), line = "The well is checked in spring and in autumn.\n", text = line.repeat(Math.ceil(27 * 2 ** 20 / line.length)), all = Buffer.from(`${text}The key hangs behind the door.`), broken = Buffer.from(all.subarray(0, 3 * 2 ** 20))
+    await h.a.ok(h.ana, "PUT", "/v1/space", { largest: { file: null } })
+    broken[broken.length - 9] = 0
+    const sent = async (name: string, data: Buffer) => {
+      const { id } = await h.begin(name, data.length)
+      for (let at = 0; at < data.length; at += 2 ** 20) assert.equal((await h.put(id, at, data.subarray(at, at + 2 ** 20))).status, 200)
+      await until("read", async () => (await h.get(id)).state !== "reading", 60_000)
+      return h.get(id)
+    }
+    assert.equal((await sent("log.txt", all)).state, "ready")
+    assert.match((await sent("broken.txt", broken)).problem!, /can't read this kind/)
+  })
+  test("a message can have any number of files", async (t) => {
+    const h = await home(t), chat = await h.open(), ids: string[] = []
+    for (let i = 0; i < 30; i++) ids.push(await h.add(`${i}.txt`, `Number ${i}`))
+    assert.equal((await h.send(chat, "All of these", ids)).status, 200)
+    await h.a.answered(h.ana, chat)
+    assert.equal((await h.said(chat))[0]!.files!.length, 30)
+    assert.match(h.got(), /Number 0[^]*Number 29/)
+  })
   test("the owner can limit how much room someone has, and sees sizes only", async (t) => {
     const h = await home(t), ben = h.a.person("Ben"), limit = (d: Device, person: string, limit: number | null) => h.a.call(d, "PUT", "/v1/space", { person, limit })
     await h.add("ben.txt", "12345678", ben)
     assert.equal((await limit(ben, ben.person, null)).status, 409)
     assert.equal((await limit(h.ana, "nobody", 1)).status, 404)
     await limit(h.ana, ben.person, 10)
-    const all = parseSpaces(await h.a.ok(h.ana, "GET", "/v1/space"))
+    const { people: all } = parseSpaces(await h.a.ok(h.ana, "GET", "/v1/space"))
     assert.deepEqual(all, [{ person: h.ana.person, name: "Ana", used: 0, limit: null }, { person: ben.person, name: "Ben", used: 8, limit: 10 }])
-    assert.deepEqual(parseSpaces(await h.a.ok(ben, "GET", "/v1/space")), all.slice(1))
+    assert.deepEqual(parseSpaces(await h.a.ok(ben, "GET", "/v1/space")).people, all.slice(1))
     const cleo = h.a.server.addPerson("Cleo", "member"), at = h.a.server.access(cleo, h.a.server.personalSpace(cleo)!)
     await h.a.ok(h.ana, "GET", "/v1/space")
     assert.equal(h.a.server.space(at).prepare("SELECT count(*) AS n FROM bots").get()!.n, 0) // looking begins nothing for someone who was never here
@@ -303,7 +437,6 @@ describe("a message with files", { tags: ["file.add"] }, () => {
     for (const files of [[other], [id, other]]) assert.match((await h.send(chat, "", files, message)).body.error, /already has this ID/)
     assert.equal((await h.send(chat, "", [id], message)).status, 200)
     assert.equal((await h.said(chat)).length, 1)
-    assert.match((await h.send(chat, "x", Array.from({ length: 11 }, () => randomUUID()))).body.error, /up to 10 files/)
     assert.equal((await h.send(chat, "x", [randomUUID()])).status, 404)
   })
   test("one that is sent while another is answered waits for that and for its file", async (t) => {
@@ -584,7 +717,7 @@ describe("a picture", { tags: ["file.read"] }, () => {
     // It is shown as that copy, also where a browser can't show a HEIC.
     const shown = await fetch(`${h.a.base}/v1/files/${id}/picture`, { headers: { authorization: `Bearer ${h.ana.secret}` } })
     assert.deepEqual([shown.headers.get("content-type"), shown.headers.get("cache-control"), Buffer.compare(Buffer.from(await shown.arrayBuffer()), jpeg(1600, 1200))], ["image/jpeg", "no-store", 0])
-    assert.equal(parseSpaces(await h.a.ok(h.ana, "GET", "/v1/space"))[0]!.used, heic.length)
+    assert.equal(parseSpaces(await h.a.ok(h.ana, "GET", "/v1/space")).people[0]!.used, heic.length)
     assert.equal((await h.a.call(h.ana, "GET", `/v1/files/${copy}`)).status, 404)
     assert.equal(Buffer.compare(Buffer.from(await (await fetch(`${h.a.base}/v1/files/${id}/content`, { headers: { authorization: `Bearer ${h.ana.secret}` } })).arrayBuffer()), heic), 0)
     // It goes along again with what comes after it, and with the picture its copy goes.
@@ -1077,7 +1210,8 @@ describe("sound and video", { tags: ["file.play"] }, () => {
     for (const range of ["bytes=5-2", "bytes=-", "bytes=0-1,4-5", "lines=1-2"]) { const r = await part(range); assert.deepEqual([range, r.status, r.bytes.length], [range, 200, n]) }
   })
   test("only sound and video can be larger than other files, whatever they are called", async (t) => {
-    const h = await home(t), large = largestFile + 1, first = Buffer.concat([media("clip.webm").subarray(0, 1000), Buffer.alloc(1000)])
+    const h = await home(t, { free: () => 1e12 }), large = limits.file + 1, first = Buffer.concat([media("clip.webm").subarray(0, 1000), Buffer.alloc(1000)])
+    await h.a.ok(h.ana, "PUT", "/v1/space", { largest: limits })
     const film = await h.begin("film.webm", large), text = await h.begin("film.webm", large), hidden = await h.begin("film.webm", large)
     assert.equal((await h.put(film.id, 0, first)).body.file.has, 2000)
     assert.match((await h.put(text.id, 0, "It is only called a film. ".repeat(20))).body.error, /up to 25 MB, and sound or video/)
@@ -1086,14 +1220,15 @@ describe("sound and video", { tags: ["file.play"] }, () => {
     assert.equal((await h.get(hidden.id)).has, 0)
   })
   test("the owner says how large they can be, or that there is no limit", async (t) => {
-    const h = await home(t), ben = h.a.person("Ben"), set = (d: Device, bytes: number | null) => h.a.call(d, "PUT", "/v1/largest", { bytes }), begin = (size: number) => h.a.call(ben, "POST", "/v1/files", { id: randomUUID(), name: "film.webm", size })
+    const h = await home(t, { free: () => 1e12 }), ben = h.a.person("Ben"), set = (d: Device, bytes: number | null) => h.a.call(d, "PUT", "/v1/space", { largest: { media: bytes } }), begin = (size: number) => h.a.call(ben, "POST", "/v1/files", { id: randomUUID(), name: "film.webm", size })
+    await h.a.ok(h.ana, "PUT", "/v1/space", { largest: limits })
     assert.equal((await set(ben, null)).status, 409)
-    assert.match((await set(h.ana, 1_000_000)).body.error, /can't be less/)
+    assert.match((await set(h.ana, 1_000_000)).body.error, /can't have less/)
     await set(h.ana, 2_000_000_000)
     assert.equal((await begin(2_000_000_000)).status, 200)
-    assert.match((await begin(2_000_000_001)).body.error, /up to 2000 MB/)
+    assert.match((await begin(2_000_000_001)).body.error, /up to 1907 MB/)
     await set(h.ana, null)
-    assert.deepEqual([(await begin(9_000_000_000)).status, await h.a.ok(ben, "GET", "/v1/largest")], [200, { bytes: null }])
+    assert.deepEqual([(await begin(9_000_000_000)).status, parseSpaces(await h.a.ok(ben, "GET", "/v1/space")).largest], [200, { file: limits.file, media: null }])
     assert.match((await h.put((await h.begin("film.webm", 9_000_000_000)).id, 0, "It is only called a film. ".repeat(20))).body.error, /up to 25 MB, and sound or video more\./)
   })
   test("a large one holds up nothing that others wait for", async (t) => {

@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
-import { type BrowserSize, integer, largestFile, list, object, oneOf, text } from "@fenir/protocol"
+import { type BrowserSize, integer, list, object, oneOf, text } from "@fenir/protocol"
 import type { Act, Done, Given, Input, Picture, Shot, Waits } from "@fenir/browser"
 import type { Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
@@ -17,6 +17,9 @@ import type { openReaches } from "./browser-reach.ts"
 import { NotFound, type Access } from "./storage.ts"
 
 export type { Act, Done, Input, Picture, Waits }
+/** How many bytes a browser gives of one file at most. */
+export const largestFile = 25 * 2 ** 20
+
 /** More than a page's text ever has, also with four bytes for each character. */
 const mostText = 1 << 16
 /** With a picture in it. One is mostly a tenth of this. */
