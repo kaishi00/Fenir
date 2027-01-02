@@ -37,7 +37,7 @@ export async function signInWithCode(d: Device, signal: AbortSignal, open: (url:
   const end = Date.now() + lasts * 1000
   /** Whether an answer got lost that may have been the sign-in itself. Any that says it still waits shows that it wasn't. */
   let lost = false
-  const unknown = () => new EngineError("sign-in-failed", `The connection to ${d.name} broke while it answered, so the sign-in may have worked there without Fenir hearing of it. Nothing is saved here. Start again, which is safe.`)
+  const unknown = () => new EngineError("sign-in-failed", `An answer from ${d.name} got lost or was incomplete, so the sign-in may have worked there without Fenir hearing of it. Nothing is saved here. Start again, which is safe.`)
   const late = () => (lost ? unknown() : new EngineError("sign-in-failed", "The sign-in took too long. Start again."))
   let every = Math.max(1, over(given.body.interval) ?? 5) * 1000
   open(url!, code)
@@ -54,7 +54,7 @@ export async function signInWithCode(d: Device, signal: AbortSignal, open: (url:
     }
     if (r.status === 200) {
       const access = some(r.body.access_token), refresh = some(r.body.refresh_token)
-      if (!access || !refresh) throw ended(strange)
+      if (!access || !refresh) throw unknown()
       return { access, refresh, expires: Date.now() + (over(r.body.expires_in) ?? 3600) * 1000 - 5 * 60_000 } // it is renewed a little before its end, as the library does
     }
     const no = r.body.error

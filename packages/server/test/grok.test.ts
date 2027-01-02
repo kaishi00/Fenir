@@ -119,7 +119,7 @@ test("a connection that breaks or stands still doesn't end a sign-in while its c
 
   // The answer that got lost was the sign-in, and the code works only once.
   const pending = () => json({ error: "authorization_pending" }, 400), no = (error: string) => () => json({ error }, 400)
-  for (const [answers, why] of [[[never, no("invalid_grant")], /may have worked there/], [[never, () => json({}, 403)], /may have worked there/], [[never, no("expired_token")], /may have worked there/], [[never, pending, no("expired_token")], /took too long/], [[never, no("access_denied")], /refused on Grok's page/]] as const) {
+  for (const [answers, why] of [[[never, no("invalid_grant")], /may have worked there/], [[never, () => json({}, 403)], /may have worked there/], [[never, () => json({ access_token: "secret" })], /may have worked there/], [[() => json({ access_token: "secret" })], /may have worked there/], [[never, no("expired_token")], /may have worked there/], [[never, pending, no("expired_token")], /took too long/], [[never, no("access_denied")], /refused on Grok's page/]] as const) {
     asked = 0
     broken = [...answers]
     await assert.rejects(grok.startSignIn(ana))
