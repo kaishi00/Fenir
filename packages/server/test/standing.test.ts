@@ -141,6 +141,15 @@ describe("asking GitHub", { tags: ["event.look"] }, () => {
     h.has.clear()
     await assert.rejects(ask(), (e: Error) => !(e instanceof NotThere) && e.message === "It broke off")
   })
+  test("still waits for the sign-in where that takes long, and reads what is public meanwhile", async (t) => {
+    const h = await hub(t), look = openStanding({ at: h.at, now: () => clock, isOwner: () => true, besideMs: 5, signed: async (_a, path, same) => { await new Promise((r) => setTimeout(r, 100)); return h.answer(`/${path}`, same) } })
+    const ask = () => look.now(ana, { kind: "checks", about, newer: 0, told: [], till: 0 }, AbortSignal.timeout(10_000))
+    h.checks([suite()], [run("build")])
+    assert.equal((await ask()).over, true)
+    assert.ok(h.asked.length > 0)
+    const open = h.answer, hidden = openStanding({ at: `${h.at}/nothing`, now: () => clock, isOwner: () => true, besideMs: 5, signed: async (_a, path, same) => { await new Promise((r) => setTimeout(r, 100)); return open(`/${path}`, same) } })
+    assert.equal((await hidden.now(ana, { kind: "checks", about, newer: 0, told: [], till: 0 }, AbortSignal.timeout(10_000))).over, true) // it isn't public
+  })
   test("uses the sign-in of Fenir's owner for the owner alone, and keeps what it saw with it apart", async (t) => {
     const h = await hub(t), by: string[] = []
     const look = openStanding({ at: h.at, now: () => clock, isOwner: (a) => a.person === "ana", signed: async (a, path, same) => { by.push(a.person); return a.person === "ana" ? h.answer(`/${path}`, same) : undefined } })
@@ -200,7 +209,7 @@ describe("a source that Fenir asks", { tags: ["event.look"] }, () => {
   })
   const review1 = (at: number, id: number, body: string) => ({ id, state: "APPROVED", body, submitted_at: new Date(at).toISOString(), user: { login: "mia" } })
   const sends = (r: object) => ({ action: "submitted", review: r, pull_request: { number: 12 } })
-  test("counts what is sent here too, also of a repository that can't be seen from here", async (t) => {
+  test("counts the first that is sent here too, also of a repository that can't be seen from here", async (t) => {
     const s = await home(t, true, { hidden: true, sent: true })
     await s.is(s.Ship, "event")
     assert.ok(s.h.asked.length > 0, "it looked, and found nothing there")

@@ -2,6 +2,7 @@
 // so what counts for a commit is what GitHub says of all its checks. With the same questions Fenir can do without events altogether.
 // The owner's questions go through GitHub's own program on Fenir's computer, where they signed in. Everyone else's, and the owner's if
 // they didn't, go without a sign-in, so nobody sees anything with the rights of another person.
+import { setTimeout } from "node:timers/promises"
 import { Refused } from "../commands.ts"
 import type { Access } from "../storage.ts"
 import type { Look, Standing } from "./store.ts"
@@ -16,15 +17,14 @@ export class NotThere extends Refused {}
 /** GitHub wants to be left alone until then. */
 export class Later extends Error { at: number; constructor(at: number) { super("GitHub answers again later"); this.at = at } }
 
-/** `signedMs`: for so long the part of Fenir with the sign-in may take, so that what is public can still be read in the same look. */
-const hour = 3600_000, atOnce = 100, signedMs = 20_000
+const hour = 3600_000, atOnce = 100
 /** For so long nothing may have changed before checks count as finished. A push starts several workflows, and the first can be over before the next one is there. */
 const settled = 20_000
 type Json = Record<string, any>
 const passed = ["success", "neutral", "skipped"]
 
-export function openStanding(o: { signed: Signed; isOwner(a: Access): boolean; at?: string | undefined; now?: (() => number) | undefined }): Look {
-  const at = o.at ?? "https://api.github.com", now = o.now ?? Date.now
+export function openStanding(o: { signed: Signed; isOwner(a: Access): boolean; at?: string | undefined; now?: (() => number) | undefined; /** After how long without an answer to the one who is signed in Fenir also asks as nobody. */ besideMs?: number }): Look {
+  const at = o.at ?? "https://api.github.com", now = o.now ?? Date.now, besideMs = o.besideMs ?? 15_000
   /** What it answered last, by person and path. If nothing changed GitHub says only that, which costs a signed-in person nothing of what they may ask for. */
   const known = new Map<string, { tag: string; body: unknown; used: number }>()
 
@@ -35,12 +35,16 @@ export function openStanding(o: { signed: Signed; isOwner(a: Access): boolean; a
 
   /** Everything that one look asks. `spare`: how long to wait until the next one, so that what GitHub allows lasts. `clock`: what time it is there, and `began`: what it was at the first answer. */
   function open(a: Access, signal: AbortSignal) {
-    let down: { why: unknown } | undefined, asked = 0, spare = 0, clock = now(), began: number | undefined
+    let down: { why: unknown } | undefined, slow = false, asked = 0, spare = 0, clock = now(), began: number | undefined
     async function get(path: string): Promise<Json> {
       const key = `${a.space} ${path}`, had = known.get(key)
       // While the part of Fenir that has the owner's sign-in isn't there, what is public can be read all the same.
-      const mine = down ? undefined : await o.signed(a, path, had?.tag, AbortSignal.any([signal, AbortSignal.timeout(signedMs)])).catch((why: unknown) => { if (signal.aborted) throw why; down = { why }; return undefined }) // it only reads, so asking again does no harm
-      const said = mine ?? await plain(path, had?.tag, signal), h = said.headers, left = Number(h["x-ratelimit-remaining"] ?? NaN), again = Number(h["x-ratelimit-reset"] ?? NaN) * 1000
+      // While it takes long, that is tried beside it, and the one who is signed in is still waited for where it isn't public. It only reads, so asking twice does no harm.
+      const own = down ? Promise.resolve(undefined) : o.signed(a, path, had?.tag, signal).catch((why: unknown) => { if (signal.aborted) throw why; down = { why }; return undefined })
+      own.catch(() => {}) // heard of below, if it still matters by then
+      if (!slow && !down) { const beside = new AbortController(); slow = await Promise.race([own.then(() => false), setTimeout(besideMs, true, { signal: beside.signal })]).finally(() => beside.abort()) }
+      const open = slow ? await plain(path, had?.tag, signal).catch(() => undefined) : undefined, seen = open && (open.status === 200 || open.status === 304) ? open : undefined
+      const mine = seen ? undefined : await own, said = seen ?? mine ?? await plain(path, had?.tag, signal), h = said.headers, left = Number(h["x-ratelimit-remaining"] ?? NaN), again = Number(h["x-ratelimit-reset"] ?? NaN) * 1000
       asked++
       clock = Date.parse(h.date ?? "") || now()
       began ??= clock

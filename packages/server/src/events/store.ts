@@ -239,6 +239,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
         }
         return undefined
       }
+      // If there is none, nothing else has its turn from here until the wait is saved. So what comes later finds it.
       const e = before(), whole = e && await keep(a, { chat, what: w.what }, e.text)
       if (stop.signal.aborted || signal.aborted) { unkept(db, whole); throw new Error("It was stopped") }
       const id = transaction(db, () => {
@@ -265,7 +266,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
         return { came: false, so: is.text }
       } catch (e) {
         if (stop.signal.aborted) throw e
-        // What can't be seen from here, such as a private repository, can still be sent.
+        // What can't be seen from here, such as a private repository, can still be sent. Whether GitHub gets here is known before anything happens there, since it sends a ping as soon as it is connected.
         const sent = e instanceof NotThere && !onlyLooks(a, w) && house.prepare("SELECT sent FROM event_sources WHERE person = ? AND id = ?").get(a.person, w.source)?.sent === 1
         if (e instanceof NotThere && !sent) { endWait(db, id, "without", { now: now(), silent: true }); chats.saved(a.space); o.changed?.(a.person); wind(a); throw e }
         db.prepare("UPDATE event_waits SET tries = 1, again = ? WHERE id = ? AND over IS NULL").run(e instanceof Later ? e.at : now() + lookTriesMs[0]!, id)
