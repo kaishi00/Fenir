@@ -558,7 +558,7 @@ describe("a summary that is due", { tags: ["memory.notice", "chat.long"] }, () =
 
   test("doesn't notice when that is off, or when it was all read", async (t) => {
     const { a, ana, chat, clock } = await setup(t)
-    a.db(ana).prepare("UPDATE bots SET notices = 0").run()
+    a.db(ana).prepare("UPDATE bots SET notices = 0, follows = 0").run()
     for (let n = 1; n <= 5; n++) await say(a, ana, chat, long(n))
     await until("the summary", () => rows(a, ana, "SELECT 1 FROM summaries").length)
     assert.ok(!text(a.ai.read[0]).includes('"remember"'))
@@ -608,10 +608,11 @@ test("a shared model that stops being shared ends what is being read with it, an
   assert.deepEqual([await remembered(a, ben, his!.id), unread(a, ben)], [[], ["I have a boat"]])
 })
 
-test("100 short chats in a day take fewer than 100,000 tokens to read", { tags: ["memory.notice"] }, async (t) => {
+for (const [follows, most] of [[false, 100_000], [true, 160_000]] as const) test(`100 short chats in a day take fewer than ${most} tokens to read${follows ? ", also for what it follows up on" : ""}`, { tags: ["memory.notice"] }, async (t) => {
   const { a, ana, bot, clock } = await setup(t)
+  await a.ok(ana, "PUT", `/v1/bots/${bot}/follows`, { on: follows })
   for (let i = 0; i < 100; i++) await say(a, ana, await open(a, ana, bot), `say Question ${i}, which is a short one`)
   clock.ahead = hour
   await until("all of them", () => !unread(a, ana).length)
-  assert.ok(a.ai.noticed.reduce((n, r) => n + estimate(r.system, text(r)) + 20, 0) < 100_000)
+  assert.ok(a.ai.noticed.reduce((n, r) => n + estimate(r.system, text(r)) + 20, 0) < most)
 })

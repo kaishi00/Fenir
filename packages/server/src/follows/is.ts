@@ -3,7 +3,7 @@ import type { Db } from "../storage.ts"
 
 /** Whether a chat is a bot's own look at what is due. */
 export const isWake = (db: Db, chat: string): boolean => db.prepare("SELECT 1 FROM wakes WHERE chat = ?").get(chat) !== undefined
-/** Off until bots can wake, see the build plan. */
+/** On from the start for a bot that notices things, until the person turns it off. */
 export const followsUp = (db: Db, bot: string): boolean => db.prepare("SELECT follows FROM bots WHERE id = ?").get(bot)?.follows === 1
 /** A plan is there for its owner's own use, so a bot that begins something by itself uses one only if the person let it. */
 export const isPlan = (account: string): boolean => account === "claude" || account === "chatgpt"

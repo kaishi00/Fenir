@@ -1,4 +1,4 @@
-// A bot that follows up by itself, with the real server and real browsers: turned on in its profile, it notes what it promised, looks once that is due, and tells the person in its Bot Chat.
+// A bot that follows up by itself, with the real server and real browsers: it is on from the start, notes what it promised, looks once that is due, and tells the person in its Bot Chat.
 import { parseFollows, parseModels } from "@fenir/protocol"
 import { randomUUID } from "node:crypto"
 import { test, type TestContext } from "node:test"
@@ -16,8 +16,7 @@ test("what it promised on the computer is looked at once and told on the phone, 
   const due = (id: string) => h.inside((server) => { const person = server.db.prepare("SELECT id FROM people WHERE name = 'Ana'").get()!.id as string, a = server.access(person, server.personalSpace(person)); server.space(a).prepare("UPDATE follows SET next = ?1, earliest = ?1, exact = 1 WHERE id = ?2").run(Date.now() - 1000, id) })
   await computer.goto(`${h.base}/chat/${fenir.chat}`)
   await computer.getByRole("button", { name: "Profile", exact: true }).click()
-  await turn.click()
-  await expect(turn).toBeChecked()
+  await expect(turn).toBeChecked() // from the start
   p.means["Look at the drivers then"] = `use come_back {"do":"note","what":"The printer drivers","at":"${day(3)}"}`
   await say("Look at the drivers then")
   await expect(computer.getByText("Comes back to this by itself")).toBeVisible()

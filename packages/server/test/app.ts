@@ -74,7 +74,7 @@ export async function app(t: TestContext, o: { small?: number; hearing?: NonNull
     get base() { return base },
     person(name: string, role: Role = "member"): Device {
       const d = device(server.addPerson(name, role))
-      if (!o.noticing) openChats(server).open(server.access(d.person, d.space)).prepare("UPDATE bots SET notices = 0").run()
+      if (!o.noticing) openChats(server).open(server.access(d.person, d.space)).prepare("UPDATE bots SET notices = 0, follows = 0").run()
       return d
     },
     /** Another bot of theirs, with the stand-in as its model. */

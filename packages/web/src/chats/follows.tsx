@@ -54,8 +54,8 @@ function One({ of: f, onChange, said = false }: { of: Follow; onChange?: (f: Fol
     <p>{f.state === "dismissed" ? <del className="muted">{f.what}</del> : f.what}</p>
     {open && <p className="small muted">{next(f)}{more && <><br />{more}</>}</p>}
     <div className="buttons">
-      {open && <button type="button" className="text-button" aria-disabled={saves} aria-label={say("Don’t come back to “{what}”", { what: f.what })} onClick={() => press("dismiss")}>{saves ? say("Saving") : said ? say("Undo", "a button") : say("Leave it", "a button: the bot doesn't come back to it")}</button>}
-      {f.state === "dismissed" && <button type="button" className="text-button" aria-disabled={saves} aria-label={say("Come back to “{what}” after all", { what: f.what })} onClick={() => press("reopen")}>{saves ? say("Saving") : say("Come back to it after all")}</button>}
+      {open && <button type="button" className="text-button" aria-disabled={saves} aria-label={say("Don’t come back to “{what}”", { what: f.what })} onClick={() => press("dismiss")}>{saves ? say("Saving", "a button that was just pressed") : said ? say("Undo", "a button") : say("Leave it", "a button: the bot doesn't come back to it")}</button>}
+      {f.state === "dismissed" && <button type="button" className="text-button" aria-disabled={saves} aria-label={say("Come back to “{what}” after all", { what: f.what })} onClick={() => press("reopen")}>{saves ? say("Saving", "a button that was just pressed") : say("Come back to it after all")}</button>}
       {!said && <a className="text-button" {...linkToMessage(f.chat, f.message)}>{say("See where it’s from")}</a>}
     </div>
     <p className="problem small" role="alert">{problem}</p>

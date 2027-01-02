@@ -56,8 +56,8 @@ export function withoutSecret(next: string, there = ""): string {
 /** Its Bot Chat has to be made with it. */
 export function insertBot(db: Db, id: string, o: About & { name: string }, now: number): void {
   if (db.prepare("SELECT 1 FROM gone_bots WHERE bot = ?").get(id)) throw new Refused("This bot was deleted.")
-  db.prepare("INSERT INTO bots (id, n, name, personality, instructions, shape, color, notices, web, browser, commands, administers, account, model, effort, fast, task_model, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(id, nextN(db), nameOf(o.name), withoutSecret(textOf("personality", o.personality ?? "")), withoutSecret(textOf("instructions", o.instructions ?? "")), o.face?.shape ?? null, o.face?.color ?? null, Number(o.notices ?? true), Number(o.web ?? true), o.browser === undefined ? null : Number(o.browser), o.commands ?? null, Number(o.administers ?? false), ...cells(o.model), saved(o.taskModel), now)
+  db.prepare("INSERT INTO bots (id, n, name, personality, instructions, shape, color, notices, web, browser, commands, administers, account, model, effort, fast, task_model, created, follows) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(id, nextN(db), nameOf(o.name), withoutSecret(textOf("personality", o.personality ?? "")), withoutSecret(textOf("instructions", o.instructions ?? "")), o.face?.shape ?? null, o.face?.color ?? null, Number(o.notices ?? true), Number(o.web ?? true), o.browser === undefined ? null : Number(o.browser), o.commands ?? null, Number(o.administers ?? false), ...cells(o.model), saved(o.taskModel), now, Number(o.notices ?? true) /* one that shouldn't notice things by itself doesn't begin to follow up on them either */)
 }
 /** What everyone's first bot is. */
 export const first = { name: "Fenir", personality: personalities[0].text, face: { shape: "wolf", color: null } } as const satisfies About
@@ -79,6 +79,8 @@ export function alterBot(db: Db, bot: string, o: About, now: number, was: Was = 
   }
   db.prepare(`UPDATE bots SET n = ?, name = ?, personality = ?, instructions = ?, shape = ?, color = ?, notices = ?, web = ?, browser = ?, commands = ?, administers = ?, task_model = ?, ${chosen} WHERE id = ?`)
     .run(nextN(db), o.name === undefined ? row.name : nameOf(o.name), text("personality"), text("instructions"), face?.shape ?? null, face?.color ?? null, Number(o.notices ?? row.notices === 1), Number(o.web ?? row.web === 1), o.browser === undefined ? row.browser : Number(o.browser), o.commands ?? row.commands, Number(o.administers ?? row.administers === 1), o.taskModel === undefined ? row.task_model : saved(o.taskModel), ...cells(o.model ?? choiceOf(row)), bot)
+  // Following up reads the same chats, so whoever turns noticing off isn't read for that either, until they turn it on by itself.
+  if (o.notices === false && row.notices === 1) db.prepare("UPDATE bots SET follows = 0 WHERE id = ?").run(bot)
   if (o.browser === false) db.prepare("UPDATE chats SET waits = 0 WHERE bot = ?").run(bot) // turned on again, it doesn't go on with what was before
 }
 /** What a picture is by its first bytes, and whether it moves. Undefined if it is none that every browser shows. */

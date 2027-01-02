@@ -82,3 +82,19 @@ test("under an answer stands what it noted with Undo, and what it told by itself
   await expect(told).toContainText("Followed up by itself")
   await expect(told.getByRole("link", { name: "See where it’s from: The passport form" })).toHaveAttribute("href", /chat-2/)
 })
+
+test("what a look asks waits on Home with its buttons, and what it told is under New", { tag: ["@bot.follow-up", "@commands.ask"] }, async ({ page, open }) => {
+  const server = await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2" })
+  const chat = (await page.evaluate(async () => (await (await fetch("/v1/chats")).json()).chats as { id: string; kind: string }[])).find((c) => c.kind === "bot-chat")!
+  const message = { id: "message-90", chat: chat.id, n: 9100, created: 1767604500000, from: "fenir" }
+  let said: object = { ...message, text: "It is looking at something that it meant to come back to.", card: { kind: "task", task: "chat-90", title: "The shop", state: "waiting", why: "approval" }, did: [{ kind: "approval", id: "approval-1", of: "command", value: "git push", title: "Sends it to GitHub.", may: ["once", "chat"], answer: "open" }] }
+  await page.route(`**/v1/chats/${chat.id}/messages*`, (r) => r.fulfill({ json: { next: null, messages: [said] } }))
+  server.tell({ kind: "chat", chat: { ...chat, n: 9200, doing: "asks" } } as never)
+  const card = page.getByRole("article", { name: /needs you$/ })
+  await expect(card.getByRole("button", { name: "Run once" })).toBeVisible()
+  said = { ...message, n: 9300, text: "The shop has it again.", card: { kind: "followed", wake: "chat-90" } }
+  server.tell({ kind: "message", message: said } as never)
+  server.tell({ kind: "chat", chat: { ...chat, n: 9400, doing: "nothing", ended: null, unread: true } } as never)
+  await expect(card).toHaveCount(0)
+  await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "New", exact: true }) })).toContainText("The shop has it again.")
+})

@@ -58,8 +58,9 @@ test("Ana's chat goes on past what its model can read: she sees all of it, waits
   await page.getByRole("button", { name: "Fenir reads a summary of what is above" }).click()
   await expect(page.getByText("The story has a green canoe.")).toBeVisible()
 
-  // What stays word for word is more than the small one holds, so that waits for a summary of its own.
+  // What stays word for word is more than the small one holds, however much the summary took in, so that waits for a summary of its own.
   wait("- The canoe is still green.")
+  for (const n of [12, 13]) { await client.say(chat.chat, part(n)); await client.answered(chat.chat) }
   await pick(page, "Tiny")
   const says = page.getByRole("status").filter({ hasText: "takes over" })
   await expect(says).toHaveText("Tiny takes over once the older part of this chat is summarized. Middle answers until then.")
