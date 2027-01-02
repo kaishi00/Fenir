@@ -84,24 +84,30 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
   }
   const near = (folder: string, args: string[], how: Signal & { input?: string }) => git(["-C", folder, ...args], { ...how, reach: ["file"], own: true })
 
+  /** What is in Fenir's own storage, such as all that is made in a chat. */
+  class Own extends CantDo { constructor() { super("That folder is in Fenir's own storage") } }
   function folderOf(x: unknown): string {
     if (o.shared) throw new CantDo("Only Fenir's owner has folders on this computer. Use an address instead")
     const said = text(x, "folder").trim(), at = said === "~" || /^~[/\\]/.test(said) ? path.join(os.homedir(), said.slice(1)) : said
     if (!path.isAbsolute(at)) throw new CantDo("Give the whole path of the folder, such as ~/code/kitchen")
+    const within = (x: string, dir: string) => x === dir || x.startsWith(dir + path.sep), own = fs.realpathSync.native(o.dir)
+    // Before it is looked for, so that the answer doesn't tell what is there.
+    if ([path.resolve(o.dir), own].some((dir) => within(path.resolve(at), dir))) throw new Own()
     let real: string
     try { real = fs.realpathSync.native(at) } catch { throw new CantDo("There is no such folder on Fenir's computer") }
-    const own = fs.realpathSync.native(o.dir)
-    if (real === own || real.startsWith(own + path.sep)) throw new CantDo("That folder is Fenir's own")
+    if (within(real, own)) throw new Own()
     return real
   }
   const remoteOf = async (folder: string, how: Signal, push = false) => (await maybe(near(folder, ["remote", "get-url", ...(push ? ["--push"] : []), "origin"], how))) || undefined
   /** Where it would be pushed to. */
   const pushesTo = async (r: Repository, how: Signal) => r.address ?? await remoteOf(folderOf(r.folder), how, true)
 
-  /** What there is at a folder or an address, before it is added. */
+  /** What there is at a folder or an address, before it is added. `own`: nothing that can be, since it is in Fenir's own storage. */
   async function look(w: Fields, how: Signal): Promise<object> {
     if (w.folder !== undefined) {
-      const folder = folderOf(w.folder), top = await maybe(near(folder, ["rev-parse", "--show-toplevel"], how)) || (await maybe(near(folder, ["rev-parse", "--is-bare-repository"], how)) === "true" ? folder : undefined)
+      let folder: string
+      try { folder = folderOf(w.folder) } catch (e) { if (e instanceof Own) return { own: true }; throw e }
+      const top = await maybe(near(folder, ["rev-parse", "--show-toplevel"], how)) || (await maybe(near(folder, ["rev-parse", "--is-bare-repository"], how)) === "true" ? folder : undefined)
       if (!top) throw new CantDo("There is no Git repository in that folder")
       const base = w.base ? branchOf(w.base) : await maybe(near(top, ["symbolic-ref", "--short", "HEAD"], how))
       if (!base || await maybe(near(top, ["rev-parse", "-q", "--verify", `refs/heads/${base}^{commit}`], how)) === undefined) throw new CantDo(base ? `It has no branch "${base}" with something in it` : "No branch is checked out there. Say which one work is to begin from")

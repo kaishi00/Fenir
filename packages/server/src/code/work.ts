@@ -39,6 +39,9 @@ function filesOf(all: string[]): string[] {
 const keepsOf = (x: number | null) => { if (x !== null && (!Number.isSafeInteger(x) || x < 1)) throw new Refused("Copies stay for a day at least, or for as long as their tasks."); return x }
 const setupOf = (x: string) => { if (x.length > 2000 || x.includes("\0")) throw new Refused("The set-up command can have at most 2,000 characters."); return x.trim() }
 
+/** That folder can't be a repository for tasks: Fenir keeps its own things there, and the files of chats and tasks. */
+export class InStorage extends Refused { constructor() { super("That folder is in Fenir's own storage. Choose one outside of it.") } }
+
 export function openWork(server: Server, chats: Chats, commands: Commands, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, tasks: Tasks, o: { levelOf(a: Access, chat: string): Level; asks: AskPerson; /** Takes back whether a chat may begin from an older state, since nobody has to answer that any more. */ withdraw(a: Access, chat: string): void; newestAgainMs?: number | undefined; home(): string[]; changed(person: string): void; now?: (() => number) | undefined; clearEveryMs?: number | undefined }) {
   const now = o.now ?? Date.now, closing = new AbortController()
   const isOwner = (a: Access) => server.db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role === "owner"
@@ -76,6 +79,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     if (!at.folder === !at.address) throw new Refused("Give a folder on Fenir's computer or an address.")
     if (at.folder && !isOwner(a)) throw new Refused("Only Fenir's owner can add a folder of this computer. Use the repository's address.")
     const x = object(await ask(a, { do: "look", ...(at.folder ? { folder: at.folder } : { address: at.address }), ...(at.base ? { base: at.base } : {}) }), "repository")
+    if (x.own === true) throw new InStorage()
     return { folder: x.folder === undefined ? null : text(x.folder, "folder"), address: x.address === undefined ? null : text(x.address, "address"), base: text(x.base, "base"), remote: x.remote === null ? null : text(x.remote, "remote"), name: text(x.name, "name").slice(0, 60) || "Repository" }
   }
 

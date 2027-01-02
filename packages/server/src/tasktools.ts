@@ -117,6 +117,14 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     }
     return says
   }
+  /** What one did and said, for the answer `now`. `most`: how much of its last words. */
+  function looked(a: Access, db: Db, now: string, id: string, most: number, line: (t: { id: string; title: string; task?: Task }) => string): string {
+    if (db.prepare("SELECT 1 FROM messages WHERE chat = ? AND outside > 0 LIMIT 1").get(id)) readOutside(db, now) // a stranger can have written what it says
+    const clean = readable(db), steps = db.prepare("SELECT p.name, p.failed, p.result IS NULL AS open FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.call IS NOT NULL ORDER BY m.created DESC, p.nr DESC LIMIT 10").all(id).reverse()
+    const last = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(id), said = last ? clean(last.id as string, last.text as string) : ""
+    const end = said.length > most ? `${most < longest ? "The end of what it said last. To see more, look at it alone" : "It said last"}:\n…${said.slice(-most)}` : `It said last:\n${said}`
+    return [line(chats.get(a, id)), ...(tasks.isHeld(a, id) ? ["What it did is kept. If the person wants it to go on, use tell with this code and don't start another one."] : []), ...(steps.length ? [`Its last steps: ${steps.map((s) => `${s.name}${s.open ? " (not finished)" : s.failed ? " (failed)" : ""}`).join(", ")}`] : []), said ? end : "It has said nothing yet."].join("\n\n")
+  }
   const others = (a: Access, chat: string) => { const { bot } = chats.get(a, chat); return chats.bots(a).filter((b) => b.id !== bot) }
   /** The other bot that is meant. One that isn't this person's is like one that doesn't exist. */
   function botCalled(a: Access, chat: string, name: string): string {
@@ -133,7 +141,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
         return all || bots.length ? { input: { ...goal, properties: {
           ...goal.properties,
           ...(bots.length ? { bot: words(`Another bot of theirs to do it, if that is better at it: ${bots.map((b) => b.name).join(", ")}. It may do only what both of you may`) } : {}),
-          ...(all ? { repository: words(`Only to change code: ${all.length ? `${all.map((r) => r.name).join(", ")}, or the` : "the"} folder or address of ${all.length ? "another" : "its"} Git repository`) } : {}),
+          ...(all ? { repository: words(`Only to change code: ${all.length ? `${all.map((r) => r.name).join(", ")}, or the` : "the"} folder or address of ${all.length ? "another" : "its"} Git repository. One made in this chat you work on here`) } : {}),
         } } } : {}
       },
       description: "Starts long work beside this chat. It runs by itself, sees nothing of this chat but the goal, the person's last words and their files, and what comes of it arrives here. Answer short questions yourself. To do something here with what comes of it, such as one list from several tasks, give each of them \"then\". Else you aren't asked to go on.",
@@ -153,7 +161,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     {
       name: "tasks", there, acts: (input) => input.do === "tell" || input.do === "stop",
       description: "Your tasks with this person. Without a code: how the newest are.",
-      input: { type: "object", properties: { code: words("Such as t-1a2b3c4d. Several to tell"), do: { type: "string", enum: ["look", "tell", "stop"], description: "look: what it did and said. tell: pass on what they want. A stopped one goes on with it and keeps what it did. stop: only if they ask" }, text: words("Else their last words") } },
+      input: { type: "object", properties: { code: words("Such as t-1a2b3c4d. Several to look or tell"), do: { type: "string", enum: ["look", "tell", "stop"], description: "look: what it did and said. tell: pass on what they want. A stopped one goes on with it and keeps what it did. stop: only if they ask" }, text: words("Else their last words") } },
       async run(a, chat, input) {
         const db = chats.open(a), code = text(input, "code"), now = writing(db, chat)
         const line = (t: { id: string; title: string; task?: Task }) => `${codeOf(t.id)} ${t.task!.state}${t.task!.why === "person" ? " for the person" : t.task!.why === "others" ? " for other tasks" : ""}: ${titleFor(db, t.id, t.title)}`
@@ -182,13 +190,16 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
           if (to.length) transaction(db, () => tasks.tell(a, to, passes, { from: chat, outside, words: !given, asked: led.asked, ...(led.asked ? { sent, ...(outside ? {} : { theirs: sent }) } : {}), ...(to.some((id) => says.get(id) === "asks") ? { yes: true } : {}) }))()
           return { text: ids.map((id) => (not.includes(id) ? `It was stopped, so it hasn't got this. If the person wants it to go on, pass this on to it alone. ${line(chats.get(a, id))}` : `It has it. ${line(chats.get(a, id))}`)).join("\n") }
         }
-        const id = coded(db, chat, code)
-        if (what === "stop") { tasks.stop(a, id, "bot"); return { text: line(chats.get(a, id)) } }
+        const codes = [...new Set(code.split(/[\s,]+/).filter(Boolean))]
+        if (what === "stop" && codes.length > 1) throw new Refused("Stop takes one code at a time. Nothing was stopped.")
+        if (what === "stop") { const id = coded(db, chat, code); tasks.stop(a, id, "bot"); return { text: line(chats.get(a, id)) } }
         if (what !== "look") throw new Refused('"do" has to be look, tell or stop.')
-        if (db.prepare("SELECT 1 FROM messages WHERE chat = ? AND outside > 0 LIMIT 1").get(id)) readOutside(db, now.id) // a stranger can have written what it says
-        const clean = readable(db), steps = db.prepare("SELECT p.name, p.failed, p.result IS NULL AS open FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.call IS NOT NULL ORDER BY m.created DESC, p.nr DESC LIMIT 10").all(id).reverse()
-        const last = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(id), said = last ? clean(last.id as string, last.text as string) : ""
-        return { text: [line(chats.get(a, id)), ...(tasks.isHeld(a, id) ? ["What it did is kept. If the person wants it to go on, use tell with this code and don't start another one."] : []), ...(steps.length ? [`Its last steps: ${steps.map((s) => `${s.name}${s.open ? " (not finished)" : s.failed ? " (failed)" : ""}`).join(", ")}`] : []), said ? `It said last:\n${said.length > longest ? `…${said.slice(-longest)}` : said}` : "It has said nothing yet."].join("\n\n") }
+        if (codes.length < 2) return { text: looked(a, db, now.id, coded(db, chat, code), longest, line) }
+        // One that isn't there doesn't keep the others from being seen.
+        const all = codes.map((x) => { try { return { x, id: coded(db, chat, x) } } catch (e) { if (e instanceof Refused) return { x, id: undefined }; throw e } }), there = all.filter((t, i) => t.id !== undefined && all.findIndex((o) => o.id === t.id) === i), gone = all.filter((t) => t.id === undefined)
+        if (!there.length) throw new Refused("There are no such tasks. Use tasks without a code to see them.")
+        const each = Math.floor(longest / Math.min(there.length, 4))
+        return { text: [...there.map((t) => looked(a, db, now.id, t.id!, each, line)), ...(gone.length ? [`There is no such task: ${gone.map((t) => t.x).join(", ")}. Use tasks without a code to see them.`] : [])].join("\n\n---\n\n") }
       },
     },
   ]
