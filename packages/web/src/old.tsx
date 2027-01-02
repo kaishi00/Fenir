@@ -6,7 +6,7 @@ import { useStore } from "./store.ts"
 import { say } from "./words.ts"
 
 export function Old() {
-  const asks = useStore(asking), late = useStore(behind), old = asks || late, [busy, setBusy] = useState(false), line = useRef<HTMLParagraphElement>(null)
+  const asks = useStore(asking), late = useStore(behind), [busy, setBusy] = useState(false), old = asks || late || busy, line = useRef<HTMLParagraphElement>(null)
   useLayoutEffect(() => { if (old) move(line.current, [{ height: 0, opacity: 0 }, { height: `${line.current!.offsetHeight}px`, opacity: 1 }], 260) }, [old])
   function press() {
     if (busy) return
