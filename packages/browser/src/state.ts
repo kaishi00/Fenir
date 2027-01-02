@@ -143,7 +143,7 @@ async function openDb(name: string): Promise<Db | undefined> {
   const g = globalThis as any, r = g.indexedDB.open(name)
   const db = await Promise.race([new Promise<any>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) }), new Promise<undefined>((ok) => setTimeout(ok, 2000))])
   if (!db) { r.onsuccess = () => r.result.close(); return }
-  const names = [...db.objectStoreNames], f: { over: boolean; failed?: unknown; ask?: { run: (t: any) => void; no: (e: unknown) => void } | undefined; end: () => void } = g.fenirReads = { over: false, end: () => { f.over = true; db.close() } }
+  const names = [...db.objectStoreNames], f: { over: boolean; failed?: unknown; ask?: { run: (t: any, then: () => void) => void; no: (e: unknown) => void } | undefined; end: () => void } = g.fenirReads = { over: false, end: () => { f.over = true; db.close() } }
   db.onversionchange = () => { f.failed = new Error("The site changes it"); f.end() } // the site goes first
   if (names.length) {
     // All is read in one transaction, so that it is how it was at one moment, whatever the site writes meanwhile. One ends by itself once nothing is asked of it, so it is always asked something.
@@ -153,48 +153,71 @@ async function openDb(name: string): Promise<Db | undefined> {
     const turn = () => {
       const { ask } = f
       f.ask = undefined
-      if (ask) try { ask.run(t) } catch (e) { ask.no(e) }
-      if (!f.over) st.getKey(0).onsuccess = turn
+      if (ask) ask.run(t, turn)
+      else if (!f.over) st.getKey(0).onsuccess = turn
     }
     turn()
   }
   return { name, version: db.version, stores: names.map((s) => { const st = db.transaction(s).objectStore(s); return { name: s, keyPath: st.keyPath, auto: st.autoIncrement, indexes: [...st.indexNames].map((n) => { const i = st.index(n); return { name: n, keyPath: i.keyPath, unique: i.unique, multiEntry: i.multiEntry } }) } }) }
 }
-/** In the page: as many of its rows as it is told, from where it was, and fewer if they are large. */
-async function readRows({ store, first, most, chars }: { store: string; first: boolean; most: number; chars: number }): Promise<{ rows: Row[]; more: boolean }> {
-  const g = globalThis as any, done = (r: any) => new Promise<any>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
+/** In the page: the next of a store's rows, until they are about that large. `lost`: one of them is of a kind that can't go anywhere else. */
+async function readRows({ store, first, most }: { store: string; first: boolean; most: number }): Promise<{ rows: Row[]; more: boolean; lost: boolean }> {
+  const g = globalThis as any
   const base64 = (b: ArrayBuffer) => { const u = new Uint8Array(b); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s) }
   const plain = async (v: any): Promise<any> => {
     if (v === undefined) return { $: "undefined" }
     if (typeof v === "bigint") return { $: "big", v: String(v) }
     if (typeof v === "number" && !Number.isFinite(v)) return { $: "num", v: String(v) }
+    if (Object.is(v, -0)) return { $: "num", v: "-0" }
     if (v === null || typeof v !== "object") return v
-    if (v instanceof Date) return { $: "date", v: v.getTime() }
-    if (g.CryptoKey && v instanceof g.CryptoKey) // which a site without encryption doesn't have
-      return v.extractable ? { $: "key", v: await g.crypto.subtle.exportKey("jwk", v), a: v.algorithm, u: v.usages } : { $: "undefined" }
+    if (v instanceof Date) return { $: "date", v: await plain(v.getTime()) }
+    if (g.CryptoKey && v instanceof g.CryptoKey) return { $: "key", v: await g.crypto.subtle.exportKey("jwk", v), a: v.algorithm, u: v.usages } // one that is bound to this browser refuses. A site without encryption has none.
+    if (v instanceof RegExp) return { $: "pattern", v: v.source, f: v.flags }
+    if (v instanceof g.DOMException) return { $: "gone", v: v.message, n: v.name }
+    if (v instanceof Error) return { $: "error", c: v.name, v: v.message, s: v.stack, ...("cause" in v ? { w: await plain(v.cause) } : {}) }
+    if (v instanceof String || v instanceof Number || v instanceof Boolean || v instanceof BigInt) return { $: "box", v: await plain(v.valueOf()) }
     if (v instanceof Blob) return { $: "blob", v: base64(await v.arrayBuffer()), t: v.type, n: (v as any).name }
     if (v instanceof ArrayBuffer) return { $: "buf", v: base64(v) }
     if (ArrayBuffer.isView(v)) return { $: "view", c: v.constructor.name, v: base64(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) as ArrayBuffer) }
     if (v instanceof Map) return { $: "map", v: await Promise.all([...v].map(async ([a, b]) => [await plain(a), await plain(b)])) }
     if (v instanceof Set) return { $: "set", v: await Promise.all([...v].map(plain)) }
-    if (Array.isArray(v)) return Promise.all(v.map(plain))
+    if (Array.isArray(v)) return Promise.all(Array.from(v, plain))
+    if (Object.getPrototypeOf(v) !== Object.prototype) throw new Error("It can't go anywhere else")
     const o: any = {}
     for (const [k, x] of Object.entries(v)) o[k] = await plain(x)
     return "$" in v ? { $: "obj", v: o } : o
   }
+  /** About how much of it there is. */
+  const sized = (v: any, seen = new Set()): number => {
+    if (typeof v === "string") return v.length
+    if (v === null || typeof v !== "object" || seen.has(v)) return 8
+    seen.add(v)
+    if (v instanceof Blob) return v.size
+    if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) return v.byteLength
+    return (v instanceof Map ? [...v].flat() : v instanceof Set ? [...v] : Object.entries(v).flat()).reduce((n: number, x: any) => n + sized(x, seen), 8)
+  }
   const f = g.fenirReads, range = first ? undefined : g.IDBKeyRange.lowerBound(g.fenirAt, true)
-  const [keys, values] = await new Promise<[any[], any[]]>((ok, no) => {
+  const { found, more } = await new Promise<{ found: [any, any][]; more: boolean }>((ok, no) => {
     if (f.failed) return no(f.failed)
-    f.ask = { no, run: (t: any) => { const st = t.objectStore(store); Promise.all([done(st.getAllKeys(range, most)), done(st.getAll(range, most))]).then(ok as never, no) } }
+    f.ask = { no, run: (t: any, then: () => void) => {
+      const found: [any, any][] = [], r = t.objectStore(store).openCursor(range), end = (more: boolean) => { ok({ found, more }); then() }
+      let size = 0
+      r.onerror = () => no(r.error)
+      r.onsuccess = () => {
+        const c = r.result
+        if (!c) return end(false)
+        found.push([c.primaryKey, c.value])
+        g.fenirAt = c.primaryKey
+        try { size += sized([c.primaryKey, c.value]) } catch { size += most } // one that is nested too deeply
+        if (size < most) c.continue()
+        else end(true)
+      }
+    } }
   })
   const rows: Row[] = []
-  for (let size = 0; rows.length < keys.length && size < chars;) {
-    const row: Row = [await plain(keys[rows.length]), await plain(values[rows.length])]
-    rows.push(row)
-    size += JSON.stringify(row).length
-  }
-  if (rows.length) g.fenirAt = keys[rows.length - 1]
-  return { rows, more: keys.length === most || rows.length < keys.length }
+  let lost = false
+  for (const [k, v] of found) try { rows.push([await plain(k), await plain(v)]) } catch { lost = true }
+  return { rows, more, lost }
 }
 /** In the page: has some of a database's rows ready for `fill`. */
 async function addRows({ store, rows }: { store: number; rows: Row[] }): Promise<void> {
@@ -206,7 +229,11 @@ async function addRows({ store, rows }: { store: number; rows: Row[] }): Promise
       case "undefined": return undefined
       case "big": return BigInt(v.v)
       case "num": return Number(v.v)
-      case "date": return new Date(v.v)
+      case "date": return new Date(await real(v.v))
+      case "pattern": return new RegExp(v.v, v.f)
+      case "gone": return new g.DOMException(v.v, v.n)
+      case "error": { const e = new (/^(Eval|Range|Reference|Syntax|Type|URI)Error$/.test(v.c) ? g[v.c] : Error)(v.v, "w" in v ? { cause: await real(v.w) } : undefined); Object.defineProperty(e, "stack", { value: v.s, writable: true, configurable: true }); return e }
+      case "box": return Object(await real(v.v))
       case "key": return g.crypto.subtle.importKey("jwk", v.v, v.a, true, v.u)
       case "blob": return v.n === undefined ? new Blob([bytes(v.v)], { type: v.t }) : new File([bytes(v.v)], v.n, { type: v.t })
       case "buf": return bytes(v.v).buffer
@@ -275,7 +302,7 @@ export async function cookiesOf(page: Page): Promise<Cookie[]> {
   try { return (await cdp.send("Network.getAllCookies")).cookies as unknown as Cookie[] } finally { await cdp.detach().catch(() => {}) }
 }
 /** A step in a page that isn't done in this time doesn't end. However much a site keeps, it has as long as it goes on. `readMs`: whether its page answers at all. */
-const stuckMs = 60_000, readMs = 15_000, partChars = 1 << 20
+const stuckMs = 60_000, readMs = 15_000, sessionMs = 10_000, partBytes = 1 << 20
 /** `page`: one that nobody else uses. False if it couldn't be read now, as when its page doesn't answer. */
 export async function readSite(page: Page, origin: string, to: Writing): Promise<boolean> {
   const step = <A, R>(run: (x: A) => R | Promise<R>, arg: A, ms = readMs): Promise<R> => within(page.evaluate(run as never, arg as never) as Promise<R>, ms)
@@ -289,12 +316,11 @@ export async function readSite(page: Page, origin: string, to: Writing): Promise
         const d = await step(openDb, name)
         if (!d) { lost = true; continue } // it is left for the next time
         to.add(["db", d])
-        for (const [n, { name: store }] of d.stores.entries()) for (let most = 16, first = true, more = true; more; first = false) {
-          const got = await step(readRows, { store, first, most, chars: partChars }, stuckMs), size = JSON.stringify(got.rows).length
+        for (const [n, { name: store }] of d.stores.entries()) for (let first = true, more = true; more; first = false) {
+          const got = await step(readRows, { store, first, most: partBytes }, stuckMs)
           if (got.rows.length) to.add(["rows", n, got.rows])
           more = got.more
-          if (size < partChars / 4) most *= 2
-          else if (size > partChars && most > 1) most = Math.ceil(most / 2)
+          lost ||= got.lost
         }
       } catch (e) { if (page.isClosed() || e instanceof NoRoom || e instanceof TooLong) throw e; to.back(from); lost = true } finally { await step(() => { (globalThis as any).fenirReads?.end(); (globalThis as any).fenirReads = undefined }, undefined).catch(() => {}) }
     }
@@ -303,7 +329,7 @@ export async function readSite(page: Page, origin: string, to: Writing): Promise
   } catch (e) { if (e instanceof NoRoom) throw e; return false }
 }
 /** What a tab keeps for itself. */
-export const sessionOf = (page: Page): Promise<[string, Record<string, string>] | undefined> => within(page.evaluate(() => { const g = globalThis as any; return [g.location.origin, { ...g.sessionStorage }] as [string, Record<string, string>] }), 1000).then((s) => (/^https?:/.test(s[0]) && Object.keys(s[1]).length ? s : undefined), () => undefined)
+export const sessionOf = (page: Page): Promise<[string, Record<string, string>] | undefined> => within(page.evaluate(() => { const g = globalThis as any; return [g.location.origin, { ...g.sessionStorage }] as [string, Record<string, string>] }), sessionMs).then((s) => (/^https?:/.test(s[0]) && Object.keys(s[1]).length ? s : undefined), () => undefined)
 /** Before the tab goes to its address. */
 export async function putSession(page: Page, [origin, items]: [string, Record<string, string>]): Promise<void> {
   await within((async () => { await at(page, origin); await page.evaluate((x) => { for (const [k, v] of Object.entries(x)) (globalThis as any).sessionStorage.setItem(k, v) }, items) })(), 15_000).catch(() => {})

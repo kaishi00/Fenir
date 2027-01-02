@@ -61,8 +61,8 @@ it or after it: a browser's push doesn't reach an Electron app.
 - **What moves** is cookies, what sites keep (local storage, databases, and each tab's own), the tabs, and whose turn it
   is. It is read out of one Chromium and put into another, whatever system each runs on. Where it goes on it names itself to
   sites as the person's computer does, with its language and time zone, since many sites end a sign-in that changes its computer.
-- **What doesn't:** the Back list, text that wasn't sent, keys that a site bound to the computer, and a database that couldn't be
-  read just then. The bot is told which sites lost something.
+- **What doesn't:** the Back list, text that wasn't sent, what a site keeps that only that browser can hold, such as a key bound to it, and a
+  database that couldn't be read just then. The bot is told which sites lost something.
 - **How much moves has no limit,** also of one site. Each database is read in parts, all as it was at one moment, and it goes in pieces, which the server
   writes down one by one, sealed, as long as 1 GB of the disk stays free on each side.
 - **The server always has the newest from an app,** since that can be gone at any time: it sends a copy a few seconds after

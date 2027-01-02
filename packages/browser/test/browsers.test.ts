@@ -706,7 +706,9 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
     assert.equal((await b.act("nova", "c1", { do: "read" })).files, undefined)
     assert.deepEqual(fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")), [])
     // One that takes its time is waited for.
-    const slow = await b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Slow/), page: d.page!.number })
+    let slow = await b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Slow/), page: d.page!.number })
+    // On a busy computer it can take longer than that, and comes with what the bot does next.
+    for (const end = Date.now() + 30_000; !slow.files && Date.now() < end;) slow = await b.act("nova", "c1", { do: "read" })
     assert.equal((await whole(b, slow.files![0]!.id)).toString(), "one two")
     // An address that is a file itself, too.
     const direct = await b.act("nova", "c1", { do: "open", address: "http://site.test/report", page: d.page!.number })

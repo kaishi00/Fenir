@@ -289,6 +289,51 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
     assert.deepEqual([a!.length, a!.filter((k) => k >= rows + 1).length, b!.length], [rows + 2 * before, before, before])
   })
 
+  test("whatever kind of thing a site keeps arrives as it was, and what can't is told and changes nothing else", async (t) => {
+    const { here, there } = await two(t)
+    others.set("/kinds", (q, r) => r.end(`<p id=is></p><script>
+      const q = indexedDB.open("kinds", 1)
+      q.onupgradeneeded = () => q.result.createObjectStore("k", { keyPath: "id" })
+      q.onsuccess = async () => {
+        const db = q.result, all = () => new Promise((ok) => { const g = db.transaction("k").objectStore("k").getAll(); g.onsuccess = () => ok(g.result) })
+        if (!(await all()).length) {
+          const own = new ImageData(1, 1), holes = [1, , 3], ring = {}
+          ring.ring = ring
+          const t = db.transaction("k", "readwrite"), s = t.objectStore("k")
+          for (const [id, v] of Object.entries({ pattern: /ab+c/gi, wrong: new TypeError("Not so", { cause: "why" }), gone: new DOMException("It is gone", "AbortError"), late: new Date(NaN), boxed: [new String("s"), new Number(5), new Boolean(false)], holes, zero: -0, dollar: { $: "date", v: 1 }, none: undefined })) s.put({ id, v })
+          s.put({ id: "own", v: { deep: own } })
+          s.put({ id: "ring", v: ring })
+          await new Promise((ok) => { t.oncomplete = ok })
+        }
+        const k = Object.fromEntries((await all()).map((x) => [x.id, x.v]))
+        is.textContent = [Object.keys(k).join(" "), k.pattern, k.wrong instanceof TypeError && k.wrong.message + " " + k.wrong.cause, k.gone instanceof DOMException && k.gone.name + " " + k.gone.message, k.boxed.map((b) => typeof b + " " + b).join(" "), k.holes.length + " " + k.holes[2], Object.is(k.zero, -0), JSON.stringify(k.dollar), "none" in k && k.none === undefined, String(k.late)].join(" | ")
+      }
+    </script>`))
+    const said = async (b: Browsers) => { let text = ""; await until("the kinds", async () => (text = (await b.act("nova", "c1", { do: "read" })).page!.text).includes("ab+c")); return text }
+    const all = "| /ab+c/gi | Not so why | AbortError It is gone | object s object 5 object false | 3 3 | true | {\"$\":\"date\",\"v\":1} | true | Invalid Date"
+    await go(here, "nova", "c1", "http://site.test/kinds")
+    const before = await said(here)
+    assert.ok(before.includes(`boxed dollar gone holes late none own pattern ring wrong zero ${all}`), before)
+    await arrive(there, "nova", await leave(here, "nova"), 1)
+    const notes = (await there.act("nova", "c1", { do: "read" })).page!.text, after = await said(there)
+    assert.ok(after.includes(`boxed dollar gone holes late none pattern wrong zero ${all}`), after)
+    assert.match(notes, /Not all that these sites kept in it could come along[^"]*site\.test/)
+  })
+
+  test("small things and then large ones are read a part at a time", async (t) => {
+    const { here } = await two(t)
+    others.set("/mixed", (q, r) => r.end(`<p id=is></p><script>
+      const q = indexedDB.open("mixed", 1)
+      q.onupgradeneeded = () => q.result.createObjectStore("m")
+      q.onsuccess = () => { const t = q.result.transaction("m", "readwrite"), s = t.objectStore("m"); for (let n = 0; n < 2000; n++) s.put(n, n); for (let n = 2000; n < 2030; n++) s.put(new Uint8Array(2 << 20), n); t.oncomplete = () => { is.textContent = "Done" } }
+    </script>`))
+    await go(here, "nova", "c1", "http://site.test/mixed")
+    await until("all of it", async () => /Done/.test((await here.act("nova", "c1", { do: "read" })).page!.text))
+    const all = (framesOf((await leave(here, "nova")).data) as [string, number, [number, unknown][]][]).filter((p) => p[0] === "rows"), at = all.flatMap((p) => p[2]).map(([k]) => k).filter((k) => typeof k === "number")
+    assert.ok(at.length >= 2030)
+    assert.equal(Math.max(...all.map((p) => p[2].filter(([k]) => k >= 2000).length)), 1)
+  })
+
   test("one that isn't taken in the end goes on where it is, with what a browser forgets when it closes", async (t) => {
     const { here } = await two(t), d = await filled(here)
     assert.match(d.page!.text, /Hello Ana/)
