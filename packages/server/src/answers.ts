@@ -34,7 +34,7 @@ import { learnsNow } from "./skills/save.ts"
 import type { SkillRef } from "./skills/shown.ts"
 import type { SkillUse } from "./skills/use.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
-import { afterBreaks, longestWait, newsSince, quietly, type End, type Tasks } from "./tasks.ts"
+import { longestWait, newsSince, quietly, type End, type Tasks } from "./tasks.ts"
 import { aside, estimate, partOfAnswer, roomUnknown, settle, sumOf, takenIn, type How } from "./tokens.ts"
 import { isWake } from "./follows/is.ts"
 import type { Updates } from "./updates.ts"
@@ -131,7 +131,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     for (const { id, chat, text, until, began } of db.prepare("SELECT id, chat, text, until, began FROM messages WHERE state = 'writing'").all() as { id: string; chat: string; text: string; until: number | null; began: number | null }[]) {
       if (began !== null && !tasks.is(db, chat)) {
         if (until === null && !asksStill(db, id) && !waitsForBrowser(db, id)) { // one that only waited broke nothing
-          const often = Number(db.prepare("UPDATE messages SET starts = iif(?, 0, starts + ?) WHERE id = ? RETURNING starts").get(Number(wroteMore(db, chat, id, text, began)), Number(broke), id)!.starts), wait = broke ? afterBreaks(often) : 0
+          const often = Number(db.prepare("UPDATE messages SET starts = iif(?, 0, starts + ?) WHERE id = ? RETURNING starts").get(Number(wroteMore(db, chat, id, text, began)), Number(broke), id)!.starts), wait = broke ? tasks.waitAfter(often) : 0
           if (wait) db.prepare("UPDATE messages SET n = ?, problem = ?, until = ? WHERE id = ?").run(nextN(db), brokeOften, now() + wait, id)
           if (broke && often === quietly + 1) unread(db, id, true, now()) // it takes longer than a moment
         }

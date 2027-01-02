@@ -44,7 +44,7 @@ const minute = 60_000
 /** Whether an answer `m` did something that brought anything new (loops.ts). A step that failed, or gave the same as before, didn't. */
 const gotFurther = `EXISTS (SELECT 1 FROM step_counts WHERE message = m.id AND came = ${came.fresh})`
 /** What was under way each time when the server broke down, without anything new in between, can be what breaks it. So from the second time on it waits before it goes on, longer each time, and the server is there for everyone meanwhile. */
-export const afterBreaks = (broke: number): number => (broke < 2 ? 0 : Math.min(longestWait, 2000 * 4 ** (broke - 1)))
+const afterBreaks = (broke: number): number => (broke < 2 ? 0 : Math.min(longestWait, 2000 * 4 ** (broke - 1)))
 const againIn = (failed: number) => Math.min(longestWait, 15_000 * 4 ** (failed - 1))
 export const quietly = 3
 
@@ -259,6 +259,13 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     else put(db, t.chat, "queued")
   }
 
+  let apart = 0
+  /**
+   * How long it waits after so many breakdowns. Only what was under way counts, and nobody knows which of several it was. So they go on one after another:
+   * the one that breaks the server then does it alone and waits ever longer, and the others get further meanwhile.
+   */
+  function waitAfter(broke: number): number { const wait = afterBreaks(broke); return wait && wait + apart++ * Math.min(wait, 2 * minute) }
+
   // What ran when the server stopped goes on, and the request that was cut off is asked once more. Where the server broke down in the same request again, or in the same call of a tool,
   // perhaps that is what breaks it. So then it waits first. `broke`: the server wasn't stopped on purpose, and those in which that happened have `starts`.
   function takeUpAgain(db: Db, broke: boolean): void {
@@ -268,13 +275,14 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     for (const { chat } of db.prepare("SELECT chat FROM tasks t WHERE state = 'running' OR (state = 'waiting' AND why IN ('approval', 'browser') AND NOT EXISTS (SELECT 1 FROM approvals x JOIN messages m ON m.id = x.message WHERE m.chat = t.chat AND x.answer IS NULL AND x.later IS NOT NULL))").all() as { chat: string }[]) transaction(db, () => {
       const last = db.prepare("SELECT problem, starts, (SELECT count(*) FROM parts WHERE message = m.id AND result IS NOT NULL) AS steps, (SELECT json_array(name, input) FROM parts WHERE message = m.id AND call IS NOT NULL AND result IS NULL ORDER BY nr LIMIT 1) AS at FROM messages m WHERE chat = ?1 AND sender = 'model' AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'person'), 0) ORDER BY created DESC").all({ 1: chat }) as { problem: string | null; starts: number; steps: number; at: string | null }[]
       const other = last.findIndex((m, i) => m.problem !== cutOff || m.at !== last[0]!.at || (i > 0 && last[i - 1]!.steps > 0)) // got further after it
-      const times = broke && !owed(db, chat) ? last.slice(0, other < 0 ? undefined : other).filter((m) => m.starts).length : 0, wait = afterBreaks(times)
+      const times = broke && !owed(db, chat) ? last.slice(0, other < 0 ? undefined : other).filter((m) => m.starts).length : 0
       if (hasAsked(db, chat) && !owed(db, chat, true)) return put(db, chat, "waiting", "others")
       const at = db.prepare("SELECT id FROM messages WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(chat)
       if (at && beganToWait(db, at.id as string) && !owed(db, chat, true)) return put(db, chat, "waiting", "event")
       // Its person still has its browser, which the chat remembers. Giving that back lets it go on, and so does whatever they write.
       if (!owed(db, chat) && db.prepare("SELECT 1 FROM chats WHERE id = ? AND waits = 1").get(chat) && mayBrowse(db, chat)) return put(db, chat, "waiting", "person")
       if (!owed(db, chat)) goOn(db, chat)
+      const wait = waitAfter(times)
       if (wait) waits(db, chat, "stopped-twice", { until: now() + wait, quiet: times <= quietly })
       else put(db, chat, "queued")
     })
@@ -517,6 +525,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     onStop(f: (a: Access, chat: string) => void): void { stops.push(f) },
     is: (db: Db, chat: string): boolean => rowOf(db, chat) !== undefined,
     /** What answers its chats. From here on tasks run. */
+    waitAfter,
     use(those: NonNullable<typeof answers>): void { answers = those; chats.onOpen((db, _, broke) => takeUpAgain(db, broke)) },
 
     /** Whether a chat may go on now. One that isn't a task always may. A task that has used all its tokens waits from here on. */

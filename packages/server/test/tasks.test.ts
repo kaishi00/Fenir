@@ -1070,6 +1070,30 @@ describe("a stop of the server", { tags: ["task.recover"] }, () => {
     await until("both again", () => a.ai.asked.length === 6)
   })
 
+  test("of several that were under way each goes on by itself, so that the one that breaks the server holds up no other for long", async (t) => {
+    const { a, ana, chat, start, is, get } = await setup(t), ids: string[] = []
+    for (const x of ["Breaks", "Other", "Another"]) { a.ai.plans.set(x, []); ids.push(await start(`follow ${x}`)) }
+    a.ai.means["Talk"] = "hang"
+    await a.send(ana, chat, "Talk")
+    for (const n of [4, 8]) { await until("all", () => a.ai.asked.length === n); await crash(a, ana) }
+    const [breaks, other] = ids as [string, string], untils = async () => [...(await Promise.all(ids.map(async (id) => (await is(id, "waiting")).task.until!))), (await a.messages(ana, chat)).flatMap((m) => (m.from === "model" && m.until ? [m.until] : []))[0]!]
+    const first = await untils(), sorted = first.toSorted((x, y) => x - y)
+    assert.ok(sorted.every((x, i) => !i || x - sorted[i - 1]! >= 7900), String(sorted.map((x) => x - sorted[0]!)))
+    // The one that breaks it does so again. That is no matter of the others, which keep their time.
+    await a.ok(ana, "POST", `/v1/tasks/${breaks}/begin`, {})
+    await until("its request", () => a.ai.asked.length === 9)
+    const at = Date.now()
+    await crash(a, ana)
+    const then = await untils()
+    assert.ok(Math.abs(then[0]! - at - 32_000) < 5000)
+    assert.deepEqual(then.slice(1), first.slice(1))
+    a.ai.plans.get("Other")!.push("say Other is done")
+    await a.ok(ana, "POST", `/v1/tasks/${other}/begin`, {})
+    assert.equal((await is(await start("say New"), "done")).task.state, "done", "new work begins at once")
+    await is(other, "done")
+    assert.equal((await get(breaks)).task.why, "stopped-twice")
+  })
+
   test("restarts on purpose never hold up a task", async (t) => {
     const { a, start, get } = await setup(t), task = await start("hang")
     for (let n = 1; n <= 4; n++) { await until("the request", () => a.ai.asked.length === n); await a.stop(); await a.start() }
