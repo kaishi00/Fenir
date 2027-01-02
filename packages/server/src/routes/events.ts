@@ -11,8 +11,10 @@ route("events", "GET", "/v1/events", (c) => { const a = account(c); return { sou
 /** Only a person makes one: no tool leads here. */
 route("event-source-add", "POST", "/v1/events/sources", (c) => {
   const a = account(c), b = object(c.body, "body"), kind = b.kind === "github" || b.kind === "other" ? b.kind : bad("kind")
-  return { source: c.events.addSource(a, id(b.id), text(b.name, "name"), kind, b.signed === true) }
+  return { source: c.events.addSource(a, id(b.id), text(b.name, "name"), kind, b.signed === true, b.asks === true) }
 })
+/** Whether Fenir asks GitHub itself while a bot waits, for when nothing from outside gets here. */
+route("event-source-change", "PATCH", "/v1/events/sources/:source", (c) => { const a = account(c), b = object(c.body, "body"); return { source: c.events.setAsks(a, c.params.source!, typeof b.asks === "boolean" ? b.asks : bad("asks")) } })
 route("event-source-remove", "DELETE", "/v1/events/sources/:source", (c) => { c.events.removeSource(account(c), c.params.source!) })
 route("event-wait-end", "DELETE", "/v1/events/waits/:wait", (c) => { c.events.without(account(c), c.params.wait!) })
 /**

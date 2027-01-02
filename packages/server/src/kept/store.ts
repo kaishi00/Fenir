@@ -18,7 +18,7 @@ import { openSecrets } from "@fenir/browser/secrets"
 import { canPass, firstMemory, isTooMuch, limitsFor, linesOf, type Limits } from "../long/apart.ts"
 import { isArchive, unknown } from "./look.ts"
 import { codeOf, idOf, pictureTop, short, type Long } from "../long/store.ts"
-import type { Hearing, Line, Said } from "../heard/hearing.ts"
+import type { Copy, Hearing, Line, Said } from "../heard/hearing.ts"
 import { kindOf } from "../made/build.ts"
 import { showsTable } from "../made/excel.ts"
 import { a4, CantMake, letter } from "../made/office.ts"
@@ -28,8 +28,9 @@ import { plain } from "../memory/places.ts"
 import { hereZone, ownZone } from "../schedules/store.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { forgetMade } from "./forget.ts"
+import { soundMost } from "../looks.ts"
 import { beginning, leftOut, readFile, type Place } from "./read.ts"
-import { chatsToLookAt, heardOf, madeNow, newest, stallsAfter, stateOf } from "./rows.ts"
+import { chatsToLookAt, heardOf, keepsQuiet, madeNow, newest, stallsAfter, stateOf } from "./rows.ts"
 import { typedOf, withSaid, type Lost } from "./spoken.ts"
 import { deleted, isEmptied } from "./told.ts"
 import { readArchive, readOne } from "./unpack.ts"
@@ -156,7 +157,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   /** What was read from it, beside it. */
   const textAt = (a: Access, disk: string) => `${at(a, disk)}.text`
   function wipe(a: Access, disks: string[]): void {
-    for (const d of disks) for (const file of [at(a, d), textAt(a, d), `${at(a, d)}.sound`, `${at(a, d)}.stills`, `${at(a, d)}.glance`, `${at(a, d)}.inside`, `${textAt(a, d)}.next`]) {
+    for (const d of disks) for (const file of [at(a, d), textAt(a, d), `${at(a, d)}.sound`, `${at(a, d)}.stills`, `${at(a, d)}.glance`, `${at(a, d)}.mp3`, `${at(a, d)}.inside`, `${textAt(a, d)}.next`]) {
       try { fs.rmSync(file, { force: true, maxRetries: 3, retryDelay: 50 }) } catch (e) { console.error(`A file couldn't be deleted yet: ${(e as NodeJS.ErrnoException).code ?? ""}`) } // the next start does
     }
   }
@@ -393,6 +394,21 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
 
   /** Those that are heard now, or wait for it. */
   const heeded = new Map<string, AbortController>()
+  /** The sound of a recording for models that hear. Its words can be there before it, or the recording gone. */
+  const copyOf = (a: Access, f: Row): Copy & { /** Saves that it is owed, if that is so. */ keep: () => void } => {
+    const db = chats.open(a), to = `${at(a, f.disk)}.mp3`, keep = () => { if (owed && still(db, f)) db.prepare("INSERT INTO sounds (file) VALUES (?) ON CONFLICT DO NOTHING").run(f.id) }
+    let owed = false
+    return {
+      to, keep, owed() { owed = true; keep() },
+      took(seconds) {
+        if (!db.isOpen) return
+        if (!still(db, f)) fs.rmSync(to, { force: true })
+        else if (!seconds) db.prepare("DELETE FROM sounds WHERE file = ?").run(f.id)
+        else db.prepare("INSERT INTO sounds (file, seconds, size) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET seconds = excluded.seconds, size = excluded.size").run(f.id, seconds, fs.statSync(to).size)
+        owed = false
+      },
+    }
+  }
   /** Has what is said in it written out. A long one takes minutes, and holds up nothing but the messages that it came with. */
   async function listen(a: Access, id: string): Promise<void> {
     const db = chats.open(a), f = find(db, id), key = `${a.space}/${id}`
@@ -401,6 +417,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     const mine = new AbortController()
     heeded.set(key, mine)
     const here = () => db.isOpen && !signal.aborted && !mine.signal.aborted && still(db, f) && find(db, id)?.heard === "waits"
+    const copy = db.prepare("SELECT 1 FROM sounds WHERE file = ? AND seconds IS NOT NULL").get(id) ? undefined : copyOf(a, f)
     let saved = false, named: (() => void) | undefined
     const save = async (said: Said): Promise<void> => {
       if (!saved) {
@@ -413,6 +430,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
           db.prepare("DELETE FROM long WHERE file = ?").run(id)
           db.prepare(`UPDATE message_files AS x SET told = NULL, went = NULL, whole = NULL WHERE file = ? AND NOT ${isEmptied}`).run(id)
           db.prepare("UPDATE files SET was = NULL, wants = NULL, heard = ?, through = NULL, language = ?, words = ?, unheard = NULL WHERE id = ?").run(said.lines.length ? (f.voice ? "said" : "done") : "none", said.language ?? null, words, id)
+          copy?.keep()
           if (f.voice) named = speak(db, a, id, words)
         })
         saved = true
@@ -428,7 +446,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         const put = db.prepare("INSERT INTO stills (file, at, wide, high, start, size) VALUES (?, ?, ?, ?, ?, ?)")
         let start = 0
         transaction(db, () => { for (const s of all) { put.run(id, s.at, s.wide, s.high, start, s.size); start += s.size } })
-      } }, done(part) {
+      } }, copy, done(part) {
         const through = Math.floor(part * 100)
         if (through < shownAt + 5 || !here()) return
         shownAt = through
@@ -493,6 +511,10 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   const noRoom = () => new Refused("There is no room left for this person's files. They can delete some, or ask the owner of this Fenir for more room.")
 
   /** The videos of a chat, the newest first: those that a person added, those that came with its work, and those that its bot got or gave. */
+  /** The recordings of a chat that a bot may hear, for a task also those of the messages that it came from. `here`: how often it comes with a message that models still get. Not one of which it was made to forget something, since nobody can take that out of the sound. */
+  const soundsIn = (db: Db, chat: string) => db.prepare(`SELECT f.name, f.disk, s.seconds, (SELECT count(*) FROM message_files x JOIN messages m ON m.id = x.message WHERE x.file = f.id AND m.chat = ?1 AND m.created > coalesce((SELECT max(upto) FROM summaries WHERE chat = ?1 AND used IS NOT NULL), -1)) AS here FROM files f LEFT JOIN sounds s ON s.file = f.id WHERE f.state = 'ready' AND (f.type LIKE 'video/%' OR f.type LIKE 'audio/%') AND f.heard IS NOT 'waits' AND NOT ${keepsQuiet("f.id")}
+    AND (f.id IN (SELECT x.file FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat = ?1) OR f.id IN (SELECT file FROM handed_files WHERE chat = ?1) OR f.made IN (SELECT id FROM messages WHERE chat = ?1)
+      OR f.id IN (SELECT x.file FROM tasks t, json_each(t.asked) q JOIN message_files x ON x.message = q.value WHERE t.chat = ?1)) ORDER BY f.rowid DESC`).all({ 1: chat }) as { name: string; disk: string; seconds: number | null; here: number }[]
   const filmsIn = (db: Db, chat: string) => db.prepare("SELECT f.name, f.disk FROM files f WHERE f.state = 'ready' AND f.type LIKE 'video/%' AND (f.id IN (SELECT x.file FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat = ?1) OR f.id IN (SELECT file FROM handed_files WHERE chat = ?1) OR f.made IN (SELECT id FROM messages WHERE chat = ?1)) ORDER BY f.rowid DESC").all({ 1: chat }) as { name: string; disk: string }[]
   /** The bot that got it from a page or its folder, if its answer is still there. */
   const gotBy = (db: Db, f: Row): unknown => db.prepare("SELECT c.bot FROM files f JOIN messages m ON m.id = f.made JOIN chats c ON c.id = m.chat WHERE f.id = ? AND f.first IS NULL").get(f.id)?.bot
@@ -575,15 +597,23 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   }
   const sweeping = setInterval(() => void everyoneBut("Files couldn't be looked through", sweep), sweepEveryMs).unref()
 
+  /** Makes the sounds that are still to be made of recordings whose words are there. */
+  const sound = (a: Access): void => {
+    const db = chats.open(a)
+    for (const { file } of db.prepare("SELECT file FROM sounds s JOIN files f ON f.id = s.file WHERE s.seconds IS NULL AND f.heard IS NOT 'waits'").all()) { const f = find(db, file as string); if (f) hearing?.makes(a.person, at(a, f.disk), copyOf(a, f), signal) }
+  }
   return {
+    /** Goes on with the sounds that stopped when hearing was turned off. */
+    sounds: () => everyoneBut("Sounds couldn't be looked through", sound),
     /** Goes on with what the last stop left. */
     start: () => everyoneBut("Files couldn't be looked through", (a) => {
       const db = chats.open(a), known = new Set(db.prepare("SELECT disk FROM files WHERE state <> 'failed'").all().map((r) => r.disk as string)), there = fs.existsSync(folder(a)) ? fs.readdirSync(folder(a)) : []
-      wipe(a, [...new Set(there.map((n) => n.replace(/\.(?:text|sound|stills|glance|inside|text\.next)$/, "")))].filter((n) => !known.has(n)))
+      wipe(a, [...new Set(there.map((n) => n.replace(/\.(?:text|sound|stills|glance|mp3|inside|text\.next)$/, "")))].filter((n) => !known.has(n)))
       for (const n of there) if (/\.(?:inside|glance|next)$/.test(n)) fs.rmSync(path.join(folder(a), n), { force: true }) // nothing goes on with these
       sweep(a)
       db.exec("UPDATE files SET through = NULL, unheard = NULL WHERE heard = 'waits' AND (through IS NOT NULL OR unheard IS NOT NULL)") // it begins anew
       for (const f of db.prepare("SELECT id FROM files WHERE heard = 'waits'").all()) void listen(a, f.id as string)
+      sound(a)
       for (const f of db.prepare(`SELECT id FROM files f WHERE state = 'reading' OR (state = 'ready' AND ${withText} AND EXISTS (SELECT 1 FROM file_bots b WHERE b.file = f.id AND NOT EXISTS (SELECT 1 FROM long WHERE file = f.id AND bot = b.bot AND whole = 1)))`).all()) read(a, f.id as string)
       for (const c of chatsToLookAt(db)) look(a, c)
     }),
@@ -679,6 +709,30 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     },
     /** Whether a chat has a video, which a bot can look at more closely. */
     films: (a: Access, chat: string): boolean => !!hearing?.on() && filmsIn(chats.open(a), chat).length > 0,
+    /** Whether a chat has recordings of which more can be heard than came with its messages. */
+    /** Until the sound of this chat's recordings is there, where it is being made. */
+    sounding(a: Access, chat: string): Promise<unknown> | undefined {
+      if (!hearing?.sounds()) return undefined
+      return hearing.copying(soundsIn(chats.open(a), chat).flatMap((s) => (s.seconds === null ? [at(a, s.disk)] : [])))
+    },
+    plays(a: Access, chat: string): boolean {
+      if (!hearing?.sounds()) return false
+      const all = soundsIn(chats.open(a), chat)
+      return all.some((s) => s.seconds === null || !s.here) || all.reduce((n, s) => n + s.seconds! * s.here, 0) > soundMost
+    },
+    /** So many seconds of a recording in this chat, from `start` on. `which`: its name. */
+    async listen(a: Access, chat: string, which: string, start: number, seconds: number, stopped: AbortSignal): Promise<{ mp3: string; seconds: number }> {
+      const all = soundsIn(chats.open(a), chat), low = (x: string) => short(x, 1000).toLowerCase(), f = all.find((v) => low(v.name) === low(which))
+      if (!f || !hearing?.sounds()) throw new Refused(all.length ? `No recording that you can hear has this name. There ${all.length === 1 ? "is" : "are"} ${all.slice(0, 10).map((v) => JSON.stringify(short(v.name))).join(", ")}.` : "There is no recording in this chat that you can hear.")
+      const to = `${at(a, f.disk)}.glance`
+      return await inTurn(`${a.space}/glancing`, async () => {
+        try {
+          const got = await hearing.listen(at(a, f.disk), to, start, seconds, AbortSignal.any([stopped, signal])).catch((e) => { if (stopped.aborted || signal.aborted || e instanceof Refused) throw e; console.error(`A recording couldn't be listened to: ${whatFailed(e)}`); throw new Refused("This recording couldn't be opened.") })
+          if (!got) throw new Refused("There is no sound at that moment. The recording may be shorter.")
+          return { mp3: (await fs.promises.readFile(to)).toString("base64"), seconds: got }
+        } finally { fs.rmSync(to, { force: true, maxRetries: 3, retryDelay: 50 }) }
+      })
+    },
     /** One picture of these moments of a video in this chat, in seconds. `which`: its name. */
     async glance(a: Access, chat: string, which: string, moments: number[], stopped: AbortSignal): Promise<{ at: number[]; picture: { jpeg: string; width: number; height: number } }> {
       const all = filmsIn(chats.open(a), chat), low = (x: string) => short(x, 1000).toLowerCase(), f = all.find((v) => low(v.name) === low(which))

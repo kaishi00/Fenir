@@ -150,7 +150,7 @@ const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", 
 /**
  * Work that a bot does by itself, in a conversation of its own. `from`: the chat it belongs to. `goal`: what it is to do, as it was when it began.
  * `state`: a task says itself how it came out, since an answer that ended doesn't mean that the work is done. "partly": what it reported says what is missing.
- * `why`: what it waits for: more tokens, a model that is at its limit, an answer from the person, their yes to something that it asked first, its browser, which they have, their word after the server stopped twice in the same step, or other tasks that it begins after. "unsaid", with "partly": it ended without saying how it came out. "before", with "failed": it is blocked. It never began, since one of those wasn't done. `needs`: which of them still aren't, and `can`: all of them are by now, so it can begin once somebody wants that. "nothing", with "done": a run of a scheduled task that had nothing to tell. "event": something that happens outside of Fenir, as `expects` says.
+ * `why`: what it waits for: more tokens, a model that is at its limit, an answer from the person, their yes to something that it asked first, its browser, which they have, some time to pass after the server broke down in the same step again ("stopped-twice"), or other tasks that it begins after. "unsaid", with "partly": it ended without saying how it came out. "before", with "failed": it is blocked. It never began, since one of those wasn't done. `needs`: which of them still aren't, and `can`: all of them are by now, so it can begin once somebody wants that. "nothing", with "done": a run of a scheduled task that had nothing to tell. "event": something that happens outside of Fenir, as `expects` says.
  * `until`: when it goes on by itself, if it does. `used` of at most `most` tokens, as far as anybody knows. `most`: null for as many as it needs, or for what its group may use. `ended`: null while it isn't.
  * `schedule`: only for a run of a scheduled task, which one it is.
  * `last`: how the last thing that it wrote begins, for a list. `group`: what its bot started for one thing, if it is one of several. `topic`: how what the person wrote begins that led to that, if they wrote something. `waits`: the tasks that it waits for now. `begun`: it waits for them in the middle of its work, for an answer or for what its helpers do. `used` is with its helpers. `giver`: the bot that handed it over, if that isn't the one that does it. `allowed`: what it used that only the person's exception let it use.
@@ -166,8 +166,6 @@ const between = ["finding", "question", "answer"] as const
 export type Between = { id: string; kind: (typeof between)[number]; from: string | null; to: string; text: string; created: number }
 /** What a task was from `at` on, and whose doing that was. */
 const eventHows = ["came", "late", "without", "gone"] as const
-/** Where events come from that a person's bots can wait for. `kind`: "other" for anything that can send a web request. `address`: the end of the web address for it, which only who sends there should know. `signed`: only what is signed with `secret` counts. GitHub's always has to be. */
-export type EventSource = { id: string; name: string; kind: "github" | "other"; address: string; secret: string; signed: boolean; created: number }
 
 export type Step = { at: number; state: Task["state"]; why: Task["why"]; by: "person" | "bot" | "fenir" }
 /**
@@ -726,11 +724,11 @@ export function parseMeaning(x: unknown): MeaningState {
 }
 /** One recording takes about 400 MB, and Fenir needs some too. */
 export const usualKeeps = 1000
-/** Hearing recordings on Fenir's computer. `languages`: codes of all that it knows. `mine`: what this person speaks, none until they said so. `fetching`: how far its download is, in bytes. `keeps`: how many MB of memory have to be free before a person's further recording begins, null for no limit. */
-export type HearingState = { on: boolean; languages: string[]; mine: string[]; keeps: number | null; fetching?: { size: number; got: number }; problem?: string }
+/** Hearing recordings on Fenir's computer. `languages`: codes of all that it knows. `mine`: what this person speaks, none until they said so. `fetching`: how far its download is, in bytes. `keeps`: how many MB of memory have to be free before a person's further recording begins, null for no limit. `sounds`: models that hear get the sound of a recording too. */
+export type HearingState = { on: boolean; sounds: boolean; languages: string[]; mine: string[]; keeps: number | null; fetching?: { size: number; got: number }; problem?: string }
 export function parseHearing(x: unknown): HearingState {
   const h = object(x, "hearing"), f = h.fetching === undefined ? undefined : object(h.fetching, "fetching"), codes = (y: unknown, name: string) => list(y, name, (c) => text(c, "language"))
-  return { on: h.on === true, languages: codes(h.languages, "languages"), mine: codes(h.mine, "mine"), keeps: h.keeps === undefined ? usualKeeps : h.keeps === null ? null : integer(h.keeps, "keeps", 1), ...(f ? { fetching: { size: integer(f.size, "size"), got: integer(f.got, "got") } } : {}), ...(h.problem === undefined ? {} : { problem: text(h.problem, "problem") }) }
+  return { on: h.on === true, sounds: h.sounds !== false, languages: codes(h.languages, "languages"), mine: codes(h.mine, "mine"), keeps: h.keeps === undefined ? usualKeeps : h.keeps === null ? null : integer(h.keeps, "keeps", 1), ...(f ? { fetching: { size: integer(f.size, "size"), got: integer(f.got, "got") } } : {}), ...(h.problem === undefined ? {} : { problem: text(h.problem, "problem") }) }
 }
 /** Which Fenir is installed, null if it runs from its source. `owner`: what only the owner gets, and only of a release. */
 export type NewerState = { version: string | null; owner: null | {

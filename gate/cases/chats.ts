@@ -181,6 +181,15 @@ export const cases: Cases = {
     await closed(h, "POST", "/again", { message: (await last()).id })
     assert.deepEqual([await all(h), h.asked().length], [before, asked])
   },
+  "chat-now": async (h) => {
+    const { ana } = h.people
+    await h.ok(ana.key, "PATCH", `/v1/chats/${ana.chat}`, { model: { account: "stand-in", model: "stand-in" } })
+    await h.ok(ana.key, "POST", `/v1/chats/${ana.chat}/messages`, { id: randomUUID(), text: "hang" })
+    const last = async () => (await h.ok(ana.key, "GET", `/v1/chats/${ana.chat}/messages`)).messages.at(-1), { id } = await last(), before = await all(h), asked = h.asked().length
+    await closed(h, "POST", "/now", { message: id })
+    assert.deepEqual([await all(h), h.asked().length], [before, asked])
+    await h.ok(ana.key, "POST", `/v1/chats/${ana.chat}/stop`, { message: id })
+  },
   "message-send": async (h) => {
     const before = await all(h), asked = h.asked().length
     await closed(h, "POST", "/messages", { id: randomUUID(), text: "say Let me in" })

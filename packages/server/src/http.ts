@@ -55,9 +55,10 @@ import { openPlan, type Plan } from "./plans.ts"
 import { openProfile, type Profile } from "./profile.ts"
 import { openReader, type Reader } from "./reader/run.ts"
 import { openJobs, type Jobs } from "./jobs.ts"
-import { videoTool } from "./heard/tool.ts"
+import { soundTool, videoTool } from "./heard/tool.ts"
 import { openSoFar } from "./so-far.ts"
 import { openAppAsks, openRunnerAsks, OutcomeUnknown, type RunnerAsks } from "./runner-asks.ts"
+import { openStanding } from "./events/standing.ts"
 import { NotSigned, openEvents, type Events, type Look } from "./events/store.ts"
 import { eventTool } from "./events/tool.ts"
 import { openFollows, type FollowUps } from "./follows/store.ts"
@@ -175,8 +176,56 @@ async function read(req: http.IncomingMessage, { largest, as, arrives }: Route, 
   try { return JSON.parse(all.toString("utf8")) } catch { throw new BadRequest("not JSON") }
 }
 
-/** `words`: a folder with a file for each language, if not the server's own. `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `relayAt`: relays for iPhones that may be used although they have no HTTPS. `tools`: what a bot can do in a chat, made of what comes with the server, and of the long texts there. `otherMemory`: what a person's bots remember with in place of Fenir's own memory. `skills`: how a bot finds its skills, for a test of that. `own`: the home's own public addresses, as networks. `openAt`: an address and port that a bot may open although it is at home, which only a test's code gives. `newer`: what looks after updates, if this Fenir is a release. `away`: how it is reached from outside. `parallelAt`: where Parallel is, if not at its own address. `log`: what the server said, for a bot that may administer Fenir. `look`: finds out how something outside stands that a bot waits for. */
-export function serve(server: Server, o: { /** How many bytes are free on the disk, for a test. */ free?: () => number; words?: string; goneAfterMs?: number; hidden?: () => boolean; newestAgainMs?: number; web?: string; people?: People; vm?: Pick<Vm, "onSay">; runnerAsks?: RunnerAsks; appAsks?: RunnerAsks; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; sendsMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long, approvals: Approvals, tasks: Tasks) => Tool[]; meaning?: MeaningOptions; hearing?: HearingOptions; otherMemory?: (a: Access) => OtherMemory | undefined; skills?: Tried; own?: () => string[]; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; newer?: Keeper; awake?: Awake; away?: AwayOptions; itself?: (req: http.IncomingMessage) => boolean; log?: Pick<Log, "read" | "gone">; look?: Look; lookTriesMs?: number[] } = {}): http.Server {
+/** `words`: a folder with a file for each language, if not the server's own. `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `relayAt`: relays for iPhones that may be used although they have no HTTPS. `tools`: what a bot can do in a chat, made of what comes with the server, and of the long texts there. `otherMemory`: what a person's bots remember with in place of Fenir's own memory. `skills`: how a bot finds its skills, for a test of that. `own`: the home's own public addresses, as networks. `openAt`: an address and port that a bot may open although it is at home, which only a test's code gives. `newer`: what looks after updates, if this Fenir is a release. `away`: how it is reached from outside. `parallelAt`: where Parallel is, if not at its own address. `log`: what the server said, for a bot that may administer Fenir. `look`: finds out how something outside stands that a bot waits for, if GitHub itself isn't to be asked, at `github` if not at its own address. */
+export function serve(server: Server, o: {
+  /** How many bytes are free on the disk, for a test. */ free?: () => number
+  words?: string
+  goneAfterMs?: number
+  hidden?: () => boolean
+  newestAgainMs?: number
+  web?: string
+  people?: People
+  vm?: Pick<Vm, "onSay">
+  runnerAsks?: RunnerAsks
+  appAsks?: RunnerAsks
+  standin?: Asker
+  lookAgainMs?: number
+  providers?: Partial<Record<Provider, string>>
+  tryAgainMs?: number[]
+  claude?: string[]
+  lookEveryMs?: number
+  mostMissed?: number
+  lookUpEveryMs?: number
+  transports?: Transport[]
+  pushAt?: string[]
+  relayAt?: string[]
+  settleMs?: number
+  sendsMs?: number
+  againMs?: number
+  jobsAgainMs?: number
+  clockEveryMs?: number
+  readEveryMs?: number
+  sweepEveryMs?: number
+  now?: () => number
+  tools?: (own: Tool[], long: Long, approvals: Approvals, tasks: Tasks) => Tool[]
+  meaning?: MeaningOptions
+  hearing?: HearingOptions
+  otherMemory?: (a: Access) => OtherMemory | undefined
+  skills?: Tried
+  own?: () => string[]
+  openAt?: { address: string; port: number }
+  parallelAt?: string
+  searchMs?: number
+  atFirstMs?: number
+  newer?: Keeper
+  awake?: Awake
+  away?: AwayOptions
+  itself?: (req: http.IncomingMessage) => boolean
+  log?: Pick<Log, "read" | "gone">
+  look?: Look | undefined
+  github?: string
+  lookTriesMs?: number[]
+} = {}): http.Server {
   const words = openWords(o.words)
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, { ...o, save: (a, x) => long.save(a, x), home: () => home(), fenir: () => fenirHere((web.address() as AddressInfo | null)?.port ?? 0, names.doors()), hidden: o.hidden ?? hidden, key: (a, c, chat) => admin.keyFor(a, c, chat), far: (a, c, chat) => machines.refuses(a, c.machine!, levelOf(a, chat), () => approvals.allowed(a, chat, "machine", c.machine!.name) !== undefined || approvals.saidYesTo(a, c.id)), changed: (space) => chats.saved(space), came: (person) => notices.now(person) }), runnerAsks = o.runnerAsks ?? openRunnerAsks(server), plans = { chatgpt: openPlan("chatgpt", server), grok: openPlan("grok", server) }, claude = openClaude(server, o.claude)
@@ -188,7 +237,7 @@ export function serve(server: Server, o: { /** How many bytes are free on the di
     changed: (a, id) => models.changed(a, id),
   })
   const profile = openProfile(chats, (person) => updates.tell("profile", person), o.now)
-  const models: Models = openModels(server, accounts, shares, plans, claude, (person) => updates.tell("models", person), o)
+  const models: Models = openModels(server, accounts, shares, plans, claude, (person) => updates.tell("models", person), { ...o, sounds: () => hearing.sounds() })
   const remembers = (person: string, itsSkills = false) => { const a = server.access(person, server.personalSpace(person)); updates.tell("memory", person); if (itsSkills) { updates.tell("skills", person); use.changed(a) } reader.remembered(a); changedFor(() => a) }, meaning = openMeaning(server, o.meaning, () => updates.tell("models")), memory = openBoundary(openMemory(server, chats, o.now, remembers, meaning), chats, remembers, o.now, o.otherMemory)
   const onWeb = openWeb(server, { ...o, changed: () => { updates.tell("web"); updates.tell("skills") } }) // what a skill needs may be there now, or no more
   const home = () => [...onWeb.home(), ...o.own?.() ?? []]
@@ -212,10 +261,10 @@ export function serve(server: Server, o: { /** How many bytes are free on the di
   const computers: Computers = openComputers(server, chats, commands, pairing, machines, approvals, { changed: (person) => updates.tell("machines", person) }), trips = openTrips(server, chats, commands, runnerAsks, work, o.now)
   const push = openWebPush(server, o), phones = openPhones(server, push, o), notices = openNotices(server, people, chats, { ...o, transports: [push, phones, ...o.transports ?? []] })
   const wakes = openWakes(server, chats, tasks, models, meaning, { ...o, halt: (a, chat) => answers.drop(a, chat) }), schedules = openSchedules(server, chats, tasks, openChecks(server, chats, commands, pairing, approvals, o), { ...o, also: wakes, tell: (person) => updates.tell("schedules", person), came: notices.now })
-  const follows = openFollows(chats, o), events = openEvents(server, chats, tasks, long, { ...o, changed: (person) => updates.tell("events", person) })
+  const follows = openFollows(chats, o), events = openEvents(server, chats, tasks, long, { ...o, look: "look" in o ? o.look : openStanding({ signed: work.github, isOwner: work.isOwner, at: o.github, now: o.now }), changed: (person) => updates.tell("events", person) })
   const forTasks = taskTools(chats, tasks, approvals, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true)) || mayHand(chats.open(a), chat), openPlaces(chats, work, levelOf, askPerson(approvals, tasks))) // a task without tools could do nothing that an answer can't
   const admin = openAdmin(server, chats, { commands, accounts, models, reader: () => reader, pins: () => pins, web: () => onWeb, meaning, updates, away: () => away, tasks, shares, left: (a, chat) => answers.left(a, chat), asks: askPerson(approvals, tasks) }, o)
-  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), comeBackTool(chats, o.now), ...wakes.tools, ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, () => kept, askPerson(approvals, tasks), tasks), commandTool(server, chats, commands, levelsOf, approvals, tasks, () => long, () => work, machines, computers, trips, openSoFar(server, commands, runnerAsks), { ...o, files: { fetch: jobs.fetch, got: (...f) => kept.got(...f), take: jobs.take, forFolder: (...f) => kept.forFolder(...f) } }), ...codeTools(chats, work, approvals, tasks, levelOf), eventTool(chats, events, o.now), makeTool(() => kept), videoTool(() => kept), admin.tool, use.tool, saves.tool], tools: Tool[] = [...(o.tools?.(own, long, approvals, tasks) ?? own), ...workTools(chats, tasks, { beforeEnd: work.beforeEnd, state: work.state })]
+  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), comeBackTool(chats, o.now), ...wakes.tools, ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, () => kept, askPerson(approvals, tasks), tasks), commandTool(server, chats, commands, levelsOf, approvals, tasks, () => long, () => work, machines, computers, trips, openSoFar(server, commands, runnerAsks), { ...o, files: { fetch: jobs.fetch, got: (...f) => kept.got(...f), take: jobs.take, forFolder: (...f) => kept.forFolder(...f) } }), ...codeTools(chats, work, approvals, tasks, levelOf), eventTool(chats, events, o.now), makeTool(() => kept), videoTool(() => kept), soundTool(() => kept), admin.tool, use.tool, saves.tool], tools: Tool[] = [...(o.tools?.(own, long, approvals, tasks) ?? own), ...workTools(chats, tasks, { beforeEnd: work.beforeEnd, state: work.state })]
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
   }, asksOf(chats, models, tools, use), o)
@@ -339,6 +388,6 @@ export function serve(server: Server, o: { /** How many bytes are free on the di
   far.emit("listening") // it never does, and only then looks at what takes too long
   const lookUps = openLookUps(server, chats, models, { ...o, counted: tasks.next })
   web.on("listening", () => { void away.start(); void notices.start(); void schedules.start(); void tasks.resume((a) => answers.goOn(a)); void events.resume(); void reader.start(); void kept.start(); void work.start(); trips.resume() })
-  web.on("close", () => { void away.close(); far.close(); views.close(); trips.close(); work.close(); runnerAsks.close(); appAsks.close(); schedules.close(); wakes.close(); clearTimeout(soon); notices.close(); lookUps.close(); events.close(); tasks.close(); kept.close(); void hearing.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); plans.chatgpt.close(); plans.grok.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
+  web.on("close", () => { void away.close(); far.close(); views.close(); trips.close(); work.close(); runnerAsks.close(); appAsks.close(); schedules.close(); wakes.close(); clearTimeout(soon); notices.close(); lookUps.close(); events.close(); tasks.close(); kept.close(); void hearing.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); plans.chatgpt.close(); plans.grok.close(); claude.close(); void memory.close(); void long.close(); void meaning.close(); chats.close() })
   return web
 }

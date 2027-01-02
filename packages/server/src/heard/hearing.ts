@@ -5,6 +5,7 @@ import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { setTimeout as pause } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { usualKeeps, type HearingState } from "@fenir/protocol"
 import { Refused } from "../commands.ts"
@@ -21,11 +22,11 @@ export type Line = { at: number; text: string }
 /** `language`: none if nobody speaks. */
 export type Said = { language?: string; lines: Line[] }
 /** What hears. Another program or a service only has to do this. `sound`: 16,000 numbers of two bytes for each second. `done`: hears how much of it is through, 0 to 1. */
-export type Hears = { languages: string[]; needs(languages: string[]): File[]; hear(dir: string, sound: string, languages: string[], signal: AbortSignal, done: (part: number) => void): Promise<Said> }
-/** Gets the sound of a file, an hour of it from `start` on, in seconds. False: it has none. A number: how long all of it is, in seconds, if that is known. `look`: gets stills of a video, one JPEG after the other in `to`. `at`: these moments, in seconds, as one picture. */
-export type Opening = { needs: File[]; open(dir: string, from: string, to: string, signal: AbortSignal, start: number): Promise<boolean | number>; look(dir: string, from: string, to: string, signal: AbortSignal, at?: number[]): Promise<Still[]> }
-/** `first`: whether it is on until the owner says otherwise. The rest: others than the real ones, for tests. `againMs`: until what failed is tried again, then twice as long each time. `free`: how much memory there is, in bytes. */
-export type Options = { first?: boolean; opens?: Opening; hears?: Hears; againMs?: number; free?: () => number }
+export type Hears = { languages: string[]; needs(languages: string[]): File[]; hear(dir: string, sound: string, languages: string[], signal: AbortSignal, done: (part: number) => void, shows?: () => void): Promise<Said> }
+/** Gets the sound of a file, an hour of it from `start` on, in seconds. False: it has none. A number: how long all of it is, in seconds, if that is known. `look`: gets stills of a video, one JPEG after the other in `to`. `at`: these moments, in seconds, as one picture. `copy`: gets so many seconds of its sound from `start` on as an MP3, `soundBytes` for each, and says how many there were. `shows`: called once the program runs, since the free memory tells what it takes from then on. */
+export type Opening = { needs: File[]; open(dir: string, from: string, to: string, signal: AbortSignal, start: number, shows?: () => void): Promise<boolean | number>; look(dir: string, from: string, to: string, signal: AbortSignal, at?: number[], shows?: () => void): Promise<Still[]>; copy(dir: string, from: string, to: string, signal: AbortSignal, start: number, seconds: number, shows?: () => void): Promise<number> }
+/** `first`: whether it is on until the owner says otherwise. The rest: others than the real ones, for tests. `againMs`: until what failed is tried again, then twice as long each time. `wait`: how an answer's wait for the sound of its recordings ends by itself. `free`: how much memory there is, in bytes. */
+export type Options = { first?: boolean; opens?: Opening; hears?: Hears; /** How long until a sound that waits for memory looks again. */ looksMs?: number; againMs?: number; wait?: (ms: number, signal: AbortSignal) => Promise<unknown>; free?: () => number }
 
 /** A recording is heard an hour at a time, however long it is: loose, an hour of sound takes 115 MB. In seconds, and in bytes for each second. */
 const hour = 3600, second = 32_000
@@ -33,6 +34,10 @@ const hour = 3600, second = 32_000
 const stills: { side: number; points: number; at?: number[] } = { side: 768, points: 8000 * 750 }
 /** The longer side of one moment that a bot asks for, and of each if it asks for several. */
 const closer = 1280, each = 512
+/** What a recording's sound takes of a model's room where a provider counts it least, about 8,000 tokens, is this long, in seconds. A longer one goes as its words, and a bot hears what it asks for of it. */
+export const alongMost = 800
+/** Of an MP3 for models, for each second. Music is still music with it. */
+export const soundBytes = 6000
 /** One that hears gains little from more than four processors. */
 const threads = Math.min(4, Math.max(1, os.availableParallelism() - 1))
 /** With less memory free than this, a program can have failed because of that. And what one more recording takes, about 400 MB, shows only after a while. */
@@ -48,24 +53,26 @@ const noRoom = 75
 const fullDb = 13
 /** What can't be because of the recording. It is tried again until it works. */
 class Passes extends Error {}
+/** It took too long, which a busy computer can do too. */
+class Hangs extends Error {}
 /** The same, and a bot that asked for it hears it. */
 class NotHere extends Refused {}
 const passes = (e: unknown): boolean => e instanceof Passes || e instanceof NotHere || (e as { errcode?: number }).errcode === fullDb || ["ENOSPC", "EDQUOT", "ENOMEM", "EMFILE", "ENFILE", "EAGAIN", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "")
 
-/** Runs one of the programs beside this file. `reads`, `writes`: all that it can reach. `take`: gets each line that it gives. */
-async function run(name: string, asked: Opens | Listens, reads: string[], writes: string[], signal: AbortSignal, take: (line: unknown) => void): Promise<void> {
+/** Runs one of the programs beside this file. `reads`, `writes`: all that it can reach. `take`: gets each line that it gives, except `ready`, which each says once it has loaded everything and made its first piece, and so has its memory (`shows`). */
+export async function run(name: string, asked: Opens | Listens, reads: string[], writes: string[], signal: AbortSignal, take: (line: unknown) => void, shows?: () => void): Promise<void> {
   signal.throwIfAborted()
   const code = fs.realpathSync(fileURLToPath(new URL(name, import.meta.url))), { promise, resolve, reject } = Promise.withResolvers<void>()
   const child = spawn(process.execPath, ["--permission", "--no-warnings", "--allow-worker", ...[code, ...reads].map((f) => `--allow-fs-read=${f}`), ...writes.map((f) => `--allow-fs-write=${f}`), "--disallow-code-generation-from-strings", code, JSON.stringify(asked)], { env: {}, stdio: ["ignore", "pipe", "ignore"], windowsHide: true })
   let why: unknown, rest = ""
-  const end = (e: unknown) => { why ??= e; child.kill("SIGKILL") }, stop = () => end(signal.reason), still = setTimeout(() => end(new Error("It hangs")), stillMs)
+  const end = (e: unknown) => { why ??= e; child.kill("SIGKILL") }, stop = () => end(signal.reason), still = setTimeout(() => end(new Hangs("It hangs")), stillMs)
   child.on("spawn", () => { try { os.setPriority(child.pid!, os.constants.priority.PRIORITY_BELOW_NORMAL) } catch { /* then it runs like the rest */ } })
   signal.addEventListener("abort", stop, { once: true })
   child.stdout.setEncoding("utf8").on("data", (s: string) => {
     still.refresh()
     const lines = (rest + s).split("\n")
     rest = lines.pop()!
-    try { for (const l of lines) take(JSON.parse(l)) } catch (e) { end(e) }
+    try { for (const l of lines) { const x = JSON.parse(l); if (x.ready) shows?.(); else take(x) } } catch (e) { end(e) }
   })
   child.on("error", (e) => { why ??= e })
   child.on("close", (status, killed) => {
@@ -78,29 +85,35 @@ async function run(name: string, asked: Opens | Listens, reads: string[], writes
   return promise
 }
 
-function opened(dir: string, from: string, to: string, what: { start: number; seconds: number } | { stills: typeof stills }, signal: AbortSignal, take: (line: unknown) => void): Promise<void> {
+function opened(dir: string, from: string, to: string, what: { start: number; seconds: number; small?: number } | { stills: typeof stills }, signal: AbortSignal, take: (line: unknown) => void, shows?: () => void): Promise<void> {
   const decoder = { code: path.join(dir, "ffmpeg-core.js"), program: path.join(dir, "ffmpeg-core.wasm") }
-  return run("./open.ts", { decoder, from, to, noRoom, ...what }, [decoder.code, decoder.program, from, to], [to], signal, take)
+  return run("./open.ts", { decoder, from, to, noRoom, ...what }, [decoder.code, decoder.program, from, to], [to], signal, take, shows)
 }
 const opens: Opening = {
   needs: opening,
-  async open(dir, from, to, signal, start) {
+  async open(dir, from, to, signal, start, shows) {
     let said: { ok?: boolean; silent?: boolean; long?: number } = {}
-    await opened(dir, from, to, { start, seconds: hour }, signal, (l) => { if (!("works" in (l as object))) said = l as typeof said })
+    await opened(dir, from, to, { start, seconds: hour }, signal, (l) => { if (!("works" in (l as object))) said = l as typeof said }, shows)
     if (!said.ok && !said.silent) throw new Refused("Its sound couldn't be opened, so your bot can't know what is said in it.")
     return said.ok === true && (said.long ?? true)
   },
-  async look(dir, from, to, signal, at) {
+  async look(dir, from, to, signal, at, shows) {
     const all: Still[] = []
-    await opened(dir, from, to, { stills: at ? { ...stills, side: at.length > 1 ? each : closer, at } : stills }, signal, (l) => { if ("at" in (l as object)) all.push(l as Still) })
+    await opened(dir, from, to, { stills: at ? { ...stills, side: at.length > 1 ? each : closer, at } : stills }, signal, (l) => { if ("at" in (l as object)) all.push(l as Still) }, shows)
     return all
+  },
+  async copy(dir, from, to, signal, start, seconds, shows) {
+    let said: { ok?: boolean; silent?: boolean } = {}
+    await opened(dir, from, to, { start, seconds, small: soundBytes }, signal, (l) => { if (!("works" in (l as object))) said = l as typeof said }, shows)
+    if (!said.ok && !said.silent) throw new Refused("Its sound couldn't be opened.")
+    return said.ok ? Math.min(seconds, fs.statSync(to).size / soundBytes) : 0 // the encoder fills its last piece up
   },
 }
 const packOf = (language: string): Pack | undefined => packsOfSpeech.find((p) => p.languages.includes(language))
 const hears: Hears = {
   languages: packsOfSpeech.flatMap((p) => p.languages),
   needs: (languages) => [...hearing, ...new Set(languages.flatMap((l) => packOf(l)?.file ?? []))],
-  async hear(dir, sound, languages, signal, done) {
+  async hear(dir, sound, languages, signal, done, shows) {
     const at = (name: string) => path.join(dir, name), said: Said = { lines: [] }, some = languages.map((code) => ({ code, pack: at(packOf(code)!.file.name) }))
     const programs = { one: at("tinyasr.wasm"), oneFast: at("tinyasr-relaxed.wasm"), many: at("tinyasr-mt.wasm"), manyFast: at("tinyasr-mt-relaxed.wasm") }
     await run("./listen.ts", { programs, voice: at("voice"), which: at("which"), languages: some, sound, threads }, [...Object.values(programs), at("voice"), at("which"), ...some.map((s) => s.pack), sound], [], signal, (l) => {
@@ -108,15 +121,19 @@ const hears: Hears = {
       if ("language" in h) said.language = h.language
       else if ("done" in h) done(h.done)
       else said.lines.push(h)
-    })
+    }, shows)
     return said
   },
 }
 
+/** The sound of a recording that isn't too long, for models that hear. `to`: where it goes. `owed`: it is to be made, which is saved with the words at the latest. `took`: it is there, with so many seconds, or there is none. */
+export type Copy = { to: string; owed: () => void; took: (seconds: number) => void }
 type Job = {
   person: string; from: string; languages: string[]; first: boolean; signal: AbortSignal; done: (part: number) => void; later: (why: string | null) => void; end: PromiseWithResolvers<Said>
   /** Where stills go, if it is a video that has none yet, and what is done with them. */
   look?: { to: string; took: (all: Still[]) => void; stills?: Still[] } | undefined
+  /** If it has none yet. */
+  copy?: Copy | undefined
   /** How far it is, in seconds, and what was heard until there. `over`: that is all, and only has to be saved. */
   start: number; said: Said; over: boolean
   save: (said: Said) => Promise<void>
@@ -127,15 +144,31 @@ type Job = {
 }
 /** `changed`: called when its state is another, apart from how far a download is. */
 export function openHearing(server: Server, o: Options = {}, changed: () => void = () => {}) {
-  const by = o.hears ?? hears, opener = o.opens ?? opens, dir = path.join(server.dir, "hearing"), stop = new AbortController()
+  const by = o.hears ?? hears, real = o.opens ?? opens, dir = path.join(server.dir, "hearing"), stop = new AbortController()
   const busy = new Map<Job, Promise<void>>()
+  /** The sounds that are being made for models that hear, by their recording. Nothing waits for one but an answer of such a model. */
+  const copies = new Map<string, Promise<void>>(), making = new Map<string, Set<Promise<unknown>>>(), /** Each until its try ends, which is what an answer waits for. */ attempts = new Map<string, PromiseWithResolvers<void>>()
   const keeps = () => JSON.parse(server.setting("hearing keeps", () => String(usualKeeps))) as number | null, owns = (person: string): void => { if (server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change this.") }
   const on = () => server.setting("hearing", () => (o.first ? "on" : "off")) === "on"
+  const sounds = () => on() && server.setting("hearing sounds", () => "on") === "on"
   let off = new AbortController(), jobs: Job[] = [], timer: NodeJS.Timeout | undefined, more = -Infinity, gets: Promise<unknown> = Promise.resolve(), looking: Promise<unknown> = Promise.resolve(), fetching: { size: number; got: number } | undefined, problem: string | undefined
 
   const mine = (person: string): string[] => { const r = server.db.prepare("SELECT languages FROM speaks WHERE person = ?").get(person); return r ? (JSON.parse(r.languages as string) as string[]).filter((l) => by.languages.includes(l)) : [] }
   /** Saving how far it is can fail too, when the disk is full. Nothing else depends on it. */
   const shown = (f: () => void): void => { try { f() } catch (e) { console.error(`How far a recording is couldn't be saved: ${whatFailed(e)}`) } }
+  /** Programs that only begin. How much memory is free says something again once they have theirs, after a second or so. */
+  const loading = new Set<Promise<void>>()
+  async function launched<T>(f: (shows: () => void) => Promise<T>): Promise<T> {
+    const { promise, resolve } = Promise.withResolvers<void>(), shows = () => { loading.delete(promise); resolve() }
+    loading.add(promise)
+    try { return await f(shows) } finally { shows() }
+  }
+  const opener: Opening = {
+    needs: real.needs,
+    open: (dir, from, to, signal, start) => launched((shows) => real.open(dir, from, to, signal, start, shows)),
+    look: (dir, from, to, signal, at) => launched((shows) => real.look(dir, from, to, signal, at, shows)),
+    copy: (dir, from, to, signal, start, seconds) => launched((shows) => real.copy(dir, from, to, signal, start, seconds, shows)),
+  }
   /** What of these isn't here yet. One after the other, since two can want the same. */
   const get = async (all: File[], signal: AbortSignal): Promise<void> => {
     fs.mkdirSync(dir, { recursive: true })
@@ -163,6 +196,50 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   /** What was made of a recording is kept until it is saved. That it couldn't be says nothing about the recording. */
   const unsaved = (e: unknown): unknown => e instanceof Refused ? e : new Passes(`What was made of it isn't saved: ${whatFailed(e)}`)
   const saves = (f: () => void): void => { try { f() } catch (e) { throw unsaved(e) } }
+  const sleep = (ms: number, signal: AbortSignal): Promise<unknown> => pause(ms, undefined, { ref: false, signal }).catch(() => {})
+  /** Makes the sound for models that hear, beside everything else. They have the words without it, so nothing fails with it. `as`: the recording as others name it. What can pass is tried again, later each time. */
+  function makes(copy: Copy, person: string, as: string, all: AbortSignal): void {
+    const before = copies.get(as), first = Promise.withResolvers<void>(), its = making.getOrInsertComputed(person, () => new Set())
+    let now = first, seconds: number | undefined
+    const attempt = async (): Promise<void> => {
+      if (seconds === undefined) {
+        await get(opener.needs, all)
+        const from = fs.realpathSync(as), to = path.join(path.dirname(from), path.basename(copy.to))
+        // One for each person, and more as there is memory that no recording waits for. It takes no turn from those: words come first.
+        for (;;) {
+          all.throwIfAborted()
+          const least = keeps()
+          if (!its.size || least === null) break
+          if (!loading.size && !jobs.some((j) => j.after <= Date.now()) && (o.free ?? freeMemory)() >= least * 1e6) break
+          const over = new AbortController()
+          await Promise.race([...its, ...loading, sleep(o.looksMs ?? showsMs, AbortSignal.any([all, over.signal]))]).finally(() => over.abort())
+        }
+        const made = opener.copy(fs.realpathSync(dir), from, to, all, 0, alongMost + 1), ends = made.catch(() => {}).then(() => { its.delete(ends) })
+        its.add(ends) // in the same moment as the look, so that no other one begins for the same room
+        seconds = await made
+      }
+      copy.took(seconds)
+    }
+    const whole = (async () => {
+      await before // of the same one, which is heard anew
+      for (let tries = 0; !all.aborted; tries++) {
+        try { return await attempt() } catch (e) {
+          if (all.aborted || !fs.existsSync(as)) return // the next start goes on, or it was deleted
+          // Only the program's own word that it can't be opened ends it. Why one crashed isn't known, so that is tried again too.
+          const never = e instanceof Refused && !passes(e)
+          if (!tries || never) console.error(`A recording has no sound for models${never ? "" : " yet"}: ${whatFailed(e)}`)
+          if (never) { seconds = 0; continue } // that there is none is saved too
+          if (seconds && !fs.existsSync(copy.to)) seconds = undefined
+        }
+        now.resolve() // no answer waits for another try
+        if (attempts.get(as) === now) attempts.delete(as)
+        await sleep(Math.min((o.againMs ?? 30_000) * 2 ** tries, hour * 1000), all)
+        attempts.set(as, now = Promise.withResolvers())
+      }
+    })().finally(() => { now.resolve(); if (attempts.get(as) === now) attempts.delete(as); if (copies.get(as) === whole) copies.delete(as) })
+    attempts.set(as, first)
+    copies.set(as, whole)
+  }
   /** The next hour of it. True: that was the end. */
   async function part(job: Job, all: AbortSignal): Promise<boolean> {
     const { languages, done, look, start, said } = job, at = fs.realpathSync(job.from), sound = `${at}.sound`, needs = [...opener.needs, ...by.needs(languages)]
@@ -183,7 +260,12 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       if (start && !size) return true
       await have(needs)
       const total = long === true ? (size < (hour - 1) * second ? start + size / second : undefined) : Math.max(long, start + size / second) // of some nobody knows before their end
-      const heard = await by.hear(fs.realpathSync(dir), sound, said.language === undefined ? languages : [said.language], all, (n) => { if (total) done(Math.min(1, (start + n * (size / second)) / total)) })
+      if (job.copy && !start && total !== undefined && total <= alongMost) { // beside the hearing, since somebody may wait for what they just spoke
+        try { job.copy.owed() } catch (e) { console.error(`That a sound is still to be made isn't saved yet: ${whatFailed(e)}`) }
+        makes(job.copy, job.person, job.from, all)
+      }
+      job.copy = undefined
+      const heard = await launched((shows) => by.hear(fs.realpathSync(dir), sound, said.language === undefined ? languages : [said.language], all, (n) => { if (total) done(Math.min(1, (start + n * (size / second)) / total)) }, shows))
       if (heard.language !== undefined) said.language ??= heard.language
       said.lines.push(...heard.lines.map((l) => ({ ...l, at: l.at + start })))
       job.start += hour
@@ -231,12 +313,12 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   return {
     on,
     /** `languages`: all that there are. `mine`: those that this person speaks, none until they said so. */
-    state: (person: string): HearingState => ({ on: on(), languages: by.languages, mine: mine(person), keeps: keeps(), ...(fetching ? { fetching: { size: fetching.size, got: Math.min(fetching.got, fetching.size) } } : {}), ...(problem === undefined || ![...busy.keys(), ...jobs].some((j) => j.missing) ? {} : { problem }) }),
-    /** What is said in a file. `first`: somebody waits for it. `later`: hears why it takes longer, and null once it goes on. `save`: keeps what was said, and is tried again like the rest. */
-    hear(person: string, from: string, h: { language?: string | undefined; first: boolean; signal: AbortSignal; done: (part: number) => void; later: Job["later"]; look?: Job["look"]; save?: Job["save"] }): Promise<Said> {
+    state: (person: string): HearingState => ({ on: on(), languages: by.languages, mine: mine(person), keeps: keeps(), sounds: server.setting("hearing sounds", () => "on") === "on", ...(fetching ? { fetching: { size: fetching.size, got: Math.min(fetching.got, fetching.size) } } : {}), ...(problem === undefined || ![...busy.keys(), ...jobs].some((j) => j.missing) ? {} : { problem }) }),
+    /** What is said in a file. `first`: somebody waits for it. `copy`: gets its sound for models that hear. `later`: hears why it takes longer, and null once it goes on. `save`: keeps what was said, and is tried again like the rest. */
+    hear(person: string, from: string, h: { language?: string | undefined; first: boolean; signal: AbortSignal; done: (part: number) => void; later: Job["later"]; look?: Job["look"]; copy?: Job["copy"]; save?: Job["save"] }): Promise<Said> {
       if (!on()) return Promise.reject(new Refused("Hearing was turned off."))
       const own = mine(person), end = Promise.withResolvers<Said>()
-      const job: Job = { person, from, languages: h.language === undefined ? (own.length ? own : [by.languages.find((l) => l === "en") ?? by.languages[0]!]) : [h.language], first: h.first, signal: h.signal, done: (n) => shown(() => h.done(n)), later: (why) => shown(() => h.later(why)), save: h.save ?? (async () => {}), over: false, look: h.look, end, start: 0, said: { lines: [] }, tries: 0, bad: 0, after: 0, missing: false }
+      const job: Job = { person, from, languages: h.language === undefined ? (own.length ? own : [by.languages.find((l) => l === "en") ?? by.languages[0]!]) : [h.language], first: h.first, signal: h.signal, done: (n) => shown(() => h.done(n)), later: (why) => shown(() => h.later(why)), save: h.save ?? (async () => {}), over: false, look: h.look, copy: h.copy, end, start: 0, said: { lines: [] }, tries: 0, bad: 0, after: 0, missing: false }
       jobs.push(job)
       h.signal.addEventListener("abort", () => { if (jobs.includes(job)) { jobs = jobs.filter((j) => j !== job); end.reject(h.signal.reason) } }, { once: true })
       next()
@@ -251,6 +333,30 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       })
       looking = mine
       return mine
+    },
+    /** So many seconds of a recording from `start` on, as an MP3 in `to`, for a bot that hears. Says how many there were. In turn with the looks. */
+    listen(from: string, to: string, start: number, seconds: number, signal: AbortSignal): Promise<number> {
+      const mine = looking.catch(() => {}).then(async () => {
+        const all = AbortSignal.any([signal, off.signal, stop.signal]), real = fs.realpathSync(from)
+        await get(opener.needs, all)
+        return await opener.copy(fs.realpathSync(dir), real, path.join(path.dirname(real), path.basename(to)), all, start, seconds)
+      })
+      looking = mine
+      return mine
+    },
+    /** Makes the sound of one whose words are there already, as after a start. */
+    makes(person: string, from: string, copy: Copy, signal: AbortSignal): void { if (on() && !copies.has(from)) makes(copy, person, from, AbortSignal.any([signal, off.signal, stop.signal])) },
+    /** Until the sound of these recordings is there, if it is being made. It takes a second for each three minutes. After a while their words go alone. */
+    copying(from: string[]): Promise<unknown> | undefined {
+      const all = from.flatMap((f) => attempts.get(f)?.promise ?? []), over = new AbortController()
+      return all.length ? Promise.race([Promise.all(all), (o.wait ?? sleep)(10_000, over.signal)]).finally(() => over.abort()) : undefined
+    },
+    /** Whether models that hear get the sound of recordings too. */
+    sounds,
+    letSounds(person: string, yes: boolean): void {
+      owns(person)
+      server.changeSetting("hearing sounds", yes ? "on" : "off")
+      changed()
     },
     speaks(person: string, languages: string[]): void {
       const some = [...new Set(languages)], wrong = some.find((l) => !by.languages.includes(l))
@@ -277,13 +383,13 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
         off = new AbortController()
         for (const j of jobs) j.end.reject(new Refused("Hearing was turned off."))
         jobs = []
-        await Promise.all(busy.values())
+        await Promise.all([...busy.values(), ...copies.values()])
         await looking.catch(() => {})
         if (!on()) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
       }
       changed()
     },
-    async close(): Promise<void> { stop.abort(new Error("The server stopped")); clearTimeout(timer); for (const j of jobs) j.end.reject(stop.signal.reason); jobs = []; await Promise.all(busy.values()); await looking.catch(() => {}) },
+    async close(): Promise<void> { stop.abort(new Error("The server stopped")); clearTimeout(timer); for (const j of jobs) j.end.reject(stop.signal.reason); jobs = []; await Promise.all([...busy.values(), ...copies.values()]); await looking.catch(() => {}) },
   }
 }
 export type Hearing = ReturnType<typeof openHearing>

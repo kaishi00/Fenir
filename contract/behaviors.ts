@@ -147,11 +147,11 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "chat.recover": {
-    promise: "When an answer breaks off, what arrived stays, and the model is asked again only when the person says so. After a restart of Fenir the same answer goes on by itself from what is saved, no tool runs again, and a question to the person still waits for them.",
+    promise: "When an answer breaks off, what arrived stays, and the model is asked again only when the person says so. After a restart of Fenir the same answer goes on by itself from what is saved, no tool runs again, and a question to the person still waits for them. If Fenir keeps breaking down in it, it waits longer each time, says so, and the person can have it go on at once.",
     joined: true,
   },
   "chat.retry": {
-    promise: "When a model can't be asked for a moment, the answer waits, says why and when it tries again, and goes on from what was done. Nothing that was written or done is written or done again.",
+    promise: "When a model can't be asked for a moment, the answer waits, says why and when it tries again, and goes on from what was done. The person can have it try at once. Nothing that was written or done is written or done again.",
     joined: true,
   },
   "chat.long-answer": {
@@ -272,11 +272,17 @@ export const behaviors: Record<string, Behavior> = {
   "event.rights": {
     promise: "What comes from outside reaches only the person whose address it was sent to, has to be signed where that was agreed, and allows nothing. A bot wakes with what it may do now, not with what it might do when it began to wait.",
   },
+  "event.look": {
+    promise: "Where nothing from outside gets to Fenir, a bot can wait for GitHub all the same: if the person wants that, Fenir asks GitHub itself, without a model and only while something waits. It asks with the sign-in of Fenir's owner for the owner alone, and for everyone else only about what is public.",
+  },
+  "event.connect": {
+    promise: "A person connects GitHub or another service in the settings. They are told what to enter there, see whether anything got here, what came and what is waited for, and can end each of these.",
+  },
   "work.loops": {
     promise: "Work goes on for as many steps and rounds as it needs while they bring something new. A bot that only repeats itself is told, isn't let do it again, and then says what is in its way and what it needs from the person.",
   },
   "task.recover": {
-    promise: "When the server stops, a task goes on by itself where it was. The request that was cut off is asked once more, and nothing that it did runs again.",
+    promise: "When the server stops, a task goes on by itself where it was. The request that was cut off is asked once more, and nothing that it did runs again. If Fenir keeps breaking down in the same step, it waits longer each time, says so, and the person can have it go on at once.",
   },
   "bot.conversations": {
     promise: "A bot's one Bot Chat and its sessions all answer as that bot, and each keeps to its own history.",
@@ -450,6 +456,9 @@ export const behaviors: Record<string, Behavior> = {
   },
   "file.seen": {
     promise: "A bot whose model can see gets pictures out of a video with their moments, one a second or spread over a longer one, beside what is said in it. It can look at more of it from any moment.",
+  },
+  "file.listened": {
+    promise: "A bot whose model can hear gets the sound of a recording beside its words, and can listen to any part of a longer one. If the provider refuses sound, the answer comes from the words alone. The owner can keep recordings from going to models.",
   },
   "chat.voice": {
     promise: "What a person speaks into Fenir is in the chat at once, and its words appear with it. They count as the person's own, like typed ones.",

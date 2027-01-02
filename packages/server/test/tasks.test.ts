@@ -14,7 +14,8 @@ import type { Tool } from "../src/answers.ts"
 import { openChats } from "../src/chats.ts"
 import { openServer } from "../src/storage.ts"
 import { spaceSteps } from "../src/tables.ts"
-import { app, model, type App, type Device } from "./app.ts"
+import { openTasks } from "../src/tasks.ts"
+import { app, crash, model, type App, type Device } from "./app.ts"
 import { signedIn } from "./session.ts"
 import { summary } from "./standin.ts"
 import { carrier } from "./carrier.ts"
@@ -1000,33 +1001,118 @@ describe("a stop of the server", { tags: ["task.recover"] }, () => {
     assert.ok(heard.some((m) => m.from === "model" && m.text === "I heard you") && heard.some((m) => m.from === "fenir" && m.card?.kind === "how"))
   })
 
-  test("another step that is cut off is another matter, and the same call twice waits for the person", async (t) => {
-    const g = gate(), { a, start, is, calls } = await setup(t, { go: g.go }), other = await start("use note 3 %n // say Done"), same = await start("use note 3 the same // say Done")
-    const again = async (n: number) => { await until("both steps", () => calls.length === n); await a.stop(); await a.start() }
-    await again(2)
+  test("another step that the server broke down in is another matter, and the same call again waits before it is made", async (t) => {
+    const g = gate(), { a, ana, start, is, get, calls } = await setup(t, { go: g.go }), other = await start("use note 3 %n // say Done"), same = await start("use note 3 the same // say Done")
+    await until("both steps", () => calls.length === 2)
+    await crash(a, ana)
     await until("the next steps", () => calls.length === 4)
     // A call that was cut off counts as made for the stand-in, so the one task is at its second and the other calls again as before.
     assert.deepEqual(calls.toSorted(), ["1", "2", "the same", "the same"])
-    await a.stop(); await a.start()
-    assert.equal((await is(same, "waiting")).task.why, "stopped-twice")
+    const at = Date.now()
+    await crash(a, ana)
+    const { task } = await is(same, "waiting")
+    assert.equal(task.why, "stopped-twice")
+    assert.ok(Math.abs(task.until! - at - 8000) < 5000)
     await until("the third", () => calls.length === 5)
     assert.equal(calls.at(-1), "3")
-    assert.equal((await is(other, "running")).task.state, "running")
+    assert.equal((await get(other)).task.state, "running")
   })
 
-  test("the request that was cut off is asked once more and counted, and not a third time by itself", async (t) => {
-    const { a, ana, start, is, reports } = await setup(t), task = await start("hang")
+  test("a request that the server breaks down in is asked again later each time, or at once if the person wants that", async (t) => {
+    const { a, ana, start, is, reports } = await setup(t), task = await start("hang"), waits: number[] = []
     const counted = () => a.db(ana).prepare("SELECT state FROM requests WHERE chat = ? ORDER BY rowid").all(task).map((r) => r.state)
     await until("the request", () => a.ai.asked.length === 1)
-    await a.stop(); await a.start()
-    await until("the second", () => a.ai.asked.length === 2)
-    assert.deepEqual(counted(), ["lost", "sent"])
-    await a.stop(); await a.start()
-    const c = await is(task, "waiting")
-    assert.deepEqual([c.task.why, a.ai.asked.length, counted()], ["stopped-twice", 2, ["lost", "lost"]])
-    assert.deepEqual((await reports()).map((r) => r[1]), ["waiting"])
-    await a.send(ana, task, "say Never mind")
+    await crash(a, ana) // once is nothing
+    for (let n = 2; n <= 7; n++) {
+      await until("the request", () => a.ai.asked.length === n)
+      if (n === 4) { await a.stop(); await a.start(); await until("the request", () => a.ai.asked.length === 5); n++ } // on purpose doesn't count
+      const at = Date.now()
+      await crash(a, ana)
+      const c = await is(task, "waiting")
+      assert.deepEqual([c.task.why, a.ai.asked.length, counted().every((s) => s === "lost")], ["stopped-twice", n, true])
+      waits.push(Math.round((c.task.until! - at) / 1000))
+      assert.equal((await reports()).length, waits.length < 3 ? 0 : 1, "the person is told once, when it takes longer than a moment")
+      await a.ok(ana, "POST", `/v1/tasks/${task}/begin`, {})
+    }
+    assert.ok(waits.length === 5 && [8, 32, 128, 512, 2048].every((s, i) => Math.abs(s - waits[i]!) <= 5), String(waits))
+    await until("the last request", () => a.ai.asked.length === 8)
+    await crash(a, ana)
+    await is(task, "waiting")
+    await a.send(ana, task, "say Never mind") // what they write goes on at once, too
     await until("the answer", async () => (await a.messages(ana, task)).some((m) => m.text === "Never mind"))
+  })
+
+  test("one that only waited for the person's yes broke nothing", async (t) => {
+    const ask = (_: unknown, approvals: { ask: (...x: any[]) => Promise<string> }): Tool[] => [{ name: "note", description: "Asks first.", work: true, input: { type: "object", properties: {} }, async run(of, chat, _, signal) {
+      const message = a.server.space(of).prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)!.id
+      return { text: await approvals.ask(of, chat, message, { of: "command", value: "deploy", title: "Deploy?", may: ["once"] }, signal) }
+    } }]
+    const a = await app(t, { tools: ask as never }), ana = a.person("Ana", "owner"), task = randomUUID(), asked = () => Number(a.db(ana).prepare("SELECT count(*) AS n FROM approvals").get()!.n)
+    await a.ok(ana, "POST", "/v1/tasks", { id: task, from: await a.chat(ana), goal: "use note 9 the same // say Done" })
+    for (let n = 1; n <= 2; n++) { await until("the question", () => asked() === n); a.db(ana).exec("UPDATE tasks SET state = 'waiting', why = 'approval'"); await crash(a, ana) } // as `holds` has it
+    await until("the question", () => asked() === 3)
+    assert.equal(a.db(ana).prepare("SELECT count(*) AS n FROM task_states WHERE why = 'stopped-twice'").get()!.n, 0)
+    assert.equal((await get(a, ana, task)).task.state, "running")
+  })
+
+  test("one that an older Fenir had stopped for that goes on, and its restarts from then count for nothing", async (t) => {
+    const { a, ana, start, get } = await setup(t), one = await start("hang"), two = await start("hang")
+    await until("the requests", () => a.ai.asked.length === 2)
+    await a.stop()
+    const server = openServer(a.dir), db = server.space(server.access(ana.person, ana.space))
+    db.exec("ALTER TABLE starts DROP COLUMN ended; DELETE FROM steps WHERE name = 'ended-starts'; UPDATE messages SET starts = 3")
+    db.prepare("UPDATE messages SET state = 'interrupted' WHERE chat = ? AND sender = 'model'").run(one)
+    db.prepare("UPDATE tasks SET state = 'waiting', why = 'stopped-twice', held = 5 WHERE chat = ?").run(one)
+    server.close()
+    await a.start()
+    await until("both", () => a.ai.asked.length === 4)
+    assert.deepEqual([(await get(one)).task.state, (await get(two)).task.state, a.db(ana).prepare("SELECT held FROM tasks WHERE chat = ?").get(one)!.held], ["running", "running", 0])
+    await crash(a, ana)
+    await until("both again", () => a.ai.asked.length === 6)
+  })
+
+  test("of several that were under way each goes on by itself, so that the one that breaks the server holds up no other for long", async (t) => {
+    const { a, ana, chat, start, is, get } = await setup(t), ids: string[] = []
+    for (const x of ["Breaks", "Other", "Another"]) { a.ai.plans.set(x, []); ids.push(await start(`follow ${x}`)) }
+    a.ai.means["Talk"] = "hang"
+    await a.send(ana, chat, "Talk")
+    for (const n of [4, 8]) { await until("all", () => a.ai.asked.length === n); await crash(a, ana) }
+    const [breaks, other] = ids as [string, string], untils = async () => [...(await Promise.all(ids.map(async (id) => (await is(id, "waiting")).task.until!))), (await a.messages(ana, chat)).flatMap((m) => (m.from === "model" && m.until ? [m.until] : []))[0]!]
+    const first = await untils(), sorted = first.toSorted((x, y) => x - y)
+    assert.ok(sorted.every((x, i) => !i || x - sorted[i - 1]! >= 1400), String(sorted.map((x) => x - sorted[0]!)))
+    // The one that breaks it does so again. That is no matter of the others, which keep their time.
+    await a.ok(ana, "POST", `/v1/tasks/${breaks}/begin`, {})
+    await until("its request", () => a.ai.asked.length === 9)
+    const at = Date.now()
+    await crash(a, ana)
+    const then = await untils()
+    assert.ok(Math.abs(then[0]! - at - 32_000) < 5000)
+    assert.deepEqual(then.slice(1), first.slice(1))
+    a.ai.plans.get("Other")!.push("say Other is done")
+    await a.ok(ana, "POST", `/v1/tasks/${other}/begin`, {})
+    assert.equal((await is(await start("say New"), "done")).task.state, "done", "new work begins at once")
+    await is(other, "done")
+    assert.equal((await get(breaks)).task.why, "stopped-twice")
+  })
+
+  test("no two of them go on at the same moment, also if one broke down more often, and none waits longer for the others", (t) => {
+    const server = openServer(folder(t))
+    t.after(() => server.close())
+    let time = 0
+    const { waitAfter } = openTasks(server, openChats(server), () => (time += 20)), all = [3, 2, 2, 2, 2, 2].map(waitAfter), least = (x: number[]) => Math.min(...x.toSorted((a, b) => a - b).map((n, i, a) => (i ? n - a[i - 1]! : Infinity)))
+    assert.equal(waitAfter(1), 0)
+    assert.deepEqual(all.slice(0, 2), [32_000, 2000])
+    assert.ok(all.slice(1).every((x) => x >= 2000 && x <= 8000) && least(all) >= 700, String(all))
+    const more = Array.from({ length: 100 }, () => waitAfter(9))
+    assert.ok(more.every((x) => x >= 2048_000 && x <= 3600_000) && least(more) >= 5000, String(more))
+    assert.ok([...all, ...more].every(Number.isInteger), "the database takes no other")
+  })
+
+  test("restarts on purpose never hold up a task", async (t) => {
+    const { a, start, get } = await setup(t), task = await start("hang")
+    for (let n = 1; n <= 4; n++) { await until("the request", () => a.ai.asked.length === n); await a.stop(); await a.start() }
+    await until("the request", () => a.ai.asked.length === 5)
+    assert.equal((await get(task)).task.state, "running")
   })
 })
 

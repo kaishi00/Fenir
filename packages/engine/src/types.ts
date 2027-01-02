@@ -15,16 +15,18 @@ export type Tool = {
 }
 /** `read` gives its bytes in base64, only when it is sent, and undefined if it is gone by then. */
 export type Picture = { type: string; read(): Promise<string | undefined> }
+/** Sound that a model hears, as MP3. `about`: what the server says of it to the model, only if it goes along. */
+export type Sound = { read(): Promise<string | undefined>; about?: string }
 export type Message =
-  /** `notes`: what the server adds for the model, which the person didn't write. It says so itself. `pictures`: only for a model that may be able to see. */
+  /** `notes`: what the server adds for the model, which the person didn't write. It says so itself. `pictures`: only for a model that may be able to see. `sounds`: only for one that is known to hear. */
   /** `fenir`: all of it is from Fenir, such as what came of a task. Providers know only two sides, so it stands on the person's, and an adapter never says that they wrote it. */
-  | { from: "person"; text: string; notes?: string; pictures?: Picture[]; fenir?: true }
+  | { from: "person"; text: string; notes?: string; pictures?: Picture[]; sounds?: Sound[]; fenir?: true }
   /** `kept` is Answer.kept, unchanged. */
   | { from: "model"; kept: string }
   /** An answer that broke off, as far as the person can see it. */
   | { from: "model"; text: string }
-  /** `pictures`: as for a person's. */
-  | { from: "tool"; call: string; name: string; text: string; failed?: boolean; pictures?: Picture[] }
+  /** `pictures`, `sounds`: as for a person's. */
+  | { from: "tool"; call: string; name: string; text: string; failed?: boolean; pictures?: Picture[]; sounds?: Sound[] }
 
 /** `cached`: how much of the input the provider had seen before. `thought`: how much of the output nobody sees, if it said so. */
 export type Tokens = { input: number; output: number; cached: number | null; thought?: number }
@@ -115,9 +117,10 @@ export class EngineError extends Error {
  * `context`: how many tokens fit into a request and its answer. Left out if nobody said.
  * `efforts`: what can be chosen, the least first. Empty if there is nothing to choose, and left out if nobody says. `effort`: what it does when nobody chooses, if that is known.
  * `sees`: whether it takes pictures. Left out if nobody says.
+ * `hears`: it takes sound. Left out if it doesn't, or if nobody says.
  * `cache`: how long its provider keeps what it has read, and what reading that again costs, as a share of the full price. Left out if nobody knows.
  */
-export type Model = { id: string; name: string; context?: number; efforts?: Effort[]; effort?: Effort; fast?: Fast; sees?: boolean; cache?: { seconds: number; cost: number } }
+export type Model = { id: string; name: string; context?: number; efforts?: Effort[]; effort?: Effort; fast?: Fast; sees?: boolean; hears?: true; cache?: { seconds: number; cost: number } }
 
 export interface Asker {
   /** What there is now, the provider's first choice first. */

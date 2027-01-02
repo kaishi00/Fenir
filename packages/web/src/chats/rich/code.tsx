@@ -30,4 +30,4 @@ export function Code({ kind, text, open }: { kind: string; text: string; open: b
   </Block>
 }
 /** While a drawing is being written. It is drawn once, when it is complete. */
-export const Coming = ({ what }: { what: string }) => <p className="coming small muted">Drawing {what}</p>
+export const Coming = ({ what }: { what: string }) => <p className="drawing small muted">Drawing {what}</p>

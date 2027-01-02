@@ -13,6 +13,7 @@ import { settle } from "../src/together.ts"
 import { estimate } from "../src/tokens.ts"
 import { workTools } from "../src/tasktools.ts"
 import { openServer, type Db } from "../src/storage.ts"
+import { crash } from "./app.ts"
 import { setup as group } from "./group.ts"
 import { summary, type Call } from "./standin.ts"
 
@@ -384,6 +385,22 @@ describe("what one asks another", { tags: ["task.ask"] }, () => {
     assert.equal((await get(all.Knows!)).task.state, "done")
   })
 
+  test("one that the server broke down in answers once it goes on", async (t) => {
+    const { a, ana, plans, come, asked, is, sent } = await setup(t)
+    const all = await plans({ Asks: [note("a"), note("b"), ask("Knows"), "say Opened"], Knows: [] }) // the one that knows hangs
+    await until("both", () => asked(all.Asks!) === 1 && asked(all.Knows!) === 1)
+    await crash(a, ana)
+    await until("both again", () => asked(all.Asks!) === 2 && asked(all.Knows!) === 2)
+    await crash(a, ana)
+    await is(all.Knows!, "stopped-twice")
+    await is(all.Asks!, "others")
+    assert.equal(asked(all.Knows!), 2)
+    a.ai.plans.get("Knows")!.push("say The key is blue")
+    await a.ok(ana, "POST", `/v1/tasks/${all.Knows}/begin`, {})
+    assert.equal((await come(all.Asks!)).state, "done")
+    assert.match(sent("Asks"), /The key is blue/)
+  })
+
   test("one that never began can't be asked, and neither can one that was stopped", async (t) => {
     const { a, ana, plans, go, come, results } = await setup(t)
     const all = await plans({ Asks: [note("a"), ask("Waits"), ask("Stopped"), "say Done"], Stopped: [note("s")], Holds: [note("h"), "say Held"], Waits: ["say Later"] }, { Waits: { after: ["Holds"] } })
@@ -550,7 +567,7 @@ describe("what one asks another", { tags: ["task.ask"] }, () => {
     let own: Tool[] = []
     const { a, ana } = await setup(t, { memory: false, tools: (_, __, all) => { own = all; return [] } })
     const chats = openChats(a.server), all = [...own, ...workTools(chats, openTasks(a.server, chats))].filter((x) => x.work)
-    assert.deepEqual(all.map((x) => x.name).toSorted(), ["browser", "edit_file", "end_task", "fenir", "finish", "make_file", "others", "read", "read_file", "remember", "repository", "run", "save_skill", "search_files", "search_memory", "search_web", "see_video", "skill", "start_help", "start_helper", "wait_for", "write_file"])
+    assert.deepEqual(all.map((x) => x.name).toSorted(), ["browser", "edit_file", "end_task", "fenir", "finish", "hear_recording", "make_file", "others", "read", "read_file", "remember", "repository", "run", "save_skill", "search_files", "search_memory", "search_web", "see_video", "skill", "start_help", "start_helper", "wait_for", "write_file"])
     for (const x of all) assert.notEqual(x.reads, undefined, `${x.name} doesn't say in "reads" whether it only reads`)
     // What was saved can be read. An address would be opened, whoever gave it.
     const { reads } = all.find((x) => x.name === "read")!
