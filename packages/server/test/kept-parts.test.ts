@@ -126,6 +126,19 @@ describe("a file that is too much for one go", { tags: ["file.read"] }, () => {
     assert.deepEqual(await go(), first)
     assert.match([...linesOf(to)].map((x) => x.text).join(""), /behind the door/)
   })
+  test("a PDF with a page that takes too long goes on from that page when it is tried again", { skip: process.platform === "win32" }, async (t) => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fenir-slow-"))), file = path.join(dir, "x"), to = path.join(dir, "x.text"), slow = path.join(dir, "reader.ts"), usual = readers["application/pdf"]!, again = beginning()
+    const limits: Limits = { get ms() { return again.page < 3 ? 60_000 : 300 }, megabytes: 512, output: 2 ** 25 }, go = (o?: Limits) => readFile(to, file, "application/pdf", new AbortController().signal, { memory: null, room: () => 1e12, again, limits: o, parts })
+    t.after(() => { readers["application/pdf"] = usual; fs.rmSync(dir, { recursive: true, force: true }) })
+    fs.writeFileSync(file, pdf([page("One"), page("Two"), page("Three")]))
+    fs.writeFileSync(slow, `export const read = (_, { page }) => page < 3 ? { texts: [{ text: ["One", "Two"][page - 1], page }], next: page + 1 } : new Promise(() => setInterval(() => {}, 1000))`)
+    readers["application/pdf"] = pathToFileURL(slow)
+    for (let n = 0; n < 3; n++) await assert.rejects(go(limits), (e) => isTooMuch(e) && e.of === "time")
+    assert.equal(again.page, 3)
+    readers["application/pdf"] = usual
+    assert.deepEqual(await go(), { type: "application/pdf" })
+    assert.deepEqual([...linesOf(to)].map((x) => [x.page, x.text.trim()]), [[1, "One"], [2, "Two"], [3, "Three"]])
+  })
   test("a page that breaks its reader is read with its tags", { skip: process.platform === "win32" }, async (t) => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fenir-page-"))), file = path.join(dir, "x"), to = path.join(dir, "x.text"), killer = path.join(dir, "reader.ts"), usual = readers["text/html"]!
     t.after(() => { readers["text/html"] = usual; fs.rmSync(dir, { recursive: true, force: true }) })

@@ -54,7 +54,7 @@ export function AppBrowser({ app, chat, bot }: { app: App; chat: string; bot: Bo
   const ask = (what: object) => void app.browser(what).then((done) => setTrouble(done === false), () => setTrouble(true)), act = (input: object) => ask({ do: "input", input }), turn = (to: "bot" | "person") => ask({ do: "turn", turn: to })
   if (now.problem) return <div className="browser"><p role="alert"><b>{say("There’s nothing to see.")}</b> <span className="muted">{now.problem}</span></p><div><button type="button" className="button" onClick={() => { setTrouble(false); setAgain((n) => n + 1) }}>{say("Try again")}</button></div></div>
   // Until it can come here it is seen where it is.
-  if (now.away) return <div className="browser"><p className="small muted">{say("{name} is in the middle of something, so its browser comes here once it’s done. Until then you see pictures of it.", { name: bot.name })}</p><BotBrowser chat={chat} bot={bot} /></div>
+  if (now.away) return <div className="browser live away"><p className="small muted">{say("{name} is in the middle of something, so its browser comes here once it’s done. Until then you see pictures of it.", { name: bot.name })}</p><BotBrowser chat={chat} bot={bot} /></div>
   return <div className="browser real">
     {s && <div className="page-tabs" role="group" aria-label={say("Tabs", "pages that are open in a browser")}>
       {s.all.map((t, i) => <div key={i} className="page-tab" data-on={i + 1 === s.tab || undefined}>

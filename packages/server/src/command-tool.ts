@@ -21,7 +21,9 @@ import type { Tasks } from "./tasks.ts"
 import type { Work } from "./code/work.ts"
 import { carriesIn } from "./web/carries.ts"
 import type { Machines } from "./machines.ts"
+import { came } from "./loops.ts"
 import { mayUseWeb, writingIn } from "./web/pages.ts"
+import { commandOf, cutSays, withCode } from "./waited.ts"
 
 export type Level = Bot["commands"]
 /** What is sent once it may run. `machine`: another one of the owner's that it runs on. `id`: the command's own from the beginning, so that it is never started twice. `asked`: those of its sites that the person is asked about. */
@@ -135,13 +137,19 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
   const give = (db: Db, message: string, part: number, text: string, failed: boolean) => db.prepare("UPDATE parts SET result = ?, failed = ? WHERE message = ? AND nr = ? AND result IS NULL").run(text, Number(failed), message, part)
 
   // The server stopped in the middle of a call. What was started is saved, so nobody has to guess.
-  chats.onOpen((db) => {
-    for (const p of db.prepare("SELECT message, nr FROM parts WHERE name = 'run' AND call IS NOT NULL AND result IS NULL").all() as { message: string; nr: number }[]) {
+  chats.onOpen((db) => transaction(db, () => {
+    for (const p of db.prepare("SELECT message, nr, input, started FROM parts WHERE name = 'run' AND call IS NOT NULL AND result IS NULL").all() as { message: string; nr: number; input: string; started: number | null }[]) {
       if (db.prepare("SELECT 1 FROM approvals WHERE message = ? AND part = ? AND answer IS NULL AND later IS NOT NULL").get(p.message, p.nr)) continue
-      const c = db.prepare("SELECT id FROM commands WHERE message = ? AND part = ? ORDER BY created DESC, rowid DESC LIMIT 1").get(p.message, p.nr)
-      give(db, p.message, p.nr, c ? `Fenir was restarted. The command goes on by itself. To see how it went, call this with the code ${codeOf(c.id as string)}.` : "Fenir was restarted, and this call started nothing.", !c)
+      // Of several at once, those after the one that it was at did nothing, and a stop among them stopped nothing.
+      if (p.started === null) { give(db, p.message, p.nr, "Fenir was restarted before this ran, so it did nothing. Call it again if you still need it.", true); continue }
+      const c = commandOf(db, p.message, p.nr, p.input)
+      give(db, p.message, p.nr, c ? cutSays(c, codeOf(c.id)) : "Fenir was restarted, and this call started nothing.", !c)
+      if (!c) continue
+      db.prepare("UPDATE parts SET cut = 1 WHERE message = ? AND nr = ?").run(p.message, p.nr)
+      // It didn't lead nowhere, and isn't in doubt. Otherwise a few restarts would keep the bot from waiting on.
+      db.prepare("UPDATE step_counts SET came = ?2, failed = 0 WHERE message = ?1 AND came IS NULL AND nr = (SELECT max(nr) FROM step_counts WHERE message = ?1)").run({ 1: p.message, 2: came.waits })
     }
-  })
+  }))
 
   const yes = (said: Said) => said === "once" || said === "chat" || said === "always"
   const no: Record<"declined" | "withdrawn", string> = {
@@ -182,7 +190,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
   /** What a model gets of a command that ended, or still runs. */
   async function told(a: Access, chat: string, id: string, v: View, wait: (enough: (v: View) => boolean, ms: number) => Promise<View>, news?: AbortSignal): Promise<{ text: string; failed?: true }> {
     const code = codeOf(id), end = v.outcome, c = JSON.parse(chats.open(a).prepare("SELECT command FROM commands WHERE id = ?").get(id)!.command as string) as Command, boxed = c.level === "contained"
-    if (!end) return { text: `${v.waiting ? `It hasn't ended. ${v.waiting}` : v.state === "running" ? "It still runs." : "It is about to start."} Its code is ${code}. Call this with the code to wait for it, or to stop it. ${news?.reason === "asked" ? "Another task asks you something. Answer that first. The command goes on." : news?.aborted ? "Something new was said to you meanwhile. End your answer now, so that you can read it. The command goes on." : "Until then you can do something else."}` }
+    if (!end) return { text: `${v.waiting ? `It hasn't ended. ${v.waiting}` : v.state === "running" ? "It still runs." : "It is about to start."} Its code is ${code}. Call this with the code to wait for it, or to stop it. ${news?.reason === "asked" ? "Another task asks you something. Answer that first. The command goes on." : news?.aborted ? "Something new was said to you meanwhile. End your answer now, so that you can read it. The command goes on." : v.waiting ? "Don't run it again meanwhile. This one goes on or begins by itself once that is over, and you can do something else until then." : "Until then you can do something else."}` }
     if (end.kind === "refused") return { text: `It didn't run. ${end.why}`, failed: true }
     const how = (boxed && !c.web && c.command && mayUseWeb(chats.open(a), chat) && carriesIn(chats.open(a), chat, c.command) ? `${heldBack(c.hosts)}\n` : "") + (end.kind === "ended" ? `exit ${end.exitCode}` : end.kind === "stopped" ? (end.by === "timeout" ? "Stopped, because its time was over. What it had done stays." : end.by === "disk" ? "Stopped, because there was no room left for its files. What it had done stays." : "Stopped. What it had done stays.")
       : `Nobody knows how it ended, because ${lostBy[end.why]}.${!boxed ? "" : c.web || c.hosts.length ? " On this computer it could change nothing but the folder of this chat. But it may have sent something to a site, so look there and in the folder before you run anything again." : " It could change nothing but the folder of this chat, so look there before you run anything again."}`)
@@ -252,9 +260,9 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
       let id: string, note = "", longest = o.atFirstMs ?? atFirst * minute
       if (typeof input.code === "string" && input.code) {
         if (input.command) throw new Refused("Give a command or a code, not both.")
-        const start = /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(input.code.trim())?.[1], all = start === undefined ? [] : db.prepare("SELECT id FROM commands WHERE chat = ? AND id >= ? AND id < ? || '~' LIMIT 2").all(chat, start, start)
+        const all = withCode(db, chat, input.code)
         if (all.length !== 1) throw new Refused("No command of this chat has this code.")
-        id = all[0]!.id as string
+        id = all[0]!
         longest = Number(minutes ?? again) * minute
         if (input.stop === true) commands.requestStop(a, id)
       } else {

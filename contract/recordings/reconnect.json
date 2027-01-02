@@ -448,6 +448,12 @@
     {
      "update": {
       "kind": "changed",
+      "what": "handing"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
       "what": "events"
      }
     },
@@ -714,6 +720,12 @@
      "update": {
       "kind": "changed",
       "what": "away"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "handing"
      }
     },
     {

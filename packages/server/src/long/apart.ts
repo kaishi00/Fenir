@@ -47,8 +47,8 @@ function asked(h: Head): Head { if (h.problem !== undefined) throw new Refused(h
 export type TooMuch = Refused & { of: keyof typeof reasons }
 export const reasons = { time: "it takes too long", memory: "it takes too much memory", ended: "Fenir's computer had too little memory", broke: "reading it broke off", text: "there is too much text in it", room: "there is too much text in it" }
 const needsMore = (of: TooMuch["of"]): TooMuch => Object.assign(new Refused(`It couldn't be read: ${reasons[of]}.`), { of })
-/** What may pass by itself: a shortage of memory, a crash, or a full disk. */
-export const canPass = (e: unknown): e is TooMuch => isTooMuch(e) && (e.of === "ended" || e.of === "broke" || e.of === "room")
+/** What may pass by itself: a shortage of memory, a crash, a full disk, or a computer so busy that it takes too long. */
+export const canPass = (e: unknown): e is TooMuch => isTooMuch(e) && (e.of === "time" || e.of === "ended" || e.of === "broke" || e.of === "room")
 export const isTooMuch = (e: unknown): e is TooMuch => e instanceof Refused && "of" in e
 /** A file on the disk, or a part of it: its first and its last byte. */
 export type OnDisk = { file: string; start?: number; end?: number }

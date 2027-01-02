@@ -18,7 +18,7 @@ const invites = async (h: Household): Promise<any[]> => (await h.ok(h.people.ana
 
 export const cases: Cases = {
   "house": async (h) => {
-    assert.deepEqual(Object.keys(await h.ok(undefined, "GET", "/v1/house")), ["setUp"])
+    assert.deepEqual(Object.keys(await h.ok(undefined, "GET", "/v1/house")), ["setUp", "key", "port"])
   },
   // Ana has no password yet, so whoever has the code could become her. Nobody else can.
   "set-up": async (h) => {

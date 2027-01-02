@@ -229,12 +229,12 @@ describe("devices", { tags: ["account.end-session"] }, () => {
 
 test("the routes for setting up, joining and signing in", { tags: ["account.sign-in"] }, async (t) => {
   const { people, call } = await house(t)
-  assert.deepEqual((await call("GET", "/v1/house")).body, { setUp: false })
+  assert.equal((await call("GET", "/v1/house")).body.setUp, false)
   const who = { name: "Ana", password: password("Ana"), device: "PC", keep: "secret" }
   assert.equal((await call("POST", "/v1/set-up", { body: { ...who, code: "WRONG" } })).status, 403)
   assert.equal((await call("POST", "/v1/set-up", { body: { ...who, code: people.setUpCode(), keep: "both" } })).status, 400)
   const { secret } = (await call("POST", "/v1/set-up", { body: { ...who, code: people.setUpCode() } })).body
-  assert.deepEqual((await call("GET", "/v1/house")).body, { setUp: true })
+  assert.equal((await call("GET", "/v1/house")).body.setUp, true)
   const me = (await call("GET", "/v1/me", { secret })).body
   assert.deepEqual([me.name, me.role, typeof me.person, typeof me.space, typeof me.session], ["Ana", "owner", "string", "string", "string"])
 

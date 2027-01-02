@@ -104,6 +104,13 @@ export const cases: Cases = {
     for (const p of own(h)) assert.equal((await h.ok(p.key, "POST", at(groups.get(p.name)!), { text: "Go on", to: [{ task: all.get(p.name)!.task, id: randomUUID() }] })).messages.length, 1)
     await ended(h, all)
   },
+  "group": async (h) => {
+    const all = await started(h), groups = grouped(h, all)
+    for (const p of own(h)) { const r = await h.ok(p.key, "GET", `/v1/groups/${groups.get(p.name)}`); assert.deepEqual([r.group.tasks, r.told], [[all.get(p.name)!.task], []]) }
+    await others(h, (me, them) => h.same(me.key, "GET", `/v1/groups/${groups.get(them.name)}`, `/v1/groups/${h.madeUp}`))
+    for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "GET", `/v1/groups/${groups.get(h.people.ana.name)}`)).status, 401)
+    await ended(h, all)
+  },
   "group-change": async (h) => {
     const all = await started(h), groups = grouped(h, all)
     for (const p of own(h)) {

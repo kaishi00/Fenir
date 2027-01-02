@@ -320,6 +320,16 @@ describe("off", () => {
     await until("its answer", () => db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'model'").get(task) !== undefined, 5000)
   })
 
+  test("what a task that a look had started comes to stands in the Bot Chat in full, since its bot isn't asked about it", async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>
+    h = await setup(t, { looks: (r, n) => (n === 1 ? { name: "start_help", input: { code: dueIn(r)[0], title: "Compare", goal: "say They work" } } : finish(r, "I compare them.")) })
+    await h.promise(h.home, "say Look tomorrow", { what: "The drivers", at: "2027-01-05" })
+    h.clock.now = at("2027-01-05T09:00")
+    const came = async () => (await h.a.messages(h.ana, h.home)).filter((m) => m.from === "fenir" && m.card?.kind === "task")
+    await until("what came of it", async () => (await came()).length > 0, 5000)
+    assert.deepEqual((await came()).map((m) => [m.text, m.from === "fenir" && m.card?.kind === "task" && [m.card.state, m.card.result, m.card.then]]), [["They work", ["done", true, undefined]]])
+  })
+
   test("a second task for the same in one look starts, once the first has ended and there is something new", async (t) => {
     let h!: Awaited<ReturnType<typeof setup>>
     h = await setup(t, { looks: async (r, n) => {

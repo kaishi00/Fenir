@@ -46,8 +46,8 @@ const leastMemory = 256 * 2 ** 20
 const mostAlong = 25 * 2 ** 20
 const noSpace = "There is no space left on Fenir's computer."
 /** Of a file that is here and waits to be read: what for. */
-const waitsForSpace = `${noSpace} It is read once there is some.`, waitsForMemory = "Fenir's computer has too little memory to read it now. Fenir tries again by itself.", waitsForReader = "Reading it broke off, maybe because Fenir's computer had too little memory. Fenir tries again by itself. Delete it if you don't want to wait for it."
-const waitings = [waitsForSpace, waitsForMemory, waitsForReader]
+const waitsForSpace = `${noSpace} It is read once there is some.`, waitsForMemory = "Fenir's computer has too little memory to read it now. Fenir tries again by itself.", waitsForReader = "Reading it broke off, maybe because Fenir's computer had too little memory. Fenir tries again by itself. Delete it if you don't want to wait for it.", waitsForTime = "Reading it takes too long, maybe because Fenir's computer is busy. Fenir tries again by itself. Delete it if you don't want to wait for it."
+const waitings = [waitsForSpace, waitsForMemory, waitsForReader, waitsForTime]
 const isFull = (e: unknown): boolean => e instanceof NoSpace || ["ENOSPC", "EDQUOT"].includes((e as NodeJS.ErrnoException).code ?? "") || (e as { errcode?: number }).errcode === 13 // SQLite's
 const inMb = (bytes: number) => `${Number((bytes / 2 ** 20).toFixed(bytes < 10 * 2 ** 20 ? 1 : 0))} MB`
 
@@ -352,8 +352,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         if (!(e instanceof Refused)) console.error(`A file couldn't be read: ${whatFailed(e)}`)
         // It was read, and only isn't saved for a bot yet, or its text has no place on a full disk.
         const full = isFull(e) || (isTooMuch(e) && e.of === "room")
-        waits = full ? waitsForSpace : canPass(e) ? (e.of === "ended" ? waitsForMemory : waitsForReader) : undefined
-        if (any(db, id)!.state === "ready" || waits) later.set(key, { at: now() + wait, wait: Math.min(2 * wait, full ? 600_000 : waits ? 3600_000 : day), full, place, disk: f.disk })
+        waits = full ? waitsForSpace : canPass(e) ? (e.of === "ended" ? waitsForMemory : e.of === "time" ? waitsForTime : waitsForReader) : undefined
+        if (any(db, id)!.state === "ready" || waits) later.set(key, { at: now() + wait, wait: Math.min(2 * wait, full ? 600_000 : waits && waits !== waitsForTime ? 3600_000 : day), full, place, disk: f.disk })
         else fail(a, id, e instanceof Refused ? e.message : "Something went wrong on the server. Add the file again.")
         if (waits) try { if (db.prepare("UPDATE files SET problem = ?1 WHERE id = ?2 AND (problem IS NULL OR problem IN (SELECT value FROM json_each(?3)) AND problem <> ?1)").run({ 1: waits, 2: f.small_of ?? id, 3: JSON.stringify(waitings) }).changes) changed(a, f.small_of ?? id) } catch { /* not even this has space now */ }
       }
