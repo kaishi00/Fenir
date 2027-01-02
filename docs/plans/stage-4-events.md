@@ -39,7 +39,7 @@ It is another trigger for tasks as they are, not a system beside them.
   allows in an hour, and where that gets short, Fenir asks less often, or waits until GitHub says.
 - **Both ways at once.** Where GitHub sends something and Fenir asks too, whichever is first counts. Each chat
   knows which comments and reviews it was told of, so none is told twice, and one that came between a look and the
-  end of a wait is in the next. What Fenir can't see itself is still waited for if something was ever sent from there.
+  end of a wait is in the next. What Fenir can't see itself is still waited for, since GitHub can send it. The bot is told, and can stop.
 - **Whose sign-in.** The owner's questions go through GitHub's program `gh` on Fenir's computer, where
   they signed in. Only reading is possible there. Everyone else's go without a sign-in, so they can
   have checks of public repositories only, and reviews, comments and merges of their private ones if

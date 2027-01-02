@@ -51,6 +51,7 @@ export function eventTool(chats: Chats, events: Events, now: () => number = Date
         const ago = Math.round((now() - came.at) / 60_000)
         return { text: `It has happened already, ${ago < 1 ? "less than a minute" : ago === 1 ? "a minute" : `${ago} minutes`} ago. What came of it is the next thing that you are given. If only a later one counts, wait for it again.` }
       }
+      if (came.unseen) return { text: `${came.unseen} You wait all the same, since GitHub may still send it here. Check what you gave in "about". If it is wrong, call this with "stop". If it is right, ${task ? "write a message without a tool, and you go on here once it has happened" : "tell the person that you wait, and that Fenir can't see it itself, and end your answer"}.` }
       const so = came.so ? ` ${came.so}` : ""
       return { text: (task ? "You wait now, and go on here once it has happened." : "You are asked here once it has happened. Tell the person that you wait, and end your answer.") + so }
     },

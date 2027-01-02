@@ -212,7 +212,6 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
       })
       for (const whole of kept.values()) unkept(db, whole) // the same came at the same time, or the wait was over
       if (!fresh) return "had"
-      house.prepare("UPDATE event_sources SET sent = 1 WHERE id = ? AND sent = 0").run(s.id)
       for (const w of toLook) void lookAt(a, w)
       tell(a)
       wind(a)
@@ -223,10 +222,10 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
      * A chat waits from here on. `message`: the answer that ends with that. `since`: when its work began. Gives `at`, when it came, if it has happened already: either something
      * like it came since then and the chat hasn't heard of that, or a look says so. An answer that goes on from such a wait, the first one after it, began when that
      * was over. What the person wrote meanwhile changes nothing of that: if it was passed over, nobody would hear of it. Its bot is told when it came, and
-     * can wait for a later one if the person wants that. The chat hears of it as of any other. If it hasn't happened, `so` says how it stands, as far as somebody looked.
+     * can wait for a later one if the person wants that. The chat hears of it as of any other. If it hasn't happened, `so` says how it stands, as far as somebody looked. `unseen`: why nobody can look. It waits then too.
      * Throws `Refused` if there is no such thing to wait for.
      */
-    async wait(a: Access, chat: string, message: string, w: Wanted, since: number, signal: AbortSignal): Promise<{ came: true; at?: number } | { came: false; so?: string }> {
+    async wait(a: Access, chat: string, message: string, w: Wanted, since: number, signal: AbortSignal): Promise<{ came: true; at?: number } | { came: false; so?: string; unseen?: string }> {
       const db = chats.open(a), looks = looksAt(a, w)
       const sameIn = () => waitsIn(db, chat).find((x) => x.source === w.source && x.kind === w.kind && x.about === w.about && x.words.join("\n") === w.words.join("\n"))
       const last = db.prepare("SELECT seen, over, till, told FROM event_waits WHERE chat = ? AND source = ? AND kind = ? AND about IS ? AND words = ? ORDER BY nr DESC LIMIT 1").get(chat, w.source, w.kind, w.about, JSON.stringify(w.words)) as { seen: number; over: number | null; till: number; told: string } | undefined, had = { till: last?.till ?? 0, told: last ? JSON.parse(last.told) as string[] : [] }
@@ -266,12 +265,13 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
         return { came: false, so: is.text }
       } catch (e) {
         if (stop.signal.aborted) throw e
-        // What can't be seen from here, such as a private repository, can still be sent. Whether GitHub gets here is known before anything happens there, since it sends a ping as soon as it is connected.
-        const sent = e instanceof NotThere && !onlyLooks(a, w) && house.prepare("SELECT sent FROM event_sources WHERE person = ? AND id = ?").get(a.person, w.source)?.sent === 1
-        if (e instanceof NotThere && !sent) { endWait(db, id, "without", { now: now(), silent: true }); chats.saved(a.space); o.changed?.(a.person); wind(a); throw e }
+        // What can't be seen from here, such as a private repository, can still be sent, also by a webhook that is only being set up. So its bot is told, and its answer goes on, as no wait names it any more.
+        const unseen = e instanceof NotThere
+        if (unseen && onlyLooks(a, w)) { endWait(db, id, "without", { now: now(), silent: true }); chats.saved(a.space); o.changed?.(a.person); wind(a); throw e }
         db.prepare("UPDATE event_waits SET tries = 1, again = ? WHERE id = ? AND over IS NULL").run(e instanceof Later ? e.at : now() + lookTriesMs[0]!, id)
         wind(a)
-        if (sent) return { came: false, so: `${(e as Error).message} It waits all the same, since GitHub has sent something here before.` }
+        if (unseen) db.prepare("UPDATE event_waits SET message = NULL WHERE id = ?").run(id)
+        if (unseen) return { came: false, unseen: (e as Error).message }
       }
       return { came: false }
     },
