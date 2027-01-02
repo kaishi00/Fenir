@@ -607,6 +607,11 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
     open: "Tested in a phone's size. It hasn't been tried on a real phone yet.",
   },
+  "browser.sharp": {
+    promise: "A bot's browser is as large as its place beside the chat and as sharp as the screen, and follows when that changes. On a slow connection it is rougher while the page moves, and sharp again once it rests.",
+    joined: true,
+    open: "Tested on Linux, the only system where Fenir's own computer has a browser for bots. In the app a page is a real one, which has its size and sharpness by itself.",
+  },
   "browser.waits": {
     promise: "A bot that needs its person in the browser, or whose browser they have, waits for as long as it takes and holds up no other task. It goes on when they are done, or without it when they say so, and never by itself while they sign in.",
   },
