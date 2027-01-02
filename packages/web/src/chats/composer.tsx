@@ -27,6 +27,7 @@ import { app, chatIn, inOrder, messagesIn, modelFor, nameOf, same, waitsFor, wri
 import { Waits } from "./waits.tsx"
 import { allWays, staysOut, useUsual, wayIn, ways, worksIn } from "./ways.ts"
 import { dayOf } from "./when.ts"
+import { rectOf, size } from "../look/size.ts"
 
 /** What Home remembers while one looks elsewhere. */
 const home = { bot: undefined as string | undefined, fresh: false }
@@ -72,9 +73,11 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
     unread.current = "" // Send says it again
     if (!onPhone() && !touch.matches && !text.current!.closest(".page:not([data-on])") && (place.id === "chat" || place.id === "new")) text.current!.focus({ preventScroll: true })
   }, [where])
+  const words = useStore(size, (s) => s.text)
+  useLayoutEffect(fit, [words])
   // The same box goes along to the next page, and only its size changes.
   useLayoutEffect(() => {
-    const now = box.current!.getBoundingClientRect(), was = at.current
+    const now = rectOf(box.current!), was = at.current
     at.current = now
     if (was && was.width && now.width && Math.abs(was.x - now.x) + Math.abs(was.width - now.width) > 2) move(box.current, [{ transform: `translateX(${was.x - now.x}px)`, width: `${was.width}px` }, { transform: "none", width: `${now.width}px` }], 320)
   }, [where])
@@ -114,7 +117,7 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
     setProblem("")
     setWish(undefined)
     // Words that don’t all show in the box have no place there to come from.
-    const box = text.current!, from = box.scrollHeight > box.clientHeight + 1 ? undefined : box.getBoundingClientRect(), picked = skills.take()
+    const box = text.current!, from = box.scrollHeight > box.clientHeight + 1 ? undefined : rectOf(box), picked = skills.take()
     keep(where, "")
     text.current!.value = ""
     fit()

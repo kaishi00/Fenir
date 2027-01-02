@@ -220,6 +220,21 @@ describe("a scheduled task under way", { tags: ["schedule.run"] }, () => {
     assert.deepEqual([calls.length, (await one(id)).comings.map((c) => [c.due, c.state, c.more])], [2, [[first + 2 * day, "came", 1], [first, "came", 0]]])
   })
 
+  for (const [how, body, stays] of [["other words", { words: "Water the herbs" }, true], ["another time", { at: "2027-01-07T18:00" }, false], ["leaving out what came up meanwhile", { missed: "skip" }, false]] as const) test(`one that waits is ${stays ? "still done" : "left out"} after a change to ${how}`, async (t) => {
+    const gate = Promise.withResolvers<void>(), { set, run, one, clock, calls, a, ana } = await setup(t, { wait: () => gate.promise }), id = await set("use note 1 it // say Done")
+    clock.now = first
+    await until("the first to be at it", () => calls.length === 1)
+    clock.now = first + day
+    await until("the next to come up", async () => (await one(id)).comings[0]!.waits === true)
+    await a.ok(ana, "PATCH", `/v1/schedules/${id}`, body)
+    assert.equal((await one(id)).comings[0]!.waits, stays || undefined)
+    gate.resolve()
+    await run(id)
+    if (stays) await run(id, first + day)
+    await pause(100)
+    assert.equal((await one(id)).comings[0]!.state, stays ? "came" : "skipped")
+  })
+
   test("the person can have it done now, which moves none of its times", async (t) => {
     const { a, ana, clock, set, run, one, calls } = await setup(t), id = await set("use note 1 now // say Tried"), at = clock.now
     const { schedule } = await a.ok(ana, "POST", `/v1/schedules/${id}/turn`, { what: "try" })
