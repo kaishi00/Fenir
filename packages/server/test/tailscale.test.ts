@@ -148,6 +148,37 @@ test("a link that isn't Tailscale's own is never handed on, and a slow job's wor
   for (let i = 0; i < 20; i++) { assert.equal((await h.look()).link, h.at.yes); await new Promise((r) => setTimeout(r, 5)) }
 })
 
+test("a new address that couldn't be saved at first is given to Fenir again", { tags: ["away.tailscale"] }, async (t) => {
+  const h = await home(t, { there: true }), used: string[] = []
+  const way = openTailscale(h.s.server, () => 8420, { use: async (_, at) => { used.push(at); if (used.length === 2) throw new Error("not now") }, leave: async () => {}, changed() {} }, h.at.options)
+  h.at.signedIn()
+  h.at.allowed()
+  h.at.web = 8420
+  t.after(() => way.close())
+  way.start()
+  await way.on(h.ana.person)
+  await until("the address", () => way.state(h.ana.person).address === address)
+  h.at.port = 8443
+  await until("the new one", () => way.state(h.ana.person).address === `${address.slice(0, -1)}:8443/`)
+  assert.deepEqual(used, [address, ...Array(2).fill(`${address.slice(0, -1)}:8443/`)])
+})
+
+test("an address that was only just given to Fenir when it crashed is taken back too", { tags: ["away.tailscale"] }, async (t) => {
+  const h = await home(t, { there: true }), left: string[] = []
+  let crashes = true
+  const open = () => openTailscale(h.s.server, () => 8420, { use: () => { h.at.down = true; return crashes ? new Promise(() => {}) : Promise.resolve() }, leave: async (_, address) => { left.push(address) }, changed() {} }, h.at.options)
+  h.at.signedIn()
+  h.at.allowed()
+  h.at.web = 8420
+  const before = open()
+  before.start()
+  void before.on(h.ana.person)
+  await until("the address is given", () => h.at.down)
+  crashes = false
+  await open().off(h.ana.person) // before it could look again
+  assert.deepEqual(left, [address])
+})
+
 test("a crash while it is being left loses nothing: it still counts as on, and leaving again does all of it", { tags: ["away.tailscale"] }, async (t) => {
   const h = await home(t, { there: true }), left: string[] = []
   let crashes = true
@@ -216,16 +247,17 @@ describe("what an administrator's rights do for it", { tags: ["away.tailscale"] 
   })
   test("removing Fenir ends it also when Tailscale doesn't run then, and isn't done before that", async () => {
     const a = tailscale(), did: string[] = []
-    let down = true, could = false
-    const d: Doing = { ...a.d, tailscale: (...args) => (down ? Promise.reject(new Error("It doesn't run.")) : a.d.tailscale(...args)) }, mark = { there: true, gone() { this.there = false } }, run = () => { did.push("run"); if (could) down = false; return () => { did.push("as before"); down = true } }
+    let down = true, tries = 0
+    const d: Doing = { ...a.d, tailscale: (...args) => (down ? (tries++, Promise.reject(new Error("It doesn't run."))) : a.d.tailscale(...args)) }, mark = { there: true, gone() { this.there = false } }, run = () => { did.push("run"); return () => { did.push("as before"); down = true } }
     a.on[443] = "http://127.0.0.1:8420"
-    await assert.rejects(ends(d, mark, run, 1), /doesn't run/)
-    assert.deepEqual([mark.there, did], [true, ["run", "as before"]])
-    could = true
-    await ends(d, mark, run, 1)
-    assert.deepEqual([mark.there, a.on, did.at(-1)], [false, {}, "as before"])
-    await ends(d, mark, run, 1) // nothing of Fenir's is there, so a Tailscale that is off stays so
-    assert.equal(did.length, 4)
+    const over = ends(d, mark, run, () => did.push("says so"), 1)
+    await until("it was tried for long", () => tries > 50)
+    assert.deepEqual([mark.there, did], [true, ["run", "says so"]])
+    down = false
+    await over
+    assert.deepEqual([mark.there, a.on, did], [false, {}, ["run", "says so", "as before"]])
+    await ends(d, mark, run, () => did.push("says so"), 1) // nothing of Fenir's is there, so a Tailscale that is off stays so
+    assert.equal(did.length, 3)
   })
   test("only a Tailscale that Fenir installed is told to keep itself up to date", async () => {
     for (const ours of [true, false]) {

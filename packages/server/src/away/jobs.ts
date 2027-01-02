@@ -80,12 +80,12 @@ export async function does(job: Job, d: Doing): Promise<{ link?: string }> {
 }
 
 /** For whoever removes Fenir: this is over only once Tailscale has ended it, since it would pass Fenir's port on again after its next start.
- *  `mark`: Fenir was passed on. `runs`: starts a Tailscale that doesn't run, and gives back what leaves it as it was. */
-export async function ends(d: Doing, mark: { there: boolean; gone(): void }, runs: () => () => void, everyMs = 1000): Promise<void> {
+ *  It waits for that as long as it takes. `mark`: Fenir was passed on. `runs`: starts a Tailscale that doesn't run, and gives back what leaves it as it was. `waits`: says what this waits for. */
+export async function ends(d: Doing, mark: { there: boolean; gone(): void }, runs: () => () => void, waits: () => void, everyMs = 1000): Promise<void> {
   if (!mark.there) return
   const back = await does("stop", d).then(() => () => {}, () => runs())
   try {
-    for (let left = 10; ; left--) try { await does("stop", d); break } catch (e) { if (!left) throw e; await wait(everyMs) }
+    for (let tries = 1; ; tries++) try { await does("stop", d); break } catch { if (tries === 5) waits(); await wait(Math.min(tries, 30) * everyMs) }
   } finally { back() }
   mark.gone()
 }
@@ -159,5 +159,6 @@ async function main(data: string, port: number): Promise<void> {
 if (import.meta.main) {
   const [data, port] = process.argv.slice(2)
   if (!data || !Number(port)) throw new Error("Usage: jobs.ts <the server's folder> <the server's port>")
-  if (data === "--stop") { if (command()) await ends({ port: Number(port), install, tailscale, ours: ours() }, { there: fs.existsSync(passes), gone: () => fs.rmSync(passes, { force: true }) }, runs) } else await main(data, Number(port))
+  if (data === "--stop") await ends({ port: Number(port), install, tailscale: async (...args) => (command() ? tailscale(...args) : "{}"), ours: ours() }, { there: fs.existsSync(passes), gone: () => fs.rmSync(passes, { force: true }) }, runs, () => console.error("Tailscale doesn't answer, and would pass port 8420 on again later. This goes on by itself once it does, or once Tailscale is removed. \"systemctl status tailscaled\" says more.")) // one that isn't there passes nothing on
+  else await main(data, Number(port))
 }

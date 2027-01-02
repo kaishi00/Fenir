@@ -96,6 +96,7 @@ export function openTailscale(server: Server, port: () => number | undefined, ha
     const address = `https://${s.name}${s.port === 443 ? "" : `:${s.port}`}/`
     asked = undefined
     if (w.address !== address || !w.done) {
+      save({ address, done: false }) // first, so that it can be taken back after a crash
       await has.use(w.person, address)
       if (!saved().person) return void await has.leave(w.person, address, null) // turned off meanwhile
       save({ address, done: true })
