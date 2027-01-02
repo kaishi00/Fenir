@@ -236,7 +236,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
     const { head, tail, bytes } = v.output, inside = (text: string) => `${how}\n<outside>\n${plain(text)}\n</outside>`
     const since = after ? restOf(v.output, v.whole, after) : undefined
     if (since !== undefined) return { text: since ? `${inside(since)}${v.whole === "saved" ? `\n(This is only what it printed since. The code for all of it is ${code}.)` : ""}` : `${how}\n(it printed nothing since)` }
-    if (on) return { text: `${inside(on.text)}\n(This is what it printed since.${on.exact ? "" : " It can begin with some that you know, because colors and lines that were written over are gone by now."}${on.gap ? ` ${notKept(on.gap)}` : ""}${on.next === undefined ? "" : ` There is more. To read on, use \`read\` with the code ${code} and piece: ${on.next}.`})` }
+    if (on) return { text: `${inside(on.text)}\n(This is what it printed since.${on.exact ? "" : " It can begin with some that you know."}${on.gap ? ` ${notKept(on.gap)}` : ""}${on.next === undefined ? "" : ` There is more. To read on, use \`read\` with the code ${code} and piece: ${on.next}.`})` }
     if (v.whole === "shown") return { text: inside(head + tail) }
     if (all !== undefined) return { text: inside(all) }
     const rest = `${(bytes - Buffer.byteLength(head + tail)).toLocaleString("en-US")} bytes`

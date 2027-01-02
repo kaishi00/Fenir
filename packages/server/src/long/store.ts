@@ -21,7 +21,8 @@ import type { Picture } from "./apart.ts"
 import type { Asked, Found } from "./find.ts"
 import type { AskedLines, FoundLines } from "./lines.ts"
 import { cut, fits } from "./pieces.ts"
-import type { AskedRest, Rest, Shorten } from "./worker.ts"
+import type { AskedRest, Rest } from "./rest.ts"
+import type { Shorten } from "./worker.ts"
 
 /** Tokens of one result. A bot reads on with the next one for as long as its model has room. */
 export const mostInResult = 2000

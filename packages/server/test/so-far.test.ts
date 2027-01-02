@@ -10,9 +10,11 @@ import type { Did } from "@fenir/protocol"
 import { openAsks } from "../../runner/src/asks.ts"
 import { runLoop } from "../../runner/src/loop.ts"
 import { openRecords } from "../../runner/src/records.ts"
+import { plain as cleaned } from "../../runner/src/output.ts"
 import { openSoFar } from "../../runner/src/so-far.ts"
 import { homeFolder, speaker, until } from "../../runner/test/helpers.ts"
 import { openCommands } from "../src/commands.ts"
+import { restIn } from "../src/long/rest.ts"
 import { openPairing } from "../src/pairing.ts"
 import { openSoFar as openAtServer } from "../src/so-far.ts"
 import { openRunnerAsks } from "../src/runner-asks.ts"
@@ -130,7 +132,7 @@ describe("a bot looks at a command that still runs", { tags: ["commands.look"] }
     await h.said()
     await until("all of it to be saved", async () => /There is more/.test(text = await h.run({ code, after: from })))
     assert.match(text, /^exit 0\n<outside>\nrow /)
-    assert.equal(/colors and lines/.test(text), what === "colored")
+    assert.equal(/can begin with some that you know/.test(text), what === "colored")
     assert.equal(/NOT KEPT: .* lines/.test(text), what === "more than is kept")
     const got = rows(text)
     assert.ok(got[0]! <= known + 1, `from ${got[0]} on, after ${known}`)
@@ -145,6 +147,26 @@ describe("a bot looks at a command that still runs", { tags: ["commands.look"] }
     const all = new Set(got), last = got.at(-1)!
     for (let i = known + 1; i <= last; i++) assert.ok(all.has(i), `row ${i} is missing`)
     if (what !== "more than is kept") assert.equal(last, wide - 1)
+  })
+
+  test("wherever it goes on in a saved output, nothing is left out, whatever saving changed", () => {
+    const odd = ["\x1b[31m", "\x1b[0m", "\u0344", "\u0958", "\ufb2c", "\u{1d160}", "e\u0301", "\u2126", "50 %\r", "\n", "\n", "ü", "🫖", "\xff"], bytes = (x: string) => (x === "\xff" ? Buffer.from([0xff]) : Buffer.from(x))
+    let seed = 7
+    const any = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+    const saved = (raw: Buffer) => cleaned(raw.toString("utf8")).normalize("NFC")
+    for (let round = 0; round < 300; round++) {
+      // Each word is there once, in a line that isn't written over after it.
+      const made = (from: number) => Array.from({ length: 12 }, (_, i) => { const before = Array.from({ length: any(5) }, () => bytes(odd[any(odd.length)]!)); return { word: `<${from + i}>`, raw: Buffer.concat([...before, Buffer.from(`<${from + i}>`), Buffer.from(any(2) ? "\n" : " \n")]) } })
+      const head = made(100), lost = round % 3 ? [] : made(200), tail = made(300), half = Buffer.from(round % 2 && lost.length ? "half a li" : ""), rest = Buffer.from(half.length ? "ne\n" : "")
+      const first = Buffer.concat([...head.map((h) => h.raw), half]), middle = Buffer.concat([rest, ...lost.map((l) => l.raw)]), last = Buffer.concat(tail.map((l) => l.raw)), raw = Buffer.concat([first, middle, last])
+      const from = saved(first).split("\n").length + (half.length ? 1 : 0), gap = lost.length ? { from, to: from + 11, bytes: middle.length } : undefined
+      const text = gap ? `${saved(first).replace(/\n$/, "")}\n[…]\n${saved(last)}` : saved(raw), pieces = [{ at: 1, text: text.slice(0, 50) }, { at: 2, text: text.slice(50) }]
+      for (let after = 0; after < raw.length; after += 1 + any(9)) {
+        const got = restIn(pieces, gap, { after, total: raw.length, bytes: 1e6 })
+        for (const { word } of [...head, ...tail]) if (raw.indexOf(word) >= after) assert.ok(got.text.includes(word), `${word} after ${after} in round ${round}`)
+        if (got.exact && !gap) assert.equal(got.text, raw.subarray(after).toString("utf8"))
+      }
+    }
   })
 
   test("bytes that are no letters hide nothing of what came with them", async (t) => {
