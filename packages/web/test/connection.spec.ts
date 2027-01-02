@@ -137,8 +137,11 @@ test("an app at rest asks for nothing, and one that hears nothing for 45 seconds
   await expect(answers(page)).toContainText("Hello Ana")
   await expect.poll(() => server.asked).toContain("GET /v1/models")
   await expect.poll(() => server.asked).toContain("PUT /v1/chats/chat-2/read") // the answer on the screen, once
-  // At rest: what it asks for as it opens has come, and nothing more for a second. Hearing and the Inbox are asked for once or twice, by whether the connection or the screen came first
-  for (const first of ["GET /v1/hearing", "GET /v1/inbox", "GET /v1/bots", "GET /v1/chats"]) await expect.poll(() => server.asked).toContain(first)
+  await expect.poll(() => server.asked).toContain("GET /v1/chats") // it asks for the list once it is connected
+  // What is told comes in order. So once it asks for the models again, it also took the beginning of the updates, by which it asks for some things a second time. At rest is when nothing more came for a second after that
+  const models = () => server.asked.filter((a) => a === "GET /v1/models").length, asked = models()
+  server.tell({ kind: "changed", what: "models" })
+  await expect.poll(models).toBeGreaterThan(asked)
   let last = -1
   await expect.poll(() => { const more = server.asked.length !== last; last = server.asked.length; return more }, { intervals: [1000] }).toBe(false)
   const before = server.asked.length
