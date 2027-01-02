@@ -57,6 +57,11 @@ route("people", "GET", "/v1/people", (c) => { c.person(); return { people: c.peo
 route("invites", "GET", "/v1/invites", (c) => ({ invites: c.people.invites(c.person()) }))
 route("invite", "POST", "/v1/invites", (c) => {
   const owner = c.person(), b = object(c.body, "body")
-  return c.people.invite(owner, text(b.name, "name"), oneOf(b.role, "role", ["member", "guest"]))
+  const made = c.people.invite(owner, text(b.name, "name"), oneOf(b.role, "role", ["member", "guest"]))
+  c.updates.tell("people", owner)
+  return made
 })
-route("invite-withdraw", "DELETE", "/v1/invites/:invite", (c) => c.people.withdraw(c.person(), c.params.invite!))
+route("invite-withdraw", "DELETE", "/v1/invites/:invite", (c) => {
+  c.people.withdraw(c.person(), c.params.invite!)
+  c.updates.tell("people", c.person())
+})

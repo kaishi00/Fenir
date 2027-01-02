@@ -27,6 +27,14 @@ test("the saved copy is there at once with a server that takes 3 seconds, and wh
   await expect((await lists(page)).getByRole("link", { name: /Renamed elsewhere/ })).toBeVisible({ timeout: 8000 })
 })
 
+test("a list of the settings that an older version of this app saved in another shape leaves the others as they are", { tag: "@app.saved-copy" }, async ({ page, open }) => {
+  await open("sign-in", { signedIn: true, path: "/settings/account" })
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("fenir.lists") ?? "{}").devices?.length)).toBeGreaterThan(0)
+  await page.evaluate(() => { const all = JSON.parse(localStorage.getItem("fenir.lists")!); localStorage.setItem("fenir.lists", JSON.stringify({ ...all, space: [] })) })
+  await page.route("**/v1/**", (r) => r.abort())
+  await page.reload()
+  await expect(page.getByText("This device")).toBeVisible()
+})
 test("a message is in the chat at once, waits without a connection, and arrives once", { tag: "@app.slow-connection" }, async ({ page, open }) => {
   const server = await open("first-chat", { ...inChat, after: "PATCH /v1/chats/chat-2" })
   await expect(answers(page)).toHaveCount(1)
@@ -357,7 +365,7 @@ test.describe("with the app kept on the device", () => {
     await page.getByRole("link", { name: "Home", exact: true }).click()
     await expect.poll(old).toBe(false)
   })
-  for (const step of ["first", "set-up", "web", "in"] as const) test(`a new version that came while someone is setting Fenir up opens ${{ first: "after the code", "set-up": "once the server is set up", web: "before the last step", in: "on coming in" }[step]}`, { tag: "@app.saved-copy" }, async ({ page, open }) => {
+  for (const step of ["first", "set-up", "in"] as const) test(`a new version that came while someone is setting Fenir up opens ${{ first: "after the code", "set-up": "once the server is set up", in: "on coming in" }[step]}`, { tag: "@app.saved-copy" }, async ({ page, open }) => {
     const server = await open("set-up"), old = () => page.evaluate(() => (window as any).old === true).catch(() => true), note = page.getByText("Fenir was updated, and this page is still the old version.")
     const comes = async () => {
       await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
@@ -380,10 +388,6 @@ test.describe("with the app kept on the device", () => {
     await button(page, "Continue").click()
     if (step === "set-up") return expect.poll(old).toBe(false)
     await expect(page.getByRole("heading", { name: "What should answer?" })).toBeVisible()
-    if (step === "web") await comes()
-    await button(page, "Later").click()
-    if (step === "web") return expect.poll(old).toBe(false)
-    await expect(page.getByRole("heading", { name: "May bots search the web?" })).toBeVisible()
     await comes()
     await button(page, "Later").click()
     await expect.poll(old).toBe(false)
@@ -413,12 +417,10 @@ test.describe("with the app kept on the device", () => {
     await page.getByLabel("Set-up code").fill("code-1")
     await button(page, "Continue").click()
     await secret(page, "Choose a password").fill(password)
-    await button(page, "Continue").click()
-    await button(page, "Later").click()
-    server.holds = { ask: "PUT /v1/web", until: answer.promise }
+    server.holds = { ask: "POST /v1/set-up", until: answer.promise }
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
     await page.evaluate(() => { (window as any).old = true })
-    await button(page, "Turn it on").click()
+    await button(page, "Continue").click()
     await comes(page, server)
     await button(page, "Load the new version").click()
     await expect(button(page, "Loading the new version")).toBeVisible()
@@ -426,7 +428,7 @@ test.describe("with the app kept on the device", () => {
     expect(await old()).toBe(true)
     answer.resolve()
     await expect.poll(old).toBe(false)
-    expect(await page.evaluate(() => [!!localStorage.getItem("fenir.me"), localStorage.getItem("fenir.first")])).toEqual([true, null])
+    await expect(page.getByRole("heading", { name: "What should answer?" })).toBeVisible()
   })
   test("a newer version that already came opens without waiting for another", async ({ page, open }) => {
     const server = await open("first-chat", { ...inChat, path: "/settings/account" })

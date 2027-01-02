@@ -1,6 +1,6 @@
 // Getting in: a new server, signing in, an invitation, and a new password. The logo rests while
 // you type and thinks while Fenir checks. On a new server its strokes light up as you go.
-import { object, parseWeb, text } from "@fenir/protocol"
+import { object, parseWelcome, text } from "@fenir/protocol"
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
@@ -33,8 +33,6 @@ type Screen =
   | { at: "yourself" }
   /** Set up and signed in, and nothing answers yet. */
   | { at: "first"; me: Me }
-  /** The last step: whether bots may search the web. */
-  | { at: "web"; me: Me }
 
 async function lookAt(code: string): Promise<Invited> {
   const x = object(await ask("POST", "/v1/join/look", { code }), "invitation")
@@ -53,10 +51,10 @@ const typed = {
 }
 
 const first = (now: Getting): Screen =>
-  codeInLink() ? { at: "waiting" } : now.at === "begins" ? { at: now.step, me: now.me } : now.at !== "out" ? { at: "waiting" } : !now.setUp ? { at: codeToStart() || typed.get().on ? "yourself" : "new" } : names().length ? { at: "who" } : { at: "password", name: undefined }
+  codeInLink() ? { at: "waiting" } : now.at === "begins" ? { at: "first", me: now.me } : now.at !== "out" ? { at: "waiting" } : !now.setUp ? { at: codeToStart() || typed.get().on ? "yourself" : "new" } : names().length ? { at: "who" } : { at: "password", name: undefined }
 
 export function Gate({ now }: { now: Getting }) {
-  const gate = useRef<HTMLElement>(null), form = useRef<HTMLDivElement>(null), back = useRef(false)
+  const gate = useRef<HTMLElement>(null), form = useRef<HTMLDivElement>(null), back = useRef(false), start = useRef<string>(null), asking = useRef(false)
   const [screen, setScreen] = useState(() => first(now)), [busy, setBusy] = useState<string>(), [problem, setProblem] = useState(""), [lost, setLost] = useState(false)
   // What is typed on one step of the set-up is still there on the other.
   const [setUp, setSetUp] = useState(() => ({ ...typed.get(), ...(codeToStart() ? { code: codeToStart() } : {}) }))
@@ -79,12 +77,12 @@ export function Gate({ now }: { now: Getting }) {
   }, [])
   useEffect(() => {
     if (screen.at === "new" || screen.at === "yourself") typed.set({ ...setUp, on: screen.at === "yourself" })
-    else if (screen.at === "first" || screen.at === "web") typed.drop() // not where who is here isn't known yet
+    else if (screen.at === "first") typed.drop() // not where who is here isn't known yet
   }, [screen, setUp])
   // Between two steps nothing is half written, so a new version of the app can come in. What was wrong has to stay to be read.
   useEffect(() => {
-    if (screen.at === "first" || screen.at === "web") firstStep.set(screen.me, screen.at)
-    if (screen.at === "yourself" || screen.at === "first" || screen.at === "web") moveOn()
+    if (screen.at === "first") firstStep.set(screen.me)
+    if (screen.at === "yourself" || screen.at === "first") moveOn()
   }, [screen])
   const waits = now.at === "looking" && now.lost
   useEffect(() => {
@@ -107,7 +105,8 @@ export function Gate({ now }: { now: Getting }) {
 
   /** Asks the server while the button says so. `f` gives who came in, if that's what it did. */
   async function check(says: string, f: () => Promise<Me | void>): Promise<Refused | undefined> {
-    if (busy) return
+    if (asking.current) return // also for a step that still has what it was given before the last one began
+    asking.current = true
     setBusy(says)
     setProblem("")
     try {
@@ -116,14 +115,18 @@ export function Gate({ now }: { now: Getting }) {
     } catch (e) {
       setProblem((e as Error).message)
       return e instanceof Refused ? e : undefined
-    } finally { setBusy(undefined) }
+    } finally { asking.current = false; setBusy(undefined) }
+  }
+  /** Where the help with the rest begins. If it can't be asked for now, the page with all chats does. */
+  async function firstChat() {
+    try { start.current = parseWelcome(await ask("GET", "/v1/welcome")).chat } catch { start.current = null }
   }
   function goIn(m: Me) {
     const land = lift(gate.current!)
     flushSync(() => {
       if (codeInLink()) history.replaceState(null, "", "/")
       dropStart()
-      go({ id: "home" })
+      go(start.current ? { id: "chat", chat: start.current } : { id: "home" })
       typed.drop()
       enter(m)
     })
@@ -146,8 +149,7 @@ export function Gate({ now }: { now: Getting }) {
           : screen.at === "join" ? <Join {...shared} invited={screen.invited} />
           : screen.at === "dead" ? <Dead show={show} now={now} />
           : screen.at === "new" ? <NewServer {...shared} code={setUp.code} onCode={(code) => setSetUp({ ...setUp, code })} />
-          : screen.at === "first" ? <First {...shared} onAdded={() => firstStep.set(screen.me, "web")} onDone={() => show({ at: "web", me: screen.me })} />
-          : screen.at === "web" ? <Web {...shared} me={screen.me} onDone={() => goIn(screen.me)} />
+          : screen.at === "first" ? <First {...shared} onAdded={() => firstStep.drop()} onDone={() => void check(say("Opening your first chat"), async () => { await firstChat(); return screen.me })} />
           : <Yourself {...shared} code={setUp.code} onCode={(code) => setSetUp({ ...setUp, code })} name={setUp.name} onName={(name) => setSetUp({ ...setUp, name })} />}
       </div></div>
     </div>
@@ -202,7 +204,7 @@ function SignIn({ busy, problem, check, show, name: known }: Shared & { name: st
     <Submit busy={busy} wait={wait} beside={<button type="button" className="text-button" aria-expanded={forgot} onClick={() => setForgot(!forgot)}>{say("Forgot your password?")}</button>}>{say("Sign in")}</Submit>
     {forgot && <div className="forgot">
       <p className="muted">{say("It can only be reset on the server itself. Whoever looks after it runs this there, and gives you what it prints. That works once, for one hour.")}</p>
-      <code tabIndex={0} dir="ltr">pnpm fenir-server reset-password {(known && wordFor(known)) ?? say("your-name", "stands for a name in a command, without spaces")}</code>
+      <code tabIndex={0} dir="ltr">fenir password {(known && wordFor(known)) ?? say("your-name", "stands for a name in a command, without spaces")}</code>
       <button type="button" className="text-button" onClick={() => show({ at: "code" })}>{say("I have a code")}</button>
     </div>}
   </form>
@@ -263,10 +265,10 @@ function Dead({ show, now }: Pick<Shared, "show"> & { now: Getting }) {
   </>
 }
 
-/** Typing the code is the first of four. A link that has it leaves three. */
+/** Typing the code is the first of three. A link that has it leaves two. */
 function Step({ n }: { n: number }) {
   const [linked] = useState(() => !!codeToStart())
-  return <span className="small muted">{say("Step {n, number} of {all, number}", linked ? { n: n - 1, all: 3 } : { n, all: 4 })}</span>
+  return <span className="small muted">{say("Step {n, number} of {all, number}", linked ? { n: n - 1, all: 2 } : { n, all: 3 })}</span>
 }
 
 function NewServer({ busy, problem, show, code, onCode }: Shared & { code: string; onCode: (code: string) => void }) {
@@ -298,40 +300,22 @@ function Yourself({ busy, problem, check, show, code, onCode, name, onName }: Sh
     <p className="muted">{say("You look after this Fenir: you add its models and invite people.")}</p>
     <Field label={say("Name", "of the person who signs in")} ref={nameInput} value={name} onChange={onName} data-kept autoComplete="username" autoCapitalize="words" spellCheck={false} maxLength={100} />
     <Password label={say("Choose a password")} ref={input} value={password} onChange={setPassword} fresh />
+    {!isSecureContext && <p className="small muted">{say("This page isn’t encrypted, so someone else on your network could read along. You can change that later, in Settings under Remote access.")}</p>}
     <Problem>{missing || problem}</Problem>
     <Submit busy={busy} beside={<Step n={2} />}>{say("Continue", "a button that leads to the next page")}</Submit>
   </form>
 }
 
 /** `onAdded`: a model is saved, so this step isn't shown again. */
-function First({ onAdded, onDone }: Shared & { onAdded: () => void; onDone: () => void }) {
+function First({ busy, onAdded, onDone }: Shared & { onAdded: () => void; onDone: () => void }) {
   const [waits, setWaits] = useState(""), here = useRef(true)
   // Coming back from another page mustn't end this step (me.ts).
   useEffect(() => { waiting.on = true; here.current = true; return () => { waiting.on = false; here.current = false } }, [])
   return <div className="first-model">
     <Title>{say("What should answer?")}</Title>
-    <p className="muted">{say("Fenir needs a model. Add the first one now, or later in the settings.")}</p>
-    {waits ? <p role="status">{waits}</p> : <Adder owner plans={{ chatgpt: "free", grok: "free", claude: "off" }} onAdded={(a) => { if (!here.current) return; onAdded(); if (typeof a !== "string" && a.pending) setWaits(say("{name} can’t be reached right now. Your key is saved, and Fenir keeps trying it. You can go on already.", { name: a.name })); else onDone() }} />}
+    <p className="muted">{say("A model writes the answers. It runs at a company such as OpenAI or Google, or on a computer of yours. Pick one that you have, or make an account there first.")}</p>
+    {waits ? <p role="status">{waits}</p> : <Adder owner first plans={{ chatgpt: "free", grok: "free", claude: "off" }} onAdded={(a) => { if (!here.current) return; onAdded(); if (typeof a !== "string" && a.pending) setWaits(say("{name} can’t be reached right now. Your key is saved, and Fenir keeps trying it. You can go on already.", { name: a.name })); else onDone() }} />}
     {!waits && <p className="small muted">{say("Do you have a Claude plan? You can turn that on later, in Settings under Model accounts.")}</p>}
-    <div className="submit"><button type="button" className={waits ? "button first" : "button"} onClick={onDone}>{waits ? say("Go on") : say("Later", "a button that leaves this for another time")}</button><Step n={3} /></div>
+    <div className="submit"><button type="button" className={waits ? "button first" : "button"} aria-disabled={!!busy} onClick={onDone}>{busy ?? (waits ? say("Go on") : say("Later", "a button that leaves this for another time"))}</button><Step n={3} /></div>
   </div>
-}
-
-/** Who gets the words has to be there to read before it can be turned on. */
-function Web({ busy, problem, check, me, onDone }: Shared & { me: Me; onDone: () => void }) {
-  const [note, setNote] = useState<string>(), [refused, setRefused] = useState("")
-  useEffect(() => {
-    let over = false, again: ReturnType<typeof setTimeout>
-    const load = () => ask("GET", "/v1/web").then((x) => { if (!over) setNote(parseWeb(x).note) }, (e) => { if (over) return; if (e instanceof Refused && e.status < 500 && e.status !== 429) setRefused(e.message); else again = setTimeout(load, 3000) })
-    waiting.on = true // as in the step before
-    void load()
-    return () => { over = true; waiting.on = false; clearTimeout(again) }
-  }, [])
-  return <form onSubmit={submit(() => { if (note) void check(say("Trying one search"), async () => { await ask("PUT", "/v1/web", { on: true }); return me }) })}>
-    <Title>{say("May bots search the web?")}</Title>
-    <p className="muted">{say("They then find what is new, and show you under each answer what was sent and read. This counts for everyone here, and you can change it in the settings.")}</p>
-    <p className="muted" role="status">{note ?? (refused ? say("It can be turned on later, in the settings.") : say("Loading who gets the words"))}</p>
-    <Problem>{problem || refused}</Problem>
-    {refused ? <div className="submit"><button type="button" className="button first" onClick={onDone}>{say("Go on")}</button><Step n={4} /></div> : <Submit busy={busy ?? (note ? undefined : say("Turn it on"))} beside={<>{!busy && <button type="button" className="text-button" onClick={onDone}>{say("Later", "a button that leaves this for another time")}</button>}<Step n={4} /></>}>{say("Turn it on")}</Submit>}
-  </form>
 }

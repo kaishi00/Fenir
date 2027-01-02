@@ -198,6 +198,24 @@
       "kind": "changed",
       "what": "people"
      }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "people"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "people"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "people"
+     }
     }
    ]
   },
@@ -325,6 +343,12 @@
   {
    "connect": {},
    "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "people"
+     }
+    },
     {
      "place": "place-2",
      "update": {

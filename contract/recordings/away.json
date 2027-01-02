@@ -505,6 +505,12 @@
     {
      "update": {
       "kind": "changed",
+      "what": "people"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
       "what": "away"
      }
     },
