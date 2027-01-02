@@ -111,9 +111,9 @@ export const toCompare = (db: Db, chat: string) => others(db, chat).filter((o) =
 /**
  * Saves how this task goes together with the others, and gives what it has to hear before it ends: once for each state of them.
  * Of two that don't go together, the one that ends last hears it here. One that still works hears it with its next step, or here if that is to end.
- * `x`: undefined if nothing has to be compared, or nobody can now.
+ * `x`: undefined if nothing has to be compared, or nobody can now. `asked`: with whom it was compared. One of them that isn't in `x` has nothing that could be in the way.
  */
-export function beforeEnd(db: Db, chat: string, base: string, x: Compared | undefined): string | undefined {
+export function beforeEnd(db: Db, chat: string, base: string, x: Compared | undefined, asked: string[]): string | undefined {
   const all = new Map(others(db, chat).map((o) => [o.chat, o])), lines: string[] = []
   const save = (of: string, other: string, files: string[] | null, now: string): boolean => {
     const was = db.prepare("SELECT now, files FROM crossings WHERE chat = ? AND other = ? AND file = ''").get(of, other)
@@ -127,6 +127,8 @@ export function beforeEnd(db: Db, chat: string, base: string, x: Compared | unde
     if (x?.now) for (const c of x.all) if (c.inside) db.prepare("INSERT INTO taken_changes (chat, other, now, at) VALUES (?, ?, ?, ?)").run(chat, c.chat, c.now, x.now)
     lines.push(...unheard(db, chat, base, [...all.values()].filter((o) => !isSettled(db, chat, o.chat))))
     if (x) for (const o of all.values()) {
+      // What was found before stays as it was for one that nobody looked at now, such as one that was stopped. What was brought in is no longer that task's.
+      if (!asked.includes(o.chat) && o.ended === null) continue
       const c = x.all.find((y) => y.chat === o.chat)
       if (!c || c.came || (!c.files.length && c.inside)) { db.prepare("DELETE FROM crossings WHERE file = '' AND ((chat = ?1 AND other = ?2) OR (chat = ?2 AND other = ?1))").run({ 1: chat, 2: o.chat }); continue }
       const title = whose(db, o)
@@ -157,7 +159,8 @@ export const apartIn = (db: Db, group: string): Apart => {
   for (const r of db.prepare(`SELECT x.chat, x.other, x.files, a.together IS ?1 AND b.together IS ?1 AS own FROM crossings x JOIN tasks a ON a.chat = x.chat JOIN tasks b ON b.chat = x.other WHERE x.file = '' AND a.state IN ('done', 'partly') AND b.state IN ('done', 'partly')
     AND ((a.together = ?1 AND b.together = ?1) OR EXISTS (SELECT 1 FROM taken_changes y JOIN taken_changes z ON z.chat = y.chat JOIN tasks t ON t.chat = y.chat WHERE y.other = x.chat AND z.other = x.other AND t.together = ?1)) ORDER BY a.nr, b.nr`).all({ 1: group })) {
     const files = JSON.parse(r.files as string) as string[], tasks = [r.chat as string, r.other as string] as [string, string]
-    const by = bothIn(db, ...tasks, r.own ? undefined : group)
+    // One that brought it into the branch says more than one of this group that has both too.
+    const any = bothIn(db, ...tasks), here = r.own ? undefined : bothIn(db, ...tasks, group), by = r.own || (here && any?.came) ? any : here
     if (files.length && (by || r.own)) some.set([...tasks].sort().join(), { tasks, files, ...(by ? { by } : {}) })
   }
   return [...some.values()]

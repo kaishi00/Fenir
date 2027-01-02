@@ -320,6 +320,25 @@ describe("changes that didn't go together", { tags: ["code.beside"] }, () => {
     await h.done("E")
     await until("what came of E", () => then().length === 3, long)
     assert.deepEqual(then()[2]!.apart?.map((x) => [[...x.tasks].sort(), x.by?.task]), [[[h.id("A"), h.id("B")].sort(), h.id("E")]])
+    // D's is brought in meanwhile, so what E made isn't what the branch waits for.
+    h.db.prepare("UPDATE copies SET ended = 'merged', now = (SELECT at FROM taken_changes WHERE chat = copies.chat LIMIT 1) WHERE chat = ?").run(h.id("D"))
+    const group = h.db.prepare("SELECT together FROM tasks WHERE chat = ?").get(h.id("E"))!.together as string
+    assert.deepEqual(apartIn(h.db, group).map((x) => [x.by?.task, x.by?.came]), [[h.id("D"), true]])
+  })
+
+  test("stay known while one of the two can't be compared, also if the other ends once more", async (t) => {
+    const h = await kitchen(t)
+    await conflict(h, [write("d.txt", "d\n"), () => h.merge("D", "B"), "say D done"])
+    const group = h.db.prepare("SELECT together FROM tasks WHERE chat = ?").get(h.id("B"))!.together as string, state = (title: string, s: string) => h.db.prepare("UPDATE tasks SET state = ? WHERE chat = ?").run(s, h.id(title))
+    const of = () => apartIn(h.db, group).filter((x) => x.tasks.includes(h.id("A")) && x.tasks.includes(h.id("B"))).map((x) => x.by?.task), ends = () => h.db.prepare("SELECT count(*) AS n FROM task_states WHERE chat = ? AND state = 'done'").get(h.id("B"))!.n as number
+    assert.deepEqual(of(), [h.id("D")])
+    for (const x of ["A", "D"]) state(x, "stopped")
+    const before = ends()
+    h.plan("B", ["say Still the same", "say Still the same"])
+    await h.a.send(h.ana, h.id("B"), "follow B again")
+    await until("its end", () => ends() > before, long)
+    for (const x of ["A", "D"]) state(x, "done")
+    assert.deepEqual(of(), [h.id("D")])
   })
 
   test("stay open work while the later task has only one of them, whatever it says", async (t) => {

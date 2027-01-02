@@ -383,7 +383,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
       let x: Compared | undefined
       // Also with nobody to compare it with, if others took what it had: only so it shows whether that is still what it has.
       if (all.length || isTaken(db, chat)) try { x = await ask(a, { do: "compare", ...about(r), chat, with: all }, { signal }) as Compared } catch (e) { signal.throwIfAborted(); if (!(e instanceof Refused || e instanceof NotFound || e instanceof OutcomeUnknown)) throw e }
-      return beforeEnd(db, chat, r.base, x)
+      return beforeEnd(db, chat, r.base, x, all.map((o) => o.chat))
     },
     async patch(a: Access, chat: string, x: { now: string; path: string; was?: string | undefined }, signal?: AbortSignal): Promise<{ patch: string; cut: boolean }> {
       const { r } = mine(a, chat)
