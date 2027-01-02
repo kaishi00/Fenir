@@ -278,8 +278,8 @@ describe("what its page says", { tags: ["bot.follow-up"] }, () => {
     h.a.db(h.ana).prepare("DELETE FROM follows WHERE id = ?").run(id)
     assert.deepEqual(await did(), [])
   })
-  test("what it told says what it was about and where that is from, as long as it is there", async (t) => {
-    const h = await setup(t, { looks: (r) => finish(r, "They are out.") }), chat = await h.open(), id = await h.promise(chat, "say Look at the drivers tomorrow", { what: "The drivers", at: "2027-01-05" })
+  for (const ends of [false, true]) test(`what it told says what it was about and where that is from, as long as it is there${ends ? ", also if that ended it" : ""}`, async (t) => {
+    const h = await setup(t, { looks: (r) => (ends ? finish(r, "They are out.", { now: "closed" }) : finish(r, "They are out.")) }), chat = await h.open(), id = await h.promise(chat, "say Look at the drivers tomorrow", { what: "The drivers", at: "2027-01-05" })
     h.clock.now = at("2027-01-05T09:00")
     await h.ended()
     const about = async () => (await h.a.messages(h.ana, h.home)).flatMap((m) => (m.from === "fenir" && m.card?.kind === "followed" ? [m.card.about] : [])), { message } = (await h.one(id))!

@@ -105,6 +105,7 @@ export function settle(db: Db, w: Wake, o: Outcome, answer: string, now: number)
     const words = { ...(c.look === undefined ? {} : { look: c.look }), ...(c.known === undefined ? {} : { known: c.known }) }
     if (c.open && c.what !== undefined) noteFollow(db, c.f.id, { what: c.what, outside, from, ...(c.at !== undefined && isAfter(db, c.f, c.at) ? { until: null } : {}) }, now)
     if (!c.open) resolveFollow(db, c.f.id, now, true)
+    if (!c.open && c.told !== undefined) db.prepare("UPDATE follows SET told_at = ? WHERE id = ?").run(now, c.f.id)
     if (c.open) db.prepare("UPDATE wake_items SET same = ?, announced = ? WHERE wake = ? AND follow = ?").run(Number(isSame(db, w, c)), Number(c.announced !== undefined), w.chat, c.f.id)
     if (c.open) lookedAt(db, c.f.id, { ...words, ...again, from, outside, ...(c.told === undefined ? { came: "waits" } : { came: "told", told: c.told }) }, now)
     if (c.open && c.at === undefined) lookAfterFailure(db, c.f.id, now, true)

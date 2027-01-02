@@ -27,6 +27,7 @@ test("what it promised on the computer is looked at once and told on the phone, 
   await expect(phone.getByText("The new drivers are out.")).toBeVisible({ timeout: 30_000 })
   await phone.goto(`${h.base}/chat/${fenir.chat}`)
   await expect(phone.getByText("Followed up by itself")).toHaveCount(1)
+  await expect(phone.getByRole("link", { name: "See where it’s from: The printer drivers" })).toBeVisible()
   await phone.getByRole("button", { name: "What it did" }).click()
   await expect(phone.locator(".its-steps li")).not.toHaveCount(0)
   await expect(computer.getByText("The new drivers are out.")).toHaveCount(1)
