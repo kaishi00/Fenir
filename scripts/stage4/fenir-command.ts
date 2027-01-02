@@ -32,10 +32,12 @@ for (const name of [`Ben&echo x>${left}`, `Ben" & echo x>"${left}`, `$(Set-Conte
   assert.equal(fs.existsSync(left), false, name)
 }
 
+for (const none of ["", " ", "\n", "Be\nn"]) { const r = fenir("password", none); assert.ok(r.code !== 0 && !r.said.includes("#"), `${JSON.stringify(none)}: ${r.said}`) }
+
 // One person's new password is theirs alone, also by the part that an administrator approves.
 const db = new DatabaseSync(path.join(process.env.ProgramData!, "Fenir", "server.db"), { readOnly: true }), id = (name: string) => (db.prepare("SELECT id FROM people WHERE name = ?").get(name) as { id: string }).id
 const script = path.join(path.dirname(program), "..", fs.readdirSync(path.join(path.dirname(program), "..")).filter((f) => /^\d{8}-\d{6}$/.test(f)).sort().at(-1)!, "scripts", "setup", "fenir.ps1")
-const approved = (...words: string[]) => execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "approved", Buffer.from(`${words.join("\n")}\n`).toString("base64")], { encoding: "utf8", input: "\n" })
+const approved = (...words: string[]) => execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "approved", ...words.map((w) => `+${Buffer.from(w).toString("base64")}`)], { encoding: "utf8", input: "\n" })
 for (const [name, other, said] of [["Ben", "Gia", fenir("password", "Ben").said], ["Gia", "Ben", approved("password", id("Gia"))]] as const) {
   const code = /\/join#(\S+)/.exec(said)?.[1]
   assert.ok(code, said)

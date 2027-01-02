@@ -416,6 +416,7 @@ test("people and computers of a stage 1 folder come along", { tags: ["account.si
   assert.equal((await people.join(code, password("Ben"), "x")).session.person, "p-ben")
   assert.equal((await people.signIn("Ben", password("Ben"), "x")).session.person, "p-ben")
   assert.throws(() => reset("Nobody"), /called Nobody/)
+  for (const none of ["", " ", "\n"]) assert.throws(() => reset(none), /Say whose/)
   // Without a name it says who there is. Nobody can be asked here.
   assert.throws(() => reset(), (e: Error & { stdout: string }) => /1 Ana, owner/.test(e.stdout) && !e.stdout.includes("#"))
   // With the same name and the same password it can't tell whose chats to open.

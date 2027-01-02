@@ -35,11 +35,12 @@ function Get-Version { $release = Join-Path $app 'release.json'; if (Test-Path $
 function Get-House { try { Invoke-RestMethod -TimeoutSec 5 "$at/v1/house" } catch { } }
 
 # From fenir.exe, or from here as the part that was approved, which keeps its window until what it says was read. What was typed
-# comes as letters and digits only, one word to a line, so that none of it becomes something else on the way.
+# comes word by word as letters and digits only, so that none of it becomes something else on the way.
 $how, $typed = $args
-if ($how -cnotin 'typed', 'approved' -or @($typed).Count -ne 1) { Stop-With $words.help }
+$typed = @($typed | Where-Object { $null -ne $_ })
+if ($how -cnotin 'typed', 'approved' -or ($typed -notlike '+*')) { Stop-With $words.help }
 $approved = $how -ceq 'approved'
-$asked, $rest = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($typed)).Split("`n") | Where-Object { $_ }
+$asked, $rest = @($typed | ForEach-Object { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($_.Substring(1))) })
 $rest = @($rest | Where-Object { $null -ne $_ })
 function Invoke-AsAdministrator([scriptblock]$do) {
   $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -50,7 +51,7 @@ function Invoke-AsAdministrator([scriptblock]$do) {
     if ($approved) { Read-Host $words.close | Out-Null }
     exit $code
   }
-  try { $part = Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" approved $typed" } catch { Stop-With $words.asked }
+  try { $part = Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" approved $($typed -join ' ')" } catch { Stop-With $words.asked }
   exit $part.ExitCode
 }
 
@@ -73,7 +74,8 @@ switch -CaseSensitive ("$asked") {
       & $node (Join-Path $server 'opens.ts')
     }
   }
-  'password' { Invoke-AsAdministrator { # This PowerShell passes a quote on only with a sign before it.
+  # An empty name is no name that was left out.
+  'password' { if ($rest.Count -and -not "$($rest -join ' ')".Trim()) { Stop-With $words.help }; Invoke-AsAdministrator { # This PowerShell passes a quote on only with a sign before it.
     $who = @($rest | ForEach-Object { $_ -replace '(\\*)"', '$1$1\"' })
     & $node (Join-Path $server 'main.ts') reset-password --dir $data -- @who } }
   'allow-http' { Invoke-AsAdministrator { & $node (Join-Path $server 'main.ts') allow-http --dir $data } }

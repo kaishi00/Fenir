@@ -13,7 +13,8 @@ static class Fenir {
     // Both by their full address, so that no program of the folder it is called in takes their place.
     string shell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell\\v1.0\\powershell.exe");
     string script = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..\\@APP@\\scripts\\setup\\fenir.ps1"));
-    string words = Convert.ToBase64String(Encoding.UTF8.GetBytes(string.Join("\n", typed) + "\n"));
+    // Each with a sign before it, so that an empty one arrives too.
+    string words = string.Join(" ", Array.ConvertAll(typed, delegate(string word) { return "+" + Convert.ToBase64String(Encoding.UTF8.GetBytes(word)); }));
     ProcessStartInfo how = new ProcessStartInfo(shell, "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" typed " + words);
     how.UseShellExecute = false;
     using (Process it = Process.Start(how)) { it.WaitForExit(); return it.ExitCode; }
