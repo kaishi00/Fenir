@@ -295,7 +295,7 @@ describe("a source that Fenir asks", { tags: ["event.look"] }, () => {
     const open = () => s.a.db(s.ana).prepare("SELECT count(*) AS n FROM event_waits WHERE chat = ? AND over IS NULL").get(chat)!.n === 1
     s.a.ai.next.push(review)
     await s.a.send(s.ana, chat, "Tell me of each review")
-    await until("its wait", async () => open())
+    await until("the end of its answer", async () => open() && !(await s.a.messages(s.ana, chat)).some((m: any) => m.state === "writing"))
     s.h.has.set(`${pull}/reviews`, [first])
     s.a.ai.next.push(review)
     await s.look(61_000)
