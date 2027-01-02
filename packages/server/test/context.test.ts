@@ -170,7 +170,7 @@ test("the first request of a new chat stays small, with tools too", async (t) =>
   await a.answered(ana, other)
   const r = a.ai.asked.at(-1)!, more = estimate(r.system, JSON.stringify(r.tools), ...a.ai.notes.at(-1)!, JSON.stringify(r.messages))
   assert.deepEqual(r.tools!.map((x) => x.name).filter((x) => !sent.some((y) => y.name === x)), ["start_task", "tasks", "browser", "run"])
-  assert.ok(more < 2890, `${more} tokens`) // about 330 of them are the browser, which a bot has unless its person turns it off, 80 of them say that tasks can wait for each other, 35 that one is mostly better than several, 90 what a scheduled task is, 70 what a check is, 25 how one gets to a repository, 36 that a command can give files, and 5 that a search goes on from a place
+  assert.ok(more < 2895, `${more} tokens`) // about 320 of them are the browser, which a bot has unless its person turns it off, 80 of them say that tasks can wait for each other, 35 that one is mostly better than several, 90 what a scheduled task is, 70 what a check is, 25 how one gets to a repository, 36 that a command can give files, 5 that a search goes on from a place, and 4 that one can begin after an earlier one
 })
 
 test("what a request is made of adds up to our estimate, and each part is what it says", { tags: ["tokens.where-they-went"] }, async (t) => {

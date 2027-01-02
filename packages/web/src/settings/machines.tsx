@@ -1,4 +1,4 @@
-// Other machines that the owner's bots can run commands on: who answers there, what lets Fenir in, and whether it is still the same one.
+// Other computers for commands. For everyone, their own paired ones (computers.tsx). For the owner, also machines over SSH: who answers there, what lets Fenir in, and whether it is still the same one.
 import { list, object, parseMachine, parseMachineLook, text, type Machine, type MachineLook, type MachineSuggestion } from "@fenir/protocol"
 import { useEffect, useRef, useState } from "react"
 import { Code } from "../chats/rich/code.tsx"
@@ -9,13 +9,12 @@ import { newId } from "../ids.ts"
 import type { Me } from "../me.ts"
 import { rise, useGlide } from "../motion.ts"
 import { NoAnswer, Refused } from "../server.ts"
+import { Computers, unfold } from "./computers.tsx"
 import { put, refresh, useList } from "./lists.ts"
 import { Said } from "./settings.tsx"
 
 const byName = (all: Machine[]) => all.toSorted((x, y) => x.name.localeCompare(y.name))
 const put1 = (m: Machine) => put("machines", (all) => byName([...all.filter((x) => x.id !== m.id), m]))
-/** It opens under what was pressed, and the keyboard begins in its first field. */
-const unfold = (e: HTMLElement | null) => { if (e && !e.dataset.open) { e.dataset.open = ""; rise(e); e.querySelector<HTMLElement>("input, button")?.focus() } }
 const lookOf = (x: unknown) => parseMachineLook(object(x, "answer").look)
 const where = (m: { host: string; user?: string; port?: number }) => `${m.user ? `${m.user}@` : ""}${m.host}${m.port ? `, port ${m.port}` : ""}`
 
@@ -23,9 +22,10 @@ export function Machines({ me }: { me: Me }) {
   const owner = me.role === "owner", all = useList("machines", owner), rows = useRef<HTMLUListElement>(null), opener = useRef<HTMLButtonElement>(null), [adds, setAdds] = useState(false), [said, setSaid] = useState("")
   useGlide(rows)
   const back = () => requestAnimationFrame(() => opener.current?.focus())
-  if (!owner) return <section className="part"><p className="muted">Only the bots of Fenir’s owner can use other machines.</p></section>
-  return <section className="part">
-    <p className="muted">Your bots can run commands on other machines, over SSH and with your own keys, which stay on Fenir’s computer. A bot asks before each one until you say “always on this machine”. One that may do everything without asking doesn’t ask here either.</p>
+  if (!owner) return <section className="part"><Computers /></section>
+  return <section className="part"><Computers />
+    <h2>Over SSH</h2>
+    <p className="muted">Your bots can also run commands on machines that need nothing of Fenir, such as a server or a NAS. They use your own keys, which stay on Fenir’s computer. A bot asks before each one until you say “always on this machine”. One that may do everything without asking doesn’t ask here either.</p>
     {all ? all.length > 0 && <ul className="lines" ref={rows}>{all.map((m) => <One key={m.id} of={m} onGone={() => { setSaid(`${m.name} is removed.`); back() }} />)}</ul> : <p className="muted" role="status">Loading your machines</p>}
     {adds ? <Add onClose={(m) => { setAdds(false); if (m) setSaid(`${m.name} is added. You can tell a bot to run something there now.`); back() }} />
       : <div><button type="button" className="button first" ref={opener} onClick={() => { setAdds(true); setSaid("") }}><Icon name="plus" size={16} />Add a machine</button></div>}
@@ -118,7 +118,7 @@ function Add({ onClose }: { onClose: (m?: Machine) => void }) {
     onClose(m)
   })
   return <form className="unfolds" ref={unfold} onSubmit={(e) => { e.preventDefault(); if (look?.in) add(); else see() }}>
-    <h2>Add a machine</h2>
+    <h3>Add a machine</h3>
     {ideas.length > 0 && !look && <div className="field"><p className="small muted" id={`${id}-ideas`}>From the SSH settings of Fenir’s computer</p><div className="buttons" role="group" aria-labelledby={`${id}-ideas`}>{ideas.slice(0, 12).map((s) => <button key={s.host} type="button" className="button" title={s.at} onClick={() => { change(setHost)(s.host); setUser(""); setPort(""); first.current?.focus() }}>{s.host}</button>)}</div></div>}
     <Field label="Address" ref={first} value={host} onChange={change(setHost)} maxLength={253} placeholder="nas.local" autoComplete="off" autoCapitalize="none" spellCheck={false} />
     <Field label="Account there, if it’s another one" value={user} onChange={change(setUser)} maxLength={64} autoComplete="off" autoCapitalize="none" spellCheck={false} />

@@ -340,7 +340,7 @@ describe("the list of models", { tags: ["models.custom", "app.saved-copy"] }, ()
     const down = await atOnce(a, ana, ["new"])
     assert.deepEqual([down.problems, down.loading], [[{ account: id, why: "Home server can't be reached (ECONNREFUSED)." }], []])
     await until("the news of it", () => heard() > 1)
-    assert.deepEqual(his.got.map((u) => u.kind), ["start"])
+    assert.deepEqual(his.got.filter((u) => !(u.kind === "changed" && u.what === "away")).map((u) => u.kind), ["start"]) // the server's own address can become known only now, and that is for everyone
     await mine.cut()
     await his.cut()
     await a.stop()

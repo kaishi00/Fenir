@@ -11,6 +11,7 @@ import { openRecords } from "../../runner/src/records.ts"
 import { homeFolder, lines, node, tally, until, windows } from "../../runner/test/helpers.ts"
 import { openPairing } from "../src/pairing.ts"
 import type { Role } from "../src/storage.ts"
+import { onComputer } from "../src/computers.ts"
 import { commandOf, stepSays } from "../src/waited.ts"
 import { app, model } from "./app.ts"
 
@@ -18,8 +19,8 @@ type Card<K extends Did["kind"]> = Extract<Did, { kind: K }>
 const pause = (seconds: number) => (windows ? `Start-Sleep ${seconds}` : `sleep ${seconds}`)
 
 /** Ana's Fenir, on a computer that runs commands. `level`: what her bot may do. */
-async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; real?: boolean; atFirstMs?: number; vm?: { onSay(f: (what?: string) => void): void } } = {}) {
-  const { role = "owner", real = true } = o, a = await app(t, { memory: true, dir: homeFolder(t), ...(real ? {} : { goneAfterMs: 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }), ...(o.vm ? { vm: o.vm } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
+async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; real?: boolean; atFirstMs?: number; goneAfterMs?: number; vm?: { onSay(f: (what?: string) => void): void } } = {}) {
+  const { role = "owner", real = true } = o, a = await app(t, { memory: true, dir: homeFolder(t), ...(real ? {} : { goneAfterMs: o.goneAfterMs ?? 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }), ...(o.vm ? { vm: o.vm } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
   const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind), { runner: _ } = pairing.local(ana.person, "home", process.platform, kind), at = homeFolder(t), records = openRecords(path.join(at, "records"))
   a.db(ana).prepare("UPDATE bots SET commands = ?").run(level)
   const closing = new AbortController(), loops: Promise<void>[] = [], { ask } = a.ai
@@ -40,8 +41,8 @@ async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; re
     say: async (q: Card<"approval">, answer: string): Promise<string> => (await a.ok(ana, "POST", `/v1/approvals/${q.id}`, { answer })).approval.answer,
     async restart() { await a.stop(); await a.start(); if (real) runs() },
     /** What a runner would say, without one. `changes` goes up, unless its record is a new one. */
-    sync: async (reports: { id: string; state: Report["state"]; outcome?: Outcome; output?: Output }[], record = "r"): Promise<SyncResponse> => {
-      const r = await fetch(`${a.base}/v1/runner/sync`, { method: "POST", headers: { authorization: `Bearer ${secret}`, connection: "close" }, body: JSON.stringify({ protocol: 1, record: { id: record, changes: 1 }, turn: { start: "t", n: ++turn }, reports: reports.map((x) => ({ ...x, space: ana.space })) }) })
+    sync: async (reports: { id: string; state: Report["state"]; outcome?: Outcome; output?: Output }[], record = "r", signal?: AbortSignal): Promise<SyncResponse> => {
+      const r = await fetch(`${a.base}/v1/runner/sync`, { method: "POST", ...(signal ? { signal } : {}), headers: { authorization: `Bearer ${secret}`, connection: "close" }, body: JSON.stringify({ protocol: 1, record: { id: record, changes: 1 }, turn: { start: "t", n: ++turn }, reports: reports.map((x) => ({ ...x, space: ana.space })) }) })
       assert.equal(r.status, 200)
       return await r.json() as SyncResponse
     },
@@ -167,18 +168,27 @@ describe("a bot that runs commands", () => {
   describe("a wait with the code of a command that a restart ends", { tags: ["commands.restart"] }, () => {
     /** It waits for one that runs, without a runner. Then Fenir is restarted `times`, and each time it waits again. */
     async function waits(t: TestContext, times = 1) {
-      const h = await home(t, "trusted", { real: false, atFirstMs: 100 }), command = "make all"
+      const h = await home(t, "trusted", { real: false, atFirstMs: 100, goneAfterMs: 1e9 }), command = "make all" // its runner never counts as gone, so only the restart ends the wait
       await h.use({ command })
       let id = ""
+      /** Its runner says that it runs. The answer to that is held for as long as there is nothing to say, so what counts is that it was heard. */
+      const runs = async () => {
+        const db = h.a.server.db, over = new AbortController()
+        db.exec("UPDATE runners SET seen = NULL")
+        const said = h.sync([{ id, state: "running" }], "r", over.signal).catch((e) => { if (!over.signal.aborted) throw e })
+        await Promise.race([said, until("it to be heard", async () => db.prepare("SELECT 1 FROM runners WHERE seen IS NOT NULL").get() !== undefined)])
+        over.abort()
+        await said
+      }
       await until("it to be sent", async () => (id = (await h.sync([])).run[0]?.id ?? "") !== "")
-      await h.sync([{ id, state: "running" }])
+      await runs()
       const code = `f-${id.slice(0, 8)}`
-      await h.a.answered(h.ana, h.chat)
       for (let n = 0; n < times; n++) {
+        await h.a.answered(h.ana, h.chat) // the one before goes on by itself after the restart
         await h.use({ code, minutes: 30 })
         await until("it to wait", async () => (await h.a.messages(h.ana, h.chat)).at(-1)!.from === "model" && h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE result IS NULL AND started IS NOT NULL").get() !== undefined)
         await h.restart()
-        await h.sync([{ id, state: "running" }])
+        await runs()
       }
       const part = () => h.a.db(h.ana).prepare("SELECT message, result, failed FROM parts WHERE name = 'run' ORDER BY rowid DESC LIMIT 1").get() as { message: string; result: string; failed: number }
       const step = async () => parseSteps(await h.a.ok(h.ana, "GET", `/v1/chats/${h.chat}/messages/${part().message}/steps`)).at(-1)
@@ -258,7 +268,7 @@ describe("a bot that runs commands", () => {
     })
 
     test("one whose end nobody knows, and one that is over, are said to be that", async (t) => {
-      const h = await waits(t), again = async () => { await h.use({ code: h.code, minutes: 30 }); await until("it to wait", () => h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE result IS NULL AND started IS NOT NULL").get() !== undefined) }
+      const h = await waits(t), again = async () => { await h.a.answered(h.ana, h.chat); await h.use({ code: h.code, minutes: 30 }); await until("it to wait", () => h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE result IS NULL AND started IS NOT NULL").get() !== undefined) }
       for (const [outcome, says, cut] of [[{ kind: "ended", exitCode: 3 }, /^Fenir was restarted\. That ended only this wait, and not the command, which has ended by now/, "over"], [{ kind: "unknown", why: "holder-lost" }, /^Fenir was restarted, and nobody knows how the command ended\. Don't run it again before you found out/, "unknown"]] as const) {
         await again()
         await h.a.stop()
@@ -401,10 +411,13 @@ describe("a bot that asks before each command", () => {
     const q = await h.open()
     await h.restart()
     assert.equal((await h.open()).id, q.id)
-    assert.equal(h.count(), 0)
+    h.a.db(h.ana).prepare("UPDATE messages SET starts = 2 WHERE state = 'writing'").run()
+    const asked = (await h.a.messages(h.ana, h.chat)).at(-1)!
+    assert.deepEqual([asked.from === "model" && asked.state, asked.from === "model" && asked.problem, h.count()], ["writing", undefined, 0])
     assert.deepEqual(await Promise.all([h.say(q, "once"), h.say(q, "always")]), ["once", "once"])
-    await until("the bot to go on", async () => (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model").length === 2)
-    await h.a.answered(h.ana, h.chat)
+    const went = await h.a.answered(h.ana, h.chat)
+    assert.deepEqual([went.id, went.state, (await h.a.messages(h.ana, h.chat)).length], [asked.id, "done", 2], "the same answer goes on")
+    assert.equal(h.a.db(h.ana).prepare("SELECT starts FROM messages WHERE id = ?").get(asked.id)!.starts, 0, "what ran got it further")
     const code = /The person allowed it, and it runs now\. To see how it went, call this with the code (f-[0-9a-f]{8})/.exec(JSON.stringify(h.a.ai.asked.at(-1)!.messages))![1]
     assert.match(await h.run({ code }), /^exit 0\n<outside>\nover/)
     assert.equal(h.count(), 1)
@@ -418,6 +431,13 @@ describe("a bot that asks before each command", () => {
     await h.a.answered(h.ana, h.chat)
     assert.equal(await h.say(second, "once"), "withdrawn")
     assert.match(JSON.stringify(h.a.ai.asked.at(-1)!.messages), /wrote something instead of a yes/)
+    // And so does a stop.
+    await h.use({ command: tally(h.tally) })
+    const third = await h.open()
+    await h.restart()
+    await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/stop`, { message: (await h.a.messages(h.ana, h.chat)).at(-1)!.id })
+    assert.equal(await h.say(third, "once"), "withdrawn")
+    assert.equal((await h.a.answered(h.ana, h.chat)).state, "stopped")
     assert.equal(h.count(), 1)
   })
 })
@@ -463,10 +483,11 @@ describe("a task that asks before a command", { tags: ["commands.ask"] }, () => 
 
 describe("commands in work that another bot handed over", { tags: ["bot.hand-over"] }, () => {
   /** Nova does it for Ana's first bot. `first` and `second`: what each may do. `web`: whether each may use the web. */
-  async function handed(t: TestContext, first: Bot["commands"], second: Bot["commands"], allowed: boolean, more: object = {}, web = [false, false]) {
+  async function handed(t: TestContext, first: Bot["commands"], second: Bot["commands"], allowed: boolean, more: object = {}, web = [false, false], before: (h: Awaited<ReturnType<typeof home>>, nova: string) => void = () => {}) {
     const h = await home(t, "trusted"), { a, ana, bot } = h, nova = (await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })).bot as Bot
     const may = (id: string, level: Bot["commands"]) => { a.db(ana).prepare("UPDATE bots SET commands = ? WHERE id = ?").run(level, id) }
     may(nova.id, second)
+    before(h, nova.id)
     for (const [n, id] of [bot.id, nova.id].entries()) a.db(ana).prepare("UPDATE bots SET web = ? WHERE id = ?").run(Number(web[n]), id)
     const { handing } = allowed ? await a.ok(ana, "POST", "/v1/handing", { giver: bot.id, doer: nova.id, of: "commands" }) : { handing: undefined }
     // Without an exception, a bot that may do nothing for a task can't start one, so then it could until just now.
@@ -502,6 +523,17 @@ describe("commands in work that another bot handed over", { tags: ["bot.hand-ove
     assert.deepEqual([q.of, q.command, q.boxed, q.title], ["command", tally(h.tally), true, "For Fenir, Nova wants to run a command on Fenir’s computer that reaches one.test, two.test."])
     const other = await handed(t, "ask", "trusted", false)
     assert.equal((await other.open(other.id)).boxed, undefined)
+  })
+
+  test("always on another computer is for exactly that command and what it reaches there", { tags: ["commands.ask", "commands.box", "computers.run"] }, async (t) => {
+    const runner = randomUUID(), before = (h: Awaited<ReturnType<typeof home>>, nova: string) => {
+      h.a.server.db.prepare("INSERT INTO runners (id, person, name, platform, fingerprint) VALUES (?, ?, 'Studio', 'linux', 'x')").run(runner, h.ana.person)
+      for (const bot of [h.bot.id, nova]) h.a.db(h.ana).prepare("INSERT INTO allowed (bot, chat, of, value, title, at) VALUES (?, NULL, 'command', ?, 'x', 1)").run(bot, onComputer(tally(h.tally), "Studio", "any public site"))
+    }
+    const h = await handed(t, "ask", "contained", false, { machine: "Studio", sites: ["192.168.1.5"] }, [true, true], before), q = await h.open(h.id)
+    assert.deepEqual([q.of, q.value, (await h.cards("command", h.id)).length], ["command", onComputer(tally(h.tally), "Studio", "192.168.1.5, any public site"), 0])
+    await h.say(q, "once")
+    await until("the command", async () => (await h.cards("command", h.id)).length === 1)
   })
 
   test("its box reaches public sites only while both may use the web, and a question about it says so", { tags: ["commands.ask", "commands.box"] }, async (t) => {

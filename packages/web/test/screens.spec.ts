@@ -5,14 +5,14 @@ import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
 import { between } from "./between.ts"
 import { coding, kitchen } from "./coding.ts"
-import { looks, machines, nas } from "./machining.ts"
+import { looks, macbook, machines, nas, own } from "./machining.ts"
 import * as drawn from "./drawn.ts"
 import { browser } from "./notify-browser.ts"
 import { painted } from "../../../e2e/paint.ts"
 import * as recordings from "./recordings.ts"
 import { blind, box, button, chooseReport, expect, invite, password, secret, settings, signIn, taken, test, tab, signOut, toTask, limits } from "./app.ts"
 import { line as groupLine, party } from "./party.ts"
-import { newer } from "./updates.ts"
+import { awake, newer } from "./updates.ts"
 import { switched, watched, type Open } from "./browsing.ts"
 
 const skills = { signedIn: true, after: "POST /v1/chats/chat-3/messages #4" }
@@ -115,6 +115,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
     await page.getByRole("menuitem", { name: "Home" }).click()
   },
   "Machines": async (page, open) => { await machines(page, open, [nas], () => looks.other); await page.getByText("Shows another identity").waitFor(); await button(page, "Remove nas").click() },
+  "adding a computer": async (page, open) => { await machines(page, open, [], () => looks.in, [], () => [own, macbook, { ...macbook, id: "r2", name: "gaming-pc", platform: "win32", connection: "disconnected" }]); await button(page, "Remove gaming-pc").click(); await button(page, "Add a computer").click(); await page.getByLabel("Name, as you call it to your bots").fill("mac mini"); await page.getByLabel("Fenir’s address").fill("https://fenir.example.com"); await button(page, "Go on").click(); await page.getByText("Waiting for mac mini").waitFor() },
   "adding a machine": async (page, open) => { await machines(page, open, [nas], () => looks.out, [{ host: "backup" }]); await button(page, "Add a machine").click(); await page.getByLabel("Address").fill("pi.local"); await button(page, "Look at it").click(); await page.getByText("Line to add", { exact: true }).last().waitFor() },
   "Home with tasks": (_, open) => open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }),
   "messages that wait": async (page, open) => {
@@ -158,7 +159,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "Web": async (page, open) => { await open("web", { signedIn: true, after: "PUT /v1/web #7", path: "/settings/web" }); await button(page, "Change Firecrawl").click(); await button(page, "Change the limit").click(); await button(page, "Change how many run").click(); await button(page, "Add a network").click() },
   "what was looked up for an answer": async (page, open) => { await page.route("**/steps", (r) => r.fulfill({ json: { steps: [{ kind: "thought", text: "May, most likely.", started: 1, ms: 2000 }, { kind: "tool", tool: "search_web", of: "sow beans outdoors month", started: 1, ms: 900 }, { kind: "tool", tool: "read", of: "http://garden.example/app", started: 1, ms: 900 }, { kind: "tool", tool: "run", of: "python beans.py --with a_very_long_name_that_has_nowhere_to_break_at_all", started: 1, ms: 900, failed: true }] } })); await open("web", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }); await page.getByRole("button", { name: /^Searched once, read one page/ }).click() },
   "a bot that asks before it changes what it remembers": async (page, open) => { await open("web", { signedIn: true, after: "POST /v1/chats/chat-2/messages #3", path: "/chat/chat-2" }); await page.getByRole("group", { name: /asks to change/ }).waitFor() },
-  "Updates": async (page, open) => { await newer(page, { asked: true, waits: "work", work: { tasks: 8, answers: 1, commands: 0, browsers: 0 } }); await open("sign-in", { ...inside, path: "/settings/updates" }); await button(page, "Change the hours and how long copies stay").click() },
+  "the computer that Fenir is on": async (page, open) => { await awake(page); await newer(page, { asked: true, waits: "work", work: { tasks: 8, answers: 1, commands: 0, browsers: 0 } }); await open("sign-in", { ...inside, path: "/settings/updates" }); await button(page, "Change the hours and how long copies stay").click() },
   "an update that went back": async (page, open) => { await newer(page, { failed: "back" }); await open("sign-in", { ...inside, path: "/settings/updates" }); await expect(page.getByText("didn’t start")).toBeVisible() },
   "Tokens": async (page, open) => { await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12)); await open("tokens", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/settings/tokens" }); await page.getByRole("slider").press("ArrowLeft") },
   "People": async (page, open) => { await open("invite-and-join", { signedIn: true, path: "/settings/people" }); await invite(page, "Ben"); await button(page, "Invite someone").click() },

@@ -24,6 +24,8 @@ const undone = new Error("undone")
 
 /** What an answer says that was cut off by a stop of the server. */
 export const cutOff = "Fenir stopped while this was being written."
+/** The same, if that happened again and again, so that it may be this answer that does it. */
+export const cutOften = "Fenir stopped several times while this was being written, so it doesn't go on by itself any more."
 const page = 50, sessionsPage = 100, longestTitle = 200
 
 type ChatRow = Chosen & { id: string; bot: string; kind: Chat["kind"]; n: number; title: string; created: number; active: number; read: number; next: string | null; parent: string | null }

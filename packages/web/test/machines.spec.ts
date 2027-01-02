@@ -2,7 +2,7 @@
 import type { MachineLook } from "@fenir/protocol"
 import { button, expect, problem, test } from "./app.ts"
 import { coding } from "./coding.ts"
-import { key, line, looks, machines, nas, other } from "./machining.ts"
+import { key, line, looks, macbook, machines, nas, other, own } from "./machining.ts"
 
 test("a machine is looked at, let in and added by the name that bots call it", { tag: "@machine.add" }, async ({ page, open }) => {
   let found: MachineLook = looks.out
@@ -62,6 +62,25 @@ test("another identity is shown beside the one from before, and only a press con
   expect(sent).toEqual([{ at: "key", body: other }])
 })
 
+test("a look goes on to its end also where the browser only just learned who is here", { tag: "@machine.identity" }, async ({ page, open }) => {
+  await machines(page, open, [nas], () => looks.in)
+  await expect(page.getByText("Ready")).toBeVisible()
+  // What this device saved is there only after the page, and the look ends only after that.
+  await page.addInitScript(() => {
+    const now = IDBFactory.prototype.open
+    IDBFactory.prototype.open = function (...x) {
+      const late = {} as { -readonly [K in keyof IDBOpenDBRequest]: IDBOpenDBRequest[K] }
+      setTimeout(() => { const r = now.apply(this, x); for (const k of ["onupgradeneeded", "onsuccess", "onerror"] as const) r[k] = (e: any) => { Object.assign(late, { result: r.error ? undefined : r.result, error: r.error }); late[k]?.call(r, e) } }, 600)
+      return late
+    }
+  })
+  await page.route("**/v1/machines/*/look", async (r) => { await new Promise((go) => setTimeout(go, 1500)); await r.fulfill({ json: { look: looks.in } }) })
+  await page.evaluate(() => localStorage.clear())
+  await page.reload()
+  await expect(page.getByText("Looking")).toBeVisible()
+  await expect(page.getByText("Ready")).toBeVisible()
+})
+
 test("removing one says first what that means", { tag: "@machine.ask" }, async ({ page, open }) => {
   await machines(page, open, [nas], () => looks.in)
   await page.route("**/v1/machines/*", (r) => r.fulfill({ json: {} }))
@@ -88,4 +107,31 @@ test("a bot asks before a command there, and the answer says where it ran", { ta
   await s.did([{ kind: "command", id: "c1", text: "docker compose pull", machine: "nas", boxed: false, sites: [], state: "running", code: null, why: "nas is out of reach. It is stopped there as soon as it is back.", output: null, stopping: true }], true)
   await button(page, "Stop waiting for docker compose pull").click()
   await expect.poll(() => sent).toEqual({ wait: false })
+})
+
+test("a computer is added with a name and a code, and the page sees when it is there", { tag: "@computers.pair" }, async ({ page, open }) => {
+  let there: object[] = [own]
+  const sent = await machines(page, open, [], () => looks.in, [], () => there)
+  await expect(page.getByText(own.name)).toHaveCount(0) // it is no extra one
+  await button(page, "Add a computer").click()
+  await page.getByLabel("Name, as you call it to your bots").fill(" macbook ")
+  await page.getByLabel("Fenir’s address").fill("http://192.168.1.10")
+  await button(page, "Go on").click()
+  await expect(problem(page)).toHaveText("The address begins with https://, such as https://fenir.example.com.")
+  expect(sent).toEqual([])
+  await page.getByLabel("Fenir’s address").fill("https://fenir.example.com/chats")
+  await button(page, "Go on").click()
+  await expect(page.getByText("node packages/runner/src/main.ts pair https://fenir.example.com K7QM2XWD")).toBeVisible()
+  expect(sent).toEqual([{ at: "code", body: { name: "macbook" } }])
+  there = [own, macbook]
+  await expect(page.getByText("macbook is added. You can tell a bot to run something there now.")).toBeVisible({ timeout: 10_000 })
+  await expect(button(page, "Add a computer")).toBeFocused()
+  await expect(page.getByRole("listitem").filter({ hasText: "macbook" })).toContainText("Ready")
+  there = [own, { ...macbook, connection: "disconnected" }]
+  await expect(page.getByRole("listitem").filter({ hasText: "macbook" })).toContainText("Asleep", { timeout: 10_000 })
+  await button(page, "Remove macbook").first().click()
+  await expect(page.getByText("nobody will hear how it ended")).toBeVisible()
+  await button(page, "Remove macbook").last().click()
+  await expect(page.getByText("macbook is removed.")).toBeVisible()
+  expect(sent.at(-1)).toEqual({ at: "remove", body: "r1" })
 })

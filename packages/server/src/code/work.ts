@@ -8,15 +8,16 @@ import { hasPublicName } from "@fenir/home"
 import { object, parseChanges, parseHanded, parsePatch, text, type Changes, type Did, type Handed, type Handing, type Repository } from "@fenir/protocol"
 import { closing as shutting, type AskPerson } from "../approvals.ts"
 import { titled } from "../between.ts"
+import { begun as hasBegun } from "../together.ts"
 import { addDid, touch, type Chats } from "../chats.ts"
 import { reachOf, type Level } from "../command-tool.ts"
 import { Refused, type Commands } from "../commands.ts"
 import { OutcomeUnknown, reach, type RunnerAsks } from "../runner-asks.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
-import type { Tasks } from "../tasks.ts"
+import type { Given, Tasks } from "../tasks.ts"
 import { untagged } from "../outside.ts"
 import { mayUseWeb, writingIn } from "../web/pages.ts"
-import { beforeEnd, beginsWith, begunWith, news, reachable, toCompare, leftOut, type Begun, type Compared } from "./beside.ts"
+import { beforeEnd, beginsWith, begunWith, isTaken, news, reachable, toCompare, leftOut, type Begun, type Compared } from "./beside.ts"
 
 /** Where the languages that people use most get their packages from. A repository begins with these, and its person can change them. */
 export const usualSites = ["registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org", "crates.io", "index.crates.io", "static.crates.io", "proxy.golang.org", "sum.golang.org", "rubygems.org", "index.rubygems.org", "repo.maven.apache.org"]
@@ -63,7 +64,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
   }
 
   async function ask(a: Access, what: object, how: { signal?: AbortSignal | undefined; most?: number; part?: (x: unknown) => Promise<void> } = {}): Promise<unknown> {
-    const signal = how.signal ? AbortSignal.any([how.signal, closing.signal]) : closing.signal, runner = await reach(commands, runnerAsks, a, signal)
+    const signal = how.signal ? AbortSignal.any([how.signal, closing.signal]) : closing.signal, runner = await reach(commands, runnerAsks, a, signal, now)
     return runnerAsks.ask(a, runner, "code", { ...what, home: o.home(), portion: commands.portion() }, { most: 1 << 20, ...how, signal })
   }
   const about = (r: Repository) => ({ repository: { id: r.id, base: r.base, files: r.files, ...(r.folder ? { folder: r.folder } : { address: r.address }) } })
@@ -71,7 +72,9 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
   /** Removes what is left on that computer of what was deleted. If it can't be told now, the next look does it. */
   function tidy(a: Access): void {
     const db = chats.open(a), all = list(a).map((r) => ({ id: r.id, chats: db.prepare("SELECT chat FROM copies WHERE repository = ?").all(r.id).map((c) => c.chat) }))
-    const doing = (tidying.get(a.space) ?? Promise.resolve()).then(() => ask(a, { do: "tidy", repositories: all })).catch(() => {})
+    // On their other computers too, those that are there now.
+    const others = server.db.prepare("SELECT id FROM runners WHERE person = ? AND kind = 'remote' AND fingerprint IS NOT NULL").all(a.person).map((r) => r.id as string).filter((r) => runnerAsks.connected(r))
+    const doing = (tidying.get(a.space) ?? Promise.resolve()).then(() => Promise.allSettled([ask(a, { do: "tidy", repositories: all }), ...others.map((r) => runnerAsks.ask(a, r, "code", { do: "tidy", repositories: all }, { signal: closing.signal }))])).catch(() => {})
     tidying.set(a.space, doing)
   }
 
@@ -107,8 +110,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
   /** A yes is for this copy, from this branch of this repository. */
   const copyFrom = (c: Copy, r: Repository) => `${c.nr} ${r.base} ${r.folder ?? r.address}`
   const mayBeOlder = (db: Db, c: Copy, r: Repository) => db.prepare("SELECT 1 FROM handing WHERE chat = ? AND what = 'older' AND now = ?").get(c.chat, copyFrom(c, r)) !== undefined
-  /** `declined`: by space and chat, the answer in which the person said no, so that the same isn't asked again until it ends, in however many parts it is written. */
-  const asking = new Map<string, Promise<unknown>>(), declined = new Map<string, string>()
+  const asking = new Map<string, Promise<unknown>>()
   const makeOnce = (a: Access, chat: string): Promise<void> => { const at = `${a.space}/${chat}`, one = making.getOrInsertComputed(at, () => alone(a, chat, () => make(a, chat)).finally(() => making.delete(at))); one.catch(() => {}); return one }
   /** While the person is asked, it looks for the newest state again, later each time. Once that is there, nobody has to answer. */
   async function triesAgain(a: Access, chat: string, signal: AbortSignal): Promise<void> {
@@ -143,17 +145,13 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
   async function askOlder(a: Access, chat: string, e: Older, signal: AbortSignal): Promise<void> {
     const { db, c, r } = mine(a, chat), by = db.prepare("SELECT m.id, m.chat FROM messages m JOIN parts p ON p.message = m.id WHERE m.chat = ? AND m.id = ? AND p.call IS NOT NULL AND p.result IS NULL LIMIT 1").get(chat, writingIn(db, chat))
     if (!by) throw e
-    const no = `The person doesn't want this to begin from older code, so nothing was begun. ${e.message}. Say so, and go on once they write that it can be had.`, at = `${a.space}/${chat}`
-    const before = declined.get(at)
-    if (before === by.id || before !== undefined && !db.prepare("SELECT 1 FROM messages m, messages d WHERE d.id = ? AND m.chat = d.chat AND m.id <> ? AND m.created >= d.created AND iif(m.sender = 'model', m.state IS NOT 'steered', m.card ->> 'kind' IS NOT 'part')").get(before, by.id as string)) throw new Refused(no)
     const message = by.id as string, part = Number(db.prepare("SELECT min(nr) AS nr FROM parts WHERE message = ? AND call IS NOT NULL AND result IS NULL").get(message)!.nr), what = { what: "older", now: copyFrom(c, r) }, over = new AbortController()
     void triesAgain(a, chat, AbortSignal.any([signal, closing.signal, over.signal]))
     const allow = (said: string) => { if (said === "once") db.prepare("INSERT OR IGNORE INTO handing (chat, what, now) VALUES (?, ?, ?)").run(chat, what.what, what.now) }
     const again = "Fenir tries again by itself, and goes on once it can be had."
     const said = await o.asks(a, chat, message, { of: "older", value: e.at, title: `The newest state of ${r.base} in ${r.name} can’t be had now. Begin from an older one?`, may: ["once"], later: { part, what, command: [e.why, again, ...(e.last ? [`The newest that is here ends with: ${e.last}`] : [])].join("\n\n") } }, signal, allow).finally(() => over.abort())
-    if (said === "declined") declined.set(at, message)
     if (said === "withdrawn" && copyOf(db, chat)?.state === "there") return // the newest came meanwhile
-    if (said !== "once") throw new Refused(said === "declined" ? no : "The person wrote something instead of a yes, or stopped this, so nothing was begun. Read what they said.")
+    if (said !== "once") throw new Refused("The person wrote something instead of a yes, or stopped this, so nothing was begun. Read what they said.")
   }
   async function make(a: Access, chat: string): Promise<void> {
     let { db, c, r } = mine(a, chat)
@@ -212,7 +210,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
   /** Those whose changes are in its own, and didn't come in yet. */
   async function within(a: Access, chat: string, signal?: AbortSignal): Promise<string[]> {
     const { db, r } = mine(a, chat), all = reachable(db, chat).map((o) => ({ chat: o.chat, live: false }))
-    return all.length ? (await ask(a, { do: "compare", ...about(r), chat, with: all }, { signal }) as Compared).all.filter((x) => x.inside).map((x) => x.chat) : []
+    return all.length ? (await ask(a, { do: "compare", ...about(r), chat, with: all }, { signal }) as Compared).all.filter((x) => x.inside && !x.came).map((x) => x.chat) : []
   }
 
   /** Carries it out, for exactly the changes that `state` names, and only while nothing else came since. `to`: where a push goes, as it was asked about. Who may is the caller's to check. Asked again, it finds what was done before. */
@@ -340,6 +338,8 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     save,
     /** Where a push from here would go now. The folder that it is from can have been changed since it was added, so that is saved anew. */
     async where(a: Access, chat: string, signal: AbortSignal): Promise<string | undefined> { const { r } = mine(a, chat), { to } = object(await ask(a, { do: "where", ...about(r) }, { signal }), "where"), now = to === null ? null : text(to, "to"); if (now !== r.remote) { chats.open(a).prepare("UPDATE repositories SET remote = ? WHERE id = ?").run(now, r.id); o.changed(a.person) } return now ?? undefined },
+    /** For what passes between this copy and one on another computer. */
+    here(a: Access, chat: string) { const { r } = mine(a, chat); return { r, ask: (what: object, how: Parameters<typeof ask>[2] = {}) => ask(a, { ...about(r), chat, ...what }, how) } },
     /** The newest state of its branch, and what those that belong together with it did, for the bot to merge. `behind`: how many commits it doesn't have of each. */
     async update(a: Access, chat: string, signal: AbortSignal): Promise<{ behind: number; older?: string; apart?: { branch: string; behind: number; files: string[] }; also: { chat: string; branch: string; open: boolean; behind: number }[] }> {
       const { db, r } = mine(a, chat), all = reachable(db, chat), x = object(await ask(a, { do: "update", ...about(r), chat, also: all.map(({ chat, branch }) => ({ chat, branch })) }, { signal }), "update")
@@ -353,6 +353,25 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
       if (c.state === "new") await begin(a, chat, signal)
       return save(a, chat, signal)
     },
+    /** What these have now, for a new task to begin with. Nothing of theirs changes, and nothing is pushed. `say`: that in words. `later`: those of them that the new one waits for, which hand on what they have by then. Refused if one of them has nothing that could be handed on, with the reason. */
+    async given(a: Access, all: string[], later: string[], signal: AbortSignal): Promise<{ repository: Repository; changes: Given[]; say: string }> {
+      const db = chats.open(a), its = (of: string) => `"${untagged(titled(db, of).title)}"`, rows = all.map((of) => {
+        const c = copyOf(db, of)
+        if (!c) throw new Refused(`${its(of)} worked in no repository, so it has no changes to begin with. What came of it can go into the goal.`)
+        if (c.repository === null) throw new Refused(`The repository that ${its(of)} worked in, ${c.name}, was removed from Fenir, and its changes with it.`)
+        if (!later.includes(of) && !hasBegun(db, of)) throw new Refused(`${its(of)} hasn't begun, so it has no changes yet. Name it in "after" to begin once it has ended.`)
+        return { of, c, r: repository(a, c.repository) }
+      }), first = rows[0]!, other = rows.find((x) => x.r.id !== first.r.id)
+      if (other) throw new Refused(`${its(first.of)} worked in ${first.r.name} and ${its(other.of)} in ${other.r.name}. One task can only begin with changes of one repository.`)
+      const changes: Given[] = [], lines: string[] = []
+      for (const { of, c, r } of rows) {
+        if (later.includes(of)) { lines.push(`${its(of)}: what it has once it has ended.`); continue }
+        const x = parseChanges({ ...object(await ask(a, { do: "changes", ...about(r), chat: of }, { signal, most: 4 << 20 }), "changes"), url: null, end: null, can: [] }), files = x.files.length + x.more, has = x.now !== null && files > 0 && !(c.ended !== null && c.now === x.now)
+        changes.push({ of, now: has ? x.now : null })
+        lines.push(has ? `${its(of)}: ${files.toLocaleString("en-US")} changed file${files === 1 ? "" : "s"}, as of ${x.now!.slice(0, 7)}.${tasks.works(db, of) ? " It still works on them, and what it does from now on isn't in it." : ""}` : `${its(of)}: nothing that isn't in ${r.base} already.`)
+      }
+      return { repository: first.r, changes, say: `It begins with these changes in ${first.r.name}:\n${lines.map((l) => `- ${l}`).join("\n")}` }
+    },
     /** What it has to hear of other tasks in its repository, now that it changed this file. */
     crossed(a: Access, chat: string, path: string): string { const { db, r } = mine(a, chat); return news(db, chat, r.base, path) },
     /** What it has to hear before it ends: whether its changes go together with those of the others. Undefined if nothing, also if nobody can say that now, since merging looks again. */
@@ -361,8 +380,9 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
       if (!copyOf(db, chat)?.repository) return undefined
       const { r } = mine(a, chat), all = toCompare(db, chat)
       let x: Compared | undefined
-      if (all.length) try { x = await ask(a, { do: "compare", ...about(r), chat, with: all }, { signal }) as Compared } catch (e) { signal.throwIfAborted(); if (!(e instanceof Refused || e instanceof NotFound || e instanceof OutcomeUnknown)) throw e }
-      return beforeEnd(db, chat, r.base, x)
+      // Also with nobody to compare it with, if others took what it had: only so it shows whether that is still what it has.
+      if (all.length || isTaken(db, chat)) try { x = await ask(a, { do: "compare", ...about(r), chat, with: all }, { signal }) as Compared } catch (e) { signal.throwIfAborted(); if (!(e instanceof Refused || e instanceof NotFound || e instanceof OutcomeUnknown)) throw e }
+      return beforeEnd(db, chat, r.base, x, all.map((o) => o.chat))
     },
     async patch(a: Access, chat: string, x: { now: string; path: string; was?: string | undefined }, signal?: AbortSignal): Promise<{ patch: string; cut: boolean }> {
       const { r } = mine(a, chat)

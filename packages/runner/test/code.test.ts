@@ -355,6 +355,17 @@ describe("tasks that build on each other", { tags: ["code.after"] }, () => {
     assert.ok(!fs.existsSync(path.join(h.at, "a.txt")))
   })
 
+  test("one that is given what another had at some moment gets that on the newest state, and hears if it isn't there any more", { tags: ["code.given"] }, async (t) => {
+    const h = kitchen(t), was = await did(h, "a", { "a.txt": "a\n" })
+    await did(h, "a", { "later.txt": "later\n" })
+    fs.writeFileSync(path.join(h.at, "new.txt"), "new\n")
+    g(h.at, "add", ".")
+    g(h.at, "commit", "-qm", "New")
+    const made = await after(h, "b", { from: [{ chat: "a", branch: "fenir/a", at: was, newest: true }, { chat: "x", branch: "fenir/x", at: "1".repeat(40), newest: true }] })
+    assert.deepEqual(made.from, [{ chat: "a", files: [] }, { chat: "x", files: [], gone: true }])
+    assert.deepEqual(["a.txt", "later.txt", "new.txt"].map((f) => fs.existsSync(path.join(h.work("b"), f))), [true, false, true])
+  })
+
   test("what doesn't go together is left out, named with its files, and there to be merged", async (t) => {
     const h = kitchen(t)
     await did(h, "a", { "src/tea.txt": "one\nA\nthree\n" })
@@ -639,6 +650,9 @@ describe("what a copy begins from", { tags: ["code.newest"], skip: windows && "t
     const next = await h.run({ do: "make", chat: "t2", nr: 1, branch: "fenir/t2", begin: "new", from: [{ chat: "t1", branch: "fenir/t1" }] })
     assert.ok(next.head && next.older)
     assert.ok(has(h, "t2", "one.txt"))
+    // One that was only given what that one had once is as new as any other, so someone has to say so first.
+    const at = (await h.run({ do: "save", chat: "t1" })).now as string, given = (more: object = {}) => h.run({ do: "make", chat: "t3", nr: 1, branch: "fenir/t3", begin: "new", from: [{ chat: "t1", branch: "fenir/t1", at, newest: true }], ...more })
+    assert.deepEqual([(await given()).head, (await given({ older: true })).head !== undefined, has(h, "t3", "one.txt")], [undefined, true, true])
   })
 
   test("what an address had before counts only once someone says so", async (t) => {

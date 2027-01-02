@@ -145,12 +145,14 @@ describe("tasks that begin after others", { tags: ["task.order", "task.together"
   test("the bot is told what it can't have wait: another name, two of the same, and one that belongs to nothing", async (t) => {
     const { does, a, ana, chat, messages, all } = await setup(t), then = "Tell them"
     const refused = async (...some: Start[]) => { does(...some); await a.send(ana, chat, "Do it"); return (await a.answered(ana, chat)).text }
-    assert.match(await refused({ title: "One", goal: "hang", then, after: ["Other"] }), /There is no task "Other" for this/)
+    assert.match(await refused({ title: "One", goal: "hang", then, after: ["Other"] }), /You have no task "Other"\. Use tasks without a code to see them/)
     does({ title: "Same", goal: "hang", then }, { title: "same", goal: "hang", then })
     assert.match(await refused({ title: "One", goal: "hang", then, after: ["Same"] }), /Two tasks are called "Same"\. Use the code: t-[0-9a-f]{8} or t-/)
-    // A group is what one answer starts, so the next one doesn't see the tasks in it.
-    assert.match(await refused({ title: "One", goal: "hang", then, after: ["Same"] }), /There is no task "Same"/)
-    assert.equal((await all()).size, 2)
+    // A group is what one answer starts. What came before it is there by its code, since a title can be that of something else.
+    does({ title: "Other", goal: "hang", then })
+    await refused()
+    assert.match(await refused({ title: "One", goal: "hang", then, after: ["Other"] }), /"Other" wasn't started for this\. If you mean the earlier task, give its code: t-[0-9a-f]{8}\./)
+    assert.equal((await all()).size, 3)
     assert.equal((await messages()).filter((m) => m.from === "fenir").length, 0)
   })
 
@@ -177,7 +179,7 @@ describe("tasks that begin after others", { tags: ["task.order", "task.together"
     on!()
     await rest(1)
     assert.deepEqual([...(await all()).keys()], ["Look up"])
-    assert.deepEqual(a.db(ana).prepare("SELECT result FROM parts WHERE name = 'start_task'").all().map((p) => String(p.result).split(".")[0]), ["There is no task \"Look up\" for this"])
+    assert.deepEqual(a.db(ana).prepare("SELECT result FROM parts WHERE name = 'start_task'").all().map((p) => String(p.result).split(".")[0]), ["\"Look up\" wasn't started for this"])
     assert.equal((await get(id)).task.group, null)
     assert.ok((await get(id)).task.most)
   })
