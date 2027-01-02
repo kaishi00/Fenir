@@ -412,6 +412,9 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person signs in to their own ChatGPT plan from a computer or a phone, and it still answers hours later.",
     real: ["Server"],
   },
+  "chatgpt.by-itself": {
+    promise: "In Fenir's app for computers, and in a browser on the computer that Fenir runs on, a sign-in to a ChatGPT plan finishes by itself once the person agreed on OpenAI's page.",
+  },
   "grok.sign-in": {
     promise: "A person signs in to their own Grok plan on xAI's page, from a computer or a phone, and only their own chats use it. The owner can turn that off for everyone else.",
     real: ["Server"],

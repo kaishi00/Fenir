@@ -70,7 +70,7 @@ test("signing in with a pasted address, asking, and signing out", { tags: ["chat
   assert.equal(new URL(s.url).searchParams.get("ext_agent_host_id"), `urn:uuid:${server.setting("host", () => "")}`)
 })
 
-test("a browser on the server's own computer finishes it without pasting", { tags: ["chatgpt.sign-in"] }, async (t) => {
+test("a browser on the server's own computer finishes it without pasting", { tags: ["chatgpt.sign-in", "chatgpt.by-itself"] }, async (t) => {
   const { chatgpt, ana } = setup(t)
   openai(t)
   const s = await chatgpt.startSignIn(ana)

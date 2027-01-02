@@ -1,6 +1,7 @@
 // Adding where models come from, the same on a new server and in the settings: pick one, and it opens.
 import { parseAccount, text, object, type Account } from "@fenir/protocol"
 import { useEffect, useRef, useState, type ReactNode } from "react"
+import { fenirApp } from "../fenir-app.ts"
 import { newId } from "../ids.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import { rise } from "../motion.ts"
@@ -215,29 +216,56 @@ function GrokForm({ back, onDone }: Form<undefined>) {
     <div className="submit"><a className="button first" ref={link} href={now.url} target="_blank" rel="noopener noreferrer">{say("Open xAI’s page")}</a>{back}</div>
   </form>
 }
-/** OpenAI sends the browser to an address on this computer when it's done, which reaches Fenir only if Fenir runs here too. Otherwise one brings the address by hand. */
+/** Whether this browser is on Fenir's own computer, or reaches it as if it were. */
+const onIts = (): boolean => ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)
+/**
+ * OpenAI sends the browser to an address on its own computer when it's done. That reaches Fenir by itself if Fenir runs there too, and
+ * Fenir's app brings it otherwise. From any other browser one brings the address by hand.
+ */
 function PlanForm({ back, onDone }: Form<undefined>) {
-  const [url, setUrl] = useState(""), [address, setAddress] = useState(""), input = useRef<HTMLInputElement>(null), link = useRef<HTMLAnchorElement>(null)
-  const start = useSend(async () => { const to = new URL(text(object(await ask("POST", "/v1/chatgpt/sign-in"), "answer").url, "url")); if (to.protocol !== "https:") throw new Error(say("That isn’t OpenAI’s page.")); return to.href }, setUrl)
+  const [url, setUrl] = useState(""), [address, setAddress] = useState(""), [byHand, setByHand] = useState(false), input = useRef<HTMLInputElement>(null), link = useRef<HTMLAnchorElement>(null), newest = useRef("")
+  const signIn = fenirApp?.signIn, itself = !byHand && (!!signIn || onIts())
+  const start = useSend(async () => { const to = new URL(text(object(await ask("POST", "/v1/chatgpt/sign-in"), "answer").url, "url")); if (to.protocol !== "https:") throw new Error(say("That isn’t OpenAI’s page.")); return to.href }, (to) => { setUrl(to); void caught(to) })
   const finish = useSend(async () => {
-    try { await ask("POST", "/v1/chatgpt/sign-in/finish", { address: address.trim() }) } catch (e) { if (!(e instanceof Refused && await works("chatgpt"))) throw e } // the first try may have worked, with its answer lost
+    try { await ask("POST", "/v1/chatgpt/sign-in/finish", { address: brought.current.trim() }) } catch (e) { if (!(e instanceof Refused && await works("chatgpt"))) throw e } // the first try may have worked, with its answer lost
     return undefined
-  }, onDone)
-  useEffect(() => { if (url) link.current?.focus() }, [url])
-  // On Fenir's own computer OpenAI's page finishes it by itself, before one comes back here.
+  }, onDone), brought = useRef("")
+  brought.current = address
+  /** In Fenir's app, which opens the page too. */
+  async function caught(to: string) {
+    newest.current = to
+    const end = await signIn?.(to).catch(() => undefined)
+    if (!end || newest.current !== to) return
+    setAddress(end)
+    brought.current = end
+    finish.send()
+  }
+  useEffect(() => () => { newest.current = "" }, [])
+  useEffect(() => { if (url) (byHand ? input : link).current?.focus() }, [url, byHand])
+  // Where it finishes by itself, it has before one comes back here.
   useBack("chatgpt", !!url, () => onDone(undefined))
   if (!url) return <form onSubmit={start.send}>
     <p className="muted">{say("OpenAI’s own page opens for this. Fenir never sees your password.")}</p>
     <p className="problem" role="alert">{start.problem}</p>
     <Submit busy={start.busy ? say("Asking OpenAI") : undefined} beside={back}>{say("Sign in at OpenAI")}</Submit>
   </form>
+  const again = <button type="button" className="text-button" onClick={() => { newest.current = ""; setUrl(""); setAddress(""); setByHand(false); finish.setProblem("") }}>{say("Start again")}</button>
+  const open = <a className={itself ? "button first" : "button"} ref={link} href={url} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (signIn) { e.preventDefault(); void caught(url) } }}>{say("Open OpenAI’s page")}</a>
+  if (itself) return <form onSubmit={(e) => e.preventDefault()}>
+    <p>{signIn ? say("OpenAI’s page is open in your browser. Sign in there.") : say("Sign in on OpenAI’s page, in a new tab.")}</p>
+    <p className="muted" role="status">{finish.busy ? say("Finishing", "while an account is added") : say("Fenir goes on by itself once you agreed there.")}</p>
+    <p className="problem" role="alert">{finish.problem}</p>
+    {!finish.busy && <div className="submit">{open}{again}</div>}
+    {!finish.busy && <button type="button" className="text-button" onClick={() => setByHand(true)}>{say("Did you end up on a page that can’t be reached?")}</button>}
+  </form>
   return <form onSubmit={(e) => { if (address.trim()) finish.send(e); else { e.preventDefault(); input.current?.focus() } }}>
     <ol className="steps">
-      <li><p>{say("Sign in on OpenAI’s page, in a new tab.")}</p><a className="button" ref={link} href={url} target="_blank" rel="noopener noreferrer">{say("Open OpenAI’s page")}</a></li>
+      <li><p>{say("Sign in on OpenAI’s page, in a new tab.")}</p>{open}</li>
       <li><p>{say("You end up on a page that may say it can’t be reached. That’s fine. Copy its whole address, and bring it here.")}</p>
-        <Field label={say("The address you ended up at")} ref={input} value={address} onChange={setAddress} placeholder="http://localhost:1455/…" inputMode="url" dir="ltr" autoComplete="off" autoCapitalize="none" spellCheck={false} /></li>
+        <div className="where-it-is" aria-hidden="true"><b dir="ltr">http://127.0.0.1:1455/auth/callback?code=…</b><span>{say("This page can’t be reached", "a small picture of what a browser shows")}</span></div>
+        <Field label={say("The address you ended up at")} ref={input} value={address} onChange={setAddress} placeholder="http://127.0.0.1:1455/…" inputMode="url" dir="ltr" autoComplete="off" autoCapitalize="none" spellCheck={false} /></li>
     </ol>
     <p className="problem" role="alert">{finish.problem}</p>
-    <Submit busy={finish.busy ? say("Finishing", "while an account is added") : undefined} beside={!finish.busy && <button type="button" className="text-button" onClick={() => { setUrl(""); setAddress("") }}>{say("Start again")}</button>}>{say("Finish", "a button that adds an account")}</Submit>
+    <Submit busy={finish.busy ? say("Finishing", "while an account is added") : undefined} beside={!finish.busy && again}>{say("Finish", "a button that adds an account")}</Submit>
   </form>
 }

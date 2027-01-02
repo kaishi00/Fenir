@@ -113,10 +113,29 @@ test("a ChatGPT plan is signed in to on OpenAI's own page, and its address broug
   await button(page, "Sign in at OpenAI").click()
   await expect(page.getByRole("link", { name: "Open OpenAI’s page" })).toHaveAttribute("href", "https://auth.openai.com/authorize?x=1")
   await expect(page.getByRole("link", { name: "Open OpenAI’s page" })).toHaveAttribute("rel", "noopener noreferrer")
+  await button(page, "Did you end up on a page that can’t be reached?").click()
   await page.getByLabel("The address you ended up at").fill("http://localhost:1455/auth/callback?code=1")
   await button(page, "Finish").click()
   await expect(page.getByText("Your ChatGPT plan works.")).toBeVisible()
   await expect(page.getByRole("listitem").filter({ hasText: "ChatGPT plan" })).toContainText("Only your own chats can use it.")
+})
+
+test("in Fenir's app a ChatGPT plan is signed in to without copying an address", { tag: "@chatgpt.by-itself" }, async ({ page, open }) => {
+  let sent: unknown
+  await page.addInitScript(() => { const w = globalThis as any; w.opened = []; w.fenirApp = { marks() {}, browser: async () => undefined, onBrowser: () => () => {}, signIn: (url: string) => { w.opened.push(url); return new Promise((done) => { w.ends = done }) } } })
+  await page.route("**/v1/chatgpt", (r) => r.fulfill({ json: { allowed: true, signedIn: false, others: false, note: "" } }))
+  await page.route("**/v1/chatgpt/sign-in", (r) => r.fulfill({ json: { url: "https://auth.openai.com/authorize?x=1" } }))
+  await page.route("**/v1/chatgpt/sign-in/finish", (r) => { sent = r.request().postDataJSON(); return r.fulfill({ json: {} }) })
+  await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/models" })
+  await page.getByRole("button", { name: /^ChatGPT plan/ }).click()
+  await button(page, "Sign in at OpenAI").click()
+  await expect(page.getByText("OpenAI’s page is open in your browser. Sign in there.")).toBeVisible()
+  await expect(page.getByLabel("The address you ended up at")).toHaveCount(0)
+  await page.getByRole("link", { name: "Open OpenAI’s page" }).click() // closed by mistake
+  expect(await page.evaluate(() => (globalThis as any).opened)).toEqual(["https://auth.openai.com/authorize?x=1", "https://auth.openai.com/authorize?x=1"])
+  await page.evaluate(() => (globalThis as any).ends("http://127.0.0.1:1455/auth/callback?code=1"))
+  await expect(page.getByText("Your ChatGPT plan works.")).toBeVisible()
+  expect(sent).toEqual({ address: "http://127.0.0.1:1455/auth/callback?code=1" })
 })
 
 test("finishing a sign-in again after a lost answer says that it worked", async ({ page, open }) => {
@@ -128,6 +147,7 @@ test("finishing a sign-in again after a lost answer says that it worked", async 
   await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/models" })
   await page.getByRole("button", { name: /^ChatGPT plan/ }).click()
   await button(page, "Sign in at OpenAI").click()
+  await button(page, "Did you end up on a page that can’t be reached?").click()
   await page.getByLabel("The address you ended up at").fill("http://localhost:1455/auth/callback?code=1")
   await button(page, "Finish").click()
   await expect(problem(page).first()).toContainText("isn’t known yet")

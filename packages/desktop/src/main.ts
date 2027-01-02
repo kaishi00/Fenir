@@ -6,6 +6,7 @@ import { setTimeout as pause } from "node:timers/promises"
 import { app, BrowserWindow, ipcMain, dialog, Menu, nativeImage, nativeTheme, net, Notification, screen, session, shell, Tray, webContents, type MenuItemConstructorOptions, type WebContents } from "electron"
 import { find, leads, startOf, Untrusted } from "./address.ts"
 import { openBotBrowser, type BotBrowser } from "./browser.ts"
+import { catches, endOf } from "./caught.ts"
 import { openKept } from "./kept.ts"
 
 const here = import.meta.dirname, icon = path.join(here, "icon.png"), letter = path.join(here, "letter.png"), first = path.join(here, "first.html"), mac = process.platform === "darwin"
@@ -174,6 +175,22 @@ ipcMain.on("marks", (e, dark: unknown) => {
 ipcMain.handle("browser", (e, x: unknown) => {
   if (!window || e.sender !== window.webContents || e.senderFrame !== e.sender.mainFrame || leads(e.senderFrame?.url ?? "", kept.get().at) !== "fenir") return
   return browser?.asked(e, x)
+})
+
+/** The sign-in that is waited for. A new one takes its place. */
+let signing = new AbortController()
+/** Opens OpenAI's page in the computer's own browser. Gives the address where it ended, or nothing if it has to come another way. */
+ipcMain.handle("sign-in", async (e, url: unknown): Promise<string | undefined> => {
+  if (!window || e.sender !== window.webContents || e.senderFrame !== e.sender.mainFrame || leads(e.senderFrame?.url ?? "", kept.get().at) !== "fenir" || typeof url !== "string" || !endOf(url)) return
+  signing.abort()
+  const mine = signing = new AbortController()
+  // Fenir itself gives up after as long.
+  const caught = await catches(url, AbortSignal.any([mine.signal, AbortSignal.timeout(10 * 60_000)]))
+  if (mine.signal.aborted) return
+  await shell.openExternal(new URL(url).href).catch(() => {})
+  const address = await caught.address
+  if (address) show()
+  return address
 })
 
 /** In the page that has the keyboard. By the mouse it is mouse.cjs. */

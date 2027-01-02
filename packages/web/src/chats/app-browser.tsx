@@ -2,17 +2,15 @@
 // drawn here. What is around it is this: the tabs, the address, and who has it.
 import type { Bot } from "@fenir/protocol"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import type { App } from "../fenir-app.ts"
 import { Icon } from "../icon.tsx"
 import { rise } from "../motion.ts"
 import { rich, say } from "../words.ts"
 import { Asks, BotBrowser } from "./browser.tsx"
 import { noteTaken } from "./watching.ts"
 
-type Stand = { address: string; title: string; tab: number; tabs: number; all: { title: string; address: string }[]; turn: "bot" | "person"; waits: boolean; paused: boolean; goesOn?: number; asks?: string; words?: string }
-type Told = { chat: string; stand?: Stand; away?: true; problem?: string }
-type App = { browser(ask: object): Promise<unknown>; onBrowser(hear: (t: Told) => void): () => void }
-/** Only Fenir's app has this. */
-export const fenirApp = (globalThis as { fenirApp?: App }).fenirApp
+export type Stand = { address: string; title: string; tab: number; tabs: number; all: { title: string; address: string }[]; turn: "bot" | "person"; waits: boolean; paused: boolean; goesOn?: number; asks?: string; words?: string }
+export type Told = { chat: string; stand?: Stand; away?: true; problem?: string }
 
 const siteOf = (address: string) => URL.parse(address)?.host || say("New tab")
 /** What a bar has to say beforehand, so that nobody is surprised. */
