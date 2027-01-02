@@ -208,7 +208,7 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
     })
 
     test("is there whole or not at all if the browser ends in the middle of a later try", async (t) => {
-      const { open, no, waits } = await late(t), first = open()
+      const { open, no, waits } = await late(t, 1000), first = open()
       no.site = true
       await arrive(first, "nova", { data: big(60_000), secrets: [] }, 1)
       await first.act("nova", "c1", { do: "read" })
@@ -219,7 +219,7 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
       await b.act("nova", "c1", { do: "read" }).catch(() => {})
       assert.equal(no.end, false)
       assert.match((await b.act("nova", "c1", { do: "read" })).page!.text, /Nobody/)
-      assert.equal(waits(), undefined)
+      await until("it there", () => !waits()) // at once, or a busy computer needs another try
       assert.equal(rows(unpack((await leave(b, "nova")).data)), 60_000)
     })
 

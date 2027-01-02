@@ -255,17 +255,19 @@ function fill(d: Db): void {
   g.fenirRows = undefined
   const done = (r: any) => new Promise<any>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
   const put = (t: any) => { for (const [i, s] of d.stores.entries()) { const st = t.objectStore(s.name); for (const [k, v] of rows[i] ?? []) (st.keyPath === null ? st.put(v, k) : st.put(v)).onsuccess = () => { f.n++ } } }
-  const run = async (): Promise<"in" | "theirs"> => {
+  const run = async (tries = 0): Promise<"in" | "theirs"> => {
     const is = (await g.indexedDB.databases()).find((x: any) => x.name === d.name)
-    let made = false
+    let made = false, changes = false
     const r = is && is.version !== d.version ? g.indexedDB.open(d.name) : g.indexedDB.open(d.name, d.version)
     r.onupgradeneeded = (e: any) => {
-      if (e.oldVersion || is) return r.transaction.abort() // the site is changing it just now
+      // The site is changing it just now, or a browser that ended left it begun. Then it is another one a moment later.
+      if (changes = !!e.oldVersion || !!is && is.version !== d.version) return r.transaction.abort()
       for (const s of d.stores) { const st = r.result.createObjectStore(s.name, { keyPath: s.keyPath, autoIncrement: s.auto }); for (const i of s.indexes) st.createIndex(i.name, i.keyPath, { unique: i.unique, multiEntry: i.multiEntry }) }
       put(r.transaction)
       made = true
     }
-    const db = await done(r)
+    let db: any
+    try { db = await done(r) } catch (e) { if (!changes || tries > 9) throw e; await new Promise((ok) => setTimeout(ok, 300)); return run(tries + 1) }
     try {
       if (made || !(db.objectStoreNames.length || d.stores.length)) return "in"
       const t = db.transaction([...db.objectStoreNames], "readwrite"), end = new Promise<void>((ok, no) => { t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error) })
