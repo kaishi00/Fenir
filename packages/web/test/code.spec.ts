@@ -70,7 +70,7 @@ test("a task whose newest code can't be had says why, and begins from older code
   const card = page.getByRole("group", { name: /asks first/ })
   await expect(card).toContainText("Could not resolve host github.com")
   await expect(card).toContainText(`The newest is at ${kitchen.remote}`)
-  await expect(card.getByRole("button", { name: "Don’t begin" })).toBeVisible()
+  await expect(card.getByRole("button")).toHaveText(["Begin anyway"]) // without a press it waits
   await expect(card.getByRole("button", { name: "Begin anyway" })).toBeVisible()
 })
 
