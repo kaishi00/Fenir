@@ -243,8 +243,10 @@ export function serve(server: Server, o: { /** How many bytes are free on the di
   const away = openAway(server, people, (w) => { far.emit("connection", w) }, () => { if (away.https().only) for (const res of plain) res.destroy(); updates.tell("away") }, { port: () => (web.address() as AddressInfo | null)?.port, ...o.away })
   const tailscale = openTailscale(server, () => (web.address() as AddressInfo | null)?.port, {
     use: (person, address) => away.change(person, "address", { address }),
-    leave: async (person, address, now) => {
-      if ((await away.state()).address !== address) return
+    leave: async (person, now) => {
+      // By what it is, and not by which one was given last, since a crash can leave an older one.
+      const { address } = await away.state()
+      if (!address || !new URL(address).hostname.endsWith(".ts.net")) return
       if (away.https().only && !now?.startsWith("https:")) await away.changeHttps(person, false, false) // it was what had HTTPS, and nobody could get in any more
       await away.change(person, "home", {})
     },

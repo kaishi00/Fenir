@@ -16,7 +16,7 @@ export type Options = {
   everyMs?: number; againMs?: number; now?: () => number
 }
 /** `person`: the owner who wanted it. `done`: it worked once, so Tailscale isn't turned on again if someone turns it off. `leaving`: another way was chosen, and it may still pass Fenir on. */
-type Saved = { person: string | null; address: string | null; /** The one before, which Fenir may still have after a crash. */ before: string | null; done: boolean; leaving: boolean }
+type Saved = { person: string | null; address: string | null; done: boolean; leaving: boolean }
 type Seen = { state: string; link: string | null; name: string | null; https: boolean; port: number | null }
 
 async function asks(...args: string[]): Promise<string | undefined> {
@@ -24,10 +24,10 @@ async function asks(...args: string[]): Promise<string | undefined> {
   return at === undefined ? undefined : (await run(at, args, { timeout: 10_000, maxBuffer: 1 << 24 })).stdout
 }
 
-/** `use`: this is Fenir's address now. `leave`: it isn't any more, if it was, and `now` is the one that comes instead. */
-export function openTailscale(server: Server, port: () => number | undefined, has: { use(person: string, address: string): Promise<unknown>; leave(person: string, address: string, now: string | null): Promise<unknown>; changed(): void }, o: Options = {}) {
+/** `use`: this is Fenir's address now. `leave`: no address of Tailscale's is any more, if one was, and `now` is the one that comes instead. */
+export function openTailscale(server: Server, port: () => number | undefined, has: { use(person: string, address: string): Promise<unknown>; leave(person: string, now: string | null): Promise<unknown>; changed(): void }, o: Options = {}) {
   const { jobs, ask = asks, now = Date.now } = o, first = o.againMs ?? 5000
-  const saved = (): Saved => ({ person: null, address: null, before: null, done: false, leaving: false, ...JSON.parse(server.setting("tailscale", () => "{}")) as Partial<Saved> })
+  const saved = (): Saved => ({ person: null, address: null, done: false, leaving: false, ...JSON.parse(server.setting("tailscale", () => "{}")) as Partial<Saved> })
   const save = (s: Partial<Saved>) => server.changeSetting("tailscale", JSON.stringify({ ...saved(), ...s }))
   const nothing = { step: null, link: null, trouble: null, problem: null }
   let is: Pick<OverTailscale, "step" | "link" | "trouble" | "problem"> = nothing
@@ -96,10 +96,9 @@ export function openTailscale(server: Server, port: () => number | undefined, ha
     const address = `https://${s.name}${s.port === 443 ? "" : `:${s.port}`}/`
     asked = undefined
     if (w.address !== address || !w.done) {
-      save({ address, before: w.address === address ? w.before : w.address, done: false }) // first, so that it can be taken back after a crash
       await has.use(w.person, address)
-      if (!saved().person) return void await has.leave(w.person, address, null) // turned off meanwhile
-      save({ before: null, done: true })
+      if (!saved().person) return void await has.leave(w.person, null) // turned off meanwhile
+      save({ address, done: true })
     }
     becomes({})
   }
@@ -134,10 +133,8 @@ export function openTailscale(server: Server, port: () => number | undefined, ha
       owns(person)
       const w = saved()
       if (!w.person || (w.address !== null && w.address === now)) return
-      // First, so that after a crash it either still is the way or nothing leads to it. Another look can find a new address meanwhile.
-      if (w.before) await has.leave(person, w.before, now)
-      for (let at: string | null = null; saved().address !== at; ) { at = saved().address; if (at) await has.leave(person, at, now) }
-      save({ person: null, address: null, before: null, done: false, leaving: true })
+      await has.leave(person, now) // first, so that after a crash it either still is the way or nothing leads to it
+      save({ person: null, address: null, done: false, leaving: true })
       asked = undefined
       if (jobs) want("stop")
       becomes({})

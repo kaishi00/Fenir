@@ -81,20 +81,22 @@ export async function does(job: Job, d: Doing): Promise<{ link?: string }> {
 
 /** Whether Tailscale runs here, which an administrator can change. */
 export type Daemon = { on(): boolean; start(): void; stop(): void }
+/** That Fenir was passed on, and that Tailscale was off before this started it. It is kept until all is as it should be, so that another try goes on with it. */
+export type Mark = { there(): boolean; off(): boolean; wasOff(): void; gone(): void }
 /** For whoever removes Fenir: this is over only once Tailscale has ended it, since it would pass Fenir's port on again after its next start.
- *  It waits for that as long as it takes, and starts a Tailscale that was off for as long. `mark`: Fenir was passed on. `waits`: says what this waits for. */
-export async function ends(d: Doing, mark: { there: boolean; gone(): void }, daemon: Daemon, waits: () => void, everyMs = 1000): Promise<void> {
-  if (!mark.there) return
-  const off = !daemon.on()
+ *  It waits for that as long as it takes, and starts a Tailscale that was off for as long. `waits`: says what this waits for. */
+export async function ends(d: Doing, mark: Mark, daemon: Daemon, waits: () => void, everyMs = 1000): Promise<void> {
+  if (!mark.there()) return
+  if (!daemon.on()) mark.wasOff()
   for (let tries = 1; ; tries++) {
     try {
       if (!daemon.on()) daemon.start()
       await does("stop", d)
+      if (mark.off()) daemon.stop()
       break
     } catch { if (tries === 5) waits(); await wait(Math.min(tries, 30) * everyMs) }
   }
   mark.gone()
-  if (off) daemon.stop()
 }
 
 type Pin = { version: string; files: Record<string, string> }
@@ -164,6 +166,6 @@ async function main(data: string, port: number): Promise<void> {
 if (import.meta.main) {
   const [data, port] = process.argv.slice(2)
   if (!data || !Number(port)) throw new Error("Usage: jobs.ts <the server's folder> <the server's port>")
-  if (data === "--stop") await ends({ port: Number(port), install, tailscale: async (...args) => (command() ? tailscale(...args) : "{}"), ours: ours() }, { there: fs.existsSync(passes), gone: () => fs.rmSync(passes, { force: true }) }, daemon, () => console.error("Tailscale doesn't answer, and would pass port 8420 on again later. This goes on by itself once it does, or once Tailscale is removed. \"systemctl status tailscaled\" says more.")) // one that isn't there passes nothing on
+  if (data === "--stop") await ends({ port: Number(port), install, tailscale: async (...args) => (command() ? tailscale(...args) : "{}"), ours: ours() }, { there: () => fs.existsSync(passes), off: () => fs.readFileSync(passes, "utf8") === "off", wasOff: () => fs.writeFileSync(passes, "off"), gone: () => fs.rmSync(passes, { force: true }) }, daemon, () => console.error("Tailscale doesn't answer, and would pass port 8420 on again later. This goes on by itself once it does, or once Tailscale is removed. \"systemctl status tailscaled\" says more.")) // one that isn't there passes nothing on
   else await main(data, Number(port))
 }
