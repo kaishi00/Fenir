@@ -42,7 +42,7 @@ export function useDrag(all: RefObject<HTMLElement | null>) {
     onDragOverCapture: (e: DragEvent) => {
       if (!what.current) return
       const list = among(e)
-      if (list) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setZone(undefined); hold(bot.current!, "mouse", list, e.clientY); return }
+      if (list) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setZone(undefined); hold(bot.current!, "mouse", list, pointOf(e).y); return }
       letGo()
       const z = aim(e)
       if (z) { e.preventDefault(); e.dataTransfer.dropEffect = "move" }

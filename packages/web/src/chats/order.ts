@@ -2,6 +2,7 @@
 // A list shows at once where it would stand. Once it is let go, edits.ts keeps the order and brings it to the server.
 import { useEffect, useMemo, type RefObject } from "react"
 import type { Bot } from "@fenir/protocol"
+import { pointOf, rectOf } from "../look/size.ts"
 import { store, useStore } from "../store.ts"
 import { say } from "../words.ts"
 import { choose } from "./edits.ts"
@@ -27,7 +28,7 @@ const moved = (order: string[], bot: string, to: number) => { const rest = order
 export function hold(bot: string, by: "mouse" | "finger", list: Element, y: number): void {
   const rows = [...list.querySelectorAll<HTMLElement>("li[data-bot]")], all = now(), [one, two] = rows
   if (!one || !two || !all.includes(bot)) return
-  const to = Math.max(0, Math.min(rows.length - 1, Math.floor((y - list.getBoundingClientRect().top - one.offsetTop + list.querySelector("li")!.offsetTop) / (two.offsetTop - one.offsetTop)))), order = moved(all, bot, to), h = held.get()
+  const to = Math.max(0, Math.min(rows.length - 1, Math.floor((y - rectOf(list).top - one.offsetTop + list.querySelector("li")!.offsetTop) / (two.offsetTop - one.offsetTop)))), order = moved(all, bot, to), h = held.get()
   if (h?.bot !== bot || h.order.join(" ") !== order.join(" ")) held.set({ bot, by, order })
 }
 export const letGo = (): void => held.set(undefined)
@@ -67,23 +68,23 @@ export function useFinger(list: RefObject<HTMLElement | null>): void {
     /** Near an end of what scrolls, it scrolls on. */
     const along = () => {
       if (!on?.holds) return
-      const box = l.closest<HTMLElement>(".scroll, .list-in"), r = box?.getBoundingClientRect()
+      const box = l.closest<HTMLElement>(".scroll, .list-in"), r = box && rectOf(box)
       if (box && r) { const by = on.y < r.top + 48 ? -6 : on.y > r.bottom - 48 ? 6 : 0; if (by) { box.scrollTop += by; hold(on.bot, "finger", l, on.y) } }
       frame = requestAnimationFrame(along)
     }
     const start = (e: TouchEvent) => {
       end()
-      const t = e.touches[0]!, bot = e.touches.length === 1 && (e.target as Element).closest("a")?.closest<HTMLElement>("li[data-bot]")?.dataset.bot
+      const t = pointOf(e.touches[0]!), bot = e.touches.length === 1 && (e.target as Element).closest("a")?.closest<HTMLElement>("li[data-bot]")?.dataset.bot
       if (!bot || l.querySelectorAll("li[data-bot]").length < 2) return
-      on = { bot, x: t.clientX, y: t.clientY, holds: false }
+      on = { bot, x: t.x, y: t.y, holds: false }
       timer = setTimeout(() => { if (on) { on.holds = true; hold(on.bot, "finger", l, on.y); along() } }, rest)
     }
     const move = (e: TouchEvent) => {
-      const t = e.touches[0]!
       if (!on) return
-      if (!on.holds) { if (Math.hypot(t.clientX - on.x, t.clientY - on.y) > 8) end(); return }
+      const t = pointOf(e.touches[0]!)
+      if (!on.holds) { if (Math.hypot(t.x - on.x, t.y - on.y) > 8) end(); return }
       if (e.cancelable) e.preventDefault()
-      on.y = t.clientY
+      on.y = t.y
       hold(on.bot, "finger", l, on.y)
     }
     const up = (e: TouchEvent) => { if (on?.holds) { if (e.cancelable) e.preventDefault(); /* it would open the chat */ drop() } end() }

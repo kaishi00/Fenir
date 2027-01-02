@@ -9,7 +9,7 @@ const { firstSize, fitting, readSize } = await import("../src/look/size.ts")
 
 const src = path.join(import.meta.dirname, "..", "src")
 /** These compare or pass on what the browser tells, and give none of it to a style. */
-const asTold = ["look/size.ts", "chats/app-browser.tsx", "chats/read.ts"]
+const asTold = ["look/size.ts", "chats/app-browser.tsx", "chats/read.ts", "frame/title-bar.ts"]
 
 describe("sizes", { tags: ["app.size"] }, () => {
   test("what was saved and can't be read is the usual size", () => {

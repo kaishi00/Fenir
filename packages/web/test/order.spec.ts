@@ -21,20 +21,27 @@ async function keeps(page: Page) {
 const rows = (page: Page) => page.locator("li[data-bot] b:visible")
 const row = (page: Page, name: string) => page.locator("li[data-bot]:visible").filter({ hasText: name })
 
-test("a bot is dragged to another place in the list, which stays after a reload", { tag: "@bot.order" }, async ({ page, open }, { project }) => {
+for (const all of [100, 150]) test(`a bot is dragged to another place in the list, which stays after a reload${all === 100 ? "" : ", also where everything is larger"}`, { tag: "@bot.order" }, async ({ page, open }, { project }) => {
   test.skip(project.name === "phone", "there a finger holds it")
   const server = await keeps(page)
   await open("bots", there)
   await expect(rows(page)).toHaveText(["Fenir", "Kiko"])
+  if (all !== 100) {
+    await page.evaluate((all) => localStorage.setItem(`fenir.size.${JSON.parse(localStorage.getItem("fenir.me")!).person}`, JSON.stringify({ all, text: 100, chat: "room" })), all)
+    await page.reload()
+    await expect.poll(() => page.evaluate(() => document.documentElement.style.zoom)).toBe("1.5")
+  }
+  await expect(rows(page)).toHaveText(["Fenir", "Kiko"])
   const to = (await row(page, "Fenir").boundingBox())!
   // A browser says that something is over a place again and again. Here it does so only when the mouse moves.
-  const over = async () => { await page.mouse.move(to.x + 60, to.y + 30, { steps: 6 }); for (const y of [26, 24, 22]) await page.mouse.move(to.x + 60, to.y + y) }
+  const at = to.y + to.height / 2, over = async () => { await page.mouse.move(to.x + 60, at + 4, { steps: 6 }); for (const y of [0, -2, -5]) await page.mouse.move(to.x + 60, at + y) }
   await row(page, "Kiko").hover()
   await page.mouse.down()
   await over()
   // It shows where it would stand, and going elsewhere takes that back.
   await expect(rows(page)).toHaveText(["Kiko", "Fenir"])
   await page.mouse.move(900, 300, { steps: 4 })
+  for (const x of [902, 904, 906]) await page.mouse.move(x, 300)
   await expect(rows(page)).toHaveText(["Fenir", "Kiko"])
   await over()
   await expect(rows(page)).toHaveText(["Kiko", "Fenir"])
