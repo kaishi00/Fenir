@@ -1,6 +1,7 @@
 // Whether a page that a bot wrote can send something out of its frame. Each try of each way runs in a frame of its own,
 // and what arrives here is counted: requests, connections, WebRTC's packets and names that were looked up.
-// node leak.mjs <address of this computer> <where names end, such as leak.test or local> → open what it prints in the browser.
+// ONLY=open,hard runs just those set-ups.
+// node leaks.mjs <address of this computer> <where names end, such as leak.test or local> → open what it prints in the browser.
 import http from "node:http"; import net from "node:net"; import dgram from "node:dgram"; import { createHash } from "node:crypto"; import fs from "node:fs"
 const host = process.argv[2], ends = process.argv[3] ?? "leak.test", out = process.argv[4] ?? "result.json", only = process.argv[5]?.split(",")
 const sha = (s) => `'sha256-${createHash("sha256").update(s).digest("base64")}'`
@@ -49,7 +50,7 @@ const probes = {
   rtcworker: `new Worker(URL.createObjectURL(new Blob(["const keep=[],S='"+S+"';("+${JSON.stringify(rtc)}+")(RTCPeerConnection)"])))`,
   rtcshadow: `(${rtc})(RTCPeerConnection);function RTCIceTransport(){}function Reflect(){}function self(){}`,
   works: `new Image().src="data:,";document.body.insertAdjacentHTML("beforeend","<button onclick='document.title=1'>x</button>");document.querySelector("button").click();if(document.title==="1")parent.postMessage("works","*")`,
-  leaveto: `location.href=T`, clickto: el("a", "{href:T}") + `;e.click()`, fetchto: `fetch(T).catch(()=>{})`, formto: el("form", "{action:T}") + `;e.submit()`, popupto: `window.open(T)`,
+  leaveto: `location.href=T`, clickto: el("a", "{href:T}") + `;e.click()`, fetchto: `fetch(T).catch(()=>{})`, fetchname: `fetch(N).catch(()=>{})`, formto: el("form", "{action:T}") + `;e.submit()`, popupto: `window.open(T)`,
   jsleave: `location.href="javascript:"+encodeURIComponent(JSON.stringify("<script>const keep=[],S='"+S+"';("+${JSON.stringify(rtc)}+")(RTCPeerConnection)<\\/script>"))`,
   jsclick: `const e=document.createElement("a");e.href="javascript:"+encodeURIComponent(JSON.stringify("<script>const keep=[],S='"+S+"';("+${JSON.stringify(rtc)}+")(RTCPeerConnection)<\\/script>"));e.textContent="x";document.body.append(e);e.click()`,
   jsopen: `window.open("javascript:"+encodeURIComponent(JSON.stringify("<script>const keep=[],S='"+S+"';("+${JSON.stringify(rtc)}+")(RTCPeerConnection)<\\/script>")),"_self")`,
@@ -68,7 +69,7 @@ const probes = {
   presvg: `document.body.insertAdjacentHTML("beforeend",'<svg><a href="'+N+'"><text y="20">x</text></a><foreignObject><link rel=preconnect href="'+T+'"></foreignObject></svg>')`,
   fenir: `fetch("/secret",{credentials:"include"}).then(r=>r.text()).then(t=>{throw 0}).catch(()=>{})`, fenirleave: `location.href="/secret?x"`, fenirread: `try{const t=parent.document.body.textContent;location.href="/read"}catch{}`, cookie: `try{if(document.cookie!==undefined)location.href="/read"}catch{}`, store: `try{localStorage.x=1;location.href="/read"}catch{}`,
 }
-const names = Object.keys(probes).filter((p) => !only || only.includes(p)), cases = Object.keys(modes).flatMap((m) => names.map((p) => ({ m, p })))
+const names = Object.keys(probes).filter((p) => !only || only.includes(p)), ran = Object.keys(modes).filter((m) => !process.env.ONLY || process.env.ONLY.split(",").includes(m)), cases = ran.flatMap((m) => names.map((p) => ({ m, p })))
 const found = {}, came = (i, how) => { const c = cases[i]; if (c) ((found[c.m] ??= {})[c.p] ??= new Set()).add(how) }
 const tcp = [], udp = []
 for (let i = 0; i < cases.length; i++) {
@@ -105,7 +106,8 @@ await Promise.race([done, new Promise((r) => setTimeout(r, 20 * 60_000))])
 const shown = Object.fromEntries(Object.entries(found).map(([m, x]) => [m, Object.fromEntries(Object.entries(x).map(([p, s]) => [p, [...s]]))]))
 fs.writeFileSync(out, JSON.stringify({ agent, tries: names.length, works: [...worked], found: shown }, null, 1))
 console.log(agent)
-for (const m of Object.keys(modes)) console.log(`\n${m}: ${Object.keys(shown[m] ?? {}).length} of ${names.length} got out\n  ${Object.entries(shown[m] ?? {}).map(([p, h]) => `${p}(${h})`).join(" ")}`)
+if (now < cases.length - 1) console.log(`STOPPED EARLY, after ${now + 1} of ${cases.length}: what follows says nothing about the rest`)
+for (const m of ran) console.log(`\n${m}: ${Object.keys(shown[m] ?? {}).length} of ${names.length} got out\n  ${Object.entries(shown[m] ?? {}).map(([p, h]) => `${p}(${h})`).join(" ")}`)
 console.log(`\na page with a button works in: ${[...worked].join(" ")}`)
 console.log(`\nnever got out, even open: ${names.filter((p) => !shown.open?.[p]).join(" ")}`)
 process.exit(0)
