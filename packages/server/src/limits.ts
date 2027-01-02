@@ -5,6 +5,12 @@ import { tooLong, type Command } from "@fenir/protocol"
 import { portionOf } from "./portion.ts"
 import type { Server } from "./storage.ts"
 
+/** As long as it needs, unless someone said otherwise: whoever asks for it, in `minutes`, or the owner for everyone else's commands. */
+export function timeOf(server: Server, person: string, minutes?: number | null): { timeoutMs?: number } {
+  const { hours } = server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role === "owner" ? { hours: null } : portionOf(server), ms = minutes ? minutes * 60_000 : hours === null ? undefined : hours * 3600_000
+  return ms === undefined ? {} : { timeoutMs: ms }
+}
+
 /** Why this command may not run there, if it may not. `shared`: there is Fenir's own computer, which the owner shares out. */
 export function refusal(server: Server, person: string, c: Pick<Command, "level" | "hosts" | "timeoutMs" | "machine">, shared: boolean): string | undefined {
   const owner = server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role === "owner"
