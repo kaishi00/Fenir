@@ -228,7 +228,7 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
     await b.takeOver("nova", "c1")
     const begun = Date.now(), within = async <T>(what: string, x: Promise<T>) => { const r = await Promise.race([x.then((done) => ({ done })), pause(60_000, undefined, { ref: false })]); assert.ok(r, `${what} waited for the page that hangs, ${Date.now() - begun} ms after the key`); return r.done }
     assert.equal(await within("the key", b.input("nova", "c1", { do: "text", text: "walnut" })), true, "it goes on")
-    assert.ok(p.web.seen.includes("/held"))
+    await until("that it hangs", () => p.web.seen.includes("/held"), 60_000)
     await within("the hand back", b.handBack("nova", "c1"))
     const after = await within("the bot", b.act("nova", "c1", { do: "read" }))
     assert.ok(after.page!.number > d.page!.number)
