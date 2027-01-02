@@ -105,6 +105,7 @@ describe("other machines", { skip }, () => {
     await h.say(own, "declined")
     // A bot that may run nothing is no way to a machine through another one either.
     const { ask } = h.a.ai
+    await until("the end of the second", async () => (await h.a.messages(h.ana, second)).some((m) => m.from === "model" && m.state === "done")) // what Nova still asks for that isn't for the third
     h.a.ai.ask = async (r) => { if (r.system.startsWith("You are Nova")) may(h.bot.id, "off"); return ask(r) } // a bot that may do none of it can't hand it over
     const third = await hand("Third")
     await until("the end", async () => (await h.a.messages(h.ana, third)).some((m) => m.from === "model" && m.state === "done"))

@@ -446,6 +446,12 @@
      }
     },
     {
+     "update": {
+      "kind": "changed",
+      "what": "events"
+     }
+    },
+    {
      "place": "place-8",
      "update": {
       "kind": "chat",
@@ -708,6 +714,12 @@
      "update": {
       "kind": "changed",
       "what": "away"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "events"
      }
     },
     {
