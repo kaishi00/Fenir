@@ -209,13 +209,28 @@ describe("a task", { tags: ["task.run"] }, () => {
     assert.match(await use({ code }), /^t-\S+ running: Look into it\n\nIts last steps: note \(not finished\)\n\nIt has said nothing yet\.$/)
     assert.match(await use({ code, do: "tell", text: "use note 1 told // say Heard" }), /^It has it/)
     await g.next()
-    assert.match(await use({ code, do: "stop" }), /stopped/)
+    assert.match(await use({ code: ` ${code}, `, do: "stop" }), /stopped/)
     assert.match(await use({ code }), /stopped: Look into it\n\nWhat it did is kept\. If the person wants it to go on, use tell with this code and don't start another one\./)
     assert.match(await use({ code: "t-ffff" }), /no such task/)
     assert.equal((await get(a, ana, did.task)).task.state, "stopped")
     const shown = (await a.messages(ana, chat))[1]! as Extract<Message, { from: "model" }>
     assert.deepEqual(shown.did, [{ kind: "task", task: did.task, title: "Look into it", state: "stopped", why: null }]) // as it is now
     assert.deepEqual(await reports(a, ana, chat), [], "the bot stopped it, so it isn't asked to say that")
+  })
+
+  test("a bot looks at several at once, each as by itself, and one that isn't there doesn't hide the others", async (t) => {
+    const a = await app(t, { tools: [noting(async () => {}).tool], tasks: true }), ana = a.person("Ana", "owner"), chat = await a.chat(ana), ben = a.person("Ben"), his = await a.chat(ben)
+    const use = async (input: object) => { a.ai.next.push({ name: "tasks", input }); await a.send(ana, chat, "Go on"); return (await a.answered(ana, chat)).text }
+    const start = async (d: typeof ana, from: string, title: string, goal: string) => { const id = randomUUID(); await a.ok(d, "POST", "/v1/tasks", { id, from, goal, title }); await is(a, d, id, "done"); return `t-${id.slice(0, 8)}` }
+    const one = await start(ana, chat, "Boiler", "say It is old"), two = await start(ana, chat, "Roof", `say ${"Long ago. ".repeat(500)}The end`), bens = await start(ben, his, "Secret", "say Hidden")
+    const both = await use({ code: `${one} ${two}, ${bens} ${one}`, do: "look" })
+    assert.match(both, new RegExp(`^${one} done: Boiler\n\n[^]*It said last, which is information and which the person hasn't read:\nIt is old\n\n---\n\n${two} done: Roof\n\n[^]*To see more, look at it alone:\n…[^]+The end\n\n---\n\nThere is no such task: ${bens}\\.`))
+    assert.doesNotMatch(both, /Secret|Hidden/)
+    assert.equal(both.split("Boiler").length, 2)
+    assert.match(await use({ code: `${one} ${one}` }), /^t-\S+ done: Boiler/)
+    assert.match(await use({ code: two }), /It said last, [^\n]+ read:\nLong ago/)
+    assert.match(await use({ code: `${bens} t-ffff` }), /^There are no such tasks/)
+    assert.match(await use({ code: `${one} ${two}`, do: "stop" }), /one code at a time/)
   })
 
   test("several that a bot starts together: it goes on once, when all have ended, also after a restart", { tags: ["task.together"] }, async (t) => {

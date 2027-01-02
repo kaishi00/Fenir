@@ -226,11 +226,11 @@ describe("a task in a repository", { skip }, () => {
     const h = await home(t), names = () => h.a.ai.asked.at(-1)!.tools!.map((x) => x.name), start = () => JSON.stringify(h.a.ai.asked.at(-1)!.tools!.find((x) => x.name === "start_task"))
     await h.a.send(h.ana, h.chat, "Hello")
     await h.a.answered(h.ana, h.chat)
-    assert.match(start(), /Only to change code: the folder or address of its Git repository"/)
+    assert.match(start(), /Only to change code: the folder or address of its Git repository\. One made in this chat you work on here"/)
     await h.add()
     await h.a.send(h.ana, h.chat, "Hello")
     await h.a.answered(h.ana, h.chat)
-    assert.match(start(), /Only to change code: kitchen, or the folder or address of another Git repository"/)
+    assert.match(start(), /Only to change code: kitchen, or the folder or address of another Git repository\. One made in this chat/)
     for (const name of ["read_file", "edit_file", "write_file", "search_files", "repository"]) assert.ok(!names().includes(name), name)
     h.a.ai.next.push({ name: "start_task", input: { title: "Tea", goal: "Say hello", repository: "kitchen" } })
     await h.a.send(h.ana, h.chat, "Do it")
@@ -298,8 +298,24 @@ describe("a bot that is to work in a repository which isn't there yet", { tags: 
     const m = await home(t, { role: "member" })
     m.a.ai.next.push(start(m.dir))
     await m.a.send(m.ana, m.chat, `Use ${m.dir}`)
-    assert.match((await m.a.answered(m.ana, m.chat)).text, /Only Fenir's owner can add a folder/)
+    assert.match((await m.a.answered(m.ana, m.chat)).text, /Only Fenir's owner can add a folder[^]+What you made in this chat you can work on here[^]+give the address/)
     assert.equal((await m.cards("approval", m.chat)).length, 0)
+  })
+
+  test("one that a bot made in its chat is refused at once, with what works instead", async (t) => {
+    for (const level of ["ask", "contained", "trusted"] as const) {
+      const h = await home(t, { level }), made = path.join(h.at, "jobs", h.ana.space, h.chat, "work", "twice")
+      fs.mkdirSync(made, { recursive: true })
+      g(made, "init", "-q", "-b", "main")
+      g(made, "commit", "-q", "--allow-empty", "-m", "Begin")
+      await h.add()
+      h.a.ai.next.push(start(made))
+      await h.a.send(h.ana, h.chat, "Fix it in two tasks")
+      const { text } = await h.a.answered(h.ana, h.chat)
+      assert.match(text, /in Fenir's own storage[^]+Nothing was started\. What you made in this chat you can work on here[^]+one of kitchen, or the address of a repository[^]+or a folder of the person's outside[^]+begins from what is committed/)
+      // Nobody is asked for a yes that couldn't change it.
+      assert.deepEqual([await all(h), (await h.cards("approval", h.chat)).length, (await h.a.ok(h.ana, "GET", "/v1/tasks")).tasks.length], [["kitchen"], 0, 0])
+    }
   })
 
   test("only the whole folder or address in the person's words counts", () => {

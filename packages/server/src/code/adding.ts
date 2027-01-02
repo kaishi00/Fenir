@@ -9,7 +9,7 @@ import type { Level } from "../command-tool.ts"
 import { Refused } from "../commands.ts"
 import { readable } from "../memory/readable.ts"
 import type { Access } from "../storage.ts"
-import type { Work } from "./work.ts"
+import { InStorage, type Work } from "./work.ts"
 
 const exact = (x: string) => x.replace(/[\\.*+?^${}()|[\]/]/g, "\\$&")
 const isFolder = (x: string) => /^(?:~?[/\\]|[A-Za-z]:[/\\])/.test(x), noEnd = (x: string) => x.replace(/[/\\]+$/, "")
@@ -39,6 +39,9 @@ export function namesPlace(text: string, place: string): boolean {
   return new RegExp(`${before}(?:(?:https?|ssh):\\/\\/)?(?:[\\w.-]+@)?${exact(a.host)}[:/]${exact(a.path)}(?:\\.git)?(?![\\p{L}\\p{N}\\p{M}_-]|\\.[\\p{L}\\p{N}_]${more})`, "iu").test(said)
 }
 
+/** No yes of the person's changes this. */
+class NoTask extends Refused {}
+
 export type Places = {
   /** Those that there are. Undefined: its bot runs no commands, so it can't work in any. */
   /** `doer`: for work that this chat's bot hands to that one. */
@@ -63,12 +66,14 @@ export function openPlaces(chats: Chats, work: Pick<Work, "list" | "look" | "add
       if (has) return has
       const folder = isFolder(what)
       if (!folder && !/^(?:https|ssh):\/\/[^\s]+$|^[\w.-]+@[\w.-]+:[^\s]+$/i.test(what)) throw new Refused(`There is no repository "${what}". Give its folder, such as ~/code/kitchen, or its address, which starts with https:// or looks like git@github.com:someone/something.git. Ask the person if you don't know it.`)
-      if (folder && !work.ownsFolders(a)) throw new Refused("Only Fenir's owner can add a folder of this computer. Use the repository's address.")
+      // A bot can have made one in its chat, and has to hear what it can do with that.
+      const instead = (folders: boolean) => `Nothing was started. What you made in this chat you can work on here, with your own commands. For a task, give ${there.length ? `one of ${there.map((r) => r.name).join(", ")}, or ` : ""}the address of a repository that has all of it${folders ? ", or a folder of the person's outside of that storage" : ""}. A task begins from what is committed there.`
+      if (folder && !work.ownsFolders(a)) throw new Refused(`Only Fenir's owner can add a folder of this computer. ${instead(false)}`)
       // Another way to write one that is there, such as ~, a link or a folder in it.
-      const looks = async () => { const at = await work.look(a, folder ? { folder: what } : { address: what }); return { at, had: work.list(a).find((r) => (at.folder ? r.folder === at.folder : same(at.address!, r.address))) } }
+      const looks = async () => { const at = await work.look(a, folder ? { folder: what } : { address: what }).catch((e) => { throw e instanceof InStorage ? new NoTask(`That folder is in Fenir's own storage, as all that is made in a chat or a task is, so no other task can work in it. ${instead(true)}`) : e }); return { at, had: work.list(a).find((r) => (at.folder ? r.folder === at.folder : same(at.address!, r.address))) } }
       if (levelOf(a, chat, doer) !== "trusted" && !named(a, chat, what)) {
-        // For a folder that shows without asking, and what is wrong with any other one is only said after a yes.
-        const had = folder ? (await looks().catch(() => undefined))?.had : undefined
+        // For a folder that shows without asking, and what is wrong with any other one is only said after a yes. One in Fenir's own storage can't be added whatever they say.
+        const had = folder ? (await looks().catch((e) => { if (e instanceof NoTask) throw e }))?.had : undefined
         signal.throwIfAborted()
         if (had) return had
         const said = await ask(a, chat, message, { of: "repository", value: what, title: `${chats.bot(a, chats.get(a, chat).bot).name} wants to add a repository and ${doer === undefined ? "work" : `have ${chats.bot(a, doer).name} work`} in it.`, may: ["once"] }, signal)
