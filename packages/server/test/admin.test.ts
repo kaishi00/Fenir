@@ -162,6 +162,22 @@ describe("a bot that may administer Fenir", () => {
     assert.equal((await look()).on, false)
   })
 
+  test("a relay ends Tailscale, also one that is at the very address Tailscale gave", { tags: ["admin.access", "away.tailscale"] }, async (t) => {
+    const at = computer(), h = await home(t, { tailscale: at.options }), look = () => h.a.ok(h.ana, "GET", "/v1/away/tailscale")
+    at.web = Number(new URL(h.a.base).port)
+    at.signedIn()
+    at.allowed()
+    await h.a.ok(h.ana, "PUT", "/v1/away/tailscale")
+    await until("the address", async () => (await look()).address !== null)
+    h.a.ai.next.push({ name: "fenir", input: { do: "reach", way: "relay", relay: (await look()).address } })
+    await h.a.send(h.ana, h.chat, "Use my relay")
+    const card = async () => (await h.did()).find((d) => d.kind === "approval")
+    await until("the question", async () => await card() !== undefined)
+    await h.a.ok(h.ana, "POST", `/v1/approvals/${(await card())!.id}`, { answer: "once" })
+    await h.a.answered(h.ana, h.chat)
+    assert.deepEqual([(await h.a.ok(h.ana, "GET", "/v1/away")).way, (await look()).on], ["relay", false])
+  })
+
   test("only the owner allows it, for one bot, and it counts at once, both ways", { tags: ["admin.allow"] }, async (t) => {
     const h = await home(t, { on: false }), other = h.a.bot(h.ana, "Fern")
     assert.match(await h.fenir({ do: "status" }), /There is no tool called fenir/)

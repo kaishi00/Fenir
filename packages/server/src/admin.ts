@@ -247,7 +247,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
         const said = await ask(wishes(way, at ?? ""), [way, ...(at === null ? [] : [at])].join(" "))
         if (said !== "once") return { way: is.way ?? "home", now: said === "declined" ? "Nothing was changed: the person said no." : "Nothing was changed: nobody said yes." }
         check() // the switch can have been turned off meanwhile
-        await has.tailscale().off(a.person, at)
+        await has.tailscale().off(a.person, to.address ?? null)
         await has.away().change(a.person, way, { ...(way === "address" && at ? { address: at } : {}), ...(way === "relay" && at ? { relay: at } : {}) })
         return { way, now: "The person said yes, and it is changed. `access` says whether it works." }
       },
