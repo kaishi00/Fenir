@@ -1,7 +1,7 @@
 // Reads and writes zip files. What is in one was made by somebody else, so
 // nothing it says about itself is believed: not a size, not a path. It uses
 // nothing but Node, so that long/apart.ts can run it closed off.
-import { crc32, deflateRawSync, inflateRawSync } from "node:zlib"
+import { constants, crc32, deflateRawSync, inflateRawSync } from "node:zlib"
 
 /** Its message is for the person. */
 export class BadZip extends Error {}
@@ -11,7 +11,7 @@ export type Most = { files: number; bytes: number }
 
 const no = (why: string): never => { throw new BadZip(`This zip file can't be used: ${why}`) }
 const broken = "it is damaged, or isn't a zip file."
-const endMark = 0x06054b50, entryMark = 0x02014b50, fileMark = 0x04034b50
+const endMark = 0x06054b50, farMark = 0x07064b50, farEndMark = 0x06064b50, entryMark = 0x02014b50, fileMark = 0x04034b50
 const utf8 = 0x800, unixMade = 3, macMade = 19, dos1980 = 0x21
 /** What names are in that don't say what they are in: the first PCs' own letters, from 128 on. */
 const oldLetters = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0"
@@ -21,7 +21,7 @@ function nameIn(raw: Buffer): string {
 }
 
 /** Names that Windows keeps for devices, whatever stands after the dot. */
-const devices = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i
+export const devices = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i
 /** A path inside a skill, as `a/b.md`. Refused if it leads anywhere else, or can't be a file on some system. */
 export function safePath(path: string): string {
   const parts = path.split("/")
@@ -42,38 +42,55 @@ export function clash(paths: string[]): string | undefined {
   return undefined
 }
 
-/** One file in a zip, not unpacked yet. `size`: what it says it is. */
-export type Entry = { path: string; size: number; read(): Buffer }
+/** One file in a zip, not unpacked yet. `size`: what it says it is. `head`: about so many of its first bytes. `problem`: why it can't be read. */
+export type Entry = { path: string; size: number; read(): Buffer; head(bytes: number): Buffer; problem?: string }
 const damaged = (e: unknown): never => { throw e instanceof BadZip ? e : new BadZip(`This zip file can't be used: ${(e as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE" ? "a file in it unpacks to more than it says." : broken}`) }
 
-/** What a zip holds. Nothing is unpacked before it is read, one at a time, and `size` is the most that this gives. */
-export function entriesIn(zip: Buffer, mostFiles: number): Entry[] {
+/** What a large zip says of a file beside its list, for the numbers that don't fit into it: those that are all ones there. */
+function largeIn(extra: Buffer, numbers: number[]): number[] {
+  for (let at = 0; at + 4 <= extra.length; at += 4 + extra.readUInt16LE(at + 2)) if (extra.readUInt16LE(at) === 1) {
+    let from = at + 4
+    return numbers.map((n) => { if (n !== 0xffffffff) return n; const large = Number(extra.readBigUInt64LE(from)); from += 8; return large })
+  }
+  return numbers
+}
+/** What a zip holds. Nothing is unpacked before it is read, one at a time, and `size` is the most that this gives. `loose`: for looking into any zip. Its paths are only text then, and a file in it that can't be read says so and keeps no other from being read. */
+export function entriesIn(zip: Buffer, mostFiles: number, loose = false): Entry[] {
   // The end of the file says where its list is. A comment of up to 65,535 bytes can follow.
   let end = zip.length - 22
   while (end >= 0 && end >= zip.length - 22 - 0xffff && !(zip.readUInt32LE(end) === endMark && end + 22 + zip.readUInt16LE(end + 20) === zip.length)) end--
   if (end < 0 || end < zip.length - 22 - 0xffff) no(broken)
-  const count = zip.readUInt16LE(end + 10), size = zip.readUInt32LE(end + 12), start = zip.readUInt32LE(end + 16)
+  let count = zip.readUInt16LE(end + 10), size = zip.readUInt32LE(end + 12), start = zip.readUInt32LE(end + 16)
   if (zip.readUInt16LE(end + 4) || zip.readUInt16LE(end + 8) !== count) no("it is in several parts.")
-  if (count === 0xffff || start === 0xffffffff) no("it is too large.")
+  if (end >= 20 && zip.readUInt32LE(end - 20) === farMark) { // a large one, or one that was written without knowing how large it gets
+    const far = Number(zip.readBigUInt64LE(end - 12))
+    if (far + 56 > end - 20 || zip.readUInt32LE(far) !== farEndMark) no(broken)
+    ;[count, size, start] = [32, 40, 48].map((n) => Number(zip.readBigUInt64LE(far + n))) as [number, number, number]
+    end = far
+  }
   if (start + size > end) no(broken)
   const all: Entry[] = []
   let at = start
   try {
     for (let i = 0; i < count; i++) {
       if (at + 46 > end || zip.readUInt32LE(at) !== entryMark) no(broken)
-      const made = zip.readUInt8(at + 5), flags = zip.readUInt16LE(at + 8), method = zip.readUInt16LE(at + 10), crc = zip.readUInt32LE(at + 16), packed = zip.readUInt32LE(at + 20), whole = zip.readUInt32LE(at + 24)
-      const name = zip.readUInt16LE(at + 28), outer = zip.readUInt32LE(at + 38), where = zip.readUInt32LE(at + 42), path = nameIn(zip.subarray(at + 46, at + 46 + name))
-      at += 46 + name + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32)
+      const made = zip.readUInt8(at + 5), flags = zip.readUInt16LE(at + 8), method = zip.readUInt16LE(at + 10), crc = zip.readUInt32LE(at + 16)
+      const name = zip.readUInt16LE(at + 28), extra = zip.readUInt16LE(at + 30), outer = zip.readUInt32LE(at + 38), path = nameIn(zip.subarray(at + 46, at + 46 + name))
+      const [whole, packed, where] = largeIn(zip.subarray(at + 46 + name, at + 46 + name + extra), [24, 20, 42].map((n) => zip.readUInt32LE(at + n))) as [number, number, number]
+      at += 46 + name + extra + zip.readUInt16LE(at + 32)
       const kind = made === unixMade || made === macMade ? (outer >>> 16) & 0xf000 : 0
       if (path.endsWith("/") && (!kind || kind === 0x4000)) continue // a folder. Those that matter are in the paths of their files
-      if (flags & 1) no("it is encrypted.")
-      if (kind && kind !== 0x8000) no("it holds a link or something else that isn't a file.")
-      if (method !== 0 && method !== 8) no("it is packed in a way that Fenir doesn't know.")
+      const problem = flags & 1 ? "it is encrypted." : kind && kind !== 0x8000 ? "it holds a link or something else that isn't a file." : method !== 0 && method !== 8 ? "it is packed in a way that Fenir doesn't know." : undefined
+      if (problem && !loose) no(problem)
       if (all.length === mostFiles) no(`it holds more than ${mostFiles} files.`)
-      safePath(path)
-      if (where + 30 > start || zip.readUInt32LE(where) !== fileMark) no(broken)
-      const from = where + 30 + zip.readUInt16LE(where + 26) + zip.readUInt16LE(where + 28)
-      if (from + packed > start) no(broken)
+      if (!loose) safePath(path)
+      if (problem) { all.push({ path, size: whole, problem: flags & 1 ? "it has a password" : kind && kind !== 0x8000 ? "it is a link or something else that isn't a file" : "it is packed in a way that Fenir doesn't know", read: () => no(problem), head: () => no(problem) }); continue }
+      const begins = where + 30 <= start && zip.readUInt32LE(where) === fileMark, from = begins ? where + 30 + zip.readUInt16LE(where + 26) + zip.readUInt16LE(where + 28) : Infinity
+      if (from + packed > start) {
+        if (!loose) no(broken)
+        all.push({ path, size: whole, problem: "it is damaged", read: () => no(broken), head: () => no(broken) }) // the others can still be whole
+        continue
+      }
       all.push({
         path, size: whole,
         read() {
@@ -82,10 +99,17 @@ export function entriesIn(zip: Buffer, mostFiles: number): Entry[] {
             return data.length === whole && crc32(data) === crc ? data : no(broken)
           } catch (e) { return damaged(e) }
         },
+        head(bytes) {
+          try { // what little is given to it unpacks to at most a thousand times as much
+            const some = (most: number) => { const raw = zip.subarray(from, from + Math.min(packed, most)); return method === 0 ? raw : inflateRawSync(raw, { finishFlush: constants.Z_SYNC_FLUSH }) }
+            const few = some(Math.min(bytes, 512)) // one that unpacks to very much needs only these
+            return few.length >= bytes || packed <= 512 ? few : some(bytes)
+          } catch (e) { return damaged(e) }
+        },
       })
     }
   } catch (e) { damaged(e) }
-  const twice = clash(all.map((e) => e.path))
+  const twice = loose ? undefined : clash(all.map((e) => e.path))
   if (twice !== undefined) no(`it holds ${JSON.stringify(twice.slice(0, 80))} twice.`)
   return all
 }

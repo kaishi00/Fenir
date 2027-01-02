@@ -426,6 +426,15 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person can add a file to a message, and it arrives whole after a lost connection.",
     joined: true,
   },
+  "file.any": {
+    promise: "A person can send any kind of file. What Fenir can't read arrives all the same: its bot hears what it is and says that it can't read it.",
+  },
+  "file.archive": {
+    promise: "A bot sees what is in a zip, .tar, .gz or .tar.gz, also in one inside another, and reads the files in it as it reads single ones. What isn't read by itself is in the list, and any file in it can be asked for.",
+  },
+  "file.take": {
+    promise: "A bot that may run commands can have files that its person gave it put into the folder of its commands, exactly as they came.",
+  },
   "file.read": {
     promise: "A bot can read a file it was given in all of that bot's chats. The person's other bots can't until the person gives it to them or names it to them, and nobody else's ever can.",
     joined: true,

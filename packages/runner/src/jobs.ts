@@ -1,7 +1,8 @@
 // The folders that commands work in, one for each chat. Hands over a file that
-// a bot gives its person, and removes the folder of a deleted chat, with what
+// a bot gives its person, puts one there that the person gave the bot, and removes the folder of a deleted chat, with what
 // this computer noted about its commands.
-import { execFile } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
+import { once } from "node:events"
 import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
@@ -53,6 +54,21 @@ async function openHere(work: string, name: string): Promise<Open> {
     if (is.nlink !== 1) throw new CantDo(`${said} is in more than one place on this computer. Make a copy of it, and give that`)
     return { size: is.size, read: async (from) => { const { bytesRead, buffer } = await file.read(Buffer.alloc(Math.min(pieceBytes, is.size - from)), 0, undefined, from); return buffer.subarray(0, bytesRead) }, close: () => file.close() }
   } catch (e) { await file.close(); throw e }
+}
+
+const inside = path.join(import.meta.dirname, "desk", "inside.mts")
+/** What works in a box otherwise, asked one thing without one. Only where nothing runs in one. */
+async function askHere(job: string, what: object, signal: AbortSignal): Promise<unknown> {
+  const temporary = path.join(job, "tmp")
+  await fs.promises.mkdir(temporary, { recursive: true, mode: 0o700 })
+  const child = spawn(process.execPath, [inside], { cwd: path.join(job, "work"), env: { ...process.env, TMPDIR: temporary, TEMP: temporary }, stdio: ["pipe", "pipe", "ignore"], windowsHide: true, signal }), all: Buffer[] = []
+  child.stdin.on("error", () => {})
+  child.stdout.on("data", (d: Buffer) => { all.push(d) })
+  child.stdin.end(`${JSON.stringify({ ...what, n: 1 })}\n`)
+  await once(child, "close")
+  const said = JSON.parse(Buffer.concat(all).toString().trim().split("\n").at(-1)!) as { none?: string; result?: unknown }
+  if (said.none !== undefined) throw new CantDo(said.none)
+  return said.result
 }
 
 /** A command can have left folders that not even their owner may open or change, as package managers do. `may`: what is needed in them. */
@@ -110,12 +126,28 @@ export function openJobs(o: { dir: string; records: Records; endMs?: number; des
     } finally { await file.close() }
   }
 
+  /** One part of a file that comes into a job's folder, which may be the first thing there. */
+  async function take(space: string, job: string, w: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+    const name = text(w.name, "name"), folder = jobOf(o.dir, space, job), work = path.join(folder, "work")
+    if (!isId(w.file) || !name || name === "." || name === ".." || /[/\\\0]/.test(name)) text(undefined, "name")
+    if (gone.has(key(space, job))) throw new CantDo("This chat was deleted")
+    if (clearing.has(key(space, job))) throw new CantDo("Its folder is being cleared")
+    await fs.promises.mkdir(work, { recursive: true, mode: 0o700 })
+    if (!o.desks || !(await fs.promises.lstat(work)).isDirectory()) throw new CantDo("This chat has no folder here")
+    const what = { do: "bring", file: w.file, name, from: integer(w.from, "from"), size: integer(w.size, "size"), bytes: typeof w.bytes === "string" ? w.bytes : "", end: w.end === true }
+    try { return await o.desks.ask(space, job, what, signal) } catch (e) {
+      if (!(e instanceof NoBox) || onlyInBoxes(o.dir) || records.open().some((id) => records.command(id).level === "contained")) throw e
+      return await askHere(folder, what, signal)
+    }
+  }
+
   const doing: Doing = async (space, what, { signal, part }) => {
     const w = object(what, "what")
-    if (w.do !== "drop" && w.do !== "clear" && w.do !== "hand") throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")
+    if (w.do !== "drop" && w.do !== "clear" && w.do !== "hand" && w.do !== "take") throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")
     if (!isId(space) || !isId(w.job)) text(undefined, "job")
     const job = w.job as string
     if (w.do === "drop") return await drop(space, job, signal)
+    if (w.do === "take") return await take(space, job, w, signal)
     if (w.do === "hand") return await hand(space, job, text(w.file, "file"), part, signal)
     // Its files alone: the chat goes on, and what is known of its commands stays.
     if (records.open().some((id) => { const c = records.command(id); return c.space === space && c.job === job && records.stage(id) !== "ended" })) throw new CantDo("A command of this chat still runs. Stop it first")

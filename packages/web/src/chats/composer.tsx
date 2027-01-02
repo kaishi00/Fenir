@@ -87,13 +87,14 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
   const { over, listen } = useDrop((files, folders) => !document.querySelector("dialog[open]") && box.current?.checkVisibility?.() !== false && !box.current?.closest("[inert]") && attach(files, folders ? "A folder can’t be added, only the files in it." : ""), (e) => ((e.target instanceof Element && e.target.closest(".side-task, .page")) || document.querySelector(".page[data-on]")) === box.current?.closest(".side-task, .page"))
   useLayoutEffect(listen, [])
   function attach(files: File[], also = "") {
-    setProblem([files.length ? add(where, files) : "", also].filter(Boolean).join(" "))
+    if (files.length) add(where, files)
+    setProblem(also)
     if (!touch.matches) text.current!.focus()
   }
   function paste(e: React.ClipboardEvent) {
     // A table or a text that is copied from an office program comes with a picture of itself.
     const files = [...e.clipboardData.files]
-    if (!files.length || e.clipboardData.types.includes("text/plain")) return
+    if (!files.length || (["text/plain", "text/html"] as const).every((t) => e.clipboardData.types.includes(t))) return // files that are copied on a computer come with their names as text
     e.preventDefault()
     attach(files)
   }
@@ -156,8 +157,8 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
     const said = await s.by.end()
     if (s.times !== entered.times) return // they signed out, and it is nobody else's
     if (!said.size) return how === "keep" ? undefined : tell(say("Nothing was recorded yet. Speak, and press after that."))
-    const why = add(s.where, [said], { write: how === "write" })
-    if (why) tell(why); else if (how === "send" && now.current === s.where && text.current) send()
+    add(s.where, [said], { write: how === "write" })
+    if (how === "send" && now.current === s.where && text.current) send()
   }
   // Whoever goes elsewhere finds what they said when they come back.
   useEffect(() => () => void done("keep"), [where])

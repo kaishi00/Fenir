@@ -14,10 +14,11 @@ const added = (page: Page) => page.getByRole("list", { name: "Files that go with
 const sent = (page: Page) => chat(page).getByRole("list", { name: /^Its files?$/ })
 const files = (asked: string[]) => asked.filter((a) => a.includes("/files") && !a.startsWith("GET")).map((a) => a.replace(/files\/[0-9a-f-]{36}/, "files/ID"))
 /** Lets files go over the page, or puts them in from what was copied. */
-const give = (page: Page, how: "drop" | "paste", names: string[], also: { text?: string; size?: number } = {}) => page.evaluate(([how, names, also]) => {
+const give = (page: Page, how: "drop" | "paste", names: string[], also: { text?: string; html?: string; size?: number } = {}) => page.evaluate(([how, names, also]) => {
   const data = new DataTransfer(), box = document.querySelector("#message")!
   for (const n of names) data.items.add(new File([new Uint8Array(also.size ?? 5).fill(97)], n))
   if (also.text) data.setData("text/plain", also.text)
+  if (also.html) data.setData("text/html", also.html)
   if (how === "drop") { for (const e of ["dragover", "drop"]) document.querySelector("main")!.dispatchEvent(new DragEvent(e, { dataTransfer: data, bubbles: true, cancelable: true })) } else box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))
 }, [how, names, also] as const)
 test("a file goes while one still writes, and its message shows at once", { tag: "@file.add" }, async ({ page, open }) => {
@@ -45,21 +46,18 @@ test("a message can be only a file", async ({ page, open }) => {
   await expect(sent(page).last()).toContainText("Shopping list for the weekend")
 })
 
-test("a file that can’t be read says so before it is sent, and can be taken out", async ({ page, open }) => {
-  const server = await open("files", { ...inChat, after: "POST /v1/chats/chat-2/messages #1" })
-  await page.route("**/v1/files/*", (r) => (r.request().method() === "DELETE" ? r.fulfill({ json: {} }) : r.fallback()))
+test("a file that can’t be read says so before it is sent, and goes all the same", { tag: "@file.any" }, async ({ page, open }) => {
+  const server = await open("any-file", inChat)
   await add(page, program)
-  await expect(added(page).getByRole("alert")).toContainText("Fenir can't read this kind of file.")
-  await write(page, "What is this?")
-  await expect(problem(page).filter({ hasText: "Take out “setup.exe” first" })).toBeVisible()
-  await expect(box(page)).toHaveValue("What is this?")
-  await button(page, "Take out setup.exe").click()
+  await expect(added(page).getByRole("status")).toHaveText("Fenir can't read this kind of file. You can send it all the same.")
+  await write(page, "say I can’t read it.")
   await expect(added(page)).toHaveCount(0)
-  await expect(box(page)).toBeFocused()
-  expect(server.asked.filter((a) => a.includes("/messages") && a.startsWith("POST"))).toEqual([])
+  await expect(answers(page)).toHaveCount(1)
+  await expect(sent(page)).toContainText(/setup\.exe\s*15 bytes\s*Fenir can't read this kind of file\./)
+  await expect.poll(() => server.asked.filter((a) => a.includes("/messages") && a.startsWith("POST")).length).toBe(1)
 })
 
-test("files are dropped and pasted, and what doesn’t fit is said", async ({ page, open }) => {
+test("files are dropped and pasted", async ({ page, open }) => {
   await open("files", inChat)
   let looked = 0
   await taken(page, () => { looked++ })
@@ -70,18 +68,19 @@ test("files are dropped and pasted, and what doesn’t fit is said", async ({ pa
   await give(page, "paste", ["three.png"])
   await expect(added(page).getByRole("listitem")).toHaveCount(3)
   // A table that is copied from an office program comes with a picture of itself, and the text is what one wants.
-  await give(page, "paste", ["table.png"], { text: "Beans" })
+  await give(page, "paste", ["table.png"], { text: "Beans", html: "<table></table>" })
   await expect(added(page).getByRole("listitem")).toHaveCount(3)
-  await give(page, "drop", ["empty.txt"], { size: 0 })
-  await expect(problem(page).filter({ hasText: "“empty.txt” is empty." })).toBeVisible()
+  // A file that is copied on a computer comes with its name as text. One with nothing in it goes too.
+  await give(page, "paste", ["empty.txt"], { text: "empty.txt", size: 0 })
+  await expect(added(page).getByRole("listitem")).toHaveCount(4)
   await give(page, "drop", Array.from({ length: 9 }, (_, i) => `more ${i}.txt`))
-  await expect(added(page).getByRole("listitem")).toHaveCount(12)
+  await expect(added(page).getByRole("listitem")).toHaveCount(13)
   // Each page has its own, as with what one writes.
   await still()
   await page.goto(new URL("/", page.url()).href)
   await expect(added(page)).toHaveCount(0)
   await page.goBack()
-  await expect(added(page).getByRole("listitem")).toHaveCount(12)
+  await expect(added(page).getByRole("listitem")).toHaveCount(13)
   await still()
 })
 
@@ -256,12 +255,12 @@ test("the owner sets how much room each person has for files", async ({ page, op
   // And how large one sound or video can be.
   await page.goto(new URL("/settings/people", page.url()).href)
   await expect(page.getByText("As large as there is space for", { exact: true })).toBeVisible()
-  const now = { people: [], largest: { file: 100 * 2 ** 20, media: 500 * 2 ** 20 as number | null }, memory: 4 * 2 ** 30 as number | null }, asked: unknown[] = []
+  const now = { people: [], largest: { file: 100 * 2 ** 20, media: 500 * 2 ** 20 as number | null }, memory: 4 * 2 ** 30 as number | null, whole: false }, asked: unknown[] = []
   await page.route("**/v1/space", (r) => {
     if (r.request().method() !== "PUT") return r.fallback()
     const b = r.request().postDataJSON()
     asked.push(b)
-    return r.fulfill({ json: Object.assign(now, { people: [{ person: "person-1", name: "Ana", used: 2000, limit: null }], largest: { ...now.largest, ...b.largest }, ...("memory" in b ? { memory: b.memory } : {}) }) })
+    return r.fulfill({ json: Object.assign(now, { people: [{ person: "person-1", name: "Ana", used: 2000, limit: null }], largest: { ...now.largest, ...b.largest }, ...("memory" in b ? { memory: b.memory } : {}), ...("whole" in b ? { whole: b.whole } : {}) }) })
   })
   await button(page, "Change how large one sound or video can be").click()
   await page.getByLabel("MB for one sound or video").fill("50")
@@ -281,7 +280,12 @@ test("the owner sets how much room each person has for files", async ({ page, op
   await expect(problem(page).filter({ hasText: "It can’t be less than 256 MB." })).toBeVisible()
   await button(page, "No limit").click()
   await expect(page.getByText("As much as it needs")).toBeVisible()
-  expect(asked).toEqual([{ largest: { media: 2000 * 2 ** 20 } }, { largest: { media: null } }, { memory: null }])
+  // And whether archives are read to the end, whatever they unpack to.
+  const all = page.getByRole("switch", { name: "Read every archive to the end" })
+  await expect(all).not.toBeChecked()
+  await all.click()
+  await expect(all).toBeChecked()
+  expect(asked).toEqual([{ largest: { media: 2000 * 2 ** 20 } }, { largest: { media: null } }, { memory: null }, { whole: true }])
 })
 
 const photo = (name = "bean.png", wide = 2400, high = 1200) => ({ name, mimeType: "", buffer: painted(wide, high) })
@@ -289,6 +293,7 @@ test("a photo shows at once, goes with a small copy of itself, and opens large",
   const server = await open("pictures", inChat), begun: { size: number; smallOf?: string; id: string }[] = [], copies: Buffer[] = []
   await taken(page, (q) => { if (q.method() === "POST") begun.push(q.postDataJSON()); else if (begun.some((b) => b.smallOf && q.url().includes(b.id))) copies.push(q.postDataBuffer()!) })
   server.slowMs = 1500
+  server.holds = { ask: "POST /v1/chats/chat-2/messages", until: new Promise(() => {}) } // the recording doesn't have it, and a slow computer gets that far
   await add(page, photo())
   await expect(added(page).locator("img")).toHaveCount(1)
   await write(page, "What is this?")
@@ -324,13 +329,18 @@ test("a picture that was sent elsewhere is loaded once, and then shows without a
   expect(server.asked.filter((a) => a.endsWith("/picture"))).toHaveLength(1)
 })
 
-test("a picture that the browser can’t open says so, and nothing of it is sent", { tag: "@file.add" }, async ({ page, open }) => {
-  const server = await open("pictures", inChat)
+test("a picture that the browser can’t open goes all the same, and the server hears that it has no copy", { tag: "@file.any" }, async ({ page, open }) => {
+  await open("any-file", { ...inChat, after: "POST /v1/chats/chat-2/messages" })
+  const begun: { id: string; size: number; smallOf?: string }[] = []
+  page.on("request", (q) => { if (q.method() === "POST" && q.url().endsWith("/v1/files")) begun.push(q.postDataJSON()) })
   await add(page, { name: "IMG_1.HEIC", mimeType: "image/heic", buffer: Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypheic"), Buffer.alloc(3000)]) })
-  await expect(added(page).getByRole("alert")).toContainText("This browser can’t open this picture, so nothing of it was sent. Save it as a JPEG and add that.")
-  await write(page, "What is this?")
-  await expect(problem(page).filter({ hasText: "Take out “IMG_1.HEIC” first" })).toBeVisible()
-  expect(files(server.asked)).toEqual([])
+  await expect(added(page)).toContainText("3 KB")
+  await expect(added(page).getByRole("alert")).toHaveCount(0)
+  await expect.poll(() => begun.map((b) => [b.size, b.smallOf])).toEqual([[3012, undefined], [0, begun[0]?.id]])
+  await write(page, "say I can’t see it.")
+  await expect(added(page)).toHaveCount(0)
+  await expect(answers(page)).toHaveCount(2)
+  await expect(sent(page).last()).toContainText("This picture couldn't be opened, so your bot can't see it.")
 })
 
 test("whoever adds a picture reads before sending that the model can’t see it", { tag: "@file.add" }, async ({ page, open }) => {

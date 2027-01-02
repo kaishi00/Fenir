@@ -1017,6 +1017,26 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.updates(changed("files"))
     await ana.ask("GET", "/v1/files")
   },
+  /** What Fenir can't read, and a picture that the app can't open and says so of with a copy of no bytes. */
+  "any-file": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), id = randomUUID(), picture = randomUUID(), bytes = Buffer.from("MZ\0\0\0 a program"), heic = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypheic"), Buffer.alloc(3000)])
+    await ana.ask("POST", "/v1/files", { id, name: "setup.exe", size: bytes.length })
+    await ana.updates(changed("files"))
+    await ana.ask("PUT", `/v1/files/${id}/bytes?at=0`, bytes)
+    await ana.updates(changed("files"), 2)
+    await ana.ask("GET", `/v1/files/${id}`)
+    await ana.ask("POST", `${one}/messages`, { id: randomUUID(), text: "say I can’t read it.", files: [id] })
+    await ana.updates(done)
+    await ana.ask("POST", "/v1/files", { id: picture, name: "IMG_1.HEIC", size: heic.length })
+    await ana.updates(changed("files"))
+    await ana.ask("PUT", `/v1/files/${picture}/bytes?at=0`, heic)
+    await ana.updates(changed("files"), 2)
+    await ana.ask("POST", "/v1/files", { id: randomUUID(), name: "IMG_1.HEIC", size: 0, smallOf: picture })
+    await ana.updates(changed("files"))
+    await ana.ask("GET", `/v1/files/${picture}`)
+    await ana.ask("POST", `${one}/messages`, { id: randomUUID(), text: "say I can’t see it.", files: [picture] })
+    await ana.updates(done)
+  },
   "files": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
     /** `news`: how often its state changes from its first byte on. */
@@ -1032,7 +1052,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     const send = async (text: string, ...files: string[]) => { await ana.ask("POST", `${one}/messages`, { id: randomUUID(), text, files }); await ana.updates(done) }
     await ana.ask("GET", "/v1/files")
     await send("say Sow them from the middle of May.", await add("garden.txt", Buffer.from("Sow the beans from the middle of May.\n".repeat(40)), 2))
-    await add("setup.exe", Buffer.from("MZ\0\0\0 a program"), 1)
+    await add("setup.exe", Buffer.from("MZ\0\0\0 a program"), 2)
     await send("", await add("Shopping list for the weekend and the days after it.md", Buffer.from("# Shopping\n\n- Milk\n- Bread\n"), 2))
     await ana.ask("GET", one)
     await ana.ask("GET", "/v1/files")

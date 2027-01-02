@@ -69,7 +69,8 @@ route("space-limit", "PUT", "/v1/space", (c) => {
     c.kept.setLargest(a, { ...bytes("file"), ...bytes("media") })
   }
   if (b.memory !== undefined) c.kept.setMemory(a, b.memory === null ? null : integer(b.memory, "memory"))
-  if (b.person !== undefined || (b.largest === undefined && b.memory === undefined)) c.kept.limit(a, id(b.person, "person"), b.limit === null ? null : integer(b.limit, "limit"))
+  if (b.whole !== undefined) c.kept.setWhole(a, typeof b.whole === "boolean" ? b.whole : bad("whole"))
+  if (b.person !== undefined || (b.largest === undefined && b.memory === undefined && b.whole === undefined)) c.kept.limit(a, id(b.person, "person"), b.limit === null ? null : integer(b.limit, "limit"))
   return c.kept.space(a)
 })
 

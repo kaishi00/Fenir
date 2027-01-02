@@ -49,6 +49,9 @@ async function partFrom(from: fs.promises.FileHandle, at: number, size: number, 
 /** How much smaller a part of a text gets before it is given up. */
 const smallest = 32
 
+/** What is missing, and what can be done about it. `what`: as a sentence that goes on with why. */
+export const leftOut = (what: string, { of }: TooMuch, memory: number | null): string => `${what}, because ${of === "room" ? "there is no space for its text on Fenir's computer" : reasons[of]}. The file itself is here and can be downloaded. ${of === "room" ? "To have all of it read, add it again once there is more space." : of === "ended" || of === "broke" || of === "time" ? "To have all of it read, add it again when the computer has less to do, or split it into smaller files." : `To have all of it read, split it into smaller files${of === "memory" && memory !== null && memory < mostMemory ? ", or have the owner of this Fenir allow more memory for reading and add it again" : ""}.`}`
+
 /** Puts it into `to`, for `linesOf`. `left`: what wasn't read, and what can be done about it. `memory`: how many bytes reading may take, null for as many as it needs. `room`: how many are free for its text. */
 export async function readFile(to: string, file: string, type: string, signal: AbortSignal, { memory, room, again, limits, parts = usual }: { memory: number | null; room: () => number; /** It is tried again later if the reader was ended, broke off or took too long, or there is no space for more text, from there on. */ again?: Place | undefined; limits?: Limits | undefined; parts?: Parts | undefined }): Promise<{ type: string; left?: string }> {
   const place = again ?? beginning(), { size } = await fs.promises.stat(file)
@@ -60,9 +63,8 @@ export async function readFile(to: string, file: string, type: string, signal: A
     return readInto(to, readers[reader]!, { file, ...from }, about, signal, limits ?? limitsFor(bytes, memory, room()), place.bytes)
   }
   const keep = () => { place.bytes = fs.statSync(to).size }
-  /** `what`: as a sentence that goes on with why. */
-  async function leave(what: string, { of }: TooMuch): Promise<string> {
-    const left = `${what}, because ${of === "room" ? "there is no space for its text on Fenir's computer" : reasons[of]}. The file itself is here and can be downloaded. ${of === "room" ? "To have all of it read, add it again once there is more space." : of === "ended" || of === "broke" || of === "time" ? "To have all of it read, add it again when the computer has less to do, or split it into smaller files." : `To have all of it read, split it into smaller files${of === "memory" && memory !== null && memory < mostMemory ? ", or have the owner of this Fenir allow more memory for reading and add it again" : ""}.`}`
+  async function leave(what: string, e: TooMuch): Promise<string> {
+    const left = leftOut(what, e, memory)
     await tidy()
     await fs.promises.appendFile(to, `${place.bytes ? "" : "{}"}\n${JSON.stringify({ text: `[${left}]` })}`, { mode: 0o600 })
     return left

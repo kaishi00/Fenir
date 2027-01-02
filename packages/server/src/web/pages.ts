@@ -77,8 +77,7 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
   const coming = new Map<string, Promise<{ type: string; bytes: Uint8Array }>>()
   async function fetched(a: Access, long: string, nr: number, address: string): Promise<{ type: string; bytes: Uint8Array }> {
     const { bytes } = await outside.open(address, new AbortController().signal, (t) => t === "" || t === "application/octet-stream" || isPicture(t), 30_000, mostPicture)
-    let type = ""
-    try { type = typeOf(bytes, false) } catch { /* something else */ }
+    const type = typeOf(bytes, false)
     if (!isPicture(type) || !harmless(type)) throw new Refused("This is no picture that can be shown.")
     const db = chats.open(a)
     if (!db.prepare("UPDATE page_pictures SET type = ?, bytes = ? WHERE long = ? AND nr = ?").run(type, bytes, long, nr).changes) throw new NotFound() // deleted meanwhile

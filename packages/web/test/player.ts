@@ -154,7 +154,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (where === "/v1/people" && !all.some((s) => what(s) === "GET /v1/people")) { const me = steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/me" && s.status === 200)?.answer as { person: string; name: string; role: string } | undefined; return { people: me ? [{ id: me.person, name: me.name, role: me.role }] : [] } }
     if (where === "/v1/away") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { way: null, key: "5e".repeat(32), relay: null, address: null, at: ["192.168.1.20:45203"], up: false, trouble: null, ready: true }
     if (where === "/v1/web") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { on: false, service: "parallel", limit: null, today: 0, month: 0, note: "Parallel gets what a bot searches for.", owner: { key: null, searxng: null, firecrawl: null, home: [], browsers: "auto", people: [] } }
-    if (where === "/v1/space") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { people: [], largest: { file: null, media: null }, memory: 4 * 2 ** 30 }
+    if (where === "/v1/space") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { people: [], largest: { file: null, media: null }, memory: 4 * 2 ** 30, whole: false }
     if (where === "/v1/skill-limits") return { files: 200, mb: 5, versions: 5 }
     if (where === "/v1/portion") return { memory: 50, processes: 1024, disk: 10, hours: null }
     if (where === "/v1/files") return steps.slice(0, told).filter(isAsked).findLast((s) => what(s) === "GET /v1/files")?.answer ?? { files: [], next: null }
@@ -173,7 +173,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
       // What held after the last change, or what comes next if the app asks sooner than the recorded one did.
       const next = steps.findIndex((s, i) => i > at && changes(s)), until = next < 0 ? steps.length : next
       const found = (steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === key && s.status !== 401) ?? all.find((s) => what(s) === key && s.status !== 401))
-      if (found) return found
+      if (found) return { ...found, answer: given(found.answer) }
       if (key === "GET /v1/devices") { // most recordings never ask
         const me = steps.filter(isAsked).findLast((s) => what(s) === "GET /v1/me" && s.status === 200)?.answer as { session: string } | undefined
         return { status: 200, answer: { devices: me ? [{ id: me.session, device: "Browser", created: 0, seen: 0 }] : [] } }

@@ -32,6 +32,11 @@ async function home(t: TestContext, o: Parameters<typeof app>[1] = {}) {
     const res = await fetch(`${a.base}/v1/files/${id}/bytes?at=${at}`, { method: "PUT", headers: { connection: "close", authorization: `Bearer ${d.secret}` }, body: bytes as string })
     return { status: res.status, body: await res.json() }
   }
+  /** What came of it is gone when more comes, as if the disk had lost it. */
+  const lose = async (id: string, d: Device = ana): Promise<void> => {
+    fs.rmSync(path.join(a.dir, "spaces", d.space, "files", a.db(d).prepare("SELECT disk FROM files WHERE id = ?").get(id)!.disk as string))
+    assert.match((await put(id, (await get(id, d)).has, "x", d)).body.error, /is gone/)
+  }
   const get = async (id: string, d: Device = ana): Promise<KeptFile> => parseFile((await a.ok(d, "GET", `/v1/files/${id}`)).file)
   const over = (id: string, d: Device = ana) => until("the file", async () => ["ready", "failed"].includes((await get(id, d)).state))
   /** Adds one, all at once. */
@@ -47,7 +52,7 @@ async function home(t: TestContext, o: Parameters<typeof app>[1] = {}) {
   const said = async (chat: string, d: Device = ana) => (await a.messages(d, chat)).filter((m): m is Extract<Message, { from: "person" }> => m.from === "person")
   const file = async (chat: string, d: Device = ana): Promise<AddedFile> => (await said(chat, d)).at(-1)!.files![0]!
   return {
-    a, ana, bot, begin, put, get, add, over, send, onDisk, said, file, open: (d: Device = ana, b: string = bot.id) => a.chat(d, b), forward: (ms: number) => { ahead += ms }, restart: async () => { await a.stop(); await a.start() },
+    a, ana, bot, begin, put, lose, get, add, over, send, onDisk, said, file, open: (d: Device = ana, b: string = bot.id) => a.chat(d, b), forward: (ms: number) => { ahead += ms }, restart: async () => { await a.stop(); await a.start() },
     /** What a model got with the last question. */
     got: () => a.ai.notes.at(-1)!.join("\n"),
   }
@@ -120,31 +125,61 @@ describe("adding", { tags: ["file.add"] }, () => {
     for (const f of h.onDisk()) assert.match(f, /^[0-9a-f-]{36}(\.text)?$/)
     assert.equal(fs.readdirSync(h.a.dir, { recursive: true }).length - before, 1 + 2 * Object.keys(names).length)
   })
-  test("too large, empty, more than was said, or nothing that Fenir can read: refused, and nothing stays", async (t) => {
+  test("too large, or more than was said: refused, and nothing stays", async (t) => {
     const h = await home(t), no = async (size: number) => (await h.a.call(h.ana, "POST", "/v1/files", { id: randomUUID(), name: "x", size })).body.error
     await h.a.ok(h.ana, "PUT", "/v1/space", { largest: limits })
     assert.match(await no(limits.media + 1), /up to 25 MB, and sound or video up to 500 MB/)
-    assert.match(await no(0), /empty/)
     const { id } = await h.begin("x.txt", 5)
     assert.match((await h.put(id, 0, "123456")).body.error, /more than/)
     assert.equal((await h.put(id, 0, "x".repeat(2 ** 20 + 1))).status, 400)
     await h.a.ok(h.ana, "DELETE", `/v1/files/${id}`)
+    assert.deepEqual(h.onDisk(), [])
+  })
+  test("an archive that was made to have no end gives its list, and the rest of it is read", { tags: ["file.archive"] }, async (t) => {
+    const h = await home(t), id = await h.add("all.zip", zipped([{ path: "a.txt", data: Buffer.from("Milk") }, { path: "long.txt", data: Buffer.alloc(40e6, "ab ") }, { path: "z.txt", data: Buffer.from("Eggs") }])), chat = await h.a.chat(h.ana)
+    assert.deepEqual([(await h.get(id)).state, (await h.get(id)).problem], ["ready", undefined])
+    await h.send(chat, "Look", [id])
+    await h.a.answered(h.ana, chat)
+    const notes = JSON.stringify(h.a.ai.notes.at(-1))
+    for (const x of [/long\.txt \([^)]+\): not read yet/, /Milk/, /Eggs/]) assert.match(notes, x)
+    assert.ok(notes.length < 5000)
+  })
+  test("the owner can have every archive read to the end", { tags: ["file.archive"] }, async (t) => {
+    const h = await home(t), ben = h.a.person("Ben"), bytes = zipped([{ path: "long.txt", data: Buffer.alloc(40e6, "ab ") }]), set = (d: Device, whole: unknown) => h.a.call(d, "PUT", "/v1/space", { whole }), list = (id: string) => fs.readFileSync(path.join(h.a.dir, "spaces", h.ana.space, "files", `${h.a.db(h.ana).prepare("SELECT disk FROM files WHERE id = ?").get(id)!.disk}.text`), "utf8").slice(0, 2000)
+    assert.match((await set(ben, true)).body.error, /Only the owner/)
+    assert.equal((await set(h.ana, "yes")).status, 400)
+    assert.equal(parseSpaces(await h.a.ok(ben, "GET", "/v1/space")).whole, false)
+    assert.match(list(await h.add("one.zip", bytes)), /Not all of it was read by itself[^]*not read yet/)
+    assert.equal(parseSpaces((await set(h.ana, true)).body).whole, true)
+    await h.a.ok(h.ana, "PUT", "/v1/space", { largest: { file: 2 ** 20 } }) // how large one may be that is added says nothing about what is in it
+    const whole = list(await h.add("two.zip", bytes))
+    assert.doesNotMatch(whole, /not read yet|Not all of it/)
+    assert.match(whole, /ab ab ab/)
+  })
+  test("any kind is kept and sent, and the bot hears what it is and why it can't read it", { tags: ["file.any"] }, async (t) => {
+    const h = await home(t)
     for (const bytes of [Buffer.from("\x7fELF\0\0"), Buffer.from("MZ\0\0\0")]) {
-      const f = await h.begin("notes.txt", bytes.length)
-      assert.match((await h.put(f.id, 0, bytes)).body.error, /can't read this kind of file.*work/)
-      assert.equal((await h.get(f.id)).state, "failed")
-      assert.match((await h.send(await h.open(), "Look", [f.id])).body.error, /can't be sent/)
+      const id = await h.add("notes.txt", bytes), f = await h.get(id), chat = await h.open()
+      assert.deepEqual([f.state, f.type, f.problem], ["ready", "application/octet-stream", "Fenir can't read this kind of file."])
+      assert.equal((await h.send(chat, "Look", [id])).status, 200)
+      await h.a.answered(h.ana, chat)
+      assert.match(h.got(), new RegExp(`"notes\\.txt", f-${"[0-9a-f]{8}"}, ${bytes.length} bytes\\. It came whole, but you can't read what is in it\\. Fenir can't read this kind of file\\.`))
+      assert.deepEqual(Buffer.from(await (await fetch(`${h.a.base}/v1/files/${id}/content`, { headers: { authorization: `Bearer ${h.ana.secret}` } })).arrayBuffer()), bytes)
+      h.a.ai.next.push({ name: "read", input: { what: "notes.txt" } })
+      await h.a.send(h.ana, chat, "Read it")
+      assert.match((await h.a.answered(h.ana, chat)).text, /\[Fenir can't read this kind of file\.\]/)
+      await h.a.ok(h.ana, "DELETE", `/v1/files/${id}`)
     }
     const late = Buffer.concat([Buffer.alloc(2 ** 20, "a"), Buffer.from([0, 1])]), f = await h.begin("x", late.length)
     await h.put(f.id, 0, late.subarray(0, 2 ** 20)); await h.put(f.id, 2 ** 20, late.subarray(2 ** 20))
     await h.over(f.id)
     assert.match((await h.get(f.id)).problem!, /can't read this kind/)
-    assert.match((await h.get(await h.add("all.zip", zipped([{ path: "a.txt", data: Buffer.from("a") }])))).problem!, /can't read this kind/)
-    const old = await h.begin("old.doc", 8)
-    assert.match((await h.put(old.id, 0, Buffer.from("d0cf11e0a1b11ae1", "hex"))).body.error, /old Word or Excel file.*\.docx/)
+    assert.match((await h.get(await h.add("old.doc", Buffer.from("d0cf11e0a1b11ae1", "hex")))).problem!, /old Word and Excel files.*\.docx/)
     assert.match((await h.get(await h.add("locked.pdf", fs.readFileSync(new URL("./files/password.pdf", import.meta.url))))).problem!, /has a password/)
     assert.match((await h.get(await h.add("blank.txt", " \n "))).problem!, /no text/)
-    assert.deepEqual(h.onDisk(), [])
+    const { id } = await h.begin("nothing.txt", 0)
+    await h.over(id)
+    assert.deepEqual([(await h.get(id)).state, (await h.get(id)).problem], ["ready", "This file is empty."])
   })
   test("one that stops coming is said to be on its device, and has failed after a day. One that was never sent goes after a day", async (t) => {
     const h = await home(t), chat = await h.open(), { id } = await h.begin("a.txt", 10), unsent = await h.add("b.txt", "Never sent")
@@ -226,6 +261,17 @@ describe("adding", { tags: ["file.add"] }, () => {
     await h.put(id, 2 ** 20, text.slice(2 ** 20))
     await until("what it waits for", async () => /no space left on Fenir's computer. It is read once/.test((await h.get(id)).problem ?? ""))
     assert.equal((await h.get(id)).state, "reading")
+    free = 1e12
+    await until("its text", async () => { h.forward(600_000); return (await h.get(id)).state !== "reading" })
+    const { state, problem } = await h.get(id)
+    assert.deepEqual([state, problem], ["ready", undefined])
+  })
+  test("an archive whose text needs more space than there is waits too, and names none of its files as too long", async (t) => {
+    let free = 1e9 + 1e6 // too little for one of them
+    const text = (word: string) => `${word}\n`.repeat(250_000), h = await home(t, { free: () => free })
+    const all = zipped(["Milk", "Eggs", "Well"].map((w) => ({ path: `${w}.txt`, data: Buffer.from(text(w)) }))), { id } = await h.begin("all.zip", all.length)
+    await h.put(id, 0, all)
+    await until("what it waits for", async () => /no space left on Fenir's computer. It is read once/.test((await h.get(id)).problem ?? ""))
     free = 1e12
     await until("its text", async () => { h.forward(600_000); return (await h.get(id)).state !== "reading" })
     const { state, problem } = await h.get(id)
@@ -333,7 +379,7 @@ describe("adding", { tags: ["file.add"] }, () => {
     assert.equal(typeOf(Buffer.from("\x01\x02\x03 ok"), false), "text/plain")
     assert.equal(is("\x01\x02 ok"), "text/plain")
     assert.deepEqual([is("%PDF-1.4"), is("PK\x03\x04")], ["application/pdf", "application/zip"])
-    for (const other of ["MZ\0\0\0 a program", "\x01\x02\x03\x04"]) assert.throws(() => is(other), /can't read this kind/)
+    for (const other of ["MZ\0\0\0 a program", "\x01\x02\x03\x04"]) assert.equal(is(other), "application/octet-stream")
   })
 })
 
@@ -422,10 +468,10 @@ describe("a message with files", { tags: ["file.add"] }, () => {
     await h.a.send(h.ana, h.chat, "Hurry")
     await new Promise((r) => setTimeout(r, 100))
     assert.equal(h.a.ai.asked.length, 0)
-    await h.put(h.id, 6, Buffer.from("\0\0\0\0\0\0"))
+    await h.lose(h.id)
     await h.a.answered(h.ana, h.chat)
     assert.deepEqual([(await h.said(h.chat))[0]!.files![0]!.state, h.a.ai.asked.length], ["failed", 1])
-    assert.match(h.got(), /"list\.txt": you didn't get it\. Fenir can't read this kind/)
+    assert.match(h.got(), /"list\.txt": you didn't get it\. What was here of this file is gone/)
   })
   test("it needs no words, gives the chat its name, and the same ID with other files is refused", async (t) => {
     const h = await home(t), chat = await h.open(), id = await h.add("Lease 2026.txt", "Three months of notice."), other = await h.add("b.txt", "B"), message = randomUUID()
@@ -891,15 +937,30 @@ describe("a picture", { tags: ["file.read"] }, () => {
     h.forward(day + minute)
     await until("it to go", async () => await there() === 404)
   })
-  test("a copy that is none is refused, and the picture says so", async (t) => {
+  test("a picture whose copy is none is there without one, and says so", async (t) => {
     const h = await gallery(t), begin = async () => { const { id } = await h.begin("a.heic", heic.length); await h.put(id, 0, heic); return id }
     for (const bad of [jpeg(1601, 10), heic, Buffer.from("text"), jpeg(10, 10).subarray(0, 25), jpeg(10, 10).subarray(0, -2), Buffer.from("a\0 that no kind begins with")]) {
       const id = await begin()
       await h.copy(id, bad)
       await h.over(id)
-      assert.match((await h.get(id)).problem!, /couldn't be read/)
+      assert.match((await h.get(id)).problem!, /couldn't be opened/)
+      assert.equal((await h.get(id)).state, "ready")
     }
-    assert.deepEqual([h.onDisk(), h.a.db(h.ana).prepare("SELECT DISTINCT state FROM files").all().map((f) => f.state)], [[], ["failed"]]) // the copies too, so no start reads them again
+    assert.deepEqual(h.a.db(h.ana).prepare("SELECT DISTINCT state FROM files WHERE small_of IS NOT NULL").all().map((f) => f.state), ["failed"]) // so no start reads them again
+    // An app that can't open it says so with a copy of nothing, before or after the picture itself. One that can may still bring one.
+    for (const first of [true, false]) {
+      const { id } = await h.begin("b.heic", heic.length), chat = await h.open()
+      if (first) await h.copy(id, Buffer.alloc(0))
+      await h.put(id, 0, heic)
+      if (!first) await h.copy(id, Buffer.alloc(0))
+      await h.over(id)
+      await h.send(chat, "Look", [id])
+      await h.a.answered(h.ana, chat)
+      assert.match(h.got(), /"b\.heic": a picture that you can't see\./)
+      await h.copy(id, jpeg(10, 10))
+      await until("its copy", async () => (await h.get(id)).problem === undefined)
+      assert.equal((await h.get(id)).state, "ready")
+    }
     // A file that is no picture has none, and loses nothing by it.
     const text = await h.add("a.txt", "Words"), late = randomUUID()
     assert.match((await h.copy(text, heic)).body.error, /Only a picture/)
@@ -1075,7 +1136,8 @@ describe("what goes", () => {
     for (const name of [randomUUID(), `${randomUUID()}.text`]) fs.writeFileSync(path.join(h.a.dir, "spaces", h.ana.space, "files", name), "left")
     // One that failed has none either, if they couldn't be deleted then.
     const { id } = await h.begin("b.bin", 4)
-    assert.equal((await h.put(id, 0, Buffer.from([0, 1, 2, 3]))).status, 409)
+    await h.put(id, 0, "ab")
+    await h.lose(id)
     const { disk } = h.a.db(h.ana).prepare("SELECT disk FROM files WHERE id = ?").get(id) as { disk: string }
     fs.writeFileSync(path.join(h.a.dir, "spaces", h.ana.space, "files", disk), "left")
     await h.restart()
@@ -1135,7 +1197,8 @@ describe("tasks and files", { tags: ["task.run", "file.add"] }, () => {
     await h.is(one, "done")
     assert.ok(h.a.ai.notes.some((n) => n.join().includes("This is all of it.\n\nMilk, eggs !")))
     assert.equal((await h.task(two)).state, "queued")
-    await h.put(four[1]!.id, 0, Buffer.from("\0".repeat(12)))
+    await h.put(four[1]!.id, 0, "Milk, ")
+    await h.lose(four[1]!.id)
     await h.is(two, "done")
     assert.match(h.a.ai.notes.flat().join("\n"), /"list\.txt": you didn't get it/)
   })
@@ -1177,7 +1240,8 @@ describe("sound and video", { tags: ["file.play"] }, () => {
     await h.a.answered(h.ana, chat)
     assert.match(h.got(), /"garden\.webm": a video\. You can't hear or watch it[^]*"note\.m4a": a sound recording\./)
     // One that broke off has nothing that says how to play it.
-    assert.match((await h.get(await h.add("half.mp4", media("clip.mp4").subarray(0, 60)))).problem!, /isn't whole/)
+    const half = await h.get(await h.add("half.mp4", media("clip.mp4").subarray(0, 60)))
+    assert.deepEqual([half.state, half.type, half.problem], ["ready", "application/octet-stream", "This recording isn't whole, so nothing can play it."])
   })
   test("another bot that it was given to says that it can't hear or watch it, and not that it isn't there", async (t) => {
     const h = await home(t), moss = h.a.bot(h.ana, "Moss").id, others = await h.open(h.ana, moss)

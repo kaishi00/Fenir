@@ -620,13 +620,29 @@
     "method": "PUT",
     "path": "/v1/files/file-2/bytes?at=0"
    },
-   "status": 409,
+   "status": 200,
    "answer": {
-    "error": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), sound, video, text, Markdown, tables as CSV, code and web pages work."
+    "file": {
+     "id": "file-2",
+     "name": "setup.exe",
+     "type": null,
+     "size": 15,
+     "has": 15,
+     "created": 1767604260000,
+     "state": "reading",
+     "chats": [],
+     "bots": []
+    }
    }
   },
   {
    "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    },
     {
      "update": {
       "kind": "changed",
@@ -645,12 +661,12 @@
     "file": {
      "id": "file-2",
      "name": "setup.exe",
-     "type": null,
+     "type": "application/octet-stream",
      "size": 15,
-     "has": 0,
+     "has": 15,
      "created": 1767604260000,
-     "state": "failed",
-     "problem": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), sound, video, text, Markdown, tables as CSV, code and web pages work.",
+     "state": "ready",
+     "problem": "Fenir can't read this kind of file.",
      "chats": [],
      "bots": []
     }
@@ -1075,12 +1091,12 @@
      {
       "id": "file-2",
       "name": "setup.exe",
-      "type": null,
+      "type": "application/octet-stream",
       "size": 15,
-      "has": 0,
+      "has": 15,
       "created": 1767604260000,
-      "state": "failed",
-      "problem": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), sound, video, text, Markdown, tables as CSV, code and web pages work.",
+      "state": "ready",
+      "problem": "Fenir can't read this kind of file.",
       "chats": [],
       "bots": []
      },
@@ -1148,11 +1164,12 @@
      "media": null
     },
     "memory": 4294967296,
+    "whole": false,
     "people": [
      {
       "person": "person-1",
       "name": "Ana",
-      "used": 1547,
+      "used": 1562,
       "limit": null
      }
     ]
@@ -1214,11 +1231,12 @@
      "media": null
     },
     "memory": 4294967296,
+    "whole": false,
     "people": [
      {
       "person": "person-1",
       "name": "Ana",
-      "used": 1547,
+      "used": 1562,
       "limit": 5000000000
      }
     ]
@@ -1251,11 +1269,12 @@
      "media": null
     },
     "memory": 4294967296,
+    "whole": false,
     "people": [
      {
       "person": "person-1",
       "name": "Ana",
-      "used": 1547,
+      "used": 1562,
       "limit": 5000000000
      }
     ]
@@ -1300,12 +1319,12 @@
      {
       "id": "file-2",
       "name": "setup.exe",
-      "type": null,
+      "type": "application/octet-stream",
       "size": 15,
-      "has": 0,
+      "has": 15,
       "created": 1767604260000,
-      "state": "failed",
-      "problem": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), sound, video, text, Markdown, tables as CSV, code and web pages work.",
+      "state": "ready",
+      "problem": "Fenir can't read this kind of file.",
       "chats": [],
       "bots": []
      },
@@ -1404,12 +1423,12 @@
      {
       "id": "file-2",
       "name": "setup.exe",
-      "type": null,
+      "type": "application/octet-stream",
       "size": 15,
-      "has": 0,
+      "has": 15,
       "created": 1767604260000,
-      "state": "failed",
-      "problem": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), sound, video, text, Markdown, tables as CSV, code and web pages work.",
+      "state": "ready",
+      "problem": "Fenir can't read this kind of file.",
       "chats": [],
       "bots": []
      },
@@ -1513,12 +1532,12 @@
      {
       "id": "file-2",
       "name": "setup.exe",
-      "type": null,
+      "type": "application/octet-stream",
       "size": 15,
-      "has": 0,
+      "has": 15,
       "created": 1767604260000,
-      "state": "failed",
-      "problem": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), sound, video, text, Markdown, tables as CSV, code and web pages work.",
+      "state": "ready",
+      "problem": "Fenir can't read this kind of file.",
       "chats": [],
       "bots": []
      },

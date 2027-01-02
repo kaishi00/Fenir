@@ -12,15 +12,17 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { Refused } from "../commands.ts"
 
 /** `address`: where it is from, for links that are written without the whole address. `charset`: what the site says it is, or the server found out. `library`: the address of the folder that it may load from. */
-export type About = { address?: string; charset?: string; library?: string; /** From which page on, and after how much it may stop and say where it goes on. */ page?: number; parts?: { ms: number; letters: number } }
+export type About = { address?: string; charset?: string; library?: string; /** From which page or file on, and after how much it may stop and say where it goes on. */ page?: number; parts?: { ms: number; letters: number }; archive?: Archive }
+/** For an archive. `most`: how many bytes what is read of it may have, unpacked. Null: any number. `only`: the path of the one file in it that is asked for. `failed`: those that took too much, by their place, and why. */
+export type Archive = { name: string; type: string; most: number | null; only?: string; failed?: Record<number, string> }
 /** One on a page: where it is, and what the page says it shows. In the text stands `[picture 1: …]` for the first. */
 export type Picture = { address: string; words: string }
 /** `links`: the addresses it leads to. `problem`: why it can't be read, for the person. `type`: what kind of file it turned out to be, where only its reader can tell. */
-export type Read = { type?: string; title?: string; problem?: string; texts: { text: string; page?: number }[]; links?: string[]; pictures?: Picture[]; /** The page where another go has to begin, if this one stopped before the end. */ next?: number }
+export type Read = { type?: string; title?: string; problem?: string; texts: { text: string; page?: number }[]; links?: string[]; pictures?: Picture[]; /** Where another go has to begin, if this one stopped before the end. */ next?: number }
 /** What a reader's file exports as `read`. */
 export type Reader = (bytes: Uint8Array<ArrayBuffer>, about: About) => Read | Promise<Read>
-/** The file that has `read`. `with`: another one that it loads. `library`: the folder of a library that it may load from. */
-export type Source = URL | { file: URL; with?: URL; library?: string }
+/** The file that has `read`. `with`: others that it loads. `library`: the folder of a library that it may load from. */
+export type Source = URL | { file: URL; with?: URL | URL[]; library?: string }
 export type Limits = { ms: number; megabytes: number; output: number }
 
 const limits: Limits = { ms: 60_000, megabytes: 512, output: 32 * 2 ** 20 }
@@ -55,7 +57,7 @@ const damaged = "It couldn't be read. It may be damaged."
 function parsed(line: string): unknown { try { return JSON.parse(line) } catch { throw new Refused(damaged) } }
 
 /** `reader`: it can load no other file. Stopping it ends the process. */
-export async function readApart(reader: Source, bytes: Uint8Array, about: About, signal: AbortSignal, o: Limits = limits): Promise<Read> {
+export async function readApart(reader: Source, bytes: Uint8Array | OnDisk, about: About, signal: AbortSignal, o: Limits = limits): Promise<Read> {
   const all: Buffer[] = []
   await run(reader, bytes, about, signal, o, (c) => { all.push(c) })
   const [head, ...texts] = Buffer.concat(all).toString().split("\n")
@@ -97,7 +99,7 @@ function run(from: Source, bytes: Uint8Array | OnDisk, about: About, signal: Abo
   const { promise, resolve, reject } = Promise.withResolvers<void>()
   if (signal.aborted) return Promise.reject(signal.reason)
   const code = fileURLToPath(inside), { file: reader, with: other, library }: Exclude<Source, URL> = from instanceof URL ? { file: from } : from
-  const child = spawn(process.execPath, ["--permission", "--allow-worker", ...[code, fileURLToPath(reader), ...(other ? [fileURLToPath(other)] : []), ...(library === undefined ? [] : [library])].map((f) => `--allow-fs-read=${f}`), "--disallow-code-generation-from-strings", code], { env: {}, stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
+  const child = spawn(process.execPath, ["--permission", "--allow-worker", ...[code, fileURLToPath(reader), ...[other ?? []].flat().map((f) => fileURLToPath(f)), ...(library === undefined ? [] : [library])].map((f) => `--allow-fs-read=${f}`), "--disallow-code-generation-from-strings", code], { env: {}, stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
   let size = 0, why: Error | undefined
   const source = "file" in bytes ? fs.createReadStream(bytes.file, bytes) : undefined
   const end = (e: Error) => { why ??= e; child.kill("SIGKILL") }

@@ -10,7 +10,7 @@ import { openEmpty, type Db } from "../storage.ts"
 import { fits } from "./pieces.ts"
 
 /** `bytes`: how much all that is found may take. */
-export type Asked = { long: string; words: string; bytes: number }
+export type Asked = { long: string; words: string; bytes: number; /** Only on these. */ pages?: number[] }
 export type Found = { at: number; heading: string | null; page: number | null; text: string }
 /** How many pieces it takes something from, and what is said around each, in bytes. */
 const mostPieces = 5, aroundEach = 250, leastOfEach = 400
@@ -48,12 +48,12 @@ export function ranked(pieces: Found[], words: string) {
   } catch (e) { index.close(); throw e }
 }
 
-export function find(db: Db, { long, words, bytes }: Asked): Found[] {
-  const pieces = db.prepare("SELECT at, heading, page, text FROM pieces WHERE long = ? ORDER BY at").all(long) as Found[], { found, places, close } = ranked(pieces, words)
+export function find(db: Db, { long, words, bytes, pages }: Asked): Found[] {
+  const pieces = db.prepare("SELECT at, heading, page, text FROM pieces WHERE long = ?1 AND (?2 IS NULL OR page IN (SELECT value FROM json_each(?2))) ORDER BY at").all({ 1: long, 2: pages ? JSON.stringify(pages) : null }) as Found[], by = new Map(pieces.map((p) => [p.at, p])), { found, places, close } = ranked(pieces, words)
   try {
     const some = found.slice(0, Math.max(1, Math.floor(bytes / (aroundEach + leastOfEach)))), each = Math.floor(bytes / some.length) - aroundEach
     return some.map((nr) => {
-      const p = pieces[nr - 1]!, size = Buffer.byteLength(p.text)
+      const p = by.get(nr)!, size = Buffer.byteLength(p.text)
       if (size <= each) return p
       const text = around(p.text, places(nr, p.text), Math.max(1, Math.floor(p.text.length * each / size) - 6))
       return { ...p, text: text.slice(0, fits(text, each)) }

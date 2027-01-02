@@ -1,0 +1,888 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1",
+      "created": 1767603720000,
+      "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+      "instructions": "",
+      "face": {
+       "shape": "wolf",
+       "color": null
+      },
+      "notices": true,
+      "web": true,
+      "browser": true,
+      "commands": "contained",
+      "administers": false
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 3,
+     "title": "",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767603900000,
+     "doing": "nothing",
+     "ended": null,
+     "read": 0,
+     "answered": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 3,
+       "title": "",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603900000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/files",
+    "body": {
+     "id": "file-1",
+     "name": "setup.exe",
+     "size": 15
+    }
+   },
+   "status": 200,
+   "answer": {
+    "file": {
+     "id": "file-1",
+     "name": "setup.exe",
+     "type": null,
+     "size": 15,
+     "has": 0,
+     "created": 1767603960000,
+     "state": "arriving",
+     "chats": [],
+     "bots": []
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/files/file-1/bytes?at=0"
+   },
+   "status": 200,
+   "answer": {
+    "file": {
+     "id": "file-1",
+     "name": "setup.exe",
+     "type": null,
+     "size": 15,
+     "has": 15,
+     "created": 1767603960000,
+     "state": "reading",
+     "chats": [],
+     "bots": []
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/files/file-1"
+   },
+   "status": 200,
+   "answer": {
+    "file": {
+     "id": "file-1",
+     "name": "setup.exe",
+     "type": "application/octet-stream",
+     "size": 15,
+     "has": 15,
+     "created": 1767603960000,
+     "state": "ready",
+     "problem": "Fenir can't read this kind of file.",
+     "chats": [],
+     "bots": []
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-1",
+     "text": "say I can’t read it.",
+     "files": [
+      "file-1"
+     ]
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-1",
+     "chat": "chat-2",
+     "n": 4,
+     "created": 1767604140000,
+     "text": "say I can’t read it.",
+     "from": "person",
+     "files": [
+      {
+       "id": "file-1",
+       "name": "setup.exe",
+       "type": "application/octet-stream",
+       "size": 15,
+       "state": "ready",
+       "problem": "Fenir can't read this kind of file."
+      }
+     ]
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    },
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-2",
+       "n": 4,
+       "created": 1767604140000,
+       "text": "say I can’t read it.",
+       "from": "person",
+       "files": [
+        {
+         "id": "file-1",
+         "name": "setup.exe",
+         "type": "application/octet-stream",
+         "size": 15,
+         "state": "ready",
+         "problem": "Fenir can't read this kind of file."
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 5,
+       "title": "say I can’t read it.",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604140000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-2",
+       "n": 6,
+       "created": 1767604140000,
+       "text": "say I can’t read it.",
+       "from": "person",
+       "files": [
+        {
+         "id": "file-1",
+         "name": "setup.exe",
+         "type": "application/octet-stream",
+         "size": 15,
+         "state": "ready",
+         "problem": "Fenir can't read this kind of file."
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 7,
+       "title": "say I can’t read it.",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604140000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 8,
+       "title": "say I can’t read it.",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604140000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 9,
+       "created": 1767604140001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 10,
+       "title": "say I can’t read it.",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604140000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 0,
+      "text": "I can"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 5,
+      "text": "’t re"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 10,
+      "text": "ad it"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 15,
+      "text": "."
+     }
+    },
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 11,
+       "title": "say I can’t read it.",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604140000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604140001
+      }
+     }
+    },
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 12,
+       "created": 1767604140001,
+       "text": "I can’t read it.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 4,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/files",
+    "body": {
+     "id": "file-2",
+     "name": "IMG_1.HEIC",
+     "size": 3012
+    }
+   },
+   "status": 200,
+   "answer": {
+    "file": {
+     "id": "file-2",
+     "name": "IMG_1.HEIC",
+     "type": null,
+     "size": 3012,
+     "has": 0,
+     "created": 1767604200000,
+     "state": "arriving",
+     "chats": [],
+     "bots": []
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/files/file-2/bytes?at=0"
+   },
+   "status": 200,
+   "answer": {
+    "file": {
+     "id": "file-2",
+     "name": "IMG_1.HEIC",
+     "type": null,
+     "size": 3012,
+     "has": 3012,
+     "created": 1767604200000,
+     "state": "reading",
+     "chats": [],
+     "bots": []
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/files",
+    "body": {
+     "id": "file-3",
+     "name": "IMG_1.HEIC",
+     "size": 0,
+     "smallOf": "file-2"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "file": {
+     "id": "file-3",
+     "name": "IMG_1.HEIC",
+     "type": null,
+     "size": 0,
+     "has": 0,
+     "created": 1767604320000,
+     "state": "failed",
+     "chats": [],
+     "bots": []
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/files/file-2"
+   },
+   "status": 200,
+   "answer": {
+    "file": {
+     "id": "file-2",
+     "name": "IMG_1.HEIC",
+     "type": "image/heic",
+     "size": 3012,
+     "has": 3012,
+     "created": 1767604200000,
+     "state": "ready",
+     "problem": "This picture couldn't be opened, so your bot can't see it.",
+     "chats": [],
+     "bots": []
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-3",
+     "text": "say I can’t see it.",
+     "files": [
+      "file-2"
+     ]
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-3",
+     "chat": "chat-2",
+     "n": 13,
+     "created": 1767604440000,
+     "text": "say I can’t see it.",
+     "from": "person",
+     "files": [
+      {
+       "id": "file-2",
+       "name": "IMG_1.HEIC",
+       "type": "image/heic",
+       "size": 3012,
+       "state": "ready",
+       "problem": "This picture couldn't be opened, so your bot can't see it."
+      }
+     ]
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "files"
+     }
+    },
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-2",
+       "n": 13,
+       "created": 1767604440000,
+       "text": "say I can’t see it.",
+       "from": "person",
+       "files": [
+        {
+         "id": "file-2",
+         "name": "IMG_1.HEIC",
+         "type": "image/heic",
+         "size": 3012,
+         "state": "ready",
+         "problem": "This picture couldn't be opened, so your bot can't see it."
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 15,
+       "title": "say I can’t read it.",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604440000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767604140001,
+       "answered": 1767604140001
+      }
+     }
+    },
+    {
+     "place": "place-14",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 16,
+       "created": 1767604440001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-15",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 17,
+       "title": "say I can’t read it.",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604440000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767604140001,
+       "answered": 1767604140001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 0,
+      "text": "I can"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 5,
+      "text": "’t se"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 10,
+      "text": "e it."
+     }
+    },
+    {
+     "place": "place-16",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 18,
+       "title": "say I can’t read it.",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604440000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604140001,
+       "answered": 1767604440001
+      }
+     }
+    },
+    {
+     "place": "place-17",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 19,
+       "created": 1767604440001,
+       "text": "I can’t see it.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 4,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -252,8 +252,8 @@ export const longestSide = 1600, largestCopy = 3 * 2 ** 20
 export type Space = { person: string; name: string; used: number; limit: number | null }
 /** How many bytes one file can have, and how many sound or a video, which is never less. Null: only the disk decides. */
 export type Largest = { file: number | null; media: number | null }
-/** `largest`: for everyone, as the owner says. `memory`: how many bytes of memory reading one may take, null for as many as it needs. */
-export type Spaces = { people: Space[]; largest: Largest; memory: number | null }
+/** `largest`: for everyone, as the owner says. `memory`: how many bytes of memory reading one may take, null for as many as it needs. `whole`: archives are read to the end, also those that look as if they had none. */
+export type Spaces = { people: Space[]; largest: Largest; memory: number | null; whole: boolean }
 /**
  * What Fenir did beside answering, for the person to see and take back. An app skips one it doesn't know.
  * `text`: null once it was forgotten. `count`: in how many places it was said. `until`: how long it can be undone, null once it can't.
@@ -541,7 +541,7 @@ const parseSheet = (x: unknown): MadeSheet => {
 }
 export const parseMadeText = (x: unknown): MadeText => { const m = object(x, "answer"); return { source: sourceOf(m.source), text: text(m.text, "text"), ...(m.sheets === undefined ? {} : { sheets: list(m.sheets, "sheets", parseSheet) }) } }
 export const parseFiles = (x: unknown): KeptFile[] => list(object(x, "answer").files, "files", parseFile)
-export const parseSpaces = (x: unknown): Spaces => { const s = object(x, "answer"), l = object(s.largest, "largest"); return { people: list(s.people, "people", parseSpace), largest: { file: l.file === null ? null : integer(l.file, "file"), media: l.media === null ? null : integer(l.media, "media") }, memory: s.memory === null ? null : integer(s.memory, "memory") } }
+export const parseSpaces = (x: unknown): Spaces => { const s = object(x, "answer"), l = object(s.largest, "largest"); return { people: list(s.people, "people", parseSpace), largest: { file: l.file === null ? null : integer(l.file, "file"), media: l.media === null ? null : integer(l.media, "media") }, memory: s.memory === null ? null : integer(s.memory, "memory"), whole: s.whole === true } }
 function parseSpace(y: unknown): Space {
   const p = object(y, "person")
   return { person: id(p.person, "person"), name: text(p.name, "name"), used: integer(p.used, "used"), limit: p.limit === null ? null : integer(p.limit, "limit") }

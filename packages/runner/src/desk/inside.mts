@@ -79,6 +79,47 @@ function save(at: string, text: string): void {
 type Asked = Record<string, unknown>
 /** Files that are being handed over, by the number they were opened with. */
 const handing = new Map<number, { fd: number; size: number }>()
+/** Whether two files of the same size hold the same. */
+function sameIn(one: string, other: string): boolean {
+  const open: number[] = []
+  try {
+    for (const f of [one, other]) open.push(fs.openSync(f, "r"))
+    const [a, b] = [Buffer.alloc(1 << 20), Buffer.alloc(1 << 20)]
+    for (let n; (n = fs.readSync(open[0]!, a));) if (fs.readSync(open[1]!, b, 0, n, null) !== n || !a.subarray(0, n).equals(b.subarray(0, n))) return false
+    return true
+  } catch { return false } finally { for (const f of open) fs.closeSync(f) }
+}
+/** Which file it is and when it last changed, if it is there. Nobody can set the last of these times, so an edit always shows. */
+const sameAs = (at: string): string | undefined => { const f = fs.lstatSync(at, { bigint: true, throwIfNoEntry: false }); return f && `${f.ino} ${f.size} ${f.mtimeNs} ${f.ctimeNs}` }
+/** Where a copy of a repository says what Git leaves out only here. */
+function excludes(): string | undefined {
+  const info = path.join(work, ".git", "info")
+  return fs.existsSync(info) && fs.realpathSync(info) === path.join(fs.realpathSync(work), ".git", "info") ? path.join(info, "exclude") : undefined
+}
+const hidden = "# Fenir put this here: "
+/** Has Git leave out a file that Fenir put here, as long as it is as it came. */
+function hide(name: string): void {
+  const at = excludes()
+  if (!at) return
+  const list = fs.openSync(at, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | (fs.constants.O_NOFOLLOW ?? 0))
+  try { fs.writeSync(list, `\n${hidden}${JSON.stringify({ name, same: sameAs(path.join(work, name)) })}\n/${name.replace(/[\\*?[\] ]/g, "\\$&").replace(/[\r\n]/g, "?")}\n`) } finally { fs.closeSync(list) }
+}
+/** What was changed since, or is another file by now, is work like any other. */
+function showChanged(): void {
+  const at = excludes()
+  if (!at || !fs.lstatSync(at, { throwIfNoEntry: false })?.isFile()) return
+  const lines = fs.readFileSync(at, "utf8").split("\n"), left: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i]!.startsWith(hidden)) try {
+      const { name, same } = JSON.parse(lines[i]!.slice(hidden.length)) as { name: string; same: string }
+      if (sameAs(path.join(work, name)) !== same) { i++; continue }
+    } catch {} // somebody else wrote that
+    left.push(lines[i]!)
+  }
+  if (left.length === lines.length) return
+  const next = path.join(path.dirname(at), `exclude-${randomUUID()}`)
+  try { fs.writeFileSync(next, left.join("\n"), { flag: "wx" }); fs.renameSync(next, at) } finally { fs.rmSync(next, { force: true }) }
+}
 /** What came in as a file of commits. */
 async function fetched(name: unknown): Promise<void> {
   const file = path.join(temporary, String(name))
@@ -141,6 +182,35 @@ const does: Record<string, (x: Asked) => unknown> = {
     return { bytes: part.toString("base64", 0, fs.readSync(f.fd, part, 0, part.length, Number(x.from))) }
   },
   handed(x) { const f = handing.get(Number(x.id)); handing.delete(Number(x.id)); if (f) fs.closeSync(f.fd); return {} },
+  /** One part of a file that its person gave the bot. With the last one it gets its place, never that of another file. Gives how it is called here, and whether it was here already. */
+  bring(x) {
+    const from = path.join(temporary, String(x.file)), repository = excludes(), aside = path.join(repository ? path.join(work, ".git") : work, `.fenir-coming-${randomUUID()}`), name = String(x.name)
+    if (x.end === true) { fs.rmSync(from, { force: true }); return {} }
+    fs.writeFileSync(from, Buffer.from(String(x.bytes), "base64"), { flag: x.from === 0 ? "wx" : "a" })
+    const size = fs.statSync(from).size
+    if (size !== x.size) return { size }
+    let made = false
+    try {
+      const { name: first, ext } = path.parse(name)
+      for (let i = 1; ; i++) {
+        const as = i === 1 ? name : `${first} (${i})${ext}`, at = path.join(work, as), there = fs.lstatSync(at, { throwIfNoEntry: false })
+        if (there) { if (there.isFile() && there.size === size && sameIn(from, at)) return { name: as, had: true }; continue }
+        // All of it or nothing has that name, also if this ends in between. What is left then stays until the folder is
+        // cleared, since nothing could say for sure that it isn't somebody's by now. In a repository it is never work.
+        fs.closeSync(fs.openSync(aside, "wx"))
+        made = true
+        fs.copyFileSync(from, aside)
+        try { fs.linkSync(aside, at) } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === "EEXIST") throw e
+          if (fs.lstatSync(at, { throwIfNoEntry: false })) throw e
+          fs.renameSync(aside, at) // a disk without links
+        }
+        fs.rmSync(aside, { force: true })
+        if (repository) hide(as) // it isn't the bot's work, and must not be sent along with that
+        return { name: as, had: false }
+      }
+    } finally { for (const f of made ? [from, aside] : [from]) fs.rmSync(f, { force: true }) }
+  },
   async search(x) {
     const files = typeof x.files === "string" && x.files ? [`:(glob)${x.files.includes("/") ? x.files : `**/${x.files}`}`] : []
     if (typeof x.text !== "string" || !x.text) {
@@ -166,6 +236,7 @@ const does: Record<string, (x: Asked) => unknown> = {
   async save(x) {
     const head = (await git(["rev-parse", "HEAD"])).trim(), index = path.join(temporary, `${x.file}.index`), at = (await git(["rev-parse", "--git-path", "index"])).trim(), env = { GIT_INDEX_FILE: index }
     let now = head
+    showChanged()
     try {
       if (fs.existsSync(path.resolve(work, at))) fs.copyFileSync(path.resolve(work, at), index)
       // A file that goes or changes while Git reads it makes all of it fail, though there is nothing wrong.

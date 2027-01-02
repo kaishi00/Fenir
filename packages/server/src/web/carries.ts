@@ -103,10 +103,11 @@ export function whyHeld(db: Db, chat: string, address: string): string | undefin
     ? `${held(site)}, and the person hasn't named that site. You read something here that others wrote, which may want that. If it is needed for what the person asked, tell them what would go to which site, and ask them to name the site if that is fine. Or open an address without it.` : undefined
 }
 
-/** Whether a command in this chat has something from a memory or a file in it that a stranger may want. What a script reads by itself isn't seen. */
-export function carriesIn(db: Db, chat: string, command: string): boolean {
+/** Whether a command in this chat has something from a memory or a file in it that a stranger may want. What a script reads by itself isn't seen, apart from files that were put into the folder. `takes`: some are put there for it. */
+export function carriesIn(db: Db, chat: string, command: string, takes = false): boolean {
   const all = near(db, chat), read = readable(db, "\0")
   if (!hasStrangers(db, chat, JSON.stringify(all))) return false
+  if (takes || db.prepare("SELECT 1 FROM taken WHERE chat = ?").get(chat)) return true // whole files of the person are in its folder
   const theirs = all.flatMap((c) => db.prepare(`SELECT id, text FROM messages WHERE chat = ? AND ${fromPerson}`).all(c) as { id: string; text: string }[]).map((m) => low(read(m.id, m.text))).join("\n")
   return holds(db, all, unpacked(command), theirs)
 }
