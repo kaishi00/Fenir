@@ -854,6 +854,65 @@ describe("a bot that needs its person", { tags: ["browser.waits"] }, () => {
     assert.ok(!(await a.messages(ana, chat)).some((m) => m.from === "fenir"))
   })
 
+  describe("when the server stops meanwhile, its answer leaves the browser to the person", { tags: ["chat.recover"] }, () => {
+    /** An answer that waits in `words`, after a restart. */
+    const stopped = async (t: TestContext, words: string) => {
+      const w = await waiting(t), { a, ana, chat, last, did } = w, yours = async () => (await last()).did?.some((d) => d.kind === "browsed" && d.yours) || (await last()).did?.some((d) => d.kind === "approval" && d.answer === "open")
+      await a.send(ana, chat, words)
+      await until("that it waits", yours)
+      const back = await w.again(), { id } = (await a.messages(ana, chat)).at(-1)!
+      await a.stop()
+      await a.start()
+      a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+      back()
+      await until("it to be known again", async () => (await last()).did?.some((d) => d.kind === "browsed" && d.yours))
+      const n = a.ai.asked.length, acts = did.length
+      await new Promise((r) => setTimeout(r, 400))
+      assert.deepEqual([(await last()).state, a.ai.asked.length, did.length, (await a.ok(ana, "GET", `/v1/chats/${chat}`)).chat.doing], ["writing", n, acts, "asks"], "nothing goes on while they have it")
+      return { ...w, id, ended: async () => { const m = await a.answered(ana, chat); assert.deepEqual([m.id, (await a.messages(ana, chat)).length], [id, 2], "it is the same answer"); return m } }
+    }
+    for (const [what, words] of [["a click", click], ["what it asked them to do", asks]] as const) test(`${what} waits until they give it back, also through another restart`, async (t) => {
+      const { a, ana, chat, give, heard, ended, last, again } = await stopped(t, words)
+      const back = await again()
+      await a.stop()
+      await a.start()
+      a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+      back()
+      const n = a.ai.asked.length
+      await new Promise((r) => setTimeout(r, 300))
+      assert.deepEqual([(await last()).state, a.ai.asked.length], ["writing", n])
+      await give()
+      await ended()
+      assert.match(heard().text, /^This wasn't done: .*given it back/)
+      assert.equal(a.db(ana).prepare("SELECT waits FROM chats WHERE id = ?").get(chat)!.waits, 0)
+      await give()
+      assert.equal((await a.messages(ana, chat)).length, 2, "once")
+    })
+    test("they can let it go on without the browser", async (t) => {
+      const { without, heard, ended } = await stopped(t, click)
+      assert.deepEqual(await without(), { went: true })
+      await ended()
+      assert.match(heard().text, /go on without it/)
+      assert.deepEqual(await without(), { went: false })
+    })
+    test("they can write something, stop it, or turn the browser off", async (t) => {
+      const one = await stopped(t, click)
+      await one.a.send(one.ana, one.chat, "say I see")
+      await until("its answer", async () => (await one.last()).text === "I see")
+      assert.ok(one.a.ai.asked.at(-1)!.messages.some((m) => "text" in m && /They may still have it/.test(m.text)))
+      await one.give()
+      await until("it to hear of that later", async () => (await one.a.messages(one.ana, one.chat)).some((m) => m.from === "fenir"))
+      const two = await stopped(t, click)
+      await two.a.ok(two.ana, "POST", `/v1/chats/${two.chat}/stop`, { message: two.id })
+      assert.equal((await two.ended()).state, "stopped")
+      await two.give()
+      const three = await stopped(t, click)
+      await three.a.ok(three.ana, "PATCH", `/v1/bots/${(await three.a.bots(three.ana))[0]!.id}`, { browser: false })
+      await three.ended()
+      for (const w of [two, three]) assert.equal((await w.a.messages(w.ana, w.chat)).length, 2)
+    })
+  })
+
   test("a question from before the server stopped doesn't keep a handback from it", async (t) => {
     const { a, ana, chat, give } = await waiting(t), db = a.db(ana)
     await a.send(ana, chat, "say Hello")

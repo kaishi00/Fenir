@@ -41,6 +41,7 @@ import type { Updates } from "./updates.ts"
 import { dropSteps, keepThought, type Thought } from "./steps.ts"
 import { addedTo, joined, turnsOf } from "./turns.ts"
 import { withSaid, type Lost } from "./kept/spoken.ts"
+import { endsWaiting, waitsForBrowser } from "./handback.ts"
 import { add, filesIn, goodFilesIn, hold, holdAll, known as knownWaiting, letGo, readyToSteer, take, takeBack, takeNext, takeSteers, waitingIn, type Kept as Waits } from "./waiting.ts"
 
 const saveEveryMs = 1000
@@ -129,7 +130,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     }
     const waited: { message: string; chat: string; forgot: number; began: number }[] = []
     for (const { id, chat, text, until, began } of db.prepare("SELECT id, chat, text, until, began FROM messages WHERE state = 'writing'").all() as { id: string; chat: string; text: string; until: number | null; began: number | null }[]) {
-      const often = began !== null && !tasks.is(db, chat) && until === null && !asksStill(db, id) && Number(db.prepare("UPDATE messages SET starts = iif(?, 0, starts + 1) WHERE id = ? RETURNING starts").get(Number(wroteMore(db, chat, id, text, began)), id)!.starts) > startsMost
+      const often = began !== null && !tasks.is(db, chat) && until === null && !asksStill(db, id) && !waitsForBrowser(db, id) && Number(db.prepare("UPDATE messages SET starts = iif(?, 0, starts + 1) WHERE id = ? RETURNING starts").get(Number(wroteMore(db, chat, id, text, began)), id)!.starts) > startsMost
       if (began !== null && !often && !tasks.is(db, chat)) {
         forgetMade(db, id)
         cutSteps(db, id)
@@ -156,7 +157,10 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   function cutSteps(db: Db, message: string): void {
     // One that only its tool could carry out was taken back as the server stopped, or nobody waits for it any more.
     const wasAsked = db.prepare("SELECT 1 FROM approvals WHERE message = ? AND later IS NULL AND (answer IS NULL OR (answer = 'withdrawn' AND at >= ?))")
+    const browser = waitsForBrowser(db, message)
+    if (browser) addDid(db, message, { kind: "browsed", id: message }) // says so, also if it had asked them for something there, which nobody can answer any more
     for (const p of db.prepare("SELECT nr, started FROM parts p WHERE message = ?1 AND call IS NOT NULL AND result IS NULL AND NOT EXISTS (SELECT 1 FROM approvals WHERE message = ?1 AND part = p.nr AND answer IS NULL AND later IS NOT NULL)").all({ 1: message }) as { nr: number; started: number | null }[]) {
+      if (browser && p.started !== null) continue // the person still has it
       const asked = p.started !== null && wasAsked.get(message, p.started) !== undefined
       const text = p.started === null ? "Fenir was restarted before this ran, so it did nothing. Call it again if you still need it."
         : asked ? "Fenir was restarted while this waited for the person's yes. That question is gone, and what it was about wasn't done. Ask again if it is still needed."
@@ -461,13 +465,14 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     // Only what it can take in ends the wait. It looks by itself too, since a model can also change with the chat's bot, or once a summary is there.
     r.pauses = true
     try {
-      for (let asks; !readyToSteer(db, chat).length && ((asks = asksStill(db, b.message)) || (until > now() && !elsewhere(a, chat, b) && !tasks.pause(db, chat, b.message, undefined)));) {
+      for (let asks; !readyToSteer(db, chat).length && ((asks = asksStill(db, b.message)) || ((waitsForBrowser(db, b.message) || (until > now() && !elsewhere(a, chat, b))) && !tasks.pause(db, chat, b.message, undefined)));) {
         r.news = new AbortController()
-        await pause(asks ? lookEveryMs : Math.min(until - now(), lookEveryMs), undefined, { signal: AbortSignal.any([signal, r.news.signal]) }).catch(() => signal.throwIfAborted())
+        await pause(asks || until <= now() ? lookEveryMs : Math.min(until - now(), lookEveryMs), undefined, { signal: AbortSignal.any([signal, r.news.signal]) }).catch(() => signal.throwIfAborted())
       }
     } finally { r.pauses = false }
     signal.throwIfAborted()
     transaction(db, () => {
+      endsWaiting(db, chat, "other")
       const chosen = elsewhere(a, chat, b)
       if (chosen) b.ref = chosen
       db.prepare("UPDATE messages SET n = ?, problem = NULL, until = NULL, account = ?, model = ? WHERE id = ?").run(nextN(db), b.ref.account, b.ref.model, b.message)
@@ -773,6 +778,13 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       let first: Begun
       try { first = transaction(db, () => begin(db, a, chat)) } catch (e) { if (!(e instanceof Refused)) throw e; refuse(db, a, chat, e.message); return }
       void answerAll(db, a, chat, first)
+    },
+    /** An answer that has waited for its browser since before the server stopped goes on, if there is one. */
+    handedBack(a, chat, how) {
+      const db = chats.open(a), r = running.get(key(a.space, chat))
+      if (!r?.pauses || !transaction(db, () => endsWaiting(db, chat, how))) return false
+      r.news.abort("said")
+      return true
     },
     halt: (a, chat) => halt(chats.open(a), a, chat),
     pick: (db, chat, message, ids) => skills?.pick(db, chat, message, ids),

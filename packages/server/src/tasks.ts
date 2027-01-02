@@ -85,7 +85,7 @@ const waitsFor: Record<"model" | "stopped-twice", string> = {
 
 export function openTasks(server: Server, chats: Chats, now: () => number = Date.now, changed: (person: string) => void = () => {}, there: (a: Access, model: Choice) => boolean = () => true, contextOf: (a: Access, chat: string) => number | null = () => null) {
   /** Set once there is something that answers. */
-  let answers: { heard(a: Access, chat: string): void; wake(a: Access, chat: string): void; halt(a: Access, chat: string): void; pick(db: Db, chat: string, message: string, skills: string[]): void } | undefined, closed = false
+  let answers: { heard(a: Access, chat: string): void; handedBack(a: Access, chat: string, how: "given" | "without"): boolean; wake(a: Access, chat: string): void; halt(a: Access, chat: string): void; pick(db: Db, chat: string, message: string, skills: string[]): void } | undefined, closed = false
   /** By space, for the next one that goes on by itself. */
   const timers = new Map<string, NodeJS.Timeout>()
   /** Whose doing it is what changes now. */
@@ -632,6 +632,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     gaveBack(a: Access, chat: string, waited: () => boolean): void {
       const db = chats.open(a)
       if (!db.prepare("SELECT 1 FROM chats WHERE id = ? AND waits = 1").get(chat) || waited()) return
+      if (answers?.handedBack(a, chat, "given")) return
       const goes = transaction(db, () => {
         if (!db.prepare("UPDATE chats SET waits = 0 WHERE id = ? AND waits = 1").run(chat).changes) return false
         const t = rowOf(db, chat)
@@ -644,6 +645,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       chats.saved(a.space)
       next(a)
     },
+    /** The person lets an answer go on without its browser, which has waited for that since before the server stopped. False if none does. */
+    withoutBrowser: (a: Access, chat: string): boolean => answers?.handedBack(a, chat, "without") ?? false,
     /** Whether it was stopped, so that only the person can have it go on: they write to it, or ask for exactly that somewhere else. */
     isHeld: (a: Access, chat: string): boolean => isHeld(find(a, chat)),
     /** Since when, if it is. */

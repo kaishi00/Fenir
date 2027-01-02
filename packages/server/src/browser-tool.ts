@@ -8,6 +8,7 @@ import { addDid, type Chats } from "./chats.ts"
 import type { Kept } from "./kept/store.ts"
 import { Refused } from "./commands.ts"
 import { bothMay, useOf, whoseRights } from "./handing.ts"
+import { waitsForBrowser } from "./handback.ts"
 import { codeOf, short } from "./long/store.ts"
 import { OutcomeUnknown } from "./runner-asks.ts"
 import { transaction, type Access, type Db } from "./storage.ts"
@@ -82,7 +83,7 @@ async function askPair(chats: Chats, ask: AskPerson, a: Access, chat: string, si
 export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take" | "give" | "hold" | "there" | "takeOver" | "handBack">, kept: () => Pick<Kept, "got" | "forPage">, ask: AskPerson, places: Pick<Tasks, "holds" | "placeFor">): Tool {
   /** The answers that wait for a browser, because as many run already as may, or for the person who has it. */
   const waiting = new Map<string, Waits>()
-  chats.showsDid("browsed", (_, message) => ({ kind: "browsed", ...(waiting.get(message) === "turn" ? { queued: true } : waiting.has(message) ? { yours: true } : {}) }))
+  chats.showsDid("browsed", (a, message) => ({ kind: "browsed", ...(waiting.get(message) === "turn" ? { queued: true } : waiting.has(message) || waitsForBrowser(chats.open(a), message) ? { yours: true } : {}) }))
   /** Puts what the page offered below the answer, and says of each what became of it. */
   async function keep(a: Access, chat: string, files: NonNullable<Done["files"]>, signal: AbortSignal): Promise<string[]> {
     const all: string[] = []
