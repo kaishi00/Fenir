@@ -84,6 +84,18 @@ describe("a file that is too much for one go", { tags: ["file.read"] }, () => {
     assert.ok(text.startsWith(had))
     assert.equal(text.match(type === "text/plain" ? /The well is checked in spring\./g : /One|Two|Three/g)!.length, type === "text/plain" ? 90 : 3)
   })
+  test("all the space there is can be used, also after a go that failed", async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-tight-")), file = path.join(dir, "x"), to = path.join(dir, "x.text"), again = beginning(), text = "The well is checked in spring.\n".repeat(3000)
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+    fs.writeFileSync(file, text)
+    let disk = 60_000
+    const room = () => disk - fs.readdirSync(dir).filter((f) => f !== "x").reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0), go = () => readFile(to, file, "text/plain", new AbortController().signal, { memory: null, room, again })
+    await assert.rejects(go(), (e) => isTooMuch(e) && e.of === "room")
+    assert.equal(room(), disk) // nothing of it is left
+    disk = 120_000 // less than twice what it takes
+    assert.deepEqual(await go(), { type: "text/plain" })
+    assert.equal([...linesOf(to)].map((x) => x.text).join(""), text)
+  })
   test("more memory is offered only where that helps", async (t) => {
     const bytes = pdf([page("One")]), limits: Limits = { ms: 60_000, megabytes: 50, output: 2 ** 25 }
     assert.match((await read(t, bytes, "application/pdf", { limits, memory: 1 })).left!, /too much memory.*allow more memory for reading/)

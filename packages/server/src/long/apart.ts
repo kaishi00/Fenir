@@ -28,9 +28,9 @@ const limits: Limits = { ms: 60_000, megabytes: 512, output: 32 * 2 ** 20 }
 export const firstMemory = (): number => Math.max(limits.megabytes * 2 ** 20, Math.floor(os.totalmem() / 4))
 /** What the rest of the computer, and Fenir itself, needs stays. Without that the system ends programs by itself, and a file that is too much could never be told from a short shortage. */
 export const mostMemory = Math.floor(os.totalmem() * 0.75)
-/** For a person's file with this many bytes. `memory`: how many bytes of that it may take, null for `mostMemory`. `room`: how many are free for its text, which is there twice for a moment. Its time only ends one that hangs, which would hold up other files. */
+/** For a person's file with this many bytes. `memory`: how many bytes of that it may take, null for `mostMemory`. `room`: how many its text may have on the disk. Its time only ends one that hangs, which would hold up other files. */
 export const limitsFor = (size: number, memory: number | null, room: number): Limits => ({
-  ms: Math.max(10 * limits.ms, size / (25 * 2 ** 20) * limits.ms), output: Math.max(room / 2, 0), megabytes: Math.min(memory ?? Infinity, mostMemory) / 2 ** 20,
+  ms: Math.max(10 * limits.ms, size / (25 * 2 ** 20) * limits.ms), output: Math.max(room, 0), megabytes: Math.min(memory ?? Infinity, mostMemory) / 2 ** 20,
 })
 const inside = new URL("./inside.ts", import.meta.url)
 /** How it ends when it took too much memory, and when its text is longer than one process can give. */
