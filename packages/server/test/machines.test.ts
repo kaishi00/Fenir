@@ -225,7 +225,10 @@ describe("other machines", { skip }, () => {
       h.m.cut(true)
       await h.use({ command: tally(h.tally), machine: "nas" })
       await until("it to wait", async () => /nas is out of reach\. It begins there/.test((await h.cards("command")).at(-1)?.why ?? ""))
-      return last()
+      const c = await last()
+      assert.equal(c.began, undefined, "it doesn't run yet")
+      assert.ok(!("timeoutMs" in JSON.parse(h.a.db(h.ana).prepare("SELECT command FROM commands WHERE id = ?").get(c.id)!.command as string)), "and nothing will end it for its length")
+      return c
     }
     // Its watcher is lost, and the person stops it before the next one is there.
     const first = await waits()

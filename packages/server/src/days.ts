@@ -21,3 +21,6 @@ export const dayIn = timesAs("en-CA", { year: "numeric", month: "2-digit", day: 
 const long = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", year: "numeric", month: "long", day: "numeric" })
 /** Such as Wednesday, December 30, 2026. */
 export const inWords = (day: string): string => long.format(Date.parse(day))
+
+/** How long something took, in the largest unit that says enough. */
+export const span = (ms: number): string => { const m = Math.max(1, Math.round(ms / 60_000)), [n, unit] = m < 120 ? [m, "minute"] : m < 48 * 60 ? [Math.round(m / 60), "hour"] : [Math.round(m / 1440), "day"]; return `${n} ${unit}${n === 1 ? "" : "s"}` }
