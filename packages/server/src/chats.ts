@@ -13,7 +13,7 @@ import { readable } from "./memory/readable.ts"
 import { filesWith } from "./kept/rows.ts"
 import { inUse } from "./reader/summaries.ts"
 import { requestsOf, usedByTask } from "./tokens.ts"
-import { begun, settle } from "./together.ts"
+import { begun, blockedBy, settle, topicOf } from "./together.ts"
 import { waitingIn } from "./waiting.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 import { stepsOf, works } from "./steps.ts"
@@ -65,14 +65,15 @@ export function titleFor(db: Db, task: string | null, title: string): string {
 }
 /**
  * The person has read what was answered up to a message, or all of it. Whether that is news. Only answers that ended
- * count: nobody has read the end of one that is still being written, also when they wrote something after it.
+ * count: nobody has read the end of one that is still being written, also when they wrote something after it. What came
+ * after that one began waits for its end too, or the answer would count as read with it.
  */
-/** What Fenir says to the person counts too, such as what came of a task. What it says to a bot doesn't. */
-const isNews = "((sender = 'model' AND state <> 'writing') OR (sender = 'fenir' AND wakes = 0))"
+/** What Fenir says to the person counts too, such as that a task needs them. What it says to a bot doesn't, and neither does what the bot will tell them itself. */
+const isNews = "((sender = 'model' AND state <> 'writing') OR (sender = 'fenir' AND wakes = 0 AND card ->> 'then' IS NULL))"
 /** In SQL, for the chat whose ID is `chat`: 1 if it has news that the person hasn't read. */
 export const isUnread = (chat: string) => `EXISTS (SELECT 1 FROM messages JOIN chats ch ON ch.id = messages.chat WHERE messages.chat = ${chat} AND ${isNews} AND messages.created > ch.read)`
 export const readTo = (db: Db, chat: string, created: number = Number.MAX_SAFE_INTEGER): boolean =>
-  db.prepare(`UPDATE chats SET read = r.upto FROM (SELECT max(created) AS upto FROM messages WHERE chat = ?1 AND ${isNews} AND created <= ?2) r WHERE id = ?1 AND r.upto > read`).run({ 1: chat, 2: created }).changes > 0
+  db.prepare(`UPDATE chats SET read = r.upto FROM (SELECT max(created) AS upto FROM messages WHERE chat = ?1 AND ${isNews} AND created <= ?2 AND created < coalesce((SELECT min(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND state = 'writing'), created + 1)) r WHERE id = ?1 AND r.upto > read`).run({ 1: chat, 2: created }).changes > 0
 /** Later than every other message of its chat, also when the clock was set back. */
 export const nextTime = (db: Db, chat: string, now: number): number => Math.max(now, Number(db.prepare("SELECT max(created) AS last FROM messages WHERE chat = ?").get(chat)!.last ?? 0) + 1)
 /** Whether the last thing in the chat is something that the bot has to answer: what the person said, or what Fenir tells the bot. What Fenir tells the person isn't. `firm`: only what it would be woken for. */
@@ -80,11 +81,11 @@ export const owed = (db: Db, chat: string, firm = false): boolean => {
   const last = db.prepare("SELECT sender FROM messages WHERE chat = ? AND (sender <> 'fenir' OR wakes = 1 OR wakes = ?) ORDER BY created DESC LIMIT 1").get(chat, firm ? 1 : 2)
   return last !== undefined && last.sender !== "model"
 }
-/** Something that Fenir itself says in a chat. In the caller's transaction. `wakes`: it is there for the bot to answer. 2: it counts only while a task goes on, and wakes nothing. 3: it is about finished work, and the bot that began that hears of it. `outside`: it can hold what strangers wrote. */
+/** Something that Fenir itself says in a chat. In the caller's transaction. `wakes`: it is there for the bot to answer. 2: it counts only while a task goes on, and wakes nothing. 3: it is about finished work, and the bot that began that hears of it. `outside`: it can hold what strangers wrote. With the card is saved which answer was still written then. */
 export function fenirSays(db: Db, chat: string, card: object, o: { now: number; text?: string; wakes?: boolean | 2 | 3; outside?: boolean | 2 }): { id: string; created: number } {
-  const id = randomUUID(), created = nextTime(db, chat, o.now)
+  const id = randomUUID(), created = nextTime(db, chat, o.now), during = db.prepare("SELECT id FROM messages WHERE chat = ? AND sender = 'model' AND state = 'writing' ORDER BY created DESC LIMIT 1").get(chat)?.id
   touch(db, chat)
-  db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, card, wakes, outside, zone) VALUES (?, ?, ?, ?, ?, 'fenir', ?, ?, ?, ?)").run(id, chat, nextN(db), created, o.text ?? "", JSON.stringify(card), Number(o.wakes ?? false), Number(o.outside ?? false), zoneNow(db))
+  db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, card, wakes, outside, zone) VALUES (?, ?, ?, ?, ?, 'fenir', ?, ?, ?, ?)").run(id, chat, nextN(db), created, o.text ?? "", JSON.stringify({ ...card, during }), Number(o.wakes ?? false), Number(o.outside ?? false), zoneNow(db))
   const { task, from } = card as { task?: string | null; from?: string }
   if (o.text && (task ?? from)) nameTo(db, (task ?? from)!, chat, o.text)
   return { id, created }
@@ -152,6 +153,11 @@ export function openChats(server: Server, now: () => number = Date.now) {
     const giver = worksFor(db, chat)?.giver
     return giver ? { giver, allowed: db.prepare("SELECT DISTINCT h.of FROM exceptions_used u JOIN exceptions h ON h.id = u.exception WHERE u.chat = ? ORDER BY h.of").all(chat).map((r) => r.of as Exception["of"]) } : {}
   }
+  /** Of one that is blocked. */
+  function needsOf(db: Db, chat: string): Pick<Task, "needs" | "can"> {
+    const open = blockedBy(db, chat).filter((b) => b.state !== "done")
+    return { needs: open.flatMap((b) => b.task ?? []), ...(open.length ? {} : { can: true }) }
+  }
   /** Its goal is what models may read of it. */
   function taskOf(db: Db, chat: string, from: string): Task {
     const t = db.prepare("SELECT state, why, until, most, ended, together AS \"group\" FROM tasks WHERE chat = ?").get(chat) as unknown as Omit<Task, "from" | "goal" | "used" | "last" | "waits" | "code">
@@ -159,7 +165,8 @@ export function openChats(server: Server, now: () => number = Date.now) {
     const m = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat)
     const last = m ? lastWords(db, m.id as string, m.text as string).trim() : "", expects = db.prepare("SELECT what FROM event_waits WHERE chat = ? AND over IS NULL ORDER BY nr").all(chat).map((w) => w.what as string)
     const code = db.prepare("SELECT c.repository, coalesce(r.name, c.name) AS name, c.branch FROM copies c LEFT JOIN repositories r ON r.id = c.repository WHERE c.chat = ?").get(chat) as unknown as Task["code"]
-    return { from, goal: goalOf(db, chat), ...t, most: t.most || null, used: usedByTask(db, chat), last: [...last.slice(0, 400)].slice(0, 200).join(""), waits: db.prepare("SELECT of FROM waits WHERE chat = ? AND over IS NULL ORDER BY nr").all(chat).map((w) => w.of as string), ...(t.why === "others" && begun(db, chat) ? { begun: true } : {}), ...run, ...handedBy(db, chat), ...(code ? { code } : {}), ...(expects.length ? { expects } : {}) }
+    const topic = t.group === null ? undefined : topicOf(db, t.group)
+    return { from, goal: goalOf(db, chat), ...t, ...(topic === undefined ? {} : { topic }), most: t.most || null, used: usedByTask(db, chat), last: [...last.slice(0, 400)].slice(0, 200).join(""), waits: db.prepare("SELECT of FROM waits WHERE chat = ? AND over IS NULL ORDER BY nr").all(chat).map((w) => w.of as string), ...(t.why === "others" && begun(db, chat) ? { begun: true } : {}), ...(t.why === "before" ? needsOf(db, chat) : {}), ...run, ...handedBy(db, chat), ...(code ? { code } : {}), ...(expects.length ? { expects } : {}) }
   }
   const clock = now // `now` in there is what it does now
   const chatOf = (a: Access, r: ChatRow, answered = answers(open(a)), summary = summaries(open(a))): Chat => { const now = doing(a, r.id), last = answered(r.id), waiting = waitingIn(open(a), r.id, clock); return {
@@ -176,8 +183,8 @@ export function openChats(server: Server, now: () => number = Date.now) {
       return { ...all, from: "person", ...(files.length ? { files } : {}), ...(picked.length ? { skills: picked.map((p) => ({ ...p })) } : {}) }
     }
     if (r.sender === "fenir") {
-      const card = JSON.parse(r.card!) as Card
-      return { ...all, from: "fenir", card, ...did, ...cards.get(card.kind)?.(a, card as never, all.text) }
+      const { during, ...card } = JSON.parse(r.card!) as Card & { during?: string }
+      return { ...all, from: "fenir", card, ...did, ...cards.get(card.kind)?.(a, card as never, all.text), ...(during === undefined ? {} : { during }) }
     }
     const work = works(open(a))(r, writing?.thinking)
     return {

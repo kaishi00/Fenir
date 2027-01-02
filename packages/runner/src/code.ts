@@ -228,24 +228,23 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
 
   /** `branch`: what is to be merged for it, if that isn't what its name says. */
   type Begun = { chat: string | null; files: string[]; branch?: string }
-  /** What a new copy begins with: what those tasks did, in this order, on the newest state. What doesn't go together with those before it is left out, and `files` says where. `newest`: whether it needs that state. */
+  /** What a new copy begins with: what those tasks did, in this order, and the newest state, also if that moved on since they began. What doesn't go together with what came before it is left out, and `files` says where. A helper is on what its task had, and on nothing that its task doesn't know of. `newest`: whether it needs that state, since something came in there. Otherwise it goes on from what those did also where that can't be had, and hears it. */
   async function begins(space: string, r: Repository, at: string, tip: string, all: Other[], how: Signal): Promise<{ now: string; from: Begun[]; there: { branch: string; now: string }[]; newest: boolean }> {
     const from: Begun[] = [], there: { branch: string; now: string }[] = []
     let now: string | undefined, came = false
     for (const o of all) {
       const its = o.at ?? (await save(space, r, o.chat, how))?.now
       if (!its || await has(at, its, how) === undefined) continue
-      if (its === o.in || await inside(at, its, tip, how)) { came = true; continue }
+      if (its === o.in || await inside(at, its, tip, how)) { came = true; continue } // it is there with the newest state
       there.push({ branch: o.branch, now: its })
       const both = now === undefined ? { to: its } : await together(at, now, its, `Take in ${o.branch}`, how)
       if ("to" in both) now = both.to
       from.push({ chat: o.chat, files: "to" in both ? [] : both.files })
     }
     if (now === undefined) return { now: tip, from, there, newest: true }
-    // What came in is only there with the newest state.
-    const both = came ? await together(at, now, tip, `Take in ${r.base}`, how) : { to: now }
+    const helps = all.some((o) => o.at !== undefined), both = !helps ? await together(at, now, tip, `Take in ${r.base}`, how) : { to: now }
     if ("files" in both) from.push({ chat: null, files: both.files })
-    return { now: "to" in both ? both.to : now, from, there, newest: came }
+    return { now: "to" in both ? both.to : now, from, there, newest: came && !helps }
   }
 
   /** What the folder's address has, where that doesn't go together with what the folder has. */

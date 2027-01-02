@@ -178,6 +178,11 @@
 .keys dt { flex: 1 1 12rem; }
 .keys dd { display: flex; gap: 5px; margin: 0; }
 .keys kbd { display: grid; place-items: center; min-width: 30px; height: 28px; padding: 0 8px; border-radius: calc(7px * var(--k)); background: var(--raised-more); font-family: inherit; font-size: 0.875rem; font-weight: 500; line-height: 1; }
+.pairs { display: grid; gap: 20px; }
+.pairs h2 { margin-bottom: 4px; }
+.pairs li { min-height: 44px; }
+.pairs li > div { min-width: 0; overflow-wrap: anywhere; }
+.pairs .text-button { flex: none; }
 
 .ways { display: grid; gap: 4px; margin: 0 -10px; isolation: isolate; }
 .ways li { display: grid; gap: 6px; }
