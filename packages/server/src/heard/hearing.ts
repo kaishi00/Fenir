@@ -143,7 +143,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   const by = o.hears ?? hears, opener = o.opens ?? opens, dir = path.join(server.dir, "hearing"), stop = new AbortController()
   const busy = new Map<Job, Promise<void>>()
   /** The sounds that are being made for models that hear, by their recording. Nothing waits for one but an answer of such a model. */
-  const copies = new Map<string, Promise<void>>(), making = new Map<string, Set<Promise<unknown>>>()
+  const copies = new Map<string, Promise<void>>(), making = new Map<string, Set<Promise<unknown>>>(), /** Those that failed and are tried again later. */ rests = new Set<string>()
   const keeps = () => JSON.parse(server.setting("hearing keeps", () => String(usualKeeps))) as number | null, owns = (person: string): void => { if (server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change this.") }
   const on = () => server.setting("hearing", () => (o.first ? "on" : "off")) === "on"
   const sounds = () => on() && server.setting("hearing sounds", () => "on") === "on"
@@ -175,30 +175,44 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
     for (const j of jobs) if (!j.bad) j.after = 0 // what was missing may be here now
   }
   /** Whether a part of it failed because of the recording. Else it is tried again. */
-  const isBroken = (job: Job, e: unknown): boolean => !passes(e) && (o.free ?? freeMemory)() >= roomy && ++job.bad >= broken
+  const isBroken = (job: { bad: number }, e: unknown): boolean => !passes(e) && (o.free ?? freeMemory)() >= roomy && ++job.bad >= broken
   /** What was made of a recording is kept until it is saved. That it couldn't be says nothing about the recording. */
   const unsaved = (e: unknown): unknown => e instanceof Refused ? e : new Passes(`What was made of it isn't saved: ${whatFailed(e)}`)
   const saves = (f: () => void): void => { try { f() } catch (e) { throw unsaved(e) } }
   const sleep = (ms: number, signal: AbortSignal): Promise<unknown> => pause(ms, undefined, { ref: false, signal }).catch(() => {})
   /** The sound for models that hear. Without it they have the words, so nothing fails with it. */
-  async function copied(copy: NonNullable<Job["copy"]>, from: string, all: AbortSignal, person: string, before?: Promise<void>): Promise<void> {
+  async function copied(copy: NonNullable<Job["copy"]>, from: string, all: AbortSignal, of: Job, before?: Promise<void>): Promise<void> {
     await before // of the same one, which is heard anew
-    try {
-      const mine = making.getOrInsertComputed(person, () => new Set())
-      // One for each person, and more as there is memory that no recording waits for. It takes no turn from those: words come first.
+    const mine = making.getOrInsertComputed(of.person, () => new Set()), fails = { bad: 0 }
+    let seconds: number | undefined
+    /** One for each person, and more as there is memory that no recording waits for. It takes no turn from those: words come first. */
+    const free = async () => {
       for (;;) {
         all.throwIfAborted()
         const least = keeps()
-        if (!mine.size || least === null) break
-        if (Date.now() - Math.max(more, extra) >= showsMs && !jobs.some((j) => j.after <= Date.now()) && (o.free ?? freeMemory)() >= least * 1e6) { extra = Date.now(); break }
+        if (!mine.size || least === null) return
+        if (Date.now() - Math.max(more, extra) >= showsMs && !jobs.some((j) => j.after <= Date.now()) && (o.free ?? freeMemory)() >= least * 1e6) { extra = Date.now(); return }
         const over = new AbortController()
         await Promise.race([...mine, sleep(showsMs, AbortSignal.any([all, over.signal]))]).finally(() => over.abort())
       }
-      const made = opener.copy(fs.realpathSync(dir), from, path.join(path.dirname(from), path.basename(copy.to)), all, 0, alongMost + 1), ends = made.catch(() => {}).then(() => { mine.delete(ends) })
-      mine.add(ends)
-      const seconds = await made
-      if (seconds) copy.took(seconds)
-    } catch (e) { if (!all.aborted) console.error(`A recording has no sound for models: ${whatFailed(e)}`) }
+    }
+    for (let tries = 0; ; tries++) try {
+      if (seconds === undefined) {
+        await free()
+        const made = opener.copy(fs.realpathSync(dir), from, path.join(path.dirname(from), path.basename(copy.to)), all, 0, alongMost + 1), ends = made.catch(() => {}).then(() => { mine.delete(ends) })
+        mine.add(ends)
+        seconds = await made
+      }
+      if (seconds) saves(() => copy.took(seconds!))
+      return
+    } catch (e) {
+      if (all.aborted || !fs.existsSync(from)) return // it was deleted
+      if ((e instanceof Refused && !passes(e)) || isBroken(fails, e)) return console.error(`A recording has no sound for models: ${whatFailed(e)}`)
+      // What can pass is tried again, later each time. No answer waits for that.
+      rests.add(of.from)
+      await sleep(Math.min((o.againMs ?? 30_000) * 2 ** tries, hour * 1000), all)
+      rests.delete(of.from)
+    }
   }
   /** The next hour of it. True: that was the end. */
   async function part(job: Job, all: AbortSignal): Promise<boolean> {
@@ -221,7 +235,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       await have(needs)
       const total = long === true ? (size < (hour - 1) * second ? start + size / second : undefined) : Math.max(long, start + size / second) // of some nobody knows before their end
       if (job.copy && !start && total !== undefined && total <= alongMost) { // beside the hearing, since somebody may wait for what they just spoke
-        const mine = copied(job.copy, at, all, job.person, copies.get(job.from)).finally(() => { if (copies.get(job.from) === mine) copies.delete(job.from) })
+        const mine = copied(job.copy, at, all, job, copies.get(job.from)).finally(() => { if (copies.get(job.from) === mine) copies.delete(job.from) })
         copies.set(job.from, mine)
       }
       job.copy = undefined
@@ -306,7 +320,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
     },
     /** Until the sound of these recordings is there, if it is being made. It takes a second for each three minutes. After a while their words go alone. */
     copying(from: string[]): Promise<unknown> | undefined {
-      const all = from.flatMap((f) => copies.get(f) ?? []), over = new AbortController()
+      const all = from.flatMap((f) => (rests.has(f) ? [] : copies.get(f) ?? [])), over = new AbortController()
       return all.length ? Promise.race([Promise.all(all), (o.wait ?? sleep)(10_000, over.signal)]).finally(() => over.abort()) : undefined
     },
     /** Whether models that hear get the sound of recordings too. */

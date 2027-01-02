@@ -626,6 +626,20 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     const { m } = await h.say("Call me back.")
     assert.deepEqual([m.state, h.heard(), /Call me back/.test(h.got()), h.has()], ["done", [], true, true])
   })
+  test("a sound that fails for a while, or can't be saved then, is tried again, and no answer waits for that", async (t) => {
+    const h = await listening(t, [], { againMs: 1, wait: () => new Promise(() => {}) }), { copy } = h.e.o.opens!, full = Object.assign(new Error("no space left"), { code: "ENOSPC" })
+    let fails = 5, made = 0
+    t.mock.method(h.e.o.opens!, "copy", async (...x: Parameters<typeof copy>) => { if (fails-- > 0) throw full; made++; return copy(...x) })
+    const row = () => h.db().prepare("SELECT 1 FROM sounds").get()
+    h.db().exec("CREATE TRIGGER full BEFORE INSERT ON sounds BEGIN SELECT RAISE(ABORT, 'full'); END")
+    assert.equal((await h.say("Call me back.")).m.state, "done")
+    await until("its sound", () => made === 1)
+    h.db().exec("DROP TRIGGER full")
+    await until("that it is saved", () => row() !== undefined)
+    assert.equal(made, 1)
+    await h.ask("How do they sound?")
+    assert.equal(h.heard().length, 1)
+  })
 })
 
 describe("a voice message", { tags: ["chat.voice"] }, () => {
