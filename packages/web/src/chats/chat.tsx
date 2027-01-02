@@ -25,6 +25,7 @@ import { resize } from "../frame/panels.ts"
 import { firstWord, letGo, sentAt } from "./send.ts"
 import { dayOf, sameDay, timeOf } from "./when.ts"
 import { lastTold } from "./work.tsx"
+import { rectOf } from "../look/size.ts"
 
 const step = 50
 /** Where someone was reading: that message, so far from the top. `top`: the first one that was drawn, `last`: the newest. `fresh`: whether there was something new that they hadn't seen. */
@@ -117,7 +118,7 @@ export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
 }
 
 /** What Fenir says in between answers nothing. These are there for the bot, and are answered as a person is, so nothing before them can be asked again. */
-const forBot = (card: Card | null) => card !== null && card.kind !== "reminder" && card.kind !== "task" && card.kind !== "limit"
+const forBot = (card: Card | null) => card !== null && card.kind !== "reminder" && card.kind !== "followed" && card.kind !== "task" && card.kind !== "limit" && card.kind !== "found" && card.kind !== "long"
 
 function Gone({ id, unsent, bot, beside }: { id: string; beside: boolean; unsent: Unsent[]; bot: string | undefined }) {
   const from = pathOf({ id: "chat", chat: id }), text = [...unsent.map((u) => u.text), draft(from)].filter((t) => t.trim()).join("\n\n")
@@ -162,10 +163,10 @@ function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: str
   const remember = () => {
     const s = scroller()
     if (!s) return
-    const top = s.getBoundingClientRect().top, rows = s.getElementsByClassName("row")
+    const top = rectOf(s).top, rows = s.getElementsByClassName("row")
     let low = 0, high = rows.length - 1
-    while (low < high) { const mid = (low + high) >> 1; if (rows[mid]!.getBoundingClientRect().bottom > top) high = mid; else low = mid + 1 }
-    const row = rows[low] as HTMLElement | undefined, r = row && { row, y: row.getBoundingClientRect().top - top }
+    while (low < high) { const mid = (low + high) >> 1; if (rectOf(rows[mid]!).bottom > top) high = mid; else low = mid + 1 }
+    const row = rows[low] as HTMLElement | undefined, r = row && { row, y: rectOf(row).top - top }
     reading.current = r
     keepSpot({ id: "chat", chat: id }, !end.current && r?.row.dataset.row ? { row: r.row.dataset.row, y: r.y, top: first.current, last: was.current?.last, fresh: isFresh.current } satisfies Spot : undefined)
   }
@@ -181,7 +182,7 @@ function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: str
       const by = s.scrollTop - top, soon = before?.wide === f.clientWidth && performance.now() < moves.current
       glide(f, soon && by > 0 ? Math.min(by, s.clientHeight * 0.6) : 0, soon && walker && walker === before.walker ? Math.max(0, y - before.y) : 0)
     }
-    else if (r?.row.isConnected) { const off = r.row.getBoundingClientRect().top - s.getBoundingClientRect().top - r.y; if (Math.abs(off) > 0.5) s.scrollTop += off }
+    else if (r?.row.isConnected) { const off = rectOf(r.row).top - rectOf(s).top - r.y; if (Math.abs(off) > 0.5) s.scrollTop += off }
   }
   useLayoutEffect(() => {
     const s = scroller(), before = was.current?.id === id ? was.current : undefined
@@ -204,8 +205,8 @@ function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: str
     const s = scroller(), row = goal === undefined ? null : s?.querySelector<HTMLElement>(`[data-row="${CSS.escape(goal)}"]`)
     if (!s || !row) return
     end.current = false
-    s.scrollTop += row.getBoundingClientRect().top - s.getBoundingClientRect().top - Math.min(120, s.clientHeight / 4)
-    reading.current = { row, y: row.getBoundingClientRect().top - s.getBoundingClientRect().top }
+    s.scrollTop += rectOf(row).top - rectOf(s).top - Math.min(120, s.clientHeight / 4)
+    reading.current = { row, y: rectOf(row).top - rectOf(s).top }
     row.tabIndex = -1
     row.focus({ preventScroll: true })
     move(row, [{ background: "var(--raised-more)" }, { background: "transparent" }], 1600)

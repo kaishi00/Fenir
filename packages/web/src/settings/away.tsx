@@ -1,0 +1,101 @@
+// How phones reach Fenir from outside the home. The owner chooses, and everyone sees what was chosen.
+import { object, parseAway, type HowReached } from "@fenir/protocol"
+import { useRef, useState } from "react"
+import { Field, Submit } from "../gate/fields.tsx"
+import type { Me } from "../me.ts"
+import { useGlide } from "../motion.ts"
+import { ask } from "../server.ts"
+import { unfolds, useSend } from "./adder.tsx"
+import { put, refresh, useList } from "./lists.ts"
+import { say } from "../words.ts"
+import { Said } from "./settings.tsx"
+
+type Way = NonNullable<HowReached["way"]>
+const ways = (): Record<Way, { name: string; what: string }> => ({
+  fenir: { name: say("Automatic", "how phones reach Fenir"), what: say("Phones find your Fenir from anywhere, encrypted from end to end. Where they can’t reach it straight, Fenir’s own relay passes on what it can’t read.") },
+  relay: { name: say("A relay of your own"), what: say("The same, with a relay that you run on a small server on the internet.") },
+  straight: { name: say("Without a relay"), what: say("Nothing in between. Your router has to let phones in, and in some networks that never works.") },
+  address: { name: say("Tailscale or an address of your own"), what: say("You take care of the way here. With Tailscale, a private network, every device needs its app.") },
+  home: { name: say("Only at home"), what: say("Phones reach Fenir only in your own network.") },
+})
+/** For the list of the settings. */
+export const shortly = (a: HowReached): string => ({ fenir: say("Automatic", "how phones reach Fenir"), relay: say("Your relay"), straight: say("Without a relay"), address: say("Your address", "how phones reach Fenir"), home: say("Only at home") })[a.way ?? "home"]
+/** What has to be typed for a way. */
+const typed = () => ({
+  relay: { label: say("The relay’s address"), placeholder: "https://relay.example.com", done: say("The relay’s address is saved.") },
+  address: { label: say("Fenir’s address"), placeholder: "https://fenir.example.com", done: say("Fenir’s address is saved.") },
+})
+const needs = (w: Way | undefined): w is "relay" | "address" => w === "relay" || w === "address"
+
+async function change(body: { way: Way; relay?: string; address?: string }): Promise<void> {
+  try { const now = parseAway(object(await ask("PUT", "/v1/away", body), "answer")); put("away", () => now) } catch (e) { refresh("away"); throw e }
+}
+
+export function AwayPage({ me }: { me: Me }) {
+  const a = useList("away")
+  if (!a) return <section className="part"><p className="muted" role="status">{say("Loading how phones reach Fenir")}</p></section>
+  const now = ways()[a.way ?? "home"]
+  if (me.role !== "owner") return <section className="part"><p><b>{now.name}</b></p><p className="muted">{now.what}</p><p className="muted">{say("Whoever looks after this Fenir can change it.")}</p><Now of={a} /></section>
+  return <Ways of={a} />
+}
+
+/** How it goes at the moment. */
+function Now({ of: a }: { of: HowReached }) {
+  if (a.trouble && a.way !== "address") return <p className="small broken">{say("On this computer, phones reach Fenir only at an address of your own.")}</p>
+  if (!a.relay) return null
+  const at = URL.parse(a.relay)?.host ?? a.relay
+  return a.up ? <p className="small muted">{say("Connected to {at}.", { at })}</p> : <p className="small broken">{say("Fenir isn’t connected to {at} yet. Until it is, phones may not reach it from outside.", { at })}</p>
+}
+
+function Ways({ of: a }: { of: HowReached }) {
+  const group = useRef<HTMLUListElement>(null), [open, setOpen] = useState<Way>(), opened = useRef(open), [to, setTo] = useState<Way>(), [said, setSaid] = useState("")
+  const { busy, problem, setProblem, send } = useSend(() => change({ way: next.current! }), () => { setOpen(undefined); setSaid(next.current === "home" ? say("Phones reach Fenir only at home now.") : say("That’s how phones reach Fenir now.")) }), next = useRef<Way>(undefined)
+  opened.current = open
+  useGlide(group)
+  const texts = ways(), all = (Object.keys(texts) as Way[]), chosen = a.way ?? undefined, first = open ?? chosen ?? all.find((w) => w !== "fenir" || a.ready)
+  function choose(w: Way): void {
+    if (busy) return
+    setSaid("")
+    setProblem("")
+    if (w === "fenir" && !a.ready) return
+    if (needs(w)) return setOpen(w)
+    setOpen(undefined)
+    if (w === chosen) return
+    next.current = w
+    setTo(w)
+    send()
+  }
+  // The arrow keys only move here, since each of these changes who can reach Fenir.
+  const key = (e: React.KeyboardEvent) => {
+    const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0, radios = [...group.current!.querySelectorAll<HTMLElement>('[role="radio"]')], at = radios.indexOf(document.activeElement as HTMLElement)
+    if (!step || at < 0) return
+    e.preventDefault()
+    radios[(at + step + radios.length) % radios.length]!.focus()
+  }
+  const back = (w: Way) => requestAnimationFrame(() => group.current?.querySelector<HTMLElement>(`[data-way="${w}"]`)?.focus())
+  return <section className="part">
+    <p className="muted">{a.way === null ? say("How phones reach Fenir when they aren’t at home. Until you choose, they reach it only in your own network.") : say("How phones reach Fenir when they aren’t at home.")}</p>
+    {!chosen && <Now of={a} />}
+    <ul className="ways" role="radiogroup" aria-label={say("How phones reach Fenir")} ref={group} onKeyDown={key}>
+      {all.map((w) => { const off = w === "fenir" && !a.ready; return <li key={w} role="none">
+        <button type="button" className="pick" role="radio" data-way={w} aria-checked={w === chosen} aria-disabled={off || busy} tabIndex={w === first ? 0 : -1} {...(w === chosen ? { "data-chosen": "" } : {})} onClick={() => choose(w)}>
+          <b>{texts[w].name}</b>{busy && to === w && <span className="small">{say("Saving", "what Fenir is doing")}</span>}<span className="small muted">{off ? say("This comes with Fenir’s own relay, which isn’t there yet.") : texts[w].what}</span>
+        </button>
+        {w === chosen && <Now of={a} />}
+        {needs(w) && (open === w ? <Address way={w} now={w === chosen ? a[w] : null} onDone={() => { if (opened.current !== w) return; setOpen(undefined); setSaid(typed()[w].done); back(w) }} onClose={() => { setOpen(undefined); back(w) }} />
+          : w === chosen && a[w] && <p className="small">{a[w]} <button type="button" className="text-button" onClick={() => choose(w)}>{say("Change the address")}</button></p>)}
+      </li> })}
+    </ul>
+    <p className="problem" role="alert">{problem}</p>
+    <Said>{said}</Said>
+  </section>
+}
+
+function Address({ way, now, onDone, onClose }: { way: "relay" | "address"; now: string | null; onDone: () => void; onClose: () => void }) {
+  const [at, setAt] = useState(now ?? ""), input = useRef<HTMLInputElement>(null), { label, placeholder } = typed()[way], { busy, problem, send } = useSend(() => change({ way, [way]: at.trim() }), onDone)
+  return <form className="unfolds" ref={unfolds} onSubmit={(e) => { if (at.trim()) send(e); else { e.preventDefault(); input.current?.focus() } }}>
+    <Field label={label} ref={input} value={at} onChange={setAt} type="text" inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={placeholder} />
+    <p className="problem" role="alert">{problem}</p>
+    <Submit busy={busy ? say("Saving", "what Fenir is doing") : undefined} beside={!busy && <button type="button" className="text-button" onClick={onClose}>{say("Cancel", "a button")}</button>}>{say("Use it")}</Submit>
+  </form>
+}

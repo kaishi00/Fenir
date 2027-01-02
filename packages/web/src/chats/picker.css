@@ -71,7 +71,7 @@
 .one:hover .level i, .one[data-chosen] .level i { background: color-mix(in oklab, var(--muted) 45%, transparent); }
 .level i[data-on], .one .level i[data-on] { background: var(--turn-2); }
 
-@media (max-width: 760px) {
+:where([data-phone]) {
   .menu.picker { width: 100%; }
   .pin { width: 44px; height: 44px; }
   .tune .text-button { min-height: 44px; margin: -8px 0; }
@@ -80,7 +80,7 @@
   .slide:has(> .drop) .drop > .pick { top: 44px; }
 }
 /* Too low for the first part to stay, as on a phone on its side. */
-@media (max-height: 560px) {
+:where([data-low]) {
   .menu.picker { overflow: auto; }
   .menu.picker { display: block; }
   .models-in { flex: none; overflow: visible; }

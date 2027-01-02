@@ -17,6 +17,7 @@ import { useWait } from "./wait.ts"
 import { lift } from "./fly.ts"
 import { rich, say } from "../words.ts"
 import { Adder } from "../settings/adder.tsx"
+import { room } from "../look/size.ts"
 
 /** What a code is for, as the server says it. */
 type Invited = { code: string; name: string; by?: string }
@@ -154,7 +155,7 @@ export function Gate({ now }: { now: Getting }) {
   </main>
 }
 
-const markWidth = () => Math.round(onPhone() ? Math.min(300, innerWidth * 0.74) : Math.min(innerHeight <= 700 ? 400 : 520, innerWidth * 0.44))
+const markWidth = () => Math.round(onPhone() ? Math.min(300, room().width * 0.74) : Math.min(room().height <= 700 ? 400 : 520, room().width * 0.44))
 function BigMark({ thinks, lit }: { thinks: boolean; lit: readonly [number, number] }) {
   const width = useSyncExternalStore((f) => { addEventListener("resize", f); return () => removeEventListener("resize", f) }, markWidth)
   return <Mark sign={thinks ? "think" : "idle"} veil width={width} height={Math.round(width * 0.667)} lit={lit} />

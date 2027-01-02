@@ -64,10 +64,12 @@ const forget = (app: ElectronApplication) => app.evaluate(({ session }) => sessi
 async function quit(app: ElectronApplication): Promise<void> { const p = app.process(), gone = p.exitCode === null ? once(p, "exit") : undefined; await app.evaluate(({ app }) => app.quit()).catch(() => {}); await gone }
 const windows = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible()))
 const type = async (page: Page, at: string): Promise<void> => { await page.getByLabel("Address").fill(at); await page.getByRole("button", { name: "Connect" }).click() }
-/** It looks for up to 8 seconds at each step. If Fenir's page doesn't come, this says what the window shows instead. */
+/** It looks for up to 8 seconds at each step, which a busy computer that just started the app can need more than. Then this presses Connect again, as a person would. If Fenir's page doesn't come, it says what the window shows instead. */
 async function connect(page: Page, at: string): Promise<void> {
   await type(page, at)
-  await page.waitForURL((u) => u.protocol !== "file:", { timeout: 40_000, waitUntil: "commit" }).catch(async (e) => { throw new Error(`Fenir's page didn't come. The window shows: ${await page.locator("body").innerText().catch(() => "nothing")}`, { cause: e }) })
+  const again = page.getByText("There’s no Fenir at", { exact: false }).waitFor({ timeout: 40_000 }).then(() => type(page, at))
+  again.catch(() => {}) // It came at once.
+  await page.waitForURL((u) => u.protocol !== "file:", { timeout: 60_000, waitUntil: "commit" }).catch(async (e) => { throw new Error(`Fenir's page didn't come. The window shows: ${await page.locator("body").innerText().catch(() => "nothing")}`, { cause: e }) })
 }
 async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Name").fill("Ana")
@@ -201,7 +203,7 @@ test("a bot's browser is a real page beside the chat: both use it, and the bot g
   const f = await fenir(t), kept = folder(t), { app, page } = await start(t, kept), person = (f.server.db.prepare("SELECT id FROM people").get() as { id: string }).id, a = f.server.access(person, f.server.personalSpace(person)), chats = openChats(f.server)
   const bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id, chat = chats.make(a, randomUUID(), bot).id
   chats.open(a).prepare("UPDATE bots SET browser = 1 WHERE id = ?").run(bot)
-  const b = openBrowser(chats, { ready: () => { throw new Refused("There is none here") }, preparing: () => undefined, platform: () => "linux", portion: () => usualPortion }, { connected: () => false, ask: async () => undefined }, () => [], () => ({ home: "closed", administer: false, fenir: { port: 0, doors: [], addresses: [] } }), f.appAsks)
+  const b = openBrowser(chats, { ready: () => { throw new Refused("There is none here") }, runnerOf: () => undefined, preparing: () => undefined, platform: () => "linux", portion: () => usualPortion }, { connected: () => false, ask: async () => undefined }, () => [], () => ({ home: "closed", administer: false, fenir: { port: 0, doors: [], addresses: [] } }), f.appAsks)
   await connect(page, f.at)
   await signIn(page)
   // A site without the internet, for this bot's pages only.

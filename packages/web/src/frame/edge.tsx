@@ -6,6 +6,7 @@ import { forward, say } from "../words.ts"
 import { useName } from "./named.tsx"
 import { aboutLeast, aboutMost, chatLeast, dragPanel, dragTo, narrowest, openList, panels, type Panels, resize, sized, strip, turnList, useAboutWidth, useListWidth, widest } from "./panels.ts"
 import { share, work } from "./tabs.ts"
+import { pointOf } from "../look/size.ts"
 
 const useMost = (f: () => number) => useSyncExternalStore((on) => { addEventListener("resize", on); return () => removeEventListener("resize", on) }, f)
 type Way = {
@@ -51,14 +52,15 @@ function Edge({ name, className, start, width, least, most, says, grows, to, dro
   const down = (e: PointerEvent<HTMLElement>) => {
     if (e.button || drag.current) return // another finger changes nothing
     e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { pointer: e.pointerId, x: e.clientX, width, was: panels.get(), moved: false }
+    drag.current = { pointer: e.pointerId, x: pointOf(e).x, width, was: panels.get(), moved: false }
     document.body.classList.add("dragging")
   }
   const move = (e: PointerEvent) => {
     const d = drag.current
     if (d?.pointer !== e.pointerId) return
-    if (Math.abs(e.clientX - d.x) > 2) d.moved = true
-    if (d.moved) to(d.width + (e.clientX - d.x) * grows * forward(), d.was)
+    const { x } = pointOf(e)
+    if (Math.abs(x - d.x) > 2) d.moved = true
+    if (d.moved) to(d.width + (x - d.x) * grows * forward(), d.was)
   }
   const up = (e: PointerEvent) => {
     const d = drag.current

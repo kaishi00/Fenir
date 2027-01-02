@@ -18,8 +18,13 @@ import { doInBrowser } from "./browser-asks.ts"
 import { takeShare } from "./share.ts"
 
 const main = fileURLToPath(import.meta.resolve("@fenir/browser/main"))
-/** How many browsers run at once for everyone who shares this computer. One with a small page takes about 350 MB. */
-const most = 2
+/** What a browser with a small page takes. */
+const oneTakes = 350 << 20
+const memory = () => Math.min(os.totalmem(), process.constrainedMemory() || Infinity)
+/** How many browsers run at once unless the owner says so: those that fit into a quarter of the memory. */
+export const usualMost = (bytes = memory()): number => Math.max(2, Math.floor(bytes / 4 / oneTakes))
+/** Whether one more fits now, and something stays for everything else. */
+const fits = () => process.availableMemory() > oneTakes + Math.max(512 << 20, memory() / 20)
 type WayOut = net.Server & { closeAllConnections(): void } & Partial<Pick<Filter, "again">>
 /** How far a bot's browser may go, as the server said last. */
 type Far = Reach & { fenir: Fenir; /** Of two from one run of the server, the later one counts, whichever arrives first. */ run: string; at: number }
@@ -30,11 +35,14 @@ function parseFar(x: unknown): Far {
 }
 type One = { ways: Map<string, { far: Far; filter: WayOut }>; outside: string;  browsers: JoinedBrowsers; child: ChildProcess; portion: Portion; open: number; used: number; end(): void; gone: Promise<unknown> }
 
-/** `answerMs`: how long one has to say whether it can end, so that one that hangs holds nobody up. `restMs`: how long nobody may have used a browser before it is stopped for someone else's: longer than a bot thinks between two steps. `dir`: the runner's folder. `shared`: people who aren't its owner use this computer too. `wayOut`: what stands between them and the internet, for tests. */
-export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number; waitMs?: number; restMs?: number; answerMs?: number; wayOut?: (networks: () => string[], far: () => Far) => WayOut }) {
+/** `answerMs`: how long one has to say whether it can end, so that one that hangs holds nobody up. `restMs`: how long nobody may have used a browser before it is stopped for someone else's: longer than a bot thinks between two steps. `most`, `fits`: how many run at once, and whether there is memory for one more, for tests. `dir`: the runner's folder. `shared`: people who aren't its owner use this computer too. `wayOut`: what stands between them and the internet, for tests. */
+export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number; restMs?: number; answerMs?: number; most?: number; fits?: () => boolean; wayOut?: (networks: () => string[], far: () => Far) => WayOut }) {
   const all = new Map<string, Promise<One>>(), wayOut = o.wayOut ?? ((networks, far): WayOut => openWayOut(openReach(openHome({ networks }), { reach: far, fenir: () => far().fenir, here: true })))
   /** What else is home, as Fenir's owner says. It comes with whatever the server asks. */
   let home: string[] = []
+  /** How many may run at once, as the owner says. Null: as many as there is memory for. */
+  let atOnce: number | null | undefined
+  const isFull = () => running.size >= (atOnce === null ? Infinity : atOnce ?? o.most ?? usualMost()) || (running.size > 0 && !(o.fits ?? fits)())
   /** What one person may take here, which comes with it too. */
   let portion = usualPortion
   /** For the sockets of those that run. A runner that has to end at once doesn't wait for its browsers, which end by themselves. */
@@ -46,11 +54,10 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
 
   const running = new Set<AbortSignal>()
   let line: Promise<unknown> = Promise.resolve()
-  /** One after the other, whoever asked first. A computer that is its owner's alone has no line: there the person's own limit is enough. */
+  /** One after the other, whoever asked first. */
   async function turn(queued: () => void, over: AbortSignal): Promise<void> {
-    if (!o.shared) return
     const late = setTimeout(queued, 1000), mine = line.then(async () => {
-      while (!over.aborted && running.size >= most) if (!await spare()) await pause(500)
+      while (!over.aborted && isFull()) if (!await spare()) await pause(500)
       clearTimeout(late)
       if (over.aborted) return
       running.add(over)
@@ -74,7 +81,7 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
     // Not in the runner's folder: the whole path has to be short.
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-way-")), ways: One["ways"] = new Map()
     outsides.add(outside)
-    const child = spawn(process.execPath, [main, folder, outside, ...(o.waitMs ? [String(o.waitMs)] : [])], { stdio: ["pipe", "pipe", "inherit"], cwd: folder })
+    const child = spawn(process.execPath, [main, folder, outside], { stdio: ["pipe", "pipe", "inherit"], cwd: folder })
     child.on("error", () => {})
     if (o.shared && child.pid) takeShare(space, portion, child.pid)
     // What keeps people apart is the box, which is tried before every start. This only shares out the memory, as for commands.
@@ -129,6 +136,7 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
   const doing: Doing = async (space, what, { signal, part }) => {
     const w = object(what, "what")
     home = list(w.home, "home", (n) => text(n, "network"))
+    atOnce = w.atOnce === null ? null : w.atOnce === undefined ? undefined : integer(w.atOnce, "atOnce", 1)
     portion = w.portion === undefined ? usualPortion : parsePortion(w.portion)
     // Whoever shares this computer stays out of the home, whatever the server says.
     const said = w.reach === undefined ? nowhere : parseFar(w.reach), far: Far = o.shared ? { ...said, home: "closed", administer: false } : said
