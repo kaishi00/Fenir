@@ -151,7 +151,7 @@ describe("a key at a provider", { tags: ["models.keys"] }, () => {
     await a.answered(ana, c)
     assert.deepEqual(p.asked.map((x) => x.key), [first, second])
     assert.ok(mine.got.filter((u) => u.kind === "changed" && u.what === "models").length >= 2)
-    assert.deepEqual(his.got.map((u) => u.kind), ["start"])
+    assert.deepEqual(his.got.filter((u) => !(u.kind === "changed" && u.what === "away")).map((u) => u.kind), ["start"]) // the server's own address can become known only now, and that is for everyone
   })
 
   test("one that is refused after a wait is forgotten, and the one in use stays", async (t) => {
