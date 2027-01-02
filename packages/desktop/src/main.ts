@@ -77,40 +77,50 @@ function enter(to = kept.get().at): void {
 
 /** The window's own buttons, over whatever the page has there. A Mac draws its own. */
 const buttons = (dark: boolean) => (mac ? true : { color: "#00000000", symbolColor: dark ? "#080b14" : "#eef2ff" })
-function mark(dark: boolean): void { const how = buttons(dark); if (typeof how === "object") window?.setTitleBarOverlay(how) }
-/** A Fenir from before it knew of this strip has its own buttons up there. Its page then begins under it. */
-async function makeRoom(c: WebContents): Promise<void> {
-  if (isFirst(c) || await c.executeJavaScript('!!document.querySelector("meta[name=fenir-top]")')) return
-  const dark = nativeTheme.shouldUseDarkColors
-  mark(!dark)
-  await c.insertCSS(`html { box-sizing: border-box; height: 100%; padding-top: env(titlebar-area-height, 0px) !important; overflow: hidden; background: ${dark ? "#080b14" : "#f3f5fc"} !important; } body { transform: translate(0); }
-    html::before { content: ""; position: fixed; inset: env(titlebar-area-y, 0px) auto auto env(titlebar-area-x, 0px); width: env(titlebar-area-width, 100%); height: env(titlebar-area-height, 0px); -webkit-app-region: drag; }`)
+/** Whether they lie over the page in this window. */
+let over = true
+function mark(dark: boolean): void { const how = buttons(dark); if (over && typeof how === "object") window?.setTitleBarOverlay(how) }
+/** A Fenir from before its pages knew of these buttons has its own up there. It gets a window with a title bar of its own, now and from the next start on. */
+async function fits(w: BrowserWindow): Promise<void> {
+  const c = w.webContents
+  if (isFirst(c)) return
+  const plain = !await c.executeJavaScript('!!document.querySelector("meta[name=fenir-top]")')
+  if (w !== window || isFirst(c)) return // it shows something else by now
+  if (plain !== !!kept.get().plain) try { kept.set({ plain }) } catch { /* then it is found out again the next time */ }
+  if (!plain || !over) return // one with a title bar stays as it is until the next start, since a new one would lose what is open in it
+  const at = c.getURL(), shown = w.isVisible()
+  remember(w)
+  window = undefined
+  open(at, true, shown)
+  w.destroy()
 }
+function remember(w: BrowserWindow): void { try { kept.set({ window: { ...w.getNormalBounds(), large: w.isMaximized() } }) } catch { /* then it opens as it did before */ } }
 nativeTheme.on("updated", () => { if (isFirst(window?.webContents)) mark(!nativeTheme.shouldUseDarkColors) })
 
-function open(): void {
+function open(to?: string, plain = kept.get().plain === true, seen = true): void {
+  over = !plain
   const { window: was } = kept.get(), on = was?.x !== undefined && was.y !== undefined && screen.getAllDisplays().some(({ workArea: a }) => was.x! < a.x + a.width - 80 && was.x! + was.width > a.x + 80 && was.y! >= a.y - 20 && was.y! < a.y + a.height - 80)
   const w = window = new BrowserWindow({
     width: was?.width ?? 1280, height: was?.height ?? 820, ...(on ? { x: was!.x!, y: was!.y! } : {}), minWidth: 360, minHeight: 480, show: false, backgroundColor: "#080b14", title: "Fenir", icon, autoHideMenuBar: true,
     // The page goes up to the top edge, and the system's buttons lie over it (title-bar.css in packages/web).
-    titleBarStyle: "hidden", titleBarOverlay: buttons(!nativeTheme.shouldUseDarkColors),
+    ...(over ? { titleBarStyle: "hidden", titleBarOverlay: buttons(!nativeTheme.shouldUseDarkColors) } : {}),
     webPreferences: { partition: "persist:fenir", preload: path.join(here, "preload.cjs"), sandbox: true, contextIsolation: true },
   })
   let own = false
   if (was?.large) w.maximize()
-  w.once("ready-to-show", () => w.show())
+  if (seen) w.once("ready-to-show", () => w.show())
   w.on("close", (e) => {
-    try { kept.set({ window: { ...w.getNormalBounds(), large: w.isMaximized() } }) } catch { /* then it opens as it did before */ }
+    remember(w)
     if (ending) return
     // Its page stays as it is, so it is there at once the next time.
     e.preventDefault()
     void rest(w)
     if (!kept.get().told && Notification.isSupported()) { try { kept.set({ told: true }) } catch { /* then it is said again */ } new Notification({ title: "Fenir is still running", body: mac ? "You find it in the menu bar, and quit it there." : "You find it beside the clock, and quit it there." }).show() }
   })
-  w.on("closed", () => { window = undefined })
+  w.on("closed", () => { if (w === window) window = undefined })
   for (const e of ["show", "hide", "minimize", "restore"] as const) w.on(e as "show", () => browser?.lay())
   w.webContents.on("did-start-navigation", (e) => { if (e.isMainFrame && !e.isSameDocument) browser?.hide() })
-  w.webContents.on("dom-ready", () => void makeRoom(w.webContents).catch(() => {})) // it can be gone by then
+  w.webContents.on("dom-ready", () => void fits(w).catch(() => {})) // it can be gone by then
   w.webContents.on("did-finish-load", () => { if (!isFirst(w.webContents)) browser?.connect() })
   // A server that is starting or a proxy in front of it can answer with a page of an error.
   w.webContents.on("did-navigate", (_, to, code) => {
@@ -122,7 +132,7 @@ function open(): void {
     if (leaves && !own) w.webContents.navigationHistory.clear()
   })
   w.webContents.on("did-fail-load", (_, code, _why, _url, isMain) => { if (isMain && code !== -3) ask(true) }) // -3: another page came instead
-  enter()
+  enter(to)
 }
 
 /** Only Fenir's pages are shown here. Everything else is for the computer's own browser. The bots' pages go by rules of their own, in pages.ts. */
