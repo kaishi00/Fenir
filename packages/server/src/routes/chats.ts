@@ -60,7 +60,9 @@ route("messages", "GET", "/v1/chats/:chat/messages", (c) => c.chats.messages(acc
 route("chat-command-stop", "POST", "/v1/chats/:chat/commands/:id/stop", (c) => {
   const a = account(c)
   c.chats.get(a, c.params.chat!)
-  c.commands.requestStop(a, c.params.id!, c.params.chat!)
+  // `wait`: false once the person doesn't wait any more for a machine that is away to say that it did.
+  if ((c.body as { wait?: unknown } | undefined)?.wait === false) c.commands.giveUp(a, c.params.id!, c.params.chat!)
+  else c.commands.requestStop(a, c.params.id!, c.params.chat!)
   return {}
 })
 /** What its commands made or changed in their own folder goes. The chat stays. */

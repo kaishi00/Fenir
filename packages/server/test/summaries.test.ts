@@ -373,7 +373,7 @@ describe("what goes into a summary", { tags: ["chat.long"] }, () => {
   test("what it repeats of the summary, the memories and the bot isn't counted as Fenir's instructions", { tags: ["tokens.where-they-went"] }, async (t) => {
     const { chat, db } = await setup(t), rule = "Never call before ten in the morning, please."
     db.prepare("INSERT INTO messages (id, chat, n, created, text, sender) VALUES ('m', ?, 0, 1, ?, 'person')").run(chat, rule)
-    const from = { places: [{ message: "m", start: 0, length: rule.length }], words: { asked: "- A boat.", decided: "", open: "", facts: "" } }, beside = besideWith("Has a boat. ".repeat(20), "Be kind. ".repeat(40), undefined)
+    const from = { places: [{ message: "m", start: 0, length: rule.length }], words: { asked: "- A boat.", decided: "", open: "", facts: "" } }, beside = besideWith({ remember: { lines: "Has a boat. ".repeat(20), talks: "Be kind. ".repeat(40) } }, undefined)
     for (const [asks, least] of [[askAfter(db, chat, from, "Next", 2000, beside), estimate(rule)], [askWith(db, chat, from, "", 2000, beside), estimate(rule, "- A boat.")]] as const) {
       assert.deepEqual([asks.parts.memory, asks.parts.bot], [60, 90])
       assert.ok(asks.parts.summary! >= least && asks.parts.summary! < least + 20, `${asks.parts.summary}`)

@@ -2,6 +2,7 @@
 // because an answer from the server lists it, never from the record alone.
 import { randomUUID } from "node:crypto"
 import { parseSyncResponse, type Command, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
+import { asks, away, letBegin, mayGoOn, seenThere, stopAsked } from "./far.ts"
 import { askToStop, inTheWay, probe, readOutput, startHolder } from "./holder.ts"
 import { wholeOutput } from "./output.ts"
 import type { Records } from "./records.ts"
@@ -58,9 +59,19 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
     }
   }
 
+  const awayOf = (id: string) => away(records.folder(id))
+  /** Commands for another machine that weren't seen there yet when their holder was lost. They could start, so the server is asked first whether they still may. */
+  const unsure = new Set<string>()
+  /** It goes on where it runs, so another holder takes it up. */
+  async function takeUp(id: string): Promise<void> {
+    startHolder(records.folder(id), true)
+    for (const end = Date.now() + 5000; Date.now() < end && records.stage(id) !== "ended" && (await probe(records.folder(id)).catch(() => "gone")) === "gone";) await wait(100)
+  }
+
   /** What became of every unconfirmed command, by its record and its holder. */
   async function survey(): Promise<Report[]> {
     const reports: Report[] = [...refused.values()]
+    unsure.clear()
     for (const id of records.open()) {
       if (refused.has(id) || sending.has(id) || !records.known(id)) continue // or it was removed meanwhile
       const { space } = records.command(id)
@@ -69,13 +80,17 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
         // A holder that can't be asked is taken as running. Only "gone" is certain.
         const holder = await probe(records.folder(id)).catch(() => "alive")
         stage = records.stage(id)
-        if (stage === "claimed" && holder === "gone") {
+        if (stage === "claimed" && holder === "gone" && mayGoOn(records.command(id))) {
+          if (seenThere(records.folder(id))) await takeUp(id) // nothing starts a second time from that
+          else unsure.add(id)
+          stage = records.stage(id)
+        } else if (stage === "claimed" && holder === "gone") {
           records.settle(id, { kind: "unknown", why: "holder-lost" }, readOutput(records.folder(id)))
           stage = "ended"
         }
       }
       if (stage === "ended") reports.push({ id, space, state: "settled", ...records.outcome(id)! })
-      else reports.push({ id, space, state: stage === "claimed" ? "running" : "received" })
+      else reports.push({ id, space, state: stage === "claimed" ? "running" : "received", ...(stage === "claimed" && unsure.has(id) ? { away: "ready" as const } : stage === "claimed" && awayOf(id) ? { away: awayOf(id)!, ...(awayOf(id) === "ready" && asks(records.folder(id)) ? { ask: asks(records.folder(id))! } : {}) } : {}), ...(stage === "claimed" && !unsure.has(id) && stopAsked(records.folder(id)) ? { stopping: true } : {}) })
     }
     return reports
   }
@@ -94,12 +109,12 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
   /** Aborts a waiting request as soon as there is something new to say. */
   function watch(reports: Report[]): AbortController & { done(): void } {
     const news = new AbortController() as AbortController & { done(): void }
-    const running = reports.filter((r) => r.state === "running").map((r) => r.id)
+    const running = reports.filter((r) => r.state === "running").map((r) => r.id), was = new Map(reports.map((r) => [r.id, `${r.away} ${r.ask}`])), nowOf = (id: string) => `${awayOf(id)} ${awayOf(id) === "ready" ? asks(records.folder(id)) : undefined}`
     let round = 0
     const timer = setInterval(async () => {
-      if (running.some((id) => records.stage(id) === "ended")) return news.abort()
+      if (running.some((id) => records.stage(id) === "ended" || (!unsure.has(id) && nowOf(id) !== was.get(id)))) return news.abort()
       if (++round % 10) return
-      for (const id of running) if ((await probe(records.folder(id)).catch(() => "alive")) === "gone") news.abort()
+      for (const id of running) if (!unsure.has(id) && (await probe(records.folder(id)).catch(() => "alive")) === "gone") news.abort()
     }, 300)
     const close = () => news.abort()
     o.closing.addEventListener("abort", close)
@@ -139,6 +154,11 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
       try { await askToStop(records.folder(id), "person") } catch (e) { o.log(`Couldn't stop a command yet: ${(e as Error).message}`) }
     }
     records.confirm(a.notFound) // those that have ended. The rest are asked about again
+    for (const id of a.go?.length ? records.open() : []) {
+      const ask = asks(records.folder(id)) // read once, since the next connection can ask meanwhile
+      if (ask && a.go!.includes(ask) && records.stage(id) === "claimed") letBegin(records.folder(id), ask)
+    }
+    for (const id of unsure) if (records.stage(id) === "claimed") await takeUp(id)
     let later = false
     for (const c of a.run) {
       if (o.closing.aborted) return
