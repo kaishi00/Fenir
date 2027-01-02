@@ -164,16 +164,13 @@ async function openDb(name: string): Promise<Db | undefined> {
 async function readRows({ store, first, most }: { store: string; first: boolean; most: number }): Promise<{ rows: string; more: boolean; lost: boolean }> {
   const g = globalThis as any
   const base64 = (b: ArrayBuffer) => { const u = new Uint8Array(b); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s) }
-  /** Whether a view grows with its buffer. Nothing says so but trying it. */
+  /** Whether a view grows and shrinks with its buffer. Nothing says so but trying it with a copy: without any of its bytes, such a one is empty, and any other one is out of bounds and refuses. */
   const follows = (v: any): boolean => {
-    const { buffer: b, byteLength: n } = v, all = b.byteLength, one = v.BYTES_PER_ELEMENT ?? 1, grows = all + one <= b.maxByteLength
-    if (!b.resizable || (!grows && n <= one)) return false
-    const was = b.slice(0)
-    b.resize(grows ? all + one : all - one)
-    const is = v.byteLength === (grows ? n + one : n - one)
-    b.resize(all)
-    new Uint8Array(b).set(new Uint8Array(was))
-    return is
+    if (!v.buffer.resizable) return false
+    const c = structuredClone(v), { buffer: b } = c
+    if (!c.byteLength) { b.resize(b.maxByteLength); return c.byteLength > 0 }
+    b.resize(c.byteOffset)
+    try { return c instanceof DataView ? c.byteLength === 0 : c.at(0) === undefined } catch { return false }
   }
   /** What JSON has stays as it is, and all else says with `$` what it is. An object that was there before is named by its number, in the order in which they come: so one that holds itself, or is there twice, stays so. */
   const plainly = () => {
@@ -198,7 +195,7 @@ async function readRows({ store, first, most }: { store: string; first: boolean;
       if (ArrayBuffer.isView(v)) return { $: "view", c: v.constructor.name, v: await plain(v.buffer), at: v.byteOffset, ...(follows(v) ? {} : { n: (v as any).length ?? v.byteLength }) }
       if (v instanceof Map) return { $: "map", v: await some([...v].flat()) }
       if (v instanceof Set) return { $: "set", v: await some(v) }
-      if (v instanceof g.ImageData) return { $: "image", v: await plain(v.data), w: v.width, h: v.height, s: v.colorSpace }
+      if (v instanceof g.ImageData) return { $: "image", v: await plain(v.data), w: v.width, h: v.height, s: v.colorSpace, p: v.pixelFormat }
       for (const c of ["Rect", "Point", "Matrix", "Quad"]) for (const d of [`DOM${c}`, `DOM${c}ReadOnly`]) if (v.constructor === g[d]) return { $: "shape", c: d, f: `from${c}`, v: await plain(v.toJSON()) }
       if (Array.isArray(v)) return Object.keys(v).length === v.length && Object.keys(v).every((k, i) => k === String(i)) ? some(v) : { $: "list", n: v.length, v: await entries() }
       if (Object.getPrototypeOf(v) !== Object.prototype) throw new Error("It can't go anywhere else")
@@ -272,7 +269,7 @@ async function addRows({ store, rows }: { store: number; rows: string }): Promis
         case "view": return is(new g[v.c](await real(v.v), v.at, v.n))
         case "map": { const to = is(new Map()); for (let i = 0; i < v.v.length; i += 2) { const k = await real(v.v[i]); to.set(k, await real(v.v[i + 1])) } return to }
         case "set": { const to = is(new Set()); for (const x of v.v) to.add(await real(x)); return to }
-        case "image": return is(new g.ImageData(await real(v.v), v.w, v.h, { colorSpace: v.s }))
+        case "image": return is(new g.ImageData(await real(v.v), v.w, v.h, { colorSpace: v.s, ...(v.p ? { pixelFormat: v.p } : {}) }))
         case "shape": return is(g[v.c][v.f](await real(v.v)))
         case "list": { const to = is([] as any[]); await into(to, v.v); to.length = v.n; return to }
         case "obj": v = v.v
