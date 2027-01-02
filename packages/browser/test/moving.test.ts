@@ -7,7 +7,7 @@ import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { describe, test } from "node:test"
 import type { Browsers } from "../src/index.ts"
-import { movable, pack, unpack, type State } from "../src/state.ts"
+import { pack, unpack, type State } from "../src/state.ts"
 import { filter, folder, inApp, linux, person, ref, until } from "./rig.ts"
 
 const at = "http://site.test/"
@@ -35,7 +35,7 @@ async function tab(b: Browsers, n: number) { const { page } = await b.act("nova"
 
 describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 90_000, concurrency: 2, tags: ["browser.moves"] }, () => {
   async function two(t: Parameters<typeof person>[0]) {
-    const p = await person(t, shop), dir = folder(t), f = await filter(t, dir, { "site.test": p.web.port })
+    const p = await person(t, shop), dir = folder(t), f = await filter(t, dir, { "site.test": p.web.port, "other.test": p.web.port })
     const { openBrowsers } = await import("../src/index.ts"), app = (globalThis as any).fenirApp, there = (app ?? openBrowsers)({ folder: dir, wayOut: f.at, check: async () => undefined }, {}) as typeof p.browsers
     t.after(() => there.close())
     return { ...p, here: p.browsers, there, to: dir }
@@ -116,15 +116,27 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 90_000, con
   const state = (sites: State["sites"]): State => ({ cookies: [], sites, chats: {} })
   const many = (n: number) => ({ name: "big", version: 1, stores: [{ name: "s", keyPath: null, auto: false, indexes: [], rows: Array.from({ length: n }, (_, i) => [i, "x".repeat(200)]) }] })
   test("a site whose data can't be put back is told, and keeps nothing else from arriving", async (t) => {
-    const { there } = await two(t), chats = { c1: { open: [at], at: 0, turn: "bot", page: 1 } } as unknown as State["chats"]
+    const { there, to } = await two(t), chats = { c1: { open: [at], at: 0, turn: "bot", page: 1 } } as unknown as State["chats"]
     const wrong = { name: "wrong", version: 1, stores: [{ name: "s", keyPath: "id", auto: false, indexes: [], rows: [[1, {}]] }] }
-    await there.arrive("nova", { data: pack({ ...state({ "http://other.test": { local: { half: "1" }, dbs: [wrong] }, "http://site.test": { local: { theme: "dark" }, dbs: [] } }), chats }), secrets: [] }, 1)
+    await there.arrive("nova", { data: pack({ ...state({ "http://other.test": { local: { half: "1" }, dbs: [wrong, many(3)] }, "http://site.test": { local: { theme: "dark" }, dbs: [] } }), chats }), secrets: [] }, 1)
     const d = await there.act("nova", "c1", { do: "read" })
     // The page shows it only once its database is open.
     await until("what the other site keeps", async () => /dark/.test((await there.act("nova", "c1", { do: "read" })).page!.text))
-    assert.match(JSON.stringify(d), /couldn't be put back[^"]*other\.test/)
-    // Where it goes on next has all of it again to try.
-    assert.deepEqual(unpack((await there.leave("nova")).data).sites["http://other.test"]!.dbs, [wrong])
+    assert.match(JSON.stringify(d), /couldn't all be put back[^"]*other\.test/)
+    // It stays, also once the site was open, in every copy and after a restart, until it can be put back.
+    await go(there, "nova", "c1", "http://other.test/")
+    const names = (s: State) => s.sites["http://other.test"]!.dbs.map((d) => `${(d as { name: string }).name} ${(d as { stores: { rows: unknown[] }[] }).stores[0]!.rows.length}`).sort(), copies: Buffer[] = [], over = new AbortController(), all = ["big 3", "shop 0", "wrong 1"]
+    void there.follow("nova", async ({ data }) => { copies.push(data) }, over.signal)
+    await until("a copy", () => copies.length)
+    over.abort()
+    assert.deepEqual(names(unpack(copies.at(-1)!)), all)
+    await there.rest("nova")
+    const waits = fs.globSync(path.join(to, "**/waits.gz"))[0]!, kept = unpack(fs.readFileSync(waits))
+    assert.deepEqual(names(kept), ["wrong 1"])
+    await there.act("nova", "c1", { do: "read" })
+    assert.ok(fs.existsSync(waits))
+    const last = await there.leave("nova")
+    assert.deepEqual(names(unpack(last.data)), all)
   })
 
   test("what has arrived isn't lost if the browser ends while it is put in", { skip: inApp && "It ends with the app" }, async (t) => {
@@ -155,12 +167,4 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 90_000, con
     await go(there, "milo", "c2", at)
     assert.match((await there.act("milo", "c2", { do: "read" })).page!.text, /Nobody/)
   })
-})
-
-test("what is too large to move leaves the largest sites' data behind, never the sign-ins", { tags: ["browser.moves"] }, () => {
-  const s: State = { cookies: [{ name: "who", domain: "a.test", path: "/", secure: false, session: true, expires: -1 }], chats: {}, sites: { "http://a.test": { local: { a: "1" }, dbs: ["x".repeat(5000)] }, "http://b.test": { local: { b: "1" }, dbs: ["y".repeat(300)] } } }
-  const { cookies, sites } = movable(s, 2000)
-  assert.equal(cookies.length, 1)
-  assert.deepEqual(sites, { "http://a.test": { local: { a: "1" }, dbs: [], lost: true }, "http://b.test": s.sites["http://b.test"] })
-  assert.equal(movable(s, 20_000), s)
 })

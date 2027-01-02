@@ -339,10 +339,10 @@ test("the person goes on in the page while Fenir is gone, and if the browser wen
   await until("the page", async () => await who() === "Nobody")
   await run("document.querySelector('button').click()")
   await until("the sign-in", async () => await who() === "Ana")
-  const row = () => f.server.access(person, a.space) && chats.open(a).prepare("SELECT epoch, holder, state FROM browsers").get() as { epoch: number; holder: string; state: string | null } | undefined
-  let copy = row()?.state
-  await until("a copy of it", () => row()?.state && row()!.state !== copy, 15_000)
-  copy = row()!.state
+  const row = () => f.server.access(person, a.space) && chats.open(a).prepare("SELECT epoch, holder, copy FROM browsers").get() as { epoch: number; holder: string; copy: string | null } | undefined
+  let copy = row()?.copy
+  await until("a copy of it", () => row()?.copy && row()!.copy !== copy, 15_000)
+  copy = row()!.copy
 
   // Only for a moment: nothing changes for them.
   await run("window.same = true")

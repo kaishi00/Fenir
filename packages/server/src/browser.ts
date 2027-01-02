@@ -3,6 +3,8 @@
 // what is done in it. Each bot's is in one place at a time. Whose it is comes
 // from the access and the chat, never from who asks.
 import { randomUUID } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { type BrowserSize, integer, largestFile, list, object, oneOf, text } from "@fenir/protocol"
 import type { Act, Done, Given, Input, Picture, Shot, Waits } from "@fenir/browser"
@@ -28,9 +30,9 @@ const thinksMs = 60_000
 const againMs = 10 * 60_000
 /** How much of a file goes to the runner at once. */
 const pieceBytes = 1 << 19
-/** All that a browser holds, packed. It is in memory as a whole while it moves. */
-const mostState = 256 << 20
-/** How long after the copies of an app's browser ended they begin again. */
+/** No copy of a browser takes the last of the disk, which Fenir itself needs to go on. */
+const leastFree = 1 << 30
+/** How long after the copies of an app's browser ended they begin again. Twice as long each time that one fails, up to five minutes. */
 const followAgainMs = 2000
 
 function parseDone(x: unknown): Done {
@@ -164,18 +166,37 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
   // One browser for each bot, wherever it is. It is only ever in one place, and brings along what it held in the last.
 
   const here = "here"
-  type Row = { epoch: number; holder: string; state: string | null }
+  type Row = { epoch: number; holder: string; copy: string | null }
   /** What the person typed there, which their bot must not read where it goes on. Never written down. */
   const typed = new Map<string, string[]>()
   /** By bot: the app that its browser was in, if that was gone when it went on elsewhere. The person may have given it back there without anyone knowing. */
   const left = new Map<string, string>()
   /** The places that were asked since they connected whether they have the newest. */
-  const sure = new Map<string, string>(), moves = new Map<string, Promise<void>>(), follows = new Map<string, { at: string; stop: AbortController }>()
-  const about = (a: Access, bot: string, epoch: number) => `browser of ${bot} in ${a.space}, ${epoch}`
-  const rowOf = (a: Access, bot: string) => chats.open(a).prepare("SELECT epoch, holder, state FROM browsers WHERE bot = ?").get(bot) as Row | undefined
-  /** False if the bot is gone. */
-  const save = (a: Access, bot: string, epoch: number, holder: string, data: Buffer | undefined): boolean => chats.open(a).prepare("INSERT INTO browsers (bot, epoch, holder, state) SELECT id, ?, ?, ? FROM bots WHERE id = ? ON CONFLICT (bot) DO UPDATE SET epoch = excluded.epoch, holder = excluded.holder, state = excluded.state").run(epoch, holder, data ? secrets.seal(data.toString("base64"), about(a, bot, epoch)) : null, bot).changes > 0
-  const stateOf = (a: Access, bot: string, r: Row | undefined) => { if (r?.state) try { return Buffer.from(secrets.unseal(r.state, about(a, bot, r.epoch)), "base64") } catch { /* sealed with a key that is gone */ } }
+  const sure = new Map<string, string>(), moves = new Map<string, Promise<void>>(), follows = new Map<string, { at: string; stop: AbortController }>(), failed = new Map<string, number>()
+  const about = (a: Access, bot: string, copy: string, nr: number) => `browser of ${bot} in ${a.space}, ${copy}, ${nr}`
+  const rowOf = (a: Access, bot: string) => chats.open(a).prepare("SELECT epoch, holder, copy FROM browsers WHERE bot = ?").get(bot) as Row | undefined
+  const opened = (a: Access, bot: string, copy: string, nr: number) => Buffer.from(secrets.unseal(String(chats.open(a).prepare("SELECT piece FROM browser_copies WHERE bot = ? AND copy = ? AND nr = ?").get(bot, copy, nr)!.piece), about(a, bot, copy, nr)), "base64")
+  const copyOf = (a: Access, bot: string, r: Row | undefined) => { if (r?.copy) try { opened(a, bot, r.copy, 0); return r.copy } catch { /* sealed with a key that is gone */ } }
+  /** False if the bot is gone. Copies that aren't this one go. */
+  function save(a: Access, bot: string, epoch: number, holder: string, copy: string | undefined): boolean {
+    const db = chats.open(a), is = db.prepare("INSERT INTO browsers (bot, epoch, holder, copy) SELECT id, ?, ?, ? FROM bots WHERE id = ? ON CONFLICT (bot) DO UPDATE SET epoch = excluded.epoch, holder = excluded.holder, copy = excluded.copy").run(epoch, holder, copy ?? null, bot).changes > 0
+    db.prepare("DELETE FROM browser_copies WHERE bot = ? AND copy IS NOT ?").run(bot, copy ?? null)
+    return is
+  }
+  /** Takes one piece by piece, each written down at once, so that its size is only a question of the disk. It counts once it is saved. */
+  function taking(a: Access, bot: string) {
+    const db = chats.open(a), copy = randomUUID(), file = db.location()
+    let nr = 0
+    return {
+      copy,
+      add(piece: string): void {
+        const size = Buffer.byteLength(piece, "base64"), { bavail, bsize } = fs.statfsSync(path.dirname(file!))
+        if (bavail * bsize < leastFree) throw new Error("The disk is almost full")
+        db.prepare("INSERT INTO browser_copies (bot, copy, nr, size, piece) VALUES (?, ?, ?, ?, ?)").run(bot, copy, nr, size, secrets.seal(piece, about(a, bot, copy, nr++)))
+      },
+      drop(): void { db.prepare("DELETE FROM browser_copies WHERE bot = ? AND copy = ?").run(bot, copy) },
+    }
+  }
   const toPlace = async (a: Access, place: string, what: What, how: Parameters<RunnerAsks["ask"]>[4] = {}) => (place === here ? send(a, await reach(a), what, how) : toApp(a, place, what, how))
 
   /** Its browser is at this place from then on, with all that it held. One after the other. */
@@ -191,39 +212,46 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
       const now = `${place} ${row?.epoch ?? 0}`
       if (!row || (sure.get(key) === now && (place === here || follows.get(key)?.at === now))) return
       // It can have lost it, or a move ended in the middle.
-      const state = stateOf(a, bot, row)
-      if (state && await toPlace(a, place, { do: "epoch", bot }) !== row.epoch) await bring(a, bot, place, row.epoch, state)
+      const copy = copyOf(a, bot, row)
+      if (copy && await toPlace(a, place, { do: "epoch", bot }) !== row.epoch) await bring(a, bot, place, row.epoch, copy)
       return settled(a, bot, place, row.epoch)
     }
     for (const waits of held.get(key) ?? []) waits.abort()
-    let state = stateOf(a, bot, row)
+    let copy = copyOf(a, bot, row)
     follows.get(key)?.stop.abort()
     follows.delete(key)
     const there = holder === here ? isHere(a) : appAsks?.connected(holder)
     if (there || holder === here) left.delete(key)
     else left.set(key, holder)
     if (there) {
-      const pieces: Buffer[] = []
-      let size = 0
+      const now = taking(a, bot)
       try {
         // Where the last move never arrived there is something older, or nothing. What was on its way counts.
-        const has = !state || await toPlace(a, holder, { do: "epoch", bot }) === row!.epoch
-        const words = list(await toPlace(a, holder, { do: "leave", bot }, { most: 1 << 22, part: (p) => { const b = Buffer.from(text(object(p, "part").piece, "piece"), "base64"); if ((size += b.length) > mostState) throw new Error("Not a valid message: piece"); pieces.push(b) } }), "secrets", (s) => text(s, "secret"))
-        if (has) { state = Buffer.concat(pieces); typed.set(key, words) }
+        const has = !copy || await toPlace(a, holder, { do: "epoch", bot }) === row!.epoch
+        const words = list(await toPlace(a, holder, { do: "leave", bot }, { most: 1 << 22, part: (p) => now.add(text(object(p, "part").piece, "piece")) }), "secrets", (s) => text(s, "secret"))
+        if (has) { copy = now.copy; typed.set(key, words) }
       } catch (e) {
+        now.drop()
         // What an app last sent is enough, since it is never far behind. Of its own Fenir has no copy, so nothing moves.
         if (holder === here) throw new Refused("The browser couldn't be moved just now. It is still where it was.", { cause: e })
       }
     }
     const epoch = (row?.epoch ?? 0) + 1
     // Written down first: if this ends in the middle, the new place doesn't know this number and gets it again.
-    if (!save(a, bot, epoch, place, state)) throw new NotFound()
-    await bring(a, bot, place, epoch, state ?? Buffer.alloc(0))
+    if (!save(a, bot, epoch, place, copy)) throw new NotFound()
+    await bring(a, bot, place, epoch, copy)
     settled(a, bot, place, epoch)
     if (place === here) tidied.delete(a.space) // chats can have been deleted since that copy
   }
-  async function bring(a: Access, bot: string, place: string, epoch: number, state: Buffer): Promise<void> {
-    for (let from = 0; from === 0 || from < state.length; from += pieceBytes) await toPlace(a, place, { do: "bring", bot, epoch, size: state.length, from, data: state.toString("base64", from, from + pieceBytes), secrets: typed.get(keyOf(a, bot)) ?? [], gone: left.get(keyOf(a, bot)) })
+  async function bring(a: Access, bot: string, place: string, epoch: number, copy: string | undefined): Promise<void> {
+    const key = keyOf(a, bot), db = chats.open(a), size = copy === undefined ? 0 : Number(db.prepare("SELECT ifnull(sum(size), 0) AS n FROM browser_copies WHERE bot = ? AND copy = ?").get(bot, copy)!.n)
+    const give = (from: number, data: string) => toPlace(a, place, { do: "bring", bot, epoch, size, from, data, secrets: typed.get(key) ?? [], gone: left.get(key) })
+    if (copy === undefined) { await give(0, ""); return }
+    for (let nr = 0, from = 0; from < size; nr++) {
+      const piece = opened(a, bot, copy, nr)
+      for (let at = 0; at < piece.length; at += pieceBytes) await give(from + at, piece.toString("base64", at, at + pieceBytes))
+      from += piece.length
+    }
   }
   /** A computer with the app can be gone at any time. So the newest of what its browser holds is always here too. */
   function settled(a: Access, bot: string, place: string, epoch: number): void {
@@ -233,22 +261,24 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     follows.get(key)?.stop.abort()
     const stop = new AbortController(), f = { at, stop }
     follows.set(key, f)
-    let pieces: Buffer[] = [], size = 0
+    let now = taking(a, bot)
     void toApp(a, place, { do: "follow", bot }, { signal: stop.signal, part: (x) => {
       const p = object(x, "part")
       if (follows.get(key) !== f) throw new Error("It moved") // an older one never counts
-      if (p.first) { pieces = []; size = 0 } // the one before broke off
-      if (p.piece !== undefined) { const b = Buffer.from(text(p.piece, "piece"), "base64"); if ((size += b.length) > mostState) throw new Error("Not a valid message: piece"); pieces.push(b); return }
-      const data = Buffer.concat(pieces)
-      pieces = []
-      size = 0
+      if (p.first) { now.drop(); now = taking(a, bot) } // the one before broke off
+      if (p.piece !== undefined) return now.add(text(p.piece, "piece"))
       typed.set(key, list(p.secrets, "secrets", (s) => text(s, "secret")))
-      save(a, bot, epoch, place, data)
+      save(a, bot, epoch, place, now.copy)
+      failed.delete(key)
+      now = taking(a, bot)
     } }).catch(() => {}).finally(async () => {
+      now.drop()
       if (follows.get(key) !== f) return
       follows.delete(key)
       // It can have been one copy that failed. An app that comes back later asks for its browser by itself.
-      await pause(followAgainMs, undefined, { ref: false })
+      const times = failed.get(key) ?? 0
+      failed.set(key, times + 1)
+      await pause(Math.min(followAgainMs * 2 ** times, 300_000), undefined, { ref: false })
       if (!follows.has(key) && inApp.get(key) === place && appAsks?.connected(place) && rowOf(a, bot)?.epoch === epoch) await settle(a, bot, place)
     }).catch(() => {})
   }

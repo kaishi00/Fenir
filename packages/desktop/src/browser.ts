@@ -98,7 +98,7 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
   async function back(): Promise<void> {
     const s = shown
     if (!s) return
-    const { browsers } = s.pages, was = browsers.epoch(s.bot), here = await call("PUT", `/v1/bots/${s.bot}/browser/here`).then(async (r) => r.ok && (await r.json() as { here?: boolean }).here).catch(() => undefined)
+    const { browsers } = s.pages, was = browsers.epoch(s.bot), here = await call("PUT", `/v1/bots/${s.bot}/browser/here`).then(async (r) => (r.ok ? (await r.json() as { here?: boolean }).here : r.status < 500 ? false : undefined)).catch(() => undefined)
     if (shown === s && here === undefined && !closing.signal.aborted) unsure = setTimeout(() => void back(), 3000)
     if (shown === s && here !== undefined && (!here || browsers.epoch(s.bot) !== was)) void show(s.bot, s.chat)
   }

@@ -6,7 +6,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { cannot, dense, placesOf, startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page, type Request, type Response } from "./box.ts"
-import { cookiesOf, likeOf, movable, openLedger, pack, put, putSession, sessionOf, siteOf as keptBy, unpack, type Ledger, type Parcel, type State } from "./state.ts"
+import { cookiesOf, joined, likeOf, openLedger, pack, putCookies, putSession, putSites, sessionOf, siteOf as keptBy, unpack, type Ledger, type Parcel, type State } from "./state.ts"
 import { openKept, type Kept as KeptTabs, type Moved } from "./kept.ts"
 import { NoBrowser, type Place } from "./place.ts"
 import { openSecrets, valuesIn, wordsIn, type Secrets } from "./secrets.ts"
@@ -509,11 +509,14 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         const context = await (o.start ? o.start(b.bot, b.own, !!arrived) : startChromium({ ...place, wayOut: typeof place.wayOut === "string" ? place.wayOut : place.wayOut(b.bot) }, b.own, { ...(o.program ? { program: o.program } : {}), anew: !!arrived, like: b.ledger.like() }))
         if (arrived) {
           try {
-            const failed = await put(context, (run) => hiddenly(b, context, run), arrived)
-            if (failed.length) for (const c of b.chats.values()) c.notes.push(`What these sites kept in the browser couldn't be put back, so they may ask to sign in again: ${failed.join(", ")}`)
+            const on = <T>(run: (page: Page) => Promise<T>) => hiddenly(b, context, run)
+            await putCookies(context, on, arrived.cookies)
+            const left = await putSites(on, arrived.sites, true), failed = Object.keys(left)
+            b.ledger.wait(left)
+            if (failed.length) for (const c of b.chats.values()) c.notes.push(`What these sites kept in the browser couldn't all be put back yet, so they may ask to sign in again. It is kept, and tried again when the browser next starts: ${failed.join(", ")}`)
           } catch (e) { await context.close().catch(() => {}); throw e }
           b.ledger.isIn()
-        }
+        } else if (Object.keys(b.ledger.waits()).length) await putSites((run) => hiddenly(b, context, run), b.ledger.waits(), false).then((left) => b.ledger.wait(left), () => {})
         return context
       })().catch((e) => { left(); throw e }), [first] = context.pages()
       // It was stopped before it was there. Whoever did that waits for it, and closes it.
@@ -592,7 +595,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
           if (b.read[origin] && !b.fresh.has(origin) && !open.has(origin)) continue
           const site = await keptBy(page, origin)
           if (!site) { if (b.read[origin]) b.read[origin] = { ...b.read[origin], lost: true }; else b.read[origin] = { local: {}, dbs: [], lost: true }; continue } // as it was the last time
-          b.read[origin] = site
+          b.read[origin] = joined(site, b.ledger.waits()[origin])
           b.fresh.delete(origin)
         }
         const like = o.start ? await likeOf(page) : b.ledger.like(), chats = b.kept.all()
@@ -615,7 +618,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     /** One after the other, so that the newest is always the last. */
     const give = (s: State) => (turn = turn.catch(() => {}).then(() => pass(s)))
     const pass = async (s: State) => {
-      const secrets = secretsOf(bot).all(), data = pack(movable(s)), text = JSON.stringify([createHash("sha256").update(data).digest("hex"), secrets])
+      const secrets = secretsOf(bot).all(), data = pack(s), text = JSON.stringify([createHash("sha256").update(data).digest("hex"), secrets])
       if (text === last) return
       await send({ data, secrets })
       last = text
@@ -644,7 +647,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const b = browserOf(bot)
     // Also if it can't be read: where it goes on, the last copy counts, and two are never open at once.
     const s = await stateOf(b).finally(() => { b.followers.clear(); return stop(b) })
-    return { data: pack(movable(s)), secrets: secretsOf(bot).all() }
+    return { data: pack(s), secrets: secretsOf(bot).all() }
   }
   const coming = new Map<string, Buffer[]>()
   /** The same as `arrive`, in pieces that come in order. */
