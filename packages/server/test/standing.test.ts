@@ -37,7 +37,7 @@ async function hub(t: TestContext) {
 const ana = { person: "ana", space: "ana" } as Access, ben = { person: "ben", space: "ben" } as Access
 async function setup(t: TestContext) {
   const h = await hub(t), look = openStanding({ at: h.at, now: () => clock, isOwner: (a) => a.person === "ana", signed: async () => undefined })
-  const ask = (kind: string, of = about, newer = 0, a = ben, told: string[] = [], till = 0) => look.now(a, { kind, about: of, newer, told, till }, AbortSignal.timeout(10_000))
+  const ask = (kind: string, of = about, newer = 0, a = ben, told: string[] = [], till = 0) => look.now(a, { id: a.person, kind, about: of, newer, told, till }, AbortSignal.timeout(10_000))
   return { ...h, look, ask }
 }
 
@@ -135,7 +135,7 @@ describe("asking GitHub", { tags: ["event.look"] }, () => {
   })
   test("reads what is public when the part with the sign-in breaks off, and never says then that there is no such thing", async (t) => {
     const h = await hub(t), look = openStanding({ at: h.at, now: () => clock, isOwner: () => true, signed: async () => { throw new Error("It broke off") } })
-    const ask = () => look.now(ana, { kind: "checks", about, newer: 0, told: [], till: 0 }, AbortSignal.timeout(10_000))
+    const ask = () => look.now(ana, { id: "w", kind: "checks", about, newer: 0, told: [], till: 0 }, AbortSignal.timeout(10_000))
     h.checks([suite()], [run("build")])
     assert.equal((await ask()).over, true)
     h.has.clear()
@@ -143,22 +143,24 @@ describe("asking GitHub", { tags: ["event.look"] }, () => {
   })
   test("reads what is public in the look after one that the part with the sign-in never answered, and asks that again after it", async (t) => {
     const h = await hub(t), by: string[] = [], look = openStanding({ at: h.at, now: () => clock, isOwner: (a) => a.person === "ana", signed: (a, _path, _same, signal) => { by.push(a.person); return a.person === "ana" ? new Promise((_, no) => signal.addEventListener("abort", () => no(new Error("No answer")))) : Promise.resolve(undefined) } })
-    const ask = (a: Access, ms: number, of = about) => look.now(a, { kind: "checks", about: of, newer: 0, told: [], till: 0 }, AbortSignal.timeout(ms))
+    const ask = (a: Access, ms: number, id = a.person) => look.now(a, { id, kind: "checks", about, newer: 0, told: [], till: 0 }, AbortSignal.timeout(ms))
     h.checks([suite()], [run("build")])
     await assert.rejects(ask(ana, 50))
     assert.equal((await ask(ben, 10_000)).over, true) // nothing of that is another person's
-    await assert.rejects(ask(ana, 50, `kai/hidden@${sha}`)) // nor of what else they wait for
+    await assert.rejects(ask(ana, 50, "another chat's")) // nor another wait's, also for the same commit
     const before = by.filter((p) => p === "ana").length
     assert.equal((await ask(ana, 10_000)).over, true)
     assert.equal(by.filter((p) => p === "ana").length, before)
     await assert.rejects(ask(ana, 50))
     assert.equal(by.filter((p) => p === "ana").length, before + 1)
+    h.has.clear() // what can't be seen without the sign-in isn't taken as missing
+    await assert.rejects(ask(ana, 10_000), (e: Error) => !(e instanceof NotThere) && e.message === "No answer")
   })
   test("uses the sign-in of Fenir's owner for the owner alone, and keeps what it saw with it apart", async (t) => {
     const h = await hub(t), by: string[] = []
     const look = openStanding({ at: h.at, now: () => clock, isOwner: (a) => a.person === "ana", signed: async (a, path, same) => { by.push(a.person); return a.person === "ana" ? h.answer(`/${path}`, same) : undefined } })
     h.checks([suite()], [run("secret plan", "failure")])
-    const ask = (a: Access) => look.now(a, { kind: "checks", about, newer: 0, told: [], till: 0 }, AbortSignal.timeout(10_000))
+    const ask = (a: Access) => look.now(a, { id: a.person, kind: "checks", about, newer: 0, told: [], till: 0 }, AbortSignal.timeout(10_000))
     assert.match((await ask(ana)).text, /secret plan/)
     assert.equal(h.asked.length, 0)
     assert.match((await ask(ana)).text, /secret plan/) // nothing changed, and it still knows
