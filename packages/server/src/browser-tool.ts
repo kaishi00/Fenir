@@ -1,7 +1,6 @@
 // The tool with which a bot uses its browser. It reads a page as text, acts on
 // what it read by references, and each time gets what changed.
-import { largestFile } from "@fenir/protocol"
-import type { Act, BrowserOf, Done, Waits } from "./browser.ts"
+import { largestFile, type Act, type BrowserOf, type Done, type Waits } from "./browser.ts"
 import type { Tool } from "./answers.ts"
 import type { AskPerson } from "./approvals.ts"
 import { addDid, type Chats } from "./chats.ts"
@@ -30,7 +29,7 @@ export function actOf(input: Record<string, unknown>): Act {
   }
   const number = (k: string): number => {
     const v = typeof input[k] === "string" && /^\d{1,9}$/.test(input[k]) ? Number(input[k]) : input[k]
-    if (!Number.isSafeInteger(v) || (v as number) < 0) throw new Refused(`\`${input.do}\` needs \`${k}\`, a number.`)
+    if (!Number.isSafeInteger(v) || (v as number) < 0) throw new Refused(k === "tab" ? `\`${input.do}\` needs \`tab\`: 1 for the first, and so on, as the page lists them if there are several.` : `\`${input.do}\` needs \`${k}\`, a number.`)
     return v as number
   }
   const given = (k: string) => input[k] !== undefined && input[k] !== null && input[k] !== ""
@@ -155,7 +154,7 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
         enter: { type: "boolean", description: "Press Enter after typing" },
         address: { type: "string" },
         new_tab: { type: "boolean" },
-        tab: { type: "integer" },
+        tab: { type: "integer", description: "For tab and close, from 1" },
         from: { type: "integer", description: "The line to read on from" },
       },
     },

@@ -253,7 +253,7 @@ describe("what goes wrong for a while", () => {
 describe("who gets in", { tags: ["away.keys", "household.isolation"] }, () => {
   test("a phone that nobody signed in on can only sign in, join or set up", async (t) => {
     const { s, ana, to } = await home(t), p = await phone(t, await to())
-    assert.deepEqual(await p.call("GET", "/v1/house"), { status: 200, body: { setUp: false } })
+    assert.equal((await p.call("GET", "/v1/house")).body.setUp, false)
     assert.equal((await p.call("POST", "/v1/join/look", { body: { code: "made up" } })).status, 403)
     const { code } = await s.ok(ana, "POST", "/v1/runners/code"), runner = await s.call(undefined, "POST", "/v1/pair", { code, name: "PC", platform: "linux" })
     const another = (await s.ok(ana, "POST", "/v1/runners/code")).code

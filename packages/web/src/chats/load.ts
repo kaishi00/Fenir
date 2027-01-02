@@ -1,5 +1,5 @@
 // Loads what the updates don't bring: the lists, a chat's messages and the models. What is on the screen goes first.
-import { isId, list, object, parseBots, parseChat, parseChats, parseMessages, parseNext, parseModels } from "@fenir/protocol"
+import { isId, list, object, parseBetween, parseBots, parseChat, parseChats, parseMessages, parseNext, parseModels, type Between } from "@fenir/protocol"
 import { look } from "../me.ts"
 import { linkTo } from "../places.ts"
 import { follow } from "../frame/panels.ts"
@@ -126,6 +126,21 @@ function limitsIn(x: Record<string, unknown>): Limits {
   const b = object(x.budget, "budget"), tokens = (v: unknown) => (typeof v === "number" ? v : null)
   return { atOnce: typeof x.atOnce === "number" ? x.atOnce : 8, one: tokens(b.one), together: tokens(b.together) }
 }
+/** What the tasks for one thing used together and may use, and what they told each other, the latest first. */
+export type Group = { most: number | null; used: number; told: Between[]; next: string | null }
+export const groups = store<Record<string, Group>>({})
+/** `older`: those before the ones that are here. */
+export function group(id: string, older = false): Promise<void> {
+  const had = groups.get()[id], before = older ? had?.next : undefined
+  if (older && !before) return Promise.resolve()
+  return once(`group ${id}`, async () => {
+    const x = object(await askMine("GET", `/v1/groups/${id}${before ? `?before=${before}` : ""}`), "answer"), told = list(x.told, "told", parseBetween), next = parseNext(x), now = groups.get()[id], has = new Set(told.map((m) => m.id))
+    // The latest page is asked for again when something happens, and what was shown before it stays if the two meet.
+    const meet = !before && now?.told.some((m) => has.has(m.id)), rest = before ? now?.told ?? [] : meet ? now!.told.filter((m) => !has.has(m.id)) : []
+    groups.set({ ...groups.get(), [id]: { ...limitOf(x.group), told: before ? [...rest, ...told] : [...told, ...rest], next: meet ? now!.next : next } })
+  }, true)
+}
+export const limitOf = (x: unknown): Pick<Group, "most" | "used"> => { const g = object(x, "group"); return { most: typeof g.most === "number" ? g.most : null, used: typeof g.used === "number" ? g.used : 0 } }
 function taskPage(bot: string, before?: string): Promise<void> {
   return once(`tasks ${bot}`, async () => {
     if (before !== undefined && !taskPages.get()[bot]) return // all of it is loaded anew, so an older try has nothing to go on from
@@ -133,6 +148,7 @@ function taskPage(bot: string, before?: string): Promise<void> {
     const known = new Set(Object.keys(app.get().data.chats)), below = before === undefined ? Infinity : taskPages.get()[bot]!.below
     const x = object(await askMine("GET", `/v1/tasks?bot=${bot}${before === undefined ? "" : `&before=${before}`}`), "answer"), some = list(x.tasks, "tasks", parseChat), next = parseNext(x)
     putTasks(bot, some, next, below, known)
+    for (const c of list(x.with ?? [], "with", parseChat)) putChat(c) // the others of their groups, however old
     taskPages.set({ ...taskPages.get(), [bot]: { next, limits: limitsIn(x), below: some.at(-1)?.active ?? 0 } })
     if (limitsOld) void limits() // it changed while this was on its way
   }, true)
@@ -195,4 +211,4 @@ line.on(() => { if (line.get().on) { tries = 0; void bring() } })
 /** What was open in this window. */
 export function openAgain(person: string): void { const task = comeBack(person); if (task) follow({ open: "task", task }) }
 export function begin(): void { opened = Date.now(); modelsOld = true; void start(); for (const c of shown) void messages(c) }
-export function end(): void { stop(); clearTimeout(retry); missing.set([]); taskPages.set({}); left.set(""); target.set(undefined); loading.set([]); running.clear(); failed.clear(); missed.clear(); forgetLooked(); follow({ open: "", task: undefined }); forgetOpen() }
+export function end(): void { stop(); clearTimeout(retry); missing.set([]); taskPages.set({}); groups.set({}); left.set(""); target.set(undefined); loading.set([]); running.clear(); failed.clear(); missed.clear(); forgetLooked(); follow({ open: "", task: undefined }); forgetOpen() }

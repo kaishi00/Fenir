@@ -16,6 +16,13 @@ export type BrowserPicture = { n: number; jpeg?: string; width: number; height: 
 /** `view`: which one it is, for `seen`. `problem`: why there is nothing to see. That is the end of it. */
 export type BrowserView = { view: string } | { picture: BrowserPicture } | { problem: string }
 
+/** How large someone shows the page, in their own pixels, and how many dots their screen has for each of those. */
+export type BrowserSize = { width: number; height: number; sharp: number }
+export function parseBrowserSize(x: unknown): BrowserSize {
+  const o = object(x, "size"), sharp = o.sharp
+  return { width: integer(o.width, "width", 1, 100_000), height: integer(o.height, "height", 1, 100_000), sharp: typeof sharp === "number" && sharp > 0 && sharp <= 100 ? sharp : bad("sharp") }
+}
+
 const longest = 10_000
 const words = (x: unknown, what: string): string => { const t = text(x, what); return t.length > longest ? bad(what) : t }
 const place = (o: Record<string, unknown>) => ({ x: integer(o.x, "x", 0, 10_000), y: integer(o.y, "y", 0, 10_000) })

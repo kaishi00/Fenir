@@ -4,6 +4,7 @@ import { shorten } from "../shorten.ts"
 import type { Db } from "../storage.ts"
 import { answer } from "../threads.ts"
 import { find, type Asked, type Found } from "./find.ts"
+import { findLines, type AskedLines, type FoundLines } from "./lines.ts"
 
 /** `short`: the ID of a saved output, for a model that has room for `bytes`. */
 export type Shorten = { short: string; code: string; bytes: number }
@@ -19,4 +20,4 @@ function shortened(db: Db, { short, code, bytes }: Shorten): string | null {
   if (lines[at] === "[…]") lines.splice(at, 1)
   return shorten(lines.join("\n"), { code, gap, most: bytes })
 }
-answer((db, ask: Asked | Shorten): Found[] | string | null => ("short" in ask ? shortened(db, ask) : find(db, ask)))
+answer((db, ask: Asked | AskedLines | Shorten): Found[] | FoundLines | string | null => ("short" in ask ? shortened(db, ask) : "lines" in ask ? findLines(db, ask) : find(db, ask)))

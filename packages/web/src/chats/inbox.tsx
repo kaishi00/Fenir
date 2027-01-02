@@ -5,7 +5,7 @@ import { useGlide } from "../motion.ts"
 import { linkTo } from "../places.ts"
 import { NoAnswer } from "../server.ts"
 import { useList } from "../settings/lists.ts"
-import { Sign, useDoing } from "../status.tsx"
+import { Sign, taskSays, useDoing } from "../status.tsx"
 import { useStore } from "../store.ts"
 import { Face } from "./bot.tsx"
 import { line } from "./connection.ts"
@@ -29,7 +29,8 @@ function useKept(all: InInbox[] | undefined): InInbox[] | undefined {
   if (fresh.length) seen.current = shown ? [...fresh.filter((id) => ids.indexOf(id) < last), ...seen.current, ...fresh.filter((id) => ids.indexOf(id) > last)] : fresh
   return all?.toSorted((x, y) => seen.current.indexOf(x.chat.id) - seen.current.indexOf(y.chat.id))
 }
-const needs = (c: Chat) => { const t = c.task; return t?.state === "waiting" ? (t.why === "person" ? "It needs an answer from you. " : "It waits. ") : t?.state === "partly" ? "Part of it is done. " : t?.state === "failed" ? "It didn’t get to the end. " : t?.state === "stopped" ? "It was stopped. " : "" }
+/** `beside`: what its status says there already. */
+const needs = (c: Chat, beside: string) => { const t = c.task, words = t && ["waiting", "partly", "failed", "stopped"].includes(t.state) ? taskSays(t).words : ""; return words && words !== beside ? `${words} · ` : "" }
 
 function Item({ of: r }: { of: InInbox }) {
   const bot = useBots().find((b) => b.id === r.chat.bot), c = useStore(app, (a) => latest(a, r.chat)), unread = useStore(app, (a) => isNew(a, r)), s = useDoing(c.id), at = c.answered ?? c.created
@@ -37,7 +38,7 @@ function Item({ of: r }: { of: InInbox }) {
     <Face bot={bot} size="small" />{unread && <span className="unseen">New: </span>}<b>{c.title}</b>
     <span className="small muted whose">with {bot?.name ?? "Fenir"}</span>
     {s.doing === "idle" ? <span className="small muted">{sameDay(at, Date.now()) ? timeOf(at) : dayOf(at, true)}</span> : <span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>}
-    <span className="last muted">{c.task?.state === "failed" ? <span className="broken">{needs(c)}</span> : needs(c)}{plain(nameDrawings(r.said))}</span>
+    <span className="last muted">{c.task?.state === "failed" ? <span className="broken">{needs(c, s.words)}</span> : needs(c, s.words)}{plain(nameDrawings(r.said))}</span>
   </a></li>
 }
 

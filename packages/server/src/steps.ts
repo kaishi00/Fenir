@@ -3,6 +3,7 @@
 // wants back for the model that thought it.
 import type { AnswerStep, Work } from "@fenir/protocol"
 import type { Db } from "./storage.ts"
+import { commandOf } from "./waited.ts"
 
 /** What of a call says what exactly it was for. What a bot types into a page isn't shown, since that can be a password. */
 const signedIn = /^(?:([a-z][a-z\d+.-]*:[\\/]+)[^\\/?#]*|[^\\/?#\s]*:[^\\/?#]*)@/i // a name and a password in front of an address. What is read can also be a file, by its name
@@ -41,13 +42,14 @@ export const works = (db: Db) => {
 
 /** All steps of an answer. None of one whose steps are gone because something in them was forgotten. */
 export function stepsOf(db: Db, message: string): AnswerStep[] {
-  const parts = db.prepare("SELECT nr, text, call, name, input, result, failed, started, ms, (SELECT id FROM commands WHERE message = p.message AND part = p.nr ORDER BY created DESC, rowid DESC LIMIT 1) AS command FROM parts p WHERE message = ? ORDER BY nr").all(message) as { nr: number; text: string; call: string | null; name: string; input: string; result: string | null; failed: number | null; started: number | null; ms: number | null; command: string | null }[]
+  const parts = db.prepare("SELECT nr, text, call, name, input, result, failed, cut, started, ms, (SELECT id FROM commands WHERE message = p.message AND part = p.nr ORDER BY created DESC, rowid DESC LIMIT 1) AS command FROM parts p WHERE message = ? ORDER BY nr").all(message) as { nr: number; text: string; call: string | null; name: string; input: string; result: string | null; failed: number | null; cut: number; started: number | null; ms: number | null; command: string | null }[]
   const thoughts = db.prepare("SELECT nr, text, started, ms FROM thoughts WHERE message = ? ORDER BY nr").all(message) as { nr: number; text: string; started: number; ms: number }[]
   const m = db.prepare("SELECT text, said FROM messages WHERE id = ?").get(message) as { text: string; said: string | null }, said = JSON.parse(m.said ?? "[]") as number[], turns = parts.filter((p) => p.call === null && p.text).length
   let turn = Math.max(0, said.length - 1 - turns) // those before something was forgotten have no parts any more
   let from = 0 // an answer from before `said` has each thing in its text, one after the other
   const all: (AnswerStep & { nr: number })[] = parts.flatMap((p): (AnswerStep & { nr: number })[] => {
-    if (p.call !== null) return p.started === null && p.result === null ? [] : [{ nr: p.nr, ...(p.started === null ? {} : { started: p.started }), ...(p.ms === null ? {} : { ms: p.ms }), kind: "tool", tool: p.name, of: ofCall(p.name, p.input), ...(p.failed ? { failed: true as const } : {}), ...(p.command === null ? {} : { command: p.command }) }]
+    const c = p.cut ? commandOf(db, message, p.nr, p.input) : undefined
+    if (p.call !== null) return p.started === null && p.result === null ? [] : [{ nr: p.nr, ...(p.started === null ? {} : { started: p.started }), ...(p.ms === null ? {} : { ms: p.ms }), kind: "tool", tool: p.name, of: ofCall(p.name, p.input) ?? c?.text ?? null, ...(c ? { cut: c.is } : {}), ...(p.failed ? { failed: true as const } : {}), ...(c ? { command: c.id } : p.command === null ? {} : { command: p.command }) }]
     if (!p.text) return []
     const start = said.length ? said[turn++]! : m.text.indexOf(p.text, from)
     if (start < 0) return []
