@@ -422,6 +422,26 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
     assert.match((await there.act("nova", "c1", { do: "read" })).page!.text, /Hello Ana/)
   })
 
+  test("a page that another opens while they are closed is closed too before the last copy", { skip: inApp && "Only here a page can be made to open at that moment" }, async (t) => {
+    const p = await person(t, shop), dir = folder(t), f = await filter(t, dir, { "site.test": p.web.port }), { openBrowsers } = await import("../src/index.ts")
+    const here = openBrowsers({ folder: dir, wayOut: f.at, check: async () => undefined }, { start: async (_bot, own, anew) => {
+      const c = await startChromium({ folder: dir, wayOut: f.at, check: async () => undefined }, own, { anew })
+      c.on("page", (x) => {
+        const close = x.close.bind(x)
+        x.close = async () => {
+          if (x.url().includes("/long")) return // the one it opened: it stays for a while
+          if (x.url().endsWith("/opens")) { const late = c.waitForEvent("page"); await x.evaluate("void open('/long#fill')"); const l = await late, end = l.close.bind(l); await until("the first", () => p.web.seen.includes("/wrote1")); setTimeout(() => void end().catch(() => {}), 1000) }
+          return close()
+        }
+      })
+      return c
+    } })
+    t.after(() => here.close())
+    others.set("/long", writing)
+    await go(here, "nova", "c1", "http://site.test/opens")
+    whole(await leave(here, "nova"), p.web.seen)
+  })
+
   test("a page that can't be closed is ended before the last copy, and where that fails too, the browser stays", { skip: inApp && "Only here a page can be made to stay open" }, async (t) => {
     const p = await person(t, shop), dir = folder(t), f = await filter(t, dir, { "site.test": p.web.port }), { openBrowsers } = await import("../src/index.ts")
     let ends = false

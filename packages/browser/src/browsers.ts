@@ -151,6 +151,8 @@ const arrivesMs = 10_000
 const pieceBytes = 1 << 20
 const actMs = 5000
 const loadMs = 15_000
+/** How long closing all pages is tried again before a browser moves. After that it stays, and whoever needs it next tries anew. */
+const quitMs = 15_000
 const refs = /^(f\d+)?e\d+$/
 const keys = /^((Control|Shift|Alt)\+)*(Enter|Tab|Backspace|Delete|Escape|Space|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right)|[a-zA-Z0-9])$/
 /** How long a text over several elements is that is looked through for what the bot must not read, in characters. */
@@ -623,25 +625,33 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     b.kept.replace(chats)
     b.leaves = true
     // The first one is nobody's on the server, and keeps Chromium there. In the app it can be a tab.
-    const tabs = new Set([...b.chats.values()].flatMap((c) => c.tabs.map((t) => t.page))), pages = context.pages().filter((p) => tabs.has(p) || p !== first && !b.hidden.has(p))
-    // What they write until they are closed is read too.
-    for (const at of [...pages.flatMap((p) => p.frames().map((f) => f.url())), ...context.serviceWorkers().map((w) => w.url())]) if (/^https?:/.test(at)) { const { origin } = new URL(at); b.ledger.at(origin); b.fresh.add(origin) }
+    const tabs = new Set([...b.chats.values()].flatMap((c) => c.tabs.map((t) => t.page))), gone = new Set<Page>(), until = Date.now() + quitMs
+    const pages = () => context.pages().filter((p) => !gone.has(p) && (tabs.has(p) || p !== first && !b.hidden.has(p)))
     for (const c of b.chats.values()) without(c)
-    await Promise.all(pages.map(async (p) => {
-      const over = new Promise<true>((ok) => { p.once("close", () => ok(true)); p.once("crash", () => ok(true)); if (p.isClosed()) ok(true) })
-      void p.close().catch(() => {})
-      if (await Promise.race([over, pause(actMs)])) return
-      // It doesn't answer. Its process is ended, which needs no answer.
-      void context.newCDPSession(p).then((x) => x.send("Page.crash")).catch(() => {})
-      if (!await Promise.race([over, pause(actMs)])) throw new NoBrowser("A page of this browser couldn't be closed, so it stays where it is for now.")
-    }))
-    // These go on for a while without a page.
-    await hiddenly(b, context, async (page) => {
-      const cdp = await context.newCDPSession(page)
-      await cdp.send("ServiceWorker.enable")
-      await cdp.send("ServiceWorker.stopAllWorkers")
-      await cdp.detach()
-    })
+    // A page can open another one until it is gone itself.
+    do {
+      const now = pages()
+      // What they write until they are closed is read too.
+      for (const at of [...now.flatMap((p) => p.frames().map((f) => f.url())), ...context.serviceWorkers().map((w) => w.url())]) if (/^https?:/.test(at)) { const { origin } = new URL(at); b.ledger.at(origin); b.fresh.add(origin) }
+      await Promise.all(now.map(async (p) => { if (await closed(context, p)) gone.add(p) }))
+      if (Date.now() > until && pages().length) throw new NoBrowser("A page of this browser couldn't be closed, so it stays where it is for now.")
+      // These go on for a while without a page.
+      await hiddenly(b, context, async (page) => {
+        const cdp = await context.newCDPSession(page)
+        await cdp.send("ServiceWorker.enable")
+        await cdp.send("ServiceWorker.stopAllWorkers")
+        await cdp.detach()
+      })
+    } while (pages().length)
+  }
+  /** Whether nothing runs in it anymore. The process of one that doesn't answer is ended, which needs no answer. */
+  async function closed(context: BrowserContext, p: Page): Promise<boolean> {
+    let late = false
+    const over = new Promise<true>((ok) => { p.once("close", () => ok(true)); p.once("crash", () => ok(true)); if (p.isClosed()) ok(true) })
+    void p.close().catch(() => {})
+    if (await Promise.race([over, pause(actMs, false)])) return true
+    void context.newCDPSession(p).then(async (x) => { if (late) await x.detach(); else await x.send("Page.crash") }).catch(() => {})
+    try { return await Promise.race([over, pause(actMs, false)]) } finally { late = true }
   }
   /** All that it holds now. Sites that weren't open since the last time are as they were then. */
   async function copyOf(b: Browser): Promise<Copy> {
