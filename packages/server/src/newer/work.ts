@@ -20,10 +20,11 @@ export function workIn(dir: string, now = Date.now()): Work {
       if (!fs.existsSync(file)) continue // nobody has used it yet
       const db = look(file)
       try {
-        // An answer that waits to ask its model again goes on after a start, so nothing waits for it. Its model can be away for days.
+        // An answer that waits to ask its model again, or for the person's yes to what can also be done later, goes on after a start, so nothing waits for it. Both can take days.
         const r = db.prepare(`SELECT
           (SELECT count(*) FROM tasks WHERE state IN ('queued', 'running')) AS tasks,
-          (SELECT count(*) FROM messages WHERE state = 'writing' AND until IS NULL AND chat NOT IN (SELECT chat FROM tasks WHERE state IN ('queued', 'running')))
+          (SELECT count(*) FROM messages m WHERE state = 'writing' AND until IS NULL
+            AND NOT EXISTS (SELECT 1 FROM approvals x JOIN parts p ON p.message = x.message AND p.nr = x.part WHERE x.message = m.id AND x.answer IS NULL AND x.later IS NOT NULL AND p.result IS NULL) AND chat NOT IN (SELECT chat FROM tasks WHERE state IN ('queued', 'running')))
             + (SELECT count(*) FROM (SELECT * FROM requests ORDER BY rowid DESC LIMIT 200) q WHERE state = 'sent' AND started > ?1 AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = q.message AND m.state = 'writing')) AS answers,
           (SELECT count(*) FROM commands WHERE (state <> 'settled' OR whole = 'coming') AND runner IN (SELECT value FROM json_each(?2))) AS commands,
           (SELECT count(*) FROM chats WHERE waits = 1) AS browsers,

@@ -110,8 +110,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
   /** A yes is for this copy, from this branch of this repository. */
   const copyFrom = (c: Copy, r: Repository) => `${c.nr} ${r.base} ${r.folder ?? r.address}`
   const mayBeOlder = (db: Db, c: Copy, r: Repository) => db.prepare("SELECT 1 FROM handing WHERE chat = ? AND what = 'older' AND now = ?").get(c.chat, copyFrom(c, r)) !== undefined
-  /** `declined`: by space and chat, the answer in which the person said no, so that the same isn't asked again until it ends, in however many parts it is written. */
-  const asking = new Map<string, Promise<unknown>>(), declined = new Map<string, string>()
+  const asking = new Map<string, Promise<unknown>>()
   const makeOnce = (a: Access, chat: string): Promise<void> => { const at = `${a.space}/${chat}`, one = making.getOrInsertComputed(at, () => alone(a, chat, () => make(a, chat)).finally(() => making.delete(at))); one.catch(() => {}); return one }
   /** While the person is asked, it looks for the newest state again, later each time. Once that is there, nobody has to answer. */
   async function triesAgain(a: Access, chat: string, signal: AbortSignal): Promise<void> {
@@ -146,17 +145,13 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
   async function askOlder(a: Access, chat: string, e: Older, signal: AbortSignal): Promise<void> {
     const { db, c, r } = mine(a, chat), by = db.prepare("SELECT m.id, m.chat FROM messages m JOIN parts p ON p.message = m.id WHERE m.chat = ? AND m.id = ? AND p.call IS NOT NULL AND p.result IS NULL LIMIT 1").get(chat, writingIn(db, chat))
     if (!by) throw e
-    const no = `The person doesn't want this to begin from older code, so nothing was begun. ${e.message}. Say so, and go on once they write that it can be had.`, at = `${a.space}/${chat}`
-    const before = declined.get(at)
-    if (before === by.id || before !== undefined && !db.prepare("SELECT 1 FROM messages m, messages d WHERE d.id = ? AND m.chat = d.chat AND m.id <> ? AND m.created >= d.created AND iif(m.sender = 'model', m.state IS NOT 'steered', m.card ->> 'kind' IS NOT 'part')").get(before, by.id as string)) throw new Refused(no)
     const message = by.id as string, part = Number(db.prepare("SELECT min(nr) AS nr FROM parts WHERE message = ? AND call IS NOT NULL AND result IS NULL").get(message)!.nr), what = { what: "older", now: copyFrom(c, r) }, over = new AbortController()
     void triesAgain(a, chat, AbortSignal.any([signal, closing.signal, over.signal]))
     const allow = (said: string) => { if (said === "once") db.prepare("INSERT OR IGNORE INTO handing (chat, what, now) VALUES (?, ?, ?)").run(chat, what.what, what.now) }
     const again = "Fenir tries again by itself, and goes on once it can be had."
     const said = await o.asks(a, chat, message, { of: "older", value: e.at, title: `The newest state of ${r.base} in ${r.name} can’t be had now. Begin from an older one?`, may: ["once"], later: { part, what, command: [e.why, again, ...(e.last ? [`The newest that is here ends with: ${e.last}`] : [])].join("\n\n") } }, signal, allow).finally(() => over.abort())
-    if (said === "declined") declined.set(at, message)
     if (said === "withdrawn" && copyOf(db, chat)?.state === "there") return // the newest came meanwhile
-    if (said !== "once") throw new Refused(said === "declined" ? no : "The person wrote something instead of a yes, or stopped this, so nothing was begun. Read what they said.")
+    if (said !== "once") throw new Refused("The person wrote something instead of a yes, or stopped this, so nothing was begun. Read what they said.")
   }
   async function make(a: Access, chat: string): Promise<void> {
     let { db, c, r } = mine(a, chat)

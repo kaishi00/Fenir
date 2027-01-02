@@ -157,7 +157,8 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     answer(a: Access, id: string, said: Exclude<Said, "withdrawn">): Shown {
       const db = chats.open(a), r = find(db, id)
       if (!r) throw new NotFound()
-      if (said === "declined" || (JSON.parse(r.may) as Said[]).includes(said)) settle(a, id, said)
+      // A no to older code means waiting for the newest. Fenir goes on trying, and the person can still say yes, or stop it.
+      if (said === "declined" ? r.of !== "older" : (JSON.parse(r.may) as Said[]).includes(said)) settle(a, id, said)
       return shown(a, find(db, id)!)
     },
     /** The person wrote something in this chat, or it is gone. With `of`: nobody has to answer that any more. */

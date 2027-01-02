@@ -317,10 +317,10 @@ test("a plan's limit says when it can work again, if the provider does", { tags:
   for (const wrong of ["soon", new Date(0).toUTCString()]) assert.equal((await ends(wrong)).until, undefined)
 })
 
-test("the server is killed before, after and in the middle of asking", { tags: ["chat.recover"] }, async (t) => {
+test("the server is killed before, after and in the middle of asking, and each answer goes on by itself", { tags: ["chat.recover"] }, async (t) => {
   const dir = folder(t), asked = path.join(dir, "asked"), house = path.join(dir, "server")
   const server = openServer(house), person = server.addPerson("Ana", "owner"), { secret } = signedIn(server, person), chats = openChats(server), a = server.access(person, server.personalSpace(person))
-  const bot = chats.bots(a)[0]!, id = () => chats.make(a, randomUUID(), bot.id, { model }).id, before = id(), after = id(), halfway = id(), tool = id()
+  const bot = chats.bots(a)[0]!, id = () => chats.make(a, randomUUID(), bot.id, { model }).id, before = id(), after = id(), halfway = id(), steered = id(), tool = id()
   server.close()
 
   let p: ChildProcess | undefined, base = ""
@@ -341,33 +341,30 @@ test("the server is killed before, after and in the middle of asking", { tags: [
   const times = (text: string) => fs.readFileSync(asked, "utf8").split("\n").filter((l) => l === text).length
 
   await start("hold")
-  for (const [chat, text] of [[before, "before it"], [after, "after it"], [halfway, "halfway through"], [halfway, "say I waited behind it"], [tool, "use note 1 the milk / One moment."]] as const) await call("POST", chat, "messages", { id: randomUUID(), text })
-  await until("the words that came", async () => (await messages(halfway))[1]!.text === "As far as this")
+  for (const [chat, text] of [[before, "before it"], [after, "after it"], [halfway, "halfway through"], [steered, "halfway there"], [steered, "say I waited behind it"], [tool, "use note 1 the milk / One moment."]] as const) await call("POST", chat, "messages", { id: randomUUID(), text })
+  for (const chat of [halfway, steered]) await until("the words that came", async () => (await messages(chat))[1]!.text === "As far as this")
   await until("the tool to run", () => times("noted the milk") === 1)
   await new Promise((r) => setTimeout(r, 1200)) // text is saved every second
+  const ids = new Map(await Promise.all([before, after, halfway, tool].map(async (chat) => [chat, (await messages(chat)).at(-1)!.id] as const)))
   await kill(p!)
   assert.deepEqual([times("before it"), times("after it"), times("halfway through")], [0, 1, 1])
 
   await start()
-  const shown = async (chat: string) => (await messages(chat)).map((m) => (m.from === "model" ? [m.state, m.text, m.count?.kind] : m.text))
-  assert.deepEqual(await shown(before), ["before it", ["interrupted", "", "unknown"]])
-  assert.deepEqual(await shown(after), ["after it", ["interrupted", "", "unknown"]])
-  assert.deepEqual(await shown(tool), ["use note 1 the milk / One moment.", ["interrupted", "One moment.", "final"]])
-  // The message behind it was never sent to a model, and waits for the person.
-  assert.deepEqual(await shown(halfway), ["halfway through", ["interrupted", "As far as this", "estimated"], "say I waited behind it"])
-  await new Promise((r) => setTimeout(r, 300))
-  assert.deepEqual([times("before it"), times("after it"), times("halfway through"), times("say I waited behind it")], [0, 1, 1, 0], "nothing is asked again by itself")
-
-  for (const chat of [before, after, halfway]) {
-    await call("POST", chat, "again", { message: (await messages(chat)).at(-1)!.id })
-    await until("the new answer", async () => { const m = (await messages(chat)).at(-1)!; return m.from === "model" && m.state === "done" })
+  const shown = async (chat: string) => {
+    await until("its answer", async () => { const m = (await messages(chat)).at(-1)!; return m.from === "model" && m.state !== "writing" })
+    return (await messages(chat)).map((m) => (m.from === "model" ? [m.state, m.text] : m.text))
   }
-  assert.deepEqual([times("before it"), times("after it"), times("halfway through"), times("say I waited behind it")], [1, 2, 1, 1])
-  assert.equal((await messages(halfway)).at(-1)!.text, "I waited behind it")
+  assert.deepEqual(await shown(before), ["before it", ["done", "before it"]])
+  assert.deepEqual(await shown(after), ["after it", ["done", "after it"]])
+  assert.deepEqual(await shown(halfway), ["halfway through", ["done", "halfway through"]])
+  // What was written meanwhile is answered instead of going on.
+  assert.deepEqual(await shown(steered), ["halfway there", ["steered", "As far as this"], "say I waited behind it", ["done", "I waited behind it"]])
   // The model hears that nobody knows, and what the tool did isn't done again.
-  await call("POST", tool, "again", { message: (await messages(tool)).at(-1)!.id })
-  await until("the new answer", async () => (await messages(tool)).at(-1)!.text === "This didn't finish. It isn't known whether it took effect. If it only looks something up, call it again if you still need that.")
-  assert.equal(times("noted the milk"), 1)
+  const [, [state, said]] = await shown(tool) as [string, [string, string]]
+  assert.equal(state, "done")
+  assert.match(said, /^One moment\.\n\nFenir was restarted in the middle of this\. .*It isn't known whether it took effect\./)
+  for (const [chat, id] of ids) assert.equal((await messages(chat)).at(-1)!.id, id, "it is the same answer")
+  assert.deepEqual([times("before it"), times("after it"), times("halfway through"), times("halfway there"), times("say I waited behind it"), times("noted the milk")], [1, 2, 2, 1, 1, 1])
 })
 
 test("a tool that nobody offered isn't called, and the chat goes on without it", { tags: ["chat.recover"] }, async (t) => {
@@ -404,8 +401,9 @@ test("each chat says how its last answer ended, on every device, also after a re
   await a.ok(ana, "POST", `/v1/chats/${chat}/stop`, { message: (await a.messages(ana, chat)).at(-1)!.id })
   await until("stopped", () => seen.at(-1) === "nothing stopped")
   await f.cut()
+  // One that goes on after a restart is still being written.
   await a.send(ana, chat, "hang")
   await a.stop()
   await a.start()
-  assert.equal(await inList(), "interrupted")
+  assert.equal(await inList(), null)
 })

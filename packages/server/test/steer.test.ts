@@ -287,15 +287,15 @@ describe("Queue", { tags: ["chat.queue"] }, () => {
     assert.equal((await s.a.call(s.ana, "DELETE", at + three)).status, 409)
     assert.equal((await s.a.call(s.ana, "PATCH", at + randomUUID(), { how: "steer" })).status, 404)
   })
-  test("a restart of the server loses none and sends none", async (t) => {
+  test("a restart of the server loses none and sends none, also where the answer goes on", async (t) => {
     const s = await setup(t)
     await s.send("use note 1 x")
     await until("the step", () => s.calls.length === 1)
     await s.send("say Still here", { how: "queue" })
     await s.a.stop()
     await s.a.start()
-    assert.deepEqual([await s.waits(), (await s.all()).length], [["held say Still here"], 2])
-    assert.equal(s.a.ai.asked.length, 1)
+    await until("the rest of the answer", async () => (await s.all()).at(-1)!.startsWith("done: "))
+    assert.deepEqual([await s.waits(), (await s.all()).length, s.calls.length], [["held say Still here"], 2, 1])
   })
   test("in a task it waits until that has ended", async (t) => {
     const s = await setup(t), task = (await s.a.ok(s.ana, "POST", "/v1/tasks", { id: randomUUID(), from: s.chat, goal: "use note 2 step %n // say Done" })).chat.id
