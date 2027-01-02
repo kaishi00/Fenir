@@ -117,7 +117,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     }
     return says
   }
-  const others = (a: Access, chat: string) => { const { bot } = chats.get(a, chat); return chats.bots(a).filter((b) => b.id !== bot) }
+  const others = (a: Access, chat: string) => { const { bot } = chats.get(a, chat); return chats.bots(a).filter((b) => b.id !== bot).sort((x, y) => x.created - y.created || (x.id < y.id ? -1 : 1)) /* not in the person's order: moving one would change what every request begins with */ }
   /** The other bot that is meant. One that isn't this person's is like one that doesn't exist. */
   function botCalled(a: Access, chat: string, name: string): string {
     const same = (x: string) => x.normalize("NFC").trim().toLowerCase(), all = others(a, chat), some = all.filter((b) => same(b.name) === same(name))

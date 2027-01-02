@@ -25,9 +25,11 @@ export type App = {
   reads: Record<string, Read>
   /** Pins that were pressed and that the server hasn't answered yet, on top of what it said last. So one that it refuses leaves that as it is. */
   presses: Press[]
+  /** How the person put their bots, until the server has it (edits.ts keeps it). */
+  order: readonly string[] | undefined
 }
 export type Press = { model: Choice; on: boolean }
-const nothing: App = { person: "", data: emptyState, place: undefined, listed: false, next: null, older: {}, models: undefined, unsent: [], uploads: [], reads: {}, presses: [] }
+const nothing: App = { person: "", data: emptyState, place: undefined, listed: false, next: null, older: {}, models: undefined, unsent: [], uploads: [], reads: {}, presses: [], order: undefined }
 export const app = store<App>(nothing)
 /** The chats on the screen: the page's and a task in the panel. */
 export const shown = new Set<string>()
@@ -111,7 +113,7 @@ function saveNow(): void {
   if (!mine || (saving === undefined && !dirty.size)) return // what couldn't be saved before is tried once more when the page goes
   clearTimeout(saving)
   saving = undefined
-  const { person, data: { messages, ...data }, unsent: _, uploads: _u, presses: _p, ...rest } = app.get(), head: Head = { ...data, ...rest, person }
+  const { person, data: { messages, ...data }, unsent: _, uploads: _u, presses: _p, order: _o, ...rest } = app.get(), head: Head = { ...data, ...rest, person }
   if (!person) return
   const changed = [...dirty].map((c) => [c, messages[c]] as [string, Message[] | undefined])
   dirty.clear()
@@ -263,8 +265,11 @@ export function sessions(a: App): Chat[] {
   else sessionsOf = { chats: a.data.chats, unsent: a.unsent, all }
   return sessionsOf.all
 }
-/** The oldest first, so that a new one moves none of the others. */
-export const inOrder = (bots: Record<string, Bot>): Bot[] => Object.values(bots).sort((x, y) => x.created - y.created || (x.id < y.id ? -1 : 1))
+/** As the person put them, and then the oldest first, so that a new one moves none of the others. */
+export function inOrder({ data: { bots }, order }: Pick<App, "data" | "order">): Bot[] {
+  const at = (b: Bot) => { const i = order?.indexOf(b.id) ?? -1; return i >= 0 ? i : order ? Infinity : b.place ?? Infinity }
+  return Object.values(bots).sort((x, y) => (at(x) === at(y) ? x.created - y.created || (x.id < y.id ? -1 : 1) : at(x) - at(y)))
+}
 const noMessages: Message[] = []
 /** The answer that is on its way there. */
 export const writingIn = (a: App, chat: string): string | undefined => messagesIn(a, chat).findLast((m) => m.from === "model" && m.state === "writing")?.id
