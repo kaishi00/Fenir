@@ -599,6 +599,27 @@
 .about .rows.tasks a > :first-child { flex: none; width: 16px; margin-left: -28px; }
 .about .rows.tasks b { flex: 1 1 7em; }
 .about .rows.tasks .last { flex: 0 0 100%; min-width: 0; }
+/* Several for one thing: a line like the others, and under it each of them. */
+.group-line { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: 0 12px; width: 100%; padding: 9px 14px; border-radius: calc(12px * var(--k)); text-align: start; transition: background-color 0.14s; }
+.group-line:hover { background: var(--raised); }
+.group-line > :first-child { width: 16px; margin-top: 4px; }
+.group-line b { display: -webkit-box; white-space: normal; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.group-line .status { grid-column: 2; display: flex; align-items: center; gap: 8px; }
+.group-line .icon { margin-inline-start: auto; color: var(--muted); transition: rotate 0.2s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.group-line[aria-expanded="true"] .icon { rotate: 180deg; }
+.in-group { display: grid; gap: 10px; padding: 2px 0 12px 28px; }
+.in-group > :not(.rows) { margin-inline: 14px; }
+.in-group .problem:empty, .in-group > [role="status"]:empty { display: none; }
+.in-group .rows { margin: 0; }
+.needs { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; padding: 0 14px 6px 42px; }
+.needs .text-button { margin-block: -6px; }
+.needs:not(:has(> :not(:empty))) { display: none; }
+.in-group .limits-of-all .icon { margin-inline-start: auto; }
+.in-group .fact { width: auto; }
+.in-group fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.told-each-other { display: grid; gap: 12px; padding: 8px 0 10px; }
+.told-each-other .words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.with-others a { text-decoration: underline; text-underline-offset: 3px; }
 .at-once { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .at-once > p { grid-column: 1 / -1; }
 .budget { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
@@ -654,17 +675,23 @@
 
 /* What came of a task, in the chat it came from. */
 .came-of { gap: 4px; }
-.came-of > :not(.reply-name) { padding-inline-start: 25px; }
-.came-of .reply-name { flex-wrap: wrap; row-gap: 0; min-height: 30px; }
-.came-of .reply-name > b, .to-task b { overflow-wrap: anywhere; min-width: 0; }
-.to-task { display: inline-flex; align-items: center; gap: 4px; min-width: 0; min-height: 30px; color: inherit; text-decoration: none; }
-.to-task:hover b { text-decoration: underline; }
-.to-task .icon { flex: none; color: var(--muted); rotate: -90deg; }
-.to-task .icon:dir(rtl) { rotate: 90deg; }
 .more-of { margin-block: -6px; }
+/* The tasks of an answer, a line each: the name, and how it is beside it. */
+.of-task { display: flex; flex-wrap: wrap; align-items: center; column-gap: 7px; margin: 0; min-height: 34px; max-width: 100%; color: var(--muted); }
+.of-task > a, .of-task > b { min-width: 0; overflow-wrap: anywhere; }
+.of-task > a { display: inline-flex; align-items: center; }
+.of-task > .status { white-space: normal; }
+.of-task > .status[data-s="done"] { color: var(--muted); }
+.of-task > b { color: var(--ink); }
+.its-tasks { display: grid; width: 100%; }
+.its-tasks .came-of, .reply > .came-of { display: grid; justify-items: start; gap: 2px; }
+.its-reason { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0; padding-block-end: 6px; }
+.its-all { justify-self: start; border: 0; padding: 0; background: none; text-align: start; }
+.its-all .icon { flex: none; transition: rotate 0.24s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.its-all[aria-expanded="true"] > .icon { rotate: 180deg; }
 .limits-of-all { width: 100%; white-space: normal; text-align: start; }
 .limits-of-all b { margin-inline-start: auto; text-align: end; }
 .limits-of-all .icon { flex: none; transition: rotate 0.24s cubic-bezier(0.2, 0.9, 0.25, 1); }
 .limits-of-all[aria-expanded="true"] .icon { rotate: 180deg; }
 .slide > .at-once { display: grid; gap: 10px 14px; padding: 8px 9px; }
-:where([data-phone]) { .why .quiet, .more-of .quiet { min-width: 44px; } .to-task { min-height: 44px; } .why { margin-block: -12px; } }
+:where([data-phone]) { .why .quiet, .more-of .quiet { min-width: 44px; } .of-task { min-height: 44px; } .why { margin-block: -12px; } }
