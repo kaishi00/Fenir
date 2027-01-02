@@ -28,7 +28,7 @@ function without(db: Db, facts: Fact[], text: string): string {
 
 /** Takes the facts out of what a bot saved. One whose name or description is about them, or that has no instructions left, goes whole. In the caller's transaction. */
 export function forgetIn(db: Db, bot: string, facts: Fact[]): Before[] {
-  return db.prepare(`SELECT id, version, name FROM skills s WHERE origin = 'bot' AND (bot = ? OR EXISTS (SELECT 1 FROM skill_saves x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat WHERE x.skill = s.id AND ${ofBot("c")}))`).all(bot, bot).flatMap((s): Before[] => {
+  return db.prepare(`SELECT id, version, name FROM skills s WHERE origin = 'bot' AND (bot = ? OR EXISTS (SELECT 1 FROM skill_saves x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat WHERE x.skill = s.id AND ${ofBot("c", "m.id")}))`).all(bot, bot).flatMap((s): Before[] => {
     const skill = s.id as string, files = db.prepare("SELECT path, since, until, data FROM skill_files WHERE skill = ?").all(skill) as { path: string; since: number; until: number | null; data: Uint8Array }[]
     const next = files.map((f) => {
       const text = Buffer.from(f.data).toString(), h = headerOf(text), name = h?.name ?? s.name as string, description = without(db, facts, h?.description ?? ""), body = without(db, facts, h?.body ?? "")
@@ -84,7 +84,7 @@ export function restore(db: Db, all: Before[]): void {
 
 /** The cards that hold one of the facts go, and what a card was called that the person turned down. Gives their IDs. */
 export function forgetCards(db: Db, bot: string, facts: Fact[]): string[] {
-  const all = db.prepare(`SELECT s.id, s.wanted FROM skill_saves s JOIN messages m ON m.id = s.message JOIN chats c ON c.id = m.chat WHERE ${ofBot("c")} AND s.wanted IS NOT NULL`).all(bot) as { id: string; wanted: string }[]
+  const all = db.prepare(`SELECT s.id, s.wanted FROM skill_saves s JOIN messages m ON m.id = s.message JOIN chats c ON c.id = m.chat WHERE ${ofBot("c", "m.id")} AND s.wanted IS NOT NULL`).all(bot) as { id: string; wanted: string }[]
   const text = (w: { name: string; description?: string; text?: string }) => `${w.name.replaceAll("-", " ")}. ${w.description ?? ""}\n${w.text ?? ""}`, is = about(db, facts, all.map((s) => text(JSON.parse(s.wanted))))
   const gone = all.filter((_, i) => is[i]).map((s) => s.id)
   for (const id of gone) db.prepare("DELETE FROM skill_saves WHERE id = ?").run(id)

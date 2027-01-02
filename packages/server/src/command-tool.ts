@@ -11,7 +11,7 @@ import type { Tool } from "./answers.ts"
 import { askPerson, closing, type Approvals, type Later, type Question, type Said } from "./approvals.ts"
 import { addDid, type Chats } from "./chats.ts"
 import { Refused, type Commands, type View } from "./commands.ts"
-import { useOf, whoseRights, worksFor } from "./handing.ts"
+import { forWhom, useOf, whoseRights } from "./handing.ts"
 import { span } from "./days.ts"
 import type { Jobs } from "./jobs.ts"
 import type { Kept } from "./kept/store.ts"
@@ -94,7 +94,7 @@ export function siteOf(x: unknown): string {
 export const targetOf = ({ hosts, web, runner }: { hosts: string[]; web?: true; runner?: string | undefined }): string | undefined => (hosts.length || web || runner !== undefined ? JSON.stringify({ ...(runner === undefined ? {} : { runner }), hosts: [...hosts].sort(), web: web === true }) : undefined)
 
 /** What its person allows the bots whose rights count in a chat now, see `whoseRights`. `doer`: in work that this chat's bot hands to that one. This is the one place that says so. */
-export const levelsIn = (server: Server, chats: Chats, own: Own) => (a: Access, chat: string, doer?: string): Level[] => whoseRights(chats.open(a), chat, "commands", doer).map((bot) => levelFor(server, own, a, chats.bot(a, bot).commands))
+export const levelsIn = (server: Server, chats: Chats, own: Own) => (a: Access, chat: string, doer?: string, message?: string | null): Level[] => whoseRights(chats.open(a), chat, "commands", doer, message).map((bot) => (chats.hasBot(a, bot) ? levelFor(server, own, a, chats.bot(a, bot).commands) : "off")) // one that is gone may do nothing
 /** What all of them may. */
 export const narrowest = (all: Level[]): Level => (["off", "contained", "ask", "trusted"] as const).find((l) => all.includes(l)) ?? "off"
 
@@ -324,7 +324,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
         }
         const later: Later = { part, what: x, command, ...(boxed ? { boxed } : {}) }, open = wants.filter((h) => !own.includes(h) && !approvals.allowed(a, chat, "site", h, fromOf(a, computer)))
         x.asked = open
-        const may: Question["may"] = ["once", "chat", "always"], giver = worksFor(db, chat)?.giver, whose = giver ? `For ${chats.bot(a, giver).name}, ${bot.name}` : bot.name // "always" is for these two then
+        const may: Question["may"] = ["once", "chat", "always"], whose = `${forWhom(db, chat)}${bot.name}` // "always" is for these then
         const all = [...wants, ...(x.web ? ["any public site"] : [])].join(", "), target = targetOf({ ...to, runner: computer?.id })
         const q: Question | undefined = there ? (level === "trusted" ? undefined : { of: "machine", value: there.at.name, title: `${whose} wants to run a command on ${there.at.name}.`, may, later })
           : mustAsk(a, chat) && computer ? { of: "command", value: onComputer(command, computer.name, all), target, title: `${whose} wants to run a command on ${computer.name}${all ? ` that reaches ${all}` : ""}.`, may, later }

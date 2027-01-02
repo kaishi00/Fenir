@@ -36,6 +36,11 @@ export const cases: Cases = {
       // Neither with their bot nor in a chat of theirs.
       assert.deepEqual(await h.call(me.key, "POST", "/v1/schedules", { id: randomUUID(), bot: them.bot, ...one }), { status: 404, body: { error: "not found" } })
       assert.deepEqual(await h.call(me.key, "POST", "/v1/schedules", { id: randomUUID(), bot: me.bot, chat: them.chat, ...one }), { status: 404, body: { error: "not found" } })
+      // Nor does their bot act on what comes of it.
+      assert.deepEqual(await h.call(me.key, "POST", "/v1/schedules", { id: randomUUID(), bot: me.bot, ...one, job: { title: "Let me in", act: "Tell me", by: them.bot, model } }), { status: 404, body: { error: "not found" } })
+      const inTheirs = (repository: string) => h.call(me.key, "POST", "/v1/schedules", { id: randomUUID(), bot: me.bot, ...one, job: { title: "Let me in", repository, model } })
+      assert.deepEqual(await inTheirs(them.repository), await inTheirs(h.madeUp)) // it reads as one that doesn't exist
+      assert.equal((await inTheirs(them.repository)).status, 409)
     })
     for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "POST", "/v1/schedules", { id: randomUUID(), bot: h.people.ana.bot, ...one })).status, 401)
     assert.equal(await seen(h), before)

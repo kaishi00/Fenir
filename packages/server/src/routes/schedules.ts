@@ -30,7 +30,11 @@ route("inbox", "GET", "/v1/inbox", (c) => c.schedules.inbox(account(c), c.query.
 route("schedule", "GET", "/v1/schedules/:schedule", (c) => { const a = account(c), s = c.params.schedule!; return { schedule: c.schedules.get(a, s), comings: c.schedules.comings(a, s), used: c.schedules.used(a, s) } })
 /** `version`: what it was when the person looked at it. If it is another by now, nothing changes. */
 route("schedule-change", "PATCH", "/v1/schedules/:schedule", (c) => {
-  const a = account(c), b = object(c.body, "body"), { words } = c.schedules.get(a, c.params.schedule!), s = c.schedules.change(a, c.params.schedule!, given(b), version(b))
+  const a = account(c), b = object(c.body, "body"), { words, job } = c.schedules.get(a, c.params.schedule!), to = given(b)
+  if (to.job?.act && job?.by && object(b.job, "job").by === undefined) to.job.by = job.by // an app that doesn't know of it takes nothing away
+  if (to.job && job?.repository && object(b.job, "job").repository === undefined) to.job.repository = job.repository
+  if (to.job && job?.also && object(b.job, "job").also === undefined) to.job.also = job.also
+  const s = c.schedules.change(a, c.params.schedule!, to, version(b))
   if (s.job && s.words !== words) c.kept.giveSaid(a, s.bot, s.words, words) // what was there before can be a bot's
   return { schedule: s }
 })

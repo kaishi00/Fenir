@@ -186,7 +186,7 @@ export type Going = { kind: "going"; command: string }
 /** What the command of a scheduled task found, before a bot was asked. `code`: what it ended with, null if it didn't end by itself. The words are from outside, whoever wrote the command. */
 export type Found = { kind: "found"; command: string; code: number | null }
 /** A scheduled task has ended, and its bot acts on what came of it, as `act` says. `schedule`: null once that is gone. `for`: the bot that did the run, by which the answer's rights go. The server says so, never the report. */
-export type Resulted = { kind: "result"; schedule: string | null; for: string; act: string } & Came
+export type Resulted = { kind: "result"; schedule: string | null; for: string; /** Another bot that acts on it, for that one. */ by?: string; act: string } & Came
 /** A reminder came. `schedule`: null once that is gone. `due`: when it was meant for, on a clock in `zone`. `more` and `done`: see Coming. `again`: it had been put off. */
 export type Reminded = { kind: "reminder"; schedule: string | null; due: number; zone: string; more: number; done: number | null; again: boolean }
 /** Two tasks whose changes don't go together. `by`: the one that has all of both since, as of its commit `at`, and whether that `came` to where it belongs. */
@@ -271,7 +271,7 @@ export type Did =
   /** It used its browser. `queued`: it waits for one, because as many run already as may. `yours`: it waits until the person, who has it, gives it back. */
   | { kind: "browsed"; queued?: true; yours?: true }
   /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. A "site" is what a contained command wants to reach, several with a space between them. A "file" goes to a page: `value` has the site, the file's ID and its name. "doubt": nobody knows how a command ended. `command`: the one that those two are about. `web`: that one also reaches every site outside the home. "resume": it wants a task that was stopped to go on. `value`: that task, `command`: what it passes on to it. "push": to a repository's address, a pull request too. "merge": exactly the changes that there are now. "repository": it adds one that the person didn't name, by its folder or address. "access": Fenir is to be reached another way from outside, `value`. "browser": it uses its own for the work of another bot, `value`. "at-browser": the person is to do something in its browser, such as signing in, and has it meanwhile. "older": the newest code can't be had, so its copy would begin from an older state. `value`: where the newest is, `command`: why it can't be had. "machine": a command on another machine of the owner's, by its name. */
-  | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; command?: string; boxed?: true; web?: true; giver?: string; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
+  | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; command?: string; boxed?: true; web?: true; giver?: string; /** All of them, if it is for several. */ givers?: string[]; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
   /** It ran a command on Fenir's computer, or wants to. As that is now. `text`: exactly what, null once it was forgotten. `boxed`: it could only change its chat's own folder, and reach the `sites`, with `web` also every one outside the home. `code`: how it ended, once it did. `why`: why it was refused, or what it waits for. `machine`: the other machine that it ran on, by its name. `output`: of a long one the beginning and the end, `tail`. `rest`: whether all of it can be had, or nobody can read more than that. */
   | { kind: "command"; id: string; text: string | null; machine?: string; boxed: boolean; sites: string[]; web?: true; state: (typeof commandStates)[number]; /** While it runs: since when. */ began?: number; code: number | null; why: string | null; output: { head: string; tail: string; bytes: number } | null; rest?: "saved" | "lost"; /** It is to be stopped on a machine that hasn't said yet that it did. */ stopping?: true }
   /** It changed files of its task's repository, by their paths there. */
@@ -463,6 +463,7 @@ export function parseDid(x: unknown): Did | undefined {
       ...(d.boxed === true ? { boxed: true } : {}),
       ...(d.web === true ? { web: true as const } : {}),
       ...(d.giver === undefined ? {} : { giver: id(d.giver, "giver") }),
+      ...(d.givers === undefined ? {} : { givers: list(d.givers, "givers", (x) => id(x, "giver")) }),
       answer: oneOf(d.answer, "answer", ["open", ...yeses, "declined", "withdrawn"]),
     }
     case "command": {
@@ -514,7 +515,7 @@ function parseCard(x: unknown): Card | null {
     case "finding": return { kind: c.kind, task: id(c.task, "task"), title: text(c.title, "title") }
     case "question": return { kind: c.kind, task: id(c.task, "task"), title: text(c.title, "title"), ...(c.reads === true ? { reads: true } : {}) }
     case "answer": return { kind: c.kind, task: c.task === null ? null : id(c.task, "task"), title: text(c.title, "title"), ...(c.wrong === true ? { wrong: true } : {}) }
-    case "result": return { kind: c.kind, ...parseCame(c), schedule: c.schedule === null ? null : id(c.schedule, "schedule"), for: id(c.for, "for"), act: text(c.act, "act") }
+    case "result": return { kind: c.kind, ...parseCame(c), schedule: c.schedule === null ? null : id(c.schedule, "schedule"), for: id(c.for, "for"), ...(c.by === undefined || c.by === null ? {} : { by: id(c.by, "by") }), act: text(c.act, "act") }
     case "found": return { kind: c.kind, command: text(c.command, "command"), code: c.code === null ? null : integer(c.code, "code", -Number.MAX_SAFE_INTEGER) }
     case "long": return { kind: c.kind, schedule: id(c.schedule, "schedule") }
     case "going": return { kind: c.kind, command: id(c.command, "command") }

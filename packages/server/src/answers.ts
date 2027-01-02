@@ -12,6 +12,7 @@ import { Later, Refused } from "./commands.ts"
 import { added, besideTexts, contextOf, offIn, roomIn, fromFenir, sentOn, unfinished, type Fit, type For } from "./context.ts"
 import { dayIn, zoneNow } from "./days.ts"
 import { ended as forgetEnded } from "./memory/forget.ts"
+import { beginsFor } from "./handing.ts"
 import { changesIn, forgotIn, readable } from "./memory/readable.ts"
 import { closing } from "./approvals.ts"
 import type { Boundary, Looked } from "./memory/boundary.ts"
@@ -276,6 +277,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     // It is there first, since its request says when it began. After a clock was set back, `created` keeps the order and `written` has the time.
     const at = now(), created = laterThan(db, chat, at)
     db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, zone, written) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'writing', ?, ?)").run(message, chat, nextN(db), created, ref.account, ref.model, zone, created - at < 60_000 ? null : at)
+    if (!tasks.is(db, chat)) beginsFor(db, chat, message)
     return beginning(db, a, chat, ref, message)
   }
   /** The first request of an answer that is there, and what was remembered for it. Also after a start, if it had none yet. */

@@ -2,6 +2,7 @@
 import type { Page } from "@playwright/test"
 import { button, chat, expect, test } from "./app.ts"
 import { checks, command } from "./checking.ts"
+import { kitchen } from "./coding.ts"
 
 /** Monday, January 5, 2026, after both of them ran. */
 const on = (page: Page) => page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12, 30))
@@ -381,6 +382,86 @@ test("a check that comes only once is there while it runs, and can be stopped", 
   await going.getByRole("button", { name: /^Stop this run: / }).click()
   await expect(going).toContainText("It is being stopped.")
   expect(asked).toEqual([{ what: "stop", due: expect.any(Number) }])
+})
+
+test("another bot can be the one that acts on what comes of a scheduled task", { tag: "@schedule.act" }, async ({ page, open }) => {
+  await on(page)
+  await page.route("**/v1/bots", async (r) => { const res = await r.fetch(), b = await res.json(); await r.fulfill({ response: res, json: { ...b, bots: [...b.bots, { ...b.bots[0], id: "bot-nova", chat: "chat-nova", name: "Nova" }] } }) })
+  const sent: { job: object }[] = []
+  await page.route("**/v1/schedules/schedule-1", async (r) => {
+    if (r.request().method() !== "PATCH") return r.continue()
+    const body = r.request().postDataJSON(), { schedule } = await (await r.fetch({ method: "GET", postData: null as never })).json()
+    sent.push(body)
+    const { by, ...job } = body.job
+    await r.fulfill({ json: { schedule: { ...schedule, job: { ...job, ...(by ? { by } : {}) }, version: schedule.version + 1 } } })
+  })
+  await open("scheduled", { ...ran, path: "/coming-up/schedule-1" })
+  const main = page.locator("main")
+  await main.getByRole("button", { name: /^Change/ }).click()
+  await page.getByLabel("Let Fenir act on what comes of it").check()
+  await page.getByLabel("Who acts on it").selectOption("Nova")
+  await expect(main).toContainText("It does that in its own Bot Chat, and may do only what both bots may.")
+  await page.getByLabel("What Nova should do with it").fill("Tell me if I need a coat")
+  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await expect(main).toContainText("Then Nova acts on it: Tell me if I need a coat")
+  expect(sent.map((s) => s.job)).toMatchObject([{ act: "Tell me if I need a coat", by: "bot-nova" }])
+})
+
+test("a scheduled task can work in a repository, which its page names, also once that was removed", { tag: "@schedule.code" }, async ({ page, open }) => {
+  await on(page)
+  const sent: any[] = [], list = [kitchen]
+  await page.route("**/v1/repositories", (r) => r.fulfill({ json: { repositories: list } }))
+  await page.route("**/v1/schedules", async (r) => {
+    const x = await (await r.fetch()).json(), repository = sent.at(-1)?.job.repository
+    if (repository) x.schedules.find((s: { id: string }) => s.id === "schedule-1").job.repository = repository
+    await r.fulfill({ json: { ...x, checks: [x.schedules[0].bot] } })
+  })
+  await page.route("**/v1/schedules/schedule-1", async (r) => {
+    const get = r.request().method() === "GET", x = await (await r.fetch({ method: "GET", postData: null as never })).json(), { repository, ...job } = { ...x.schedule.job, ...sent.at(-1)?.job }
+    if (!get) { sent.push(r.request().postDataJSON()); const { repository, ...job } = sent.at(-1).job; return r.fulfill({ json: { schedule: { ...x.schedule, job: { ...job, ...(repository ? { repository } : {}) }, version: x.schedule.version + 1 } } }) }
+    await r.fulfill({ json: { ...x, schedule: { ...x.schedule, job: { ...job, ...(repository ? { repository } : {}) } } } })
+  })
+  await open("scheduled", { ...ran, path: "/coming-up/schedule-1" })
+  const main = page.locator("main"), change = main.getByRole("button", { name: /^Change/ }), save = page.getByRole("button", { name: "Save", exact: true })
+  await change.click()
+  await page.getByLabel("Works in").selectOption("kitchen")
+  await expect(main).toContainText("Each time it begins with the newest code, in a copy of its own.")
+  await save.click()
+  await expect(main).toContainText("It works in kitchen, each time in a new copy.")
+  list.pop()
+  await page.reload()
+  await expect(main).toContainText("It works in a repository that was removed, each time in a new copy.")
+  await change.click()
+  await expect(page.getByLabel("Works in")).toHaveValue(kitchen.id)
+  await page.getByLabel("Works in").selectOption("No repository")
+  await save.click()
+  await expect(main).not.toContainText("each time in a new copy")
+  expect(sent.map((s) => s.job.repository)).toEqual([kitchen.id, null])
+})
+
+test("a scheduled task's page says where else what follows may work, and the form chooses that", { tag: "@schedule.code" }, async ({ page, open }) => {
+  await on(page)
+  const sent: any[] = [], garden = { ...kitchen, id: kitchen.id.replace(/.$/, (c) => (c === "1" ? "2" : "1")), name: "garden" }
+  await page.route("**/v1/repositories", (r) => r.fulfill({ json: { repositories: [kitchen, garden] } }))
+  await page.route("**/v1/schedules", async (r) => { const x = await (await r.fetch()).json(); await r.fulfill({ json: { ...x, checks: [x.schedules[0].bot] } }) })
+  await page.route("**/v1/schedules/schedule-1", async (r) => {
+    const x = await (await r.fetch({ method: "GET", postData: null as never })).json()
+    if (r.request().method() !== "GET") { sent.push(r.request().postDataJSON().job); return r.fulfill({ json: { schedule: { ...x.schedule, job: { ...x.schedule.job, ...sent[0] }, version: x.schedule.version + 1 } } }) }
+    await r.fulfill({ json: x })
+  })
+  await open("scheduled", { ...ran, path: "/coming-up/schedule-1" })
+  const main = page.locator("main"), more = page.getByRole("group", { name: "What follows may also work in" }), acts = page.getByRole("checkbox", { name: /act on what comes of it/ })
+  await main.getByRole("button", { name: /^Change/ }).click()
+  await page.getByLabel("Works in").selectOption("kitchen")
+  await acts.uncheck()
+  await expect(more).toHaveCount(0)
+  await acts.check()
+  await expect(more.getByRole("checkbox")).toHaveCount(1)
+  await more.getByRole("checkbox", { name: "garden" }).check()
+  await page.getByLabel(/^What .* should do with it$/).fill("Update garden too")
+  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await expect(main).toContainText("What follows may also work in garden.")
+  expect(sent.map((j) => j.also)).toEqual([[garden.id]])
 })
 
 test("its pages stand still: nothing on them pulses without end", async ({ page, open }) => {

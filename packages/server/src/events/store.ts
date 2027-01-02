@@ -245,7 +245,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
       if (stop.signal.aborted || signal.aborted) { unkept(db, whole); throw new Error("It was stopped") }
       const id = transaction(db, () => {
         const same = sameIn()
-        if (same) { db.prepare("UPDATE event_waits SET message = ?, until = ? WHERE id = ?").run(message, w.until, same.id); return same.id }
+        if (same) { db.prepare("UPDATE event_waits SET message = ?, until = ?, reads = 0 WHERE id = ?").run(message, w.until, same.id); return same.id }
         const id = randomUUID()
         addWait(db, id, chat, message, w, now(), newer, had)
         if (e && endWait(db, id, "came", { now: now(), event: e.nr, same: e.same, text: cut(e.text), whole })) db.prepare("UPDATE events SET woke = woke + 1 WHERE nr = ?").run(e.nr)
@@ -267,12 +267,12 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
         return { came: false, so: is.text }
       } catch (e) {
         if (stop.signal.aborted) throw e
-        // What can't be seen from here, such as a private repository, can still be sent, also by a webhook that is only being set up. So its bot is told, and its answer goes on, as no wait names it any more.
+        // What can't be seen from here, such as a private repository, can still be sent, also by a webhook that is only being set up. So its bot is told, and its answer goes on first.
         const unseen = e instanceof NotThere
         if (unseen && onlyLooks(a, w)) { endWait(db, id, "without", { now: now(), silent: true }); chats.saved(a.space); o.changed?.(a.person); wind(a); throw e }
         db.prepare("UPDATE event_waits SET tries = 1, again = ? WHERE id = ? AND over IS NULL").run(e instanceof Later ? e.at : now() + lookTriesMs[0]!, id)
         wind(a)
-        if (unseen) db.prepare("UPDATE event_waits SET message = NULL WHERE id = ?").run(id)
+        if (unseen) db.prepare("UPDATE event_waits SET reads = 1 WHERE id = ?").run(id)
         if (unseen) return { came: false, unseen: (e as Error).message }
       }
       return { came: false }

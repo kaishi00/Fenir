@@ -844,7 +844,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         db.prepare(`UPDATE file_bots SET given = 0 ${those}`).run(all)
         db.prepare(`DELETE FROM file_bots ${those} AND file NOT IN (SELECT x.file FROM waiting_files x JOIN waiting w ON w.nr = x.waiting JOIN chats c ON c.id = w.chat WHERE x.file IS NOT NULL AND w.text IS NOT NULL AND c.bot = ?1)`).run(all)
         // Work that it handed over may use no more than it may itself.
-        db.prepare("DELETE FROM handed_files WHERE file IN (SELECT value FROM json_each(?2)) AND chat IN (SELECT chat FROM tasks WHERE giver = ?1)").run(all)
+        db.prepare("DELETE FROM handed_files WHERE file IN (SELECT value FROM json_each(?2)) AND chat IN (SELECT chat FROM tasks WHERE giver = ?1 UNION SELECT coalesce(w.chat, m.chat) FROM works_for w LEFT JOIN messages m ON m.id = w.message WHERE w.giver = ?1)").run(all)
         db.prepare(`DELETE FROM long ${those} AND file NOT IN (SELECT file FROM file_bots WHERE bot = ?1)`).run(all)
       })
       emptyLog(db)
