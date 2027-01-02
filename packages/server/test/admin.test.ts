@@ -62,6 +62,33 @@ async function home(t: TestContext, o: { log?: Log; small?: number; role?: Role;
 }
 
 describe("a bot that may administer Fenir", () => {
+  test("it says how Fenir is reached, and what is in the way at the owner's address", { tags: ["admin.access"] }, async (t) => {
+    const h = await home(t), house = async () => (await h.a.call(undefined, "GET", "/v1/house")).body
+    let answer: (res: http.ServerResponse) => void = (res) => { void house().then((x) => res.end(JSON.stringify(x))) }
+    const proxy = http.createServer((_, res) => answer(res)).listen(0, "127.0.0.1")
+    await until("the proxy", () => proxy.listening)
+    t.after(() => { proxy.closeAllConnections(); proxy.close(() => {}) })
+    await until("its key", async () => (await house()).key !== null)
+    const asks = async () => JSON.parse(/<outside>\n(.*)\n<\/outside>/s.exec(await h.fenir({ do: "access" }))![1]!) as { way: string; own_address?: { address: string; works: boolean; why?: string } }
+    assert.deepEqual([(await asks()).way, (await asks()).own_address], ["home", undefined])
+    const use = (address: string) => h.a.ok(h.ana, "PUT", "/v1/away", { way: "address", address }), address = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}/`
+    await use(address)
+    assert.deepEqual((await asks()).own_address, { address, works: true })
+    answer = (res) => { res.end(JSON.stringify({ setUp: true, key: "ab".repeat(32), port: 1 })) }
+    assert.match((await asks()).own_address!.why!, /another Fenir/)
+    answer = (res) => { res.end("<h1>Router</h1>") }
+    assert.match((await asks()).own_address!.why!, /isn't Fenir/)
+    answer = (res) => { res.writeHead(502).end() }
+    assert.match((await asks()).own_address!.why!, /502/)
+    answer = (res) => { res.writeHead(302, { location: "http://127.0.0.1:1/secret" }).end() }
+    assert.match((await asks()).own_address!.why!, /302/) // it goes nowhere else
+    proxy.close()
+    proxy.closeAllConnections()
+    assert.match((await asks()).own_address!.why!, /Nothing answers/)
+    await use("https://fenir.invalid")
+    assert.match((await asks()).own_address!.why!, /name/)
+  })
+
   test("only the owner allows it, for one bot, and it counts at once, both ways", { tags: ["admin.allow"] }, async (t) => {
     const h = await home(t, { on: false }), other = h.a.bot(h.ana, "Fern")
     assert.match(await h.fenir({ do: "status" }), /There is no tool called fenir/)
@@ -315,7 +342,7 @@ describe("the key of a command", { tags: ["admin.allow"] }, () => {
     const h = await home(t), c = await h.sent(), key = c.key!
     assert.ok(key)
     assert.ok(!JSON.stringify(h.db.prepare("SELECT * FROM commands").all()).includes(key))
-    assert.deepEqual(Object.keys((await h.admin(key)).body.does), ["status", "problems", "logs", "models", "settings", "set"])
+    assert.deepEqual(Object.keys((await h.admin(key)).body.does), ["status", "access", "problems", "logs", "models", "settings", "set"])
     assert.equal((await h.admin(key, { do: "status" })).status, 200)
     assert.equal((await h.admin(key, { do: "set", name: "commands", value: "trusted" })).status, 409)
     assert.equal((await h.admin(key, { do: "set", name: "tasks_at_once", value: 7 })).body.answer.now, "7")

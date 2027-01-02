@@ -9,6 +9,7 @@ It never asks for a yes each time. What a bot changed stands under its answer.
 | `do` | What | Takes |
 | --- | --- | --- |
 | `status` | Version, computers, model accounts, web search, disk, memory and work that is going on | |
+| `access` | How Fenir is reached at home and from outside, and whether the owner's own address leads to it. If not, what is in the way | |
 | `problems` | Answers and commands of the owner's bots that went wrong, and schedules whose runs failed, without the chats themselves. A provider's own words about an error can quote a little of one. A command that ended with an exit code other than 0 is one | `days`, `most` |
 | `logs` | The last lines of Fenir's own log | `lines`, `words`, `skip` (how many of the last ones to leave out) |
 | `models` | The models there are, and accounts whose list couldn't be read | `words` |

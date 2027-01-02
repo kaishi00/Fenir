@@ -9,9 +9,11 @@
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { adminSettings, efforts, webServices, type Choice, type Command, type Did } from "@fenir/protocol"
+import { adminSettings, efforts, webServices, type Choice, type Command, type Did, type HowReached } from "@fenir/protocol"
 import type { Accounts } from "./accounts.ts"
 import type { Tool } from "./answers.ts"
+import type { AwayOpen } from "./away/open.ts"
+import { tries } from "./away/tries.ts"
 import { addDid, type Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
 import { worksFor } from "./handing.ts"
@@ -49,6 +51,14 @@ export const mayLet = isOwner
 export const onlyOwners = "Only the bots of Fenir's owner can administer Fenir."
 
 const off = "This bot may not administer Fenir. Fenir's owner can change that in the bot's settings."
+/** For a bot that helps someone who may never have heard of any of it. */
+const reached: Record<NonNullable<HowReached["way"]>, string> = {
+  home: "Only devices on the home's network reach Fenir. Nothing is open to the outside.",
+  fenir: "Fenir's app reaches it from anywhere, encrypted, and through Fenir's own relay where it can't go straight. Browsers reach it only at home.",
+  relay: "Fenir's app reaches it from anywhere, encrypted, and through the owner's own relay where it can't go straight. Browsers reach it only at home.",
+  straight: "Fenir's app reaches it with nothing in between, if the router lets it. Browsers reach it only at home.",
+  address: "Browsers and the app reach it at an address that the owner takes care of, such as Tailscale's or a domain of their own.",
+}
 const onlyBots = '"bot" is only for model, task_model and what begins with bot_.'
 /** For the shell that runs a bot's commands, which then reads nothing in it: PowerShell on Windows, Bash elsewhere. */
 export const quoted = (x: string, windows = process.platform === "win32") => `'${x.replaceAll("'", windows ? "''" : "'\\''")}'`
@@ -75,7 +85,7 @@ const yes = (x: unknown, what: string): boolean => (x === true || x === "true" ?
 /** That of a release. One that runs from its source has none. */
 const version = (): string => { try { return String(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "..", "..", "release.json"), "utf8")).version) } catch { return "from its source" } }
 
-export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Commands, "connection" | "preparing">; accounts: Pick<Accounts, "list">; models: Models; reader: () => Pick<Reader, "model" | "choose">; pins: () => Pick<Pins, "used">; web: () => WebSettings; meaning: Meaning; updates: Updates; tasks: Pick<Tasks, "list" | "allow" | "budget">; shares: Pick<Shares, "of" | "set">; left: (a: Access, chat: string) => number }, o: { log?: Pick<Log, "read" | "gone"> | undefined; now?: (() => number) | undefined } = {}) {
+export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Commands, "connection" | "preparing">; accounts: Pick<Accounts, "list">; models: Models; reader: () => Pick<Reader, "model" | "choose">; pins: () => Pick<Pins, "used">; web: () => WebSettings; meaning: Meaning; updates: Updates; away: () => Pick<AwayOpen, "state" | "here">; tasks: Pick<Tasks, "list" | "allow" | "budget">; shares: Pick<Shares, "of" | "set">; left: (a: Access, chat: string) => number }, o: { log?: Pick<Log, "read" | "gone"> | undefined; now?: (() => number) | undefined } = {}) {
   const now = o.now ?? Date.now, began = now(), iso = (at: unknown) => new Date(Number(at)).toISOString()
   const nameOf = (a: Access, c: Choice | { account: string; model: string } | null) => c === null ? "none" : `${c.account}/${c.model}${"effort" in c && c.effort ? `, effort ${c.effort}` : ""}${"fast" in c && c.fast ? ", fast" : ""}`
 
@@ -179,6 +189,21 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
           model_accounts: has.accounts.list(a).map((x) => ({ name: x.name, account: x.id, ...(x.pending ? { new_key: x.pending.why } : {}) })),
           web_search: { on, service }, search_by_meaning: has.meaning.state(),
           work: { answers: count("SELECT count(*) AS n FROM messages WHERE state = 'writing'"), commands: count("SELECT count(*) AS n FROM commands WHERE state <> 'settled'") },
+        }
+      },
+    },
+    access: {
+      says: "How Fenir is reached, at home and from outside, whether that works now, and what is in the way", takes: {},
+      async run(_, __, { signal }) {
+        const s = await has.away().state()
+        return {
+          way: s.way ?? "home", about: reached[s.way ?? "home"],
+          at_home: { browser_addresses: s.home, only_over_https: s.onlyHttps, app: s.key === null ? "It can't connect by itself now." : "It finds Fenir by itself on the home's network." },
+          ...(s.relay === null ? {} : { relay: { address: s.relay, connected: s.up } }),
+          ...(s.address === null ? {} : { own_address: { address: s.address, ...await tries(s.address, s.key, signal) } }),
+          ...(s.trouble === null ? {} : { trouble: s.trouble }),
+          fenirs_relay: s.ready ? "It can be chosen." : "It isn't there yet.",
+          only_the_person: "The person chooses the way, in Settings, Remote access. Guide them there. Home alone is fine, too.",
         }
       },
     },
