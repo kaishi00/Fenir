@@ -182,6 +182,24 @@ describe("a check without a model", { tags: ["schedule.check"] }, () => {
     assert.deepEqual([lines(h.saw).length, (await h.inbox()).map((r) => r.said)], [1, ["found"]])
   })
 
+  for (const missed of ["once", "skip"]) test(`what came up while one still ran is ${missed === "once" ? "done once after it, also over a restart" : "left out if that is how it is set"}`, async (t) => {
+    const gate = path.join(folder(t), "gate"), waits = windows ? `while (!(Test-Path '${gate}')) { Start-Sleep -Milliseconds 100 }` : `while [ ! -e '${gate}' ]; do sleep 0.1; done`
+    const h = await setup(t), id = await h.set(`${tally(h.saw)}; ${waits}`)
+    await h.a.ok(h.ana, "PATCH", `/v1/schedules/${id}`, { missed })
+    h.runner()
+    h.clock.now = first
+    await until("it to run", () => lines(h.saw).length === 1)
+    for (const n of [1, 2]) { h.clock.now = first + n * day; await until("the next to come up", async () => (await h.one(id)).comings[0]!.due === first + n * day) }
+    if (missed === "once") { await h.a.stop(); await h.a.start(); h.runner() }
+    fs.writeFileSync(gate, "")
+    await h.came(id)
+    if (missed === "once") await h.came(id, first + 2 * day)
+    else await new Promise((r) => setTimeout(r, 500))
+    const { comings } = await h.one(id)
+    assert.deepEqual(comings.map((c) => [c.due, c.state, c.busy, c.waits, c.more]), [[first + 2 * day, missed === "once" ? "came" : "skipped", missed === "skip", undefined, 1], [first, "came", false, undefined, 0]])
+    assert.equal(lines(h.saw).length, missed === "once" ? 2 : 1)
+  })
+
   test("one at a time, and a pause or a cancel meanwhile lets nothing follow", async (t) => {
     for (const what of ["pause", "cancel"]) {
       const h = await setup(t), id = await h.set(`${tally(h.saw)}; ${pause(2)}; echo found`)
@@ -340,11 +358,15 @@ describe("a check without a model", { tags: ["schedule.check"] }, () => {
     for (const n of [1, 2, 3]) { h.clock.now = first + n * day; await until("the next to be left out", async () => (await h.one(id)).comings[0]!.due === first + n * day) }
     const { schedule: s, comings } = await h.one(id)
     assert.deepEqual(comings.map((c) => [c.due, c.state, c.busy, c.more]), [[first + 3 * day, "skipped", true, 2], [first, "came", false, 0]], "the days it was left out are one line")
+    assert.equal(comings[0]!.waits, true)
     assert.deepEqual([long().length, h.post.sent.length, s.now!.due, s.now!.run!.checking!.late !== null, h.asked()], [1, 1, first, true, 0])
     assert.equal((await turn(h, id, "stop")).status, 200)
     assert.equal((await h.came(id)).how, "stopped")
-    const after = (await h.one(id)).schedule
-    assert.deepEqual([after.state, after.now, await h.inbox(), db.prepare("SELECT fails FROM schedules").get()!.fails], ["on", null, [], 0])
+    assert.deepEqual([(await h.one(id)).schedule.state, await h.inbox(), db.prepare("SELECT fails FROM schedules").get()!.fails], ["on", [], 0])
+    await until("the one that waited", async () => (await h.one(id)).schedule.now?.due === first + 3 * day)
+    assert.equal((await turn(h, id, "stop")).status, 200)
+    assert.equal((await h.came(id, first + 3 * day)).how, "stopped")
+    assert.equal((await h.one(id)).schedule.now, null)
     assert.equal((await turn(h, id, "stop")).status, 409)
   })
 

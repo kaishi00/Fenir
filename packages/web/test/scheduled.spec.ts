@@ -61,7 +61,7 @@ test("Inbox shows its saved copy without a connection, and leads from a run to i
   await page.getByRole("link", { name: "Its schedule" }).click()
   await expect(page).toHaveURL(/\/coming-up\/schedule-1$/)
   await expect(page.locator("main")).toContainText("What comes of it goes to Inbox. Nothing else happens with it.")
-  await expect(page.locator("main")).toContainText("Tuesday, January 6 at 9:30 AM, UTC. Every day. If Fenir is off then, it’s done once when it’s back.")
+  await expect(page.locator("main")).toContainText("Tuesday, January 6 at 9:30 AM, UTC. Every day. If Fenir is off or still at the last one then, it’s done once afterwards.")
   await page.getByRole("link", { name: "Monday, January 5 at 9:30 AM" }).click()
   await expect(page).toHaveURL(/\/chat\/chat-3$/)
 })

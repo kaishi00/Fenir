@@ -207,6 +207,19 @@ describe("a scheduled task under way", { tags: ["schedule.run"] }, () => {
     assert.deepEqual([await fails(), await fails(other)], [1, 3])
   })
 
+  test("what comes up while one is still going is done once after it, and never beside it", async (t) => {
+    const gate = Promise.withResolvers<void>(), { set, run, one, clock, calls } = await setup(t, { wait: () => gate.promise }), id = await set("use note 1 it // say Done")
+    clock.now = first
+    await until("the first to be at it", () => calls.length === 1)
+    for (const n of [1, 2]) { clock.now = first + n * day; await until("the next to come up", async () => (await one(id)).comings[0]!.due === first + n * day) }
+    assert.deepEqual([calls.length, (await one(id)).comings[0]!.waits], [1, true])
+    gate.resolve()
+    await run(id)
+    await run(id, first + 2 * day)
+    await pause(100)
+    assert.deepEqual([calls.length, (await one(id)).comings.map((c) => [c.due, c.state, c.more])], [2, [[first + 2 * day, "came", 1], [first, "came", 0]]])
+  })
+
   test("the person can have it done now, which moves none of its times", async (t) => {
     const { a, ana, clock, set, run, one, calls } = await setup(t), id = await set("use note 1 now // say Tried"), at = clock.now
     const { schedule } = await a.ok(ana, "POST", `/v1/schedules/${id}/turn`, { what: "try" })
