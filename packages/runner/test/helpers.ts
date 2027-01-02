@@ -88,3 +88,9 @@ export function memoryMb(pid: number): number {
     : execFileSync("ps", ["-o", "rss=", "-p", String(pid)], { encoding: "utf8" })
   return Number(out.trim()) / 1024
 }
+
+/** A command that prints what it is told to, when it is told to. */
+export function speaker(file: string) {
+  const add = (line: string) => fs.appendFileSync(file, `${line}\n`)
+  return { command: node("says.ts", file), say: (...pieces: (string | Buffer)[]) => { for (const p of pieces) add(Buffer.from(p as string).toString("base64")) }, end: () => add("") }
+}

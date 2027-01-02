@@ -262,7 +262,7 @@ describe("an answer that ends while it uses tools", { tags: ["chat.recover"] }, 
     growing(asked)
   })
 
-  test("the server stops in a tool, between two rounds and in the second request: each ends as interrupted, and nothing runs again", async (t) => {
+  test("the server stops in a tool, between two rounds and in the second request: each goes on as the same answer, and nothing runs again", async (t) => {
     const never = new Promise<never>(() => {}), { a, ana, calls, chat: tool } = await setup(t, (_, __, { text }) => (text === "forever" ? never : Promise.resolve({ text: "found" })))
     const between = await a.chat(ana), second = await a.chat(ana)
     await a.send(ana, tool, "use note 1 forever")
@@ -273,18 +273,15 @@ describe("an answer that ends while it uses tools", { tags: ["chat.recover"] }, 
     const { openServer } = await import("../src/storage.ts"), server = openServer(a.dir)
     server.space(server.access(ana.person, ana.space)).prepare("DELETE FROM requests WHERE chat = ? AND state = 'sent'").run(between)
     server.close()
+    a.ai.means["use note 1 this / A moment. // hang"] = "use note 1 this / A moment."
     await a.start()
-    const ended = async (chat: string) => { const { state, text, count } = await last(a, ana, chat); return [state, text, count?.kind] }
-    assert.deepEqual([await ended(tool), await ended(between), await ended(second)], [["interrupted", "", "final"], ["interrupted", "A moment.", "final"], ["interrupted", "A moment.", "unknown"]])
+    const ended = async (chat: string) => { const { state, text } = await a.answered(ana, chat); return [state, text, (await a.messages(ana, chat)).length] }
+    assert.deepEqual([await ended(between), await ended(second)], Array(2).fill(["done", "A moment.\n\nfound", 2]))
+    const [state, text] = await ended(tool)
+    assert.equal(state, "done")
+    assert.ok(String(text).includes(unfinished))
     assert.ok(requests(a, ana).every((r) => !r.startsWith("sent")))
-    await new Promise((r) => setTimeout(r, 200))
-    assert.deepEqual([calls.length, a.ai.asked.length], [3, 5])
-    for (const [chat, gave] of [[tool, unfinished], [between, "found"], [second, "found"]] as const) {
-      await a.send(ana, chat, "say Go on")
-      assert.equal((await a.answered(ana, chat)).state, "done")
-      assert.equal(short(a.ai.asked.at(-1)!.messages)[2], `note: ${gave}`)
-    }
-    assert.equal(calls.length, 3)
+    assert.deepEqual([calls.length, a.ai.asked.length], [3, 8])
   })
 
   test("a request that belongs to no message is closed after a restart, and touches none", async (t) => {

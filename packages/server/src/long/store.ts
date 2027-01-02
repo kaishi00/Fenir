@@ -23,6 +23,7 @@ import type { Picture } from "./apart.ts"
 import type { Asked, Found } from "./find.ts"
 import type { AskedLines, FoundLines } from "./lines.ts"
 import { cut, fits } from "./pieces.ts"
+import type { AskedRest, Rest } from "./rest.ts"
 import type { Shorten } from "./worker.ts"
 
 /** Tokens of one result. A bot reads on with the next one for as long as its model has room. */
@@ -98,7 +99,7 @@ function shown(r: Row, what: string, text: string, tokens: number, rest = "Cut h
 
 /** `leftIn`: the tokens that the answer that is being written in a chat can still take in. `open`: opens the page at an address and saves it here, and gives its ID. `files`: waits for those that are being saved for a bot, and gives a picture that it has. */
 export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat: string) => number, now: () => number = Date.now, open?: (a: Access, chat: string, address: string, signal: AbortSignal, given: boolean) => Promise<string>, files?: () => Pick<Kept, "ready" | "pictureFor" | "inside">) {
-  const threads = openThreads<Asked | AskedLines | Shorten, Found[] | FoundLines | string | null>(new URL("./worker.ts", import.meta.url))
+  const threads = openThreads<Asked | AskedLines | AskedRest | Shorten, Found[] | FoundLines | Rest | string | null>(new URL("./worker.ts", import.meta.url))
   chats.onOpen((db) => { db.prepare("DELETE FROM long WHERE whole = 0").run() }) // the server stopped while it was saved
 
   /** Saves all of one, a little at a time, so that nobody waits for it. */
@@ -199,7 +200,6 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
     return text !== null && there() ? text : undefined // it can have been forgotten meanwhile
   }
 
-  /** Where a file in an archive begins, if its text is here. */
   /** Where the text of a file in an archive begins, unless reading it failed, which can go better another time. */
   const beginsAt = (db: Db, long: string, path: string) => db.prepare("SELECT at FROM pieces p WHERE long = ?1 AND page IS NOT NULL AND instr(text, ?2) = 1 AND instr(text, ?2 || ?3) <> 1 AND NOT EXISTS (SELECT 1 FROM pieces WHERE long = ?1 AND at = p.at - 1 AND page = p.page) ORDER BY at LIMIT 1").get({ 1: long, 2: headOf(path), 3: "[It couldn't be read: " })?.at as number | undefined
   /** The pages of a file in an archive, and of those in it if it is one itself. */
@@ -232,6 +232,14 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
     })()
     adding.set(long, mine)
     try { return await mine } finally { if (adding.get(long) === mine) adding.delete(long) }
+  }
+
+  /** The same, of what it printed after the first `after` of `total` bytes. */
+  async function rest(a: Access, chat: string, id: string, after: number, total: number, bytes: number): Promise<Rest | undefined> {
+    const there = () => chats.open(a).prepare("SELECT 1 FROM long WHERE id = ? AND chat = ? AND whole = 1").get(id, chat) !== undefined
+    if (!there()) return undefined
+    const it = await threads.ask(server.fileOf(a), { rest: id, after, total, bytes }) as Rest | null
+    return it !== null && there() ? it : undefined // it can have been forgotten meanwhile
   }
 
   const tool: Tool = {
@@ -302,6 +310,6 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
       return { text: shown(r, `about ${r.tokens} tokens, ${where({ ...first, heading: null }, r.pieces)}`, list + first.text, tokens, "Cut here. Ask for piece 1 to get all of it."), ...did }
     },
   }
-  return { save, printed, shortened, tool, room, give, close: threads.close }
+  return { save, printed, shortened, rest, tool, room, give, close: threads.close }
 }
 export type Long = ReturnType<typeof openLong>

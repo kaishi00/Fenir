@@ -1,5 +1,5 @@
 import { expect, test } from "./app.ts"
-import { newer } from "./updates.ts"
+import { awake, newer } from "./updates.ts"
 
 const at = { signedIn: true, path: "/settings/updates" } as const
 test.describe("updates", { tag: "@update.choose" }, () => {
@@ -63,4 +63,21 @@ test.describe("updates", { tag: "@update.choose" }, () => {
     await expect(page.getByText("This is Fenir 1.3.0")).toBeVisible()
     await expect(page.getByRole("switch")).toHaveCount(0)
   })
+})
+
+test("the owner can let Fenir's computer go to sleep", { tag: "@computer.awake" }, async ({ page, open }) => {
+  const asked = await awake(page)
+  await open("sign-in", at)
+  const turn = page.getByRole("switch", { name: "Keep this computer awake" })
+  await expect(turn).toHaveAttribute("aria-checked", "true")
+  await turn.click()
+  await expect(turn).toHaveAttribute("aria-checked", "false")
+  expect(asked).toEqual([{ on: false }])
+  await page.reload()
+  await expect(turn).toHaveAttribute("aria-checked", "false")
+})
+test("where Fenir can't keep it awake, or for anyone else, there is no switch for it", { tag: "@computer.awake" }, async ({ page, open }) => {
+  await open("sign-in", at)
+  await expect(page.getByText("This Fenir runs from its source")).toBeVisible()
+  await expect(page.getByRole("switch")).toHaveCount(0)
 })

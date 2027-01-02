@@ -240,12 +240,19 @@ if ($release) { & $Node (Join-Path $PSScriptRoot 'links.ts') $from; if ($LASTEXI
 if ($LASTEXITCODE) { & (Join-Path $PSScriptRoot 'windows.ps1') -Node $Node }
 
 if (-not $Who) { $Who = $me.User.Value }
-if ($admin) { Install-OrGoBack } else {
+if ($admin) { $lines = Install-OrGoBack } else {
   $Said = [IO.Path]::GetTempFileName()
   try { $asked = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" $(if ($Owner) { "-Owner $Owner" } else { "-Who $Who" }) -Node `"$Node`" -Said `"$Said`""
     $lines = Get-Content $Said } finally { Remove-Item $Said }
   if ($asked.ExitCode) { throw "$lines" }
-  $lines
+}
+$code = [regex]::Match("$lines", 'Set-up code: (\S+)').Groups[1].Value
+if (-not $code -or -not (Test-Path (Join-Path $from 'packages\web\dist\index.html'))) { $lines } else {
+  $lines | Where-Object { $_ -notmatch 'Set-up code: ' }
+  ''
+  # Not as an argument, which other accounts may read.
+  $env:FENIR_CODE = $code
+  try { & $Node (Join-Path $from 'packages\server\src\opens.ts') } finally { Remove-Item Env:FENIR_CODE }
 }
 # Then the runner refuses them by itself, too.
 $open = if ($admin) { (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA -eq 0 } else { try { [IO.Directory]::GetFiles($data) | Out-Null; $true } catch { $false } }

@@ -178,7 +178,7 @@ describe("a task in a repository", { skip }, () => {
     }
   })
 
-  test("the set-up command of anyone but the owner may run as long as the owner lets their commands run", { tags: ["work.household"] }, async (t) => {
+  test("the set-up command of anyone but the owner runs as long as the owner lets their commands run, or until it ends", { tags: ["work.household"] }, async (t) => {
     const h = await home(t, { role: "member", folders: true }), { ana, a } = h, hour = 3600_000, began: unknown[] = []
     a.person("Olga", "owner")
     a.db(ana).prepare("INSERT INTO repositories (id, name, folder, base, setup, sites, files, created) VALUES (?, 'kitchen', ?, 'main', 'echo ready', '[]', '[]', 1)").run(h.repository, h.dir) // a member has only addresses, and there is none here to get one from
@@ -187,9 +187,9 @@ describe("a task in a repository", { skip }, () => {
       const task = await h.task({ name: "run", input: { command: "echo x" } })
       await h.ended(task)
       const c = a.db(ana).prepare("SELECT command, outcome FROM commands WHERE chat = ? AND part = -1").get(task)
-      began.push(c && (JSON.parse(c.command as string) as { timeoutMs: number }).timeoutMs)
+      began.push(c && (JSON.parse(c.command as string) as { timeoutMs?: number }).timeoutMs)
     }
-    assert.deepEqual(began, [hour, 9 * hour, 7 * day, 7 * day])
+    assert.deepEqual(began, [hour, 9 * hour, 8760 * hour, undefined])
   })
 
   test("all its changes can be saved, however many and in whatever they are written", { tags: ["code.good"] }, async (t) => {
@@ -413,28 +413,53 @@ describe("a task whose newest code can't be had", { tags: ["code.newest"] }, () 
     assert.ok(!fs.existsSync(h.work(mine)) && fs.existsSync(path.join(h.at, "jobs", ben.space, task, "work")))
   })
 
-  test("a no counts for the whole answer", async (t) => {
-    const h = await home(t)
+  test("a no keeps it waiting and trying, and nobody is asked again", { tags: ["code.newest"] }, async (t) => {
+    const h = await home(t, { newestAgainMs: 100 })
     nowhere(h)
     await h.add()
-    const task = await h.task(...first, ...first)
-    await h.say(await h.open(task), "declined")
-    await h.ended(task)
-    assert.equal(h.results(task).filter((r) => /doesn't want this to begin from older code/.test(r)).length, 2)
-    assert.equal((await h.cards("approval", task)).length, 1)
+    const task = await h.task(...first, ...first), q = await h.open(task)
+    await h.say(q, "declined")
+    await new Promise((f) => setTimeout(f, 500)) // it was tried more than once
+    assert.deepEqual([(await h.open(task)).id, (await h.of(task)).state, (await h.of(task)).why, h.results(task).filter((r) => r && r !== "null").length], [q.id, "waiting", "approval", 0])
+    assert.ok(!fs.existsSync(h.work(task)))
+    g(h.dir, "clone", "-q", "--bare", h.dir, `${h.dir}-gone`)
+    assert.equal((await h.ended(task)).state, "done")
+    assert.ok(fs.existsSync(path.join(h.work(task), "a.txt")))
+    assert.doesNotMatch(h.results(task)[0]!, /older/)
+    assert.deepEqual((await h.cards("approval", task)).map((x) => x.answer), ["withdrawn"])
   })
 
-  test("begins nothing after a no, and asks again when the task goes on", async (t) => {
+  test("after a no it still waits once Fenir was restarted, and begins once the person says so", { tags: ["code.newest"] }, async (t) => {
     const h = await home(t)
     nowhere(h)
     await h.add()
-    const task = await h.task(...first)
-    await h.say(await h.open(task), "declined")
+    const task = await h.task(...first), q = await h.open(task)
+    await h.say(q, "declined")
+    await h.restart()
+    h.steps.push(...first)
+    assert.equal((await h.open(task)).id, q.id)
+    await h.say(q, "declined")
+    assert.equal((await h.of(task)).state, "waiting")
+    await h.say(q, "once")
     await h.ended(task)
-    assert.match(h.results(task)[0]!, /doesn't want this to begin from older code/)
-    assert.ok(!fs.existsSync(h.work(task)))
-    await h.more(task, ...first)
-    await h.open(task)
+    assert.ok(fs.existsSync(path.join(h.work(task), "a.txt")))
+  })
+
+  test("after a no the person can still stop it", async (t) => {
+    const h = await home(t, { newestAgainMs: 100 })
+    nowhere(h)
+    await h.add()
+    const task = await h.task(...first), q = await h.open(task)
+    await h.say(q, "declined")
+    assert.equal((await h.of(task)).state, "waiting")
+    await h.a.ok(h.ana, "POST", `/v1/tasks/${task}/stop`)
+    assert.equal((await h.ended(task)).state, "stopped")
+    g(h.dir, "clone", "-q", "--bare", h.dir, `${h.dir}-gone`)
+    await new Promise((f) => setTimeout(f, 500))
+    // A try that was under way at the stop can still have made the copy. Nothing is done in it.
+    assert.ok(!fs.existsSync(path.join(h.work(task), "a.txt")))
+    assert.equal((await h.of(task)).state, "stopped")
+    assert.deepEqual((await h.cards("approval", task)).map((x) => x.answer), ["withdrawn"])
   })
 
   test("the question outlives a restart", async (t) => {

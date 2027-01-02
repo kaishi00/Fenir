@@ -177,18 +177,22 @@ export type Step = { at: number; state: Task["state"]; why: Task["why"]; by: "pe
  * One in the chat of the task that said it says that its own finished work is wrong. "question": what it asks. `reads`: the other wasn't at work then, so it could only read. "answer": to what this one had asked. `wrong`: what was finished is wrong.
  * `said`, in "then": the findings about work that was finished by then. "event": what a chat waited for outside of Fenir is over, and `what` is how its bot named that. "came": it happened, and the text, which others can have written, says more. "late": it didn't in time. "without": the person didn't want it to wait any more. "gone": they took away where it was to come from. `whole`: the text was too long for one message, and all of it is saved under that ID. `size`: its letters.
  */
-export type Card = { kind: "goal"; with?: string[] } | { kind: "part" | "check" | "how" | "back" | "meanwhile" } | Followed | { kind: "told"; from: string; asked?: string[]; words?: true } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number; said?: string[]; /** Those whose changes to code don't go together, and in which files. */ apart?: { tasks: [string, string]; files: string[] }[] } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task"; helper?: true; /** Its bot goes on once all of them have ended, and says what came of them. */ then?: true; /** A scheduled task tells this here, so the person reads all of it in the chat. */ result?: true } & Came)
-  | { kind: "finding"; task: string; title: string } | { kind: "question"; task: string; title: string; reads?: true } | { kind: "answer"; task: string | null; title: string; wrong?: true } | { kind: "event"; what: string; how: (typeof eventHows)[number]; whole?: { id: string; size: number } } | Reminded | Resulted | Found | Long
+export type Card = { kind: "goal"; with?: string[] } | { kind: "part" | "check" | "how" | "back" | "meanwhile" } | Followed | { kind: "told"; from: string; asked?: string[]; words?: true } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number; said?: string[]; /** Those whose changes to code don't go together, and in which files. */ apart?: Apart[] } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task"; helper?: true; /** Its bot goes on once all of them have ended, and says what came of them. */ then?: true; /** A scheduled task tells this here, so the person reads all of it in the chat. */ result?: true } & Came)
+  | { kind: "finding"; task: string; title: string } | { kind: "question"; task: string; title: string; reads?: true } | { kind: "answer"; task: string | null; title: string; wrong?: true } | { kind: "event"; what: string; how: (typeof eventHows)[number]; whole?: { id: string; size: number } } | Reminded | Resulted | Found | Long | Going
 /** What a bot found when it came back to something by itself. `wake`: the conversation of its own in which it looked. */
 export type Followed = { kind: "followed"; wake: string }
 /** A check takes much longer than it used to, or can't start. Its text says so, and it goes on. */
 export type Long = { kind: "long"; schedule: string }
+/** A `command` of this chat takes long. Its text says so, and it goes on. */
+export type Going = { kind: "going"; command: string }
 /** What the command of a scheduled task found, before a bot was asked. `code`: what it ended with, null if it didn't end by itself. The words are from outside, whoever wrote the command. */
 export type Found = { kind: "found"; command: string; code: number | null }
 /** A scheduled task has ended, and its bot acts on what came of it, as `act` says. `schedule`: null once that is gone. `for`: the bot that did the run, by which the answer's rights go. The server says so, never the report. */
 export type Resulted = { kind: "result"; schedule: string | null; for: string; act: string } & Came
 /** A reminder came. `schedule`: null once that is gone. `due`: when it was meant for, on a clock in `zone`. `more` and `done`: see Coming. `again`: it had been put off. */
 export type Reminded = { kind: "reminder"; schedule: string | null; due: number; zone: string; more: number; done: number | null; again: boolean }
+/** Two tasks whose changes don't go together. `by`: the one that has all of both since, as of its commit `at`, and whether that `came` to where it belongs. */
+export type Apart = { tasks: [string, string]; files: string[]; by?: { task: string; at: string; came: boolean } }
 /** How a task came out, or what it waits for, when that was said. `task`: null once it is deleted. `files`: what it made, only in the chat that it belongs to. */
 export type Came = { task: string | null; title: string; state: Task["state"]; why: Task["why"]; /** See Task. Only for a bot that goes on. */ can?: true; /** In "then": the bot was told of it before, and since then it is the "same", or it went on "again". */ known?: "same" | "again"; files?: Extract<Did, { kind: "made" }>[] }
 /** No two in a chat have the same `created`, so it orders them. */
@@ -271,7 +275,7 @@ export type Did =
   /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. A "site" is what a contained command wants to reach, several with a space between them. A "file" goes to a page: `value` has the site, the file's ID and its name. "doubt": nobody knows how a command ended. `command`: the one that those two are about. `web`: that one also reaches every site outside the home. "resume": it wants a task that was stopped to go on. `value`: that task, `command`: what it passes on to it. "push": to a repository's address, a pull request too. "merge": exactly the changes that there are now. "repository": it adds one that the person didn't name, by its folder or address. "access": Fenir is to be reached another way from outside, `value`. "browser": it uses its own for the work of another bot, `value`. "at-browser": the person is to do something in its browser, such as signing in, and has it meanwhile. "older": the newest code can't be had, so its copy would begin from an older state. `value`: where the newest is, `command`: why it can't be had. "machine": a command on another machine of the owner's, by its name. */
   | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; command?: string; boxed?: true; web?: true; giver?: string; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
   /** It ran a command on Fenir's computer, or wants to. As that is now. `text`: exactly what, null once it was forgotten. `boxed`: it could only change its chat's own folder, and reach the `sites`, with `web` also every one outside the home. `code`: how it ended, once it did. `why`: why it was refused, or what it waits for. `machine`: the other machine that it ran on, by its name. `output`: of a long one the beginning and the end, `tail`. `rest`: whether all of it can be had, or nobody can read more than that. */
-  | { kind: "command"; id: string; text: string | null; machine?: string; boxed: boolean; sites: string[]; web?: true; state: (typeof commandStates)[number]; code: number | null; why: string | null; output: { head: string; tail: string; bytes: number } | null; rest?: "saved" | "lost"; /** It is to be stopped on a machine that hasn't said yet that it did. */ stopping?: true }
+  | { kind: "command"; id: string; text: string | null; machine?: string; boxed: boolean; sites: string[]; web?: true; state: (typeof commandStates)[number]; /** While it runs: since when. */ began?: number; code: number | null; why: string | null; output: { head: string; tail: string; bytes: number } | null; rest?: "saved" | "lost"; /** It is to be stopped on a machine that hasn't said yet that it did. */ stopping?: true }
   /** It changed files of its task's repository, by their paths there. */
   | { kind: "edited"; files: string[] }
   /** It started one. As it is now. */
@@ -467,7 +471,7 @@ export function parseDid(x: unknown): Did | undefined {
       const o = d.output === null ? null : object(d.output, "output")
       return {
         kind: d.kind, id: id(d.id), text: d.text === null ? null : text(d.text, "text"), ...(d.machine === undefined ? {} : { machine: text(d.machine, "machine") }), boxed: d.boxed === true, sites: list(d.sites, "sites", (x) => text(x, "site")), ...(d.web === true ? { web: true as const } : {}), state: oneOf(d.state, "state", commandStates),
-        code: d.code === null ? null : integer(d.code, "code", Number.MIN_SAFE_INTEGER), why: d.why === null ? null : text(d.why, "why"), output: o && { head: text(o.head, "head"), tail: text(o.tail, "tail"), bytes: integer(o.bytes, "bytes") },
+        ...(d.began === undefined ? {} : { began: integer(d.began, "began") }), code: d.code === null ? null : integer(d.code, "code", Number.MIN_SAFE_INTEGER), why: d.why === null ? null : text(d.why, "why"), output: o && { head: text(o.head, "head"), tail: text(o.tail, "tail"), bytes: integer(o.bytes, "bytes") },
         ...(d.rest === "saved" || d.rest === "lost" ? { rest: d.rest } : {}), ...(d.stopping === true ? { stopping: true as const } : {}),
       }
     }
@@ -490,9 +494,13 @@ function parseCame(x: unknown): Came {
   const c = object(x, "task")
   return { task: c.task === null ? null : id(c.task, "task"), title: text(c.title, "title"), state: oneOf(c.state, "state", taskStates), why: reasons.find((r) => r === c.why) ?? null, ...(c.can === true ? { can: true as const } : {}), ...(c.known === "same" || c.known === "again" ? { known: c.known } : {}), ...(c.files === undefined ? {} : { files: list(c.files, "files", parseDid).filter((d) => d?.kind === "made") }) }
 }
-function parseApart(x: unknown): { tasks: [string, string]; files: string[] } {
+function parseApart(x: unknown): Apart {
   const c = object(x, "apart"), [one, other] = list(c.tasks, "tasks", (x) => id(x, "task"))
-  return { tasks: [one ?? id(undefined, "task"), other ?? id(undefined, "task")], files: list(c.files, "files", (x) => text(x, "file")) }
+  return { tasks: [one ?? id(undefined, "task"), other ?? id(undefined, "task")], files: list(c.files, "files", (x) => text(x, "file")), ...(c.by === undefined ? {} : { by: parseBy(c.by) }) }
+}
+function parseBy(x: unknown): NonNullable<Apart["by"]> {
+  const b = object(x, "by")
+  return { task: id(b.task, "task"), at: text(b.at, "at"), came: b.came === true }
 }
 function parseCard(x: unknown): Card | null {
   if (x === null) return null
@@ -511,6 +519,7 @@ function parseCard(x: unknown): Card | null {
     case "result": return { kind: c.kind, ...parseCame(c), schedule: c.schedule === null ? null : id(c.schedule, "schedule"), for: id(c.for, "for"), act: text(c.act, "act") }
     case "found": return { kind: c.kind, command: text(c.command, "command"), code: c.code === null ? null : integer(c.code, "code", -Number.MAX_SAFE_INTEGER) }
     case "long": return { kind: c.kind, schedule: id(c.schedule, "schedule") }
+    case "going": return { kind: c.kind, command: id(c.command, "command") }
     case "event": return { kind: c.kind, what: text(c.what, "what"), how: oneOf(c.how, "how", eventHows), ...(c.whole === undefined ? {} : { whole: ((w) => ({ id: id(w.id), size: integer(w.size, "size") }))(object(c.whole, "whole")) }) }
     case "reminder": return { kind: c.kind, schedule: c.schedule === null ? null : id(c.schedule, "schedule"), due: integer(c.due, "due"), zone: text(c.zone, "zone"), more: integer(c.more, "more"), done: c.done === null ? null : integer(c.done, "done"), again: c.again === true }
   }
@@ -698,6 +707,15 @@ export type HowReached = { way: (typeof awayWays)[number] | null; key: string | 
 export function parseAway(x: unknown): HowReached {
   const a = object(x, "away"), or = (k: "key" | "relay" | "address" | "trouble") => (a[k] === null ? null : text(a[k], k))
   return { way: a.way === null ? null : oneOf(a.way, "way", awayWays), key: or("key"), relay: or("relay"), address: or("address"), at: list(a.at, "at", (y) => text(y, "address")), up: a.up === true, trouble: or("trouble"), ready: a.ready === true, home: a.home === undefined ? [] : list(a.home, "home", (y) => text(y, "address")), onlyHttps: a.onlyHttps === true }
+}
+
+/** What the first chat still offers to whoever set Fenir up. `chat`: that one, and null if there is nothing to offer. `tends`: whether a bot may look after Fenir. */
+export const offered = ["web", "phone", "away", "invite", "tends"] as const
+export type Welcome = { chat: string | null; left: (typeof offered)[number][] }
+export function parseWelcome(x: unknown): Welcome {
+  const w = object(x, "welcome")
+  // One that a newer server offers and this app doesn't know isn't shown.
+  return { chat: w.chat === null ? null : id(w.chat), left: list(w.left, "left", (y) => text(y, "offer")).flatMap((y) => offered.filter((o) => o === y)) }
 }
 
 /** Search by meaning, which the owner can turn on. `size`, `got`: of its download, in bytes. */

@@ -14,12 +14,13 @@ import { json, text } from "node:stream/consumers"
 import { parseArgs } from "node:util"
 import { lineOf, openLine, type Line } from "@fenir/home"
 import { openAsks } from "./asks.ts"
+import { openSoFar } from "./so-far.ts"
 import { openBrowsing } from "./browsers.ts"
 import { openCode } from "./code.ts"
 import { checkContainment, forgetGrants } from "./containment.ts"
 import { askToStop, freeFile, probe } from "./holder.ts"
 import { openJobs } from "./jobs.ts"
-import { checkAddress, runLoop } from "./loop.ts"
+import { checkAddress, Removed, runLoop } from "./loop.ts"
 import { openMachines } from "./ssh.ts"
 import { openRecords, writeDurable } from "./records.ts"
 
@@ -94,12 +95,13 @@ if (action === "pair") {
   if (server) process.on("disconnect", () => process.exit(0))
   console.log("Running")
   const browsing = openBrowsing({ dir, shared: containedOnly === true, ...(line ? { wayOut: () => line.entry("out") } : {}) }), code = openCode({ dir, shared: containedOnly === true }), records = openRecords(path.join(dir, "records"))
-  const jobs = openJobs({ dir, records, desks: code.desks, clear: code.clear }), asks = openAsks({ address, secret, can: { browser: browsing.doing, jobs: jobs.doing, code: code.doing, machines: openMachines({ dir, shared: containedOnly === true }).doing } })
-  await runLoop({ address, secret, records, late: jobs.late, waits: jobs.waits, closing: closing.signal, local: server !== undefined || line !== undefined, idleMs, busy: () => asks.busy() || browsing.busy() || code.busy(), log: (line) => console.log(line) })
+  const jobs = openJobs({ dir, records, desks: code.desks, clear: code.clear }), asks = openAsks({ address, secret, can: { browser: browsing.doing, jobs: jobs.doing, output: openSoFar({ dir, records }), code: code.doing, machines: openMachines({ dir, shared: containedOnly === true }).doing } })
+  const removed = await runLoop({ address, secret, records, late: jobs.late, waits: jobs.waits, closing: closing.signal, local: server !== undefined || line !== undefined, idleMs, busy: () => asks.busy() || browsing.busy() || code.busy(), log: (line) => console.log(line) }).then(() => false, (e) => { if (e instanceof Removed) return true; throw e })
+  if (removed) console.log(`${new Removed().message} To do that, delete ${identityFile} first. What bots made here is still in ${path.join(dir, "jobs")}. Delete that too if you want nothing of it.`)
   await asks.close()
   await browsing.close()
   await code.close()
-  process.exit(0)
+  process.exit(removed ? 1 : 0)
 } else if (action === "leave") {
   if (fs.existsSync(path.join(dir, "records"))) {
     const records = openRecords(path.join(dir, "records")), open = records.open()

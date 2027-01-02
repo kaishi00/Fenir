@@ -39,6 +39,8 @@ export type Command = {
   web?: true
   /** Networks that are home besides those the runner sees for itself, as Fenir's owner says. */
   home?: string[]
+  /** For someone else than Fenir's owner, on a computer of their own: what its person let it reach in that computer's network, and where Fenir is, which stays closed to it. Only ever on its way to a runner. */
+  near?: { hosts: string[]; fenir: { port: number; doors: string[]; addresses: string[] } }
   /** Opens Fenir's administration while the command runs, for one whose bot may administer Fenir. Only ever on its way to a runner. */
   key?: string
   /** What its person may take, where several use that computer. */
@@ -65,6 +67,13 @@ export function notKept({ from, to, bytes }: Gap): string {
 /** Of a command on another machine: that can't be reached, and nothing was sent yet (`before`) or it goes on there (`during`), or it can't end it (`left`). `ready`: it is there, and the command could begin now, if it still may. */
 export type Away = (typeof aways)[number]
 const aways = ["before", "during", "left", "ready"] as const
+/** What a command has printed that still runs. `bytes`: where a later look goes on. `left`: what isn't here between `head` and `tail`, and from where on. */
+export type SoFar = { bytes: number; head: string; left?: { from: number; bytes: number }; tail?: string }
+export function parseSoFar(x: unknown): SoFar {
+  const s = object(x, "output so far"), left = s.left === undefined ? undefined : object(s.left, "left")
+  return { bytes: integer(s.bytes, "bytes"), head: text(s.head, "head"), ...(left ? { left: { from: integer(left.from, "from"), bytes: integer(left.bytes, "bytes") }, tail: text(s.tail, "tail") } : {}) }
+}
+
 export type Report = {
   id: string; space: string
   state: "received" | "running" | "settled"
@@ -90,6 +99,10 @@ export type SyncRequest = {
  */
 export type SyncResponse = { run: Command[]; stop: string[]; settled: string[]; send: string[]; notFound: string[]; /** The `ask` of those that are `ready` and may begin. */ go?: string[] }
 
+function parseNear(x: unknown): NonNullable<Command["near"]> {
+  const n = object(x, "near"), f = object(n.fenir, "fenir")
+  return { hosts: list(n.hosts, "hosts", (h) => text(h, "host")), fenir: { port: integer(f.port, "port"), doors: list(f.doors, "doors", (d) => text(d, "door")), addresses: list(f.addresses, "addresses", (a) => text(a, "address")) } }
+}
 export function parseCommand(x: unknown): Command {
   const c = object(x, "command")
   return {
@@ -101,6 +114,7 @@ export function parseCommand(x: unknown): Command {
     ...(c.timeoutMs === undefined ? {} : { timeoutMs: integer(c.timeoutMs, "timeoutMs", 1) }),
     ...(c.web === true ? { web: true as const } : {}),
     ...(c.home === undefined ? {} : { home: list(c.home, "home", (n) => text(n, "network")) }),
+    ...(c.near === undefined ? {} : { near: parseNear(c.near) }),
     ...(c.key === undefined ? {} : { key: text(c.key, "key") }),
     ...(c.portion === undefined ? {} : { portion: parsePortion(c.portion) }),
     ...(c.machine === undefined ? {} : { machine: parseMachineAt(c.machine) }),

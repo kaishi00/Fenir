@@ -10,6 +10,7 @@ import { toNew } from "./back.ts"
 import { InChat } from "./codes.tsx"
 import { details, messages as load, missing, older, target } from "./load.ts"
 import { plain } from "./split.ts"
+import { Opening, useOpens } from "./opening.tsx"
 import { Recap } from "./recap.tsx"
 import { Reply, Said, Told, Unanswered, Way } from "./message.tsx"
 import type { Unsent } from "./saves.ts"
@@ -43,7 +44,7 @@ export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
   const flow = useRef<HTMLDivElement>(null)
   const chat = useStore(app, (a) => chatIn(a, id)), all = useStore(app, (a) => messagesIn(a, id)), bot = useStore(app, (a) => (chat ? a.data.bots[chat.bot] : undefined))
   const unsent = useStore(app, (a) => a.unsent), models = useStore(app, (a) => a.models), next = useStore(app, (a) => a.older[id])
-  const told = useStore(line, (l) => l.told)
+  const told = useStore(line, (l) => l.told), opens = useOpens(id)
   const gone = useGone(id), left = useMemo(() => unsent.filter((u) => u.chat === id && !all.some((m) => m.id === u.id)), [unsent, all, id])
   const out = useStore(app, (a) => a.unsent.filter((u) => u.chat === id && staysOut(a, u)).map((u) => u.id).join(" "))
   const mine = useMemo(() => left.filter((u) => !out.includes(u.id)), [left, out]) // the others stand above the message box
@@ -102,7 +103,8 @@ export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
     {since && !shownRows.some((m) => m.id === since) && <p className="note small muted">This chat is longer than the model can read. {bot?.name ?? "Fenir"} answers from a message further up, and you still see everything.</p>}
     {/* Whatever isn't here yet has a place of its own, and never another chat's messages. */}
     {waiting && all.length === 0 && <><p className="said waiting"><span className="unseen">Loading this chat</span></p><div className="waiting-reply" /></>}
-    {!waiting && all.length === 0 && !mine.length && chat && <div className="empty"><h2 className="lead">{chat.kind === "bot-chat" ? `Your Bot Chat with ${bot?.name ?? "Fenir"}` : "Nothing said yet"}</h2>
+    {!waiting && !up && chat?.kind === "bot-chat" && bot && <Opening chat={id} bot={bot} />}
+    {!waiting && all.length === 0 && !mine.length && chat && !opens && <div className="empty"><h2 className="lead">{chat.kind === "bot-chat" ? `Your Bot Chat with ${bot?.name ?? "Fenir"}` : "Nothing said yet"}</h2>
       {chat.kind === "bot-chat" && <p className="muted">It never starts over, so {bot?.name ?? "Fenir"} always knows where you left off. For one subject on its own, start a session.</p>}</div>}
     {rows.map(({ at, day }) => <Fragment key={at.id}>
       {day && <p className="day small muted">{day}</p>}
@@ -121,7 +123,7 @@ export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
 }
 
 /** What Fenir says in between answers nothing. These are there for the bot, and are answered as a person is, so nothing before them can be asked again. */
-const forBot = (card: Card | null) => card !== null && card.kind !== "reminder" && card.kind !== "followed" && card.kind !== "task" && card.kind !== "limit" && card.kind !== "found" && card.kind !== "long"
+const forBot = (card: Card | null) => card !== null && card.kind !== "reminder" && card.kind !== "followed" && card.kind !== "task" && card.kind !== "limit" && card.kind !== "found" && card.kind !== "long" && card.kind !== "going"
 
 function Gone({ id, unsent, bot, beside }: { id: string; beside: boolean; unsent: Unsent[]; bot: string | undefined }) {
   const from = pathOf({ id: "chat", chat: id }), text = [...unsent.map((u) => u.text), draft(from)].filter((t) => t.trim()).join("\n\n")
@@ -180,7 +182,7 @@ function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: str
       const f = flow.current, before = placed.current, top = s.scrollTop
       atRest(f)
       const walker = f.querySelector<HTMLElement>(".walker"), y = walker?.offsetTop ?? 0
-      s.scrollTop = s.scrollHeight
+      if (was.current?.last !== undefined) s.scrollTop = s.scrollHeight // before anything is said, what the chat begins with is read from its top
       // What comes in above the last words, such as what a task did, leaves those where they are.
       const words = [...f.querySelectorAll<HTMLElement>(".reply > .its-words")].at(-1), at = words?.offsetTop ?? 0
       placed.current = { wide: f.clientWidth, walker, y, words, at }

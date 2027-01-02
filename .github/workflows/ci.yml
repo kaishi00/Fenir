@@ -165,7 +165,10 @@ jobs:
             const { chromium } = await import("/opt/fenir/node_modules/playwright-core/index.mjs"), { checkBox } = await import("/opt/fenir/packages/browser/src/box.ts")
             const why = await checkBox(chromium.executablePath())
             if (why) throw new Error(why)'; fi
-          test "$(fenir code)" = "$(sed -n 's/.*Set-up code: //p' <<<"$said")"
+          code=$(fenir code | sed -n 's/^Set-up code.*: //p')
+          test -n "$code"
+          grep -F "/start#$code" <<<"$said"
+          fenir code | grep -F "/start#$code"
           if [ "$RUNNER_OS" = Linux ]; then
             test "$(sudo ufw status | grep -c '# Fenir')" -ge 9
             sudo sh scripts/setup/firewall.sh close /opt/fenir/node
@@ -177,7 +180,8 @@ jobs:
           node scripts/stage4/try-update.ts go "$RUNNER_TEMP/$name" "$RUNNER_TEMP/updates"
           fenir status | grep "Fenir 0.0.7 runs"
           # Only now, since it leaves a command running, which an update by itself would wait for.
-          LEAVE=1 node scripts/stage4/own-account.ts "$(fenir code)"
+          LEAVE=1 node scripts/stage4/own-account.ts "$(fenir code | sed -n 's/^Set-up code.*: //p')"
+          if [ "$RUNNER_OS" = macOS ]; then pmset -g assertions; pmset -g assertions | grep -q 'caffeinate.*PreventSystemSleep'; fi
           sudo sh scripts/setup/remove.sh
           if pgrep -fl "sleep 987"; then exit 1; fi
           sudo sh scripts/setup/remove.sh # again, as after one that was cut off
@@ -193,7 +197,16 @@ jobs:
             if [ -e "$left" ]; then echo "$left is still there"; exit 1; fi
           done
           if pgrep -fl "^/opt/fenir/" || id fenir || id _fenir; then exit 1; fi
-          if [ "$RUNNER_OS" = Linux ]; then if sudo ufw status | grep Fenir; then exit 1; fi; sudo ufw disable; fi
+          if [ "$RUNNER_OS" = macOS ]; then exit 0; fi
+          if sudo ufw status | grep Fenir; then exit 1; fi
+          # On a rented server there is often only root. Then the bots' commands get an account of their own.
+          node=$(command -v node)
+          sudo env -u SUDO_USER sh scripts/setup/server.sh "$node"
+          for _ in $(seq 30); do if pgrep -u fenir-owner -f "^/opt/fenir/node .*/runner/src/main.ts run"; then break; fi; sleep 1; done
+          pgrep -u fenir-owner -f "^/opt/fenir/node .*/runner/src/main.ts run"
+          sudo env -u SUDO_USER sh scripts/setup/remove.sh --data
+          if id fenir-owner || [ -e /home/fenir-owner ] || [ -e /etc/fenir-owner ]; then exit 1; fi
+          sudo ufw disable
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:

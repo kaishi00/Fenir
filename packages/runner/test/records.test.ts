@@ -46,6 +46,19 @@ test("a command that comes back with another key or none is the same one, and ke
   assert.equal(records.command("command-1").key, "one")
 })
 
+test("one that comes again after Fenir moved goes by where it is now, and opens nothing else", (t) => {
+  const records = openRecords(folder(t)), near = (address: string, host = "nas"): Command => ({ ...command("command-1"), near: { hosts: [host], fenir: { port: 8420, doors: [], addresses: [address] } } })
+  records.receive(near("192.168.1.10"))
+  assert.equal(records.receive(near("192.168.1.11")), "known")
+  assert.deepEqual(records.command("command-1"), near("192.168.1.11"))
+  assert.throws(() => records.receive(near("192.168.1.11", "printer")), /another command/)
+  const less = { ...near("192.168.1.11"), near: { ...near("192.168.1.11").near!, hosts: [] } }
+  assert.equal(records.receive(less), "known")
+  assert.deepEqual(records.command("command-1"), less)
+  assert.throws(() => records.receive(near("192.168.1.11")), /another command/)
+  assert.throws(() => records.receive(command("command-1")), /another command/)
+})
+
 test("an id that comes back with another command is refused", (t) => {
   const records = openRecords(folder(t))
   records.receive(command("command-1"))
