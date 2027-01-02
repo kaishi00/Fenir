@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { once } from "node:events"
+import fs from "node:fs"
 import type { AddressInfo } from "node:net"
 import { test, type TestContext } from "node:test"
 import { openAsks, type Doing } from "../../runner/src/asks.ts"
@@ -184,7 +185,7 @@ test("a browser can be given back also to a bot whose model is gone", { tags: ["
 })
 
 test("it doesn't move while the bot does something in it", { tags: ["browser.app"] }, async (t) => {
-  const h = await home(t), { ana } = h, held = Promise.withResolvers<void>(), first = await h.app(ana.secret, async (_s, what) => { if ((what as any).do === "act") { await held.promise; return { done: "yes", page } } return (what as any).do === "kept" ? [] : null })
+  const h = await home(t), { ana } = h, held = Promise.withResolvers<void>(), first = await h.app(ana.secret, async (_s, what) => { if ((what as any).do === "act") { await held.promise; return { done: "yes", page } } return (what as any).do === "kept" || (what as any).do === "leave" ? [] : null })
   await until("the app", () => h.appAsks.connected(ana.me.session))
   assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), true)
   const acting = h.browser.act(ana.a, ana.chat, read), other = await h.signIn("Ana", "Another computer"), second = await h.app(other), session = (await h.call(other, "GET", "/v1/me")).body.session
@@ -414,6 +415,25 @@ test("copies go on after one failed, also if nobody asks for anything", moves, a
   assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), true)
   await until("its copies", () => hers.copy)
   assert.equal(follows, 2)
+})
+
+test("what an app can't give now stays there, and no older copy goes on elsewhere while it can be reached", moves, async (t) => {
+  const h = await home(t), { ana } = h, hers = place(), secret = await h.signIn("Ana", "Another computer"), second = place(), other = (await h.call(secret, "GET", "/v1/me")).body.session
+  await h.app(ana.secret, (_s, what, how) => hers.answer(what, how))
+  await h.app(secret, (_s, what, how) => second.answer(what, how))
+  await until("the apps", () => h.appAsks.connected(ana.me.session) && h.appAsks.connected(other))
+  h.fenirs.holds = "a sign-in"
+  assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), true)
+  await until("its copies", () => hers.copy)
+  hers.holds = "a new sign-in"
+  const full = t.mock.method(fs, "statfsSync", (() => ({ bavail: 1, bsize: 4096 })) as never)
+  await assert.rejects(h.browser.into(ana.a, ana.bot, other), /still where it was/)
+  full.mock.restore()
+  await h.browser.act(ana.a, ana.chat, read)
+  assert.deepEqual([second.epoch, hers.epoch], [0, 1])
+  h.clock.now += 61_000
+  assert.equal(await h.browser.into(ana.a, ana.bot, other), true)
+  assert.equal(second.holds, "a new sign-in")
 })
 
 test("a browser that can't be taken out stays where it is, and is used there", moves, async (t) => {

@@ -235,8 +235,8 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
         if (has) { copy = now.copy; typed.set(key, words) }
       } catch (e) {
         now.drop()
-        // What an app last sent is enough, since it is never far behind. Of its own Fenir has no copy, so nothing moves.
-        if (holder === here) throw new Refused("The browser couldn't be moved just now. It is still where it was.", { cause: e })
+        // An app that is gone by now goes on with what it last sent. One that isn't still has the newest, as Fenir's own computer does, so nothing older takes its place.
+        if (holder === here || appAsks?.connected(holder)) throw new Refused("The browser couldn't be moved just now. It is still where it was.", { cause: e })
       }
     }
     const epoch = (row?.epoch ?? 0) + 1

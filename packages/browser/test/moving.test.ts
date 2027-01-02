@@ -7,6 +7,7 @@ import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { describe, test } from "node:test"
 import type { Browsers } from "../src/index.ts"
+import { startChromium } from "../src/box.ts"
 import { pack, unpack, type State } from "../src/state.ts"
 import { filter, folder, inApp, linux, person, ref, until } from "./rig.ts"
 
@@ -147,6 +148,83 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 90_000, con
     execFileSync("pkill", ["-9", "-f", `user-data-dir=${to}`])
     await first
     await until("what it keeps", async () => /dark/.test((await there.act("nova", "c1", { do: "read" })).page?.text ?? ""))
+  })
+
+  describe("what couldn't be put back", { skip: inApp && "It is the same there, and only here a page can be made to fail", concurrency: 2 }, () => {
+    const other = "http://other.test", rows = (s: State, name = "big") => (s.sites[other]?.dbs as { name: string; stores: { rows: unknown[] }[] }[] | undefined)?.find((d) => d.name === name)?.stores[0]?.rows.length
+    /** `no.site`: no page for what a site keeps can be opened. */
+    async function late(t: Parameters<typeof person>[0], againMs = 60_000) {
+      const p = await two(t), no = { site: false }, place = { folder: p.to, wayOut: path.join(p.to, "way-out"), check: async () => undefined }, { openBrowsers } = await import("../src/index.ts"), all: Browsers[] = []
+      const open = () => {
+        const b = openBrowsers(place, { againMs, start: async (_bot, own, anew) => {
+          const c = await startChromium(place, own, { anew }), real = c.newCDPSession.bind(c)
+          c.newCDPSession = async (x) => { const s = await real(x), send = s.send.bind(s) as (...a: unknown[]) => Promise<never>; s.send = (async (...a: unknown[]) => { if (no.site && a[0] === "Network.setBypassServiceWorker") throw new Error("Not now"); return send(...a) }) as never; return s }
+          return c
+        } })
+        all.push(b)
+        return b
+      }
+      t.after(async () => { for (const b of all) await b.close() })
+      return { ...p, no, open, waits: () => fs.globSync(path.join(p.to, "**/waits.gz"))[0] }
+    }
+    const held = (sites: State["sites"]) => pack({ ...state(sites), chats: { c1: { open: [at], at: 0, turn: "bot", page: 1 } } as unknown as State["chats"] }), big = (n: number) => held({ [other]: { local: { theme: "dark" }, dbs: [many(n)] } })
+
+    test("is in every copy, also after a restart while the site can't be read either", async (t) => {
+      const { open, no } = await late(t), first = open()
+      no.site = true
+      await first.arrive("nova", { data: big(3), secrets: [] }, 1)
+      await first.act("nova", "c1", { do: "read" })
+      await first.close()
+      const now = open()
+      await now.act("nova", "c1", { do: "read" })
+      const s = unpack((await now.leave("nova")).data)
+      assert.equal(rows(s), 3)
+      assert.equal(s.sites[other]!.local.theme, "dark")
+    })
+
+    test("is put back while the browser stays open", async (t) => {
+      const { open, no, waits } = await late(t, 300), b = open()
+      no.site = true
+      await b.arrive("nova", { data: big(3), secrets: [] }, 1)
+      await b.act("nova", "c1", { do: "read" })
+      assert.ok(waits())
+      no.site = false
+      await until("it there", () => !waits())
+      assert.equal(rows(unpack((await b.leave("nova")).data)), 3)
+    })
+
+    test("is there whole or not at all if the browser ends in the middle of a later try", async (t) => {
+      const { open, to, no, waits } = await late(t), first = open()
+      no.site = true
+      await first.arrive("nova", { data: big(60_000), secrets: [] }, 1)
+      await first.act("nova", "c1", { do: "read" })
+      await first.close()
+      no.site = false
+      const b = open(), going = b.act("nova", "c1", { do: "read" }).catch(() => undefined)
+      await until("the database", () => fs.globSync(path.join(to, "**/IndexedDB/*other.test*")).length)
+      execFileSync("pkill", ["-9", "-f", `user-data-dir=${to}`])
+      await going
+      await until("the browser again", () => b.act("nova", "c1", { do: "read" }).then(() => true, () => false))
+      assert.equal(waits(), undefined)
+      assert.equal(rows(unpack((await b.leave("nova")).data)), 60_000)
+    })
+
+    test("never takes the place of what the site made itself since, in whatever version", async (t) => {
+      const { open, no, waits } = await late(t), first = open(), old = (version: number, name: string) => ({ ...many(3), name, version, stores: [{ ...many(3).stores[0]!, name: "cart" }] })
+      no.site = true
+      await first.arrive("nova", { data: held({ [other]: { local: {}, dbs: [old(1, "shop"), old(1, "more")] } }), secrets: [] }, 1)
+      await go(first, "nova", "c1", `${other}/#fill`)
+      await go(first, "nova", "c1", at)
+      await go(first, "nova", "c1", `${other}/`)
+      await until("what the site made", async () => /86400000/.test((await first.act("nova", "c1", { do: "read" })).page!.text))
+      await first.close()
+      no.site = false
+      const b = open()
+      await b.act("nova", "c1", { do: "read" })
+      assert.equal(waits(), undefined)
+      const s = unpack((await b.leave("nova")).data)
+      assert.deepEqual([rows(s, "shop"), rows(s, "more")], [1, 3])
+    })
   })
 
   test("a browser that can't be read has still ended when it says so", { skip: inApp && "The file is only there on the server" }, async (t) => {

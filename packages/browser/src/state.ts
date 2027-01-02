@@ -11,8 +11,8 @@ import type { KeptChat } from "./kept.ts"
 
 /** How a site sees the computer of the person. Where the browser goes on, it says the same, since many sites end a sign-in that changes its computer. */
 export type Like = { agent: string; platform: string; language: string; zone: string; about?: object }
-/** `lost`: a part of it couldn't be read. `again`: some of it may be there half, since its page stopped answering, so it is put back from its beginning. */
-type Site = { local: Record<string, string>; dbs: unknown[]; lost?: true; again?: true }
+/** `lost`: a part of it couldn't be read. */
+type Site = { local: Record<string, string>; dbs: unknown[]; lost?: true }
 type Cookie = Record<string, unknown> & { name: string; domain: string; path: string; secure: boolean; session: boolean; expires: number }
 export type State = { cookies: Cookie[]; sites: Record<string, Site>; chats: Record<string, KeptChat>; like?: Like }
 /** As it travels. `secrets`: what the person typed, which the bot must not read there either. They are apart, since they are never written down. */
@@ -74,22 +74,9 @@ async function readSite(largest: number): Promise<Site> {
   }
   return { local, dbs, ...(lost ? { lost } : {}) }
 }
-/** In the page: makes an empty database, in place of one with that name that holds nothing, or of any if `anew`. False if it holds something, which then stays. */
-async function makeDb({ d, anew }: { d: any; anew: boolean }): Promise<boolean> {
-  const g = globalThis as any, done = (r: any) => new Promise<any>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
-  if (!anew && (await g.indexedDB.databases()).some((x: any) => x.name === d.name)) {
-    const db = await done(g.indexedDB.open(d.name))
-    try { for (const s of db.objectStoreNames) if (await done(db.transaction(s).objectStore(s).count())) return false } finally { db.close() }
-  }
-  await done(g.indexedDB.deleteDatabase(d.name))
-  const r = g.indexedDB.open(d.name, d.version)
-  r.onupgradeneeded = () => { for (const s of d.stores) { const st = r.result.createObjectStore(s.name, { keyPath: s.keyPath, autoIncrement: s.auto }); for (const i of s.indexes) st.createIndex(i.name, i.keyPath, { unique: i.unique, multiEntry: i.multiEntry }) } }
-  ;(await done(r)).close()
-  return true
-}
-/** In the page: puts some of its rows back. */
-async function addRows({ name, store, rows }: { name: string; store: string; rows: [any, any][] }): Promise<void> {
-  const g = globalThis as any, bytes = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)), done = (r: any) => new Promise<any>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
+/** In the page: has some of a database's rows ready for `fill`. */
+async function addRows({ store, rows }: { store: number; rows: [any, any][] }): Promise<void> {
+  const g = globalThis as any, bytes = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
   const real = async (v: any): Promise<any> => {
     if (v === null || typeof v !== "object") return v
     if (Array.isArray(v)) return Promise.all(v.map(real))
@@ -110,12 +97,43 @@ async function addRows({ name, store, rows }: { name: string; store: string; row
     for (const [k, x] of Object.entries(v)) o[k] = await real(x)
     return o
   }
-  const all = await real(rows), db = await done(g.indexedDB.open(name))
-  try {
-    const t = db.transaction(store, "readwrite"), st = t.objectStore(store)
-    for (const [k, v] of all) st.keyPath === null ? st.put(v, k) : st.put(v)
-    await new Promise<void>((ok, no) => { t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error) })
-  } finally { db.close() }
+  const its = ((g.fenirRows ??= [])[store] ??= [])
+  for (const r of await real(rows)) its.push(r)
+}
+/** In the page: begins to put a whole database back. All of it is there or nothing, whatever ends meanwhile, since it is one transaction. What is there already stays, and only that transaction decides whether there is anything. */
+function fill(d: { name: string; version: number; stores: { name: string; keyPath: any; auto: boolean; indexes: any[] }[] }): void {
+  const g = globalThis as any, rows: [any, any][][] = g.fenirRows ?? [], f: { n: number; end?: "in" | "theirs" | "failed"; over?: Promise<void> } = g.fenirFill = { n: 0 }
+  g.fenirRows = undefined
+  const done = (r: any) => new Promise<any>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
+  const put = (t: any) => { for (const [i, s] of d.stores.entries()) { const st = t.objectStore(s.name); for (const [k, v] of rows[i] ?? []) (st.keyPath === null ? st.put(v, k) : st.put(v)).onsuccess = () => { f.n++ } } }
+  const run = async (): Promise<"in" | "theirs"> => {
+    const is = (await g.indexedDB.databases()).find((x: any) => x.name === d.name)
+    let made = false
+    const r = is && is.version !== d.version ? g.indexedDB.open(d.name) : g.indexedDB.open(d.name, d.version)
+    r.onupgradeneeded = (e: any) => {
+      if (e.oldVersion || is) return r.transaction.abort() // the site is changing it just now
+      for (const s of d.stores) { const st = r.result.createObjectStore(s.name, { keyPath: s.keyPath, autoIncrement: s.auto }); for (const i of s.indexes) st.createIndex(i.name, i.keyPath, { unique: i.unique, multiEntry: i.multiEntry }) }
+      put(r.transaction)
+      made = true
+    }
+    const db = await done(r)
+    try {
+      if (made || !(db.objectStoreNames.length || d.stores.length)) return "in"
+      const t = db.transaction([...db.objectStoreNames], "readwrite"), end = new Promise<void>((ok, no) => { t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error) })
+      end.catch(() => {})
+      for (const n of await Promise.all([...db.objectStoreNames].map((s) => done(t.objectStore(s).count())))) if (n) return "theirs"
+      try { put(t) } catch (e) { t.abort(); throw e }
+      await end
+      return "in"
+    } finally { db.close() }
+  }
+  f.over = run().then((how) => { f.end = how }, () => { f.end = "failed" })
+}
+/** In the page: how far that is. */
+async function filled(): Promise<{ n: number; end?: "in" | "theirs" | "failed" }> {
+  const f = (globalThis as any).fenirFill
+  await Promise.race([f.over, new Promise((r) => setTimeout(r, 500))])
+  return { n: f.n, ...(f.end ? { end: f.end } : {}) }
 }
 
 const within = <T>(p: Promise<T>, ms: number): Promise<T> => Promise.race([p, pause(ms, undefined, { ref: false }).then(() => { throw new Error("It took too long") })])
@@ -148,33 +166,36 @@ export const likeOf = (page: Page): Promise<Like | undefined> => within(page.eva
 
 /** A site that has gone on by this much, or not at all in this time, doesn't answer. However much there is, it has as long as it goes on. */
 const partChars = 1 << 20, stuckMs = 60_000
-/** What a site kept, as far as it isn't there yet. Gives what couldn't be put back, whole databases only: none is left half done. */
-async function putSite(page: Page, origin: string, x: Site, empty: boolean): Promise<Site | undefined> {
-  const anew = empty || !!x.again
+/** What a site kept, as far as it isn't there yet. Gives what couldn't be put back, whole databases only: none is ever there half. */
+async function putSite(page: Page, origin: string, x: Site): Promise<Site | undefined> {
   const step = <A, R>(run: (x: A) => R | Promise<R>, arg: A): Promise<R> => within(page.evaluate(run as never, arg as never) as Promise<R>, stuckMs), left: unknown[] = []
   await at(page, origin)
-  await step(({ local, anew }) => { const l = (globalThis as any).localStorage; if (anew) l.clear(); for (const [k, v] of Object.entries(local)) if (l.getItem(k) === null) l.setItem(k, v) }, { local: x.local, anew })
-  for (const d of x.dbs as { name: string; stores: { name: string; rows: unknown[] }[] }[]) {
+  await step((local) => { const l = (globalThis as any).localStorage; for (const [k, v] of Object.entries(local)) if (l.getItem(k) === null) l.setItem(k, v) }, x.local)
+  for (const d of x.dbs as { name: string; version: number; stores: (Parameters<typeof fill>[0]["stores"][number] & { rows: [any, any][] })[] }[]) {
+    await step(() => { (globalThis as any).fenirRows = undefined }, null)
     try {
-      if (!await step(makeDb, { d: { ...d, stores: d.stores.map((s) => ({ ...s, rows: [] })) }, anew })) continue
-      for (const s of d.stores) for (let from = 0, to = 0; from < s.rows.length; from = to) {
-        for (let size = 0; to < s.rows.length && size < partChars; to++) size += JSON.stringify(s.rows[to]).length
-        await step(addRows, { name: d.name, store: s.name, rows: s.rows.slice(from, to) as [any, any][] })
+      for (const [store, { rows }] of d.stores.entries()) for (let from = 0, to = 0; from < rows.length; from = to) {
+        for (let size = 0; to < rows.length && size < partChars; to++) size += JSON.stringify(rows[to]).length
+        await step(addRows, { store, rows: rows.slice(from, to) })
       }
-    } catch {
-      left.push(d)
-      await step((name) => new Promise<void>((ok, no) => { const r = (globalThis as any).indexedDB.deleteDatabase(name); r.onsuccess = () => ok(); r.onerror = () => no(r.error) }), d.name)
-    }
+      await step(fill, { ...d, stores: d.stores.map((s) => ({ ...s, rows: [] })) })
+      for (let n = -1, since = Date.now(); ;) {
+        const now = await step(filled, undefined)
+        if (now.end === "failed") throw new Error("It couldn't be put back")
+        if (now.end) break
+        if (now.n !== n) { n = now.n; since = Date.now() } else if (Date.now() - since > stuckMs) throw new Error("It took too long")
+      }
+    } catch { left.push(d) }
   }
   return left.length ? { local: {}, dbs: left } : undefined
 }
-/** `on` opens a page for it. Gives what of these sites couldn't be put back. Throws if the browser itself is gone, and then nothing counts as put in. `anew`: there is nothing of them yet, so a try that broke off is done again from its beginning. */
-export async function putSites(on: <T>(run: (page: Page) => Promise<T>) => Promise<T>, sites: State["sites"], anew: boolean): Promise<State["sites"]> {
+/** `on` opens a page for it. Gives what of these sites couldn't be put back. Throws if the browser itself is gone. It can be done at any time, also while the site is open, and again after it broke off. */
+export async function putSites(on: <T>(run: (page: Page) => Promise<T>) => Promise<T>, sites: State["sites"]): Promise<State["sites"]> {
   const left: State["sites"] = {}
   for (const [origin, x] of Object.entries(sites)) {
-    const once = (what: Site) => on((page) => putSite(page, origin, what, anew).catch((): Site => ({ ...what, again: true })))
+    const once = (what: Site) => on((page) => putSite(page, origin, what).catch(() => what))
     let rest = await once(x)
-    if (rest) rest = await once(rest.again || !anew ? rest : { ...rest, local: x.local })
+    if (rest) rest = await once(rest)
     if (rest) left[origin] = rest
   }
   await on(async () => {}) // it is still there
@@ -184,7 +205,7 @@ export async function putSites(on: <T>(run: (page: Page) => Promise<T>) => Promi
 export function joined(now: Site, waits: Site | undefined): Site {
   if (!waits) return now
   const its = new Map((now.dbs as { name: string; stores: { rows: unknown[] }[] }[]).map((d) => [d.name, d]))
-  for (const d of waits.dbs as { name: string; stores: { rows: unknown[] }[] }[]) if (waits.again || !its.get(d.name)?.stores.some((s) => s.rows.length)) its.set(d.name, d)
+  for (const d of waits.dbs as { name: string; stores: { rows: unknown[] }[] }[]) if (!its.get(d.name)?.stores.some((s) => s.rows.length)) its.set(d.name, d)
   return { ...now, local: { ...waits.local, ...now.local }, dbs: [...its.values()] }
 }
 /** Into a browser that is empty. A cookie that can't be put back keeps nothing else from arriving. */

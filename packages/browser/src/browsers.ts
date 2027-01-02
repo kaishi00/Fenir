@@ -205,8 +205,8 @@ function wentWrong(e: unknown, acted: boolean): { done: "no" | "unknown"; why: s
 }
 
 /** `mostFile`: how many bytes a download can have. `most`: how many run at once. `idleMs`: how long one runs that nobody uses. `start`: what starts a bot's browser, if not Chromium in a box. */
-export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; mostFile?: number; restMs?: number; holdMs?: number; quietMs?: number; program?: string; start?: (bot: string, own: string, anew: boolean) => Promise<BrowserContext> } = {}) {
-  const { mostFile = 25 << 20, most = Infinity, idleMs = 10 * 60_000, restMs: rest = restMs, holdMs = 10 * 60_000, quietMs: calm = quietMs } = o
+export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; mostFile?: number; restMs?: number; holdMs?: number; quietMs?: number; againMs?: number; program?: string; start?: (bot: string, own: string, anew: boolean) => Promise<BrowserContext> } = {}) {
+  const { mostFile = 25 << 20, most = Infinity, idleMs = 10 * 60_000, restMs: rest = restMs, holdMs = 10 * 60_000, quietMs: calm = quietMs, againMs = 60_000 } = o
   const browsers = new Map<string, Browser>(), secrets = new Map<string, Secrets>()
   const over = new AbortController()
   let starting: Promise<unknown> = Promise.resolve()
@@ -507,16 +507,17 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         if (over.signal.aborted || b.gone) throw new NoBrowser("Fenir is closing.")
         const arrived = b.ledger.arrived()
         const context = await (o.start ? o.start(b.bot, b.own, !!arrived) : startChromium({ ...place, wayOut: typeof place.wayOut === "string" ? place.wayOut : place.wayOut(b.bot) }, b.own, { ...(o.program ? { program: o.program } : {}), anew: !!arrived, like: b.ledger.like() }))
-        if (arrived) {
-          try {
-            const on = <T>(run: (page: Page) => Promise<T>) => hiddenly(b, context, run)
+        try {
+          const on = <T>(run: (page: Page) => Promise<T>) => hiddenly(b, context, run)
+          if (arrived) {
             await putCookies(context, on, arrived.cookies)
-            const left = await putSites(on, arrived.sites, true), failed = Object.keys(left)
+            const left = await putSites(on, arrived.sites), failed = Object.keys(left)
             b.ledger.wait(left)
-            if (failed.length) for (const c of b.chats.values()) c.notes.push(`What these sites kept in the browser couldn't all be put back yet, so they may ask to sign in again. It is kept, and tried again when the browser next starts: ${failed.join(", ")}`)
-          } catch (e) { await context.close().catch(() => {}); throw e }
-          b.ledger.isIn()
-        } else if (Object.keys(b.ledger.waits()).length) await putSites((run) => hiddenly(b, context, run), b.ledger.waits(), false).then((left) => b.ledger.wait(left), () => {})
+            if (failed.length) for (const c of b.chats.values()) c.notes.push(`What these sites kept in the browser couldn't all be put back yet, so they may ask to sign in again. It is kept, and tried again later: ${failed.join(", ")}`)
+            b.ledger.isIn()
+          } else if (Object.keys(b.ledger.waits()).length) b.ledger.wait(await putSites(on, b.ledger.waits()))
+        } catch (e) { await context.close().catch(() => {}); throw e } // it ended, and the next one begins with the same
+        void putLater(b, context)
         return context
       })().catch((e) => { left(); throw e }), [first] = context.pages()
       // It was stopped before it was there. Whoever did that waits for it, and closes it.
@@ -532,6 +533,21 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     return start
   }
 
+  /** What sites kept and couldn't be put back is tried again while the browser runs, less and less often. */
+  async function putLater(b: Browser, context: BrowserContext): Promise<void> {
+    let open = true
+    context.on("close", () => { open = false })
+    for (let ms = againMs; Object.keys(b.ledger.waits()).length; ms = Math.min(ms * 2, 60 * 60_000)) {
+      await pause(ms, undefined, { ref: false })
+      if (!open) return
+      const before = b.ledger.waits(), left = await putSites((run) => hiddenly(b, context, run), before).catch(() => undefined)
+      if (!open || b.ledger.waits() !== before) return
+      if (!left) continue
+      b.ledger.wait(left)
+      for (const origin of Object.keys(before)) b.fresh.add(origin)
+      b.changed = true
+    }
+  }
   /** Opens what a tab is to show again, unless it does already. */
   const wanted = async (t: Tab): Promise<void> => {
     const { wants, session } = t
@@ -593,9 +609,10 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       return await hiddenly(b, context, async (page) => {
         for (const origin of b.ledger.sites) {
           if (b.read[origin] && !b.fresh.has(origin) && !open.has(origin)) continue
+          const waits = b.ledger.waits()[origin] // from before, since it can be put back while this is read
           const site = await keptBy(page, origin)
-          if (!site) { if (b.read[origin]) b.read[origin] = { ...b.read[origin], lost: true }; else b.read[origin] = { local: {}, dbs: [], lost: true }; continue } // as it was the last time
-          b.read[origin] = joined(site, b.ledger.waits()[origin])
+          if (!site) { b.read[origin] = joined({ ...(b.read[origin] ?? { local: {}, dbs: [] }), lost: true }, waits); continue } // as it was the last time
+          b.read[origin] = joined(site, waits)
           b.fresh.delete(origin)
         }
         const like = o.start ? await likeOf(page) : b.ledger.like(), chats = b.kept.all()
@@ -645,9 +662,9 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   /** Gives all that it holds, and ends here. */
   async function leave(bot: string): Promise<Parcel> {
     const b = browserOf(bot)
-    // Also if it can't be read: where it goes on, the last copy counts, and two are never open at once.
-    const s = await stateOf(b).finally(() => { b.followers.clear(); return stop(b) })
-    return { data: pack(s), secrets: secretsOf(bot).all() }
+    // Also if it can't be read, since two are never open at once. What it holds is still beside it then, and it can go on here.
+    const data = await stateOf(b).then(pack).finally(() => { b.followers.clear(); return stop(b) })
+    return { data, secrets: secretsOf(bot).all() }
   }
   const coming = new Map<string, Buffer[]>()
   /** The same as `arrive`, in pieces that come in order. */
@@ -790,7 +807,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     for (let tries = 0; tries < 4 && !signal?.aborted; tries++) {
       const tab = front(c), page = tab?.page, number = c.page, was = JSON.stringify(page?.viewportSize()), before = page && await covers(b, page)
       if (!page || !before || c.turn !== "bot") return
-      const jpeg = await page.screenshot({ type: "jpeg", quality: 70, scale: "css", mask: before.over, maskColor: "#000000", timeout: actMs }).catch(() => undefined), after = jpeg && await covers(b, page)
+      // A large page takes a slow computer without a graphics card longer than a click does.
+      const jpeg = await unless(signal, page.screenshot({ type: "jpeg", quality: 70, scale: "css", mask: before.over, maskColor: "#000000", timeout: loadMs })).catch(() => undefined), after = jpeg && await covers(b, page)
       if (!after || c.turn !== "bot") return
       const size = page.viewportSize() ?? await page.evaluate(() => { const w = globalThis as unknown as { innerWidth: number; innerHeight: number }; return { width: w.innerWidth, height: w.innerHeight } }).catch(() => undefined)
       if (size && c.page === number && after.same === before.same && JSON.stringify(page.viewportSize()) === was) {
@@ -1030,7 +1048,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
           if (signal?.aborted) return { done: "no", why: "This was stopped." }
           const page = await see(b, c, { after: true })
           if (!page || c.taken !== before) return notDone
-          return picture ? { done: "yes", page, picture } : { done: "no", why: "There is no picture, because the page changes all the time or a part of it doesn't answer. Go by its text.", page }
+          return picture ? { done: "yes", page, picture } : { done: "no", why: "There is no picture, because the page changes all the time, or it took too long. Go by its text.", page }
         }
         if (a.page === undefined ? front(c) : a.page !== c.page) {
           if (!front(c)) return { done: "no", why: "This was not done, because no page is open anymore. Open one without a page number." }
