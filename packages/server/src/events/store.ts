@@ -23,8 +23,6 @@ export class NotSigned extends Error {}
 export type Look = { can(kind: string): boolean; now(a: Access, kind: string, about: string, signal: AbortSignal): Promise<{ over: boolean; text: string }> }
 
 const keptFor = 30 * 24 * 3600_000, minute = 60_000, longestSaid = 100_000, longestName = 60
-/** Without an ID of its own, the same bytes count as sent again for so long. */
-const sameFor = 10 * minute
 type Source = { id: string; person: string; name: string; kind: EventSource["kind"]; signed: number; sealed: string; address: string; created: number }
 /** Of what came with an event, the part that the chat shows: a text of many megabytes has no place there. All of it is saved beside that. */
 const cut = (text: string): string => (text.length > longestSaid ? `${text.slice(0, longestSaid * 0.75)}\n[… ${text.length - longestSaid} characters are left out here …]\n${text.slice(-longestSaid * 0.25)}` : text)
@@ -68,6 +66,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
   function dropOld(db: Db, t: number): boolean {
     const left = dropTexts(db)
     db.prepare("DELETE FROM events WHERE at < ? AND text IS NULL").run(t - keptFor)
+    db.prepare("UPDATE events SET event = 'old ' || nr WHERE at < ? AND event NOT LIKE 'old %'").run(t - keptFor) // its ID can come again
     return left
   }
 
@@ -171,13 +170,13 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
       const a = server.access(s.person, server.personalSpace(s.person)), db = chats.open(a), text = d.body.toString("utf8")
       let happened: Happened | undefined
       if (known) try { happened = readGitHub(d.header("x-github-event") ?? "", JSON.parse(text)) } catch { /* not for us */ }
-      const at = now(), given = d.header("x-github-delivery") ?? d.header("webhook-id"), id = given ? `id ${given.slice(0, 200)}` : `same ${fingerprint(text)}`, toLook: string[] = []
+      // Without an ID nobody can tell whether the same bytes were sent again or say that it happened again. To take them as new wakes a bot once too often at worst.
+      const at = now(), given = d.header("x-github-delivery") ?? d.header("webhook-id"), id = given ? `id ${given.slice(0, 200)}` : `none ${randomUUID()}`, toLook: string[] = []
       const said = happened?.text ?? text, kept = new Map<string, Whole | undefined>(), heard = () => (happened || !known ? openWaits(db).filter((w) => matches(w, s.id, happened, text)) : [])
       dropOld(db, at) // an ID that came long ago counts as new
       // Nothing comes between the last look here and the step that ends the waits.
-      if (said.length > longestEvent && !db.prepare("SELECT 1 FROM events WHERE source = ? AND event = ? AND (?3 OR at >= ?4)").get(s.id, id, Number(given !== undefined), at - sameFor)) for (let w; (w = heard().find((w) => !looksAt(w) && !kept.has(w.id)));) kept.set(w.id, await keep(a, w, said))
+      if (said.length > longestEvent && !db.prepare("SELECT 1 FROM events WHERE source = ? AND event = ?").get(s.id, id)) for (let w; (w = heard().find((w) => !looksAt(w) && !kept.has(w.id)));) kept.set(w.id, await keep(a, w, said))
       const fresh = transaction(db, () => {
-        if (!given) db.prepare("DELETE FROM events WHERE source = ? AND event = ? AND at < ?").run(s.id, id, at - sameFor)
         if (!db.prepare("INSERT INTO events (source, event, kind, about, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING").run(s.id, id, happened?.kind ?? (known ? null : "message"), happened?.about ?? null, at).changes) return false
         const event = Number(db.prepare("SELECT nr FROM events WHERE source = ? AND event = ?").get(s.id, id)!.nr)
         let woke = 0
@@ -199,12 +198,12 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
     },
 
     /**
-     * A chat waits from here on. `message`: the answer that ends with that. `since`: when its work began. Gives when it happened, if it has already: either something
+     * A chat waits from here on. `message`: the answer that ends with that. `since`: when its work began. Gives `at`, when it came, if it has happened already: either something
      * like it came since then and the chat hasn't heard of that, or a look says so. An answer that goes on from such a wait, the first one after it, began when that
      * was over. What the person wrote meanwhile changes nothing of that: if it was passed over, nobody would hear of it. Its bot is told when it came, and
      * can wait for a later one if the person wants that. The chat hears of it as of any other.
      */
-    async wait(a: Access, chat: string, message: string, w: Wanted, since: number, signal: AbortSignal): Promise<number | undefined> {
+    async wait(a: Access, chat: string, message: string, w: Wanted, since: number, signal: AbortSignal): Promise<{ at?: number } | undefined> {
       const db = chats.open(a), looks = looksAt(w)
       const sameIn = () => waitsIn(db, chat).find((x) => x.source === w.source && x.kind === w.kind && x.about === w.about && x.words.join("\n") === w.words.join("\n"))
       /** The first one that came before and that the chat hasn't heard of. */
@@ -229,13 +228,13 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
       })
       chats.saved(a.space)
       wind(a)
-      if (e) return e.at
+      if (e) return { at: e.at }
       if (!looks) return undefined
       // Saved first, so what happens during this look isn't missed.
       try {
         const is = await look!.now(a, w.kind, w.about!, AbortSignal.any([stop.signal, signal, AbortSignal.timeout(minute)]))
         const mine = waitWith(db, id)
-        if (is.over && mine && await over(a, mine, "came", is.text)) return now()
+        if (is.over && mine && await over(a, mine, "came", is.text)) return {} // nobody says since when
       } catch (e) {
         if (stop.signal.aborted) throw e
         db.prepare("UPDATE event_waits SET tries = 1, again = ? WHERE id = ? AND over IS NULL").run(now() + lookTriesMs[0]!, id)

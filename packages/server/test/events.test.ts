@@ -391,6 +391,29 @@ describe("something else in between", { tags: ["event.wake"] }, () => {
     await until("the later one", async () => (await s.list()).waits.length === 2)
     assert.match(JSON.stringify(s.a.ai.asked), /It has happened already, 5 minutes ago.*If only a later one counts/)
   })
+  test("the same words without an ID are two events, and the second one is there for a bot that waits again", async (t) => {
+    const s = await setup(t), door = await s.source(s.ana, "Door", "other"), open = { name: "wait_for", input: { from: "Door", what: "the gate to open", words: ["gate"] } }
+    const { Ship } = await s.plans({ Ship: [open, review({ what: "its turn" }), open, [end()], "say Done"] })
+    await s.is(Ship!, "event")
+    await s.post(door.address, "the gate is open", {})
+    await until("the next wait", async () => (await s.list()).waits.some((w: { what: string }) => w.what === "its turn"))
+    await s.post(door.address, "the gate is open", {})
+    await s.send(reviewed("Go on"))
+    await s.come(Ship!)
+    assert.deepEqual(await s.hows(Ship!), ["came", "came", "came"])
+    assert.deepEqual((await s.list()).events.map((e: { woke: number }) => e.woke), [1, 1, 1])
+  })
+  test("an old ID counts as new also while something at work still needs what came with it", async (t) => {
+    let now = Date.now()
+    const s = await setup(t, { now: () => now }), id = randomUUID(), { Ship } = await s.plans({ Ship: [review({ what: "its turn", about: `${repo}#1`, hours: 2000 }), review(), review(), [end()], "say Done"] })
+    await s.is(Ship!, "event")
+    await s.send(reviewed("Old"), { id })
+    now += 31 * 24 * 3600_000
+    await s.send(reviewed("New"), { id })
+    await s.send(reviewed("Your turn", 1))
+    await s.come(Ship!)
+    assert.match(s.sent("Ship"), /Your turn.*Old.*New/)
+  })
   test("an ID that came more than 30 days ago counts as new", async (t) => {
     let now = Date.now()
     const s = await setup(t, { now: () => now }), id = randomUUID()
@@ -471,7 +494,7 @@ describe("in a chat", { tags: ["event.wake"] }, () => {
     for (let i = 0; i < 3; i++) await s.post(shop.address, "{\"text\": \"PARCEL 7 was delivered\"}", {})
     await s.rest(2)
     await s.quiet()
-    assert.deepEqual([await s.hows(s.chat), s.a.ai.asked.length, (await s.list()).events.length], [["came"], n + 1, 3])
+    assert.deepEqual([await s.hows(s.chat), s.a.ai.asked.length, (await s.list()).events.length], [["came"], n + 1, 5])
     assert.equal((await s.post(shop.address, "x", { "x-hub-signature-256": "sha256=00" })).status, 403)
   })
   test("what comes before the bot has answered the last one isn't lost to it when it waits for more", async (t) => {

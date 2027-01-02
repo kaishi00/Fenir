@@ -23,7 +23,8 @@ It is another trigger for tasks as they are, not a system beside them.
   `/v1/events/in/` is one way, the mailbox and a Fenir that asks GitHub are others. None of
   them is trusted to have checked anything.
 - **Once.** An event is saved under its ID before its sender is answered. A wait is ended in
-  one step with what the chat hears of it, so the same event again finds nothing to do.
+  one step with what the chat hears of it, so the same event again finds nothing to do. What comes without an ID
+  counts as new each time, since the same words can say that it happened again.
 - **An event says only that it is time to look,** where Fenir can look. Checks finish one by
   one and events come late, twice or never. So Fenir also looks when a wait begins, after a
   start and when the time is over. Where it can't look, the event itself is the news.
