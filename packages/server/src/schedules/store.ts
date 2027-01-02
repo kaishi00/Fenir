@@ -267,7 +267,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
       transaction(chats.open(a), () => showAgain(chats.open(a), schedule))
       chats.saved(a.space)
       o.tell?.(a.person)
-    }), db = chats.open(a), at = now()
+    }, () => mine()?.checking === 2), db = chats.open(a), at = now()
     transaction(db, () => {
       const c = db.prepare("UPDATE comings SET checking = 0, away = NULL, took = iif(?3, ?4 - coalesce(began, ?4), NULL) WHERE schedule = ?1 AND due = ?2 AND checking > 0 RETURNING old, tried").get({ 1: schedule, 2: due, 3: Number(end.kind === "ended"), 4: ended ?? at }) as { old: number; tried: number } | undefined, r = rowOf(db, schedule), job = valuesOf(r).job
       const over = (how: Run["how"], found: string | null) => db.prepare("UPDATE comings SET how = ?, delivered = ?, found = ? WHERE schedule = ? AND due = ?").run(how, at, found, schedule, due)
@@ -459,10 +459,10 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     },
     close(): void { closed = true; clearTimeout(timer); closing.abort() },
 
-    /** Those that can still come, the next one first, and those that wait for the person's yes. `all`: also what is over. */
+    /** Those that can still come, the next one first, those whose last check still runs, and those that wait for the person's yes. `all`: also what is over. */
     list(a: Access, all = false): Schedule[] {
       const db = chats.open(a)
-      return (db.prepare(`SELECT * FROM schedules WHERE ${all ? "state <> 'declined'" : "state IN ('proposed', 'on', 'paused')"} ORDER BY coalesce(min(next, again), next, again, 9e15), created DESC`).all() as Row[]).map((r) => shown(db, r))
+      return (db.prepare(`SELECT * FROM schedules WHERE ${all ? "state <> 'declined'" : "state IN ('proposed', 'on', 'paused') OR (state = 'over' AND id IN (SELECT schedule FROM comings WHERE checking > 0 UNION SELECT schedule FROM comings WHERE busy = 2))"} ORDER BY coalesce(min(next, again), next, again, 9e15), created DESC`).all() as Row[]).map((r) => shown(db, r))
     },
     /** Which of these the person paused, canceled or said no to, rather than a bot for what came of something. */
     unwanted(a: Access, ids: string[]): Schedule[] { const db = chats.open(a); return (db.prepare("SELECT * FROM schedules WHERE id IN (SELECT value FROM json_each(?)) AND (state = 'declined' OR (state IN ('paused', 'canceled') AND ended = 1))").all(JSON.stringify(ids)) as Row[]).map((r) => shown(db, r)) },
@@ -513,11 +513,12 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
       wind(a)
       return s
     },
-    /** Ends what of it is under way, and nothing else about it. */
-    stop(a: Access, id: string): Schedule {
+    /** Ends what of it is under way, and nothing else about it. `due`: the one that the person looked at, so that they never end the one after it. */
+    stop(a: Access, id: string, due?: number): Schedule {
       const db = chats.open(a)
       rowOf(db, id)
       if (!isAtWork(db, id)) throw new Refused("Nothing of it is going on now.")
+      if (due !== undefined && atWork(db, id) !== due) throw new Refused("That one is over. The next one is going on now.")
       stopRun(a, id)
       transaction(db, () => showAgain(db, id))
       saved(a)

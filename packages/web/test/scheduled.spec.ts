@@ -368,5 +368,17 @@ test("a run can be stopped at any time, and the page says when one takes much lo
   await expect(page.getByText(/^Stopping: /)).toBeVisible()
   await expect(stop).toHaveCount(0)
   await expect(one.getByRole("button").first()).toBeFocused()
-  expect(asked).toEqual([{ what: "stop" }])
+  expect(asked).toEqual([{ what: "stop", due: expect.any(Number) }])
+})
+
+test("a check that comes only once is there while it runs, and can be stopped", { tag: "@schedule.check" }, async ({ page, open }) => {
+  await on(page)
+  const asked = await checks(page, {}, { state: "over", next: null, repeat: null })
+  await open("scheduled", { ...ran, path: "/coming-up" })
+  const going = page.locator("section").filter({ has: page.getByRole("heading", { name: "Still running" }) })
+  await expect(going).toContainText("Its check has been running for 50 minutes.")
+  await expect(going).not.toContainText("It is over.")
+  await going.getByRole("button", { name: /^Stop this run: / }).click()
+  await expect(going).toContainText("It is being stopped.")
+  expect(asked).toEqual([{ what: "stop", due: expect.any(Number) }])
 })

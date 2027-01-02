@@ -443,6 +443,30 @@ describe("a check without a model", { tags: ["schedule.check"] }, () => {
     assert.ok(run.took! < 60_000, String(run.took))
   })
 
+  test("a stop also counts while a long output is still on its way", async (t) => {
+    const h = await setup(t), id = await h.set(shows(h.saw), "say Never"), db = h.a.db(h.ana)
+    fs.writeFileSync(h.saw, "a line of it\n".repeat(20_000))
+    db.exec("CREATE TEMP TRIGGER no BEFORE INSERT ON long BEGIN SELECT RAISE(ABORT, 'not now'); END")
+    h.runner()
+    h.clock.now = first
+    await until("the command to end", () => db.prepare("SELECT 1 FROM commands WHERE state = 'settled' AND whole = 'coming'").get() !== undefined)
+    assert.equal((await turn(h, id, "stop")).status, 200)
+    assert.deepEqual([(await h.came(id)).how, await h.inbox(), h.asked()], ["stopped", [], 0])
+  })
+
+  test("one that comes only once is there while it runs, can be stopped, and is gone after that", async (t) => {
+    const h = await setup(t), id = await h.set(`${tally(h.saw)}; ${pause(60)}`), listed = async () => ((await h.a.ok(h.ana, "GET", "/v1/schedules")).schedules as Schedule[]).map((s) => [s.id, s.state, s.now?.due])
+    await h.a.ok(h.ana, "PATCH", `/v1/schedules/${id}`, { repeat: null })
+    h.runner()
+    h.clock.now = first
+    await until("it to run", () => lines(h.saw).length === 1)
+    assert.deepEqual(await listed(), [[id, "over", first]])
+    assert.equal((await h.a.call(h.ana, "POST", `/v1/schedules/${id}/turn`, { what: "stop", due: first - day })).status, 409, "another one than the person saw")
+    assert.equal((await h.a.call(h.ana, "POST", `/v1/schedules/${id}/turn`, { what: "stop", due: first })).status, 200)
+    assert.equal((await h.came(id)).how, "stopped")
+    assert.deepEqual(await listed(), [])
+  })
+
   test("a long output that never comes holds nothing up", async (t) => {
     const h = await setup(t, "trusted", { sendsMs: 300 }), id = await h.set(shows(h.saw)), db = h.a.db(h.ana)
     fs.writeFileSync(h.saw, "a line of it\n".repeat(20_000))

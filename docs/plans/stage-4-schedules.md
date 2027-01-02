@@ -142,7 +142,7 @@ A script on the same clock, as a run without a model. A bot is only asked when t
 - **A restart** waits for the same command, by the ID of its time.
 - **It takes as long as it needs** (Eric, 2027-01-01). A limit is optional, for each schedule, and as long as one likes. Only one that the owner set for the household's commands also counts for a member's.
 - **One that isn't over is watched, not ended.** Its schedule says for how long it has been going, whether it waits for its computer, and whether that is out of reach. The person is told once, in the Bot Chat and as a notice, when it has run three times as long as the longest of the last ten and at least 10 minutes, or an hour if there was none before, or when it couldn't start for an hour. It goes on.
-- **No two of a schedule at a time.** The newest that comes due meanwhile is done once it is over, or left out if `missed` is `skip`. Its page says which, one line for all that follow each other.
+- **No two of a schedule at a time.** The newest that comes due meanwhile is done once it is over, or left out if `missed` is `skip`. Its page says which, one line for all that follow each other. One that comes only once stays in the list of `GET /v1/schedules`, as `over`, for as long as its check runs, so that it can be stopped.
 - **The person can stop a run at any time.** That is no failure, and the schedule goes on.
 - **What surely went wrong is no matter of time.** A runner that lost it, or was removed, ends it as unknown. The whole of a long output is waited for as long as more of it comes. Once nothing new came for 10 minutes, what there is counts.
 - **A follow-up that a bot sets for a result** has the same command, and the yes for it, unless the bot says otherwise. Another command asks first only where the bot's commands would ask.
@@ -152,7 +152,7 @@ A script on the same clock, as a run without a model. A bot is only asked when t
 | `job.check` in `POST` and `PATCH /v1/schedules` | `command`, `sites`, `minutes` (null or left out: no limit). `words` may be empty then |
 | `run.how` in `GET /v1/schedules/:schedule` | Also `same`. `run.task` is null when there is no conversation. `run.checking` is there while the command runs or waits for its computer, with `away`, `late` and `stopping`. `run.began` and `run.took` are about the command. `busy`: left out because the one before wasn't over, and with `waits` only until that is |
 | `now` in a schedule | The run that isn't over |
-| `POST /v1/schedules/:schedule/turn` | Also `stop`, which ends that run |
+| `POST /v1/schedules/:schedule/turn` | Also `stop`, which ends that run. With `due`, only if it is still the one from then |
 | `checks` in `GET /v1/schedules` | The bots that can run a command first |
 
 ### On screen

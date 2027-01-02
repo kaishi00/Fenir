@@ -81,8 +81,8 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
     can: (a: Access, bot: string): boolean => commands.platform(a) !== undefined && levelOf(a, bot) !== "off",
     /** What its computer does meanwhile. `away`: why that can't be said now. */
     now(a: Access, id: string): { away: string | null } | undefined { if (!isThere(a, id)) return undefined; const v = commands.view(a, id); return { away: v.waiting ?? null } },
-    /** What came of it, once it has ended. `says`: it runs now, or has ended, and only its output is still to come. `signal`: nobody waits any more. Then it goes on, and the same call hears of its end later. Throws NotFound once its bot is deleted. */
-    async run(a: Access, c: Check, signal: AbortSignal, says: (what: "began" | "ended") => void = () => {}): Promise<Checked> {
+    /** What came of it, once it has ended. `says`: it runs now, or has ended, and only its output is still to come. `enough`: the person stopped it, so nobody wants the rest of that either. `signal`: nobody waits any more. Then it goes on, and the same call hears of its end later. Throws NotFound once its bot is deleted. */
+    async run(a: Access, c: Check, signal: AbortSignal, says: (what: "began" | "ended") => void = () => {}, enough: () => boolean = () => false): Promise<Checked> {
       signal.throwIfAborted()
       if (!isThere(a, c.id)) try {
         const why = start(a, c)
@@ -99,6 +99,7 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
         const { outcome: end, output, whole } = await commands.wait(a, c.id, (v) => v.state === "settled" && !(sends && v.whole === "coming"), sends ? sendMs : o.lookMs ?? everyMs, [signal])
         if (!end) continue
         if (!sends) says("ended")
+        if (end.kind === "ended" && enough()) return { kind: "stopped", by: "person" }
         if (end.kind === "ended" && whole === "coming") { // its computer sends the whole right after. Nobody is told when it is given up on
           if (!sends) since = Date.now()
           sends = true
