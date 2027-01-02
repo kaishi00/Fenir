@@ -407,7 +407,7 @@ test.describe("with the app kept on the device", () => {
     await secret(page, "Choose a password").fill(password)
     await button(page, "Continue").click()
     await button(page, "Later").click()
-    await page.route("**/v1/web", async (r) => { if (r.request().method() === "PUT") await answer.promise; await r.fallback() })
+    server.holds = { ask: "PUT /v1/web", until: answer.promise }
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
     await page.evaluate(() => { (window as any).old = true })
     await button(page, "Turn it on").click()
