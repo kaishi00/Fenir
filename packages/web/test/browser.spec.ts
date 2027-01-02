@@ -111,6 +111,21 @@ test("the page takes the size and the sharpness that it is shown in, and follows
   expect((await fits()).width).toBeGreaterThan(first.width)
 })
 
+test("a phone that is turned while one writes into the page gets a page of the new width, and its keyboard changes nothing", { tag: "@browser.sharp" }, async ({ page, open }, { project }) => {
+  test.skip(project.name !== "phone", "only there the keyboard takes room")
+  const sizes: { width: number; height: number }[] = []
+  await page.route("**/browser/size", (r) => { sizes.push(r.request().postDataJSON()); return r.fulfill({ json: {} }) })
+  const s = await watched(page, open), { width, height } = page.viewportSize()!
+  s.show({ picture: { ...s.picture, n: 2, turn: "person" } })
+  await s.panel.getByRole("textbox", { name: /page/i }).focus()
+  await expect.poll(() => sizes.length).toBe(1)
+  await page.setViewportSize({ width, height: height - 250 })
+  await page.waitForTimeout(500)
+  expect(sizes.length).toBe(1)
+  await page.setViewportSize({ width: 700, height: 500 })
+  await expect.poll(() => sizes.at(-1)!.width).toBeGreaterThan(sizes[0]!.width)
+})
+
 test("where everything is shown larger the page is too, and as sharp as before", { tag: ["@browser.sharp", "@app.size"] }, async ({ page, open }, { project }) => {
   test.skip(project.name === "phone", "nothing fits in less than it has")
   await page.addInitScript(() => {

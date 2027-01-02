@@ -82,7 +82,7 @@ type Chat = {
   /** They only touched the page, so the bot goes on by itself once they have done nothing for a while. Otherwise they said that it should wait. */
   light: boolean; touchedAt: number; waiting: number
   standers: Set<Stander>
-  watchers: Set<Watcher>; last: { page: Page; jpeg: Buffer; width: number; height: number } | undefined; casting: { page: Page; how: string; ready: Promise<unknown> } | undefined; casts: Promise<unknown>
+  watchers: Set<Watcher>; last: { page: Page; jpeg: Buffer; width: number; height: number } | undefined; casting: { page: Page; how: string; ready: Promise<unknown> } | undefined; casts: Promise<unknown>; /** Until the page in front is as large as its place. */ fitting: Promise<unknown>; /** How much of their dots pictures keep to fit into a message. */ part: number
   /** What was last asked for, while anyone watches. */
   size: Size | undefined
   /** Someone's connection can't keep up while the page moves, so it is pictured more roughly until it rests. */
@@ -136,10 +136,10 @@ const whose = "A file came that you and the person both asked for from the same 
 const tooMany = `The page offered too many files at once. Only ${mostWaiting} are kept at a time, and the others weren't saved.`, noRoom = "The computer that the browser runs on has almost no room left on its disk, so what the page offered wasn't saved."
 /** As large as a page is while nobody watches, and for whoever doesn't say how large they show it. */
 const usual: Size = { width: 1280, height: 800, sharp: 1 }
-/** A page isn't narrower or lower than a browser's window on a computer can be, and not larger than a 4K screen. Beyond that it is scaled, in the shape of its place. */
-const least = { width: 500, height: 300 }, largest = { width: 3840, height: 2160 }
-/** How many dots a live picture has at most: a whole 4K screen. One has to fit into a message, and the computer draws each of them. */
-const mostDots = largest.width * largest.height
+/** A page isn't narrower or lower than a browser's window on a computer can be: then it is scaled, in the shape of its place. Chromium itself draws at most 16,384 dots to a side. */
+const least = { width: 500, height: 300 }, mostSide = 16_384 / dense
+/** How many bytes a live picture can have, since one has to fit into a message, which has 8 MB and takes a third more for it. One with more has fewer dots. */
+const mostBytes = 5 << 20
 /** Someone who needs longer than this for a picture gets rougher ones while the page moves, until nothing moved for a while. */
 const slowMs = 200, calmMs = 400
 /** How many dots a model's picture has at most, however large the page is shown: it costs as much as it is large. */
@@ -227,7 +227,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   function chatOf(b: Browser, id: string): Chat {
     return b.chats.getOrInsertComputed(id, () => {
       const k = b.kept.get(id)
-      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), moved: k?.moved, acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", light: false, touchedAt: 0, waiting: 0, standers: new Set(), watchers: new Set(), files: new Map(), coming: new Map(), given: undefined, choosing: false, last: undefined, casting: undefined, casts: Promise.resolve(), size: undefined, rough: false, rests: undefined, restsMs: calmMs, notes: [], touched: false, felt: Promise.withResolvers(), open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
+      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), moved: k?.moved, acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", light: false, touchedAt: 0, waiting: 0, standers: new Set(), watchers: new Set(), files: new Map(), coming: new Map(), given: undefined, choosing: false, last: undefined, casting: undefined, casts: Promise.resolve(), fitting: Promise.resolve(), part: 1, size: undefined, rough: false, rests: undefined, restsMs: calmMs, notes: [], touched: false, felt: Promise.withResolvers(), open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
     })
   }
   /** What a page offered counts for a while too, since it is lost when the browser stops. */
@@ -643,7 +643,10 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const jpeg = await page.screenshot({ type: "jpeg", quality: 70, scale: "css", mask: before.over, maskColor: "#000000", timeout: actMs }).catch(() => undefined), after = jpeg && await covers(b, page)
       if (!after || c.turn !== "bot") return
       const size = page.viewportSize() ?? await page.evaluate(() => { const w = globalThis as unknown as { innerWidth: number; innerHeight: number }; return { width: w.innerWidth, height: w.innerHeight } }).catch(() => undefined)
-      if (size && c.page === number && after.same === before.same && JSON.stringify(page.viewportSize()) === was) return smaller(tab, { jpeg: jpeg.toString("base64"), ...size })
+      if (size && c.page === number && after.same === before.same && JSON.stringify(page.viewportSize()) === was) {
+        const shot = await smaller(tab, { jpeg: jpeg.toString("base64"), ...size })
+        if (c.page === number && c.turn === "bot") return shot
+      }
     }
     return
   }
@@ -863,7 +866,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (why) return { done: "no", why }
       const result = await using(b, c, async (): Promise<Pick<Done, "done" | "why" | "picture" | "site"> & { page?: Seen }> => {
         const context = await got()
-        // Starting takes a while, and the person can take over in it.
+        await c.fitting // or what the bot presses could move meanwhile
+        // Both take a while, and the person can take over in it.
         if (c.taken !== before) return notDone
         if (a.do === "read" || a.do === "find") {
           if (!front(c)) return { done: "no", why: "No page is open." }
@@ -891,7 +895,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         } finally {
           settled.resolve()
           c.acting = c.stop = undefined
-          await fit(c)
+          await cast(c)
         }
       })
       if (result.page) return result
@@ -1156,31 +1160,34 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   async function fit(c: Chat): Promise<void> {
     const page = front(c)?.page, was = page?.viewportSize(), { width: w, height: h } = (c.watchers.size ? c.size : undefined) ?? usual
     if (!page || !was || c.acting || o.start) return
-    const by = Math.min(Math.max(1, least.width / w, least.height / h), largest.width / w, largest.height / h), width = Math.ceil(w * by), height = Math.ceil(h * by)
+    const by = Math.min(Math.max(1, least.width / w, least.height / h), mostSide / w, mostSide / h), width = Math.ceil(w * by), height = Math.ceil(h * by)
     if (was.width === width && was.height === height) return
-    await Promise.race([page.setViewportSize({ width, height }).catch(() => {}), pause(2000, undefined, { ref: false })])
-    await cast(c)
+    // One behind another tab would get as much less as the window's frame takes.
+    await Promise.race([page.bringToFront().then(() => page.setViewportSize({ width, height })).catch(() => {}), pause(2000, undefined, { ref: false })])
   }
   /** The dots of a live picture. */
   function dots(c: Chat, page: Page): { width: number; height: number } {
     const of = page.viewportSize()
-    if (!of) return c.rough ? usual : largest // the app's own pages say how large they are only with the picture, which fits into this
-    const { width, sharp } = c.size ?? usual, by = Math.min(c.rough ? 1 : dense, sharp * Math.min(1, width / of.width), Math.sqrt(mostDots / (of.width * of.height)))
+    if (!of) return c.rough ? usual : { width: mostSide * dense, height: mostSide * dense } // the app's own pages say how large they are only with the picture, which fits into this
+    const { width, sharp } = c.size ?? usual, by = Math.min(c.rough ? 1 : dense, sharp * Math.min(1, width / of.width)) * c.part
     return { width: Math.ceil(of.width * by), height: Math.ceil(of.height * by) }
   }
-  /** Sends pictures of the tab in front, while anyone watches. One change after the other. */
-  const cast = (c: Chat): Promise<unknown> => c.casts = c.casts.then(() => recast(c)).catch(() => {})
+  /** Sends pictures of the tab in front, while anyone watches, and has it as large as its place. One change after the other. */
+  const cast = (c: Chat): Promise<unknown> => c.casts = c.casts.then(async () => { await (c.fitting = fit(c)); await recast(c) }).catch(() => {})
   async function recast(c: Chat): Promise<void> {
-    const page = c.watchers.size ? front(c)?.page : undefined, size = page && dots(c, page), quality = c.rough ? 50 : 80, how = JSON.stringify([size, quality])
+    const page = c.watchers.size ? front(c)?.page : undefined
+    if (c.casting?.page !== page) { c.rough = false; c.part = 1; clearTimeout(c.rests) }
+    const size = page && dots(c, page), quality = c.rough ? 50 : 80, how = JSON.stringify([size, quality])
     if (c.casting?.page === page && (!page || c.casting?.how === how)) { await c.casting?.ready; return }
     const old = c.casting, soon = (x: Promise<unknown>) => Promise.race([x.catch(() => {}), pause(actMs, undefined, { ref: false })])
     c.casting = undefined
     // What the page does while nobody looks isn't in the last picture.
-    if (old?.page !== page) { c.last = undefined; c.rough = false; clearTimeout(c.rests) }
+    if (old?.page !== page) c.last = undefined
     if (old) { await soon(old.ready); if (!old.page.isClosed()) await soon(old.page.screencast.stop()) }
     if (!page || !size) return
     const casting = c.casting = { page, how, ready: page.bringToFront().then(() => page.screencast.start({ quality, size, onFrame: ({ data, viewportWidth: width, viewportHeight: height }) => {
       if (front(c)?.page !== page || c.casting !== casting) return
+      if (data.length > mostBytes) { c.part *= Math.sqrt(mostBytes / data.length) * 0.9; void cast(c); return }
       c.last = { page, jpeg: data, width, height }
       clearTimeout(c.rests)
       if (c.rough) c.rests = setTimeout(() => { c.rough = false; void cast(c) }, c.restsMs).unref()
@@ -1192,9 +1199,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   async function size(bot: string, chat: string, s: Size): Promise<void> {
     const c = chatOf(browserOf(bot), chat)
     c.size = s
-    if (!c.watchers.size) return
-    await fit(c)
-    await cast(c)
+    c.part = 1
+    if (c.watchers.size) await cast(c)
   }
   /** Until `signal` says it's over. Pictures are only sent, never saved. */
   async function watch(bot: string, chat: string, send: Watcher["send"], signal: AbortSignal): Promise<void> {
@@ -1210,7 +1216,6 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         await there
       }
     } catch (e) { c.watchers.delete(w); throw e }
-    await fit(c)
     await cast(c)
     show(c, !!c.last)
   }

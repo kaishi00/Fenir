@@ -472,15 +472,46 @@ describe("watching", { ...real, tags: ["browser.takeover"] }, () => {
     // No narrower than a window can be: then it is shown smaller, and has no more dots than are seen.
     await b.size("nova", "c1", { width: 400, height: 600, sharp: 2 })
     await until("a narrow one", () => large(seen.at(-1)) === "500,750,800,1200")
-    // No more than a whole 4K screen has, in size and in dots.
-    await b.size("nova", "c1", { width: 7680, height: 4320, sharp: 3 })
-    await until("the largest", () => large(seen.at(-1)) === "3840,2160,3840,2160")
+    // Also on a screen with more than 4K has.
+    await b.size("nova", "c1", { width: 5120, height: 2880, sharp: 1 })
+    await until("a large one", () => large(seen.at(-1)) === "5120,2880,5120,2880")
     await b.size("nova", "c1", { width: 900, height: 1100, sharp: 1.5 })
     // The bot's own numbers still count, and nothing counts as another page.
     let d = await b.act("nova", "c1", { do: "read" })
     for (const end = Date.now() + 20_000; !/900 by 1100/.test(d.page!.text) && Date.now() < end; d = await b.act("nova", "c1", { do: "read" })) await pause(100) // a busy page hears of it later
     assert.match(d.page!.text, /900 by 1100/)
     assert.equal(d.page!.number, page!.number)
+    end.abort()
+  })
+
+  test("each tab takes the size when it comes to the front, whoever opened it, and the usual one once nobody watches", apart, async (t) => {
+    const p = await person(t, { "/": "<h1 id=x></h1><script>(onresize=()=>x.textContent=innerWidth+' by '+innerHeight)()</script>" }), b = p.browsers, seen: Picture[] = [], end = new AbortController()
+    await b.watch("nova", "c1", (x) => void seen.push(x), end.signal)
+    await b.size("nova", "c1", { width: 900, height: 1100, sharp: 1 }) // no page is there yet
+    await b.takeOver("nova", "c1")
+    await b.input("nova", "c1", { do: "go", address: "http://site.test/" })
+    await until("the first tab", () => seen.at(-1)?.tab === 1 && /site/.test(seen.at(-1)!.address) && large(seen.at(-1)) === "900,1100,900,1100")
+    await b.input("nova", "c1", { do: "new" })
+    await until("another", () => seen.at(-1)?.tab === 2 && large(seen.at(-1)) === "900,1100,900,1100")
+    await b.size("nova", "c1", { width: 1000, height: 700, sharp: 1 })
+    await until("its new size", () => large(seen.at(-1)) === "1000,700,1000,700")
+    await b.input("nova", "c1", { do: "tab", tab: 1 })
+    await until("the first again", () => seen.at(-1)?.tab === 1 && large(seen.at(-1)) === "1000,700,1000,700")
+    end.abort()
+    await b.handBack("nova", "c1")
+    let d = await b.act("nova", "c1", { do: "read" })
+    for (const end = Date.now() + 20_000; !/1280 by 800/.test(d.page!.text) && Date.now() < end; d = await b.act("nova", "c1", { do: "read" })) await pause(100)
+    assert.match(d.page!.text, /1280 by 800/)
+  })
+
+  test("a picture that is too large for a message has fewer dots, and comes", apart, async (t) => {
+    const p = await person(t, { "/": "<body style='margin:0'><canvas id=x width=4000 height=3000 style='width:2000px'></canvas><script>const c=x.getContext('2d'),d=c.createImageData(4000,3000);for(let i=0;i<d.data.length;i++)d.data[i]=i%4==3?255:Math.random()*256;c.putImageData(d,0,0)</script>" }), b = p.browsers, seen: Picture[] = [], end = new AbortController()
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.size("nova", "c1", { width: 2000, height: 1500, sharp: 2 })
+    await b.watch("nova", "c1", (x) => void seen.push(x), end.signal)
+    await until("one that fits", () => { const x = seen.at(-1); return x?.jpeg && x.width === 2000 && dots(x.jpeg)[0] > 1000 && dots(x.jpeg)[0] < 4000 })
+    const x = seen.at(-1)!
+    assert.ok(x.jpeg!.length <= 5 << 20 && dots(x.jpeg!)[0] < 4000, `${x.jpeg!.length} bytes, ${dots(x.jpeg!)}`)
     end.abort()
   })
 

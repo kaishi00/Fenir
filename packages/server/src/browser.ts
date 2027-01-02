@@ -296,7 +296,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     /** False if it didn't count, because the person doesn't have the browser. */
     input: async (a: Access, chat: string, input: Input): Promise<boolean> => await ask(a, { do: "input", bot: botOf(a, chat), chat, input }) === true,
     /** As large as whoever watches shows the page. It is only for how it looks, so an older Fenir on that computer may not know it. */
-    size: async (a: Access, chat: string, size: BrowserSize): Promise<void> => { const bot = botOf(a, chat); sizes.set(`${a.space} ${chat}`, size); await ask(a, { do: "size", bot, chat, size }) },
+    size: async (a: Access, chat: string, size: BrowserSize): Promise<void> => { const bot = botOf(a, chat); if (watched.get(keyOf(a, bot))?.size) sizes.set(`${a.space} ${chat}`, size); await ask(a, { do: "size", bot, chat, size }) },
     /** Until `signal`. The next picture comes when `send` is done with one. */
     watch: async (a: Access, chat: string, send: (p: Picture) => Promise<void> | void, signal: AbortSignal): Promise<void> => {
       const bot = botOf(a, chat), all = watched.getOrInsertComputed(keyOf(a, bot), () => new Set())
@@ -308,7 +308,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
         if (size) ask(a, { do: "size", bot, chat, size }).catch(() => {})
         try { await ask(a, { do: "watch", bot, chat }, { signal: AbortSignal.any([signal, moved.signal]), part: (p) => { if (!moved.signal.aborted) return send(parsePicture(p)) } }) } catch (e) { if (signal.aborted || !moved.signal.aborted) throw e } finally { all.delete(moved) }
         goes = moved.signal.aborted && !signal.aborted
-      } } finally { sizes.delete(`${a.space} ${chat}`) }
+      } } finally { if (!all.size) sizes.delete(`${a.space} ${chat}`) } // someone else may still watch
     },
     /** Whether this person's bots can have a browser now, here or in the app that they have open. */
     there: (a: Access): boolean => isHere(a) || !!appAsks?.of(a.space).length,
