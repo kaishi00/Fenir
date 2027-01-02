@@ -28,6 +28,8 @@ const providers = ["openai", "anthropic", "google", "openrouter"] as const
  * `key`: the last characters of the one in use, "" if it is too short to show any, null if there is none.
  * `models`: the names that were typed in, null if it says itself which it has. `address` is null for a key.
  */
+/** What the chats and bots of someone save for the models of their own plans. Accounts could be given any ID before there were Grok plans, so that one has an ID nobody had. */
+export const planAccounts = { chatgpt: "chatgpt", grok: "plan-grok-6f1d2b8e4a90", claude: "claude" } as const
 export type Account = { id: string; kind: "key" | "address"; provider: (typeof providers)[number]; name: string; address: string | null; key: string | null; models: string[] | null; pending: PendingKey | null; share: Share | null }
 /**
  * A new key that couldn't be tried, because the provider didn't answer. `key` in the account stays in use meanwhile.
@@ -94,6 +96,8 @@ export type Bot = {
   administers: boolean
   /** What its tasks use. Left out: the model of the chat that each belongs to. */
   taskModel?: Choice
+  /** Where it stands among the person's own, if they ever moved one. Those without come after, the oldest first. */
+  place?: number
 }
 export const commandLevels = ["off", "contained", "ask", "trusted"] as const
 /** `color`: the one a person picked. Null: what its picture, its drawing or its letter brings. */
@@ -371,7 +375,7 @@ export function parseBot(x: unknown): Bot {
   return {
     id: id(b.id), n: integer(b.n, "n"), name: text(b.name, "name"), model: b.model === null ? null : parseChosen(b.model), chat: id(b.chat, "chat"), created: b.created === undefined ? 0 : integer(b.created, "created"),
     personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), ...pictureIn(b.picture), notices: b.notices !== false, web: b.web !== false, browser: b.browser === true, commands: commandLevels.find((l) => l === b.commands) ?? "off", administers: b.administers === true,
-    ...(b.taskModel ? { taskModel: parseChosen(b.taskModel) } : {}),
+    ...(b.taskModel ? { taskModel: parseChosen(b.taskModel) } : {}), ...(b.place === undefined ? {} : { place: integer(b.place, "place") }),
   }
 }
 /** Nothing if there is none, or it says something that only a newer app knows. */

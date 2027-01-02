@@ -35,7 +35,7 @@ test("the bot's face walks under its words, and leaves without moving them", { t
   await expect(page.getByText(words)).toBeVisible()
   server.tell(answer(""))
   const face = page.locator(".walker .face"), last = answers(page).last(), top = async (e: typeof last) => Math.round((await e.boundingBox())!.y)
-  await expect(last).toContainText("Stand-in is thinking")
+  await expect(last).toContainText("Fenir is thinking")
   await expect.poll(async () => (await face.boundingBox())!.width).toBe(64)
   server.tell(answer("Of course."))
   await expect(last.getByText("Of course.")).toBeVisible()
@@ -133,7 +133,7 @@ test("who scrolls up while the page glides stays where they are", async ({ page,
   await takes(page)
   await write(page, words)
   server.tell(answer(""))
-  await expect(answers(page).last()).toContainText("Stand-in is thinking")
+  await expect(answers(page).last()).toContainText("Fenir is thinking")
   await still(page)
   const long = Array.from({ length: 30 }, (_, i) => `Line ${i}.`).join("\n\n")
   server.tell(answer(long))
@@ -163,7 +163,7 @@ test("words too long for the box are simply there, and an answer that is on its 
   await expect(page.getByText("Line 59")).toBeVisible()
   await expect(page.locator(".flight")).toHaveCount(0)
   server.tell(answer(""))
-  await expect(answers(page).last()).toContainText("Stand-in is thinking")
+  await expect(answers(page).last()).toContainText("Fenir is thinking")
   // Gone and back in this page, long after it was sent.
   await page.evaluate(() => {
     const animate = Element.prototype.animate
