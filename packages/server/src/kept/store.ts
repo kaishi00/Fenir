@@ -15,7 +15,7 @@ import { roleAtHome } from "../accounts.ts"
 import { addDid, nextN, showAgain as didAgain, titleOf, touch, type Chats } from "../chats.ts"
 import { NoSpace, Refused } from "../commands.ts"
 import { openSecrets } from "@fenir/browser/secrets"
-import { canPass, firstMemory, linesOf, type Limits } from "../long/apart.ts"
+import { canPass, firstMemory, isTooMuch, linesOf, type Limits } from "../long/apart.ts"
 import { codeOf, idOf, pictureTop, short, type Long } from "../long/store.ts"
 import type { Hearing, Line, Said } from "../heard/hearing.ts"
 import { kindOf } from "../made/build.ts"
@@ -322,7 +322,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (f && still(db, f)) {
         if (!(e instanceof Refused)) console.error(`A file couldn't be read: ${whatFailed(e)}`)
         // It was read, and only isn't saved for a bot yet, or its text has no place on a full disk.
-        const full = isFull(e)
+        const full = isFull(e) || (isTooMuch(e) && e.of === "room")
         waits = full ? waitsForSpace : canPass(e) ? (e.of === "ended" ? waitsForMemory : waitsForReader) : undefined
         if (any(db, id)!.state === "ready" || waits) later.set(key, { at: now() + wait, wait: Math.min(2 * wait, full ? 600_000 : waits ? 3600_000 : day), full, place, disk: f.disk })
         else fail(a, id, e instanceof Refused ? e.message : "Something went wrong on the server. Add the file again.")

@@ -218,6 +218,19 @@ describe("adding", { tags: ["file.add"] }, () => {
     const { state, problem } = await h.get(id)
     assert.deepEqual([state, problem], ["ready", undefined])
   })
+  test("one whose text needs more space than there is waits for it too, and is read whole", async (t) => {
+    let free = 1e12
+    const text = "The well is checked in spring.\n".repeat(60_000), h = await home(t, { free: () => free }), { id } = await h.begin("log.txt", text.length)
+    await h.put(id, 0, text.slice(0, 2 ** 20))
+    free = 1e9 + 1e6 // enough for the last piece
+    await h.put(id, 2 ** 20, text.slice(2 ** 20))
+    await until("what it waits for", async () => /no space left on Fenir's computer. It is read once/.test((await h.get(id)).problem ?? ""))
+    assert.equal((await h.get(id)).state, "reading")
+    free = 1e12
+    await until("its text", async () => { h.forward(600_000); return (await h.get(id)).state !== "reading" })
+    const { state, problem } = await h.get(id)
+    assert.deepEqual([state, problem], ["ready", undefined])
+  })
   for (const [by, says] of [["SIGKILL", /too little memory to read it now/], ["SIGABRT", /Reading it broke off/]] as const) test(`one whose reader ends with ${by} again and again waits, says so, and is read once that is over`, { skip: process.platform === "win32" }, async (t) => {
     const h = await home(t), dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fenir-killed-"))), killed = path.join(dir, "reader.ts"), usual = readers["text/plain"]!
     fs.writeFileSync(killed, `export const read = () => process.kill(process.pid, "${by}")`)

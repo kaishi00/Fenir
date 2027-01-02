@@ -50,7 +50,7 @@ async function partFrom(from: fs.promises.FileHandle, at: number, size: number, 
 const smallest = 32
 
 /** Puts it into `to`, for `linesOf`. `left`: what wasn't read, and what can be done about it. `memory`: how many bytes reading may take, null for as many as it needs. `room`: how many are free for its text. */
-export async function readFile(to: string, file: string, type: string, signal: AbortSignal, { memory, room, again, limits, parts = usual }: { memory: number | null; room: () => number; /** It is tried again later if the reader was ended or broke off, from there on. */ again?: Place | undefined; limits?: Limits | undefined; parts?: Parts | undefined }): Promise<{ type: string; left?: string }> {
+export async function readFile(to: string, file: string, type: string, signal: AbortSignal, { memory, room, again, limits, parts = usual }: { memory: number | null; room: () => number; /** It is tried again later if the reader was ended or broke off, or there is no space for more text, from there on. */ again?: Place | undefined; limits?: Limits | undefined; parts?: Parts | undefined }): Promise<{ type: string; left?: string }> {
   const place = again ?? beginning(), { size } = await fs.promises.stat(file), next = `${to}.next`, go = (bytes = size) => limits ?? limitsFor(bytes, memory, room())
   const more = (texts: Iterable<{ text: string; page?: number }>) => { for (const t of texts) fs.appendFileSync(to, `\n${JSON.stringify(t)}`) }
   const keep = () => { place.bytes = fs.statSync(to).size }
@@ -78,7 +78,7 @@ export async function readFile(to: string, file: string, type: string, signal: A
         } catch (e) {
           if (!isTooMuch(e)) throw e
           if (canPass(e) && again && most <= parts.text / smallest) throw e
-          if (e.of === "room" || most <= parts.text / smallest) return { type, left: leave(at ? `Fenir could read only the first ${Math.floor(at / size * 100)}% of it` : "Fenir couldn't read what is in it", e) }
+          if (most <= parts.text / smallest) return { type, left: leave(at ? `Fenir could read only the first ${Math.floor(at / size * 100)}% of it` : "Fenir couldn't read what is in it", e) }
           most = Math.ceil(most / 2)
         }
       }

@@ -63,10 +63,26 @@ describe("a file that is too much for one go", { tags: ["file.read"] }, () => {
     assert.ok(got.text === text)
   })
   test("what was read before the rest didn't fit stays, and it says how much that is", async (t) => {
-    const text = "The well is checked in spring.\n".repeat(64) + '"'.repeat(1000) + "\n" // which takes twice the room
-    const got = await read(t, Buffer.from(text), "text/plain", { limits: { ms: 60_000, megabytes: 512, output: 1500 } })
+    const text = "The well is checked in spring.\n".repeat(8) + '"'.repeat(1000) + "\n" // which takes twice the room, also in the smallest part
+    const got = await read(t, Buffer.from(text), "text/plain", { limits: { ms: 60_000, megabytes: 512, output: 44 } })
     assert.match(got.left!, /only the first \d\d% of it, because there is no space for its text.*add it again once there is more space/)
-    assert.ok(got.text.startsWith("The well is checked in spring.\n".repeat(60)) && got.text.endsWith(`[${got.left}]`))
+    assert.ok(got.text.startsWith("The well is checked in spring.\n".repeat(8)) && got.text.endsWith(`[${got.left}]`))
+  })
+  for (const [type, bytes] of [["text/plain", Buffer.from("The well is checked in spring.\n".repeat(90))], ["application/pdf", pdf([page("One"), page("Two"), page("Three")])]] as const) test(`while there is no space for more text, ${type} waits, and then goes on where it was`, async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-space-")), file = path.join(dir, "x"), to = path.join(dir, "x.text"), again = beginning()
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+    fs.writeFileSync(file, bytes)
+    let asked = 0, full = true
+    const go = () => readFile(to, file, type, new AbortController().signal, { memory: null, room: () => (full && ++asked > 1 ? 20 : 1e12), parts, again })
+    await assert.rejects(go(), (e) => isTooMuch(e) && e.of === "room")
+    assert.ok(again.at > 0 || again.page === 2)
+    const had = [...linesOf(to)].map((x) => x.text).join("")
+    assert.ok(had.trim() && !had.includes("Fenir could"))
+    full = false
+    assert.deepEqual(await go(), { type })
+    const text = [...linesOf(to)].map((x) => x.text).join("")
+    assert.ok(text.startsWith(had))
+    assert.equal(text.match(type === "text/plain" ? /The well is checked in spring\./g : /One|Two|Three/g)!.length, type === "text/plain" ? 90 : 3)
   })
   test("more memory is offered only where that helps", async (t) => {
     const bytes = pdf([page("One")]), limits: Limits = { ms: 60_000, megabytes: 50, output: 2 ** 25 }

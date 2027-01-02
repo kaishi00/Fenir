@@ -28,9 +28,9 @@ const limits: Limits = { ms: 60_000, megabytes: 512, output: 32 * 2 ** 20 }
 export const firstMemory = (): number => Math.max(limits.megabytes * 2 ** 20, Math.floor(os.totalmem() / 4))
 /** What the rest of the computer, and Fenir itself, needs stays. Without that the system ends programs by itself, and a file that is too much could never be told from a short shortage. */
 export const mostMemory = Math.floor(os.totalmem() * 0.75)
-/** For a person's file with this many bytes. `memory`: how many bytes of that it may take, null for `mostMemory`. `room`: how many its text may have on the disk. Its time only ends one that hangs, which would hold up other files. */
+/** For a person's file with this many bytes. `memory`: how many bytes of that it may take, null for `mostMemory`. `room`: how many are free for its text, which is there twice for a moment. Its time only ends one that hangs, which would hold up other files. */
 export const limitsFor = (size: number, memory: number | null, room: number): Limits => ({
-  ms: Math.max(10 * limits.ms, size / (25 * 2 ** 20) * limits.ms), output: Math.max(limits.output, room), megabytes: Math.min(memory ?? Infinity, mostMemory) / 2 ** 20,
+  ms: Math.max(10 * limits.ms, size / (25 * 2 ** 20) * limits.ms), output: Math.max(room / 2, 0), megabytes: Math.min(memory ?? Infinity, mostMemory) / 2 ** 20,
 })
 const inside = new URL("./inside.ts", import.meta.url)
 /** How it ends when it took too much memory, and when its text is longer than one process can give. */
@@ -45,8 +45,8 @@ function asked(h: Head): Head { if (h.problem !== undefined) throw new Refused(h
 export type TooMuch = Refused & { of: keyof typeof reasons }
 export const reasons = { time: "it takes too long", memory: "it takes too much memory", ended: "Fenir's computer had too little memory", broke: "reading it broke off", text: "there is too much text in it", room: "there is too much text in it" }
 const needsMore = (of: TooMuch["of"]): TooMuch => Object.assign(new Refused(`It couldn't be read: ${reasons[of]}.`), { of })
-/** What may pass by itself. */
-export const canPass = (e: unknown): e is TooMuch => isTooMuch(e) && (e.of === "ended" || e.of === "broke")
+/** What may pass by itself: a shortage of memory, a crash, or a full disk. */
+export const canPass = (e: unknown): e is TooMuch => isTooMuch(e) && (e.of === "ended" || e.of === "broke" || e.of === "room")
 export const isTooMuch = (e: unknown): e is TooMuch => e instanceof Refused && "of" in e
 /** A file on the disk, or a part of it: its first and its last byte. */
 export type OnDisk = { file: string; start?: number; end?: number }
