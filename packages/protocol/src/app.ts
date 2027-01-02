@@ -146,16 +146,16 @@ export type Waiting = { id: string; text: string; how: "steer" | "queue"; held: 
  */
 export const hows = ["steer", "interrupt", "queue"] as const
 export type How = (typeof hows)[number]
-const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", "stopped"] as const, reasons = ["limit", "model", "person", "approval", "browser", "stopped-twice", "others", "unsaid", "before", "nothing"] as const
+const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", "stopped"] as const, reasons = ["limit", "model", "person", "approval", "browser", "stopped-twice", "others", "unsaid", "before", "nothing", "event"] as const
 /**
  * Work that a bot does by itself, in a conversation of its own. `from`: the chat it belongs to. `goal`: what it is to do, as it was when it began.
  * `state`: a task says itself how it came out, since an answer that ended doesn't mean that the work is done. "partly": what it reported says what is missing.
- * `why`: what it waits for: more tokens, a model that is at its limit, an answer from the person, their yes to something that it asked first, its browser, which they have, their word after the server stopped twice in the same step, or other tasks that it begins after. "unsaid", with "partly": it ended without saying how it came out. "before", with "failed": it is blocked. It never began, since one of those wasn't done. `needs`: which of them still aren't, and `can`: all of them are by now, so it can begin once somebody wants that. "nothing", with "done": a run of a scheduled task that had nothing to tell.
+ * `why`: what it waits for: more tokens, a model that is at its limit, an answer from the person, their yes to something that it asked first, its browser, which they have, their word after the server stopped twice in the same step, or other tasks that it begins after. "unsaid", with "partly": it ended without saying how it came out. "before", with "failed": it is blocked. It never began, since one of those wasn't done. `needs`: which of them still aren't, and `can`: all of them are by now, so it can begin once somebody wants that. "nothing", with "done": a run of a scheduled task that had nothing to tell. "event": something that happens outside of Fenir, as `expects` says.
  * `until`: when it goes on by itself, if it does. `used` of at most `most` tokens, as far as anybody knows. `most`: null for as many as it needs, or for what its group may use. `ended`: null while it isn't.
  * `schedule`: only for a run of a scheduled task, which one it is.
  * `last`: how the last thing that it wrote begins, for a list. `group`: what its bot started for one thing, if it is one of several. `topic`: how what the person wrote begins that led to that, if they wrote something. `waits`: the tasks that it waits for now. `begun`: it waits for them in the middle of its work, for an answer or for what its helpers do. `used` is with its helpers. `giver`: the bot that handed it over, if that isn't the one that does it. `allowed`: what it used that only the person's exception let it use.
  */
-export type Task = { from: string; goal: string; state: (typeof taskStates)[number]; why: (typeof reasons)[number] | null; until: number | null; most: number | null; used: number; ended: number | null; last: string; group: string | null; topic?: string; waits: string[]; needs?: string[]; can?: true; begun?: true; schedule?: string; code?: { repository: string | null; name: string; branch: string }; giver?: string; allowed?: Exception["of"][] }
+export type Task = { from: string; goal: string; state: (typeof taskStates)[number]; why: (typeof reasons)[number] | null; until: number | null; most: number | null; used: number; ended: number | null; last: string; group: string | null; topic?: string; waits: string[]; needs?: string[]; can?: true; begun?: true; schedule?: string; code?: { repository: string | null; name: string; branch: string }; giver?: string; allowed?: Exception["of"][]; expects?: string[] }
 export const handedRights = ["web", "browser", "commands"] as const
 /** The person's word that `doer` may use this for `giver`, although `giver` may not. It never lets it do more than it may do itself. */
 export type Exception = { id: string; giver: string; doer: string; of: (typeof handedRights)[number]; at: number }
@@ -165,16 +165,20 @@ const between = ["finding", "question", "answer"] as const
 /** What one of them told or asked another. `from`: null once that is deleted. */
 export type Between = { id: string; kind: (typeof between)[number]; from: string | null; to: string; text: string; created: number }
 /** What a task was from `at` on, and whose doing that was. */
+const eventHows = ["came", "late", "without", "gone"] as const
+/** Where events come from that a person's bots can wait for. `kind`: "other" for anything that can send a web request. `address`: the end of the web address for it, which only who sends there should know. `signed`: only what is signed with `secret` counts. GitHub's always has to be. */
+export type EventSource = { id: string; name: string; kind: "github" | "other"; address: string; secret: string; signed: boolean; created: number }
+
 export type Step = { at: number; state: Task["state"]; why: Task["why"]; by: "person" | "bot" | "fenir" }
 /**
  * What Fenir itself says in a chat. "goal": a task began. `with`: the tasks that belonged together with it then. "part": it goes on, in a new answer so that none gets too long. "check": before it ends, it goes
  * through what the person wrote meanwhile. "how": it ended without saying how it came out, and is asked. "back": the person gave its bot the browser back, which had stopped for that. "told": its bot passed something on to it, `from` a chat. `asked`: what the person had written there, which led to it, if nothing that the bot had before it came from outside. The task has those messages word for word. `words`: its text is itself what the person wrote there, word for word. "then": all that a bot started together have ended, as `tasks` says, and it goes on. `early`: not all of them, but something failed that it wanted to know at once. `idle`: so many rounds of tasks in a row brought nothing new, if any did. "limit": a group has used all that it may use together, which is `most` for as long as its tasks wait for that, or what they used if that is more. `now`: what it may use, null for as much as it needs, for as long as any of them is open. "task": what came of one, in the chat it belongs to, and in a task that began after it. `helper`: that chat is a task too, which it helped.
  * What tasks that belong together say to each other, each in the chat of the one that hears it, with `task` as the one that says it: "finding": what it found.
  * One in the chat of the task that said it says that its own finished work is wrong. "question": what it asks. `reads`: the other wasn't at work then, so it could only read. "answer": to what this one had asked. `wrong`: what was finished is wrong.
- * `said`, in "then": the findings about work that was finished by then.
+ * `said`, in "then": the findings about work that was finished by then. "event": what a chat waited for outside of Fenir is over, and `what` is how its bot named that. "came": it happened, and the text, which others can have written, says more. "late": it didn't in time. "without": the person didn't want it to wait any more. "gone": they took away where it was to come from. `whole`: the text was too long for one message, and all of it is saved under that ID. `size`: its letters.
  */
 export type Card = { kind: "goal"; with?: string[] } | { kind: "part" | "check" | "how" | "back" | "meanwhile" } | Followed | { kind: "told"; from: string; asked?: string[]; words?: true } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number; said?: string[]; /** Those whose changes to code don't go together, and in which files. */ apart?: { tasks: [string, string]; files: string[] }[] } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task"; helper?: true; /** Its bot goes on once all of them have ended, and says what came of them. */ then?: true; /** A scheduled task tells this here, so the person reads all of it in the chat. */ result?: true } & Came)
-  | { kind: "finding"; task: string; title: string } | { kind: "question"; task: string; title: string; reads?: true } | { kind: "answer"; task: string | null; title: string; wrong?: true } | Reminded | Resulted | Found | Long
+  | { kind: "finding"; task: string; title: string } | { kind: "question"; task: string; title: string; reads?: true } | { kind: "answer"; task: string | null; title: string; wrong?: true } | { kind: "event"; what: string; how: (typeof eventHows)[number]; whole?: { id: string; size: number } } | Reminded | Resulted | Found | Long
 /** What a bot found when it came back to something by itself. `wake`: the conversation of its own in which it looked. */
 export type Followed = { kind: "followed"; wake: string }
 /** A check takes much longer than it used to, or can't start. Its text says so, and it goes on. */
@@ -293,7 +297,7 @@ const suggestedTo = ["profile", "personality"] as const, suggestionAnswers = ["o
 export type State = (typeof states)[number]
 /** "steered": the person said something meanwhile, so it went on in another answer. */
 const states = ["writing", "done", "steered", "too-long", "stopped", "interrupted", "failed"] as const
-const asked = ["me", "devices", "people", "models", "memory", "profile", "schedules", "tasks", "files", "skills", "web", "repositories", "machines", "away", "handing"] as const
+const asked = ["me", "devices", "people", "models", "memory", "profile", "schedules", "tasks", "files", "skills", "web", "repositories", "machines", "away", "handing", "events"] as const
 
 export type Update =
   /** Connected from now on. Load the lists. */
@@ -421,6 +425,7 @@ function parseTask(x: unknown): Task {
     group: t.group === undefined || t.group === null ? null : id(t.group, "group"), ...(t.topic === undefined ? {} : { topic: text(t.topic, "topic") }), waits: t.waits === undefined ? [] : list(t.waits, "waits", (x) => id(x, "waits")), ...(t.needs === undefined ? {} : { needs: list(t.needs, "needs", (x) => id(x, "needs")) }), ...(t.can === true ? { can: true as const } : {}), ...(t.begun === true ? { begun: true as const } : {}), ...(t.schedule === undefined ? {} : { schedule: id(t.schedule, "schedule") }),
     ...(t.code === undefined || t.code === null ? {} : { code: parseCode(t.code) }),
     ...(t.giver === undefined ? {} : { giver: id(t.giver, "giver"), allowed: list(t.allowed, "allowed", (x) => handedRights.find((r) => r === x)).filter((r) => r !== undefined) }), // an older server has neither
+    ...(t.expects === undefined ? {} : { expects: list(t.expects, "expects", (x) => text(x, "expects")) }),
   }
 }
 
@@ -498,6 +503,7 @@ function parseCard(x: unknown): Card | null {
     case "result": return { kind: c.kind, ...parseCame(c), schedule: c.schedule === null ? null : id(c.schedule, "schedule"), for: id(c.for, "for"), act: text(c.act, "act") }
     case "found": return { kind: c.kind, command: text(c.command, "command"), code: c.code === null ? null : integer(c.code, "code", -Number.MAX_SAFE_INTEGER) }
     case "long": return { kind: c.kind, schedule: id(c.schedule, "schedule") }
+    case "event": return { kind: c.kind, what: text(c.what, "what"), how: oneOf(c.how, "how", eventHows), ...(c.whole === undefined ? {} : { whole: ((w) => ({ id: id(w.id), size: integer(w.size, "size") }))(object(c.whole, "whole")) }) }
     case "reminder": return { kind: c.kind, schedule: c.schedule === null ? null : id(c.schedule, "schedule"), due: integer(c.due, "due"), zone: text(c.zone, "zone"), more: integer(c.more, "more"), done: c.done === null ? null : integer(c.done, "done"), again: c.again === true }
   }
   return null

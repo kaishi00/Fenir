@@ -152,6 +152,17 @@ for (const at of ["chat-5", "chat-7"] as const) test(`one whose helpers used up 
   await expect.poll(() => most).toEqual({ most: 4_100_000 })
 })
 
+test("one that waits for something outside says for what, needs nobody, and goes on without it at a press", { tag: "@event.end" }, async ({ page, open }) => {
+  const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" ? { ...x, why: "event", ...(x.goal ? { expects: ["the checks of PR 12"] } : {}) } : x)) as ReturnType<typeof recording>
+  await open(said, { ...beside, path: "/chat/chat-5" })
+  let begun = 0
+  await page.route("**/v1/tasks/chat-5/begin", (r) => { begun++; return r.fulfill({ status: 409, json: { error: "Not now." } }) })
+  await expect(page.getByRole("status").filter({ hasText: "Waiting for something outside" })).toContainText("It goes on by itself once this has happened: the checks of PR 12.")
+  await button(page, "Go on without it").click()
+  await expect(problem(page)).toHaveText("Not now.")
+  expect(begun).toBe(1)
+})
+
 test("tasks that used up what they may use together get more in the chat they belong to", { tag: "@task.wait" }, async ({ page, open }) => {
   const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" && x.goal ? { ...x, why: "limit", group: "group-1" }
     : x?.from === "fenir" && x.card?.kind === "task" && x.card.why === "person" ? { ...x, card: { kind: "limit", group: "group-1", most: 6_000_000 }, text: "The tasks for this have used all the tokens that they may use together." } : x)) as ReturnType<typeof recording>
