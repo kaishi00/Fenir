@@ -697,6 +697,22 @@ describe("a bot that needs its person", { tags: ["browser.waits"] }, () => {
     await until("its end", async () => !/waiting|queued|running/.test(await state(first)))
   })
 
+  for (const [needs, words, was] of [["whose browser they have", click, "waiting browser"], ["that asked them for something there", asks, "waiting approval"]] as const) test(`as a task ${needs} it waits on after a restart, until they give it back`, { tags: ["task.run"] }, async (t) => {
+    const { a, did, give, state, task, question, again } = await waiting(t), one = await task(`${words} // say Bought`)
+    await until("it to wait", async () => await state(one) === was)
+    if (words === asks) await question(one)
+    const back = await again()
+    await a.stop()
+    const asked = a.ai.asked.length
+    await a.start()
+    back()
+    await new Promise((r) => setTimeout(r, 500))
+    assert.deepEqual([await state(one), a.ai.asked.length], ["waiting person", asked], "nothing goes on while they have the browser")
+    await give(one)
+    await until("its end", async () => !/waiting|queued|running/.test(await state(one)))
+    assert.ok(a.ai.asked.length > asked && did.includes("handBack"))
+  })
+
   test("goes on without it when the person says so, and they keep it", async (t) => {
     const { a, ana, chat, did, without, last, heard, give } = await waiting(t)
     assert.deepEqual(await without(), { went: false })
