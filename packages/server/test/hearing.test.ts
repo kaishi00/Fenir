@@ -15,7 +15,7 @@ import { clip as media } from "../../../e2e/clips.ts"
 import { until } from "../../runner/test/helpers.ts"
 import { EngineError } from "@fenir/engine"
 import type { Tool } from "../src/answers.ts"
-import type { Hears, Options, Said } from "../src/heard/hearing.ts"
+import { Hangs, type Hears, type Options, type Said } from "../src/heard/hearing.ts"
 import { freeMemory, freeOnMac } from "../src/heard/memory.ts"
 import { emptied, handOn, tell } from "../src/kept/told.ts"
 import { readable } from "../src/memory/readable.ts"
@@ -30,7 +30,7 @@ function ears() {
     languages: ["yue", "en", "de"], needs: () => [],
     hear(_, sound, languages, signal, done) { assert.ok(fs.existsSync(sound)); const end = Promise.withResolvers<Said>(); signal.addEventListener("abort", () => end.reject(signal.reason)); all.push({ languages, done, end, signal }); return end.promise },
   }
-  const o: Options = { first: true, free: () => 0, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent && (state.long ?? true) }, async copy(_, from, to, __, start, seconds) { state.parts.push([start, seconds]); await state.copies; fs.writeFileSync(to, `mp3 of ${start}`); return Math.max(0, Math.min(seconds, (state.long ?? 10) - start)) }, async look(_, from, to, __, at) { if (at) state.asked.push(at); fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
+  const o: Options = { first: true, free: () => 0, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent && (state.long ?? true) }, async copy(_, from, to, signal, start, seconds) { state.parts.push([start, seconds]); const end = Promise.withResolvers<never>(); signal.addEventListener("abort", () => end.reject(signal.reason)); await Promise.race([state.copies, end.promise]); fs.writeFileSync(to, `mp3 of ${start}`); return Math.max(0, Math.min(seconds, (state.long ?? 10) - start)) }, async look(_, from, to, __, at) { if (at) state.asked.push(at); fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
   return { o, all, opened, state }
 }
 async function home(t: TestContext, more: Options = {}, tools: Tool[] = []) {
@@ -466,8 +466,16 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     await h.say("Two.", { voice: true })
     await h.say("Three.")
     assert.equal(h.e.state.parts.length, 1)
+    // Of the two that wait for the first one, only one begins with its end.
+    const next = Promise.withResolvers<void>()
+    t.after(() => next.resolve())
+    h.e.state.copies = next.promise
     made.resolve()
-    await until("the others", () => h.e.state.parts.length === 3)
+    await until("the second", () => h.e.state.parts.length === 2)
+    await h.ask("Hello")
+    assert.equal(h.e.state.parts.length, 2)
+    next.resolve()
+    await until("the third", () => h.e.state.parts.length === 3)
     const more = Promise.withResolvers<void>()
     t.after(() => more.resolve())
     h.e.state.copies = more.promise
@@ -626,12 +634,37 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     const { m } = await h.say("Call me back.")
     assert.deepEqual([m.state, h.heard(), /Call me back/.test(h.got()), h.has()], ["done", [], true, true])
   })
+  test("a restart goes on with a sound that wasn't made yet", async (t) => {
+    const h = await listening(t), made = Promise.withResolvers<void>()
+    t.after(() => made.resolve())
+    h.e.state.copies = made.promise
+    await h.use("stand-in")
+    await h.say("Call me back.")
+    await h.a.stop()
+    h.e.state.copies = undefined
+    await h.a.start()
+    await until("its sound", () => h.db().prepare("SELECT 1 FROM sounds WHERE seconds IS NOT NULL").get() !== undefined)
+    await h.use("hearing")
+    await h.ask("How do they sound?")
+    assert.equal(h.heard().length, 1)
+  })
+  test("one whose program only took too long is never given up, and one that breaks it each time is", async (t) => {
+    const h = await listening(t, [], { againMs: 1, free: () => 2e9 }), { copy } = h.e.o.opens!, owed = () => h.db().prepare("SELECT seconds FROM sounds").all().map((r) => r.seconds)
+    let tries = 0
+    const fails = t.mock.method(h.e.o.opens!, "copy", async (...x: Parameters<typeof copy>) => { if (++tries < 6) throw new Hangs("It hangs"); return copy(...x) })
+    await h.say("Call me back.")
+    await until("its sound", () => owed()[0] === 10)
+    fails.mock.mockImplementation(async () => { tries++; throw new Error("broken") })
+    tries = 0
+    await h.say("And this.")
+    await until("that there is none", () => tries === 3 && owed().length === 1)
+  })
   test("a sound that fails for a while, or can't be saved then, is tried again, and no answer waits for that", async (t) => {
     const h = await listening(t, [], { againMs: 1, wait: () => new Promise(() => {}) }), { copy } = h.e.o.opens!, full = Object.assign(new Error("no space left"), { code: "ENOSPC" })
     let fails = 5, made = 0
     t.mock.method(h.e.o.opens!, "copy", async (...x: Parameters<typeof copy>) => { if (fails-- > 0) throw full; made++; return copy(...x) })
-    const row = () => h.db().prepare("SELECT 1 FROM sounds").get()
-    h.db().exec("CREATE TRIGGER full BEFORE INSERT ON sounds BEGIN SELECT RAISE(ABORT, 'full'); END")
+    const row = () => h.db().prepare("SELECT 1 FROM sounds WHERE seconds IS NOT NULL").get()
+    h.db().exec("CREATE TRIGGER full BEFORE UPDATE ON sounds BEGIN SELECT RAISE(ABORT, 'full'); END")
     assert.equal((await h.say("Call me back.")).m.state, "done")
     await until("its sound", () => made === 1)
     h.db().exec("DROP TRIGGER full")

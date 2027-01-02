@@ -64,7 +64,7 @@ export const keepsQuiet = (file: string) => `(EXISTS (SELECT 1 FROM message_file
 /** The sound of a message's recordings, for models that hear. `voice`: the person speaking to the bot. */
 export type Played = { file: string; name: string; voice: boolean; seconds: number; bytes: number }
 export const soundsWith = (db: Db) => {
-  const all = db.prepare(`SELECT f.disk, y.name, f.voice, s.seconds, s.size FROM message_files y JOIN files f ON f.id = y.file JOIN sounds s ON s.file = f.id WHERE y.message = ? AND y.told IS NOT NULL AND NOT ${keepsQuiet("f.id")} ORDER BY y.nr`), at = db.location()
+  const all = db.prepare(`SELECT f.disk, y.name, f.voice, s.seconds, s.size FROM message_files y JOIN files f ON f.id = y.file JOIN sounds s ON s.file = f.id AND s.seconds IS NOT NULL WHERE y.message = ? AND y.told IS NOT NULL AND NOT ${keepsQuiet("f.id")} ORDER BY y.nr`), at = db.location()
   return (message: string): Played[] => (at ? all.all(message).map((s) => ({ file: path.join(path.dirname(at), "files", `${s.disk}.mp3`), name: s.name as string, voice: s.voice === 1, seconds: s.seconds as number, bytes: s.size as number })) : [])
 }
 /** What went to the model of the files of a message. */

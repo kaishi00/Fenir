@@ -17,7 +17,7 @@ import { NoSpace, Refused } from "../commands.ts"
 import { openSecrets } from "@fenir/browser/secrets"
 import { canPass, firstMemory, isTooMuch, linesOf, type Limits } from "../long/apart.ts"
 import { codeOf, idOf, pictureTop, short, type Long } from "../long/store.ts"
-import type { Hearing, Line, Said } from "../heard/hearing.ts"
+import type { Copy, Hearing, Line, Said } from "../heard/hearing.ts"
 import { kindOf } from "../made/build.ts"
 import { showsTable } from "../made/excel.ts"
 import { a4, CantMake, letter } from "../made/office.ts"
@@ -363,6 +363,19 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
 
   /** Those that are heard now, or wait for it. */
   const heeded = new Map<string, AbortController>()
+  /** The sound of a recording for models that hear. Its words can be there before it, or the recording gone. */
+  const copyOf = (a: Access, f: Row): Copy => {
+    const db = chats.open(a), to = `${at(a, f.disk)}.mp3`
+    return {
+      to, owed: () => { if (still(db, f)) db.prepare("INSERT INTO sounds (file) VALUES (?) ON CONFLICT DO NOTHING").run(f.id) },
+      took(seconds) {
+        if (!db.isOpen) return
+        if (!still(db, f)) fs.rmSync(to, { force: true })
+        else if (!seconds) db.prepare("DELETE FROM sounds WHERE file = ?").run(f.id)
+        else db.prepare("INSERT INTO sounds (file, seconds, size) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET seconds = excluded.seconds, size = excluded.size").run(f.id, seconds, fs.statSync(to).size)
+      },
+    }
+  }
   /** Has what is said in it written out. A long one takes minutes, and holds up nothing but the messages that it came with. */
   async function listen(a: Access, id: string): Promise<void> {
     const db = chats.open(a), f = find(db, id), key = `${a.space}/${id}`
@@ -398,11 +411,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         const put = db.prepare("INSERT INTO stills (file, at, wide, high, start, size) VALUES (?, ?, ?, ?, ?, ?)")
         let start = 0
         transaction(db, () => { for (const s of all) { put.run(id, s.at, s.wide, s.high, start, s.size); start += s.size } })
-      } }, copy: db.prepare("SELECT 1 FROM sounds WHERE file = ?").get(id) ? undefined : { to: `${at(a, f.disk)}.mp3`, took(seconds) {
-        // Its words can be there before it, or the recording gone.
-        if (!db.isOpen || !still(db, f)) return fs.rmSync(`${at(a, f.disk)}.mp3`, { force: true })
-        db.prepare("INSERT INTO sounds (file, seconds, size) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(id, seconds, fs.statSync(`${at(a, f.disk)}.mp3`).size)
-      } }, done(part) {
+      } }, copy: db.prepare("SELECT 1 FROM sounds WHERE file = ? AND seconds IS NOT NULL").get(id) ? undefined : copyOf(a, f), done(part) {
         const through = Math.floor(part * 100)
         if (through < shownAt + 5 || !here()) return
         shownAt = through
@@ -561,6 +570,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       sweep(a)
       db.exec("UPDATE files SET through = NULL, unheard = NULL WHERE heard = 'waits' AND (through IS NOT NULL OR unheard IS NOT NULL)") // it begins anew
       for (const f of db.prepare("SELECT id FROM files WHERE heard = 'waits'").all()) void listen(a, f.id as string)
+      for (const { file } of db.prepare("SELECT file FROM sounds s JOIN files f ON f.id = s.file WHERE s.seconds IS NULL AND f.heard IS NOT 'waits'").all()) { const f = find(db, file as string); if (f) hearing?.makes(a.person, at(a, f.disk), copyOf(a, f), signal) }
       for (const f of db.prepare(`SELECT id FROM files f WHERE state = 'reading' OR (state = 'ready' AND ${withText} AND EXISTS (SELECT 1 FROM file_bots b WHERE b.file = f.id AND NOT EXISTS (SELECT 1 FROM long WHERE file = f.id AND bot = b.bot AND whole = 1)))`).all()) read(a, f.id as string)
       for (const c of chatsToLookAt(db)) look(a, c)
     }),
