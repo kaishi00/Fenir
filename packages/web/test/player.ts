@@ -145,6 +145,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (where === "/v1/profile") return { text: (steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && !(s.answer as { missing?: true }).missing && (s.ask.path === where || (s.answer as { suggestion?: { to: string } }).suggestion?.to === "profile"))?.answer as { text: string } | undefined)?.text ?? "" }
     if (where.startsWith("/v1/tokens")) return steps.slice(0, until).filter(isAsked).findLast((s) => s.ask.path.startsWith("/v1/tokens"))?.answer ?? { days: [] }
     if (where === "/v1/schedules") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where && s.ask.method === "GET")?.answer ?? { schedules: [], zone: { own: null, here: null } }
+    if (where === "/v1/events") return { sources: [], waits: [], events: [] }
     if (where === "/v1/inbox") return steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/inbox")?.answer ?? { runs: [], next: null }
     if (where === "/v1/repositories") return { repositories: [] }
     if (where === "/v1/machines") return { machines: [] }

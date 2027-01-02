@@ -330,6 +330,26 @@ function github(t: TestContext, h: ReturnType<typeof kitchen>) {
   return { far, state, pulls: () => JSON.parse(fs.readFileSync(state, "utf8")) as Any[] }
 }
 
+test("what GitHub says is asked with its owner's sign-in, for reading only, and not at all where others use this computer", { tags: ["event.look"], skip: windows && "the stand-in for GitHub is a script for a Unix shell" }, async (t) => {
+  const h = kitchen(t), { state } = github(t, h), bin = path.join(path.dirname(state), "bin", "gh"), asks = (path: string, more: object = {}) => h.run({ do: "github", path, ...more })
+  const says = (out: string, code: number) => fs.writeFileSync(bin, `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(state)}, JSON.stringify(process.argv.slice(2))); process.stdout.write(${JSON.stringify(out)}); process.exitCode = ${code}\n`, { mode: 0o755 })
+  says('HTTP/2.0 200 OK\r\nEtag: "x"\r\nDate: Mon, 04 Jan 2027 12:00:00 GMT\r\n\r\n{"check_runs":[{"name":"build","output":{"title":"Good","text":"long"}}]}', 0)
+  assert.deepEqual(await asks("repos/ana/kitchen/commits/abc/check-runs?per_page=100", { same: '"w"' }), { status: 200, headers: { etag: '"x"', date: "Mon, 04 Jan 2027 12:00:00 GMT" }, body: { check_runs: [{ name: "build", output: { title: "Good" } }] } })
+  assert.deepEqual(JSON.parse(fs.readFileSync(state, "utf8")), ["api", "--hostname", "github.com", "-X", "GET", "-i", "-H", 'If-None-Match: "w"', "repos/ana/kitchen/commits/abc/check-runs?per_page=100"])
+  says('HTTP/2.0 304 Not Modified\r\nEtag: "x"\r\n\r\n', 1)
+  assert.deepEqual(await asks("repos/ana/kitchen/pulls/1"), { status: 304, headers: { etag: '"x"' }, body: null })
+  says("", 4)
+  assert.deepEqual(await asks("repos/ana/kitchen/pulls/1"), { signedIn: false })
+  says("", 1) // no network
+  await assert.rejects(asks("repos/ana/kitchen/pulls/1"))
+  fs.rmSync(state)
+  for (const bad of ["user", "repos/ana/../../user", "repos/../user/x", "--input=x", "repos/ana/kitchen/pulls/1 -X", "repos/ana/kitchen/./x", "graphql"]) await assert.rejects(asks(bad), bad)
+  await assert.rejects(asks("repos/ana/kitchen/pulls/1", { same: "x\r\nAuthorization: y" }))
+  const others = kitchen(t, { shared: true })
+  await assert.rejects(others.run({ do: "github", path: "repos/ana/kitchen/pulls/1" }), /Only Fenir's owner/)
+  assert.ok(!fs.existsSync(state), "the program wasn't even started")
+})
+
 describe("tasks that build on each other", { tags: ["code.after"] }, () => {
   /** A task that changed some files, committed, and is as its server saved it. */
   const did = async (h: ReturnType<typeof kitchen>, chat: string, files: Record<string, string>, more: object = {}) => {

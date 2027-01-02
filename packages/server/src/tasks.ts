@@ -636,7 +636,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       }
       if (owed(db, chat, true) || ((end.state === "done" || end.state === "too-long") && hasToRead(db, chat))) return true
       const lost = end.stray && stuck(db, chat), good = lost || end.state === "done" || end.state === "too-long"
-      if (good && !end.said && waitsIn(db, chat).length && !helpersOf(db, chat).length) {
+      if (good && !end.said && waitsIn(db, chat).length) { // also beside helpers: once all of those have ended, it goes on too
         answerRead(db, titled(db, chat), message, readable(db)(message, lastWords(db, message, end.text)), { outside: isOutside(db, chat), now: now() })
         put(db, chat, "waiting", "event")
         return true

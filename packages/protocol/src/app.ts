@@ -166,8 +166,6 @@ const between = ["finding", "question", "answer"] as const
 export type Between = { id: string; kind: (typeof between)[number]; from: string | null; to: string; text: string; created: number }
 /** What a task was from `at` on, and whose doing that was. */
 const eventHows = ["came", "late", "without", "gone"] as const
-/** Where events come from that a person's bots can wait for. `kind`: "other" for anything that can send a web request. `address`: the end of the web address for it, which only who sends there should know. `signed`: only what is signed with `secret` counts. GitHub's always has to be. */
-export type EventSource = { id: string; name: string; kind: "github" | "other"; address: string; secret: string; signed: boolean; created: number }
 
 export type Step = { at: number; state: Task["state"]; why: Task["why"]; by: "person" | "bot" | "fenir" }
 /**

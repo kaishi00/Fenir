@@ -192,7 +192,7 @@ test("choosing the address that Fenir already has leaves it as it is, also where
 
 test("it is left the same way with a name that doesn't end as Tailscale's do today", { tags: ["away.tailscale", "home.https"] }, async (t) => {
   const h = await home(t, { there: true })
-  h.at.name = "fenir.example.com"
+  h.at.name = "Fenir.example.com"
   h.at.signedIn()
   h.at.allowed()
   await h.on()

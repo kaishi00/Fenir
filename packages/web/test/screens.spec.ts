@@ -8,6 +8,7 @@ import { between } from "./between.ts"
 import { coding, kitchen } from "./coding.ts"
 import { looks, macbook, machines, nas, own } from "./machining.ts"
 import * as drawn from "./drawn.ts"
+import { full, outside } from "./outsiding.ts"
 import { browser } from "./notify-browser.ts"
 import { painted } from "../../../e2e/paint.ts"
 import * as recordings from "./recordings.ts"
@@ -119,6 +120,8 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "adding a computer": async (page, open) => { await machines(page, open, [], () => looks.in, [], () => [own, macbook, { ...macbook, id: "r2", name: "gaming-pc", platform: "win32", connection: "disconnected" }]); await button(page, "Remove gaming-pc").click(); await button(page, "Add a computer").click(); await page.getByLabel("Name, as you call it to your bots").fill("mac mini"); await page.getByLabel("Fenir’s address").fill("https://fenir.example.com"); await button(page, "Go on").click(); await page.getByText("Waiting for mac mini").waitFor() },
   "adding a machine": async (page, open) => { await machines(page, open, [nas], () => looks.out, [{ host: "backup" }]); await button(page, "Add a machine").click(); await page.getByLabel("Address").fill("pi.local"); await button(page, "Look at it").click(); await page.getByText("Line to add", { exact: true }).last().waitFor() },
   "Home with tasks": (_, open) => open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }),
+  "outside events": async (page, open) => { await outside(page, open, full); await button(page, "Set up GitHub").click(); await page.getByText("Payload URL").first().waitFor() },
+  "connecting something": async (page, open) => { await outside(page, open, { sources: [], waits: [], events: [] }); await button(page, "Connect something").click(); await page.getByRole("radio", { name: "Another service" }).click() },
   "messages that wait": async (page, open) => {
     const server = await open("while-working", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/chat/chat-2" })
     await expect(button(page, "Send “say When you can”")).toBeVisible()

@@ -1,6 +1,6 @@
-// What the settings, the page for skills and others show from the server: devices, people, invitations, the web, how Fenir is reached, repositories, machines, what bots may do for each other, how much room files take, where models come from and what they took. The copy from
+// What the settings, the page for skills and others show from the server: devices, people, invitations, the web, how Fenir is reached, repositories, machines, what bots may do for each other, what they can wait for, how much room files take, where models come from and what they took. The copy from
 // last time is there at once, and the server is asked only while one looks at it, and again only when it says that something changed.
-import { id, integer, list, object, parseAccounts, parseAway, parseTailscale, parseCarried, parseExceptions, parseHearing, parseInbox, parseMachines, parseMeaning, parseModel, parseNewer, parsePortion, parseRepositories, parseSchedules, parseSkillLimits, parseSkills, parseSpaces, parseSpent, parseWeb, parseWelcome, text, type Account, type HowReached, type OverTailscale, type Carried, type HearingState, type InInbox, type Machine, type MeaningState, type ModelRef, type NewerState, type Portion, type Repository, type Schedule, type Skill, type SkillLimits, type Spaces, type Spent, type Update, type Web, type Welcome, type Zones } from "@fenir/protocol"
+import { id, integer, list, object, parseAccounts, parseAway, parseCarried, parseExceptions, parseHearing, parseInbox, parseMachines, parseMeaning, parseModel, parseNewer, parseOutside, parsePortion, parseRepositories, parseSchedules, parseSkillLimits, parseTailscale, parseSkills, parseSpaces, parseSpent, parseWeb, parseWelcome, text, type Account, type HowReached, type Carried, type HearingState, type InInbox, type Machine, type MeaningState, type ModelRef, type NewerState, type Outside, type OverTailscale, type Portion, type Repository, type Schedule, type Skill, type SkillLimits, type Spaces, type Spent, type Update, type Web, type Welcome, type Zones } from "@fenir/protocol"
 import { useEffect } from "react"
 import { line, onUpdate } from "../chats/connection.ts"
 import { getting, me } from "../me.ts"
@@ -20,7 +20,38 @@ export type Reader = { model: ModelRef | null }
 export type Reminders = { schedules: Schedule[]; zone: Zones; fails: number | null; checks: string[] }
 /** Whether Fenir keeps its computer awake. Null if that isn't for this person, or not possible. */
 export type Awake = { on: boolean | null }
-type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; grok: Plan; claude: Claude; tokens: Spent[]; months: Spent[]; profile: string; room: Carried[]; meaning: MeaningState; hearing: HearingState; newer: NewerState; awake: Awake; welcome: Welcome; away: HowReached; tailscale: OverTailscale; schedules: Reminders; repositories: Repository[]; machines: Machine[]; handing: ReturnType<typeof parseExceptions>; web: Web; space: Spaces; portion: Portion; skills: Skill[]; "skill-limits": SkillLimits; inbox: { runs: InInbox[]; next: string | null } }
+type All = {
+  reader: Reader
+  devices: Device[]
+  people: Person[]
+  invites: Invite[]
+  accounts: Account[]
+  chatgpt: Plan
+  grok: Plan
+  claude: Claude
+  tokens: Spent[]
+  months: Spent[]
+  profile: string
+  room: Carried[]
+  meaning: MeaningState
+  hearing: HearingState
+  newer: NewerState
+  awake: Awake
+  welcome: Welcome
+  away: HowReached
+  tailscale: OverTailscale
+  schedules: Reminders
+  repositories: Repository[]
+  machines: Machine[]
+  events: Outside
+  handing: ReturnType<typeof parseExceptions>
+  web: Web
+  space: Spaces
+  portion: Portion
+  skills: Skill[]
+  "skill-limits": SkillLimits
+  inbox: { runs: InInbox[]; next: string | null }
+}
 type Name = keyof All
 
 /** A computer that runs commands: Fenir's own, or one of the person's that was paired. */
@@ -53,6 +84,7 @@ const read: { [N in List]: (x: unknown) => Lists[N] } = {
   portion: parsePortion,
   skills: parseSkills,
   "skill-limits": parseSkillLimits,
+  events: parseOutside,
   schedules: parseSchedules,
   inbox: parseInbox,
   repositories: parseRepositories,
@@ -64,6 +96,27 @@ const read: { [N in List]: (x: unknown) => Lists[N] } = {
   claude: (x) => { const c = object(x, "plan"); return { on: c.on === true, signedIn: c.signedIn === true, note: text(c.note, "note") } },
 }
 const file = "fenir.lists"
+/** The ones whose saved copy is what the server answers, and not a list in it. */
+const plain = new Set<Name>([
+  "chatgpt",
+  "grok",
+  "claude",
+  "reader",
+  "meaning",
+  "hearing",
+  "web",
+  "newer",
+  "awake",
+  "welcome",
+  "away",
+  "tailscale",
+  "schedules",
+  "inbox",
+  "portion",
+  "skill-limits",
+  "handing",
+  "events",
+])
 /** Only of the person who is in. Whoever leaves takes it along (me.ts). */
 function saved(): Partial<Lists> {
   try {
@@ -72,7 +125,7 @@ function saved(): Partial<Lists> {
     return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => {
       if (copy[n] === undefined) return []
       // One that an older version of this app saved can have had another shape. The others still count.
-      try { return [[n, read[n](n === "chatgpt" || n === "grok" || n === "claude" || n === "reader" || n === "meaning" || n === "hearing" || n === "web" || n === "newer" || n === "awake" || n === "welcome" || n === "away" || n === "tailscale" || n === "schedules" || n === "inbox" || n === "portion" || n === "skill-limits" || n === "handing" ? copy[n] : copy)]] } catch { return [] }
+      try { return [[n, read[n](plain.has(n) ? copy[n] : copy)]] } catch { return [] }
     }))
   } catch { return {} }
 }
@@ -82,7 +135,9 @@ getting.on(() => { if (me()?.person !== whose) { whose = me()?.person; old = new
 
 function show<N extends List>(name: N, all: Lists[N]): void {
   lists.set({ ...lists.get(), [name]: all })
-  kept.set(file, JSON.stringify({ ...saved(), [name]: all, person: whose })) // another tab may have saved the others
+  // Whoever has these two can send something to this person's bots, so no copy of them stays on a device.
+  const mine = name === "events" ? { ...all as Outside, sources: (all as Outside).sources.map((s) => ({ ...s, address: "", secret: "" })) } : all
+  kept.set(file, JSON.stringify({ ...saved(), [name]: mine, person: whose })) // another tab may have saved the others
 }
 /** Puts in what a change was answered with. What was never loaded stays so, until it comes as a whole. An answer that was on its way doesn't know of the change, and is asked for again. */
 export function put<N extends List>(name: N, f: (now: Lists[N]) => Lists[N]): void {
@@ -90,7 +145,7 @@ export function put<N extends List>(name: N, f: (now: Lists[N]) => Lists[N]): vo
   const now = lists.get()[name] as Lists[N] | undefined
   if (now !== undefined) show(name, f(now))
 }
-export const get = async <N extends List>(name: N): Promise<Lists[N]> => read[name](await ask("GET", name === "tokens" || name === "months" ? `/v1/tokens?since=${name === "tokens" ? daysAgo(longest - 1) : "0&by=month"}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}` : name === "tailscale" ? "/v1/away/tailscale" : `/v1/${name}`)) as Lists[N]
+export const get = async <N extends List>(name: N): Promise<Lists[N]> => read[name](await ask("GET", name === "tailscale" ? "/v1/away/tailscale" : name === "tokens" || name === "months" ? `/v1/tokens?since=${name === "tokens" ? daysAgo(longest - 1) : "0&by=month"}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}` : `/v1/${name}`)) as Lists[N]
 /** How many days of tokens the settings have day by day. All from before come by month, in `months`, and only when somebody looks that far back. */
 export const longest = 30
 /** When that day began here. */
@@ -138,7 +193,7 @@ onUpdate((u) => {
   if (u.kind === "bot") refresh("handing") // it may have been allowed something in a chat
   if (u.kind === "changed" && u.what === "machines") refreshRunners()
   if (u.kind !== "changed") return
-  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "grok", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "repositories" || u.what === "machines" ? [u.what] : u.what === "handing" ? ["handing"] : u.what === "skills" ? ["skills", "skill-limits"] : u.what === "web" ? ["web"] : u.what === "away" ? ["away", "tailscale"] : u.what === "files" ? ["space", "hearing"] : []
+  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "grok", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "repositories" || u.what === "machines" || u.what === "events" ? [u.what] : u.what === "handing" ? ["handing"] : u.what === "skills" ? ["skills", "skill-limits"] : u.what === "web" ? ["web"] : u.what === "away" ? ["away", "tailscale"] : u.what === "files" ? ["space", "hearing"] : []
   for (const name of now) refresh(name)
 })
 line.on(() => { if (line.get().on) for (const name of names) void load(name) })

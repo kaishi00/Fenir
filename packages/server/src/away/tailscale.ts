@@ -93,7 +93,7 @@ export function openTailscale(server: Server, port: () => number | undefined, ha
       const link = came("pass-on")?.link ?? null
       return becomes({ step: "https", link: s.https ? null : link, ...(link ? {} : failed("pass-on")) })
     }
-    const address = `https://${s.name}${s.port === 443 ? "" : `:${s.port}`}/`
+    const address = new URL(`https://${s.name}${s.port === 443 ? "" : `:${s.port}`}/`).href // as Fenir saves it
     asked = undefined
     if (w.address !== address || !w.done) {
       await has.use(w.person, address)

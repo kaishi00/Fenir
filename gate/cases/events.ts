@@ -56,6 +56,13 @@ export const cases: Cases = {
     assert.equal(await seen(h), before)
     await ended(h, all)
   },
+  "event-source-change": async (h) => {
+    const all = await set(h), before = await seen(h)
+    await others(h, (me, them) => h.same(me.key, "PATCH", `/v1/events/sources/${all.get(them.name)!.source.id}`, `/v1/events/sources/${h.madeUp}`, { asks: true }))
+    for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "PATCH", `/v1/events/sources/${all.get(h.people.ana.name)!.source.id}`, { asks: true })).status, 401)
+    assert.equal(await seen(h), before)
+    await ended(h, all)
+  },
   "event-wait-end": async (h) => {
     const all = await set(h), before = await seen(h)
     await others(h, (me, them) => h.same(me.key, "DELETE", `/v1/events/waits/${all.get(them.name)!.wait}`, `/v1/events/waits/${h.madeUp}`))
