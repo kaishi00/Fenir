@@ -133,10 +133,11 @@ export function openTailscale(server: Server, port: () => number | undefined, ha
       owns(person)
       const w = saved()
       if (!w.person || (w.address !== null && w.address === now)) return
+      // First, so that after a crash it either still is the way or nothing leads to it. Another look can find a new address meanwhile.
+      for (let at: string | null = null; saved().address !== at; ) { at = saved().address; if (at) await has.leave(person, at, now) }
       save({ person: null, address: null, done: false, leaving: true })
       asked = undefined
       if (jobs) want("stop")
-      if (w.address) await has.leave(person, w.address, now)
       becomes({})
       has.changed()
       void again()

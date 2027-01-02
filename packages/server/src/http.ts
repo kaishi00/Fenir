@@ -245,8 +245,8 @@ export function serve(server: Server, o: { /** How many bytes are free on the di
     use: (person, address) => away.change(person, "address", { address }),
     leave: async (person, address, now) => {
       if ((await away.state()).address !== address) return
-      await away.change(person, "home", {})
       if (away.https().only && !now?.startsWith("https:")) await away.changeHttps(person, false, false) // it was what had HTTPS, and nobody could get in any more
+      await away.change(person, "home", {})
     },
     changed: () => updates.tell("away"),
   }, o.tailscale)

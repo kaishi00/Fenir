@@ -19,7 +19,7 @@ if [ "$system" = Linux ]; then
   done
   # Tailscale stays, since other programs can use it. It only doesn't pass Fenir on any more. Nothing in the server's folder
   # is touched for that, since the server could have put a link there that leads elsewhere.
-  if [ -f "$app/packages/server/src/away/jobs.ts" ]; then "$app/node" "$app/packages/server/src/away/jobs.ts" --stop 8420 || echo "Tailscale may still pass port 8420 on." >&2; fi
+  if [ -f "$app/packages/server/src/away/jobs.ts" ]; then "$app/node" "$app/packages/server/src/away/jobs.ts" --stop 8420 || fail "Tailscale doesn't answer, so it may pass port 8420 on again later. Fenir is stopped, and not removed yet. Look with \"systemctl status tailscaled\", or remove Tailscale if you don't need it, and then run this again."; fi
 elif [ "$system" = Darwin ]; then
   account=_fenir data="/Library/Application Support/Fenir" others=
   for name in update runner server; do

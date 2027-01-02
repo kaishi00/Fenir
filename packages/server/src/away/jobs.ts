@@ -10,6 +10,7 @@ import { createHash } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { setTimeout as wait } from "node:timers/promises"
 import { promisify } from "node:util"
 import { object } from "@fenir/protocol"
 
@@ -78,6 +79,17 @@ export async function does(job: Job, d: Doing): Promise<{ link?: string }> {
   return {}
 }
 
+/** For whoever removes Fenir: this is over only once Tailscale has ended it, since it would pass Fenir's port on again after its next start.
+ *  `mark`: Fenir was passed on. `runs`: starts a Tailscale that doesn't run, and gives back what leaves it as it was. */
+export async function ends(d: Doing, mark: { there: boolean; gone(): void }, runs: () => () => void, everyMs = 1000): Promise<void> {
+  if (!mark.there) return
+  const back = await does("stop", d).then(() => () => {}, () => runs())
+  try {
+    for (let left = 10; ; left--) try { await does("stop", d); break } catch (e) { if (!left) throw e; await wait(everyMs) }
+  } finally { back() }
+  mark.gone()
+}
+
 type Pin = { version: string; files: Record<string, string> }
 /** Tailscale's own program for every Linux, the one that Fenir was tried with. It keeps itself up to date from then on. */
 async function install(): Promise<void> {
@@ -109,6 +121,14 @@ async function install(): Promise<void> {
 }
 
 const ours = () => fs.existsSync(path.join(placeOf(here), "ours"))
+const passes = path.join(placeOf(here), "passes")
+/** Starts Tailscale for a moment if someone turned it off. */
+function runs(): () => void {
+  const on = () => { try { execFileSync("systemctl", ["is-active", "--quiet", "tailscaled"]); return true } catch { return false } }
+  if (on()) return () => {}
+  try { execFileSync("systemctl", ["start", "tailscaled"]) } catch { /* then it is said that it couldn't be ended */ }
+  return () => { try { execFileSync("systemctl", ["stop", "tailscaled"]) } catch { /* it didn't start */ } }
+}
 async function tailscale(...args: string[]): Promise<string> {
   const at = command()
   if (!at) throw new Error("Tailscale isn't on this computer.")
@@ -125,7 +145,9 @@ async function main(data: string, port: number): Promise<void> {
     fs.unlinkSync(asked) // asked once, done once. Not with what is in it, if it is a folder
     let came: Came
     try {
+      if (job === "pass-on") fs.writeFileSync(passes, "") // before it is, so that a crash can't hide it
       const it = await does(job, { port, install, tailscale, ours: ours() })
+      if (job === "stop") fs.rmSync(passes, { force: true })
       came = { job, at: Date.now(), ...it }
     } catch (e) { came = { job, at: Date.now(), problem: (e as Error).message.slice(0, 1000) } }
     fs.writeFileSync(`${file}.new`, JSON.stringify(came), { mode: 0o644 })
@@ -137,5 +159,5 @@ async function main(data: string, port: number): Promise<void> {
 if (import.meta.main) {
   const [data, port] = process.argv.slice(2)
   if (!data || !Number(port)) throw new Error("Usage: jobs.ts <the server's folder> <the server's port>")
-  if (data === "--stop") { if (command()) await does("stop", { port: Number(port), install, tailscale, ours: ours() }) } else await main(data, Number(port))
+  if (data === "--stop") { if (command()) await ends({ port: Number(port), install, tailscale, ours: ours() }, { there: fs.existsSync(passes), gone: () => fs.rmSync(passes, { force: true }) }, runs) } else await main(data, Number(port))
 }
