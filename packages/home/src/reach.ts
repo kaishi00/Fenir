@@ -1,6 +1,7 @@
 // How far a browser of the owner's bot may go into the home. The server says
 // so for each bot, and the filter outside the browser keeps to it. Fenir itself
 // stays closed unless the owner lets that bot administer it.
+import fs from "node:fs"
 import net from "node:net"
 import os from "node:os"
 import type { Home } from "./home.ts"
@@ -20,6 +21,10 @@ export function fenirHere(port: number, doors: string[], interfaces: Interfaces 
   const typed = doors.map((door) => nameOf(hostIn(door))).filter((name) => net.isIP(name)) // in a container, its computer's own is only known from there
   return { port, doors, addresses: [...new Set([...own, ...typed])] }
 }
+
+/** Whether this runs in a container with a network of its own, as Docker's are. From in there nobody can tell where the computer around it is in the home. One of LXC has its own place there, like any computer. */
+export const hidden = (there: (file: string) => boolean = fs.existsSync, env: NodeJS.ProcessEnv = process.env): boolean =>
+  there("/.dockerenv") || there("/run/.containerenv") || env.KUBERNETES_SERVICE_HOST !== undefined
 
 type Interfaces = ReturnType<typeof os.networkInterfaces>
 const self = new net.BlockList()

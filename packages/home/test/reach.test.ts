@@ -4,7 +4,7 @@ import http from "node:http"
 import net, { type AddressInfo } from "node:net"
 import os from "node:os"
 import { test, type TestContext } from "node:test"
-import { fenirHere, isFenirs, openReach, type Fenir, type Reach } from "../src/reach.ts"
+import { fenirHere, hidden, isFenirs, openReach, type Fenir, type Reach } from "../src/reach.ts"
 import { openWayOut } from "../src/way-out.ts"
 
 const tags = ["browser.box"]
@@ -108,5 +108,7 @@ test("where Fenir is goes by every address that its computer has in a home, and 
   assert.deepEqual(at.addresses, ["192.168.1.10", "2a02:8109:1234::10", "fe80::10%eth0", "100.90.1.2", "192.168.2.1", "10.0.0.2", "192.168.3.1", "192.168.1.5", "fd00::5"])
   assert.equal(isFenirs(at, some), true)
   assert.equal(isFenirs(at, { lo: some.lo, docker0: some.docker0, eth0: [eth("192.168.1.11")] }), false)
+  assert.deepEqual([["/.dockerenv"], ["/run/.containerenv"], []].map((files) => hidden((f) => files.includes(f), {})), [true, true, false])
+  assert.deepEqual([hidden(() => false, { KUBERNETES_SERVICE_HOST: "10.0.0.1" }), hidden(() => false, { container: "lxc" })], [true, false])
   assert.equal(isFenirs(at, { wlan0: [eth("100.90.1.2")] }), true)
 })

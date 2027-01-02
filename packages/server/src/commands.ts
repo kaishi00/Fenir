@@ -57,9 +57,9 @@ export function decide(state: State, record: Seen, report?: Report["state"]): De
 
 type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null; chat: string | null; forgot: number | null; held: number; whole: Whole | null; away: Away | null }
 
-/** `save`: keeps a long text for the tool `read`. `far`: why a command may not begin on another machine any more. `key`: what opens Fenir's administration to a command of the owner's, if anything does. `changed`: something is different about a command that a chat shows. */
-export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[]; fenir?: () => Fenir; key?: (a: Access, c: Command, chat: string | null) => string | undefined; far?: (a: Access, c: Command, chat: string) => string | undefined; changed?: (space: string) => void } = {}) {
-  const { goneAfterMs = 60_000, now = Date.now } = o
+/** `hidden`: Fenir can't tell where its own computer is. `save`: keeps a long text for the tool `read`. `far`: why a command may not begin on another machine any more. `key`: what opens Fenir's administration to a command of the owner's, if anything does. `changed`: something is different about a command that a chat shows. */
+export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[]; fenir?: () => Fenir; hidden?: () => boolean; key?: (a: Access, c: Command, chat: string | null) => string | undefined; far?: (a: Access, c: Command, chat: string) => string | undefined; changed?: (space: string) => void } = {}) {
+  const { goneAfterMs = 60_000, now = Date.now, hidden = () => false } = o
   /** A waiting runner still has to be heard from in time. */
   const holdMs = Math.min(longestHoldMs, goneAfterMs / 2)
   const { db } = server
@@ -156,7 +156,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       // Named, it is only the owner's to know about.
       if (runner === undefined ? isOff(runner = place(a)) : isOff(runner) && db.prepare("SELECT 1 FROM runners WHERE id = ? AND person = ?").get(runner, a.person)) throw new Refused(withoutLocal)
       server.runnerAccess(runner, a.space)
-      const why = refusal(server, a.person, c, kindOf(runner) as Where)
+      const why = refusal(server, a.person, c, kindOf(runner) as Where, hidden())
       if (why) throw new Refused(why)
       const command: Command = { ...c, id: asked?.id ?? randomUUID(), space: a.space }
       want(runner) // first, so that a command isn't saved if this fails and the person tries again
@@ -248,7 +248,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     /** Whoever waits for it looks again. */
     tell(a: Access, id: string): void { transaction(server.space(a), () => showAgain(server.space(a), id)); changed(a.space, [id]) },
     /** Why this may not run there for this person, before anyone is asked about it. `where` it would run. */
-    refuses: (a: Access, c: Pick<Command, "level" | "hosts" | "timeoutMs" | "machine">, where: Where = "household"): string | undefined => refusal(server, a.person, c, where),
+    refuses: (a: Access, c: Pick<Command, "level" | "hosts" | "timeoutMs" | "machine">, where: Where = "household"): string | undefined => refusal(server, a.person, c, where, hidden()),
     /** These were deleted, so whoever waits for one is told at once. */
     gone(ids: string[]): void { for (const id of ids) for (const f of [...watching.get(id) ?? []]) f() },
     /** Its state, as soon as `enough` says so, but no later than after `ms`, or once one of `ends` says that nobody waits any more. It asks no model and nobody's computer. */
@@ -301,7 +301,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                 else if (!r.closing) {
                   // Asked again, since what its person may do can have changed while it waited. One that may have been sent is left to the runner.
                   const c = JSON.parse(row.command) as Command, waits = row.state === "queued" && !report, shared = before.kind === "household"
-                  const why = !waits ? undefined : c.web && row.chat !== null && !mayUseWeb(s, row.chat) ? "The person turned the web off for this bot meanwhile" : refusal(server, row.person, c, before.kind as Where) ?? notFar(space, row, c)
+                  const why = !waits ? undefined : c.web && row.chat !== null && !mayUseWeb(s, row.chat) ? "The person turned the web off for this bot meanwhile" : refusal(server, row.person, c, before.kind as Where, hidden()) ?? notFar(space, row, c)
                   if (why) { end(s, row.id, { kind: "refused", why }); break }
                   set(report ? "received" : "sent")
                   const key = before.kind === "local" ? o.key?.(server.access(row.person, space), c, row.chat) : undefined

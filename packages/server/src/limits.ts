@@ -15,7 +15,7 @@ function isOne(host: string): boolean {
 }
 
 /** Why this command may not run there, if it may not. */
-export function refusal(server: Server, person: string, c: Pick<Command, "level" | "hosts" | "timeoutMs" | "machine">, where: Where): string | undefined {
+export function refusal(server: Server, person: string, c: Pick<Command, "level" | "hosts" | "timeoutMs" | "machine">, where: Where, hidden: boolean): string | undefined {
   const owner = server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role === "owner"
   // Anything less than contained can reach all that its computer's account can. On the server's own, its runner sees to it that this isn't the server's data.
   if (c.level !== "contained" && !owner) return "Only Fenir's owner can run commands without containment"
@@ -23,7 +23,9 @@ export function refusal(server: Server, person: string, c: Pick<Command, "level"
   if (c.machine && (!owner || c.level === "contained")) return "Only Fenir's owner can use other machines"
   if (owner) return undefined
   // A computer of their own is theirs to open to what is around it. Its runner keeps Fenir's computer closed all the same (runner/src/containment.ts).
-  const closed = c.hosts.find((h) => !hasPublicName(h) && !(where === "remote" && isOne(h)))
+  // For that it has to be told where this is, which Fenir doesn't know of a computer that it only has a container on.
+  const near = where === "remote" && !hidden, closed = c.hosts.find((h) => !hasPublicName(h) && !(near && isOne(h)))
+  if (closed !== undefined && where === "remote" && hidden && isOne(closed)) return `A command can't reach ${closed} here, because Fenir runs in a container and can't tell which address is its own computer's, which has to stay closed`
   if (closed !== undefined) return `Only Fenir's owner can let a command reach ${closed}${where === "remote" ? "" : " from Fenir's computer"}. For everyone else, sites need a public name${where === "remote" ? "" : ", unless the command runs on a computer of their own"}`
   const { hours } = where === "household" ? portionOf(server) : { hours: null }
   if (hours !== null && (c.timeoutMs ?? Infinity) > hours * 3600_000) return tooLong(hours)

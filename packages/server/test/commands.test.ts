@@ -154,6 +154,21 @@ test("only Fenir's owner runs without containment, and nobody opens a whole netw
   assert.equal(commands.view(space, old).outcome!.kind, "refused")
 })
 
+test("where Fenir can't tell its own computer's address, nobody but its owner opens anything in a home", { tags: ["computers.near"] }, (t) => {
+  const { server, pairing, runner, mine, ben, say } = setup(t), his = pairing.pair(pairing.newCode(ben), "pc", "linux").runner, space = server.access(ben, server.personalSpace(ben)), at = { hidden: false }
+  const commands = openCommands(server, { fenir: () => ({ port: 8420, doors: ["nas:8420"], addresses: ["192.168.1.10"] }), hidden: () => at.hidden })
+  const sent = commands.queue(space, his, { ...work, hosts: ["example.com", "nas"] })
+  const [c] = commands.sync(his, say()).run
+  assert.deepEqual([c?.id, c?.hosts, c?.near], [sent, ["example.com"], { hosts: ["nas"], fenir: { port: 8420, doors: ["nas:8420"], addresses: ["192.168.1.10"] } }])
+  const waits = commands.queue(space, his, { ...work, hosts: ["nas"] })
+  at.hidden = true
+  assert.throws(() => commands.queue(space, his, { ...work, hosts: ["nas"] }), /runs in a container/)
+  commands.sync(his, say())
+  assert.equal(commands.view(space, waits).outcome?.kind, "refused")
+  commands.queue(mine, runner, { ...work, hosts: ["nas"] })
+  commands.queue(space, his, { ...work, hosts: ["example.com"] })
+})
+
 test("Fenir has one owner", (t) => {
   const { server, ben } = setup(t)
   assert.throws(() => server.addPerson("Eve", "owner"), /UNIQUE/)
