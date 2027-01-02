@@ -523,7 +523,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   const stalled = new Set<string>()
   function sweep(a: Access): void {
     const db = chats.open(a)
-    // What only waits for the computer doesn't get older.
+    // What only waits for the computer, or is being read, doesn't get older.
+    for (const f of db.prepare("SELECT id FROM files WHERE state = 'reading'").all()) fresh(db, f.id as string)
     for (const key of later.keys()) if (key.startsWith(`${a.space}/`)) fresh(db, key.slice(a.space.length + 1))
     for (const f of db.prepare("SELECT id, last FROM files WHERE state = 'arriving' AND last < ?").all(now() - stallsAfter) as { id: string; last: number }[]) {
       if (f.last < now() - day) fail(a, f.id, "Not all of it arrived. Add the file again.")
