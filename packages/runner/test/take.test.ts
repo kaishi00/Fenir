@@ -5,6 +5,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { createInterface } from "node:readline"
 import { test } from "node:test"
+import { pathToFileURL } from "node:url"
 import { folder } from "./helpers.ts"
 
 test("what is written just when files come in is never lost: it stays, and they have to wait", { tags: ["computers.files"], timeout: 120_000 }, async (t) => {
@@ -50,4 +51,35 @@ test("what is written just when files come in is never lost: it stays, and they 
     assert.deepEqual(written.filter((l) => !text.includes(`${l}\n`)), [], `${none ?? "they came"}\n${text}`)
   }
   assert.ok(waited > 0)
+})
+
+test("what was written to a file while it was taken away is kept, also when its folder is gone by then", { tags: ["computers.files"], timeout: 60_000 }, async (t) => {
+  const work = folder(t), temporary = folder(t), g = (...args: string[]) => execFileSync("git", ["-c", "user.name=A", "-c", "user.email=a@localhost", "-c", "core.autocrlf=false", ...args], { cwd: work, encoding: "utf8" }).trim()
+  const file = path.join(work, "notes", "log")
+  g("init", "-q"); g("config", "user.name", "A"); g("config", "user.email", "a@localhost"); g("config", "core.autocrlf", "false")
+  fs.mkdirSync(path.dirname(file)); fs.writeFileSync(file, "start\n"); g("add", "-A"); g("commit", "-qm", "One")
+  const was = g("rev-parse", "HEAD")
+  fs.writeFileSync(file, "start\nfrom there\n"); g("commit", "-qam", "Two")
+  const now = g("rev-parse", "HEAD")
+  g("checkout", "-q", "-f", "--detach", was)
+  // Another program, in exactly that moment: it still writes to the file it had open, and puts a file where the folder was.
+  const other = path.join(temporary, "other.mjs")
+  fs.writeFileSync(other, `import fs from "node:fs"
+const rename = fs.renameSync
+fs.renameSync = (from, to) => {
+  rename(from, to)
+  if (!String(from).endsWith("log")) return
+  fs.appendFileSync(to, "late\\n")
+  fs.rmSync(${JSON.stringify(path.dirname(file))}, { recursive: true })
+  fs.writeFileSync(${JSON.stringify(path.dirname(file))}, "a file now\\n")
+}
+`)
+  const inside = spawn(process.execPath, ["--import", pathToFileURL(other).href, path.join(import.meta.dirname, "..", "src", "desk", "inside.mts")], { cwd: work, env: { ...process.env, TMPDIR: temporary, TEMP: temporary }, stdio: ["pipe", "pipe", "inherit"] })
+  t.after(async () => { const gone = new Promise((f) => inside.once("close", f)); inside.stdin.end(); await gone })
+  const said = new Promise<{ none?: string }>((f) => { createInterface({ input: inside.stdout }).on("line", (l) => { const x = JSON.parse(l); if (x.n === 1) f(x) }) })
+  inside.stdin.write(`${JSON.stringify({ n: 1, do: "take", was, now })}\n`)
+  const { none } = await said, kept = /is kept as (.+)\.$/.exec(none ?? "")?.[1]
+  assert.ok(kept, none)
+  assert.equal(fs.readFileSync(path.join(work, kept), "utf8"), "start\nlate\n")
+  assert.equal(fs.readFileSync(path.join(work, "notes"), "utf8"), "a file now\n")
 })
