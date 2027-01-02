@@ -37,7 +37,7 @@ It never asks for a yes each time, except before it changes how Fenir is reached
 ## Three ways in
 
 - **In a chat or task** the bot has a tool, `fenir`, with the same list. Commands don't have to be allowed for it.
-- **In a command** that runs outside a box on Fenir's own computer: `fenir admin`, or where Fenir has no such command, as on Windows and from its source, `node <Fenir>/packages/server/src/admin-cli.ts`, where `<Fenir>` is the folder of the program.
+- **In a command** that runs outside a box on Fenir's own computer: `fenir admin`, or where Fenir has no such command, as from its source, `node <Fenir>/packages/server/src/admin-cli.ts`, where `<Fenir>` is the folder of the program.
 
       fenir admin                      what there is
       fenir admin status

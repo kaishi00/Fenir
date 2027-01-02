@@ -61,6 +61,6 @@ if (import.meta.main) {
     ready: "Fenir is ready.",
     to: (to, scanned) => startLink({ at: to, code, ...(scanned ? { key: house.key ?? null, port: house.port ?? null } : {}) }),
     scan: "Or scan this with your phone's camera, or in Fenir's app:",
-    after: [`Set-up code, if you are asked for it: ${code}`, ...(process.platform === "win32" ? [] : ["To see this again: fenir code"])],
+    after: [`Set-up code, if you are asked for it: ${code}`, process.platform === "win32" ? "To see this again, in a new window: fenir code" : "To see this again: fenir code"],
   }, await place(Number(new URL(at).port) || 80)))
 }
