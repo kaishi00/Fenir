@@ -154,7 +154,9 @@ const canTell = `told IS NULL AND NOT EXISTS (SELECT 1 FROM messages WHERE id = 
 export const isSingle = "(g.next = '' AND (SELECT count(*) FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = g.id AND c.parent = g.chat) = 1)"
 /** Whether the bot has read what came of all of them in the answer that started them, and had nothing else to do with it. Then it has said so there. Whoever stopped one knows that. */
 const hasRead = `(next = '' AND EXISTS (SELECT 1 FROM messages WHERE id = g.id AND state = 'done') AND NOT EXISTS (SELECT 1 FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = g.id AND c.parent = g.chat AND t.state <> 'stopped'
-  AND NOT EXISTS (SELECT 1 FROM parts WHERE message = g.id AND name = 'tasks' AND result LIKE '%t-' || substr(t.chat, 1, 8) || ' ' || t.state || ':%It said last, %')))`
+  AND t.seen IS NOT g.id || ' ' || (SELECT max(nr) FROM task_states WHERE chat = t.chat)))`
+/** The bot reads in this answer what came of a task that has ended, as it is now. */
+export const sees = (db: Db, chat: string, answer: string): void => { db.prepare("UPDATE tasks SET seen = ?2 || ' ' || (SELECT max(nr) FROM task_states WHERE chat = ?1) WHERE chat = ?1").run({ 1: chat, 2: answer }) }
 type Apart = NonNullable<Extract<Card, { kind: "then" }>["apart"]>[number]
 /** `wants`: what the bot wanted to do once all have ended, as far as it wasn't asked to do that yet. */
 type Tell = { id: string; chat: string; wants: string; early: number; idle: number }

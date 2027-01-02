@@ -216,6 +216,22 @@ describe("tasks that begin after others", { tags: ["task.order", "task.together"
     assert.deepEqual(await told(), [{ early: false, came: { Second: "done" } }])
   })
 
+  test("a bot that read one, had it go on and ended its answer before that was done, is asked for what came of it then", async (t) => {
+    const { a, ana, chat, does, go, come, rest, told, all } = await setup(t)
+    does({ title: "Shop", goal: "say Two shops" })
+    a.ai.next.push({ name: "note", input: { text: "read" } })
+    await a.send(ana, chat, "Look for it")
+    await until("the task", async () => (await all()).has("Shop"))
+    const task = (await all()).get("Shop")!
+    await come(task)
+    a.ai.next.push({ name: "tasks", input: { code: code(task) } }, { name: "tasks", input: { code: code(task), do: "tell", text: "use note 1 more // say Three shops" } })
+    await go("read")
+    await until("its answer", async () => a.db(ana).prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'model' AND state = 'done'").get(chat) !== undefined)
+    await go("more")
+    await rest(2)
+    assert.deepEqual(await told(), [{ early: false, came: { Shop: "done" } }])
+  })
+
   test("what the bot did once the first ones had ended doesn't come back with the next ones, and one that goes on is told apart from a new one", { tags: ["work.loops"] }, async (t) => {
     const { a, starts, does, go, rest, all } = await setup(t), heard = () => a.ai.asked.at(-1)!.messages.flatMap((m) => (m.from === "person" ? [m.text] : [])).findLast((x) => x.includes("What they said is above"))!
     await starts({ title: "Old one", goal: "use note 1 one // say One" }, { title: "Old two", goal: "use note 1 two // partly Half", then: "Only report the old ones" })

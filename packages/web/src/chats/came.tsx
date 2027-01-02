@@ -45,7 +45,7 @@ export const CameOf = ({ of: m, bot }: { of: OfTask; bot: Bot | undefined }) => 
   {m.card.why === "unsaid" && <Unsaid />}
   {m.text && <Markdown text={m.text} live="" />}
   {m.card.files && <MadeFiles of={m.card.files} />}
-</article> : <article className="reply"><One of={{ task: m.card.task, title: m.card.title, state: m.card.state, why: m.card.why }} came={m} files />
+</article> : <article className="reply"><One of={{ task: m.card.task, title: m.card.title, state: m.card.state, why: m.card.why, ...(m.card.can ? { can: true as const } : {}) }} came={m} files />
   {m.did?.map((d) => d.kind === "approval" && <Approval key={d.id} of={d} bot={bot} chat={m.card.task ?? m.chat} here="task" elsewhere />)}
 </article>
 
