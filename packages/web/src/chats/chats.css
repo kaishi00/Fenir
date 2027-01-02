@@ -212,7 +212,7 @@
 .as-text { margin: 8px 0 0; padding: 10px 14px; overflow: auto; background: var(--raised); border-radius: calc(12px * var(--k)); }
 .unfolded { width: calc(100vw / var(--zoom)); height: calc(100dvh / var(--zoom)); max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--ink); }
 .unfolded[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
-.unfolded form { display: flex; justify-content: flex-end; padding: max(12px, env(safe-area-inset-top)) 16px 8px; }
+.unfolded form { display: flex; justify-content: flex-end; padding: max(12px, env(safe-area-inset-top) / var(--zoom)) 16px 8px; }
 .unfolded-in { overflow: auto; padding: 0 16px 16px; display: grid; place-items: safe center; outline-offset: -2px; }
 .unfolded-in img { max-width: none; }
 .written table { border-collapse: collapse; }
@@ -292,7 +292,7 @@
 .name .button { min-height: 42px; }
 .sure { display: grid; gap: 12px; }
 
-@media (max-width: 760px) {
+:where([data-phone]) {
   .said, .mine-in { max-width: 90%; }
   .hint { display: none; }
   .quiet { min-height: 44px; }
@@ -345,9 +345,9 @@
 .viewer { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: inherit; }
 .viewer[open] { display: flex; flex-direction: column; }
 .viewer::backdrop { background: none; }
-.viewer-top { display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px 20px; }
+.viewer-top { display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top) / var(--zoom)) 14px 10px 20px; }
 .viewer-top .cut { flex: 1; font-weight: 500; }
-.viewer-in { flex: 1; min-height: 0; display: grid; place-items: center; padding: 0 14px calc(18px + env(safe-area-inset-bottom)); cursor: zoom-out; }
+.viewer-in { flex: 1; min-height: 0; display: grid; place-items: center; padding: 0 14px calc(18px + env(safe-area-inset-bottom) / var(--zoom)); cursor: zoom-out; }
 .viewer-in img { max-width: 100%; max-height: 100%; min-height: 0; width: auto; height: auto; object-fit: contain; border-radius: calc(10px * var(--k)); cursor: default; }
 .made .file { width: 100%; max-width: 440px; flex-wrap: wrap; background: var(--raised); }
 .made { width: 100%; }
@@ -359,7 +359,7 @@
 .to-save h2 { margin: 0; font-size: 1rem; font-weight: 600; }
 .to-save p { margin: 8px 0 16px; }
 .viewer-top .version { width: auto; max-width: 45%; height: 36px; padding: 0 10px; font: inherit; font-size: 0.875rem; background: var(--raised-more); }
-.paper { flex: 1; min-height: 0; overflow: auto; width: min(100%, 860px); margin: 0 auto; padding: 8px 24px calc(28px + env(safe-area-inset-bottom)); }
+.paper { --line: 68ch; flex: 1; min-height: 0; overflow: auto; width: min(100%, 860px); margin: 0 auto; padding: 8px 24px calc(28px + env(safe-area-inset-bottom) / var(--zoom)); }
 .paper:focus-visible { outline-offset: -3px; }
 .paper[data-kind="table"], .paper[data-kind="page"] { width: min(100%, 1200px); }
 .paper[data-kind="page"] { display: flex; flex-direction: column; gap: 8px; }
@@ -377,7 +377,7 @@
 .composer .tool .icon { transition: rotate 0.2s cubic-bezier(0.2, 0.9, 0.25, 1); }
 .composer[data-over] .composer-end > .tool .icon { rotate: 90deg; }
 
-@media (max-width: 760px) { .mine-in { max-width: 90%; } .its-files .buttons { flex-basis: 100%; padding-left: 31px; } .its-files .sure .buttons { padding: 0; } }
+:where([data-phone]) { .mine-in { max-width: 90%; } .its-files .buttons { flex-basis: 100%; padding-left: 31px; } .its-files .sure .buttons { padding: 0; } }
 .goes { display: grid; gap: 4px; padding-top: 4px; overflow-wrap: anywhere; }
 .goes b { font-weight: 600; }
 .its-files li { align-items: start; padding: 8px 0; }
@@ -441,7 +441,7 @@
 .older li { display: grid; justify-items: start; gap: 6px; }
 .old-text { max-height: 8.5em; overflow: auto; width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.875rem; }
 .slide[inert] { height: 0; padding-block: 0 !important; overflow: hidden; }
-@media (max-width: 760px) { .faces .pick:has(> i) { min-width: 44px; min-height: 44px; } }
+:where([data-phone]) { .faces .pick:has(> i) { min-width: 44px; min-height: 44px; } }
 @media (forced-colors: active) { .face { forced-color-adjust: none; } .faces i { forced-color-adjust: none; } .input.bare { border: 0; } }
 .suggested { display: grid; gap: 10px; width: 100%; max-width: 62ch; padding: 14px 16px; border-radius: calc(12px * var(--k)); background: var(--raised); overflow-wrap: anywhere; }
 .suggested p > .small { display: block; }
@@ -548,7 +548,7 @@
 .allowed { display: grid; gap: 2px; }
 .allowed li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .status[data-s="attention"] { color: var(--turn-text); }
-@media (max-width: 760px) {
+:where([data-phone]) {
   .side[data-shows="browser"] .side-in { padding: 0 10px 14px; }
   .side[data-shows="browser"] .side-top { min-height: 52px; padding: 0 10px 0 14px; }
   .page-frame { min-height: 0; transition: min-height 0.26s var(--ease, ease); }
@@ -607,7 +607,7 @@
 .task-line p[role="status"] { flex: 1 1 180px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
 .task-line .problem { flex-basis: 100%; }
 .about h3.label { font: inherit; font-size: 0.875rem; font-weight: 600; }
-@media (max-width: 760px) { .top .quiet-button { padding-inline: 8px; } .top:has([data-task]) .top-face { display: none; } .page[data-down] .top:has([data-task]) .its-name { transform: none; } .top button:has(.sign) > .muted { display: none; } }
+:where([data-phone]) { .top .quiet-button { padding-inline: 8px; } .top:has([data-task]) .top-face { display: none; } .page[data-down] .top:has([data-task]) .its-name { transform: none; } .top button:has(.sign) > .muted { display: none; } }
 .goal { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Scheduled tasks and Inbox. */
@@ -663,4 +663,4 @@
 .limits-of-all .icon { flex: none; transition: rotate 0.24s cubic-bezier(0.2, 0.9, 0.25, 1); }
 .limits-of-all[aria-expanded="true"] .icon { rotate: 180deg; }
 .slide > .at-once { display: grid; gap: 10px 14px; padding: 8px 9px; }
-@media (max-width: 760px) { .why .quiet, .more-of .quiet { min-width: 44px; } .to-task { min-height: 44px; } .why { margin-block: -12px; } }
+:where([data-phone]) { .why .quiet, .more-of .quiet { min-width: 44px; } .to-task { min-height: 44px; } .why { margin-block: -12px; } }

@@ -89,7 +89,7 @@ summary::-webkit-details-marker { display: none; }
 .broken { color: var(--broken-text); font-weight: 500; }
 .broken:empty { display: none; }
 
-@media (max-width: 760px) {
+:where([data-phone]) {
   body { font-size: 1rem; }
   .pick, .button { min-height: 44px; }
   .tool { width: 44px; height: 44px; }

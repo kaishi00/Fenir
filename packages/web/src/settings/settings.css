@@ -64,7 +64,7 @@
 .choice { display: flex; flex-wrap: wrap; gap: 2px; }
 .choice .pick { width: auto; min-height: 34px; padding: 0 11px; font-size: 0.875rem; white-space: nowrap; }
 .theme { display: block; width: 100%; min-height: 136px; margin: 10px 0; padding: 12px 14px; resize: vertical; border: 0; border-radius: calc(9px * var(--k)); background: var(--field); font: 0.8125rem/1.6 ui-monospace, "Cascadia Mono", Menlo, monospace; }
-@media (max-width: 760px) { .choice .pick { min-height: 44px; } }
+:where([data-phone]) { .choice .pick { min-height: 44px; } }
 
 .lines { display: grid; gap: 4px; }
 .lines li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 52px; padding: 6px 0; }

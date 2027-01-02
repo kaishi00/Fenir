@@ -58,11 +58,20 @@ export function Diagram({ text }: { text: string }) {
     const d = large.current!
     d.showModal()
     setOpened(true)
-    const { width, height } = windowRoom(), img = d.querySelector("img")!, k = Math.max(1, Math.min((width - 32) / p!.width, (height - 96) / p!.height))
-    img.width = p!.width * k
-    img.height = p!.height * k
+    fill()
     move(d, [{ transform: "scale(.94)", opacity: 0 }, { transform: "none", opacity: 1 }], 220)
   }
+  /** As large as the window has room for. */
+  const fill = () => {
+    const { width, height } = windowRoom(), img = large.current!.querySelector("img")!, k = Math.max(1, Math.min((width - 32) / p!.width, (height - 96) / p!.height))
+    img.width = p!.width * k
+    img.height = p!.height * k
+  }
+  useEffect(() => {
+    if (!opened || !p) return
+    addEventListener("resize", fill)
+    return () => removeEventListener("resize", fill)
+  }, [opened, p])
   if (m === null || (now && !p)) return <Code kind="mermaid" text={text} open={false} />
   return <figure className="diagram" ref={box}>
     {p ? <><button type="button" className="diagram-open" aria-label="Open the diagram large" onClick={open}><img src={p.src} width={p.width} height={p.height} alt="" /></button>

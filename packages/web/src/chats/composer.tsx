@@ -27,7 +27,7 @@ import { app, chatIn, inOrder, messagesIn, modelFor, nameOf, same, waitsFor, wri
 import { Waits } from "./waits.tsx"
 import { allWays, staysOut, useUsual, wayIn, ways, worksIn } from "./ways.ts"
 import { dayOf } from "./when.ts"
-import { rectOf } from "../look/size.ts"
+import { rectOf, size } from "../look/size.ts"
 
 /** What Home remembers while one looks elsewhere. */
 const home = { bot: undefined as string | undefined, fresh: false }
@@ -73,6 +73,8 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
     unread.current = "" // Send says it again
     if (!onPhone() && !touch.matches && !text.current!.closest(".page:not([data-on])") && (place.id === "chat" || place.id === "new")) text.current!.focus({ preventScroll: true })
   }, [where])
+  const words = useStore(size, (s) => s.text)
+  useLayoutEffect(fit, [words])
   // The same box goes along to the next page, and only its size changes.
   useLayoutEffect(() => {
     const now = rectOf(box.current!), was = at.current

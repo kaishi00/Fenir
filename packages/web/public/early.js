@@ -18,12 +18,15 @@ try {
   // English until the app knows better.
 }
 // The same for the sizes. look/size.ts saves them, and fits them to the window in the same way.
+let zoom = 1
 try {
   const { all, text, chat } = JSON.parse(localStorage.getItem("fenir.sized")), root = document.documentElement
-  const zoom = Math.min(all / 100, Math.max(1, innerWidth / (innerWidth <= 760 ? 320 : 761)))
+  zoom = Math.min(all / 100, Math.max(1, innerWidth / 320))
   if (zoom !== 1) { root.style.zoom = zoom; root.style.setProperty("--zoom", zoom) }
   if (text !== 100) root.style.fontSize = `${text}%`
   root.dataset.chat = chat
 } catch {
   // As large as usual.
 }
+document.documentElement.toggleAttribute("data-phone", matchMedia(`(max-width: ${760 * zoom}px)`).matches)
+document.documentElement.toggleAttribute("data-low", matchMedia(`(max-height: ${560 * zoom}px)`).matches)

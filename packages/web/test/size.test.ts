@@ -19,8 +19,8 @@ describe("sizes", { tags: ["app.size"] }, () => {
 
   test("a window never gets more than it has room for, and smaller always fits", () => {
     assert.equal(fitting(150, 2560), 1.5)
-    assert.equal(fitting(300, 1522), 2)
-    assert.equal(fitting(300, 761), 1) // or its page would be narrower than the styles for a computer expect
+    assert.equal(fitting(300, 1280), 3)
+    for (const all of [150, 300]) assert.ok(fitting(all, 761) >= fitting(all, 760)) // a wider window never makes it smaller
     assert.equal(fitting(200, 400), 1.25)
     assert.equal(fitting(100, 300), 1)
     assert.equal(fitting(80, 300), 0.8)
@@ -32,9 +32,9 @@ describe("sizes", { tags: ["app.size"] }, () => {
       const styles = f.endsWith(".css")
       if (!styles && (!/\.tsx?$/.test(f) || asTold.includes(f))) continue
       fs.readFileSync(path.join(src, f), "utf8").split("\n").forEach((line, i) => {
-        if (styles ? /\d(vw|vh|dvw|dvh|svh|lvh)\b(?! \/ var\(--zoom\))/.test(line) : /getBoundingClientRect|\b(innerWidth|innerHeight)\b|\be\.(client|page|screen|movement)[XY]\b/.test(line)) wrong.push(`${f}:${i + 1}`)
+        if (styles ? /(\d(vw|vh|dvw|dvh|svh|lvh)|env\(safe-area[\w-]*\))(?! \/ var\(--zoom\))\b|@media[^{]*(width|height)/.test(line) : /getBoundingClientRect|\b(innerWidth|innerHeight)\b|\be\.(client|page|screen|movement)[XY]\b/.test(line)) wrong.push(`${f}:${i + 1}`)
       })
     }
-    assert.deepEqual(wrong, [], "use rectOf, pointOf and room from look/size.ts, and in a style / var(--zoom)")
+    assert.deepEqual(wrong, [], "use rectOf, pointOf and room from look/size.ts, and in a style / var(--zoom) and [data-phone]")
   })
 })

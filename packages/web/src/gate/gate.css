@@ -25,7 +25,7 @@
 .leaving { position: fixed; z-index: 30; pointer-events: none; }
 .gate.leaving { inset: 0; z-index: 20; }
 
-@media (max-width: 760px) {
+:where([data-phone]) {
   .gate { grid-template-rows: 56px minmax(min-content, 1fr) auto auto; }
   .gate-word { padding: 0 16px; }
   .gate-in { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; padding: 0 20px 28px; }

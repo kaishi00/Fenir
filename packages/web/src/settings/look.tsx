@@ -4,7 +4,7 @@ import { Titled } from "../chats/why.tsx"
 import { change, isLight, look } from "../look/look.ts"
 import { alike, asText, fromText, ownScheme, paint, schemes, type Colors, type Look } from "../look/schemes.ts"
 import { allSizes, resizeTo, size, textSizes, zoomNow } from "../look/size.ts"
-import { useGlide, usePhone } from "../motion.ts"
+import { useGlide } from "../motion.ts"
 import { useStore } from "../store.ts"
 import { choose, languages, number, say, speaking } from "../words.ts"
 import { arrows, Choice, Said } from "./settings.tsx"
@@ -58,7 +58,7 @@ export function LookPage() {
 
 /** How large things are on this device. A list to choose from, since a button would move away from under the pointer with each press. */
 function SizePart() {
-  const now = useStore(size), phone = usePhone(), real = useSyncExternalStore((f) => { addEventListener("resize", f); return () => removeEventListener("resize", f) }, zoomNow)
+  const now = useStore(size), real = useSyncExternalStore((f) => { addEventListener("resize", f); return () => removeEventListener("resize", f) }, zoomNow)
   const percent = (n: number) => number(n / 100, { style: "percent", maximumFractionDigits: 0 })
   const all = say("Everything", "what is made larger or smaller"), text = say("Text", "what is made larger or smaller"), chats = say("Width of chats")
   const one = (name: string, part: "all" | "text", steps: readonly number[], why: string) => <div className="option sized"><Titled name={name}>{why}</Titled>
@@ -68,8 +68,8 @@ function SizePart() {
     {one(all, "all", allSizes, say("Words, pictures, buttons and the space between them. Your browser’s own zoom still works, on top of this."))}
     {real * 100 < now.all - 0.5 && <p className="small muted" role="status">{say("This window has room for {size}. A wider one gets all of it.", { size: percent(real * 100) })}</p>}
     {one(text, "text", textSizes, say("Only the words, everywhere in Fenir. Everything around them stays as large as it is."))}
-    {!phone && <div className="option sized"><Titled name={chats}>{say("With “Like the window”, a chat gets wider with its window until lines would be hard to read. “Full” uses all the room there is.")}</Titled>
-      <Choice label={chats} all={[["narrow", say("Narrow", "how wide a chat is")], ["room", say("Like the window", "how wide a chat is")], ["full", say("Full", "how wide a chat is")]]} chosen={now.chat} onChoose={(chat) => resizeTo({ chat })} /></div>}
+    <div className="option sized"><Titled name={chats}>{say("With “Like the window”, a chat gets wider with its window until lines would be hard to read. “Full” uses all the room there is.")}</Titled>
+      <Choice label={chats} all={[["narrow", say("Narrow", "how wide a chat is")], ["room", say("Like the window", "how wide a chat is")], ["full", say("Full", "how wide a chat is")]]} chosen={now.chat} onChoose={(chat) => resizeTo({ chat })} /></div>
   </section>
 }
 

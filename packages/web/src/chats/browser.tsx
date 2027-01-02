@@ -88,7 +88,7 @@ function Page({ of: p, mine, act, seen, input, name }: { of: BrowserPicture; min
     const f = frame.current!, by = Math.max(1, Math.min(5, n.by)), h = image.current!.offsetHeight
     return { by, x: Math.min(0, Math.max(f.clientWidth * (1 - by), n.x)), y: Math.min(0, Math.max(Math.min(0, f.clientHeight - h * by), n.y)) }
   }
-  const wheel = (x: number, y: number, by: number) => { const at = place(x, y), { p, mine, act } = latest.current; if (mine && at && Math.round(by)) act({ do: "wheel", ...at, by: Math.max(-10_000, Math.min(10_000, Math.round(by * p.width / rectOf(image.current!).width))) }) }
+  const wheel = (x: number, y: number, by: number) => { const at = place(x, y), { p, mine, act } = latest.current, far = Math.round(by * p.width / rectOf(image.current!).width); if (mine && at && far) act({ do: "wheel", ...at, by: Math.max(-10_000, Math.min(10_000, far)) }) }
   // React listens to a wheel without being able to keep the page around it still.
   useEffect(() => {
     const f = frame.current!, on = (e: WheelEvent) => { if (!latest.current.mine) return; e.preventDefault(); const { x, y } = pointOf(e); wheel(x, y, (e.deltaMode ? e.deltaY * 32 : e.deltaY) / zoomNow()) }
