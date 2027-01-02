@@ -229,7 +229,10 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
     }, 100).unref()
   })
   const app = o.web === undefined ? undefined : files(o.web)
-  const away = openAway(server, people, (w) => { far.emit("connection", w) }, () => updates.tell("away"), { port: () => (web.address() as AddressInfo | null)?.port, ...o.away })
+  /** Requests that came without HTTPS and are still open. */
+  const plain = new Set<http.ServerResponse>()
+  const away = openAway(server, people, (w) => { far.emit("connection", w) }, () => { if (away.https().only) for (const res of plain) res.destroy(); updates.tell("away") }, { port: () => (web.address() as AddressInfo | null)?.port, ...o.away })
+  /** Only what adds HTTPS can say that it did, here or on another computer of the home. A browser never sends this by itself, and who adds it by hand gives away nothing but their own connection, and still has to sign in. */
   const overHttps = (req: http.IncomingMessage) => req.headers["x-forwarded-proto"] === "https"
   const itself = o.itself ?? ((req: http.IncomingMessage) => isLoopback(req.socket.remoteAddress ?? ""))
 
@@ -289,6 +292,8 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   /** Says no to a browser without HTTPS, if the owner wants that. This computer itself always gets in, and so does an app, whose way is encrypted. */
   function without(req: http.IncomingMessage, res: http.ServerResponse): boolean {
     if (req.socket instanceof Wire || overHttps(req) || (itself(req) && req.headers["x-forwarded-proto"] === undefined)) return false
+    plain.add(res)
+    res.on("close", () => plain.delete(res))
     const { only, at } = away.https()
     if (!only || req.url === "/v1/house") return false // an app finds its encrypted way with that, and it says nothing else
     const to = req.url?.startsWith("/") ? req.url : "/", page = !/^\/v1(\/|$)/.test(to), why = words.inTheirs(req.headers["accept-language"], "This Fenir opens only over HTTPS. Use its address that starts with https://, or Fenir's app.")

@@ -59,6 +59,9 @@ describe("at home", { tags: ["home.open"] }, () => {
     for (const ip of ["8.8.8.8", "8.8.8.21", "::ffff:8.8.8.21", "100.64.0.7", "2a01:4f8:1:2::9", "2a01:4f8:1:3::9", "", "fenir"]) assert.equal(fromHome(ip, rented), false, ip)
     const home = { eth0: [v4("192.168.1.20"), v6("2a01:4f8:1:2::1")] }
     for (const [ip, is] of [["2a01:4f8:1:2::9", true], ["2a01:4f8:1:3::9", false]] as const) assert.equal(fromHome(ip, home), is, ip)
+    // Rented with IPv6 alone, whatever networks it has inside itself. What only a home's network has still counts.
+    const alone = { lo: [v4("127.0.0.1", 8)], eth0: [v6("2a01:4f8:1:2::1")], docker0: [v4("172.17.0.1", 16)] }
+    for (const [ip, is] of [["2a01:4f8:1:2::9", false], ["fd00::5", true]] as const) assert.equal(fromHome(ip, alone), is, ip)
     // A provider's shared network isn't the home either.
     assert.equal(fromHome("100.64.0.7", { wwan0: [v4("100.64.0.9")] }), false)
   })
@@ -98,6 +101,19 @@ describe("only over HTTPS", { tags: ["home.https"] }, () => {
     here(false)
     assert.equal((await ask(ana, "GET", "/v1/me")).status, 200)
     assert.equal((await s.ok(ana, "GET", "/v1/away")).onlyHttps, false)
+  })
+
+  test("what was open without HTTPS ends when it is turned on, and the rest goes on", async (t) => {
+    const { ana, ask, only } = await setting(t)
+    const plain = await ask(ana, "GET", "/v1/updates"), safe = await ask(ana, "GET", "/v1/updates", far)
+    assert.deepEqual([plain.status, safe.status], [200, 200])
+    const ended = (async () => { for await (const _ of plain.body!); })().then(() => true, () => true)
+    await only(ana, true, far)
+    assert.equal(await ended, true)
+    const heard = safe.body!.getReader()
+    let said = ""
+    while (!said.includes('"away"')) { const { value, done } = await heard.read(); assert.equal(done, false); said += Buffer.from(value!).toString() }
+    await heard.cancel()
   })
 
   test("a page without HTTPS leads to the owner's address that has it", async (t) => {
