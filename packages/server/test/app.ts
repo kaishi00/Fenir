@@ -38,7 +38,7 @@ export async function app(t: TestContext, o: { small?: number; hearing?: NonNull
   async function start(): Promise<void> {
     server = openServer(dir)
     people = openPeople(server)
-    web = serve(server, { people, standin: ai, ...o, tools: (own, long, approvals, tasks) => [...(o.memory ? asked(own) : []), ...(typeof o.tools === "function" ? o.tools(long, approvals, own, tasks) : o.tools ?? []), ...(o.tasks && !o.memory ? own.filter((x) => x.name === "start_task" || x.name === "tasks") : [])] })
+    web = serve(server, { people, standin: ai, hidden: () => false, ...o, tools: (own, long, approvals, tasks) => [...(o.memory ? asked(own) : []), ...(typeof o.tools === "function" ? o.tools(long, approvals, own, tasks) : o.tools ?? []), ...(o.tasks && !o.memory ? own.filter((x) => x.name === "start_task" || x.name === "tasks") : [])] })
     web.listen(0, "127.0.0.1")
     await once(web, "listening")
     base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`

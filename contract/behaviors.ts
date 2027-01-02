@@ -604,6 +604,11 @@ export const behaviors: Record<string, Behavior> = {
     open: "Tested with a second Fenir on the same computer. A real Mac and a real PC were tried by hand on an earlier state, and aren't among the checks yet.",
     real: ["Mac", "Windows"],
   },
+  "computers.near": {
+    promise: "From a computer of their own, a member's or guest's bot can reach a device in that computer's network that its person allowed, by name and from that computer alone. Fenir's own computer stays closed.",
+    open: "Not seen on a real home network yet.",
+    real: ["Linux", "Mac", "Windows"],
+  },
   "computers.files": {
     promise: "What a task works on goes along to such a computer, and what the command changed there comes back. Nothing that changed here meanwhile is overwritten. Files that the person listed for the repository, such as .env, go there too.",
   },

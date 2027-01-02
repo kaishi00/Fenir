@@ -2,40 +2,13 @@
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
-import { describe, test, type TestContext } from "node:test"
-import { openAsks } from "../../runner/src/asks.ts"
-import { openCode } from "../../runner/src/code.ts"
-import { openJobs } from "../../runner/src/jobs.ts"
-import { runLoop } from "../../runner/src/loop.ts"
-import { openRecords } from "../../runner/src/records.ts"
-import { homeFolder, until, windows } from "../../runner/test/helpers.ts"
+import { describe, test } from "node:test"
+import { until, windows } from "../../runner/test/helpers.ts"
 import { app } from "./app.ts"
-import { g, home, write } from "./coding.ts"
+import { connected, g, home, other, write } from "./coding.ts"
 
 const skip = windows && "its commands are for a Unix shell"
 const run = (command: string, machine?: string, more: object = {}) => ({ name: "run", input: { command, ...(machine ? { machine } : {}), ...more } })
-
-/** Another computer of Ana's, as it is after `pair` and `run` there. */
-async function other(t: TestContext, h: Awaited<ReturnType<typeof home>>, name: string | undefined = "Studio") {
-  const { code } = await h.a.ok(h.ana, "POST", "/v1/runners/code", name === undefined ? undefined : { name })
-  const r = await fetch(`${h.a.base}/v1/pair`, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify({ code, name: "studio.local", platform: process.platform }) }), { runner, secret } = await r.json() as { runner: string; secret: string }
-  const at = homeFolder(t), records = openRecords(path.join(at, "records")), kept: string[] = []
-  let stop: (() => Promise<void>) | undefined
-  const c = {
-    /** Versions that had no place to go back to, when files come there the next time. */
-    kept, runner, at, work: (task: string) => path.join(at, "jobs", h.ana.space, task, "work"),
-    on(): void {
-      const closing = new AbortController(), work = openCode({ dir: at }), asks = openAsks({ address: h.a.base, secret, can: { code: async (space, what, how) => ((what as { do: string }).do === "lay" && kept.length ? { late: true, kept: kept.splice(0) } : work.doing(space, what, how)), jobs: openJobs({ dir: at, records, desks: work.desks, clear: work.clear }).doing } })
-      const loop = runLoop({ address: h.a.base, secret, records, closing: closing.signal, log: () => {} }).catch(() => {}) // it ends when the computer is removed
-      stop = async () => { stop = undefined; closing.abort(); await asks.close(); await work.close(); await loop }
-    },
-    off: async () => { await stop?.() },
-  }
-  t.after(c.off)
-  c.on()
-  return c
-}
-const connected = (h: Awaited<ReturnType<typeof home>>, runner: string) => until("the other computer", async () => (await h.a.ok(h.ana, "GET", "/v1/runners")).runners.find((r: { id: string }) => r.id === runner)?.connection === "connected")
 
 test("another computer belongs to the person who added it, until they remove it", { tags: ["computers.pair"] }, async (t) => {
   const a = await app(t), ana = a.person("Ana", "owner"), ben = a.person("Ben", "member")

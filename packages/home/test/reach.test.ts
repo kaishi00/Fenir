@@ -4,7 +4,7 @@ import http from "node:http"
 import net, { type AddressInfo } from "node:net"
 import os from "node:os"
 import { test, type TestContext } from "node:test"
-import { openReach, type Fenir, type Reach } from "../src/reach.ts"
+import { fenirHere, hidden, isFenirs, openReach, type Fenir, type Reach } from "../src/reach.ts"
 import { openWayOut } from "../src/way-out.ts"
 
 const tags = ["browser.box"]
@@ -100,4 +100,17 @@ test("when it is closed again, what is open ends at once, and what is still allo
   await set(closed)
   await over
   assert.equal((await get(`http://127.0.0.1:${other}/`)).status, 403)
+})
+
+test("where Fenir is goes by every address that its computer has, and two computers with the same one for their containers are still two", { tags }, () => {
+  const some = { ...interfaces(), lo: [{ ...eth("127.0.0.1"), internal: true }], docker0: [eth("172.17.0.1")], "br-0123456789ab": [eth("172.18.0.1")], "br-lan": [eth("192.168.2.1")], vmbr0: [eth("10.0.0.2")], "vEthernet (External)": [eth("192.168.3.1")], "vEthernet (Default Switch)": [eth("172.20.0.1")] }
+  const at = fenirHere(8420, ["fenir.home", "192.168.1.5:9000", "[fd00::5]:9000"], some)
+  assert.deepEqual(at.addresses, ["192.168.1.10", "2a02:8109:1234::10", "fe80::10%eth0", "100.90.1.2", "172.17.0.1", "172.18.0.1", "192.168.2.1", "10.0.0.2", "192.168.3.1", "172.20.0.1", "192.168.1.5", "fd00::5"])
+  assert.equal(isFenirs(at, "https://fenir.home", some), true)
+  assert.equal(isFenirs(at, "https://fenir.home", { lo: some.lo, docker0: some.docker0, eth0: [eth("192.168.1.11")] }), false)
+  assert.deepEqual([["/.dockerenv"], ["/run/.containerenv"], []].map((files) => hidden((f) => files.includes(f), {})), [true, true, false])
+  assert.deepEqual([hidden(() => false, { KUBERNETES_SERVICE_HOST: "10.0.0.1" }), hidden(() => false, { container: "lxc" })], [true, false])
+  assert.equal(isFenirs(at, undefined, { wlan0: [eth("100.90.1.2")] }), true)
+  // Without a network it has no address, and only a runner beside it reaches it.
+  for (const door of ["http://127.0.0.1:8420", "http://localhost:8420", "http://[::1]:8420"]) assert.equal(isFenirs({ port: 8420, doors: [], addresses: [] }, door, { lo: some.lo }), true, door)
 })
