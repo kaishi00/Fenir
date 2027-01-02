@@ -12,6 +12,8 @@ export class Failed extends Error {
   out: string
   constructor(said: string, code: number, out = "") { super(said || `It ended with ${code}`); this.said = said; this.code = code; this.out = out }
 }
+/** The program isn't on this computer. */
+export class Missing extends CantDo {}
 /** Addresses can carry a password. */
 export const withoutSecrets = (text: string) => text.replace(/(\w+:\/\/)[^\s/@]+@/g, "$1")
 
@@ -44,7 +46,7 @@ function start(file: string, args: string[], o: How): Promise<string> {
     if (o.to) passed = (async () => { for await (const d of child.stdout) await o.to!(d as Buffer) })().then(() => undefined, (e: unknown) => { end(); return e })
     else child.stdout.on("data", (d: Buffer) => { if ((size += d.length) <= most || (o.cut !== undefined && size - d.length < most)) out.push(d); if (size > most) end() })
     child.stderr.on("data", (d) => { idle?.refresh(); err = (err + d).slice(-4000) })
-    child.on("error", (e) => fail((e as NodeJS.ErrnoException).code === "ENOENT" ? new CantDo(`${file === "git" ? "Git" : `The program ${file}`} isn't installed on this computer`) : e))
+    child.on("error", (e) => fail((e as NodeJS.ErrnoException).code === "ENOENT" ? new Missing(`${file === "git" ? "Git" : `The program ${file}`} isn't installed on this computer`) : e))
     child.on("close", () => { clearTimeout(idle); signal.removeEventListener("abort", gone) })
     child.on("close", (code) => void passed.then((e) => (e !== undefined ? fail(e) : code === 0 || (o.cut !== undefined && size > most) ? done(Buffer.concat(out).toString("utf8")) : fail(size > most ? new CantDo("It is too large to show") : new Failed(withoutSecrets(withoutProgress(err)), code ?? -1, Buffer.concat(out).toString("utf8"))))))
   })
