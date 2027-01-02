@@ -84,6 +84,9 @@ export function siteOf(x: unknown): string {
   return name
 }
 
+/** What a yes to a command is for beside its text: the computer it runs on and what it reaches. So no command that only reads like another question counts as that. */
+export const targetOf = ({ hosts, web, runner }: { hosts: string[]; web?: true; runner?: string | undefined }): string | undefined => (hosts.length || web || runner !== undefined ? JSON.stringify({ ...(runner === undefined ? {} : { runner }), hosts: [...hosts].sort(), web: web === true }) : undefined)
+
 /** What its person allows the bots whose rights count in a chat now, see `whoseRights`. `doer`: in work that this chat's bot hands to that one. This is the one place that says so. */
 export const levelsIn = (server: Server, chats: Chats, own: Own) => (a: Access, chat: string, doer?: string): Level[] => whoseRights(chats.open(a), chat, "commands", doer).map((bot) => levelFor(server, own, a, chats.bot(a, bot).commands))
 /** What all of them may. */
@@ -280,10 +283,10 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
         const later: Later = { part, what: x, command, ...(boxed ? { boxed } : {}) }, open = wants.filter((h) => !own.includes(h) && !approvals.allowed(a, chat, "site", h))
         x.asked = open
         const may: Question["may"] = ["once", "chat", "always"], giver = worksFor(db, chat)?.giver, whose = giver ? `For ${chats.bot(a, giver).name}, ${bot.name}` : bot.name // "always" is for these two then
-        const all = [...wants, ...(x.web ? ["any public site"] : [])].join(", ")
+        const all = [...wants, ...(x.web ? ["any public site"] : [])].join(", "), target = targetOf({ ...to, runner: computer?.id })
         const q: Question | undefined = there ? (level === "trusted" ? undefined : { of: "machine", value: there.at.name, title: `${whose} wants to run a command on ${there.at.name}.`, may, later })
-          : mustAsk(a, chat) && computer ? { of: "command", value: onComputer(command, computer.name, all), title: `${whose} wants to run a command on ${computer.name}${all ? ` that reaches ${all}` : ""}.`, may, later }
-          : mustAsk(a, chat) ? { of: "command", value: all ? `${command}\n\nIt reaches ${all}.` : command, title: `${whose} wants to run a command on Fenir’s computer${all ? ` that reaches ${all}` : ""}.`, may, later }
+          : mustAsk(a, chat) && computer ? { of: "command", value: onComputer(command, computer.name, all), target, title: `${whose} wants to run a command on ${computer.name}${all ? ` that reaches ${all}` : ""}.`, may, later }
+          : mustAsk(a, chat) ? { of: "command", value: all ? `${command}\n\nIt reaches ${all}.` : command, target, title: `${whose} wants to run a command on Fenir’s computer${all ? ` that reaches ${all}` : ""}.`, may, later }
           : open.length ? { of: "site", value: open.join(" "), title: `${whose} wants to run a command that reaches ${open.length === 1 ? open[0] : `${open.length} sites`}${x.web ? " and can reach any public site" : ""}.`, may, later } : undefined
         id = x.id
         const begin = (said: Said) => { if (yes(said)) { start(a, chat, message, part, x, q?.of === "command" || q?.of === "machine"); chats.saved(a.space) } }

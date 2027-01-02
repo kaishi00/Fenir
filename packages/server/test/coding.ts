@@ -26,9 +26,11 @@ export async function home(t: TestContext, o: { level?: Bot["commands"]; role?: 
   pairing.local(ana.person, "home", process.platform, kind)
   const at = homeFolder(t), dir = path.join(homeFolder(t), "kitchen"), { ask } = a.ai
   a.db(ana).prepare("UPDATE bots SET commands = ?").run(level)
+  /** So often it says that what comes back has to wait, since its files change just then. */
+  const late = { times: 0 }
   let stop = async () => {}
   function runs(): void {
-    const closing = new AbortController(), code = openCode({ dir: at, shared: role !== "owner" && !o.folders }), records = openRecords(path.join(at, "records")), asks = openAsks({ address: a.base, secret, can: { code: code.doing, jobs: openJobs({ dir: at, records, clear: code.clear }).doing } })
+    const closing = new AbortController(), code = openCode({ dir: at, shared: role !== "owner" && !o.folders }), records = openRecords(path.join(at, "records")), asks = openAsks({ address: a.base, secret, can: { code: async (space, what, how) => ((what as { do: string }).do === "take" && late.times > 0 ? (late.times--, { late: true }) : code.doing(space, what, how)), jobs: openJobs({ dir: at, records, clear: code.clear }).doing } })
     const loop = runLoop({ address: a.base, secret, records, closing: closing.signal, log: () => {} })
     stop = async () => { closing.abort(); await asks.close(); await code.close(); await loop }
   }
@@ -64,6 +66,7 @@ export async function home(t: TestContext, o: { level?: Bot["commands"]; role?: 
     changes: async (task: string): Promise<Changes> => (await a.ok(ana, "GET", `/v1/tasks/${task}/changes`)).changes,
     hand: async (task: string, how: string, now: string | null) => a.call(ana, "POST", `/v1/tasks/${task}/changes`, { how, now }),
     work: (task: string) => path.join(at, "jobs", ana.space, task, "work"),
+    late,
     /** Fenir's own computer goes away. */
     async off() { await stop() },
     on() { runs() },

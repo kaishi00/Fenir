@@ -72,7 +72,7 @@ describe("a second computer", { skip }, () => {
     await h.a.send(h.ana, h.chat, "Go on")
     assert.match((await h.a.answered(h.ana, h.chat)).text, /one/)
     assert.equal((await h.cards("approval", h.chat)).length, 1, "it was allowed for good")
-    for (const [command, machine] of [["echo two", "Studio"], ["echo one", undefined]] as const) {
+    for (const [command, machine] of [["echo two", "Studio"], ["echo one", undefined], ["echo one\n\nOn Studio.", undefined]] as const) {
       h.a.ai.next.push(run(command, machine))
       await h.a.send(h.ana, h.chat, "Go on")
       await h.say(await h.open(h.chat), "declined")
@@ -150,8 +150,9 @@ describe("a task's command on a second computer", { skip }, () => {
     fs.writeFileSync(path.join(c.work(task), "go"), "")
     await until("its end", async () => (await card())!.state === "ended")
     // Each time it is waited for, that takes a minute.
-    for (let n = 0; n < 16; n++) { ahead += 61_000; await new Promise((f) => setTimeout(f, 250)) }
-    await until("what it waits for", async () => /didn't get through so far/.test((await card())!.why ?? ""))
+    const says = async () => /didn't get through so far/.test((await card())!.why ?? "")
+    for (let n = 0; n < 150 && !await says(); n++) { ahead += 61_000; await new Promise((f) => setTimeout(f, 250)) }
+    assert.ok(await says())
     assert.ok(!fs.existsSync(path.join(h.work(task), "out.txt")))
     h.on()
     for (let n = 0; n < 100 && !fs.existsSync(path.join(h.work(task), "out.txt")); n++) { ahead += 10_000; await new Promise((f) => setTimeout(f, 250)) }
@@ -207,6 +208,49 @@ describe("a task's command on a second computer", { skip }, () => {
     assert.deepEqual((await h.changes(task)).files.map((f) => f.path), ["out.txt"])
     assert.deepEqual(fs.readdirSync(path.dirname(c.work(task))).filter((x) => x.startsWith("listed")), [], "nothing is left beside the copy")
     assert.equal(JSON.stringify(h.a.db(h.ana).prepare("SELECT * FROM trips").all()).includes("KEY="), false)
+  })
+
+  test("begins with what is here when it gets there, not when it was asked for", { tags: ["computers.files", "computers.away"], timeout: 60_000 }, async (t) => {
+    const h = await home(t), c = await other(t, h)
+    await h.add()
+    await connected(h, c.runner)
+    await c.off()
+    const task = await h.task(run("cat tea.txt", "Studio"))
+    await until("the command", async () => (await h.cards("command", task)).length === 1)
+    fs.writeFileSync(path.join(h.work(task), "tea.txt"), "newer\n")
+    c.on()
+    await h.ended(task)
+    assert.match(h.results(task)[0]!, /exit 0\n<outside>\nnewer/)
+  })
+
+  test("keeps what another one changed there that ends while its files have to wait", { tags: ["computers.files"], timeout: 60_000 }, async (t) => {
+    const h = await home(t), c = await other(t, h)
+    await h.add()
+    await connected(h, c.runner)
+    const task = await h.task(run("echo first > first.txt; while [ ! -f go ]; do sleep 0.05; done; rm go; echo last >> first.txt", "Studio"))
+    await until("it to run there", () => fs.existsSync(path.join(c.work(task), "first.txt")))
+    h.late.times = 3
+    await h.more(task, run("cat first.txt", "Studio"))
+    await until("the wait", () => h.late.times < 3)
+    fs.writeFileSync(path.join(c.work(task), "go"), "")
+    await h.ended(task)
+    assert.equal(h.late.times, 0)
+    assert.ok(h.results(task).some((x) => /exit 0\n<outside>\nfirst\nlast/.test(x)), h.results(task).join("\n---\n"))
+    await until("it here", () => fs.existsSync(path.join(h.work(task), "first.txt")) && fs.readFileSync(path.join(h.work(task), "first.txt"), "utf8") === "first\nlast\n")
+  })
+
+  test("brings nothing back any more once that was stopped", { tags: ["computers.files", "computers.away"], timeout: 60_000 }, async (t) => {
+    const h = await home(t), c = await other(t, h)
+    await h.add()
+    await connected(h, c.runner)
+    h.late.times = 1000
+    const task = await h.task(run("echo built > out.txt", "Studio")), card = async () => (await h.cards("command", task))[0]
+    await until("the wait", () => h.late.times < 1000)
+    await h.a.ok(h.ana, "POST", `/v1/chats/${task}/commands/${(await card())!.id}/stop`, {})
+    h.late.times = 0
+    await h.ended(task)
+    assert.match(h.results(task)[0]!, /^This was stopped while what it changed in files was on its way back\. What of it is not in your copy is still on that computer\./)
+    assert.ok(!fs.existsSync(path.join(h.work(task), "out.txt")) && fs.existsSync(path.join(c.work(task), "out.txt")))
   })
 
   test("doesn't write over what was changed in the same places here meanwhile", { tags: ["computers.files"], timeout: 60_000 }, async (t) => {

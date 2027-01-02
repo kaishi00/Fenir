@@ -8,7 +8,7 @@ import { Refused, type Commands } from "./commands.ts"
 import type { Pairing } from "./pairing.ts"
 import { NotFound, transaction, type Access, type Server } from "./storage.ts"
 
-/** What a yes to a command there is for: exactly this one, on that computer. */
+/** What the person reads when they are asked about a command there. What their yes counts for is in `target` too, see `targetOf`. */
 export const onComputer = (command: string, name: string, reaches = ""): string => `${command}\n\nOn ${name}${reaches ? `, it reaches ${reaches}` : ""}.`
 export type Computer = { id: string; name: string; platform: string }
 
@@ -39,7 +39,7 @@ export function openComputers(server: Server, chats: Chats, commands: Pick<Comma
       commands.removeRunner(id) // or it is refused: Fenir's own can't be
       if (!x) throw new NotFound()
       const db = chats.open(a)
-      transaction(db, () => approvals.forgetAt(db, x.name))
+      transaction(db, () => approvals.forgetAt(db, x.id))
       o.changed(a.person)
       chats.saved(a.space)
     },

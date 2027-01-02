@@ -254,7 +254,7 @@ A Mac or a PC that someone in the household pairs, for work that Fenir's own com
 ### Rules
 
 - **Everyone can pair their own,** and only their own bots use it. Nobody else hears of it, and a member's or guest's bots stay in the box there too.
-- **The bot's setting counts there as it does here.** With "Ask first" it asks about each command, with the computer's name. "Always" is for exactly this command there and what it reaches, and ends when the computer is removed.
+- **The bot's setting counts there as it does here.** With "Ask first" it asks about each command, with the computer's name. "Always" is for exactly this command, on this computer, with what it reaches. As on Fenir's own computer it counts in all of the bot's chats, and it ends when the computer is removed.
 - **A name is one computer's.** Two computers or machines of one person never have the same.
 - **A command for a computer that is away waits** and says so. It starts once, when that computer is back.
 - **A task's work goes along by Git:** its commits and what isn't committed yet. What Git ignores stays where it is, and the bot is told.
@@ -262,6 +262,8 @@ A Mac or a PC that someone in the household pairs, for work that Fenir's own com
 - **What changed there comes back into the task's copy.** A file whose same places changed here meanwhile isn't overwritten. The other version comes along as a commit in the task's copy. The bot is told which files and how to see them, and the next command there has what is here.
 - **Several commands of a task can run there at once,** such as an app and the tests that try it. They share their files there. What the others changed comes here before a new one begins, and only files that differ change under them.
 - **What can pass ends no trip,** such as a lost connection to either computer, or another command that keeps changing the same files. Fenir tries again, later each time and at most a minute apart, and says what it waits for. The person or the bot can stop it.
+- **Nothing that something writes meanwhile is lost,** here or there. Each file is taken away, looked at once more and replaced. If it was changed just then it stays, and the rest waits.
+- **A command begins with the newest state of the task's copy,** the one when its files go there and not when it was asked for.
 - **A trip goes on after a restart of Fenir** from the step it had reached. The command itself is started once, as everywhere.
 - **Fenir there reaches the server only over https.** The page asks for that address if it was opened without encryption.
 

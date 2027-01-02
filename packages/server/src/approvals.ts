@@ -14,13 +14,14 @@ import type { Tasks } from "./tasks.ts"
 
 type Shown = Extract<Did, { kind: "approval" }>
 /** `value`: exactly what it is for, never a pattern. Several sites have a space between them, and each is allowed by itself. `title`: what the person reads. `may`: which kinds of yes there are, besides no. */
-export type Question = { of: Shown["of"]; value: string; title: string; may: Shown["may"]; later?: Later }
+/** `target`: what a yes is for beside `value`, see `targetOf` in command-tool.ts. */
+export type Question = { of: Shown["of"]; value: string; target?: string | undefined; title: string; may: Shown["may"]; later?: Later }
 /** `part`: the call in the answer that asked. `what`: all that is needed to do it without that answer. `command`: what the person is shown of it, and `boxed`: whether it can change nothing but its own folder. */
 export type Later = { part: number; what: object; command: string; boxed?: true }
 export type Said = Shown["may"][number] | "declined" | "withdrawn"
 /** Why everything ends when the server does. What waits for the person then isn't taken back. */
 export const closing = new Error("The server stops")
-export type Row = { id: string; message: string; chat: string; bot: string; of: Shown["of"]; value: string; title: string; may: string; answer: Said | null; part: number | null; later: string | null; goes: number }
+export type Row = { id: string; message: string; chat: string; bot: string; of: Shown["of"]; value: string; target: string | null; title: string; may: string; answer: Said | null; part: number | null; later: string | null; goes: number }
 
 const rows = "SELECT x.*, m.chat, c.bot FROM approvals x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat"
 
@@ -62,18 +63,18 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
   chats.showsDid("approval", (a, id) => { const r = find(chats.open(a), id); return r && shown(a, r) })
 
   /** Looked up each time, so that taking it back counts at once. */
-  function allowed(a: Access, chat: string, of: Shown["of"], value: string): "chat" | "always" | undefined {
-    const [first, ...rest] = each(of, value).map((v) => one(a, chat, of, v))
+  function allowed(a: Access, chat: string, of: Shown["of"], value: string, target?: string | null): "chat" | "always" | undefined {
+    const [first, ...rest] = each(of, value).map((v) => one(a, chat, of, v, target ?? null))
     return rest.reduce((all, x) => (all && x ? (x === "chat" ? x : all) : undefined), first)
   }
-  function one(a: Access, chat: string, of: Shown["of"], value: string): "chat" | "always" | undefined {
-    const db = chats.open(a), has = db.prepare("SELECT 1 FROM allowed WHERE bot = ? AND of = ? AND value = ? AND chat IS ? AND giver IS ?"), { bot: own, giver = null } = worksFor(db, chat) ?? {}
-    if (own && giver && has.get(own, of, value, null, giver)) return "always"
+  function one(a: Access, chat: string, of: Shown["of"], value: string, target: string | null): "chat" | "always" | undefined {
+    const db = chats.open(a), has = db.prepare("SELECT 1 FROM allowed WHERE bot = ? AND of = ? AND value = ? AND target IS ? AND chat IS ? AND giver IS ?"), { bot: own, giver = null } = worksFor(db, chat) ?? {}
+    if (own && giver && has.get(own, of, value, target, null, giver)) return "always"
     if (of === "browser") return own && whoseRights(db, chat, of).length === 1 ? "always" : undefined
     // For work that another bot handed over, each of the two that would have to ask needs its own, unless the person said it for both.
     const needs = whoseRights(db, chat, "commands").filter((bot) => { const now = level(a, chats.bot(a, bot).commands); return of === "command" ? now === "ask" : of === "site" ? now === "contained" : bot === own })
-    if (own && (needs.length ? needs : [own]).every((bot) => has.get(bot, of, value, null, null))) return "always"
-    return own && has.get(own, of, value, chat, null) ? "chat" : undefined
+    if (own && (needs.length ? needs : [own]).every((bot) => has.get(bot, of, value, target, null, null))) return "always"
+    return own && has.get(own, of, value, target, chat, null) ? "chat" : undefined
   }
 
   /** What it may do is part of what the apps show of a bot. */
@@ -87,7 +88,7 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     db.prepare("UPDATE approvals SET answer = ?, at = ? WHERE id = ?").run(said, now(), id)
     if (said === "chat" || said === "always") {
       const giver = said === "always" ? giverOf(db, r).giver ?? null : null
-      for (const v of each(r.of, r.value)) db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, title, at, giver) VALUES (?, ?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, v, r.title, now(), giver)
+      for (const v of each(r.of, r.value)) db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, target, title, at, giver) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, v, r.target, r.title, now(), giver)
       news(db, r.bot)
     }
     unread(db, r.message, false, now())
@@ -108,13 +109,13 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     done()
     // Nobody has to say the same again in the bot's other chats.
     if (said !== "always") return
-    for (const other of open(db)) if (other.bot === it.bot && other.of === it.of && allowed(a, other.chat, other.of, other.value) === "always") settle(a, other.id, "always")
+    for (const other of open(db)) if (other.bot === it.bot && other.of === it.of && allowed(a, other.chat, other.of, other.value, other.target) === "always") settle(a, other.id, "always")
   }
 
   const open = (db: Db) => db.prepare(`${rows} WHERE x.answer IS NULL`).all() as Row[]
   /** In a transaction. */
   function put(db: Db, chat: string, message: string, id: string, q: Question): void {
-    db.prepare("INSERT INTO approvals (id, message, of, value, title, may, part, later) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, message, q.of, q.value, q.title, JSON.stringify(q.may), q.later?.part ?? null, q.later ? JSON.stringify(q.later) : null)
+    db.prepare("INSERT INTO approvals (id, message, of, value, target, title, may, part, later) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, message, q.of, q.value, q.target ?? null, q.title, JSON.stringify(q.may), q.later?.part ?? null, q.later ? JSON.stringify(q.later) : null)
     addDid(db, message, { kind: "approval", id })
     touch(db, chat)
     unread(db, message, true, now())
@@ -126,7 +127,7 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     late: (of: Shown["of"], f: (a: Access, db: Db, r: Row, said: Said) => (() => void) | undefined): void => { late.set(of, f) },
     /** Waits for the person, without an end unless `mostMs` says so. `waits` hears when that begins, and when it is over. */
     async ask(a: Access, chat: string, message: string, q: Question, signal: AbortSignal, o: { mostMs?: number; waits?: (on: boolean) => void } = {}): Promise<Said> {
-      const before = allowed(a, chat, q.of, q.value)
+      const before = allowed(a, chat, q.of, q.value, q.target)
       if (before) return before
       signal.throwIfAborted()
       const db = chats.open(a), id = randomUUID(), said = Promise.withResolvers<Said>()
@@ -201,9 +202,10 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
       for (const bot of new Set(bots.map((r) => r.bot as string))) news(db, bot)
     },
     /** The same for every command on this computer of the person's. */
-    forgetAt(db: Db, name: string): void {
-      const all = db.prepare("SELECT value FROM allowed WHERE of = 'command' UNION SELECT value FROM approvals WHERE of = 'command' AND answer IS NULL").all() as { value: string }[]
-      for (const { value } of all) if (value.includes(`\n\nOn ${name}.`) || value.includes(`\n\nOn ${name}, it reaches `)) this.forget(db, "command", value)
+    forgetAt(db: Db, runner: string): void {
+      db.prepare("UPDATE approvals SET goes = 1 WHERE of = 'command' AND target ->> 'runner' = ? AND answer IS NULL").run(runner)
+      const bots = db.prepare("DELETE FROM allowed WHERE of = 'command' AND target ->> 'runner' = ? RETURNING bot").all(runner)
+      for (const bot of new Set(bots.map((r) => r.bot as string))) news(db, bot)
     },
     /** Also where it was said for one chat only. */
     takeBack(a: Access, bot: string, of: string, value: string, giver: string | null = null): void {

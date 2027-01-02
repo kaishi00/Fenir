@@ -48,11 +48,13 @@ export function openTrips(server: Server, chats: Chats, commands: Pick<Commands,
     return list(object(await ask({ do: "give" }, { signal: closing.signal, part: async (x) => { await to({ do: "given", ...object(x, "part") }) } }), "answer").files, "files", (f) => text(f, "file"))
   }
 
+  /** Whether it is still under way as it was. Its command can end meanwhile, and then its files are still to come. */
+  const goesOn = (db: Db, t: Trip) => { const s = find(db, t.command)?.state; return s === t.state || (t.state === "there" && s === "back") }
   /** Once more after a while, unless nobody wants it any more. */
   async function again(a: Access, db: Db, t: Trip, tries: number, why: string): Promise<boolean> {
     if (tries > 1) commands.slowed(a, t.command, why)
-    for (const end = Date.now() + later(tries); Date.now() < end; await pause(Math.min(lookMs, Math.max(1, end - Date.now())), undefined, { signal: closing.signal })) if (find(db, t.command)?.state !== t.state) return false
-    return find(db, t.command)?.state === t.state
+    for (const end = Date.now() + later(tries); Date.now() < end; await pause(Math.min(lookMs, Math.max(1, end - Date.now())), undefined, { signal: closing.signal })) if (!goesOn(db, t)) return false
+    return goesOn(db, t)
   }
   const stateIn = (x: unknown) => text(object(x, "saved").now, "now")
   /** Others of the task that are on that computer now. They work on the same files there, and `start` is the same for all: what both sides had last. */
@@ -65,8 +67,11 @@ export function openTrips(server: Server, chats: Chats, commands: Pick<Commands,
     for (let tries = 0; ; tries++) {
       // What others changed there comes here first, so that nothing of it is lost when this one's files go there.
       const others = beside(db, t), came = others.length ? await fetched(a, others[0]!) : undefined
+      // One of them was given up meanwhile. What the others changed still has to come first.
+      if (came === "given-up") continue
       if (came) { begin(db, others, came.now); for (const x of others) db.prepare("UPDATE trips SET note = trim(note || char(10) || ?, char(10)) WHERE command = ?").run(came.words, x.command) }
-      const start = came ? stateIn(await ask({ do: "save" }, { signal: closing.signal })) : t.start, there = await to({ do: "known" }), has = known(there), files = object(there, "answer").copy === true ? [] : await listed(ask, to)
+      // As it is now, since what an earlier command changed can have come here after this one was asked for.
+      const mine = await ask({ do: "save" }, { signal: closing.signal }), start = mine === null ? t.start : stateIn(mine), there = await to({ do: "known" }), has = known(there), files = object(there, "answer").copy === true ? [] : await listed(ask, to)
       await ask({ do: "pack", commit: start, known: has }, { signal: closing.signal, part: async (x) => { await to({ do: "part", ...object(x, "part") }) } })
       const { fresh, late } = object(await to({ do: "lay", commit: start, branch, files, ...(came ? { was: came.now } : {}) }), "answer")
       if (late !== true) {
@@ -78,8 +83,8 @@ export function openTrips(server: Server, chats: Chats, commands: Pick<Commands,
     }
   }
   /** What was changed there since `start` comes into the task's copy. Gives the state there, and what the bot has to know. */
-  async function fetched(a: Access, t: Trip): Promise<{ now: string; words: string } | undefined> {
-    const { r, ask } = work.here(a, t.chat), to = (what: object, most?: number) => there(a, t, r.base, r.id, what, most)
+  async function fetched(a: Access, t: Trip): Promise<{ now: string; words: string } | "given-up" | undefined> {
+    const db = chats.open(a), { r, ask } = work.here(a, t.chat), to = (what: object, most?: number) => there(a, t, r.base, r.id, what, most)
     const saved = await to({ do: "save" })
     if (saved === null) return undefined
     const now = stateIn(saved)
@@ -87,8 +92,9 @@ export function openTrips(server: Server, chats: Chats, commands: Pick<Commands,
     await runnerAsks.ask(a, t.runner, "code", { do: "pack", repository: { id: r.id, base: r.base, files: [], address: "https://localhost/" }, chat: t.chat, commit: now, known: known(await ask({ do: "known" }, { signal: closing.signal })) }, { signal: closing.signal, part: async (x) => { await ask({ do: "part", trip: t.command, ...object(x, "part") }, { signal: closing.signal }) } })
     const some = (x: unknown, what: string) => list(x, what, (f) => text(f, "file"))
     for (let tries = 0; ; tries++) {
+      if (!goesOn(db, t)) return "given-up"
       const came = object(await ask({ do: "take", trip: t.command, start: t.start, commit: now }, { signal: closing.signal }), "answer")
-      if (came.late === true) { if (await again(a, chats.open(a), t, tries, changing)) continue; return undefined }
+      if (came.late === true) { if (await again(a, db, t, tries, changing)) continue; return "given-up" }
       const files = some(came.files, "files"), more = Number(came.more), apart = some(came.apart, "apart"), rest = Number(came.restApart)
       const words = [files.length ? `${brought} ${files.join(", ")}${more ? ` and ${more} more` : ""}.` : "",
         apart.length ? `The same places were changed here meanwhile, so these weren't written over: ${apart.join(", ")}${rest ? ` and ${rest} more` : ""}. The other version is in your copy as the commit ${now.slice(0, 12)}. See one with git show ${now.slice(0, 12)}:${apart[0]}, and put together what both are for.` : ""].filter(Boolean).join(" ")
@@ -97,7 +103,7 @@ export function openTrips(server: Server, chats: Chats, commands: Pick<Commands,
   }
   async function bring(a: Access, db: Db, t: Trip): Promise<string> {
     const came = await fetched(a, t)
-    if (!came) return ""
+    if (!came || came === "given-up") return ""
     begin(db, beside(db, t), came.now)
     return came.words || (t.note.includes(brought) ? "" : "It changed no files that Git knows of.")
   }
@@ -124,7 +130,12 @@ export function openTrips(server: Server, chats: Chats, commands: Pick<Commands,
           const now = find(db, id)
           if (now?.state !== t.state) return
           if (now.state === "going") await go(a, db, now)
-          else end(now, await bring(a, db, now))
+          else {
+            const words = await bring(a, db, now)
+            end(now, words)
+            // It was stopped just when they were put here, and that isn't left half done.
+            if (find(db, id)?.state === "done" && words.includes(brought) && !find(db, id)!.note.includes(words)) { db.prepare("UPDATE trips SET note = trim(note || char(10) || ?, char(10)) WHERE command = ?").run(words, id); commands.tell(a, id) }
+          }
         })
         tries = 0
         commands.slowed(a, id)
@@ -134,7 +145,8 @@ export function openTrips(server: Server, chats: Chats, commands: Pick<Commands,
         if (e instanceof OutcomeUnknown || e instanceof Away) { await again(a, db, t, tries++, failing); continue }
         const why = e instanceof Refused ? e.message.replace(/\.?$/, ".") : "It failed."
         if (!(e instanceof Refused)) console.error(`A command's files didn't arrive: ${whatFailed(e)}`)
-        if (t.state === "going") { end(t, ""); commands.refuse(a, id, `The task's files couldn't be brought there. ${why}`) } else end(t, `What it changed in files didn't come back. ${why} It is still there, until the next command of this task on that computer.`)
+        if (t.state === "going") commands.refuse(a, id, `The task's files couldn't be brought there. ${why}`, () => { db.prepare("UPDATE trips SET state = 'done' WHERE command = ?").run(id) })
+        else end(t, `What it changed in files didn't come back. ${why} It is still there, until the next command of this task on that computer.`)
       }
     }
   }

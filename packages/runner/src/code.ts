@@ -656,14 +656,19 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
         return { tree: (await git(["-C", at, "write-tree"], { ...how, env })).trim(), apart }
       } finally { fs.rmSync(index, { force: true }); fs.rmSync(`${index}.lock`, { force: true }) }
     }
+    let first: string | undefined
     for (let tries = 0; ; tries++) {
       const mine = (await save(space, r, chat, how))!.now
+      first ??= mine
       const clean = await git(["-C", at, "merge-tree", "--write-tree", "--name-only", "--no-messages", await since(mine), await since(now)], how).catch((e) => { if (e instanceof Failed && e.code === 1) return undefined; throw e })
       const { tree, apart } = clean === undefined ? await without(mine) : { tree: clean.trim().split("\n")[0]!, apart: [] }
       // With the other version behind it, so that this comes into the copy too.
       const to = (await git(["-C", at, "commit-tree", tree, "-p", mine, ...(apart.length ? ["-p", now] : []), "-m", "From the other computer"], { ...how, set: nobody })).trim()
-      if (!apart.length && await same(mine, to)) return none
-      try { return { ...(await desks.ask(space, chat, { do: "take", was: mine, now: to, ...await handIn(at, space, chat, to, [mine], how) }, how.signal) as object), apart: apart.slice(0, 20), restApart: Math.max(0, apart.length - 20) } } catch (e) {
+      // A try that was cut short can have brought some of them already.
+      const differ = async (a: string, b: string) => paths(await git(["-C", at, "diff", "--name-only", "--no-renames", "-z", a, b], how)), theirs = new Set(await differ(start, now)), files = (await differ(first, to)).filter((f) => theirs.has(f))
+      const said = { files: files.slice(0, 20), more: Math.max(0, files.length - 20), apart: apart.slice(0, 20), restApart: Math.max(0, apart.length - 20) }
+      if (!apart.length && await same(mine, to)) return said
+      try { await desks.ask(space, chat, { do: "take", was: mine, now: to, ...await handIn(at, space, chat, to, [mine], how) }, how.signal); return said } catch (e) {
         if (!(e instanceof CantDo) || !/just now/.test(e.message)) throw e
         if (tries >= 4) return { late: true } // whoever asked tries again later
       }

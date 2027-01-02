@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { lines, running as processRuns, tally, until, windows } from "../../runner/test/helpers.ts"
@@ -168,7 +169,7 @@ describe("disconnects and shutdowns", { concurrency: 4 }, () => {
     const view = await r.view(id)
     assert.deepEqual([view.state, view.outcome, view.connection], ["settled", { kind: "unknown", why: "shutdown" }, "shut-down"])
     const later = await r.queue(tally(r.tally))
-    assert.equal((await r.view(later)).waiting, "vm is asleep or away. This starts when it is back.")
+    assert.equal((await r.view(later)).waiting, `${os.hostname()} is asleep or away. This starts when it is back.`)
     await r.startRunner()
     await r.state(later, "settled")
     assert.equal(count(r), 1, "only the one that never started ran")

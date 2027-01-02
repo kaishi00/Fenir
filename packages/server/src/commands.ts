@@ -54,6 +54,7 @@ export function decide(state: State, record: Seen, report?: Report["state"]): De
 
 type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null; chat: string | null; forgot: number | null; held: number; whole: Whole | null; away: Away | null }
 
+const stoppedOnWay = "This was stopped while what it changed in files was on its way back. What of it is not in your copy is still on that computer."
 /** `save`: keeps a long text for the tool `read`. `far`: why a command may not begin on another machine any more. `key`: what opens Fenir's administration to a command of the owner's, if anything does. `changed`: something is different about a command that a chat shows. */
 export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[]; key?: (a: Access, c: Command, chat: string | null) => string | undefined; far?: (a: Access, c: Command, chat: string) => string | undefined; changed?: (space: string) => void } = {}) {
   const { goneAfterMs = 60_000, now = Date.now } = o
@@ -174,7 +175,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       if (!row || (chat !== undefined && row.chat !== chat)) throw new NotFound()
       if (row.state === "settled") {
         // It is over, and nobody waits any more for what it changed on a computer that may be away.
-        if (s.prepare("UPDATE trips SET state = 'done', note = trim(note || char(10) || 'This was stopped before what it changed in files came back. It is still on that computer.', char(10)) WHERE command = ? AND state = 'back'").run(id).changes) changed(a.space, [id])
+        if (s.prepare(`UPDATE trips SET state = 'done', note = trim(note || char(10) || '${stoppedOnWay}', char(10)) WHERE command = ? AND state = 'back'`).run(id).changes) changed(a.space, [id])
         return
       }
       if (row.state === "queued") { transaction(s, () => { settle(s, id, { kind: "stopped", by: "person" }); s.prepare("UPDATE trips SET state = 'done' WHERE command = ?").run(id) }); return changed(a.space, [id]) }
@@ -215,7 +216,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
         ...(row.output ? { output: JSON.parse(row.output) } : {}),
         ...(whole ? { whole } : {}), ...(row.chat === null ? {} : { code: codeOf(id) }),
         ...(away && row.stop ? { stopping: true as const } : {}),
-        ...(machine !== undefined && c === "connected" ? { waiting: away === "left" ? `${machine} couldn't end it yet. Fenir goes on trying.` : `${machine} is out of reach. ${row.stop ? "It is stopped there as soon as it is back." : away === "before" ? "It begins there as soon as it is back." : "It goes on there, and Fenir gets the result when it is back."}` } : slow.has(id) && c === "connected" ? { waiting: slow.get(id)! } : row.state === "settled" || c === "connected" ? {}
+        ...(machine !== undefined && c === "connected" ? { waiting: away === "left" ? `${machine} couldn't end it yet. Fenir goes on trying.` : `${machine} is out of reach. ${row.stop ? "It is stopped there as soon as it is back." : away === "before" ? "It begins there as soon as it is back." : "It goes on there, and Fenir gets the result when it is back."}` } : slow.has(id) && (row.state === "settled" || c === "connected") ? { waiting: slow.get(id)! } : row.state === "settled" || c === "connected" ? {}
           : { waiting: isOff(row.runner) ? `${withoutLocal}.` : started && c === "disconnected" ? `${kind === "remote" ? name : "The computer"} is out of reach. This may still be running.` : kind === "household" ? says() ?? "This starts in a moment." : `${kind === "remote" ? name : "The computer"} is asleep or away. This starts when it is back.` }),
       }
     },
@@ -230,9 +231,9 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       wake(find(s, id)!.runner)
     },
     /** One that was never sent can't be. */
-    refuse(a: Access, id: string, why: string): void {
+    refuse(a: Access, id: string, why: string, also?: () => void): void {
       const s = server.space(a)
-      transaction(s, () => { if (find(s, id)?.state === "queued") settle(s, id, { kind: "refused", why }) })
+      transaction(s, () => { if (find(s, id)?.state === "queued") settle(s, id, { kind: "refused", why }); also?.() })
       changed(a.space, [id])
     },
     /** Says why its files take long, or without `why` that they don't any more. */
