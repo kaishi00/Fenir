@@ -172,12 +172,16 @@ describe("scheduled tasks that change code", { tags: ["schedule.code"] }, () => 
     assert.deepEqual([made, (await h.all()).filter((s) => s.id !== h.id).flatMap((s) => s.job!.also ?? [])], [[other, "on"], []])
     await said([])
     assert.equal((await acts("2030-01-11T09:00")).length, 2, "taken back there")
-    // Changed by the person, it stands on its own, and what they had allowed for it stays.
+    // Changed by the person, it stands on its own, with only what they allowed there.
     await said([other])
     await a.ok(ana, "PATCH", `/v1/schedules/${follow}`, { at: "2030-01-06T08:00" })
-    assert.deepEqual((await one(follow)).job!.also, [other])
-    await a.ok(ana, "PATCH", `/v1/schedules/${follow}`, { job: { title: "Tidy the tea again", act, also: [] } })
     assert.equal((await one(follow)).job!.also, undefined)
+    assert.equal((await acts("2030-01-12T09:00")).length, 2, "what they allow elsewhere doesn't reach it any more")
+    a.db(ana).prepare("UPDATE schedules SET parent = ? WHERE id = ?").run(h.id, follow)
+    await a.ok(ana, "PATCH", `/v1/schedules/${follow}`, { job: { title: "Tidy the tea again", act, also: [] } })
+    assert.deepEqual([(await one(follow)).job!.also, (await acts("2030-01-13T09:00")).length], [undefined, 2])
+    await a.ok(ana, "PATCH", `/v1/schedules/${follow}`, { job: { title: "Tidy the tea again", act, also: [other] } })
+    assert.equal((await acts("2030-01-14T09:00")).length, 3, "what they allow there does")
   })
 
   test("another person's repository is never one where what follows may work", { tags: ["household.isolation"] }, async (t) => {

@@ -17,7 +17,7 @@ import type { Outcome, Tasks } from "../tasks.ts"
 import { isMarked } from "../outside.ts"
 import { usedIn } from "../tokens.ts"
 import { followsUp, mayUse } from "../follows/is.ts"
-import { downFrom, grantsOf, slower } from "./follow.ts"
+import { downFrom, slower } from "./follow.ts"
 import { clockIn, dateIn, lastBy, momentInWords, nextAfter } from "./times.ts"
 
 /** So many of one person's can be on, so that a bot that goes wrong can't set them without an end. */
@@ -167,10 +167,8 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     const { values, next } = check(db, v), state = r.state === "over" ? "on" : r.state
     return { values, state, next: state === "on" ? next : null, last: null, again: null }
   }
-  /** One that the person changes stands on its own from then on, so what they allowed at what it came from goes along, except what they just took away here. */
-  const withGrants = (db: Db, r: Row, to: Job | null | undefined): Job | null => { const had = valuesOf(r).job, job = to === undefined ? had : to; return job && { ...job, also: [...(job.also ?? []), ...grantsOf(db, r.id).filter((x) => !had?.also?.includes(x))] } }
   /** `seen`: the person had the command before their eyes, and this is how far their yes goes. `onResult`: a bot did it for what came of it, so what the person agreed to stays what it was. */
-  function change(db: Db, r: Row, c: Change, byBot: boolean, seen?: Agreed | null, onResult = false): void { const { values, state, ...at } = changed(db, r, byBot || r.parent === null ? c : { ...c, job: withGrants(db, r, c.job) }); put(db, r.id, values, state, at, wasOf(r, byBot), seen === undefined ? stays(r, values) : seen); if (!byBot) db.prepare("UPDATE schedules SET parent = NULL, follow = NULL WHERE id = ?").run(r.id); db.prepare("UPDATE schedules SET agreed = ? WHERE id = ?").run(onResult ? r.agreed ?? JSON.stringify(valuesOf(r)) : null, r.id) }
+  function change(db: Db, r: Row, c: Change, byBot: boolean, seen?: Agreed | null, onResult = false): void { const { values, state, ...at } = changed(db, r, c); put(db, r.id, values, state, at, wasOf(r, byBot), seen === undefined ? stays(r, values) : seen); if (!byBot) db.prepare("UPDATE schedules SET parent = NULL, follow = NULL WHERE id = ?").run(r.id); db.prepare("UPDATE schedules SET agreed = ? WHERE id = ?").run(onResult ? r.agreed ?? JSON.stringify(valuesOf(r)) : null, r.id) }
   /** Canceled for itself, or with one that was, so the one that it was canceled with before doesn't bring it back. */
   const alone = (db: Db, id: string) => db.prepare("UPDATE schedules SET was = json_remove(was, '$.by') WHERE id = ?").run(id)
   function turn(db: Db, r: Row, what: "cancel" | "pause" | "resume", byBot: boolean, onResult = false): void {

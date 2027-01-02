@@ -78,8 +78,8 @@ export function covers(db: Db, aim: Aim, about: string[], least: string[] = [], 
   return vouches(all, about, much) && (!least.length || vouches(all, least, 0))
 }
 const jobOf = (db: Db, id: string) => JSON.parse(db.prepare("SELECT coalesce(agreed -> 'job', job) AS job FROM schedules WHERE id = ?").get(id)!.job as string ?? "null") as Planned["job"]
-/** Where else what follows from it may work, as the person says it now, there or at what it came from. A result never adds to that. */
-export const grantsOf = (db: Db, schedule: string): string[] => [...new Set(upFrom(db, schedule).flatMap((r) => jobOf(db, r.id)?.also ?? []))]
+/** Where else what follows from it may work, as the person says it now, there or at what it came from. A result never adds to that. One that the person changes stands on its own from then on, with only what they allowed there. */
+const grantsOf = (db: Db, schedule: string): string[] => [...new Set(upFrom(db, schedule).flatMap((r) => jobOf(db, r.id)?.also ?? []))]
 /** All repositories that what follows may work in: also those that it and what it came from work in. */
 export const worksIn = (db: Db, { schedule }: Aim): string[] => (schedule === undefined ? [] : [...upFrom(db, schedule).flatMap((r) => jobOf(db, r.id)?.repository ?? []), ...grantsOf(db, schedule)])
 /** Which of several this is for: the one that says the most of it. */
