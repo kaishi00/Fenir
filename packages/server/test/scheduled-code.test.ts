@@ -87,6 +87,30 @@ describe("scheduled tasks that change code", { tags: ["schedule.code"] }, () => 
     assert.deepEqual((await h.all()).map((x) => x.job!.repository).sort(), [h.repository, added.id].sort())
   })
 
+  test("a run that fails at once counts, and the schedule stays paused after the number of failures that was set", async (t) => {
+    const h = await setup(t), { a, ana } = h
+    await a.ok(ana, "PUT", "/v1/schedules/fails", { fails: 1 })
+    await a.ok(ana, "POST", "/v1/schedules", { id: h.id, bot: h.bot.id, chat: h.chat, words: "Say which tea is missing", at: new Date(Date.now() + 60_000).toISOString().slice(0, 16), repeat: { unit: "minute", every: 1 }, job: { title: "Tidy the tea", repository: h.repository } })
+    await a.ok(ana, "DELETE", `/v1/repositories/${h.repository}`)
+    h.clock.ahead = 120_000
+    await until("the pause", async () => (await h.all())[0]!.state === "paused", 90_000)
+    assert.deepEqual([(await h.all())[0]!.next, (await h.runs()).map((r) => r.how)], [null, ["failed"]])
+  })
+
+  test("a bot saves where else what follows may work, if the person asked for that", async (t) => {
+    const h = await setup(t), { a, ana, chat } = h, garden = path.join(path.dirname(h.dir), "garden"), other = randomUUID()
+    fs.mkdirSync(garden)
+    g(garden, "init", "-q", "-b", "main"); g(garden, "commit", "-q", "--allow-empty", "-m", "Begin")
+    await a.ok(ana, "POST", "/v1/repositories", { id: other, folder: garden, setup: "", files: [] })
+    a.ai.next.push([{ name: "reminder", input: { do: "set", at: "2030-01-05T07:00", repeat: { unit: "week" }, text: "Update what the kitchen needs", quote: "each week update what the kitchen needs", task: { title: "Kitchen updates", repository: "kitchen", act: "Update garden too if a herb is missing", also: ["garden"] } } }] as never)
+    await a.send(ana, chat, "Please each week update what the kitchen needs, and if a herb is missing, set a follow-up that updates garden too")
+    await a.answered(ana, chat)
+    const [s] = await h.all()
+    assert.deepEqual([s!.state, s!.job!.repository, s!.job!.also], ["on", h.repository, [other]])
+    const change = async (job: object) => (await a.ok(ana, "PATCH", `/v1/schedules/${s!.id}`, { job: { title: "Tea", act: "Update it", ...job } })).schedule.job.also
+    assert.deepEqual([await change({}), await change({ also: [] })], [[other], undefined])
+  })
+
   test("what its bot sets to follow up on a result works in the same repository", async (t) => {
     const h = await setup(t), { a, ana } = h
     await h.set({ act: "Look again later if the list still misses a tea" })
@@ -104,13 +128,13 @@ describe("scheduled tasks that change code", { tags: ["schedule.code"] }, () => 
     assert.deepEqual([next?.job?.repository, next?.state, more.length], [h.repository, "on", 0])
   })
 
-  test("a result never moves the work to another repository: one that the person mentioned takes their yes, and about any other nobody is asked", async (t) => {
-    for (const [act, named] of [["Look again later if the list still misses a tea", false], ["Look again later if the list still misses a tea, but leave garden alone", true]] as const) {
+  test("a result never moves the work to another repository: one that the person mentioned takes their yes, one that they allowed needs none, and about any other nobody is asked", async (t) => {
+    for (const [act, named, allowed] of [["Look again later if the list still misses a tea", false, false], ["Look again later if the list still misses a tea, but leave garden alone", true, false], ["Look again later if the list still misses a tea", true, true]] as const) {
       const h = await setup(t), { a, ana } = h, garden = path.join(path.dirname(h.dir), "garden"), other = randomUUID()
       fs.mkdirSync(garden)
       g(garden, "init", "-q", "-b", "main"); g(garden, "commit", "-q", "--allow-empty", "-m", "Begin")
       await a.ok(ana, "POST", "/v1/repositories", { id: other, folder: garden, setup: "", files: [] })
-      await h.set({ act })
+      await h.set({ act, ...(allowed ? { also: [other] } : {}) })
       const { ask } = a.ai, before = (await a.messages(ana, h.bot.chat)).length
       let did = false
       a.ai.ask = async (r) => {
@@ -122,6 +146,7 @@ describe("scheduled tasks that change code", { tags: ["schedule.code"] }, () => 
       await h.now()
       await until("the bot's answer", async () => { const all = await a.messages(ana, h.bot.chat), last = all.at(-1); return all.length > before && last?.from === "model" && last.state === "done" })
       const own = (await h.all()).find((s) => s.id === h.id)!, more = (await h.all()).filter((s) => s.id !== h.id)
+      if (allowed) { assert.deepEqual([own.job!.repository, own.wants, more.map((s) => [s.job!.repository, s.state])], [other, null, [[other, "on"]]]); continue }
       assert.deepEqual([own.job!.repository, own.wants?.set?.job?.repository], [h.repository, named ? other : undefined])
       assert.deepEqual(more.map((s) => [s.job!.repository, s.state]), named ? [[other, "proposed"]] : [])
       if (!named) { assert.match(h.results(h.bot.chat).join(), /a result can't choose one/); continue }

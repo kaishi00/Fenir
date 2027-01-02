@@ -118,7 +118,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     return { card: { ...card, ...(c ? { done: c.done as number | null } : { schedule: null }) } }
   })
 
-  const tidy = (job: Job | null): Job | null => { if (!job) return job; const { by, ...rest } = job, act = job.act?.trim() || null; return { ...rest, title: job.title.trim(), act, ...(by && act ? { by } : {}) } }
+  const tidy = (job: Job | null): Job | null => { if (!job) return job; const { by, also, ...rest } = job, act = job.act?.trim() || null, more = act ? [...new Set(also)].filter((r) => r !== job.repository) : []; return { ...rest, title: job.title.trim(), act, ...(more.length ? { also: more } : {}), ...(by && act ? { by } : {}) } }
   /** Another bot that acts on the result is this person's, and its own bot isn't another one. */
   const byWhom = (db: Db, bot: string, job: Job | null | undefined): void => { if (!job?.by) return; if (job.by === bot) delete job.by; else findBot(db, job.by) }
   /** Why a bot can't work in this repository, if so. */

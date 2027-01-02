@@ -438,3 +438,28 @@ test("a scheduled task can work in a repository, which its page names, also once
   await expect(main).not.toContainText("each time in a new copy")
   expect(sent.map((s) => s.job.repository)).toEqual([kitchen.id, null])
 })
+
+test("a scheduled task's page says where else what follows may work, and the form chooses that", { tag: "@schedule.code" }, async ({ page, open }) => {
+  await on(page)
+  const sent: any[] = [], garden = { ...kitchen, id: kitchen.id.replace(/.$/, (c) => (c === "1" ? "2" : "1")), name: "garden" }
+  await page.route("**/v1/repositories", (r) => r.fulfill({ json: { repositories: [kitchen, garden] } }))
+  await page.route("**/v1/schedules", async (r) => { const x = await (await r.fetch()).json(); await r.fulfill({ json: { ...x, checks: [x.schedules[0].bot] } }) })
+  await page.route("**/v1/schedules/schedule-1", async (r) => {
+    const x = await (await r.fetch({ method: "GET", postData: null as never })).json()
+    if (r.request().method() !== "GET") { sent.push(r.request().postDataJSON().job); return r.fulfill({ json: { schedule: { ...x.schedule, job: { ...x.schedule.job, ...sent[0] }, version: x.schedule.version + 1 } } }) }
+    await r.fulfill({ json: x })
+  })
+  await open("scheduled", { ...ran, path: "/coming-up/schedule-1" })
+  const main = page.locator("main"), more = page.getByRole("group", { name: "What follows may also work in" }), acts = page.getByRole("checkbox", { name: /act on what comes of it/ })
+  await main.getByRole("button", { name: /^Change/ }).click()
+  await page.getByLabel("Works in").selectOption("kitchen")
+  await acts.uncheck()
+  await expect(more).toHaveCount(0)
+  await acts.check()
+  await expect(more.getByRole("checkbox")).toHaveCount(1)
+  await more.getByRole("checkbox", { name: "garden" }).check()
+  await page.getByLabel(/^What .* should do with it$/).fill("Update garden too")
+  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await expect(main).toContainText("What follows may also work in garden.")
+  expect(sent.map((j) => j.also)).toEqual([[garden.id]])
+})
