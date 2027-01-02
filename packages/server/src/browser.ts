@@ -173,6 +173,8 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
 
   /** The chats whose bot waits for the person to give its browser back, and what ends that without it. */
   const waiting = new Map<string, AbortController>()
+  /** What waits for its turn, and the space and chat it is for. */
+  const queued = new Map<AbortController, string>()
   const without = new Error("The person lets the bot go on without its browser")
   /** One act, for as long as it takes. What only waited for the person when the connection broke goes on waiting, and looks again once it can. */
   async function acts(a: Access, bot: string, chat: string, act: Act, signal: AbortSignal | undefined, waits: ((on: Waits | null) => void) | undefined, news: AbortSignal | undefined): Promise<Done & { skipped?: true }> {
@@ -181,6 +183,8 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     const hear = (on: Waits | null) => {
       if (on === "person" && !person) { person = true; waiting.set(key, go); if (news?.aborted) came(); else news?.addEventListener("abort", came, { once: true }) }
       if (on !== "person" && person) done()
+      if (on === "turn") queued.set(go, key)
+      else queued.delete(go)
       waits?.(on)
     }
     const done = () => { person = false; news?.removeEventListener("abort", came); if (waiting.get(key) === go) waiting.delete(key) }
@@ -200,7 +204,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
         do await pause(500, undefined, { signal: end }).catch(() => {}); while (!end.aborted && app !== undefined && !appAsks?.connected(app))
         if (end.aborted) return { done: "unknown", waits: true, why: `${broke} They still have it.`, ...(go.signal.reason === without ? { skipped: true } : {}) }
       }
-    } finally { if (person) { done(); waits?.(null) } }
+    } finally { queued.delete(go); if (person) { done(); waits?.(null) } }
   }
 
   return {
@@ -216,9 +220,9 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     },
     /** Whether something waits until the person gives this chat's browser back. */
     waited: (a: Access, chat: string): boolean => waiting.has(`${a.space} ${chat}`),
-    /** A bot may not use one any more, so nothing of it, or of its work that another one does, waits for one. */
+    /** A bot may not use one any more, so nothing of it, or of its work that another one does, waits for one. What waited for its turn is never done. */
     off(a: Access, bot: string): void {
-      for (const [key, go] of waiting) { const [space, chat] = key.split(" "); if (space === a.space && whoseRights(chats.open(a), chat!, "browser").includes(bot)) go.abort(without) }
+      for (const [key, go] of [...waiting, ...[...queued].map(([go, key]) => [key, go] as const)]) { const [space, chat] = key.split(" "); if (space === a.space && whoseRights(chats.open(a), chat!, "browser").includes(bot)) go.abort(without) }
     },
     /** Lets what waits for that go on without it. False if nothing does. */
     without(a: Access, chat: string): boolean {
