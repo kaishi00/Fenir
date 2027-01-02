@@ -26,12 +26,12 @@ import { app, type Device } from "./app.ts"
 type Hearing = { languages: string[]; done: (part: number) => void; end: PromiseWithResolvers<Said>; signal: AbortSignal }
 /** Hears nothing by itself. Each recording waits in `all` until the test says what is in it. */
 function ears() {
-  const all: Hearing[] = [], opened: string[] = [], state = { silent: false, /** Until then no sound is made for models that hear. */ copies: undefined as Promise<void> | undefined, /** How long a recording is, in seconds, and what was listened to. */ long: undefined as number | undefined, parts: [] as number[][], asked: [] as number[][], stills: [] as { at: number; wide: number; high: number; size: number }[] }
+  const all: Hearing[] = [], opened: string[] = [], state = { silent: false, /** Until then no sound is made for models that hear. */ copies: undefined as Promise<void> | undefined, /** Gets what says that a program for one has loaded. Without it each has at once. */ loading: undefined as (() => void)[] | undefined, /** How long a recording is, in seconds, and what was listened to. */ long: undefined as number | undefined, parts: [] as number[][], asked: [] as number[][], stills: [] as { at: number; wide: number; high: number; size: number }[] }
   const hears: Hears = {
     languages: ["yue", "en", "de"], needs: () => [],
-    hear(_, sound, languages, signal, done) { assert.ok(fs.existsSync(sound)); const end = Promise.withResolvers<Said>(); signal.addEventListener("abort", () => end.reject(signal.reason)); all.push({ languages, done, end, signal }); return end.promise },
+    hear(_, sound, languages, signal, done, shows) { shows?.(); assert.ok(fs.existsSync(sound)); const end = Promise.withResolvers<Said>(); signal.addEventListener("abort", () => end.reject(signal.reason)); all.push({ languages, done, end, signal }); return end.promise },
   }
-  const o: Options = { first: true, free: () => 0, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent && (state.long ?? true) }, async copy(_, from, to, signal, start, seconds) { state.parts.push([start, seconds]); const end = Promise.withResolvers<never>(); signal.addEventListener("abort", () => end.reject(signal.reason)); await Promise.race([state.copies, end.promise]); fs.writeFileSync(to, `mp3 of ${start}`); return Math.max(0, Math.min(seconds, (state.long ?? 10) - start)) }, async look(_, from, to, __, at) { if (at) state.asked.push(at); fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
+  const o: Options = { first: true, free: () => 0, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent && (state.long ?? true) }, async copy(_, from, to, signal, start, seconds, shows) { state.parts.push([start, seconds]); if (state.loading) state.loading.push(shows!); else shows?.(); const end = Promise.withResolvers<never>(); signal.addEventListener("abort", () => end.reject(signal.reason)); await Promise.race([state.copies, end.promise]); fs.writeFileSync(to, `mp3 of ${start}`); return Math.max(0, Math.min(seconds, (state.long ?? 10) - start)) }, async look(_, from, to, __, at) { if (at) state.asked.push(at); fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
   return { o, all, opened, state }
 }
 async function home(t: TestContext, more: Options = {}, tools: Tool[] = []) {
@@ -694,24 +694,23 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     assert.equal(h.heard().length, 1)
   })
   test("two sounds of one person are made beside each other as soon as there is memory for both", async (t) => {
-    const mem = { free: 1.1e9 }, h = await listening(t, [], { free: () => mem.free, showsMs: 1e9, looksMs: 5 }), made = Promise.withResolvers<void>()
+    let free = 2e9, looks = 0
+    const h = await listening(t, [], { free: () => { looks++; return free }, looksMs: 5 }), made = Promise.withResolvers<void>(), loading: (() => void)[] = h.e.state.loading = []
     t.after(() => made.resolve())
     h.e.state.copies = made.promise
     await h.use("stand-in")
     await h.say("Call me back.")
     await h.say("And this.")
-    assert.equal(h.e.state.parts.length, 1) // what the first one takes doesn't show yet
-    mem.free = 1.5e9
+    // While the first one's program loads, what is free says nothing.
+    looks = 0
+    await new Promise((r) => setTimeout(r, 50))
+    assert.deepEqual([looks, h.e.state.parts.length], [0, 1])
+    free = 0.9e9
+    loading[0]!()
+    await until("looks", () => looks > 2)
+    assert.equal(h.e.state.parts.length, 1)
+    free = 1.1e9
     await until("the other one, while the first is still being made", () => h.e.state.parts.length === 2)
-    // What a program took already shows, and doesn't count twice.
-    h.e.state.copies = new Promise(() => {})
-    made.resolve()
-    await until("both", () => h.db().prepare("SELECT count(*) AS n FROM sounds WHERE seconds IS NOT NULL").get()!.n === 2)
-    await h.say("One more.")
-    await until("its start", () => h.e.state.parts.length === 3)
-    mem.free = 1.1e9
-    await h.say("And the last.")
-    await until("the last beside it", () => h.e.state.parts.length === 4)
   })
   test("only a sound whose recording can't be opened is given up, and no crash of its program is", async (t) => {
     const h = await listening(t, [], { againMs: 1, free: () => 2e9 }), { copy } = h.e.o.opens!, owed = () => h.db().prepare("SELECT seconds FROM sounds").all().map((r) => r.seconds)

@@ -22,11 +22,11 @@ export type Line = { at: number; text: string }
 /** `language`: none if nobody speaks. */
 export type Said = { language?: string; lines: Line[] }
 /** What hears. Another program or a service only has to do this. `sound`: 16,000 numbers of two bytes for each second. `done`: hears how much of it is through, 0 to 1. */
-export type Hears = { languages: string[]; needs(languages: string[]): File[]; hear(dir: string, sound: string, languages: string[], signal: AbortSignal, done: (part: number) => void): Promise<Said> }
-/** Gets the sound of a file, an hour of it from `start` on, in seconds. False: it has none. A number: how long all of it is, in seconds, if that is known. `look`: gets stills of a video, one JPEG after the other in `to`. `at`: these moments, in seconds, as one picture. `copy`: gets so many seconds of its sound from `start` on as an MP3, `soundBytes` for each, and says how many there were. */
-export type Opening = { needs: File[]; open(dir: string, from: string, to: string, signal: AbortSignal, start: number): Promise<boolean | number>; look(dir: string, from: string, to: string, signal: AbortSignal, at?: number[]): Promise<Still[]>; copy(dir: string, from: string, to: string, signal: AbortSignal, start: number, seconds: number): Promise<number> }
+export type Hears = { languages: string[]; needs(languages: string[]): File[]; hear(dir: string, sound: string, languages: string[], signal: AbortSignal, done: (part: number) => void, shows?: () => void): Promise<Said> }
+/** Gets the sound of a file, an hour of it from `start` on, in seconds. False: it has none. A number: how long all of it is, in seconds, if that is known. `look`: gets stills of a video, one JPEG after the other in `to`. `at`: these moments, in seconds, as one picture. `copy`: gets so many seconds of its sound from `start` on as an MP3, `soundBytes` for each, and says how many there were. `shows`: called once the program runs, since the free memory tells what it takes from then on. */
+export type Opening = { needs: File[]; open(dir: string, from: string, to: string, signal: AbortSignal, start: number, shows?: () => void): Promise<boolean | number>; look(dir: string, from: string, to: string, signal: AbortSignal, at?: number[], shows?: () => void): Promise<Still[]>; copy(dir: string, from: string, to: string, signal: AbortSignal, start: number, seconds: number, shows?: () => void): Promise<number> }
 /** `first`: whether it is on until the owner says otherwise. The rest: others than the real ones, for tests. `againMs`: until what failed is tried again, then twice as long each time. `wait`: how an answer's wait for the sound of its recordings ends by itself. `free`: how much memory there is, in bytes. */
-export type Options = { first?: boolean; opens?: Opening; hears?: Hears; /** How long until the free memory shows what a program takes. */ showsMs?: number; /** How long until a sound that waits for memory looks again. */ looksMs?: number; againMs?: number; wait?: (ms: number, signal: AbortSignal) => Promise<unknown>; free?: () => number }
+export type Options = { first?: boolean; opens?: Opening; hears?: Hears; /** How long until a sound that waits for memory looks again. */ looksMs?: number; againMs?: number; wait?: (ms: number, signal: AbortSignal) => Promise<unknown>; free?: () => number }
 
 /** A recording is heard an hour at a time, however long it is: loose, an hour of sound takes 115 MB. In seconds, and in bytes for each second. */
 const hour = 3600, second = 32_000
@@ -41,7 +41,7 @@ export const soundBytes = 6000
 /** One that hears gains little from more than four processors. */
 const threads = Math.min(4, Math.max(1, os.availableParallelism() - 1))
 /** With less memory free than this, a program can have failed because of that. And what one more recording takes, about 400 MB, shows only after a while. */
-const roomy = 1e9, takes = 400e6
+const roomy = 1e9, showsMs = 5000
 /** A program that fails so often at the same part, each time with enough memory, will always fail there: it is the recording. */
 const broken = 3
 /** A program that says nothing for so long hangs. */
@@ -59,8 +59,8 @@ class Hangs extends Error {}
 class NotHere extends Refused {}
 const passes = (e: unknown): boolean => e instanceof Passes || e instanceof NotHere || (e as { errcode?: number }).errcode === fullDb || ["ENOSPC", "EDQUOT", "ENOMEM", "EMFILE", "ENFILE", "EAGAIN", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "")
 
-/** Runs one of the programs beside this file. `reads`, `writes`: all that it can reach. `take`: gets each line that it gives. */
-async function run(name: string, asked: Opens | Listens, reads: string[], writes: string[], signal: AbortSignal, take: (line: unknown) => void): Promise<void> {
+/** Runs one of the programs beside this file. `reads`, `writes`: all that it can reach. `take`: gets each line that it gives. The first one comes when it has loaded, and with that taken nearly all its memory (`shows`): a decoder 190 of 215 MB. */
+async function run(name: string, asked: Opens | Listens, reads: string[], writes: string[], signal: AbortSignal, take: (line: unknown) => void, shows?: () => void): Promise<void> {
   signal.throwIfAborted()
   const code = fs.realpathSync(fileURLToPath(new URL(name, import.meta.url))), { promise, resolve, reject } = Promise.withResolvers<void>()
   const child = spawn(process.execPath, ["--permission", "--no-warnings", "--allow-worker", ...[code, ...reads].map((f) => `--allow-fs-read=${f}`), ...writes.map((f) => `--allow-fs-write=${f}`), "--disallow-code-generation-from-strings", code, JSON.stringify(asked)], { env: {}, stdio: ["ignore", "pipe", "ignore"], windowsHide: true })
@@ -70,6 +70,7 @@ async function run(name: string, asked: Opens | Listens, reads: string[], writes
   signal.addEventListener("abort", stop, { once: true })
   child.stdout.setEncoding("utf8").on("data", (s: string) => {
     still.refresh()
+    shows?.()
     const lines = (rest + s).split("\n")
     rest = lines.pop()!
     try { for (const l of lines) take(JSON.parse(l)) } catch (e) { end(e) }
@@ -85,26 +86,26 @@ async function run(name: string, asked: Opens | Listens, reads: string[], writes
   return promise
 }
 
-function opened(dir: string, from: string, to: string, what: { start: number; seconds: number; small?: number } | { stills: typeof stills }, signal: AbortSignal, take: (line: unknown) => void): Promise<void> {
+function opened(dir: string, from: string, to: string, what: { start: number; seconds: number; small?: number } | { stills: typeof stills }, signal: AbortSignal, take: (line: unknown) => void, shows?: () => void): Promise<void> {
   const decoder = { code: path.join(dir, "ffmpeg-core.js"), program: path.join(dir, "ffmpeg-core.wasm") }
-  return run("./open.ts", { decoder, from, to, noRoom, ...what }, [decoder.code, decoder.program, from, to], [to], signal, take)
+  return run("./open.ts", { decoder, from, to, noRoom, ...what }, [decoder.code, decoder.program, from, to], [to], signal, take, shows)
 }
 const opens: Opening = {
   needs: opening,
-  async open(dir, from, to, signal, start) {
+  async open(dir, from, to, signal, start, shows) {
     let said: { ok?: boolean; silent?: boolean; long?: number } = {}
-    await opened(dir, from, to, { start, seconds: hour }, signal, (l) => { if (!("works" in (l as object))) said = l as typeof said })
+    await opened(dir, from, to, { start, seconds: hour }, signal, (l) => { if (!("works" in (l as object))) said = l as typeof said }, shows)
     if (!said.ok && !said.silent) throw new Refused("Its sound couldn't be opened, so your bot can't know what is said in it.")
     return said.ok === true && (said.long ?? true)
   },
-  async look(dir, from, to, signal, at) {
+  async look(dir, from, to, signal, at, shows) {
     const all: Still[] = []
-    await opened(dir, from, to, { stills: at ? { ...stills, side: at.length > 1 ? each : closer, at } : stills }, signal, (l) => { if ("at" in (l as object)) all.push(l as Still) })
+    await opened(dir, from, to, { stills: at ? { ...stills, side: at.length > 1 ? each : closer, at } : stills }, signal, (l) => { if ("at" in (l as object)) all.push(l as Still) }, shows)
     return all
   },
-  async copy(dir, from, to, signal, start, seconds) {
+  async copy(dir, from, to, signal, start, seconds, shows) {
     let said: { ok?: boolean; silent?: boolean } = {}
-    await opened(dir, from, to, { start, seconds, small: soundBytes }, signal, (l) => { if (!("works" in (l as object))) said = l as typeof said })
+    await opened(dir, from, to, { start, seconds, small: soundBytes }, signal, (l) => { if (!("works" in (l as object))) said = l as typeof said }, shows)
     if (!said.ok && !said.silent) throw new Refused("Its sound couldn't be opened.")
     return said.ok ? Math.min(seconds, fs.statSync(to).size / soundBytes) : 0 // the encoder fills its last piece up
   },
@@ -113,7 +114,7 @@ const packOf = (language: string): Pack | undefined => packsOfSpeech.find((p) =>
 const hears: Hears = {
   languages: packsOfSpeech.flatMap((p) => p.languages),
   needs: (languages) => [...hearing, ...new Set(languages.flatMap((l) => packOf(l)?.file ?? []))],
-  async hear(dir, sound, languages, signal, done) {
+  async hear(dir, sound, languages, signal, done, shows) {
     const at = (name: string) => path.join(dir, name), said: Said = { lines: [] }, some = languages.map((code) => ({ code, pack: at(packOf(code)!.file.name) }))
     const programs = { one: at("tinyasr.wasm"), oneFast: at("tinyasr-relaxed.wasm"), many: at("tinyasr-mt.wasm"), manyFast: at("tinyasr-mt-relaxed.wasm") }
     await run("./listen.ts", { programs, voice: at("voice"), which: at("which"), languages: some, sound, threads }, [...Object.values(programs), at("voice"), at("which"), ...some.map((s) => s.pack), sound], [], signal, (l) => {
@@ -121,7 +122,7 @@ const hears: Hears = {
       if ("language" in h) said.language = h.language
       else if ("done" in h) done(h.done)
       else said.lines.push(h)
-    })
+    }, shows)
     return said
   },
 }
@@ -156,15 +157,19 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   const mine = (person: string): string[] => { const r = server.db.prepare("SELECT languages FROM speaks WHERE person = ?").get(person); return r ? (JSON.parse(r.languages as string) as string[]).filter((l) => by.languages.includes(l)) : [] }
   /** Saving how far it is can fail too, when the disk is full. Nothing else depends on it. */
   const shown = (f: () => void): void => { try { f() } catch (e) { console.error(`How far a recording is couldn't be saved: ${whatFailed(e)}`) } }
-  const begun = new Set<{ at: number; free: number }>(), showsMs = o.showsMs ?? 5000
-  /** How much memory there is once those that just began have taken theirs. What of it was gone since they began shows already, and isn't counted again. */
-  const room = (): number => {
-    const all = [...begun].filter((b) => Date.now() - b.at < showsMs), free = (o.free ?? freeMemory)()
-    return all.length ? free - Math.max(0, all.length * takes - Math.max(0, all[0]!.free - free)) : free
+  /** Programs that only begin. How much memory is free says something again once they have theirs, after less than a second. */
+  const loading = new Set<Promise<void>>()
+  async function launched<T>(f: (shows: () => void) => Promise<T>): Promise<T> {
+    const { promise, resolve } = Promise.withResolvers<void>(), shows = () => { loading.delete(promise); resolve() }
+    loading.add(promise)
+    try { return await f(shows) } finally { shows() }
   }
-  /** Runs a program. What it takes counts from its start to its end, and not what comes before or after it. */
-  const launched = async <T>(f: () => Promise<T>): Promise<T> => { const b = { at: Date.now(), free: (o.free ?? freeMemory)() }; begun.add(b); try { return await f() } finally { begun.delete(b) } }
-  const opener: Opening = { needs: real.needs, open: (...x) => launched(() => real.open(...x)), look: (...x) => launched(() => real.look(...x)), copy: (...x) => launched(() => real.copy(...x)) }
+  const opener: Opening = {
+    needs: real.needs,
+    open: (dir, from, to, signal, start) => launched((shows) => real.open(dir, from, to, signal, start, shows)),
+    look: (dir, from, to, signal, at) => launched((shows) => real.look(dir, from, to, signal, at, shows)),
+    copy: (dir, from, to, signal, start, seconds) => launched((shows) => real.copy(dir, from, to, signal, start, seconds, shows)),
+  }
   /** What of these isn't here yet. One after the other, since two can want the same. */
   const get = async (all: File[], signal: AbortSignal): Promise<void> => {
     fs.mkdirSync(dir, { recursive: true })
@@ -206,9 +211,9 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
           all.throwIfAborted()
           const least = keeps()
           if (!its.size || least === null) break
-          if (!jobs.some((j) => j.after <= Date.now()) && room() >= least * 1e6) break
+          if (!loading.size && !jobs.some((j) => j.after <= Date.now()) && (o.free ?? freeMemory)() >= least * 1e6) break
           const over = new AbortController()
-          await Promise.race([...its, sleep(o.looksMs ?? 5000, AbortSignal.any([all, over.signal]))]).finally(() => over.abort())
+          await Promise.race([...its, ...loading, sleep(o.looksMs ?? showsMs, AbortSignal.any([all, over.signal]))]).finally(() => over.abort())
         }
         const made = opener.copy(fs.realpathSync(dir), from, to, all, 0, alongMost + 1), ends = made.catch(() => {}).then(() => { its.delete(ends) })
         its.add(ends) // in the same moment as the look, so that no other one begins for the same room
@@ -261,7 +266,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
         makes(job.copy, job.person, job.from, all)
       }
       job.copy = undefined
-      const heard = await launched(() => by.hear(fs.realpathSync(dir), sound, said.language === undefined ? languages : [said.language], all, (n) => { if (total) done(Math.min(1, (start + n * (size / second)) / total)) }))
+      const heard = await launched((shows) => by.hear(fs.realpathSync(dir), sound, said.language === undefined ? languages : [said.language], all, (n) => { if (total) done(Math.min(1, (start + n * (size / second)) / total)) }, shows))
       if (heard.language !== undefined) said.language ??= heard.language
       said.lines.push(...heard.lines.map((l) => ({ ...l, at: l.at + start })))
       job.start += hour
