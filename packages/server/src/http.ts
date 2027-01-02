@@ -56,6 +56,7 @@ import { openProfile, type Profile } from "./profile.ts"
 import { openReader, type Reader } from "./reader/run.ts"
 import { openJobs, type Jobs } from "./jobs.ts"
 import { soundTool, videoTool } from "./heard/tool.ts"
+import { openSoFar } from "./so-far.ts"
 import { openAppAsks, openRunnerAsks, OutcomeUnknown, type RunnerAsks } from "./runner-asks.ts"
 import { NotSigned, openEvents, type Events, type Look } from "./events/store.ts"
 import { eventTool } from "./events/tool.ts"
@@ -214,7 +215,7 @@ export function serve(server: Server, o: { /** How many bytes are free on the di
   const follows = openFollows(chats, o), events = openEvents(server, chats, tasks, long, { ...o, changed: (person) => updates.tell("events", person) })
   const forTasks = taskTools(chats, tasks, approvals, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true)) || mayHand(chats.open(a), chat), openPlaces(chats, work, levelOf, askPerson(approvals, tasks))) // a task without tools could do nothing that an answer can't
   const admin = openAdmin(server, chats, { commands, accounts, models, reader: () => reader, pins: () => pins, web: () => onWeb, meaning, updates, away: () => away, tasks, shares, left: (a, chat) => answers.left(a, chat), asks: askPerson(approvals, tasks) }, o)
-  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), comeBackTool(chats, o.now), ...wakes.tools, ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, () => kept, askPerson(approvals, tasks), tasks), commandTool(server, chats, commands, levelsOf, approvals, tasks, () => long, () => work, machines, computers, trips, { ...o, files: { fetch: jobs.fetch, got: (...f) => kept.got(...f) } }), ...codeTools(chats, work, approvals, tasks, levelOf), eventTool(chats, events, o.now), makeTool(() => kept), videoTool(() => kept), soundTool(() => kept), admin.tool, use.tool, saves.tool], tools: Tool[] = [...(o.tools?.(own, long, approvals, tasks) ?? own), ...workTools(chats, tasks, { beforeEnd: work.beforeEnd, state: work.state })]
+  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), comeBackTool(chats, o.now), ...wakes.tools, ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, () => kept, askPerson(approvals, tasks), tasks), commandTool(server, chats, commands, levelsOf, approvals, tasks, () => long, () => work, machines, computers, trips, openSoFar(server, commands, runnerAsks), { ...o, files: { fetch: jobs.fetch, got: (...f) => kept.got(...f) } }), ...codeTools(chats, work, approvals, tasks, levelOf), eventTool(chats, events, o.now), makeTool(() => kept), videoTool(() => kept), soundTool(() => kept), admin.tool, use.tool, saves.tool], tools: Tool[] = [...(o.tools?.(own, long, approvals, tasks) ?? own), ...workTools(chats, tasks, { beforeEnd: work.beforeEnd, state: work.state })]
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
   }, asksOf(chats, models, tools, use), o)
@@ -246,6 +247,7 @@ export function serve(server: Server, o: { /** How many bytes are free on the di
 
   /** By what a request gives up on: the session it came from. */
   const working = new Map<AbortSignal, { session: string; end: () => void }>()
+  people.onSetUp(() => server.changeSetting("welcome", "on")) // routes/welcome.ts
   people.onEnd((s) => { for (const w of working.values()) if (w.session === s.id) w.end() })
 
   async function answer(req: http.IncomingMessage, stop: AbortController, arrived: (f: () => void) => void): Promise<[number, unknown, http.OutgoingHttpHeaders?]> {
