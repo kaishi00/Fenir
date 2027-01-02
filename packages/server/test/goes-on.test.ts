@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import { describe, test, type TestContext } from "node:test"
 import { wholeOf, type Tool } from "../src/answers.ts"
+import type { Approvals } from "../src/approvals.ts"
 import { writingIn } from "../src/web/pages.ts"
 import { until } from "../../runner/test/helpers.ts"
 import { app, type App, type Device } from "./app.ts"
@@ -9,7 +10,7 @@ import { app, type App, type Device } from "./app.ts"
 const never = () => new Promise<never>(() => {})
 /** Ana's Fenir with a tool that does something and never ends the first time, and one that first asks her. */
 async function setup(t: TestContext, o: Parameters<typeof app>[1] = {}) {
-  const ran: string[] = [], by: string[] = []
+  const ran: string[] = [], by: string[] = [], had: { approvals?: Approvals } = {}
   const a = await app(t, { slowMs: 15, ...o, tools: (_, approvals): Tool[] => [
     { name: "note", description: "Writes something down.", input: { type: "object", properties: {} }, acts: () => true, async run(of, _c, { text }) { by.push(of.person); ran.push(String(text)); return ran.length > 1 || text === "quick" ? { text: `noted ${text}` } : never() } },
     { name: "try", description: "Does something with a yes.", input: { type: "object", properties: {} }, async run(of, chat, _, signal) {
@@ -17,8 +18,13 @@ async function setup(t: TestContext, o: Parameters<typeof app>[1] = {}) {
       if (said === "once") ran.push("deploy")
       return { text: said }
     } },
+    { name: "offer", description: "Leaves the person a button.", input: { type: "object", properties: {} }, async run(of, chat) {
+      had.approvals = approvals
+      approvals.offer(of, chat, writingIn(a.server.space(of), chat), { of: "command", value: "deploy", title: "Fenir wants to run deploy.", may: ["once"], later: { part: 1, what: {}, command: "deploy" } })
+      return { text: "offered" }
+    } },
   ] }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
-  return { a, ana, chat, ran, by, async restart() { await a.stop(); await a.start() } }
+  return { a, ana, chat, ran, by, had, async restart() { await a.stop(); await a.start() } }
 }
 const last = async (a: App, d: Device, chat: string) => { const m = (await a.messages(d, chat)).at(-1)!; assert.equal(m.from, "model"); return m as Extract<typeof m, { from: "model" }> }
 /** What the model got, in short. */
@@ -108,6 +114,21 @@ describe("an answer that was under way when the server stopped", { tags: ["chat.
     assert.equal(m.state, "done")
     assert.match(m.text, /^Fenir was restarted while this waited for the person's yes\. .*wasn't done/)
     assert.deepEqual([(await card())!.answer, ran], ["withdrawn", []])
+  })
+
+  test("one that an earlier step left and that was taken back meanwhile says nothing about the step that it stopped in", async (t) => {
+    const { a, ana, chat, ran, had, restart } = await setup(t)
+    a.ai.next.push([{ name: "offer", input: {} }, { name: "note", input: { text: "milk" } }])
+    await a.send(ana, chat, "Write it down")
+    await until("the second step", () => ran.length)
+    had.approvals!.forget(a.db(ana), "command", "deploy") // so that nothing of it is kept once it is over
+    had.approvals!.withdraw(a.server.access(ana.person, ana.space), chat)
+    await restart()
+    await a.answered(ana, chat)
+    const results = a.ai.asked[1]!.messages.filter((x) => x.from === "tool").map((x) => x.text)
+    assert.equal(results[0], "offered")
+    assert.match(results[1]!, /^Fenir was restarted in the middle of this\. .*isn't known whether it took effect/)
+    assert.deepEqual(ran, ["milk"])
   })
 
   test("what the person wrote meanwhile is answered instead, and what had come stays", async (t) => {

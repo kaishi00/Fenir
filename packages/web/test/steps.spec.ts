@@ -107,3 +107,18 @@ test("a wait that a restart ended isn't shown as a command that failed", { tag: 
     "Fenir was restarted, and nobody knows how this command ended.make all", "This command didn’t work make none", "The task couldn’t end yet",
   ])
 })
+
+test("a command that takes long says for how long, its person hears of it, and it can be stopped there", { tag: "@commands.long" }, async ({ page, open }) => {
+  const server = await open("bots", there), render = { kind: "command", id: "render", text: "render film.blend", boxed: true, sites: [], state: "running", began: Date.now() - 3600_000, code: null, why: null, output: null }
+  let stopped = 0
+  await page.route("**/commands/render/stop", (r) => { stopped++; return r.fulfill({ json: {} }) })
+  server.tell(answer("It renders.", { did: [render], work: { tools: did("run"), ms: 9000 } }, "done"))
+  server.tell({ kind: "message", message: { id: "long-1", chat: "chat-1", n: 100_000, created: Date.now() + 1, text: "A command has been running for an hour. It goes on until it ends, and you can stop it at any time.", from: "fenir", card: { kind: "going", command: "render" } } })
+  const told = page.getByRole("article").filter({ hasText: "A command takes long" })
+  await expect(told).toContainText("Running for 60 minutes")
+  await told.getByRole("button", { name: "Stop render film.blend" }).click()
+  await expect.poll(() => stopped).toBe(1)
+  server.tell(answer("It renders.", { did: [{ ...render, state: "stopped", began: undefined }], work: { tools: did("run"), ms: 9000 } }, "done"))
+  await expect(told).toContainText("Stopped")
+  await expect(told.getByRole("button", { name: "Stop render film.blend" })).toHaveCount(0)
+})
