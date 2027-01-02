@@ -234,7 +234,7 @@ describe("what can go wrong with a summary", { tags: ["chat.long"] }, () => {
     assert.ok(waiting(a.db(ana), chat), "one that waits is still there")
     await a.send(ana, chat, "hang")
     await until("the request", () => sent(a).at(-1) === "hang")
-    a.db(ana).prepare("UPDATE messages SET starts = 3 WHERE state = 'writing'").run() // it broke off so often that it doesn't go on by itself
+    a.db(ana).prepare("UPDATE messages SET began = NULL WHERE state = 'writing'").run() // as one of an older Fenir, which doesn't go on by itself
     await a.stop()
     await a.start()
     const { upto } = inUse(a.db(ana), chat)!

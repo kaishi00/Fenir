@@ -143,11 +143,11 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "chat.recover": {
-    promise: "When an answer breaks off, what arrived stays, and the model is asked again only when the person says so. After a restart of Fenir the same answer goes on by itself from what is saved, no tool runs again, and a question to the person still waits for them.",
+    promise: "When an answer breaks off, what arrived stays, and the model is asked again only when the person says so. After a restart of Fenir the same answer goes on by itself from what is saved, no tool runs again, and a question to the person still waits for them. If Fenir keeps breaking down in it, it waits longer each time, says so, and the person can have it go on at once.",
     joined: true,
   },
   "chat.retry": {
-    promise: "When a model can't be asked for a moment, the answer waits, says why and when it tries again, and goes on from what was done. Nothing that was written or done is written or done again.",
+    promise: "When a model can't be asked for a moment, the answer waits, says why and when it tries again, and goes on from what was done. The person can have it try at once. Nothing that was written or done is written or done again.",
     joined: true,
   },
   "chat.long-answer": {

@@ -82,6 +82,7 @@ route("page-picture", "GET", "/v1/chats/:chat/pictures/:code/:nr", async (c) => 
 })
 route("chat-stop", "POST", "/v1/chats/:chat/stop", (c) => ({ message: c.answers.stop(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
 route("chat-again", "POST", "/v1/chats/:chat/again", (c) => ({ message: c.answers.again(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
+route("chat-now", "POST", "/v1/chats/:chat/now", (c) => ({ message: c.answers.goOnNow(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
 /** `how`: what a message does while the bot is working. `answer`: the one that an interrupt means, so that one that comes late doesn't stop the next. */
 function wayIn(b: Record<string, unknown>): [How, string | undefined] {
   const how = b.how === undefined ? "steer" : oneOf(b.how, "how", hows)
