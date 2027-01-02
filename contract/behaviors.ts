@@ -480,6 +480,9 @@ export const behaviors: Record<string, Behavior> = {
   "commands.long": {
     promise: "A command runs until it ends, unless someone said for how long, and holds up nobody: the bot hears that it still runs, can do something else, and comes back to it. After an hour its person is told once, and it goes on. Whoever stops the answer or the task stops it too, and a task isn't done while one runs.",
   },
+  "commands.look": {
+    promise: "While a command runs, its bot sees within seconds what it has printed, such as a link and a code that the person needs, and later only what is new. Looking neither ends it nor changes how long it may run.",
+  },
   "commands.restart": {
     promise: "When the server stops, a bot's commands go on and it can find each of them again. Where that ended its wait, it and the person are told so, and never that the command failed. A question about one still waits, and a yes runs it once.",
     joined: true,
