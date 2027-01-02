@@ -347,6 +347,38 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
     assert.equal(await said(there), "Counted deep4of2 in4of2 none1of0 out4of2")
   })
 
+  test("no number is given twice, also if the site counted on while it was read, or has none left", { skip: inApp && "It is the same there, and only here a page can be made to wait" }, async (t) => {
+    const p = await two(t), { there } = p, dir = folder(t), f = await filter(t, dir, { "site.test": p.web.port }), { openBrowsers } = await import("../src/index.ts")
+    let adds = 0
+    const here = openBrowsers({ folder: dir, wayOut: f.at, check: async () => undefined }, { start: async (_bot, own, anew) => {
+      const c = await startChromium({ folder: dir, wayOut: f.at, check: async () => undefined }, own, { anew }), page = c.newPage.bind(c)
+      c.newPage = async () => {
+        const x = await page(), run = x.evaluate.bind(x) as (...a: unknown[]) => Promise<never>
+        // The site adds one and deletes it, once its database is open to be read.
+        x.evaluate = (async (...a: unknown[]) => { if ((a[0] as { name?: string }).name === "readRows" && !adds++) void c.pages().find((p) => p.url().endsWith("/on"))!.evaluate("add()").catch(() => {}); return run(...a) }) as never
+        return x
+      }
+      return c
+    } })
+    t.after(() => here.close())
+    others.set("/on", (q, r) => r.end(`<p id=is></p><script>
+      const q = indexedDB.open("on", 1), at = (n) => q.result.transaction(n, "readwrite").objectStore(n)
+      q.onupgradeneeded = () => { for (const n of ["some", "full"]) q.result.createObjectStore(n, { autoIncrement: true }) }
+      const add = () => { const s = at("some"), a = s.add(1); a.onsuccess = () => s.delete(a.result) }
+      q.onsuccess = () => {
+        if (!localStorage.was) { localStorage.was = 1; add(); const s = at("full"); s.put(1, 2 ** 53); s.delete(2 ** 53); s.transaction.oncomplete = () => { is.textContent = "Was" }; return }
+        const a = at("some").add(1)
+        a.onsuccess = () => { const b = at("full").add(1); b.onsuccess = () => { is.textContent = "Gave " + a.result + " and " + b.result }; b.onerror = () => { is.textContent = "Gave " + a.result + " and none" } }
+      }
+    </script>`))
+    const says = (b: Browsers, what: RegExp) => until(String(what), async () => what.test((await b.act("nova", "c1", { do: "read" })).page!.text))
+    await go(here, "nova", "c1", "http://site.test/on")
+    await says(here, /Was/)
+    await arrive(there, "nova", await leave(here, "nova"), 1)
+    assert.ok(adds)
+    await says(there, /Gave 3 and none/)
+  })
+
   test("small things and then large ones are read a part at a time", async (t) => {
     const { here } = await two(t)
     others.set("/mixed", (q, r) => r.end(`<p id=is></p><script>

@@ -88,7 +88,7 @@ export function unpack(b: Buffer): State {
     if (p[0] === "site") now = sites[p[1]] = { local: p[2], dbs: [] }
     else if (p[0] === "db") now!.dbs.push({ ...p[1], stores: p[1].stores.map((s) => ({ ...s, rows: [] })) })
     else if (p[0] === "rows") now!.dbs.at(-1)!.stores[p[1]]!.rows.push(...p[2])
-    else now!.lost = true
+    else if (p[0] === "lost") now!.lost = true
   }
   return { ...rest as Rest, sites }
 }
