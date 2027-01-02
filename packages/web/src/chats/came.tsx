@@ -21,9 +21,9 @@ type Line = { task: string | null; title: string } & Pick<Task, "state" | "why" 
 const most = 3
 
 /** Its name, and how it is beside that. `at`: when it came, where that matters. */
-export function Name({ task, title, state, why, can, at, saves }: Line & { at?: number; /** Whether it can become a workflow once it is done. */ saves?: boolean }) {
+export function Name({ task, title, state, why, can, at, saves, answered }: Line & { /** What it asked there is answered, and how it is since then nobody said. */ answered?: boolean | undefined; at?: number; /** Whether it can become a workflow once it is done. */ saves?: boolean }) {
   const s = taskSays({ state, why, ...(can ? { can } : {}) })
-  return <p className="of-task">{task !== null ? <a className="text-button" {...linkToTask(task)}>{title}</a> : <b>{title}</b>}<span aria-hidden="true">·</span><span className="status" data-s={s.doing}>{s.words}</span>{at !== undefined && <><span aria-hidden="true">·</span><time className="small muted" dateTime={new Date(at).toISOString()}>{timeOf(at)}</time></>}
+  return <p className="of-task">{task !== null ? <a className="text-button" {...linkToTask(task)}>{title}</a> : <b>{title}</b>}{!answered && <><span aria-hidden="true">·</span><span className="status" data-s={s.doing}>{s.words}</span></>}{at !== undefined && <><span aria-hidden="true">·</span><time className="small muted" dateTime={new Date(at).toISOString()}>{timeOf(at)}</time></>}
     {saves && task !== null && state === "done" && <span className="more-of on-hover"><Pop button={<Icon name="more" size={18} />} label={say("More for “{title}”", { title })} side="right" kind="menu" look="little" inside={(shut) => <div role="menu" aria-label={say("More for “{title}”", { title })} onKeyDown={(e) => through(e, ".pick", "", () => {})}>
       <button type="button" className="pick" role="menuitem" onClick={(e) => { const from = e.currentTarget.closest(".came-of")?.querySelector("a") ?? e.currentTarget; shut(); send(task, "/learn", ""); openTask(task, from) }}><Icon name="skill" />{say("Save as workflow")}</button>
     </div>} /></span>}</p>
@@ -32,8 +32,9 @@ export const Unsaid = () => <p className="small muted">{say("It ended without sa
 
 /** `files`: whether those that it made stand under it. */
 function One({ of, came: m, files }: { of: Line; came: OfTask | undefined; files: boolean }) {
+  const asked = m?.did?.filter((d) => d.kind === "approval")
   return <div className="came-of" data-row={m?.id}>
-    <Name {...of} saves />
+    <Name {...of} saves answered={asked?.length ? asked.every((d) => d.answer !== "open") : undefined} />
     {m?.text && of.state !== "done" && !of.can && <p className="small muted its-reason">{plain(m.text)}</p>}
     {files && m?.card.files && <MadeFiles of={m.card.files} />}
   </div>
