@@ -84,8 +84,9 @@ export async function save(key: Key): Promise<void> {
     if (e instanceof Over) return
     const then = edits.get()[key]
     if (!then) return
-    if (e instanceof Refused && (e.status === 404 || (key === "order" && e.status < 500))) set(key, undefined) // the bot is gone, or an older server keeps no order
-    else if (e instanceof Refused && e.status < 500) set(key, { ...then, how: "written", why: e.message })
+    const refused = e instanceof Refused && e.status < 500 && e.status !== 408 && e.status !== 429 // those two pass, such as from a proxy that is busy
+    if (refused && (e.status === 404 || key === "order")) set(key, undefined) // the bot is gone, or an older server keeps no order
+    else if (refused) set(key, { ...then, how: "written", why: e.message })
     else {
       if (!(e instanceof NoAnswer || e instanceof Refused)) console.error(e)
       if (then.how === "saving") set(key, { ...then, how: "waits" })

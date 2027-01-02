@@ -6,11 +6,12 @@ const there = { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/c
 type Bots = { id: string; n: number; place?: number }[]
 /** The server as it would be: it keeps the order, and gives it to whoever asks. */
 async function keeps(page: Page) {
-  const s = { order: [] as string[], asked: [] as string[][], off: false }
+  const s = { order: [] as string[], asked: [] as string[][], off: false, busy: 0 }
   await page.route("**/v1/bots", async (r) => { if (r.request().method() !== "GET") return r.fallback(); const a = await r.fetch(), { bots } = await a.json() as { bots: Bots }; await r.fulfill({ response: a, json: { bots: placed(bots) } }) })
   const placed = (bots: Bots) => bots.map((b) => (s.order.includes(b.id) ? { ...b, n: b.n + 1000 + s.asked.length, place: s.order.indexOf(b.id) } : b))
   await page.route("**/v1/bots/order", async (r) => {
     if (s.off) return r.abort()
+    if (s.busy-- > 0) return r.fulfill({ status: 429, body: "" })
     s.order = r.request().postDataJSON().bots
     s.asked.push(s.order)
     const { bots } = await (await r.fetch({ url: new URL("/v1/bots", r.request().url()).href, method: "GET", postData: "" })).json() as { bots: Bots }
@@ -116,5 +117,16 @@ test("without a connection it stays as it was put, also after a reload, and goes
   expect(server.asked).toHaveLength(0)
   server.off = false
   await expect.poll(() => server.asked.length, { timeout: 15_000 }).toBeGreaterThan(0)
+  await expect(rows(page)).toHaveText(["Kiko", "Fenir"])
+})
+
+test("a server that is busy gets the order a little later", { tag: "@bot.order" }, async ({ page, open }) => {
+  const server = await keeps(page)
+  await open("bots", there)
+  const all = await lists(page)
+  server.busy = 1
+  await all.getByRole("button", { name: "Open or move Kiko" }).click()
+  await page.getByRole("menuitem", { name: /^Move up/ }).click()
+  await expect.poll(() => server.asked.length, { timeout: 15_000 }).toBe(1)
   await expect(rows(page)).toHaveText(["Kiko", "Fenir"])
 })
