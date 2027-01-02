@@ -19,8 +19,8 @@ type Card<K extends Did["kind"]> = Extract<Did, { kind: K }>
 const pause = (seconds: number) => (windows ? `Start-Sleep ${seconds}` : `sleep ${seconds}`)
 
 /** Ana's Fenir, on a computer that runs commands. `level`: what her bot may do. */
-async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; real?: boolean; atFirstMs?: number; vm?: { onSay(f: (what?: string) => void): void } } = {}) {
-  const { role = "owner", real = true } = o, a = await app(t, { memory: true, dir: homeFolder(t), ...(real ? {} : { goneAfterMs: 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }), ...(o.vm ? { vm: o.vm } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
+async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; real?: boolean; atFirstMs?: number; goneAfterMs?: number; vm?: { onSay(f: (what?: string) => void): void } } = {}) {
+  const { role = "owner", real = true } = o, a = await app(t, { memory: true, dir: homeFolder(t), ...(real ? {} : { goneAfterMs: o.goneAfterMs ?? 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }), ...(o.vm ? { vm: o.vm } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
   const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind), { runner: _ } = pairing.local(ana.person, "home", process.platform, kind), at = homeFolder(t), records = openRecords(path.join(at, "records"))
   a.db(ana).prepare("UPDATE bots SET commands = ?").run(level)
   const closing = new AbortController(), loops: Promise<void>[] = [], { ask } = a.ai
@@ -168,7 +168,7 @@ describe("a bot that runs commands", () => {
   describe("a wait with the code of a command that a restart ends", { tags: ["commands.restart"] }, () => {
     /** It waits for one that runs, without a runner. Then Fenir is restarted `times`, and each time it waits again. */
     async function waits(t: TestContext, times = 1) {
-      const h = await home(t, "trusted", { real: false, atFirstMs: 100 }), command = "make all"
+      const h = await home(t, "trusted", { real: false, atFirstMs: 100, goneAfterMs: 5000 }), command = "make all" // long enough that only the restart ends the wait, also on a slow computer
       await h.use({ command })
       let id = ""
       await until("it to be sent", async () => (id = (await h.sync([])).run[0]?.id ?? "") !== "")
