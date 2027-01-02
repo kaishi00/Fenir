@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
+import { setTimeout as pause } from "node:timers/promises"
 import { CantDo, NoBox } from "../src/asks.ts"
 import { addressOf, onGithub, openCode, take } from "../src/code.ts"
 import { git } from "../src/git.ts"
@@ -80,7 +81,10 @@ describe("a task's copy", () => {
     for (const name of ["a 1.csv", "b.csv", "c.csv"]) await give(name)
     fs.writeFileSync(at(".fenir-coming-notes"), "mine")
     assert.deepEqual(await saved(), [".fenir-coming-notes"])
-    fs.writeFileSync(at("a 1.csv"), "new") // as large as before
+    const { atime, mtime } = fs.statSync(at("a 1.csv"))
+    await pause(20)
+    fs.writeFileSync(at("a 1.csv"), "new") // as large as before, and it says that it is as old
+    fs.utimesSync(at("a 1.csv"), atime, mtime)
     fs.rmSync(at("b.csv"))
     await saved()
     fs.writeFileSync(at("b.csv"), "its own")
