@@ -46,8 +46,8 @@ function parseShot(x: unknown): Shot {
   if (!/^\/9j\/[\w+/]+={0,2}$/.test(jpeg)) throw new Error("Not a valid message: jpeg")
   return { jpeg, width: integer(p.width, "width", 1, 10_000), height: integer(p.height, "height", 1, 10_000) }
 }
-/** How long a live picture can be in base64, so that no computer fills the server's memory. What the largest screens show is well below it. And how long a piece of one is at least. */
-const mostOfPicture = 96 << 20, leastPiece = 1 << 20
+/** How long a live picture can be in base64, so that no computer fills the server's memory. No real one is longer: Chromium draws at most 16,384 dots to a side, and each takes 0.64 bytes even in pure noise. And how long a piece of one is at least. */
+const mostOfPicture = 256 << 20, leastPiece = 1 << 20
 /** A large picture comes in pieces, and is there with the last one. One that broke off is forgotten once the next begins. */
 export function putTogether(): (part: unknown) => Picture | undefined {
   let pieces: string[] = [], length = 0

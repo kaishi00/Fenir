@@ -140,8 +140,6 @@ const tooMany = `The page offered too many files at once. Only ${mostWaiting} ar
 const usual: Size = { width: 1280, height: 800, sharp: 1 }
 /** A page isn't narrower or lower than a browser's window on a computer can be: then it is scaled, in the shape of its place. Chromium itself draws at most 16,384 dots to a side. */
 const least = { width: 500, height: 300 }, mostSide = 16_384 / dense
-/** How many bytes a live picture can have, so that no page fills the memory of Fenir's server, which passes it on. Nothing but noise on a screen of more than 8K comes near it, and is then shown as on a slow connection. */
-const mostBytes = 64 << 20
 /** Someone who needs longer than this for a picture gets rougher ones while the page moves, until nothing moved for a while. */
 const slowMs = 200, calmMs = 400
 /** How many dots a model's picture has at most, however large the page is shown: it costs as much as it is large. */
@@ -205,7 +203,7 @@ function wentWrong(e: unknown, acted: boolean): { done: "no" | "unknown"; why: s
 }
 
 /** `mostFile`: how many bytes a download can have. `most`: how many run at once. `idleMs`: how long one runs that nobody uses. `start`: what starts a bot's browser, if not Chromium in a box. */
-export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; mostFile?: number; restMs?: number; holdMs?: number; quietMs?: number; mostBytes?: number; program?: string; start?: (bot: string, own: string, anew: boolean) => Promise<BrowserContext> } = {}) {
+export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; mostFile?: number; restMs?: number; holdMs?: number; quietMs?: number; program?: string; start?: (bot: string, own: string, anew: boolean) => Promise<BrowserContext> } = {}) {
   const { mostFile = 25 << 20, most = Infinity, idleMs = 10 * 60_000, restMs: rest = restMs, holdMs = 10 * 60_000, quietMs: calm = quietMs } = o
   const browsers = new Map<string, Browser>(), secrets = new Map<string, Secrets>()
   const over = new AbortController()
@@ -1315,7 +1313,6 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     if (!page || !size) return
     const casting = c.casting = { page, how, ready: page.bringToFront().then(() => page.screencast.start({ quality, size, onFrame: ({ data, viewportWidth: width, viewportHeight: height }) => {
       if (front(c)?.page !== page || c.casting !== casting) return
-      if (data.length > (o.mostBytes ?? mostBytes)) { c.rough = true; c.restsMs = 5000; void cast(c); return }
       c.last = { page, jpeg: data, width, height }
       clearTimeout(c.rests)
       if (c.rough) c.rests = setTimeout(() => { c.rough = false; void cast(c) }, c.restsMs).unref()
