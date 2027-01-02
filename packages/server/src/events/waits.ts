@@ -23,6 +23,8 @@ export function addWait(db: Db, id: string, chat: string, message: string | null
 }
 /** Whether this answer ends because it waits for something that hasn't come. */
 export const beganToWait = (db: Db, message: string): boolean => db.prepare("SELECT 1 FROM event_waits WHERE message = ? AND over IS NULL LIMIT 1").get(message) !== undefined
+/** Whether this is the first answer in its chat since then. */
+export const firstSince = (db: Db, chat: string, then: number, message: string): boolean => db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'model' AND created > ? AND id <> ?").get(chat, then, message) === undefined
 
 const atRest = "SELECT 1 FROM tasks WHERE chat = ? AND state = 'waiting' AND why = 'event'"
 /** A wait is over. False if it was before. `event`: the number of the one that ended it, if one did. `silent`: whoever asks gets to know it otherwise. */

@@ -10,7 +10,7 @@ import type { Long } from "../long/store.ts"
 import { fingerprint, newSecret, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import type { Tasks } from "../tasks.ts"
 import { isSigned, readGitHub, type Happened } from "./github.ts"
-import { addWait, dropTexts, endWait, openWaits, waitsIn, waitWith, type Wait, type Wanted } from "./waits.ts"
+import { addWait, dropTexts, endWait, firstSince, openWaits, waitsIn, waitWith, type Wait, type Wanted } from "./waits.ts"
 
 /** One delivery. `body`: the very bytes that were sent, which its signature is about. */
 export type Delivery = { address: string; header(name: string): string | undefined; body: Buffer }
@@ -64,6 +64,13 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
     return did
   }
 
+  /** What came long ago goes, but not while something at work can still begin to wait for it. True if such a text is left. */
+  function dropOld(db: Db, t: number): boolean {
+    const left = dropTexts(db)
+    db.prepare("DELETE FROM events WHERE at < ? AND text IS NULL").run(t - keptFor)
+    return left
+  }
+
   function matches(w: Wanted, source: string, e: Pick<Happened, "kind" | "about"> | undefined, text: string): boolean {
     if (w.source !== source) return false
     if (e) return w.kind === e.kind && w.about === e.about
@@ -106,12 +113,11 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
     timers.delete(a.space)
     if (stop.signal.aborted) return
     const db = chats.open(a), t = now() // one time for all of it, or what ends in between is in neither list
-    db.prepare("DELETE FROM events WHERE at < ?").run(t - keptFor)
-    const due = openWaits(db).filter((w) => !looking.has(w.id)).map((w) => ({ w, at: Math.min(w.until, looksAt(w) ? w.again ?? Infinity : Infinity) })), past = due.filter((d) => d.at <= t)
+    const left = dropOld(db, t), due = openWaits(db).filter((w) => !looking.has(w.id)).map((w) => ({ w, at: Math.min(w.until, looksAt(w) ? w.again ?? Infinity : Infinity) })), past = due.filter((d) => d.at <= t)
     const late = past.filter((d) => !looksAt(d.w))
     if (late.length) { transaction(db, () => { for (const { w } of late) endWait(db, w.id, "late", { now: t }) }); tell(a) }
     for (const { w } of past) if (looksAt(w)) void lookAt(a, w.id)
-    const at = Math.min(dropTexts(db) ? t + 60 * minute : Infinity, ...due.filter((d) => d.at > t).map((d) => d.at))
+    const at = Math.min(left ? t + 60 * minute : Infinity, ...due.filter((d) => d.at > t).map((d) => d.at))
     if (at < Infinity) later(a, at - t)
   }
   function later(a: Access, ms: number): void {
@@ -170,7 +176,6 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
       // Nothing comes between the last look here and the step that ends the waits.
       if (said.length > longestEvent && !db.prepare("SELECT 1 FROM events WHERE source = ? AND event = ? AND (?3 OR at >= ?4)").get(s.id, id, Number(given !== undefined), at - sameFor)) for (let w; (w = heard().find((w) => !looksAt(w) && !kept.has(w.id)));) kept.set(w.id, await keep(a, w, said))
       const fresh = transaction(db, () => {
-        db.prepare("DELETE FROM events WHERE at < ?").run(at - keptFor)
         if (!given) db.prepare("DELETE FROM events WHERE source = ? AND event = ? AND at < ?").run(s.id, id, at - sameFor)
         if (!db.prepare("INSERT INTO events (source, event, kind, about, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING").run(s.id, id, happened?.kind ?? (known ? null : "message"), happened?.about ?? null, at).changes) return false
         const event = Number(db.prepare("SELECT nr FROM events WHERE source = ? AND event = ?").get(s.id, id)!.nr)
@@ -181,7 +186,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
         }
         // Whoever is at work now can begin to wait for it in a moment.
         db.prepare("UPDATE events SET woke = ?, text = ? WHERE nr = ?").run(woke, happened || !known ? said : null, event)
-        dropTexts(db)
+        dropOld(db, at)
         return true
       })
       for (const whole of kept.values()) unkept(db, whole) // the same came at the same time, or the wait was over
@@ -194,7 +199,8 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
 
     /**
      * A chat waits from here on. `message`: the answer that ends with that. `since`: when its work began. True if it has happened already: either something
-     * like it came since then, or after the chat last stopped waiting for the same, and it hasn't heard of that, or a look says so. The chat hears of it as of any other.
+     * like it came since then and the chat hasn't heard of that, or a look says so. An answer that goes on from such a wait, the first one after it, began when that
+     * was over. The chat hears of it as of any other.
      */
     async wait(a: Access, chat: string, message: string, w: Wanted, since: number, signal: AbortSignal): Promise<boolean> {
       const db = chats.open(a), looks = looksAt(w)
@@ -202,8 +208,9 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
       /** The first one that came before and that the chat hasn't heard of. */
       const before = () => {
         if (looks || sameIn()) return undefined
-        const last = db.prepare("SELECT seen FROM event_waits WHERE chat = ? AND source = ? AND kind = ? AND about IS ? AND words = ? ORDER BY nr DESC LIMIT 1").get(chat, w.source, w.kind, w.about, JSON.stringify(w.words)) as { seen: number } | undefined
-        for (const e of db.prepare("SELECT nr, text FROM events WHERE source = ? AND kind = ? AND about IS ? AND text IS NOT NULL AND nr > ? AND (? OR at >= ?) ORDER BY nr").iterate(w.source, w.kind, w.about, last?.seen ?? 0, Number(last !== undefined), since) as Iterable<{ nr: number; text: string }>) {
+        const last = db.prepare("SELECT seen, over FROM event_waits WHERE chat = ? AND source = ? AND kind = ? AND about IS ? AND words = ? ORDER BY nr DESC LIMIT 1").get(chat, w.source, w.kind, w.about, JSON.stringify(w.words)) as { seen: number; over: number } | undefined
+        const from = last && firstSince(db, chat, last.over, message) ? Math.min(since, last.over) : since
+        for (const e of db.prepare("SELECT nr, text FROM events WHERE source = ? AND kind = ? AND about IS ? AND text IS NOT NULL AND nr > ? AND at >= ? ORDER BY nr").iterate(w.source, w.kind, w.about, last?.seen ?? 0, from) as Iterable<{ nr: number; text: string }>) {
           if (matches(w, w.source, w.kind === "message" ? undefined : { kind: w.kind as Happened["kind"], about: w.about! }, e.text)) return e
         }
         return undefined

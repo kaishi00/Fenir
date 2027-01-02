@@ -337,6 +337,38 @@ describe("something else in between", { tags: ["event.wake"] }, () => {
     await s.send(reviewed("Much later"))
     assert.equal(texts(), 0)
   })
+  test("what came during long work is there for it after more than a month, and goes when that is done", async (t) => {
+    let now = Date.now()
+    const s = await setup(t, { now: () => now }), { Ship } = await s.plans({ Ship: [review({ what: "its turn", about: `${repo}#1`, hours: 2000 }), review(), [end()], "say Done"] })
+    await s.is(Ship!, "event")
+    now += 60_000
+    await s.send(reviewed("In the first hour"))
+    now += 40 * 24 * 3600_000
+    await s.send(reviewed("Your turn", 1))
+    await s.come(Ship!)
+    assert.match(s.sent("Ship"), /Your turn.*In the first hour/)
+    now += 60_000
+    await s.send(reviewed("After that"))
+    assert.deepEqual(s.a.db(s.ana).prepare("SELECT count(*) AS n, count(text) AS texts FROM events").get()!.texts, 0)
+    assert.equal((await s.list()).events.length, 2)
+  })
+  test("something new that is asked isn't answered with what came before it, also if another task keeps that", async (t) => {
+    const s = await setup(t)
+    const { Keeps } = await s.plans({ Keeps: [review({ what: "another", about: `${repo}#99` }), [end()], "say Done"] })
+    await s.is(Keeps!, "event")
+    const before = (await s.a.messages(s.ana, s.chat)).filter((m) => m.from === "model").length
+    s.a.ai.next.push(review())
+    await s.a.send(s.ana, s.chat, "Tell me of the next review")
+    await s.rest(before + 1)
+    await s.send(reviewed("The one"))
+    await s.rest(before + 2)
+    await s.send(reviewed("In between"))
+    s.a.ai.next.push(review())
+    await s.a.send(s.ana, s.chat, "Tell me of the next review again")
+    await s.rest(before + 3)
+    await s.quiet()
+    assert.deepEqual([(await s.hows(s.chat)).length, (await s.list()).waits.length], [1, 2])
+  })
   test("of what came before from a source that Fenir knows nothing of, only what has the words counts, and a long one can be read", async (t) => {
     const s = await setup(t), door = await s.source(s.ana, "Door", "other"), open = { name: "wait_for", input: { from: "Door", what: "the gate to open", words: ["gate"] } }
     const { Ship } = await s.plans({ Ship: [checks({ what: "its turn" }), open, [end()], "say Done"] })
