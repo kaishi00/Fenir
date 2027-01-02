@@ -26,7 +26,7 @@ export type Hears = { languages: string[]; needs(languages: string[]): File[]; h
 /** Gets the sound of a file, an hour of it from `start` on, in seconds. False: it has none. A number: how long all of it is, in seconds, if that is known. `look`: gets stills of a video, one JPEG after the other in `to`. `at`: these moments, in seconds, as one picture. `copy`: gets so many seconds of its sound from `start` on as an MP3, `soundBytes` for each, and says how many there were. */
 export type Opening = { needs: File[]; open(dir: string, from: string, to: string, signal: AbortSignal, start: number): Promise<boolean | number>; look(dir: string, from: string, to: string, signal: AbortSignal, at?: number[]): Promise<Still[]>; copy(dir: string, from: string, to: string, signal: AbortSignal, start: number, seconds: number): Promise<number> }
 /** `first`: whether it is on until the owner says otherwise. The rest: others than the real ones, for tests. `againMs`: until what failed is tried again, then twice as long each time. `wait`: how an answer's wait for the sound of its recordings ends by itself. `free`: how much memory there is, in bytes. */
-export type Options = { first?: boolean; opens?: Opening; hears?: Hears; againMs?: number; wait?: (ms: number, signal: AbortSignal) => Promise<unknown>; free?: () => number }
+export type Options = { first?: boolean; opens?: Opening; hears?: Hears; /** How long until the free memory shows what a program takes. */ showsMs?: number; againMs?: number; wait?: (ms: number, signal: AbortSignal) => Promise<unknown>; free?: () => number }
 
 /** A recording is heard an hour at a time, however long it is: loose, an hour of sound takes 115 MB. In seconds, and in bytes for each second. */
 const hour = 3600, second = 32_000
@@ -41,7 +41,7 @@ export const soundBytes = 6000
 /** One that hears gains little from more than four processors. */
 const threads = Math.min(4, Math.max(1, os.availableParallelism() - 1))
 /** With less memory free than this, a program can have failed because of that. And what one more recording takes, about 400 MB, shows only after a while. */
-const roomy = 1e9, showsMs = 5000, takes = 400e6
+const roomy = 1e9, takes = 400e6
 /** A program that fails so often at the same part, each time with enough memory, will always fail there: it is the recording. */
 const broken = 3
 /** A program that says nothing for so long hangs. */
@@ -151,12 +151,15 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   const keeps = () => JSON.parse(server.setting("hearing keeps", () => String(usualKeeps))) as number | null, owns = (person: string): void => { if (server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change this.") }
   const on = () => server.setting("hearing", () => (o.first ? "on" : "off")) === "on"
   const sounds = () => on() && server.setting("hearing sounds", () => "on") === "on"
-  let off = new AbortController(), jobs: Job[] = [], timer: NodeJS.Timeout | undefined, more = -Infinity, begun: number[] = [] /* when those began whose memory may not show yet */, gets: Promise<unknown> = Promise.resolve(), looking: Promise<unknown> = Promise.resolve(), fetching: { size: number; got: number } | undefined, problem: string | undefined
+  let off = new AbortController(), jobs: Job[] = [], timer: NodeJS.Timeout | undefined, more = -Infinity, gets: Promise<unknown> = Promise.resolve(), looking: Promise<unknown> = Promise.resolve(), fetching: { size: number; got: number } | undefined, problem: string | undefined
 
   const mine = (person: string): string[] => { const r = server.db.prepare("SELECT languages FROM speaks WHERE person = ?").get(person); return r ? (JSON.parse(r.languages as string) as string[]).filter((l) => by.languages.includes(l)) : [] }
   /** Saving how far it is can fail too, when the disk is full. Nothing else depends on it. */
   const shown = (f: () => void): void => { try { f() } catch (e) { console.error(`How far a recording is couldn't be saved: ${whatFailed(e)}`) } }
-  const unseen = (): number => (begun = begun.filter((t) => Date.now() - t < showsMs)).length * takes, begins = (): void => { unseen(); begun.push(Date.now()) }
+  const begun = new Set<{ at: number }>(), showsMs = o.showsMs ?? 5000
+  /** What those that run take and the free memory doesn't show yet. */
+  const unseen = (): number => [...begun].filter((b) => Date.now() - b.at < showsMs).length * takes
+  const begins = (): (() => void) => { const b = { at: Date.now() }; begun.add(b); return () => { begun.delete(b) } }
   /** What of these isn't here yet. One after the other, since two can want the same. */
   const get = async (all: File[], signal: AbortSignal): Promise<void> => {
     fs.mkdirSync(dir, { recursive: true })
@@ -202,8 +205,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
           const over = new AbortController()
           await Promise.race([...its, sleep(showsMs, AbortSignal.any([all, over.signal]))]).finally(() => over.abort())
         }
-        begins()
-        const made = opener.copy(fs.realpathSync(dir), from, to, all, 0, alongMost + 1), ends = made.catch(() => {}).then(() => { its.delete(ends) })
+        const ended = begins(), made = opener.copy(fs.realpathSync(dir), from, to, all, 0, alongMost + 1), ends = made.catch(() => {}).then(() => { its.delete(ends); ended() })
         its.add(ends) // in the same moment as the look, so that no other one begins for the same room
         seconds = await made
       }
@@ -293,8 +295,8 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
         more = now
       }
       jobs = jobs.filter((j) => j !== job)
-      begins()
-      busy.set(job, turn(job).finally(() => { busy.delete(job); next() }))
+      const ended = begins()
+      busy.set(job, turn(job).finally(() => { ended(); busy.delete(job); next() }))
     }
     const later = Math.min(...jobs.map((j) => (own(j) ? j.after : Math.max(j.after, now + showsMs))))
     if (later < Infinity) timer = setTimeout(next, Math.max(1, later - Date.now())).unref()

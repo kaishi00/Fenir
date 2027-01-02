@@ -694,7 +694,7 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     assert.equal(h.heard().length, 1)
   })
   test("two sounds of one person are made beside each other as soon as there is memory for both", async (t) => {
-    const mem = { free: 1.1e9 }, h = await listening(t, [], { free: () => mem.free }), made = Promise.withResolvers<void>()
+    const mem = { free: 1.1e9 }, h = await listening(t, [], { free: () => mem.free, showsMs: 1e9 }), made = Promise.withResolvers<void>()
     t.after(() => made.resolve())
     h.e.state.copies = made.promise
     await h.use("stand-in")
