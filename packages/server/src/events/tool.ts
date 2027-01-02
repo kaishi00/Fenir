@@ -12,7 +12,7 @@ const usualHours = (kind: string): number => (kind === "checks" ? 24 : 7 * 24)
 const words = (description: string) => ({ type: "string", description })
 
 export function eventTool(chats: Chats, events: Events, now: () => number = Date.now): Tool {
-  const offered = () => kinds.filter((kind) => kind !== "checks" || events.looksAt({ kind, about: "" })) // one check of several says nothing of the others
+  const offered = () => kinds.filter(events.offers)
   return {
     name: "wait_for", work: "too", reads: false, there: (a, chat) => events.sources(a).length > 0 && !isWake(chats.open(a), chat), // a bot that only looks at what is due ends that, and starts a task for what has to wait
     description: "Waits for something that happens outside, instead of looking again and again. You are asked to go on once it has happened.",
@@ -37,7 +37,7 @@ export function eventTool(chats: Chats, events: Events, now: () => number = Date
         if (!offered().includes(input.kind as never)) throw new Refused(`"kind" has to be ${offered().join(", ")}.`)
         kind = input.kind as string
         about = aboutOf(kind, typeof input.about === "string" ? input.about : "") ?? null
-        if (about === null) throw new Refused(kind === "checks" ? '"about" has to be owner/repo@ and the whole commit, with all 40 characters.' : '"about" has to be a pull request, such as owner/repo#12.')
+        if (about === null) throw new Refused(kind === "checks" ? '"about" has to be owner/repo@ and the whole commit, as git rev-parse prints it.' : '"about" has to be a pull request, such as owner/repo#12.')
       } else {
         some = Array.isArray(input.words) ? [...new Set(input.words.filter((w) => typeof w === "string").map((w) => w.trim().toLowerCase()).filter(Boolean))].sort() : []
         if (!some.length) throw new Refused(`Say in "words" what has to be in it, so that nothing else wakes you.`)
@@ -46,12 +46,13 @@ export function eventTool(chats: Chats, events: Events, now: () => number = Date
       if (!Number.isSafeInteger(until)) throw new Refused('"hours" has to be a number above 0.')
       const { id, created } = db.prepare("SELECT id, created FROM messages WHERE chat = ? AND state = 'writing'").get(chat) as { id: string; created: number }, task = db.prepare("SELECT began FROM tasks WHERE chat = ?").get(chat)
       const came = await events.wait(a, chat, id, { source: s.id, kind, about, words: some, what, until }, Number(task?.began ?? created), signal)
-      if (came) {
+      if (came.came) {
         if (came.at === undefined) return { text: "It has happened already. What came of it is the next thing that you are given." }
         const ago = Math.round((now() - came.at) / 60_000)
         return { text: `It has happened already, ${ago < 1 ? "less than a minute" : ago === 1 ? "a minute" : `${ago} minutes`} ago. What came of it is the next thing that you are given. If only a later one counts, wait for it again.` }
       }
-      return { text: task ? "You wait now, and go on here once it has happened." : "You are asked here once it has happened. Tell the person that you wait, and end your answer." }
+      const so = came.so ? ` ${came.so}` : ""
+      return { text: (task ? "You wait now, and go on here once it has happened." : "You are asked here once it has happened. Tell the person that you wait, and end your answer.") + so }
     },
   }
 }

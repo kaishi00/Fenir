@@ -14,6 +14,7 @@ import { OutcomeUnknown, reach, type RunnerAsks } from "../runner-asks.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import type { Tasks } from "../tasks.ts"
 import { untagged } from "../outside.ts"
+import type { Said } from "../events/standing.ts"
 import { mayUseWeb, writingIn } from "../web/pages.ts"
 import { beforeEnd, beginsWith, begunWith, news, reachable, toCompare, type Begun, type Compared } from "./beside.ts"
 
@@ -316,6 +317,12 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
       o.changed(a.person)
       chats.saved(a.space)
       tidy(a)
+    },
+    /** What GitHub says to one question, as Fenir's owner is signed in on its computer. Undefined for everyone else, and if they aren't. */
+    async github(a: Access, path: string, same: string | undefined, signal: AbortSignal): Promise<Said | undefined> {
+      if (!isOwner(a)) return undefined
+      const x = object(await ask(a, { do: "github", path, ...(same === undefined ? {} : { same }) }, { signal, most: 8 << 20 }), "answer")
+      return x.signedIn === false ? undefined : { status: Number(x.status), headers: x.headers as Record<string, string>, body: x.body }
     },
     /** Tasks that worked in one were deleted. */
     gone: tidy,

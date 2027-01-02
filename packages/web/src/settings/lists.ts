@@ -1,6 +1,6 @@
-// What the settings, the page for skills and others show from the server: devices, people, invitations, the web, how Fenir is reached, repositories, machines, how much room files take, where models come from and what they took. The copy from
+// What the settings, the page for skills and others show from the server: devices, people, invitations, the web, how Fenir is reached, repositories, machines, what bots can wait for, how much room files take, where models come from and what they took. The copy from
 // last time is there at once, and the server is asked only while one looks at it, and again only when it says that something changed.
-import { id, integer, list, object, parseAccounts, parseAway, parseCarried, parseHearing, parseInbox, parseLargest, parseMachines, parseMeaning, parseModel, parseNewer, parsePortion, parseRepositories, parseSchedules, parseSkillLimits, parseSkills, parseSpaces, parseSpent, parseWeb, text, type Account, type HowReached, type Carried, type HearingState, type InInbox, type Largest, type Machine, type MeaningState, type ModelRef, type NewerState, type Portion, type Repository, type Schedule, type Skill, type SkillLimits, type Space, type Spent, type Update, type Web, type Zones } from "@fenir/protocol"
+import { id, integer, list, object, parseAccounts, parseAway, parseCarried, parseHearing, parseInbox, parseLargest, parseMachines, parseMeaning, parseModel, parseNewer, parseOutside, parsePortion, parseRepositories, parseSchedules, parseSkillLimits, parseSkills, parseSpaces, parseSpent, parseWeb, text, type Account, type HowReached, type Carried, type HearingState, type InInbox, type Largest, type Machine, type MeaningState, type ModelRef, type NewerState, type Outside, type Portion, type Repository, type Schedule, type Skill, type SkillLimits, type Space, type Spent, type Update, type Web, type Zones } from "@fenir/protocol"
 import { useEffect } from "react"
 import { line, onUpdate } from "../chats/connection.ts"
 import { getting, me } from "../me.ts"
@@ -18,7 +18,7 @@ export type Claude = { on: boolean; signedIn: boolean; note: string }
 export type Reader = { model: ModelRef | null }
 /** What can still come, the next one first, the person's time zone, and after how many failures in a row a scheduled task is paused. */
 export type Reminders = { schedules: Schedule[]; zone: Zones; fails: number | null; checks: string[] }
-type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; grok: Plan; claude: Claude; tokens: Spent[]; months: Spent[]; profile: string; room: Carried[]; meaning: MeaningState; hearing: HearingState; newer: NewerState; away: HowReached; schedules: Reminders; repositories: Repository[]; machines: Machine[]; web: Web; space: Space[]; largest: Largest; portion: Portion; skills: Skill[]; "skill-limits": SkillLimits; inbox: { runs: InInbox[]; next: string | null } }
+type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; grok: Plan; claude: Claude; tokens: Spent[]; months: Spent[]; profile: string; room: Carried[]; meaning: MeaningState; hearing: HearingState; newer: NewerState; away: HowReached; schedules: Reminders; repositories: Repository[]; machines: Machine[]; events: Outside; web: Web; space: Space[]; largest: Largest; portion: Portion; skills: Skill[]; "skill-limits": SkillLimits; inbox: { runs: InInbox[]; next: string | null } }
 type Name = keyof All
 
 const person = (x: unknown): Person => { const p = object(x, "person"); return { id: id(p.id), name: text(p.name, "name"), role: text(p.role, "role") } }
@@ -49,6 +49,7 @@ const read: { [N in Name]: (x: unknown) => All[N] } = {
   inbox: parseInbox,
   repositories: parseRepositories,
   machines: parseMachines,
+  events: parseOutside,
   chatgpt: plan,
   grok: plan,
   claude: (x) => { const c = object(x, "plan"); return { on: c.on === true, signedIn: c.signedIn === true, note: text(c.note, "note") } },
@@ -59,7 +60,7 @@ function saved(): Partial<All> {
   try {
     const copy = object(JSON.parse(kept.get(file)!), "lists")
     if (copy.person !== me()?.person) return {}
-    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "grok" || n === "claude" || n === "reader" || n === "meaning" || n === "hearing" || n === "web" || n === "newer" || n === "away" || n === "schedules" || n === "inbox" || n === "largest" || n === "portion" || n === "skill-limits" ? copy[n] : copy)]])))
+    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "grok" || n === "claude" || n === "reader" || n === "meaning" || n === "hearing" || n === "web" || n === "newer" || n === "away" || n === "schedules" || n === "inbox" || n === "largest" || n === "portion" || n === "skill-limits" || n === "events" ? copy[n] : copy)]])))
   } catch { return {} }
 }
 export const lists = store<Partial<All>>(saved())
@@ -68,7 +69,9 @@ getting.on(() => { if (me()?.person !== whose) { whose = me()?.person; old = new
 
 function show<N extends Name>(name: N, all: All[N]): void {
   lists.set({ ...lists.get(), [name]: all })
-  kept.set(file, JSON.stringify({ ...saved(), [name]: all, person: whose })) // another tab may have saved the others
+  // Whoever has these two can send something to this person's bots, so no copy of them stays on a device.
+  const mine = name === "events" ? { ...all as Outside, sources: (all as Outside).sources.map((s) => ({ ...s, address: "", secret: "" })) } : all
+  kept.set(file, JSON.stringify({ ...saved(), [name]: mine, person: whose })) // another tab may have saved the others
 }
 /** Puts in what a change was answered with. What was never loaded stays so, until it comes as a whole. An answer that was on its way doesn't know of the change, and is asked for again. */
 export function put<N extends Name>(name: N, f: (now: All[N]) => All[N]): void {
@@ -114,7 +117,7 @@ onUpdate((u) => {
   if (changesRoom(u)) refresh("room")
   if (u.kind === "bot-gone") for (const name of ["schedules", "inbox"] as const) refresh(name)
   if (u.kind !== "changed") return
-  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "grok", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "repositories" || u.what === "machines" ? [u.what] : u.what === "skills" ? ["skills", "skill-limits"] : u.what === "web" ? ["web"] : u.what === "away" ? ["away"] : u.what === "files" ? ["space", "largest", "hearing"] : []
+  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "grok", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "repositories" || u.what === "machines" || u.what === "events" ? [u.what] : u.what === "skills" ? ["skills", "skill-limits"] : u.what === "web" ? ["web"] : u.what === "away" ? ["away"] : u.what === "files" ? ["space", "largest", "hearing"] : []
   for (const name of now) refresh(name)
 })
 line.on(() => { if (line.get().on) for (const name of names) void load(name) })

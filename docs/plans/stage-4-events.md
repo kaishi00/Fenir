@@ -9,9 +9,8 @@ It is another trigger for tasks as they are, not a system beside them.
 
 1. **Expecting, receiving, waking.** This is built: `packages/server/src/events/`.
 2. Scheduled tasks that an event starts, in `packages/server/src/schedules/`.
-3. GitHub's checks: reading how a commit stands from GitHub itself, which fills in `Look`.
-   Until then a bot can wait for reviews, comments and a merge, and isn't offered checks.
-   Then also the screen in Settings. Part 1 has only the addresses under `/v1/events`.
+3. **GitHub's checks, and the screen in Settings.** This is built: `events/standing.ts` fills in
+   `Look`, and `packages/web/src/settings/outside.tsx` is the screen.
 4. A mailbox online, for servers that nothing outside can reach. Putting it online is a
    decision of its own.
 5. Trying it with a real repository.
@@ -28,6 +27,20 @@ It is another trigger for tasks as they are, not a system beside them.
 - **An event says only that it is time to look,** where Fenir can look. Checks finish one by
   one and events come late, twice or never. So Fenir also looks when a wait begins, after a
   start and when the time is over. Where it can't look, the event itself is the news.
+- **When checks are finished.** All of them have to be, not only the first that failed, for exactly
+  that commit. A workflow counts as at work between two of its jobs too. Apps that never check
+  anything are left out. When the last one ended less than 20 seconds ago, Fenir looks again after
+  that, since a push can start more. The bot is told how many passed, and each that didn't with its
+  address. What it is told before the end is only numbers, so it has no words of others in it.
+- **Without an address on the internet.** The person can have Fenir ask GitHub itself, about once a
+  minute and only while something waits for it. That takes no model and goes through the same waits.
+  It is chosen for each source. The form offers it first where the address of this Fenir is one that
+  nothing outside can reach. What didn't change costs a signed-in account nothing of what GitHub
+  allows in an hour, and where that gets short, Fenir asks less often, or waits until GitHub says.
+- **Whose sign-in.** The owner's questions go through GitHub's program `gh` on Fenir's computer, where
+  they signed in. Only reading is possible there. Everyone else's go without a sign-in, so they can
+  have checks of public repositories only, and reviews, comments and merges of their private ones if
+  GitHub sends them. A service connected by the person can take this over later.
 - **The states of tasks.** `waiting` with the reason `event`. What the person writes and what
   other tasks ask comes first, and the wait stays. A task that has other reasons to wait
   isn't woken, and reads it when it goes on. A stopped one is never woken.

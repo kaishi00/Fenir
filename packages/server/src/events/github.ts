@@ -33,5 +33,5 @@ export function readGitHub(event: string, x: unknown): Happened | undefined {
 /** What a bot says it waits for, or undefined if it can't be that. A commit has to be whole, since one that is cut short could mean another later. */
 export function aboutOf(kind: string, about: string): string | undefined {
   const x = about.trim().toLowerCase().replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull\/(\d+)|commit\/([0-9a-f]+)).*$/, (_, repo, n, sha) => (n ? `${repo}#${n}` : `${repo}@${sha}`))
-  return (kind === "checks" ? /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/ : /^[\w.-]+\/[\w.-]+#\d{1,9}$/).test(x) ? x : undefined
+  return (kind === "checks" ? /^[\w.-]+\/[\w.-]+@(?:[0-9a-f]{40}|[0-9a-f]{64})$/ : /^[\w.-]+\/[\w.-]+#\d{1,9}$/).test(x) ? x : undefined
 }

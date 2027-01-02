@@ -14,7 +14,7 @@ import { openHome, openWayOut } from "@fenir/home"
 import { isId, list, object, parsePortion, text, usualPortion, type Fields } from "@fenir/protocol"
 import { CantDo, type Doing } from "./asks.ts"
 import { openDesks } from "./desks.ts"
-import { Failed, gh, git, maybe, withoutSecrets } from "./git.ts"
+import { Failed, gh, git, maybe, Missing, withoutSecrets } from "./git.ts"
 import { forgetGrants } from "./containment.ts"
 import { jobOf } from "./holder.ts"
 import { openUp } from "./jobs.ts"
@@ -477,6 +477,27 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     return { url: there.url, number: there.number, into: r.base }
   }
 
+  /** What GitHub says to one question, with the sign-in of this computer's owner. It only reads, and is asked for nobody else. */
+  async function github(w: Fields, how: Signal): Promise<object> {
+    if (o.shared) throw new CantDo("Only Fenir's owner is signed in to GitHub here")
+    const path = text(w.path, "path"), same = w.same === undefined ? undefined : text(w.same, "same")
+    if (!/^repos\/[\w.-]+\/[\w.-]+\/[\w./-]+(\?[\w.:=&-]+)?$/.test(path) || /(^|\/)\.\.?(\/|\?|$)/.test(path) || (same !== undefined && !/^[\x21-\x7e]{1,200}$/.test(same))) text(undefined, "path")
+    let said: string
+    try { said = await gh(["api", "--hostname", "github.com", "-X", "GET", "-i", ...(same ? ["-H", `If-None-Match: ${same}`] : []), path], { ...how, cwd: cwd(), ms: 50_000 }) } catch (e) {
+      if (e instanceof Missing) return { signedIn: false }
+      if (!(e instanceof Failed)) throw e
+      if (e.code === 4) return { signedIn: false } // its code for that
+      if (!e.out.startsWith("HTTP/")) throw e
+      said = e.out // what isn't a yes counts as a failure there, also that nothing changed
+    }
+    const end = /\r?\n\r?\n/.exec(said), head = said.slice(0, end?.index ?? said.length).split(/\r?\n/), body = end ? said.slice(end.index + end[0].length).trim() : ""
+    return {
+      status: Number(head[0]!.split(" ")[1]), headers: Object.fromEntries(head.slice(1).map((l) => { const at = l.indexOf(":"); return [l.slice(0, at).toLowerCase(), l.slice(at + 1).trim()] })),
+      // A check can bring long reports, which nobody reads here.
+      body: body.startsWith("{") || body.startsWith("[") ? JSON.parse(body, (k, v) => (k === "text" || k === "summary" ? undefined : v)) : null,
+    }
+  }
+
   /**
    * Whether the changes of one task go together with those of others. Nothing but the store knows of it, and no copy changes.
    * `live`: one that is at work, so what it has now counts, and not what was last taken over.
@@ -547,6 +568,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     try {
       if (w.do === "tidy") return await tidy(space, list(w.repositories, "repositories", (x) => { const r = object(x, "repository"); return { id: isId(r.id) ? r.id : text(undefined, "id"), chats: list(r.chats, "chats", (c) => text(c, "chat")) } }), how)
       if (w.do === "look") return await look(w, how)
+      if (w.do === "github") return await github(w, how)
       const r0 = object(w.repository, "repository"), r: Repository = { id: isId(r0.id) ? r0.id : text(undefined, "id"), base: branchOf(r0.base), files: list(r0.files ?? [], "files", (f) => text(f, "file")), ...(r0.folder ? { folder: text(r0.folder, "folder") } : { address: text(r0.address, "address") }) }
       if (w.do === "patch") return await patch(space, r, w, how, part)
       if (w.do === "where") { const to = await pushesTo(r, how); return { to: to ? withoutSecrets(to) : null } }
