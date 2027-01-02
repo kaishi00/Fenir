@@ -706,6 +706,15 @@ export function parseAway(x: unknown): HowReached {
   return { way: a.way === null ? null : oneOf(a.way, "way", awayWays), key: or("key"), relay: or("relay"), address: or("address"), at: list(a.at, "at", (y) => text(y, "address")), up: a.up === true, trouble: or("trouble"), ready: a.ready === true, home: a.home === undefined ? [] : list(a.home, "home", (y) => text(y, "address")), onlyHttps: a.onlyHttps === true }
 }
 
+/** What the first chat still offers to whoever set Fenir up. `chat`: that one, and null if there is nothing to offer. `tends`: whether a bot may look after Fenir. */
+export const offered = ["web", "phone", "away", "invite", "tends"] as const
+export type Welcome = { chat: string | null; left: (typeof offered)[number][] }
+export function parseWelcome(x: unknown): Welcome {
+  const w = object(x, "welcome")
+  // One that a newer server offers and this app doesn't know isn't shown.
+  return { chat: w.chat === null ? null : id(w.chat), left: list(w.left, "left", (y) => text(y, "offer")).flatMap((y) => offered.filter((o) => o === y)) }
+}
+
 /** Search by meaning, which the owner can turn on. `size`, `got`: of its download, in bytes. */
 export type MeaningState = { on: boolean; ready: boolean; size: number; got: number; problem?: string }
 export function parseMeaning(x: unknown): MeaningState {

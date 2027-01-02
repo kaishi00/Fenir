@@ -10,6 +10,7 @@ import { toNew } from "./back.ts"
 import { InChat } from "./codes.tsx"
 import { details, messages as load, missing, older, target } from "./load.ts"
 import { plain } from "./split.ts"
+import { Opening, useOpens } from "./opening.tsx"
 import { Recap } from "./recap.tsx"
 import { Reply, Said, Told, Unanswered, Way } from "./message.tsx"
 import type { Unsent } from "./saves.ts"
@@ -43,7 +44,7 @@ export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
   const flow = useRef<HTMLDivElement>(null)
   const chat = useStore(app, (a) => chatIn(a, id)), all = useStore(app, (a) => messagesIn(a, id)), bot = useStore(app, (a) => (chat ? a.data.bots[chat.bot] : undefined))
   const unsent = useStore(app, (a) => a.unsent), models = useStore(app, (a) => a.models), next = useStore(app, (a) => a.older[id])
-  const told = useStore(line, (l) => l.told)
+  const told = useStore(line, (l) => l.told), opens = useOpens(id)
   const gone = useGone(id), left = useMemo(() => unsent.filter((u) => u.chat === id && !all.some((m) => m.id === u.id)), [unsent, all, id])
   const out = useStore(app, (a) => a.unsent.filter((u) => u.chat === id && staysOut(a, u)).map((u) => u.id).join(" "))
   const mine = useMemo(() => left.filter((u) => !out.includes(u.id)), [left, out]) // the others stand above the message box
@@ -102,7 +103,8 @@ export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
     {since && !shownRows.some((m) => m.id === since) && <p className="note small muted">This chat is longer than the model can read. {bot?.name ?? "Fenir"} answers from a message further up, and you still see everything.</p>}
     {/* Whatever isn't here yet has a place of its own, and never another chat's messages. */}
     {waiting && all.length === 0 && <><p className="said waiting"><span className="unseen">Loading this chat</span></p><div className="waiting-reply" /></>}
-    {!waiting && all.length === 0 && !mine.length && chat && <div className="empty"><h2 className="lead">{chat.kind === "bot-chat" ? `Your Bot Chat with ${bot?.name ?? "Fenir"}` : "Nothing said yet"}</h2>
+    {!waiting && !up && chat?.kind === "bot-chat" && bot && <Opening chat={id} bot={bot} />}
+    {!waiting && all.length === 0 && !mine.length && chat && !opens && <div className="empty"><h2 className="lead">{chat.kind === "bot-chat" ? `Your Bot Chat with ${bot?.name ?? "Fenir"}` : "Nothing said yet"}</h2>
       {chat.kind === "bot-chat" && <p className="muted">It never starts over, so {bot?.name ?? "Fenir"} always knows where you left off. For one subject on its own, start a session.</p>}</div>}
     {rows.map(({ at, day }) => <Fragment key={at.id}>
       {day && <p className="day small muted">{day}</p>}

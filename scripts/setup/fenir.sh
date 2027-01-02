@@ -7,7 +7,8 @@ words() {
   case $1 in
     help) cat <<'HELP'
 fenir status          whether Fenir runs, and its version
-fenir code            the code to set it up with, and a link that has it
+fenir code            where to open it to set it up, with the code for that
+fenir password        lets someone who forgot theirs choose a new password
 fenir allow-http      lets browsers in your home in without HTTPS again
 fenir update          gets the newest version
 fenir admin           for a bot that may administer Fenir: what it can do
@@ -30,6 +31,12 @@ HELP
 version() { sed -n 's/.*"version":"\([^"]*\)".*/\1/p' "$app/release.json" 2>/dev/null | grep . || words source; }
 house() { "$app/node" --input-type=module -e 'const r = await fetch(process.argv[1] + "/v1/house", { signal: AbortSignal.timeout(5000) }); console.log((await r.json()).setUp ? "set" : "unset")' "$at" 2>/dev/null; }
 
+# What only the server's own account can do, since everyone's data is closed to all others.
+as_server() {
+  if [ "$(uname -s)" = Linux ]; then account=fenir data=/var/lib/fenir; else account=_fenir data="/Library/Application Support/Fenir"; fi
+  exec sudo -H -u "$account" env SSH_CONNECTION="${SSH_CONNECTION:-}" LANG="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" sh -c 'cd /; app=$1 data=$2; shift 2; exec "$app/node" "$app/packages/server/src/main.ts" "$@" --dir "$data"' sh "$app" "$data" "$@"
+}
+
 case ${1:-help}:${2:-} in
   status:)
     if is=$(house); then words runs "$(version)"; if [ "$is" = unset ]; then words unset; fi
@@ -45,11 +52,10 @@ case ${1:-help}:${2:-} in
     if [ "$(uname -s)" = Linux ]; then said=$(sudo journalctl -o cat -u fenir); else said=$(sudo cat "/Library/Application Support/Fenir/server.log"); fi
     code=$(printf '%s\n' "$said" | sed -n 's/.*Set-up code: //p' | tail -n 1)
     [ -n "$code" ] || { words nocode >&2; exit 1; }
-    echo "$code"
-    printf '%s\n' "$said" | sed -n 's/.*Set it up at //p' | grep -F "#$code" | tail -n 1 ;;
+    exec "$app/node" "$app/packages/server/src/opens.ts" "$code" ;;
+  password:*) shift; as_server reset-password "$@" ;;
   allow-http:)
-    if [ "$(uname -s)" = Linux ]; then account=fenir data=/var/lib/fenir; else account=_fenir data="/Library/Application Support/Fenir"; fi
-    exec sudo -H -u "$account" sh -c 'cd /; exec "$1/node" "$1/packages/server/src/main.ts" allow-http --dir "$2"' sh "$app" "$data" ;;
+    as_server allow-http ;;
   update:)
     script=$(curl -fsSL "$newest") || { words get >&2; exit 1; }
     exec sh -c "$script" ;;

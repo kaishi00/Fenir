@@ -776,13 +776,16 @@ describe("a picture", { tags: ["file.read"] }, () => {
   })
   /** The bot starts a task for what is sent, and gives what the task's model got: its first request, and the pictures in it. */
   async function started(h: Awaited<ReturnType<typeof gallery>>, chat: string, files: string[], goal = "say Fine", d: Device = h.ana) {
-    const db = h.a.db(d), tasks = () => db.prepare("SELECT id FROM chats WHERE kind = 'task' AND parent = ?").all(chat).map((c) => c.id as string), had = tasks(), title = `Task ${randomUUID()}`
+    const db = h.a.db(d), tasks = () => db.prepare("SELECT id FROM chats WHERE kind = 'task' AND parent = ?").all(chat).map((c) => c.id as string), had = tasks(), title = `Task ${randomUUID()}`, before = db.prepare("SELECT coalesce(max(rowid), 0) AS n FROM messages").get()!.n as number
     h.a.ai.next.push({ name: "start_task", input: { title, goal: `${goal} (${title})` } })
     await h.send(chat, "Whose is it?", files, undefined, d)
     const at = () => h.a.ai.asked.findIndex((r) => r.system.includes("# The task") && r.system.includes(title))
     await until("the task", () => at() >= 0)
     const id = tasks().find((x) => !had.includes(x))!
     await h.a.answered(d, id)
+    // Its bot is asked once more then. That answer would take what the next one here is to do, also in another chat.
+    const told = () => db.prepare("SELECT max(rowid) AS n FROM messages WHERE chat = ? AND card ->> 'kind' = 'then'").get(chat)!.n as number | null, asked = db.prepare("SELECT 1 FROM messages WHERE chat = ? AND rowid > ? AND sender = 'model' AND state <> 'writing'")
+    await until("what its bot says of it", () => (told() ?? 0) > before && asked.get(chat, told()!) !== undefined)
     return { id, system: h.a.ai.asked[at()]!.system, got: h.a.ai.notes[at()]!.join("\n"), sees: h.a.ai.pictures[at()]! }
   }
   test("a task that a bot starts gets the pictures of the message that it was started for", async (t) => {

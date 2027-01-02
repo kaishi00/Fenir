@@ -401,13 +401,15 @@ test("people and computers of a stage 1 folder come along", { tags: ["account.si
   await assert.rejects(people.setUp(people.setUpCode()!, "Ben", password("Ana"), "x"), /already/)
   assert.equal((await people.setUp(people.setUpCode()!, "Ana", password("Ana"), "x")).session.person, "p-ana")
 
-  const reset = (who: string) => execFileSync(process.execPath, [main, "reset-password", who, "--dir", dir], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+  const reset = (...who: string[]) => execFileSync(process.execPath, [main, "reset-password", ...who, "--dir", dir], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
   const listed = reset("Ben")
   assert.ok(listed.includes("p-ben ") && listed.includes("p-ben2 ") && !listed.includes("#"))
   const code = /\/join#(\S+)/.exec(reset("p-ben"))![1]!
   assert.equal((await people.join(code, password("Ben"), "x")).session.person, "p-ben")
   assert.equal((await people.signIn("Ben", password("Ben"), "x")).session.person, "p-ben")
   assert.throws(() => reset("Nobody"), /called Nobody/)
+  // Without a name it says who there is. Nobody can be asked here.
+  assert.throws(() => reset(), (e: Error & { stdout: string }) => /1 Ana, owner/.test(e.stdout) && !e.stdout.includes("#"))
   // With the same name and the same password it can't tell whose chats to open.
   await people.join(people.reset("p-ben2"), password("Ben"), "x")
   await assert.rejects(people.signIn("Ben", password("Ben"), "x"))

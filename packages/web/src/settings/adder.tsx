@@ -1,6 +1,6 @@
 // Adding where models come from, the same on a new server and in the settings: pick one, and it opens.
 import { parseAccount, text, object, type Account } from "@fenir/protocol"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { newId } from "../ids.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import { rise } from "../motion.ts"
@@ -33,14 +33,16 @@ export const unfolds = (e: HTMLElement | null): void => {
   ;(e.querySelector<HTMLElement>("input:not([aria-hidden]), select") ?? e.querySelector<HTMLElement>("form button"))?.focus()
 }
 
-export function Adder({ owner, plans, onOpen, onAdded }: { owner: boolean; plans: Record<Plans, Offer>; /** One of them is open. */ onOpen?: () => void; onAdded: (one: Account | Plans) => void }) {
-  const [from, setFrom] = useState<From>(), list = useRef<HTMLUListElement>(null), was = useRef<From>(undefined)
+/** `first`: for someone who may not know what a key is, so the ways without one come alone. */
+export function Adder({ owner, plans, first = false, onOpen, onAdded }: { owner: boolean; first?: boolean; plans: Record<Plans, Offer>; /** One of them is open. */ onOpen?: () => void; onAdded: (one: Account | Plans) => void }) {
+  const [from, setFrom] = useState<From>(), [keys, setKeys] = useState(!first), list = useRef<HTMLUListElement>(null), was = useRef<From>(undefined)
   // A sign-in can also end without this page.
   const now = isPlan(from) ? plans[from] : undefined
   useEffect(() => { if (isPlan(from) && now === "taken") onAdded(from); else if (now === "off") setFrom(undefined) }, [now])
   useEffect(() => { if (!from && was.current) (list.current?.querySelector<HTMLElement>(`[data-from="${was.current}"]`) ?? list.current?.querySelector("button"))?.focus(); was.current = from }, [from])
-  if (!from) return <ul className="offers" ref={list}>{(Object.keys(all()) as From[]).filter((f) => (isPlan(f) ? plans[f] === "free" : f !== "address" || owner)).map((f) =>
-    <li key={f}><button type="button" className="pick" data-from={f} onClick={() => { setFrom(f); onOpen?.() }}><b>{all()[f].name}</b><span className="small muted">{all()[f].what}</span></button></li>)}</ul>
+  if (!from) return <ul className="offers" ref={list}>{(Object.keys(all()) as From[]).filter((f) => (isPlan(f) ? plans[f] === "free" : keys && (f !== "address" || owner))).map((f) =>
+    <li key={f}><button type="button" className="pick" data-from={f} onClick={() => { setFrom(f); onOpen?.() }}><b>{all()[f].name}</b><span className="small muted">{all()[f].what}</span></button></li>)}
+    {first && <li><button type="button" className="pick" aria-expanded={keys} onClick={() => setKeys(!keys)}><b>{say("An API key, or a model of your own")}</b><span className="small muted">{say("A secret text from a provider’s website. What is used is billed there, apart from any plan.")}</span></button></li>}</ul>
   const back = <button type="button" className="text-button" onClick={() => setFrom(undefined)}>{say("Pick another")}</button>
   return <div className="unfolds" ref={unfolds}>
     <h3>{all()[from].name}</h3>
@@ -75,11 +77,15 @@ function useAdd(change: (body: Record<string, unknown>) => object) {
 const accountIn = (x: unknown): Account => parseAccount(object(x, "answer").account)
 export const secret = { type: "password", autoComplete: "off", autoCapitalize: "none", spellCheck: false, dir: "ltr", "data-1p-ignore": "", "data-lpignore": "true" } as const
 
+/** Where each of them makes keys. */
+const madeAt: Record<Account["provider"], string> = { anthropic: "https://platform.claude.com/settings/keys", openai: "https://platform.openai.com/api-keys", google: "https://aistudio.google.com/apikey", openrouter: "https://openrouter.ai/settings/keys" }
+
 function KeyForm({ provider, name, back, onDone }: Form<Account> & { provider: Account["provider"]; name: string }) {
   const [key, setKey] = useState(""), add = useAdd(({ key }) => ({ key })), input = useRef<HTMLInputElement>(null)
   const { busy, problem, send } = useSend(() => add({ kind: "key", provider, key: key.trim() }), onDone)
   return <form onSubmit={(e) => { if (key.trim()) send(e); else { e.preventDefault(); input.current?.focus() } }}>
     <Field label={say("Key", "a secret text from a model provider")} ref={input} value={key} onChange={setKey} {...secret} />
+    <p className="small muted">{rich("You make one on <a>their website</a>, with an account there. Copy it from there, and paste it here.", { a: (x: ReactNode) => <a className="text-button" href={madeAt[provider]} target="_blank" rel="noopener noreferrer">{x}</a> })}</p>
     <p className="problem" role="alert">{problem}</p>
     <Submit busy={busy ? say("Trying it at {name}", { name }) : undefined} beside={busy ? null : back}>{say("Try this key")}</Submit>
   </form>
