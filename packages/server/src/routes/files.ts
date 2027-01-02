@@ -81,6 +81,9 @@ route("hearing-set", "PUT", "/v1/hearing", async (c) => {
   if (b.mine !== undefined) c.hearing.speaks(person, list(b.mine, "mine", (l) => text(l, "language")))
   if (b.keeps !== undefined) c.hearing.keep(person, b.keeps === null ? null : integer(b.keeps, "keeps", 1))
   if (b.sounds !== undefined) c.hearing.letSounds(person, typeof b.sounds === "boolean" ? b.sounds : bad("sounds"))
-  if (b.on !== undefined) await c.hearing.allow(person, typeof b.on === "boolean" ? b.on : bad("on"))
+  if (b.on !== undefined) {
+    await c.hearing.allow(person, typeof b.on === "boolean" ? b.on : bad("on"))
+    if (b.on) void c.kept.sounds()
+  }
   return c.hearing.state(person)
 })

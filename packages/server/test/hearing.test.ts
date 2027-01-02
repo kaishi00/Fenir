@@ -634,6 +634,50 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     const { m } = await h.say("Call me back.")
     assert.deepEqual([m.state, h.heard(), /Call me back/.test(h.got()), h.has()], ["done", [], true, true])
   })
+  test("a restart goes on with each person's sounds in their own place, and so does turning hearing on again", async (t) => {
+    const h = await listening(t, [], { wait: async () => {} }), ben = h.a.person("Ben", "member"), chat = await h.a.chat(ben, h.a.bot(ben, "Moss").id), made = Promise.withResolvers<void>()
+    t.after(() => made.resolve())
+    await h.a.ok(ben, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "hearing" } })
+    // The sound says whose file it is from.
+    const { copy } = h.e.o.opens!
+    t.mock.method(h.e.o.opens!, "copy", async (...x: Parameters<typeof copy>) => { const s = await copy(...x); fs.writeFileSync(x[2], x[1]); return s })
+    h.e.state.copies = made.promise
+    await h.say("This is Ana's.")
+    const id = await h.add("voice.m4a", false, ben)
+    await h.a.call(ben, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "Here is mine", files: [id] })
+    ;(await h.nth(2)).end.resolve(lines([0, "This is Ben's."]))
+    await h.a.answered(ben, chat)
+    const dbs = [h.db, () => h.a.server.space(h.a.server.access(ben.person, ben.space))], [anas, bens] = h.e.opened.map((f) => path.dirname(f)), owed = () => dbs.map((db) => db().prepare("SELECT seconds FROM sounds").all().map((r) => r.seconds))
+    assert.notEqual(anas, bens)
+    assert.deepEqual(owed(), [[null], [null]])
+    await h.a.ok(h.ana, "PUT", "/v1/hearing", { on: false })
+    const tries = h.e.state.parts.length
+    await h.a.ok(h.ana, "PUT", "/v1/hearing", { on: true })
+    await until("both again", () => h.e.state.parts.length === tries + 2)
+    await h.a.stop()
+    h.e.state.copies = undefined
+    await h.a.start()
+    await until("both sounds", () => owed().flat().every((s) => s === 10))
+    for (const [who, of, folder] of [[h.ana, h.chat, anas], [ben, chat, bens]] as const) {
+      await h.a.send(who, of, "How do they sound?")
+      await h.a.answered(who, of)
+      assert.deepEqual(h.heard().map((s) => path.dirname(Buffer.from(s.split(" ")[2]!, "base64").toString())), [folder])
+    }
+  })
+  test("that a sound is still to be made is saved with the words at the latest", async (t) => {
+    const h = await listening(t), made = Promise.withResolvers<void>()
+    t.after(() => made.resolve())
+    h.e.state.copies = made.promise
+    await h.use("stand-in")
+    h.db().exec("CREATE TRIGGER full BEFORE INSERT ON sounds BEGIN SELECT RAISE(ABORT, 'full'); END")
+    await h.send(h.chat, "", [await h.add("voice.m4a")])
+    const one = await h.nth(1)
+    await until("its try", () => h.e.state.parts.length === 1)
+    h.db().exec("DROP TRIGGER full")
+    one.end.resolve(lines([0, "Call me back."]))
+    await h.a.answered(h.ana, h.chat)
+    assert.deepEqual(h.db().prepare("SELECT seconds FROM sounds").all().map((r) => r.seconds), [null])
+  })
   test("a restart goes on with a sound that wasn't made yet", async (t) => {
     const h = await listening(t), made = Promise.withResolvers<void>()
     t.after(() => made.resolve())
@@ -658,6 +702,11 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     tries = 0
     await h.say("And this.")
     await until("that there is none", () => tries === 3 && owed().length === 1)
+    // What is wrong around it says nothing about the recording.
+    fails.mock.mockImplementation(async (...x: Parameters<typeof copy>) => { if (++tries < 6) throw Object.assign(new Error("not allowed"), { code: "EACCES" }); return copy(...x) })
+    tries = 0
+    await h.say("And that.")
+    await until("its sound", () => owed().length === 2 && owed()[1] === 10)
   })
   test("a sound that fails for a while, or can't be saved then, is tried again, and no answer waits for that", async (t) => {
     const h = await listening(t, [], { againMs: 1, wait: () => new Promise(() => {}) }), { copy } = h.e.o.opens!, full = Object.assign(new Error("no space left"), { code: "ENOSPC" })

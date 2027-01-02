@@ -126,7 +126,7 @@ const hears: Hears = {
   },
 }
 
-/** The sound of a recording that isn't too long, for models that hear. `to`: where it goes. `owed`: it is to be made. `took`: it is there, with so many seconds, or there is none. */
+/** The sound of a recording that isn't too long, for models that hear. `to`: where it goes. `owed`: it is to be made, which is saved with the words at the latest. `took`: it is there, with so many seconds, or there is none. */
 export type Copy = { to: string; owed: () => void; took: (seconds: number) => void }
 type Job = {
   person: string; from: string; languages: string[]; first: boolean; signal: AbortSignal; done: (part: number) => void; later: (why: string | null) => void; end: PromiseWithResolvers<Said>
@@ -187,7 +187,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   /** Makes the sound for models that hear, beside everything else. They have the words without it, so nothing fails with it. `as`: the recording as others name it. What can pass is tried again, later each time. */
   function makes(copy: Copy, person: string, as: string, all: AbortSignal): void {
     const before = copies.get(as), first = Promise.withResolvers<void>(), its = making.getOrInsertComputed(person, () => new Set())
-    let now = first, seconds: number | undefined, bad = 0
+    let now = first, seconds: number | undefined, bad = 0, broke = false
     const attempt = async (): Promise<void> => {
       if (seconds === undefined) {
         await get(opener.needs, all)
@@ -203,17 +203,18 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
         }
         const made = opener.copy(fs.realpathSync(dir), from, to, all, 0, alongMost + 1), ends = made.catch(() => {}).then(() => { its.delete(ends) })
         its.add(ends) // in the same moment as the look, so that no other one begins for the same room
-        seconds = await made
+        seconds = await made.catch((e) => { broke = (e as NodeJS.ErrnoException).code === undefined; throw e }) // the program itself, and not the computer around it
       }
       copy.took(seconds)
     }
     const whole = (async () => {
       await before // of the same one, which is heard anew
       for (let tries = 0; !all.aborted; tries++) {
+        broke = false
         try { return await attempt() } catch (e) {
           if (all.aborted || !fs.existsSync(as)) return // the next start goes on, or it was deleted
           // Only the recording itself ends it: it can't be opened, or its program broke each time.
-          const never = (e instanceof Refused && !passes(e)) || (seconds === undefined && !passes(e) && !(e instanceof Hangs) && (o.free ?? freeMemory)() >= roomy && ++bad >= broken)
+          const never = (e instanceof Refused && !passes(e)) || (broke && !passes(e) && !(e instanceof Hangs) && (o.free ?? freeMemory)() >= roomy && ++bad >= broken)
           if (!tries || never) console.error(`A recording has no sound for models${never ? "" : " yet"}: ${whatFailed(e)}`)
           if (never) { seconds = 0; continue } // that there is none is saved too
           if (seconds && !fs.existsSync(copy.to)) seconds = undefined
@@ -248,7 +249,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       await have(needs)
       const total = long === true ? (size < (hour - 1) * second ? start + size / second : undefined) : Math.max(long, start + size / second) // of some nobody knows before their end
       if (job.copy && !start && total !== undefined && total <= alongMost) { // beside the hearing, since somebody may wait for what they just spoke
-        try { job.copy.owed() } catch { /* then only the next start doesn't know of it */ }
+        try { job.copy.owed() } catch (e) { console.error(`That a sound is still to be made isn't saved yet: ${whatFailed(e)}`) }
         makes(job.copy, job.person, job.from, all)
       }
       job.copy = undefined
@@ -332,7 +333,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       return mine
     },
     /** Makes the sound of one whose words are there already, as after a start. */
-    makes(person: string, from: string, copy: Copy, signal: AbortSignal): void { if (on()) makes(copy, person, from, AbortSignal.any([signal, off.signal, stop.signal])) },
+    makes(person: string, from: string, copy: Copy, signal: AbortSignal): void { if (on() && !copies.has(from)) makes(copy, person, from, AbortSignal.any([signal, off.signal, stop.signal])) },
     /** Until the sound of these recordings is there, if it is being made. It takes a second for each three minutes. After a while their words go alone. */
     copying(from: string[]): Promise<unknown> | undefined {
       const all = from.flatMap((f) => attempts.get(f)?.promise ?? []), over = new AbortController()

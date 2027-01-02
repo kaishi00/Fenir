@@ -364,15 +364,17 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   /** Those that are heard now, or wait for it. */
   const heeded = new Map<string, AbortController>()
   /** The sound of a recording for models that hear. Its words can be there before it, or the recording gone. */
-  const copyOf = (a: Access, f: Row): Copy => {
-    const db = chats.open(a), to = `${at(a, f.disk)}.mp3`
+  const copyOf = (a: Access, f: Row): Copy & { /** Saves that it is owed, if that is so. */ keep: () => void } => {
+    const db = chats.open(a), to = `${at(a, f.disk)}.mp3`, keep = () => { if (owed && still(db, f)) db.prepare("INSERT INTO sounds (file) VALUES (?) ON CONFLICT DO NOTHING").run(f.id) }
+    let owed = false
     return {
-      to, owed: () => { if (still(db, f)) db.prepare("INSERT INTO sounds (file) VALUES (?) ON CONFLICT DO NOTHING").run(f.id) },
+      to, keep, owed() { owed = true; keep() },
       took(seconds) {
         if (!db.isOpen) return
         if (!still(db, f)) fs.rmSync(to, { force: true })
         else if (!seconds) db.prepare("DELETE FROM sounds WHERE file = ?").run(f.id)
         else db.prepare("INSERT INTO sounds (file, seconds, size) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET seconds = excluded.seconds, size = excluded.size").run(f.id, seconds, fs.statSync(to).size)
+        owed = false
       },
     }
   }
@@ -384,6 +386,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     const mine = new AbortController()
     heeded.set(key, mine)
     const here = () => db.isOpen && !signal.aborted && !mine.signal.aborted && still(db, f) && find(db, id)?.heard === "waits"
+    const copy = db.prepare("SELECT 1 FROM sounds WHERE file = ? AND seconds IS NOT NULL").get(id) ? undefined : copyOf(a, f)
     let saved = false, named: (() => void) | undefined
     const save = async (said: Said): Promise<void> => {
       if (!saved) {
@@ -396,6 +399,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
           db.prepare("DELETE FROM long WHERE file = ?").run(id)
           db.prepare(`UPDATE message_files AS x SET told = NULL, went = NULL, whole = NULL WHERE file = ? AND NOT ${isEmptied}`).run(id)
           db.prepare("UPDATE files SET was = NULL, wants = NULL, heard = ?, through = NULL, language = ?, words = ?, unheard = NULL WHERE id = ?").run(said.lines.length ? (f.voice ? "said" : "done") : "none", said.language ?? null, words, id)
+          copy?.keep()
           if (f.voice) named = speak(db, a, id, words)
         })
         saved = true
@@ -411,7 +415,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         const put = db.prepare("INSERT INTO stills (file, at, wide, high, start, size) VALUES (?, ?, ?, ?, ?, ?)")
         let start = 0
         transaction(db, () => { for (const s of all) { put.run(id, s.at, s.wide, s.high, start, s.size); start += s.size } })
-      } }, copy: db.prepare("SELECT 1 FROM sounds WHERE file = ? AND seconds IS NOT NULL").get(id) ? undefined : copyOf(a, f), done(part) {
+      } }, copy, done(part) {
         const through = Math.floor(part * 100)
         if (through < shownAt + 5 || !here()) return
         shownAt = through
@@ -562,7 +566,14 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   }
   const sweeping = setInterval(() => void everyoneBut("Files couldn't be looked through", sweep), sweepEveryMs).unref()
 
+  /** Makes the sounds that are still to be made of recordings whose words are there. */
+  const sound = (a: Access): void => {
+    const db = chats.open(a)
+    for (const { file } of db.prepare("SELECT file FROM sounds s JOIN files f ON f.id = s.file WHERE s.seconds IS NULL AND f.heard IS NOT 'waits'").all()) { const f = find(db, file as string); if (f) hearing?.makes(a.person, at(a, f.disk), copyOf(a, f), signal) }
+  }
   return {
+    /** Goes on with the sounds that stopped when hearing was turned off. */
+    sounds: () => everyoneBut("Sounds couldn't be looked through", sound),
     /** Goes on with what the last stop left. */
     start: () => everyoneBut("Files couldn't be looked through", (a) => {
       const db = chats.open(a), known = new Set(db.prepare("SELECT disk FROM files WHERE state <> 'failed'").all().map((r) => r.disk as string)), there = fs.existsSync(folder(a)) ? fs.readdirSync(folder(a)) : []
@@ -570,7 +581,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       sweep(a)
       db.exec("UPDATE files SET through = NULL, unheard = NULL WHERE heard = 'waits' AND (through IS NOT NULL OR unheard IS NOT NULL)") // it begins anew
       for (const f of db.prepare("SELECT id FROM files WHERE heard = 'waits'").all()) void listen(a, f.id as string)
-      for (const { file } of db.prepare("SELECT file FROM sounds s JOIN files f ON f.id = s.file WHERE s.seconds IS NULL AND f.heard IS NOT 'waits'").all()) { const f = find(db, file as string); if (f) hearing?.makes(a.person, at(a, f.disk), copyOf(a, f), signal) }
+      sound(a)
       for (const f of db.prepare(`SELECT id FROM files f WHERE state = 'reading' OR (state = 'ready' AND ${withText} AND EXISTS (SELECT 1 FROM file_bots b WHERE b.file = f.id AND NOT EXISTS (SELECT 1 FROM long WHERE file = f.id AND bot = b.bot AND whole = 1)))`).all()) read(a, f.id as string)
       for (const c of chatsToLookAt(db)) look(a, c)
     }),
