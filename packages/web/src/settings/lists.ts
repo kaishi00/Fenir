@@ -1,6 +1,6 @@
 // What the settings, the page for skills and others show from the server: devices, people, invitations, the web, how Fenir is reached, repositories, machines, what bots may do for each other, how much room files take, where models come from and what they took. The copy from
 // last time is there at once, and the server is asked only while one looks at it, and again only when it says that something changed.
-import { id, integer, list, object, parseAccounts, parseAway, parseCarried, parseExceptions, parseHearing, parseInbox, parseMachines, parseMeaning, parseModel, parseNewer, parsePortion, parseRepositories, parseSchedules, parseSkillLimits, parseSkills, parseSpaces, parseSpent, parseWeb, text, type Account, type HowReached, type Carried, type HearingState, type InInbox, type Machine, type MeaningState, type ModelRef, type NewerState, type Portion, type Repository, type Schedule, type Skill, type SkillLimits, type Spaces, type Spent, type Update, type Web, type Zones } from "@fenir/protocol"
+import { id, integer, list, object, parseAccounts, parseAway, parseTailscale, parseCarried, parseExceptions, parseHearing, parseInbox, parseMachines, parseMeaning, parseModel, parseNewer, parsePortion, parseRepositories, parseSchedules, parseSkillLimits, parseSkills, parseSpaces, parseSpent, parseWeb, text, type Account, type HowReached, type OverTailscale, type Carried, type HearingState, type InInbox, type Machine, type MeaningState, type ModelRef, type NewerState, type Portion, type Repository, type Schedule, type Skill, type SkillLimits, type Spaces, type Spent, type Update, type Web, type Zones } from "@fenir/protocol"
 import { useEffect } from "react"
 import { line, onUpdate } from "../chats/connection.ts"
 import { getting, me } from "../me.ts"
@@ -20,7 +20,7 @@ export type Reader = { model: ModelRef | null }
 export type Reminders = { schedules: Schedule[]; zone: Zones; fails: number | null; checks: string[] }
 /** Whether Fenir keeps its computer awake. Null if that isn't for this person, or not possible. */
 export type Awake = { on: boolean | null }
-type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; grok: Plan; claude: Claude; tokens: Spent[]; months: Spent[]; profile: string; room: Carried[]; meaning: MeaningState; hearing: HearingState; newer: NewerState; awake: Awake; away: HowReached; schedules: Reminders; repositories: Repository[]; machines: Machine[]; handing: ReturnType<typeof parseExceptions>; web: Web; space: Spaces; portion: Portion; skills: Skill[]; "skill-limits": SkillLimits; inbox: { runs: InInbox[]; next: string | null } }
+type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; grok: Plan; claude: Claude; tokens: Spent[]; months: Spent[]; profile: string; room: Carried[]; meaning: MeaningState; hearing: HearingState; newer: NewerState; awake: Awake; away: HowReached; tailscale: OverTailscale; schedules: Reminders; repositories: Repository[]; machines: Machine[]; handing: ReturnType<typeof parseExceptions>; web: Web; space: Spaces; portion: Portion; skills: Skill[]; "skill-limits": SkillLimits; inbox: { runs: InInbox[]; next: string | null } }
 type Name = keyof All
 
 /** A computer that runs commands: Fenir's own, or one of the person's that was paired. */
@@ -45,6 +45,7 @@ const read: { [N in List]: (x: unknown) => Lists[N] } = {
   hearing: parseHearing,
   web: parseWeb,
   away: parseAway,
+  tailscale: parseTailscale,
   newer: parseNewer,
   awake: (x) => { const { on } = object(x, "answer"); return { on: typeof on === "boolean" ? on : null } },
   space: (x) => { const s = object(x, "answer"); return parseSpaces(s.space ?? s) },
@@ -67,7 +68,7 @@ function saved(): Partial<Lists> {
   try {
     const copy = object(JSON.parse(kept.get(file)!), "lists")
     if (copy.person !== me()?.person) return {}
-    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "grok" || n === "claude" || n === "reader" || n === "meaning" || n === "hearing" || n === "web" || n === "newer" || n === "awake" || n === "away" || n === "schedules" || n === "inbox" || n === "portion" || n === "skill-limits" || n === "handing" ? copy[n] : copy)]])))
+    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "grok" || n === "claude" || n === "reader" || n === "meaning" || n === "hearing" || n === "web" || n === "newer" || n === "awake" || n === "away" || n === "tailscale" || n === "schedules" || n === "inbox" || n === "portion" || n === "skill-limits" || n === "handing" ? copy[n] : copy)]])))
   } catch { return {} }
 }
 export const lists = store<Partial<Lists>>(saved())
@@ -84,7 +85,7 @@ export function put<N extends List>(name: N, f: (now: Lists[N]) => Lists[N]): vo
   const now = lists.get()[name] as Lists[N] | undefined
   if (now !== undefined) show(name, f(now))
 }
-export const get = async <N extends List>(name: N): Promise<Lists[N]> => read[name](await ask("GET", name === "tokens" || name === "months" ? `/v1/tokens?since=${name === "tokens" ? daysAgo(longest - 1) : "0&by=month"}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}` : `/v1/${name}`)) as Lists[N]
+export const get = async <N extends List>(name: N): Promise<Lists[N]> => read[name](await ask("GET", name === "tokens" || name === "months" ? `/v1/tokens?since=${name === "tokens" ? daysAgo(longest - 1) : "0&by=month"}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}` : name === "tailscale" ? "/v1/away/tailscale" : `/v1/${name}`)) as Lists[N]
 /** How many days of tokens the settings have day by day. All from before come by month, in `months`, and only when somebody looks that far back. */
 export const longest = 30
 /** When that day began here. */
@@ -131,7 +132,7 @@ onUpdate((u) => {
   if (u.kind === "bot") refresh("handing") // it may have been allowed something in a chat
   if (u.kind === "changed" && u.what === "machines") refreshRunners()
   if (u.kind !== "changed") return
-  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "grok", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "repositories" || u.what === "machines" ? [u.what] : u.what === "handing" ? ["handing"] : u.what === "skills" ? ["skills", "skill-limits"] : u.what === "web" ? ["web"] : u.what === "away" ? ["away"] : u.what === "files" ? ["space", "hearing"] : []
+  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "grok", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "repositories" || u.what === "machines" ? [u.what] : u.what === "handing" ? ["handing"] : u.what === "skills" ? ["skills", "skill-limits"] : u.what === "web" ? ["web"] : u.what === "away" ? ["away", "tailscale"] : u.what === "files" ? ["space", "hearing"] : []
   for (const name of now) refresh(name)
 })
 line.on(() => { if (line.get().on) for (const name of names) void load(name) })

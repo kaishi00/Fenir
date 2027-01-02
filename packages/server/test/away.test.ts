@@ -120,6 +120,30 @@ describe("from anywhere", { tags: ["away.reach"] }, () => {
     assert.deepEqual([found.port, found.txt.fresh, found.txt.name], [45871, "1", os.hostname().replace(/\.local$/, "")])
   })
 
+  test("a server that is stopped is off the network's list at once, and one that a test starts never gets on it", { tags: ["away.found"], skip: process.platform === "linux" ? false : "only tried on Linux" }, async (t) => {
+    const { Bonjour } = await import("bonjour-service"), looks = new Bonjour(), seen: string[] = [], list = looks.find({ type: "fenir", protocol: "udp" })
+    t.after(() => looks.destroy())
+    list.on("up", (one: any) => { seen.push(one.txt.key) })
+    list.on("down", (one: any) => { seen.push(`${one.txt.key} left`) })
+    const { NODE_TEST_CONTEXT: _, ...real } = process.env
+    const start = async (env: NodeJS.ProcessEnv) => {
+      const p = spawn(process.execPath, [path.join(import.meta.dirname, "..", "src", "main.ts"), "serve", "--dir", folder(t), "--port", "0", "--no-downloads", "--no-runner"], { env, stdio: ["ignore", "pipe", "inherit"] })
+      let out = ""
+      p.stdout.on("data", (d) => { out += d })
+      t.after(() => { p.kill("SIGKILL") })
+      await until("the server", () => /Listening on \S+\s/.test(out))
+      const house = `${/Listening on (\S+)/.exec(out)![1]}/v1/house`
+      let key = ""
+      await until("its key", async () => (key = (await (await fetch(house)).json()).key ?? ""))
+      return { p, key }
+    }
+    const ours = await start(process.env), other = await start(real) // the test's comes first, so it would be there by then
+    await until("the real one", () => seen.includes(other.key))
+    assert.ok(!seen.includes(ours.key))
+    other.p.kill("SIGTERM")
+    await until("its leaving", () => seen.includes(`${other.key} left`))
+  })
+
   test("only the owner chooses, and what can't be used is refused", async (t) => {
     const { s, ana } = await home(t), ben = s.person("Ben"), before = await s.ok(ana, "GET", "/v1/away")
     assert.equal((await s.call(ben, "PUT", "/v1/away", { way: "home" })).status, 409)

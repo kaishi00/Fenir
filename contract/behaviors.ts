@@ -110,6 +110,11 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Phone"],
     open: "The app can't yet, and Fenir's own relay isn't there. No real phone has tried it.",
   },
+  "away.tailscale": {
+    promise: "Fenir sets Tailscale up by itself once the owner said yes: it installs it, passes itself on and learns its address. The owner only signs in on Tailscale's own pages.",
+    real: ["Linux"],
+    open: "Not tried with a real Tailscale account yet. On Windows and Mac the owner installs it.",
+  },
   "away.keys": {
     promise: "From outside, only a phone that someone signed in on gets further than signing in, and what was copied from it opens nothing from another phone.",
   },

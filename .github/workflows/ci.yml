@@ -191,7 +191,7 @@ jobs:
           pgrep -u "$(id -un)" -f "^/opt/fenir/node .*/runner/src/main.ts run"
           if pgrep -fl -u nobody "^/opt/fenir/"; then exit 1; fi
           sudo env SUDO_USER=nobody sh scripts/setup/remove.sh --data
-          for left in /opt/fenir /opt/fenir.before /opt/fenir-update /opt/fenir-browsers /var/lib/fenir /var/lib/fenir-home "/Library/Application Support/Fenir" /usr/local/bin/fenir ~/.fenir /etc/systemd/system/fenir* /Library/LaunchDaemons/dev.fenir*; do
+          for left in /opt/fenir /opt/fenir.before /opt/fenir-update /opt/fenir-away /opt/fenir-browsers /var/lib/fenir /var/lib/fenir-home "/Library/Application Support/Fenir" /usr/local/bin/fenir ~/.fenir /etc/systemd/system/fenir* /Library/LaunchDaemons/dev.fenir*; do
             if [ -e "$left" ]; then echo "$left is still there"; exit 1; fi
           done
           if pgrep -fl "^/opt/fenir/" || id fenir || id _fenir; then exit 1; fi

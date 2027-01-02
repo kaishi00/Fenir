@@ -13,6 +13,7 @@ import { adminSettings, awayWays, efforts, webServices, type Choice, type Comman
 import type { Accounts } from "./accounts.ts"
 import type { Tool } from "./answers.ts"
 import type { AwayOpen } from "./away/open.ts"
+import type { Tailscale } from "./away/tailscale.ts"
 import { tries } from "./away/tries.ts"
 import type { AskPerson, Said } from "./approvals.ts"
 import { addDid, type Chats } from "./chats.ts"
@@ -68,6 +69,9 @@ const wishes = (way: NonNullable<HowReached["way"]>, at: string): string => ({
   straight: "wants Fenir’s app to reach it from anywhere, without a relay.",
   address: `wants Fenir to be reached at ${at}`,
 })[way]
+const byTailscale = "wants Fenir to be reached over Tailscale, a private network that only your own devices are in. Fenir installs it on its computer if it isn’t there, and you sign in on Tailscale’s page."
+/** What is still to do, for a bot to say in its own words. */
+const toDo = { install: "Fenir is installing Tailscale on its computer.", "sign-in": "The person signs in at the link, which adds Fenir's computer to their Tailscale.", approve: "Their Tailscale wants them to approve Fenir's computer, at the link.", https: "They turn on HTTPS for their Tailscale at the link, once." }
 const onlyBots = '"bot" is only for model, task_model and what begins with bot_.'
 /** For the shell that runs a bot's commands, which then reads nothing in it: PowerShell on Windows, Bash elsewhere. */
 export const quoted = (x: string, windows = process.platform === "win32") => `'${x.replaceAll("'", windows ? "''" : "'\\''")}'`
@@ -94,7 +98,7 @@ const yes = (x: unknown, what: string): boolean => (x === true || x === "true" ?
 /** That of a release. One that runs from its source has none. */
 const version = (): string => { try { return String(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "..", "..", "release.json"), "utf8")).version) } catch { return "from its source" } }
 
-export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Commands, "connection" | "preparing">; accounts: Pick<Accounts, "list">; models: Models; reader: () => Pick<Reader, "model" | "choose">; pins: () => Pick<Pins, "used">; web: () => WebSettings; meaning: Meaning; updates: Updates; away: () => Pick<AwayOpen, "state" | "checked" | "change">; tasks: Pick<Tasks, "list" | "allow" | "budget">; shares: Pick<Shares, "of" | "set">; left: (a: Access, chat: string) => number; asks: AskPerson }, o: { log?: Pick<Log, "read" | "gone"> | undefined; now?: (() => number) | undefined } = {}) {
+export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Commands, "connection" | "preparing">; accounts: Pick<Accounts, "list">; models: Models; reader: () => Pick<Reader, "model" | "choose">; pins: () => Pick<Pins, "used">; web: () => WebSettings; meaning: Meaning; updates: Updates; away: () => Pick<AwayOpen, "state" | "checked" | "change">; tailscale: () => Pick<Tailscale, "state" | "on" | "off">; tasks: Pick<Tasks, "list" | "allow" | "budget">; shares: Pick<Shares, "of" | "set">; left: (a: Access, chat: string) => number; asks: AskPerson }, o: { log?: Pick<Log, "read" | "gone"> | undefined; now?: (() => number) | undefined } = {}) {
   const now = o.now ?? Date.now, began = now(), iso = (at: unknown) => new Date(Number(at)).toISOString()
   const nameOf = (a: Access, c: Choice | { account: string; model: string } | null) => c === null ? "none" : `${c.account}/${c.model}${"effort" in c && c.effort ? `, effort ${c.effort}` : ""}${"fast" in c && c.fast ? ", fast" : ""}`
 
@@ -203,13 +207,16 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
     },
     access: {
       says: "How Fenir is reached, at home and from outside, whether that works now, and what is in the way", takes: {},
-      async run(_, __, { signal }) {
-        const s = await has.away().state()
+      async run({ a }, __, { signal }) {
+        const s = await has.away().state(), t = has.tailscale().state(a.person), over = t.on && t.address !== null && t.address === s.address
         return {
           way: s.way ?? "home", about: reached[s.way ?? "home"],
           at_home: { browser_addresses: s.home, only_over_https: s.onlyHttps, app: s.key === null ? "It can't connect by itself now." : "It finds Fenir by itself on the home's network." },
           ...(s.relay === null ? {} : { relay: { address: s.relay, connected: s.up } }),
-          ...(s.address === null ? {} : { own_address: { address: s.address, ...await tries(s.address, s.key, signal) } }),
+          // A Tailscale address is only known on devices that are in it, and this computer itself often can't look it up.
+          ...(s.address === null ? {} : { own_address: { address: s.address, ...(over ? { works: t.trouble === null && t.step === null } : await tries(s.address, s.key, signal)) } }),
+          tailscale: t.on ? { ...(t.address === null ? {} : { address: t.address }), ...(t.step === null ? { works: t.trouble === null } : { still_to_do: toDo[t.step], ...(t.link === null ? {} : { link: t.link }) }), ...(t.trouble === "stopped" ? { trouble: "Someone turned Tailscale off on Fenir's computer. `reach` with way tailscale turns it on again." } : t.trouble ? { trouble: `It didn't work yet, and Fenir tries again by itself. Tailscale said: ${t.problem}` } : {}), ...(t.address === null ? {} : { on_the_phone: "It needs Tailscale's app too, signed in to the same account." }) }
+            : t.can ? "Fenir can set it up by itself, with `reach`." : "Fenir can't set it up by itself on this computer. The person installs it from tailscale.com, passes Fenir's port on, and gives the address.",
           ...(s.trouble === null ? {} : { trouble: s.trouble }),
           fenirs_relay: s.ready ? "It can be chosen." : "It isn't there yet.",
           next: "`reach` changes the way, and asks the person on a card. Home alone is fine, too. Whether browsers may come without HTTPS is theirs to change, in Settings, Remote access.",
@@ -218,11 +225,21 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
     },
     reach: {
       says: "Changes how Fenir is reached from outside. The person is asked on a card first, and sees exactly what. It counts for everyone here",
-      takes: { way: `One of ${awayWays.join(", ")}. \`access\` says which one counts`, address: "For way address: Fenir's own, such as https://fenir.example.com. Something there has to pass requests on to it", relay: "For way relay: the address of the owner's relay" },
+      takes: { way: `One of ${[...awayWays, "tailscale"].join(", ")}. \`access\` says which one counts. With tailscale, Fenir does all of it by itself, and the person only signs in`, address: "For way address: Fenir's own, such as https://fenir.example.com. Something there has to pass requests on to it", relay: "For way relay: the address of the owner's relay" },
       async run({ a }, input, { check, ask }) {
         if (!ask) throw new Refused("The person is asked about this in the chat, so use the tool `fenir` for it, not a command.")
+        if (input.way === "tailscale") {
+          const t = has.tailscale().state(a.person), next = "Call `access` for what is still to do and its link. It goes on by itself once the person did that."
+          if (t.on && t.trouble !== "stopped") return { way: "tailscale", now: `That was chosen already. ${next}` }
+          if (!t.can) throw new Refused("Fenir can't set Tailscale up by itself on this computer. Once the person installed it and passes Fenir's port on, use way address.")
+          const said = await ask(byTailscale, "tailscale")
+          if (said !== "once") return { way: (await has.away().state()).way ?? "home", now: said === "declined" ? "Nothing was changed: the person said no." : "Nothing was changed: nobody said yes." }
+          check()
+          await has.tailscale().on(a.person)
+          return { way: "tailscale", now: `The person said yes, and Fenir has begun. ${next}` }
+        }
         const way = awayWays.find((w) => w === input.way), address = maybe(input.address, "address"), relay = maybe(input.relay, "relay")
-        if (!way) throw new Refused(`"way" is one of ${awayWays.join(", ")}.`)
+        if (!way) throw new Refused(`"way" is one of ${[...awayWays, "tailscale"].join(", ")}.`)
         if ((address !== undefined && way !== "address") || (relay !== undefined && way !== "relay")) throw new Refused('"address" goes only with way address, and "relay" only with way relay.')
         const to = has.away().checked(a.person, way, { ...(address === undefined ? {} : { address }), ...(relay === undefined ? {} : { relay }) }), is = await has.away().state(), at = (way === "address" ? to.address : way === "relay" ? to.relay : null) ?? null
         if ((is.way ?? "home") === way && (way !== "address" || is.address === at) && (way !== "relay" || is.relay === at)) return { way, now: "It is reached that way already. `access` says whether it works." }
@@ -230,6 +247,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
         if (said !== "once") return { way: is.way ?? "home", now: said === "declined" ? "Nothing was changed: the person said no." : "Nothing was changed: nobody said yes." }
         check() // the switch can have been turned off meanwhile
         await has.away().change(a.person, way, { ...(way === "address" && at ? { address: at } : {}), ...(way === "relay" && at ? { relay: at } : {}) })
+        await has.tailscale().off(a.person, at)
         return { way, now: "The person said yes, and it is changed. `access` says whether it works." }
       },
     },
@@ -342,7 +360,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
         name: { type: "string", enum: [...adminSettings], description: "For set, and for settings to read one whole" }, value: { type: "string", description: "For set" }, bot: { type: "string", description: "For set and settings: another bot's name" },
         effort: { type: "string", description: "For set model" }, fast: { type: "boolean", description: "For set model" },
         lines: { type: "integer", description: "For logs" }, words: { type: "string", description: "For logs and models: only those with this" }, skip: { type: "integer", description: "For logs: how many of the last to leave out" }, days: { type: "integer", description: "For problems and shared_limit" }, most: { type: "integer", description: "For problems" },
-        way: { type: "string", enum: [...awayWays], description: "For reach" }, address: { type: "string", description: "For reach" }, relay: { type: "string", description: "For reach" },
+        way: { type: "string", enum: [...awayWays, "tailscale"], description: "For reach" }, address: { type: "string", description: "For reach" }, relay: { type: "string", description: "For reach" },
         account: { type: "string", description: "For shared_limit" }, person: { type: "string", description: "For shared_limit" },
       },
     },

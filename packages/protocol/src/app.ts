@@ -706,6 +706,18 @@ export function parseAway(x: unknown): HowReached {
   return { way: a.way === null ? null : oneOf(a.way, "way", awayWays), key: or("key"), relay: or("relay"), address: or("address"), at: list(a.at, "at", (y) => text(y, "address")), up: a.up === true, trouble: or("trouble"), ready: a.ready === true, home: a.home === undefined ? [] : list(a.home, "home", (y) => text(y, "address")), onlyHttps: a.onlyHttps === true }
 }
 
+const tailscaleSteps = ["install", "sign-in", "approve", "https"] as const, tailscaleTroubles = ["failed", "stopped"] as const
+/**
+ * Fenir over Tailscale, for the owner. `can`: Fenir can set it up on its computer. `step`: what is still to do, null once it works. `link`: the
+ * page of Tailscale's where the owner says yes to that. `trouble`: a try failed, and `problem` is Tailscale's own word on it, or someone turned it off.
+ */
+export type OverTailscale = { can: boolean; on: boolean; address: string | null; step: (typeof tailscaleSteps)[number] | null; link: string | null; trouble: (typeof tailscaleTroubles)[number] | null; problem: string | null }
+export function parseTailscale(x: unknown): OverTailscale {
+  const t = object(x, "tailscale"), or = (k: "address" | "link" | "problem") => (t[k] === null ? null : text(t[k], k)), link = or("link")
+  if (link !== null && !link.startsWith("https://login.tailscale.com/")) bad("link")
+  return { can: t.can === true, on: t.on === true, address: or("address"), step: t.step === null ? null : oneOf(t.step, "step", tailscaleSteps), link, trouble: t.trouble === null ? null : oneOf(t.trouble, "trouble", tailscaleTroubles), problem: or("problem") }
+}
+
 /** Search by meaning, which the owner can turn on. `size`, `got`: of its download, in bytes. */
 export type MeaningState = { on: boolean; ready: boolean; size: number; got: number; problem?: string }
 export function parseMeaning(x: unknown): MeaningState {

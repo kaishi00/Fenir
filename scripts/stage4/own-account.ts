@@ -45,6 +45,16 @@ for (const level of windows ? [again ? "trusted" : "contained"] as const : ["con
     assert.ok(v.outcome.kind === "ended" && v.outcome.exitCode !== 0, `${level}: ${command} gave ${JSON.stringify(v)}`)
   }
 }
+// Tailscale's real program, as far as it goes without someone who signs in there.
+if (process.platform === "linux") {
+  await ask("PUT", "/v1/away/tailscale")
+  for (const end = Date.now() + 180_000; ; await new Promise((r) => setTimeout(r, 1000))) {
+    const t = await ask("GET", "/v1/away/tailscale")
+    if (t.step === "sign-in" && /^https:\/\/login\.tailscale\.com\/a\/\w+$/.test(t.link ?? "")) break
+    assert.ok(Date.now() < end, `Tailscale isn't ready for signing in: ${JSON.stringify(t)}`)
+  }
+  console.log("Tailscale is installed and waits for someone to sign in")
+}
 if (windows && !again) {
   assert.match((await run("trusted", "whoami")).outcome.why, /could read everyone's data/)
   // Its task starts the runner again within a minute, also while what the last one started still runs, and that ends as it should.
