@@ -43,7 +43,7 @@ import { openMemory } from "./memory/store.ts"
 import { memoryTools } from "./memory/tools.ts"
 import { openModels, type Models } from "./models.ts"
 import { openNotices, type Notices, type Transport } from "./notices/send.ts"
-import { openHome } from "@fenir/home"
+import { fenirHere, openHome } from "@fenir/home"
 import { openPhones, type Phones } from "./notices/iphone.ts"
 import { openWebPush, type WebPush } from "./notices/webpush.ts"
 import { openPeople, TooSoon, Unsuitable, WrongPassword, type People, type Session } from "./people.ts"
@@ -176,7 +176,7 @@ async function read(req: http.IncomingMessage, { largest, as, arrives }: Route, 
 export function serve(server: Server, o: { /** How many bytes are free on the disk, for a test. */ free?: () => number; words?: string; goneAfterMs?: number; newestAgainMs?: number; web?: string; people?: People; vm?: Pick<Vm, "onSay">; runnerAsks?: RunnerAsks; appAsks?: RunnerAsks; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; sendsMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long, approvals: Approvals, tasks: Tasks) => Tool[]; meaning?: MeaningOptions; hearing?: HearingOptions; otherMemory?: (a: Access) => OtherMemory | undefined; skills?: Tried; own?: () => string[]; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; newer?: Keeper; away?: AwayOptions; itself?: (req: http.IncomingMessage) => boolean; log?: Pick<Log, "read" | "gone">; look?: Look; lookTriesMs?: number[] } = {}): http.Server {
   const words = openWords(o.words)
   const people = o.people ?? openPeople(server, o.now)
-  const pairing = openPairing(server), commands = openCommands(server, { ...o, save: (a, x) => long.save(a, x), home: () => home(), key: (a, c, chat) => admin.keyFor(a, c, chat), far: (a, c, chat) => machines.refuses(a, c.machine!, levelOf(a, chat), () => approvals.allowed(a, chat, "machine", c.machine!.name) !== undefined || approvals.saidYesTo(a, c.id)), changed: (space) => chats.saved(space) }), runnerAsks = o.runnerAsks ?? openRunnerAsks(server), plans = { chatgpt: openPlan("chatgpt", server), grok: openPlan("grok", server) }, claude = openClaude(server, o.claude)
+  const pairing = openPairing(server), commands = openCommands(server, { ...o, save: (a, x) => long.save(a, x), home: () => home(), fenir: () => fenirHere((web.address() as AddressInfo | null)?.port ?? 0, names.doors()), key: (a, c, chat) => admin.keyFor(a, c, chat), far: (a, c, chat) => machines.refuses(a, c.machine!, levelOf(a, chat), () => approvals.allowed(a, chat, "machine", c.machine!.name) !== undefined || approvals.saidYesTo(a, c.id)), changed: (space) => chats.saved(space) }), runnerAsks = o.runnerAsks ?? openRunnerAsks(server), plans = { chatgpt: openPlan("chatgpt", server), grok: openPlan("grok", server) }, claude = openClaude(server, o.claude)
   o.vm?.onSay(commands.sayWhy)
   const chats = openChats(server, o.now), updates = openUpdates(server, people, chats, o)
   const shares = openShares(server, o.now)

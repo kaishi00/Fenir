@@ -256,6 +256,7 @@ A Mac or a PC that someone in the household pairs, for work that Fenir's own com
 ### Rules
 
 - **Everyone can pair their own,** and only their own bots use it. Nobody else hears of it, and a member's or guest's bots stay in the box there too.
+- **From a computer of their own they can reach what is around it** (Eric, 2027-01-01), such as a NAS. The bot names it in `sites`, and its person is asked as for any site, with the computer's name. A yes counts from that computer alone and is forgotten with it. Whole networks and patterns can't be named. Fenir's own computer never opens: with each such command the server sends where Fenir is (`near`), and the filter on that computer closes those addresses and names whatever was allowed. If Fenir itself runs there, `localhost` is closed too. A runner that doesn't know `near` yet opens nothing in the home. A device in another home that happens to have the same private address as Fenir's computer can't be reached either. This guards against what a bot does, not against the person, whose computer it is.
 - **The bot's setting counts there as it does here.** With "Ask first" it asks about each command, with the computer's name. "Always" is for exactly this command, on this computer, with what it reaches. As on Fenir's own computer it counts in all of the bot's chats, and it ends when the computer is removed.
 - **A name is one computer's.** Two computers or machines of one person never have the same.
 - **A command for a computer that is away waits** and says so. It starts once, when that computer is back.

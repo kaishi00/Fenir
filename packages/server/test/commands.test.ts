@@ -131,14 +131,15 @@ test("a runner reports only on commands it has access to", (t) => {
   assert.throws(() => commands.queue(server.access(ben, server.personalSpace(ben)), runner, work), NotFound)
 })
 
-test("only Fenir's owner runs without containment or reaches more than public sites", (t) => {
+test("only Fenir's owner runs without containment, and nobody opens a whole network", (t) => {
   const { server, commands, pairing, runner, mine, ana, ben, say } = setup(t)
   const his = pairing.pair(pairing.newCode(ben), "pc", "linux").runner, space = server.access(ben, server.personalSpace(ben))
   for (const level of ["ask", "trusted"] as const) {
     commands.queue(mine, runner, { ...work, level })
     assert.throws(() => commands.queue(space, his, { ...work, level }), /Only Fenir's owner/, "on his own computer")
   }
-  const home = ["*", "127.0.0.1", "127.1", "2130706433", "0x7f.1", "127.0.0.0x1", "192.168.1.5:80", "[::1]", "[fd00::1]:443", "::1", "localhost", "LOCALHOST.", "x.localhost", "nas", "nas:8080", "*.com", "", " ", "exa mple.com"]
+  // One by one, in the form that it is compared in. Where they lead is the runner's to look at.
+  const home = ["*", "127.1", "2130706433", "0x7f.1", "127.0.0.0x1", "[::1]", "[fd00::1]:443", "::1", "LOCALHOST.", "*.com", "*.local", "192.168.1.*", "192.168.1.0/24", "", " ", "exa mple.com", "nas evil"]
   for (const host of home) assert.throws(() => commands.queue(space, his, { ...work, hosts: ["example.com", host] }), Refused, host)
   commands.queue(space, his, { ...work, hosts: ["example.com", "*.npmjs.org", "github.com:443", "Xn--Bcher-kva.example."], timeoutMs: 7 * 24 * 3600_000 })
   commands.queue(mine, runner, { ...work, hosts: ["127.0.0.1", "nas"] })

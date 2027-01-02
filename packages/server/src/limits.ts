@@ -5,16 +5,26 @@ import { tooLong, type Command } from "@fenir/protocol"
 import { portionOf } from "./portion.ts"
 import type { Server } from "./storage.ts"
 
-/** Why this command may not run there, if it may not. `shared`: there is Fenir's own computer, which the owner shares out. */
-export function refusal(server: Server, person: string, c: Pick<Command, "level" | "hosts" | "timeoutMs" | "machine">, shared: boolean): string | undefined {
+/** Where a command would run: on Fenir's own computer, as its owner (`local`) or as everyone else, or on one that its person paired. */
+export type Where = "local" | "household" | "remote"
+
+/** One name or address in its usual form, with a port or not, and no pattern. */
+function isOne(host: string): boolean {
+  const [, name] = /^([a-z0-9.-]+?)(?::\d{1,5})?$/.exec(host) ?? []
+  return name !== undefined && URL.parse(`http://${name}`)?.hostname === name
+}
+
+/** Why this command may not run there, if it may not. */
+export function refusal(server: Server, person: string, c: Pick<Command, "level" | "hosts" | "timeoutMs" | "machine">, where: Where): string | undefined {
   const owner = server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role === "owner"
   // Anything less than contained can reach all that its computer's account can. On the server's own, its runner sees to it that this isn't the server's data.
   if (c.level !== "contained" && !owner) return "Only Fenir's owner can run commands without containment"
   // Another machine is reached with the owner's own keys, and there is no box there.
   if (c.machine && (!owner || c.level === "contained")) return "Only Fenir's owner can use other machines"
   if (owner) return undefined
-  const closed = c.hosts.find((h) => !hasPublicName(h))
-  if (closed !== undefined) return `Only Fenir's owner can let a command reach ${closed}. For everyone else, sites need a public name`
-  const { hours } = shared ? portionOf(server) : { hours: null }
+  // A computer of their own is theirs to open to what is around it. Its runner keeps Fenir's computer closed all the same (runner/src/containment.ts).
+  const closed = c.hosts.find((h) => !hasPublicName(h) && !(where === "remote" && isOne(h)))
+  if (closed !== undefined) return `Only Fenir's owner can let a command reach ${closed}${where === "remote" ? "" : " from Fenir's computer"}. For everyone else, sites need a public name${where === "remote" ? "" : ", unless the command runs on a computer of their own"}`
+  const { hours } = where === "household" ? portionOf(server) : { hours: null }
   if (hours !== null && (c.timeoutMs ?? Infinity) > hours * 3600_000) return tooLong(hours)
 }

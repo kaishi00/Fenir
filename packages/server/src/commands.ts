@@ -6,8 +6,9 @@
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
+import { fenirHere, hasPublicName, type Fenir } from "@fenir/home"
 import { type Away, Told, type Bot, type Command, type Gap, type Outcome, type Output, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
-import { refusal } from "./limits.ts"
+import { refusal, type Where } from "./limits.ts"
 import { portionOf } from "./portion.ts"
 import { codeOf, type Long } from "./long/store.ts"
 import { forgotIn } from "./memory/readable.ts"
@@ -57,7 +58,7 @@ export function decide(state: State, record: Seen, report?: Report["state"]): De
 type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null; chat: string | null; forgot: number | null; held: number; whole: Whole | null; away: Away | null }
 
 /** `save`: keeps a long text for the tool `read`. `far`: why a command may not begin on another machine any more. `key`: what opens Fenir's administration to a command of the owner's, if anything does. `changed`: something is different about a command that a chat shows. */
-export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[]; key?: (a: Access, c: Command, chat: string | null) => string | undefined; far?: (a: Access, c: Command, chat: string) => string | undefined; changed?: (space: string) => void } = {}) {
+export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[]; fenir?: () => Fenir; key?: (a: Access, c: Command, chat: string | null) => string | undefined; far?: (a: Access, c: Command, chat: string) => string | undefined; changed?: (space: string) => void } = {}) {
   const { goneAfterMs = 60_000, now = Date.now } = o
   /** A waiting runner still has to be heard from in time. */
   const holdMs = Math.min(longestHoldMs, goneAfterMs / 2)
@@ -155,7 +156,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       // Named, it is only the owner's to know about.
       if (runner === undefined ? isOff(runner = place(a)) : isOff(runner) && db.prepare("SELECT 1 FROM runners WHERE id = ? AND person = ?").get(runner, a.person)) throw new Refused(withoutLocal)
       server.runnerAccess(runner, a.space)
-      const why = refusal(server, a.person, c, kindOf(runner) === "household")
+      const why = refusal(server, a.person, c, kindOf(runner) as Where)
       if (why) throw new Refused(why)
       const command: Command = { ...c, id: asked?.id ?? randomUUID(), space: a.space }
       want(runner) // first, so that a command isn't saved if this fails and the person tries again
@@ -246,8 +247,8 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     },
     /** Whoever waits for it looks again. */
     tell(a: Access, id: string): void { transaction(server.space(a), () => showAgain(server.space(a), id)); changed(a.space, [id]) },
-    /** Why this may not run there for this person, before anyone is asked about it. `shared`: there is Fenir's own computer. */
-    refuses: (a: Access, c: Pick<Command, "level" | "hosts" | "timeoutMs" | "machine">, shared = true): string | undefined => refusal(server, a.person, c, shared),
+    /** Why this may not run there for this person, before anyone is asked about it. `where` it would run. */
+    refuses: (a: Access, c: Pick<Command, "level" | "hosts" | "timeoutMs" | "machine">, where: Where = "household"): string | undefined => refusal(server, a.person, c, where),
     /** These were deleted, so whoever waits for one is told at once. */
     gone(ids: string[]): void { for (const id of ids) for (const f of [...watching.get(id) ?? []]) f() },
     /** Its state, as soon as `enough` says so, but no later than after `ms`, or once one of `ends` says that nobody waits any more. It asks no model and nobody's computer. */
@@ -300,13 +301,15 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                 else if (!r.closing) {
                   // Asked again, since what its person may do can have changed while it waited. One that may have been sent is left to the runner.
                   const c = JSON.parse(row.command) as Command, waits = row.state === "queued" && !report, shared = before.kind === "household"
-                  const why = !waits ? undefined : c.web && row.chat !== null && !mayUseWeb(s, row.chat) ? "The person turned the web off for this bot meanwhile" : refusal(server, row.person, c, shared) ?? notFar(space, row, c)
+                  const why = !waits ? undefined : c.web && row.chat !== null && !mayUseWeb(s, row.chat) ? "The person turned the web off for this bot meanwhile" : refusal(server, row.person, c, before.kind as Where) ?? notFar(space, row, c)
                   if (why) { end(s, row.id, { kind: "refused", why }); break }
                   set(report ? "received" : "sent")
                   const key = before.kind === "local" ? o.key?.(server.access(row.person, space), c, row.chat) : undefined
                   // What is in the home is the owner's to know, so it goes to Fenir's own computer and to theirs.
-                  const told = shared || (c.web && db.prepare("SELECT role FROM people WHERE id = ?").get(row.person)?.role === "owner")
-                  const sent = told ? { ...c, home: o.home?.() ?? [], ...(shared ? { portion: this.portion() } : {}) } : c
+                  const owns = db.prepare("SELECT role FROM people WHERE id = ?").get(row.person)?.role === "owner", told = shared || (c.web && owns)
+                  const sent = told ? { ...c, home: o.home?.() ?? [], ...(shared ? { portion: this.portion() } : {}) }
+                    // Apart from the sites, so that a runner which doesn't know how Fenir stays closed opens nothing in the home.
+                    : before.kind === "remote" && !owns ? { ...c, hosts: c.hosts.filter(hasPublicName), near: { hosts: c.hosts.filter((h) => !hasPublicName(h)), fenir: (o.fenir ?? (() => fenirHere(0, [])))() } } : c
                   answer.run.push(key === undefined ? sent : { ...sent, key })
                 } else if (report) set("received")
                 break
