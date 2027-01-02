@@ -37,7 +37,7 @@ async function hub(t: TestContext) {
 const ana = { person: "ana", space: "ana" } as Access, ben = { person: "ben", space: "ben" } as Access
 async function setup(t: TestContext) {
   const h = await hub(t), look = openStanding({ at: h.at, now: () => clock, isOwner: (a) => a.person === "ana", signed: async () => undefined })
-  const ask = (kind: string, of = about, newer = 0, a = ben, told: string[] = []) => look.now(a, { kind, about: of, newer, told }, AbortSignal.timeout(10_000))
+  const ask = (kind: string, of = about, newer = 0, a = ben, told: string[] = [], till = 0) => look.now(a, { kind, about: of, newer, told, till }, AbortSignal.timeout(10_000))
   return { ...h, look, ask }
 }
 
@@ -67,6 +67,12 @@ describe("the checks of a commit", { tags: ["event.wake"] }, () => {
     h.checks([suite({ updated_at: before(5) })], [run("quick", "success", { completed_at: before(5) })])
     const s = await h.ask("checks")
     assert.deepEqual([s.over, s.next], [false, 15_000])
+  })
+  test("didn't all pass where a workflow was canceled before its first job", async (t) => {
+    const h = await setup(t)
+    h.checks([suite(), suite({ conclusion: "cancelled", latest_check_runs_count: 0, app: { slug: "github-actions", name: "GitHub Actions" } })], [run("build")])
+    const s = await h.ask("checks")
+    assert.deepEqual([s.over, s.text], [true, `All checks of ${about} have finished: 1 passed, 1 didn't.\n- GitHub Actions: cancelled, none of its jobs ran`])
   })
   test("aren't over where there is none yet", async (t) => {
     const h = await setup(t)
@@ -105,6 +111,9 @@ describe("a pull request", { tags: ["event.look"] }, () => {
     assert.equal((await h.ask("closed", "kai/shop#12")).over, false)
     h.has.set(pull, { state: "closed", merged: true, merged_by: { login: "mia" }, closed_at: before(9) })
     assert.equal((await h.ask("closed", "kai/shop#12")).text, "mia merged it.")
+    // The one that it was told of doesn't count again, by whichever way it heard of it.
+    assert.equal((await h.ask("closed", "kai/shop#12", 0, ben, [], clock - 9000)).over, false)
+    assert.equal((await h.ask("closed", "kai/shop#12", 0, ben, [`closed ${before(9)}`])).over, false)
   })
 })
 
@@ -124,11 +133,19 @@ describe("asking GitHub", { tags: ["event.look"] }, () => {
     h.now.headers = {} // not allowed for another reason
     await assert.rejects(h.ask("checks"), (e: Error) => !(e instanceof Later) && !(e instanceof NotThere))
   })
+  test("reads what is public when the part with the sign-in breaks off, and never says then that there is no such thing", async (t) => {
+    const h = await hub(t), look = openStanding({ at: h.at, now: () => clock, isOwner: () => true, signed: async () => { throw new Error("It broke off") } })
+    const ask = () => look.now(ana, { kind: "checks", about, newer: 0, told: [], till: 0 }, AbortSignal.timeout(10_000))
+    h.checks([suite()], [run("build")])
+    assert.equal((await ask()).over, true)
+    h.has.clear()
+    await assert.rejects(ask(), (e: Error) => !(e instanceof NotThere) && e.message === "It broke off")
+  })
   test("uses the sign-in of Fenir's owner for the owner alone, and keeps what it saw with it apart", async (t) => {
     const h = await hub(t), by: string[] = []
     const look = openStanding({ at: h.at, now: () => clock, isOwner: (a) => a.person === "ana", signed: async (a, path, same) => { by.push(a.person); return a.person === "ana" ? h.answer(`/${path}`, same) : undefined } })
     h.checks([suite()], [run("secret plan", "failure")])
-    const ask = (a: Access) => look.now(a, { kind: "checks", about, newer: 0, told: [] }, AbortSignal.timeout(10_000))
+    const ask = (a: Access) => look.now(a, { kind: "checks", about, newer: 0, told: [], till: 0 }, AbortSignal.timeout(10_000))
     assert.match((await ask(ana)).text, /secret plan/)
     assert.equal(h.asked.length, 0)
     assert.match((await ask(ana)).text, /secret plan/) // nothing changed, and it still knows

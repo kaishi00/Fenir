@@ -23,7 +23,7 @@ export type Standing = { over: boolean; text: string; next?: number; spare?: num
  * Finds out how something stands, for what an event alone doesn't tell, and for everything from a source that Fenir asks itself.
  * It is asked when a wait begins, after an event, after a start and at the end of the time, so a lost event does no harm.
  */
-export type Look = { can(kind: string): boolean; now(a: Access, w: { kind: string; about: string; newer: number; told: string[] }, signal: AbortSignal): Promise<Standing> }
+export type Look = { can(kind: string): boolean; now(a: Access, w: { kind: string; about: string; newer: number; till: number; told: string[] }, signal: AbortSignal): Promise<Standing> }
 
 const keptFor = 30 * 24 * 3600_000, minute = 60_000, longestSaid = 100_000, longestName = 60
 type Source = { id: string; person: string; name: string; kind: EventSource["kind"]; signed: number; asks: number; sealed: string; address: string; created: number }

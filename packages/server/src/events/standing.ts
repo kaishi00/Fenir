@@ -16,7 +16,8 @@ export class NotThere extends Refused {}
 /** GitHub wants to be left alone until then. */
 export class Later extends Error { at: number; constructor(at: number) { super("GitHub answers again later"); this.at = at } }
 
-const hour = 3600_000, atOnce = 100
+/** `signedMs`: for so long the part of Fenir with the sign-in may take, so that what is public can still be read in the same look. */
+const hour = 3600_000, atOnce = 100, signedMs = 20_000
 /** For so long nothing may have changed before checks count as finished. A push starts several workflows, and the first can be over before the next one is there. */
 const settled = 20_000
 type Json = Record<string, any>
@@ -38,7 +39,7 @@ export function openStanding(o: { signed: Signed; isOwner(a: Access): boolean; a
     async function get(path: string): Promise<Json> {
       const key = `${a.space} ${path}`, had = known.get(key)
       // While the part of Fenir that has the owner's sign-in isn't there, what is public can be read all the same.
-      const mine = down ? undefined : await o.signed(a, path, had?.tag, signal).catch((why: unknown) => { if (!(why instanceof Refused)) throw why; down = { why }; return undefined })
+      const mine = down ? undefined : await o.signed(a, path, had?.tag, AbortSignal.any([signal, AbortSignal.timeout(signedMs)])).catch((why: unknown) => { if (signal.aborted) throw why; down = { why }; return undefined }) // it only reads, so asking again does no harm
       const said = mine ?? await plain(path, had?.tag, signal), h = said.headers, left = Number(h["x-ratelimit-remaining"] ?? NaN), again = Number(h["x-ratelimit-reset"] ?? NaN) * 1000
       asked++
       clock = Date.parse(h.date ?? "") || now()
@@ -76,7 +77,9 @@ export function openStanding(o: { signed: Signed; isOwner(a: Access): boolean; a
     // Every app that could check something has a suite. Of most nothing ever comes, and only GitHub's own one begins without a check in it.
     const atWork = suites.filter((s) => s.status !== "completed" && (s.latest_check_runs_count > 0 || s.app?.slug === "github-actions"))
     const one = [...runs.map((r) => ({ name: r.name as string, over: r.status === "completed", how: r.conclusion as string | null, says: r.output?.title as string | null, where: r.html_url as string | null, at: time(r.completed_at) })),
-      ...old.map((s) => ({ name: s.context as string, over: s.state !== "pending", how: s.state as string, says: s.description as string | null, where: s.target_url as string | null, at: time(s.updated_at) }))]
+      ...old.map((s) => ({ name: s.context as string, over: s.state !== "pending", how: s.state as string, says: s.description as string | null, where: s.target_url as string | null, at: time(s.updated_at) })),
+      // One that was canceled, or couldn't start, before any of its jobs.
+      ...suites.filter((s) => s.status === "completed" && !(s.latest_check_runs_count > 0) && s.conclusion && !passed.includes(s.conclusion)).map((s) => ({ name: (s.app?.name ?? "A workflow") as string, over: true, how: s.conclusion as string | null, says: "none of its jobs ran" as string | null, where: null, at: time(s.updated_at) }))]
     const ended = one.filter((c) => c.over), bad = ended.filter((c) => !passed.includes(c.how ?? "")), skipped = ended.filter((c) => c.how === "skipped").length
     if (!one.length && !atWork.length) return { over: false, text: "GitHub has no checks for this commit so far." }
     if (atWork.length || ended.length < one.length) return { over: false, text: `${ended.length} of ${one.length} checks have finished so far${bad.length ? `, and ${bad.length} of them didn't pass` : ""}. More can still begin.` }
@@ -87,10 +90,11 @@ export function openStanding(o: { signed: Signed; isOwner(a: Access): boolean; a
   }
 
   /** `newer`: what is as old as that, or older, was told before or came before anybody waited. `told`: what was told although it is newer, since GitHub sent it. */
-  async function pull(g: Asking, kind: string, about: string, newer: number, told: string[]): Promise<Standing> {
+  async function pull(g: Asking, kind: string, about: string, newer: number, told: string[], till: number): Promise<Standing> {
     const [repo, n] = about.split("#") as [string, string], base = `repos/${repo}`
     if (kind === "closed") {
       const p = await g.get(`${base}/pulls/${n}`)
+      if (p.state === "closed" && (time(p.closed_at) <= till || told.includes(`closed ${p.closed_at}`))) return { over: false, text: "It is closed, as you were told. Only its next closing counts." }
       return p.state === "closed" ? { over: true, text: p.merged ? `${p.merged_by?.login ?? "Someone"} merged it.` : "It was closed without merging.", newest: time(p.closed_at) } : { over: false, text: "It is still open." }
     }
     const since = new Date(newer).toISOString().replace(/\.\d+/, "")
@@ -108,7 +112,7 @@ export function openStanding(o: { signed: Signed; isOwner(a: Access): boolean; a
     can: () => true,
     async now(a, w, signal) {
       for (const [k, v] of known) if (v.used < now() - hour) known.delete(k)
-      const g = open(a, signal), s = w.kind === "checks" ? await checks(g, w.about) : await pull(g, w.kind, w.about, w.newer, w.told)
+      const g = open(a, signal), s = w.kind === "checks" ? await checks(g, w.about) : await pull(g, w.kind, w.about, w.newer, w.told, w.till)
       return { ...s, spare: g.spare() }
     },
   }
