@@ -128,6 +128,28 @@ describe("a bot with a browser", () => {
     assert.deepEqual((await a.answered(ana, chat)).did, [{ kind: "browsed" }])
   })
 
+  test("what waits for its turn is never done once the browser is turned off", { tags: ["browser.turns"] }, async (t) => {
+    const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana), { secret } = openPairing(a.server).local(ana.person, "here", "linux"), free = Promise.withResolvers<void>(), did: string[] = []
+    const runner = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what, { part, signal }) => {
+      const w = what as { do: string; act: { do: string } }
+      if (w.do !== "act") return w.do === "kept" ? [] : null
+      await part({ waits: "turn" })
+      await Promise.race([free.promise, new Promise<void>((r) => { signal.addEventListener("abort", () => r(), { once: true }) })])
+      if (signal.aborted) return { done: "no", why: "This was stopped." }
+      did.push(w.act.do)
+      return { done: "yes", page }
+    } } })
+    t.after(() => { free.resolve(); return runner.close() })
+    a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+    await a.send(ana, chat, `use browser 1 ${JSON.stringify({ do: "click", ref: "e1", page: 2 })}`)
+    await until("that it waits for its turn", async () => ((await a.messages(ana, chat)).at(-1) as { did?: Did[] }).did?.some((d) => d.kind === "browsed" && d.queued))
+    await a.ok(ana, "PATCH", `/v1/bots/${bot.id}`, { browser: false })
+    await a.answered(ana, chat) // it holds nothing up, although no place came free
+    free.resolve()
+    assert.deepEqual(did, [])
+    assert.match((a.ai.asked.at(-1)!.messages.at(-1) as { text: string }).text, /may not use a browser/)
+  })
+
   test("it goes on as long as pages change, and hears it when the same click changes nothing", { tags: ["browser.use", "work.loops"] }, async (t) => {
     const { a, ana, chat, acts, allow } = await setup(t)
     await allow(true)
