@@ -79,15 +79,22 @@ export async function does(job: Job, d: Doing): Promise<{ link?: string }> {
   return {}
 }
 
+/** Whether Tailscale runs here, which an administrator can change. */
+export type Daemon = { on(): boolean; start(): void; stop(): void }
 /** For whoever removes Fenir: this is over only once Tailscale has ended it, since it would pass Fenir's port on again after its next start.
- *  It waits for that as long as it takes. `mark`: Fenir was passed on. `runs`: starts a Tailscale that doesn't run, and gives back what leaves it as it was. `waits`: says what this waits for. */
-export async function ends(d: Doing, mark: { there: boolean; gone(): void }, runs: () => () => void, waits: () => void, everyMs = 1000): Promise<void> {
+ *  It waits for that as long as it takes, and starts a Tailscale that was off for as long. `mark`: Fenir was passed on. `waits`: says what this waits for. */
+export async function ends(d: Doing, mark: { there: boolean; gone(): void }, daemon: Daemon, waits: () => void, everyMs = 1000): Promise<void> {
   if (!mark.there) return
-  const back = await does("stop", d).then(() => () => {}, () => runs())
-  try {
-    for (let tries = 1; ; tries++) try { await does("stop", d); break } catch { if (tries === 5) waits(); await wait(Math.min(tries, 30) * everyMs) }
-  } finally { back() }
+  const off = !daemon.on()
+  for (let tries = 1; ; tries++) {
+    try {
+      if (!daemon.on()) daemon.start()
+      await does("stop", d)
+      break
+    } catch { if (tries === 5) waits(); await wait(Math.min(tries, 30) * everyMs) }
+  }
   mark.gone()
+  if (off) daemon.stop()
 }
 
 type Pin = { version: string; files: Record<string, string> }
@@ -122,12 +129,10 @@ async function install(): Promise<void> {
 
 const ours = () => fs.existsSync(path.join(placeOf(here), "ours"))
 const passes = path.join(placeOf(here), "passes")
-/** Starts Tailscale for a moment if someone turned it off. */
-function runs(): () => void {
-  const on = () => { try { execFileSync("systemctl", ["is-active", "--quiet", "tailscaled"]); return true } catch { return false } }
-  if (on()) return () => {}
-  try { execFileSync("systemctl", ["start", "tailscaled"]) } catch { /* then it is said that it couldn't be ended */ }
-  return () => { try { execFileSync("systemctl", ["stop", "tailscaled"]) } catch { /* it didn't start */ } }
+const daemon: Daemon = {
+  on() { try { execFileSync("systemctl", ["is-active", "--quiet", "tailscaled"]); return true } catch { return false } },
+  start() { if (command()) execFileSync("systemctl", ["start", "tailscaled"]) },
+  stop() { if (command()) execFileSync("systemctl", ["stop", "tailscaled"]) },
 }
 async function tailscale(...args: string[]): Promise<string> {
   const at = command()
@@ -159,6 +164,6 @@ async function main(data: string, port: number): Promise<void> {
 if (import.meta.main) {
   const [data, port] = process.argv.slice(2)
   if (!data || !Number(port)) throw new Error("Usage: jobs.ts <the server's folder> <the server's port>")
-  if (data === "--stop") await ends({ port: Number(port), install, tailscale: async (...args) => (command() ? tailscale(...args) : "{}"), ours: ours() }, { there: fs.existsSync(passes), gone: () => fs.rmSync(passes, { force: true }) }, runs, () => console.error("Tailscale doesn't answer, and would pass port 8420 on again later. This goes on by itself once it does, or once Tailscale is removed. \"systemctl status tailscaled\" says more.")) // one that isn't there passes nothing on
+  if (data === "--stop") await ends({ port: Number(port), install, tailscale: async (...args) => (command() ? tailscale(...args) : "{}"), ours: ours() }, { there: fs.existsSync(passes), gone: () => fs.rmSync(passes, { force: true }) }, daemon, () => console.error("Tailscale doesn't answer, and would pass port 8420 on again later. This goes on by itself once it does, or once Tailscale is removed. \"systemctl status tailscaled\" says more.")) // one that isn't there passes nothing on
   else await main(data, Number(port))
 }
