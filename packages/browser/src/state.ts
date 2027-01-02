@@ -20,6 +20,18 @@ export type Parcel = { data: Buffer; secrets: string[] }
 export const pack = (s: State): Buffer => gzipSync(JSON.stringify(s))
 export const unpack = (b: Buffer): State => JSON.parse(gunzipSync(b, { maxOutputLength: 1 << 30 }).toString("utf8")) as State
 
+/** All of it is one text in memory, here and on the server, and what a text can hold ends at 512 MB. */
+const mostText = 256 << 20
+/** What of it fits: the largest sites leave their databases behind, as one that is too large by itself does. Sign-ins always go along. */
+export function movable(s: State, most = mostText): State {
+  const sizes = Object.entries(s.sites).map(([origin, x]) => ({ origin, x, size: JSON.stringify(x.dbs).length })).sort((a, b) => b.size - a.size)
+  let all = sizes.reduce((n, x) => n + x.size, 0)
+  if (all <= most) return s
+  const sites = { ...s.sites }
+  for (const { origin, x, size } of sizes) { if (all <= most) break; sites[origin] = { ...x, dbs: [], lost: true }; all -= size }
+  return { ...s, sites }
+}
+
 /** A site whose databases are larger isn't taken along: all of it is in memory at once, here and on the server. Its sign-in is. */
 const largestSite = 32 << 20
 const blank = "/__fenir"
@@ -65,7 +77,7 @@ async function readSite(largest: number): Promise<Site> {
   }
   return { local, dbs, ...(lost ? { lost } : {}) }
 }
-/** In the page: puts them back, into a browser that has none of them. */
+/** In the page: puts them back, in place of what a try before this one left. */
 async function writeSite({ local, dbs }: { local: Record<string, string>; dbs: any[] }): Promise<void> {
   const g = globalThis as any, bytes = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
   const real = async (v: any): Promise<any> => {
@@ -93,6 +105,7 @@ async function writeSite({ local, dbs }: { local: Record<string, string>; dbs: a
   const done = (r: any) => new Promise<any>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
   for (const d of dbs) {
     const rows = await Promise.all(d.stores.map((s: any) => real(s.rows)))
+    await done(g.indexedDB.deleteDatabase(d.name))
     const r = g.indexedDB.open(d.name, d.version)
     r.onupgradeneeded = () => { for (const s of d.stores) { const st = r.result.createObjectStore(s.name, { keyPath: s.keyPath, autoIncrement: s.auto }); for (const i of s.indexes) st.createIndex(i.name, i.keyPath, { unique: i.unique, multiEntry: i.multiEntry }) } }
     const db = await done(r)
@@ -133,15 +146,25 @@ export const likeOf = (page: Page): Promise<Like | undefined> => within(page.eva
   return { agent: n.userAgent, platform: n.platform, language: n.languages.join(","), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(about ? { about } : {}) }
 }), 2000).catch(() => undefined)
 
-/** Into a browser that is empty. A cookie or a site that can't be put back keeps nothing else from arriving. */
-export async function put(context: BrowserContext, page: Page, { cookies, sites }: Pick<State, "cookies" | "sites">): Promise<void> {
-  const cdp = await context.newCDPSession(page)
-  for (const { name, value, domain, path, secure, httpOnly, sameSite, expires, session, partitionKey, priority, sourceScheme, sourcePort } of cookies) {
-    const own = domain.startsWith(".") ? { domain } : { url: `${secure ? "https" : "http"}://${domain}${path}` }
-    await cdp.send("Network.setCookie", { name, value, path, secure, httpOnly, sameSite, priority, sourceScheme, sourcePort, ...(session ? {} : { expires }), ...(partitionKey ? { partitionKey } : {}), ...own } as never).catch(() => {})
+/** How long a site's data can take to be put back. It is only for a page that never answers: 32 MB take seconds. */
+const putMs = 5 * 60_000
+/** Into a browser that is empty. `on` opens a page for it. A cookie or a site that can't be put back keeps nothing else from arriving: gives the sites. Throws if the browser itself is gone, and then nothing counts as put in. */
+export async function put(context: BrowserContext, on: <T>(run: (page: Page) => Promise<T>) => Promise<T>, { cookies, sites }: Pick<State, "cookies" | "sites">): Promise<string[]> {
+  const failed: string[] = []
+  await on(async (page) => {
+    const cdp = await context.newCDPSession(page)
+    for (const { name, value, domain, path, secure, httpOnly, sameSite, expires, session, partitionKey, priority, sourceScheme, sourcePort } of cookies) {
+      const own = domain.startsWith(".") ? { domain } : { url: `${secure ? "https" : "http"}://${domain}${path}` }
+      await cdp.send("Network.setCookie", { name, value, path, secure, httpOnly, sameSite, priority, sourceScheme, sourcePort, ...(session ? {} : { expires }), ...(partitionKey ? { partitionKey } : {}), ...own } as never).catch(() => {})
+    }
+    await cdp.detach()
+  })
+  for (const [origin, x] of Object.entries(sites)) {
+    const once = () => on((page) => within((async () => { await at(page, origin); await page.evaluate(writeSite, x as { local: Record<string, string>; dbs: any[] }) })(), putMs).then(() => true, () => false))
+    if (!await once() && !await once()) failed.push(origin)
   }
-  await cdp.detach()
-  for (const [origin, x] of Object.entries(sites)) await within((async () => { await at(page, origin); await page.evaluate(writeSite, x as { local: Record<string, string>; dbs: any[] }) })(), 30_000).catch(() => {})
+  await on(async () => {}) // it is still there
+  return failed
 }
 
 /** What of it is written down beside the profile: which sites it was at, whom it looks like, its turn, and what has arrived but isn't put in yet. */
@@ -156,16 +179,15 @@ export function openLedger(own: string) {
     like: () => read<Like | undefined>("like.json", undefined),
     /** Which move brought it here. 0: it began here. */
     epoch: () => read("epoch.json", 0),
-    /** There is nothing to bring, so what is here goes on. */
+    /** All of that move is here. */
     begins(epoch: number): void { write("epoch.json", String(epoch)) },
-    /** It counts from then on, also if this process ends before it is put in. */
-    arrive(data: Buffer, { like, sites: all }: State, epoch: number): void {
+    /** It counts from `begins` on, also if this process ends before it is put in. */
+    arrive(data: Buffer, { like, sites: all }: State): void {
       write("arrived.gz", data)
       sites.clear()
       for (const s of Object.keys(all)) sites.add(s)
       write("sites.json", JSON.stringify([...sites]))
       if (like) write("like.json", JSON.stringify(like))
-      write("epoch.json", String(epoch))
     },
     arrived(): State | undefined { try { return unpack(fs.readFileSync(file("arrived.gz"))) } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return; throw e } },
     isIn(): void { fs.rmSync(file("arrived.gz"), { force: true }) },

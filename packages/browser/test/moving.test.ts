@@ -1,10 +1,13 @@
 // A bot's browser that goes on somewhere else, as between Fenir's app and its server.
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import fs from "node:fs"
 import type http from "node:http"
+import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { describe, test } from "node:test"
 import type { Browsers } from "../src/index.ts"
-import { unpack } from "../src/state.ts"
+import { movable, pack, unpack, type State } from "../src/state.ts"
 import { filter, folder, inApp, linux, person, ref, until } from "./rig.ts"
 
 const at = "http://site.test/"
@@ -35,7 +38,7 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 90_000, con
     const p = await person(t, shop), dir = folder(t), f = await filter(t, dir, { "site.test": p.web.port })
     const { openBrowsers } = await import("../src/index.ts"), app = (globalThis as any).fenirApp, there = (app ?? openBrowsers)({ folder: dir, wayOut: f.at, check: async () => undefined }, {}) as typeof p.browsers
     t.after(() => there.close())
-    return { ...p, here: p.browsers, there }
+    return { ...p, here: p.browsers, there, to: dir }
   }
   async function filled(b: Browsers) {
     await go(b, "nova", "c1", `${at}in`)
@@ -100,6 +103,48 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 90_000, con
     assert.match((await there.act("nova", "c1", { do: "read" })).page!.text, /\[hidden\] Ana/)
   })
 
+  test("what a page keeps in the background is in the copy too, and a browser that nobody uses still ends", async (t) => {
+    const p = await person(t, (q, r) => r.end("<h1>Notes</h1><script>setTimeout(() => { localStorage.note = 'walnut' }, 7000)</script>"), { idleMs: 45_000 }), over = new AbortController(), copies: Buffer[] = []
+    t.after(() => over.abort())
+    await go(p.browsers, "nova", "c1", at)
+    void p.browsers.follow("nova", async ({ data }) => { copies.push(data) }, over.signal)
+    await until("the first", () => copies.length)
+    await until("the note", () => unpack(copies.at(-1)!).sites["http://site.test"]?.local.note === "walnut", 40_000)
+    await until("its end", () => !p.browsers.running().length, 40_000)
+  })
+
+  const state = (sites: State["sites"]): State => ({ cookies: [], sites, chats: {} })
+  const many = (n: number) => ({ name: "big", version: 1, stores: [{ name: "s", keyPath: null, auto: false, indexes: [], rows: Array.from({ length: n }, (_, i) => [i, "x".repeat(200)]) }] })
+  test("a site whose data can't be put back is told, and keeps nothing else from arriving", async (t) => {
+    const { there } = await two(t), chats = { c1: { open: [at], at: 0, turn: "bot", page: 1 } } as unknown as State["chats"]
+    const wrong = { name: "wrong", version: 1, stores: [{ name: "s", keyPath: "id", auto: false, indexes: [], rows: [[1, {}]] }] }
+    await there.arrive("nova", { data: pack({ ...state({ "http://other.test": { local: { half: "1" }, dbs: [wrong] }, "http://site.test": { local: { theme: "dark" }, dbs: [] } }), chats }), secrets: [] }, 1)
+    const d = await there.act("nova", "c1", { do: "read" })
+    assert.match(d.page!.text, /dark/)
+    assert.match(JSON.stringify(d), /couldn't be put back[^"]*other\.test/)
+    // Where it goes on next has all of it again to try.
+    assert.deepEqual(unpack((await there.leave("nova")).data).sites["http://other.test"]!.dbs, [wrong])
+  })
+
+  test("what has arrived isn't lost if the browser ends while it is put in", { skip: inApp && "It ends with the app" }, async (t) => {
+    const { there, to } = await two(t), chats = { c1: { open: [at], at: 0, turn: "bot", page: 1 } } as unknown as State["chats"]
+    await there.arrive("nova", { data: pack({ ...state({ "http://other.test": { local: {}, dbs: [many(60_000)] }, "http://site.test": { local: { theme: "dark" }, dbs: [] } }), chats }), secrets: [] }, 1)
+    const first = there.act("nova", "c1", { do: "read" }).catch(() => undefined)
+    await until("the database", () => fs.globSync(path.join(to, "**/IndexedDB/*other.test*")).length)
+    execFileSync("pkill", ["-9", "-f", `user-data-dir=${to}`])
+    await first
+    await until("what it keeps", async () => /dark/.test((await there.act("nova", "c1", { do: "read" })).page?.text ?? ""))
+  })
+
+  test("a browser that can't be read has still ended when it says so", { skip: inApp && "The file is only there on the server" }, async (t) => {
+    const { here, dir } = await two(t)
+    await go(here, "nova", "c1", at)
+    const own = path.dirname(fs.globSync(path.join(dir, "**/sites.json"))[0]!)
+    fs.mkdirSync(path.join(own, "like.json"))
+    await assert.rejects(here.leave("nova"))
+    assert.deepEqual(here.running(), [])
+  })
+
   test("another bot's is never touched", async (t) => {
     const { here, there } = await two(t)
     await go(here, "nova", "c1", `${at}in`)
@@ -109,4 +154,12 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 90_000, con
     await go(there, "milo", "c2", at)
     assert.match((await there.act("milo", "c2", { do: "read" })).page!.text, /Nobody/)
   })
+})
+
+test("what is too large to move leaves the largest sites' data behind, never the sign-ins", { tags: ["browser.moves"] }, () => {
+  const s: State = { cookies: [{ name: "who", domain: "a.test", path: "/", secure: false, session: true, expires: -1 }], chats: {}, sites: { "http://a.test": { local: { a: "1" }, dbs: ["x".repeat(5000)] }, "http://b.test": { local: { b: "1" }, dbs: ["y".repeat(300)] } } }
+  const { cookies, sites } = movable(s, 2000)
+  assert.equal(cookies.length, 1)
+  assert.deepEqual(sites, { "http://a.test": { local: { a: "1" }, dbs: [], lost: true }, "http://b.test": s.sites["http://b.test"] })
+  assert.equal(movable(s, 20_000), s)
 })

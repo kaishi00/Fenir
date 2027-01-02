@@ -35,7 +35,7 @@ type Back = { at: string; space: string; chat: string }
 /** `fenir`: the address of the person's Fenir, and `own`: where they are signed in to it. */
 export function openBotBrowser(o: { folder: string; own: Session; fenir: () => string | undefined; window: () => BrowserWindow | undefined }) {
   const spaces = new Map<string, Promise<{ pages: Pages; close(): Promise<void> }>>()
-  let home: string[] = [], doors: string[] = [], shown: Shown | undefined, asks: { at: string; close(): Promise<void> } | undefined, turn = 0, gone: NodeJS.Timeout | undefined
+  let home: string[] = [], doors: string[] = [], shown: Shown | undefined, asks: { at: string; close(): Promise<void> } | undefined, turn = 0, gone: NodeJS.Timeout | undefined, unsure: NodeJS.Timeout | undefined
   const call = (method: string, at: string, body?: object) => o.own.fetch(`${o.fenir()}${at}`, { method, headers: { origin: o.fenir()! }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(15_000) })
 
   /** One person's pages. Another who signs in here has others, and never gets at these. */
@@ -81,6 +81,7 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
     mine.close = openAsks({ address: at, at: "/v1/app", fetch, can: { browser: doing }, up: (is) => {
       if (asks !== mine) return
       clearTimeout(gone)
+      clearTimeout(unsure)
       if (is) void back()
       else gone = setTimeout(() => void rest(), goneMs)
     } }).close
@@ -97,7 +98,8 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
   async function back(): Promise<void> {
     const s = shown
     if (!s) return
-    const { browsers } = s.pages, was = browsers.epoch(s.bot), here = await call("PUT", `/v1/bots/${s.bot}/browser/here`).then(async (r) => r.ok && (await r.json() as { here?: boolean }).here, () => undefined)
+    const { browsers } = s.pages, was = browsers.epoch(s.bot), here = await call("PUT", `/v1/bots/${s.bot}/browser/here`).then(async (r) => r.ok && (await r.json() as { here?: boolean }).here).catch(() => undefined)
+    if (shown === s && here === undefined && !closing.signal.aborted) unsure = setTimeout(() => void back(), 3000)
     if (shown === s && here !== undefined && (!here || browsers.epoch(s.bot) !== was)) void show(s.bot, s.chat)
   }
 
@@ -235,9 +237,11 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
     async close(): Promise<void> {
       hide()
       clearTimeout(gone)
+      clearTimeout(unsure)
       closing.abort()
-      await asks?.close()
+      // Fenir still gets the last copy of each.
       for (const s of spaces.values()) await s.then((x) => x.close(), () => {})
+      await asks?.close()
     },
   }
 }

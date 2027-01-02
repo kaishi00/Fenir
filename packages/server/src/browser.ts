@@ -29,7 +29,9 @@ const againMs = 10 * 60_000
 /** How much of a file goes to the runner at once. */
 const pieceBytes = 1 << 19
 /** All that a browser holds, packed. It is in memory as a whole while it moves. */
-const mostState = 128 << 20
+const mostState = 256 << 20
+/** How long after the copies of an app's browser ended they begin again. */
+const followAgainMs = 2000
 
 function parseDone(x: unknown): Done {
   const d = object(x, "done"), page = d.page === undefined ? undefined : object(d.page, "page")
@@ -147,6 +149,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
   }
   async function ask(a: Access, what: What & { bot: string }, how: Parameters<RunnerAsks["ask"]>[4] = {}): Promise<unknown> {
     await awaited(a, what.bot, how.signal)
+    if (how.signal?.aborted) throw new Refused("This was stopped") // so nothing moves for it
     const app = appOf(a, what.bot)
     if (app !== undefined) { await settle(a, what.bot, app); return toApp(a, app, what, how) }
     const runner = await reach(a, how.signal)
@@ -203,9 +206,10 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
       const pieces: Buffer[] = []
       let size = 0
       try {
+        // Where the last move never arrived there is something older, or nothing. What was on its way counts.
+        const has = !state || await toPlace(a, holder, { do: "epoch", bot }) === row!.epoch
         const words = list(await toPlace(a, holder, { do: "leave", bot }, { most: 1 << 22, part: (p) => { const b = Buffer.from(text(object(p, "part").piece, "piece"), "base64"); if ((size += b.length) > mostState) throw new Error("Not a valid message: piece"); pieces.push(b) } }), "secrets", (s) => text(s, "secret"))
-        state = Buffer.concat(pieces)
-        typed.set(key, words)
+        if (has) { state = Buffer.concat(pieces); typed.set(key, words) }
       } catch (e) {
         // What an app last sent is enough, since it is never far behind. Of its own Fenir has no copy, so nothing moves.
         if (holder === here) throw new Refused("The browser couldn't be moved just now. It is still where it was.", { cause: e })
@@ -216,6 +220,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     if (!save(a, bot, epoch, place, state)) throw new NotFound()
     await bring(a, bot, place, epoch, state ?? Buffer.alloc(0))
     settled(a, bot, place, epoch)
+    if (place === here) tidied.delete(a.space) // chats can have been deleted since that copy
   }
   async function bring(a: Access, bot: string, place: string, epoch: number, state: Buffer): Promise<void> {
     for (let from = 0; from === 0 || from < state.length; from += pieceBytes) await toPlace(a, place, { do: "bring", bot, epoch, size: state.length, from, data: state.toString("base64", from, from + pieceBytes), secrets: typed.get(keyOf(a, bot)) ?? [], gone: left.get(keyOf(a, bot)) })
@@ -232,13 +237,20 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     void toApp(a, place, { do: "follow", bot }, { signal: stop.signal, part: (x) => {
       const p = object(x, "part")
       if (follows.get(key) !== f) throw new Error("It moved") // an older one never counts
+      if (p.first) { pieces = []; size = 0 } // the one before broke off
       if (p.piece !== undefined) { const b = Buffer.from(text(p.piece, "piece"), "base64"); if ((size += b.length) > mostState) throw new Error("Not a valid message: piece"); pieces.push(b); return }
       const data = Buffer.concat(pieces)
       pieces = []
       size = 0
       typed.set(key, list(p.secrets, "secrets", (s) => text(s, "secret")))
       save(a, bot, epoch, place, data)
-    } }).catch(() => {}).finally(() => { if (follows.get(key) === f) follows.delete(key) })
+    } }).catch(() => {}).finally(async () => {
+      if (follows.get(key) !== f) return
+      follows.delete(key)
+      // It can have been one copy that failed. An app that comes back later asks for its browser by itself.
+      await pause(followAgainMs, undefined, { ref: false })
+      if (!follows.has(key) && inApp.get(key) === place && appAsks?.connected(place) && rowOf(a, bot)?.epoch === epoch) await settle(a, bot, place)
+    }).catch(() => {})
   }
 
   /** Removes what was kept of bots and chats that were deleted while that computer couldn't be told. */
@@ -279,7 +291,8 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
   /** One act, for as long as it takes. What only waited for the person when the connection broke goes on waiting, and looks again once it can. */
   async function acts(a: Access, bot: string, chat: string, act: Act, signal: AbortSignal | undefined, waits: ((on: Waits | null) => void) | undefined, news: AbortSignal | undefined): Promise<Done & { skipped?: true }> {
     const key = `${a.space} ${chat}`, its = held.getOrInsertComputed(keyOf(a, bot), () => new Set()), go = new AbortController(), end = AbortSignal.any([go.signal, ...(signal ? [signal] : [])]), came = () => go.abort()
-    let person = false, lost = false, moved = new AbortController()
+    /** What became of the act, once it is only looked at again. */
+    let person = false, lost: Pick<Done, "done" | "why"> | undefined, moved = new AbortController()
     const hear = (on: Waits | null) => {
       if (on === "person") its.add(moved)
       if (on === "person" && !person) { person = true; waiting.set(key, go); if (news?.aborted) came(); else news?.addEventListener("abort", came, { once: true }) }
@@ -293,17 +306,21 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
       for (let what = act; ; what = { do: "read" }) {
         try {
           const d = parseDone(await ask(a, { do: "act", bot, chat, act: what }, { signal: AbortSignal.any([end, moved.signal]), part: (p) => { const on = object(p, "part").waits; hear(on === null ? null : oneOf(on, "waits", ["turn", "person"])) }, most: what.do === "look" ? mostPicture : mostText }))
-          const said = lost ? { ...d, done: "unknown" as const, why: `${broke} Decide again from what the page shows now.` } : d
+          // It says that they still have it, and they have it where the browser went.
+          if (moved.signal.aborted && d.waits && !end.aborted) { lost ??= { done: d.done, why: `${(d.why ?? "").replace(/ They still have it\.$/, "")} The browser moved meanwhile.`.trim() }; moved = new AbortController(); continue }
+          const said = lost ? { ...d, done: lost.done, why: `${lost.why} Decide again from what the page shows now.` } : d
           return go.signal.reason === without ? { ...said, skipped: true } : said
         } catch (e) {
-          if (!person || (!moved.signal.aborted && !(e instanceof OutcomeUnknown) && !(lost && e instanceof Refused)) || signal?.aborted) throw e
-          lost = true
+          if ((!person && !moved.signal.aborted) || (!moved.signal.aborted && !(e instanceof OutcomeUnknown) && !(lost && e instanceof Refused)) || signal?.aborted) throw e
+          lost ??= { done: "unknown", why: broke }
         }
         its.delete(moved)
-        if (moved.signal.aborted) moved = new AbortController()
         // Nobody needs it meanwhile, so it stays in an app that is gone until that is back, or until somebody looks at it elsewhere.
-        else for (let app = inApp.get(keyOf(a, bot)), first = true; !end.aborted && (first || (app !== undefined && inApp.get(keyOf(a, bot)) === app && !appAsks?.connected(app))); first = false) await pause(500, undefined, { signal: end }).catch(() => {})
-        if (end.aborted) return { done: "unknown", waits: true, why: `${broke} They still have it.`, ...(go.signal.reason === without ? { skipped: true } : {}) }
+        if (!moved.signal.aborted) its.add(moved)
+        for (let app = inApp.get(keyOf(a, bot)), first = true; !end.aborted && !moved.signal.aborted && (first || (app !== undefined && inApp.get(keyOf(a, bot)) === app && !appAsks?.connected(app))); first = false) await pause(500, undefined, { signal: AbortSignal.any([end, moved.signal]) }).catch(() => {})
+        its.delete(moved)
+        if (moved.signal.aborted) moved = new AbortController()
+        if (end.aborted) return { done: "unknown", waits: true, why: `${lost.why} They still have it.`, ...(go.signal.reason === without ? { skipped: true } : {}) }
       }
     } finally { asked.delete(go); if (person) { done(); waits?.(null) } }
   }
@@ -331,6 +348,8 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     async into(a: Access, bot: string, app: string): Promise<boolean> {
       if (!chats.open(a).prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) throw new NotFound()
       if (!appAsks?.connected(app)) throw new Refused("This app isn't connected")
+      const from = inApp.get(keyOf(a, bot)) ?? rowOf(a, bot)?.holder
+      if (from !== undefined && from !== here && from !== app && !appAsks.connected(from)) await awaited(a, bot) // what it holds may be newer than the copy
       const key = keyOf(a, bot), was = appOf(a, bot), d = doing.get(key), waits = held.get(key)?.size ?? 0
       if (was === app) { await settle(a, bot, app); return true }
       if (d && (d.now > waits || (!waits && now() - d.last < thinksMs))) return false

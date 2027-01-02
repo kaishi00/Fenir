@@ -65,7 +65,8 @@ it or after it: a browser's push doesn't reach an Electron app.
   32 MB. The bot is told which sites lost something.
 - **The server always has the newest from an app,** since that can be gone at any time: it sends a copy a few seconds after
   something changed. The copy is sealed with the server's key, for that bot and that number. What the person typed is apart
-  from it and only in memory.
+  from it and only in memory. So after a restart of Fenir with the app gone, only the fields for secrets
+  themselves are still known, as after any restart (`stage-4-browser.md`). What open pages keep is read again every 20 seconds.
 - **If the app is gone for three seconds,** the browser goes on on Fenir's computer when the bot next needs it, from the last copy.
   The app then stops its own, except the page that the person looks at. If that went on elsewhere meanwhile, they get the newest once Fenir is back.
 - **If a browser can't be taken out,** it stays where it is and is used there.

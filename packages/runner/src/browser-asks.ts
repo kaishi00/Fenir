@@ -50,7 +50,7 @@ export async function doInBrowser(b: Browsers | JoinedBrowsers, w: Record<string
       case "bring": return await b.bring(bot(), integer(w.epoch, "epoch"), { size: integer(w.size, "size"), from: integer(w.from, "from"), data: Buffer.from(text(w.data, "data"), "base64"), secrets: list(w.secrets, "secrets", (s) => text(s, "secret")), gone: w.gone === undefined ? undefined : text(w.gone, "gone") })
       case "follow":
         if (!("follow" in b)) throw new CantDo("This is only for Fenir's app")
-        return await b.follow(bot(), async ({ data, secrets }) => { await cut(data, (p) => part({ piece: p.toString("base64") })); await part({ whole: true, secrets }) }, signal)
+        return await b.follow(bot(), async ({ data, secrets }) => { let first = true; await cut(data, (p) => { const x = { piece: p.toString("base64"), ...(first ? { first } : {}) }; first = false; return part(x) }); await part({ whole: true, secrets }) }, signal)
       case "cannot": return await b.cannot() ?? null
       case "kept": return await b.kept()
       default: throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")

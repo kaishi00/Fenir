@@ -370,6 +370,52 @@ test("an app that is back at once keeps its browser, also when Fenir was started
   assert.deepEqual([hers.holds, hers.epoch], ["the newest", 1])
 })
 
+test("a move that didn't arrive is made good, and nothing older takes its place", moves, async (t) => {
+  const h = await home(t), { ana } = h, first = place(), second = place("something old"), secret = await h.signIn("Ana", "Another computer"), other = (await h.call(secret, "GET", "/v1/me")).body.session
+  await h.app(ana.secret, (_s, what, how) => first.answer(what, how))
+  await h.app(secret, (_s, what: any, how) => { if (what.do === "bring") throw new Error("It broke off"); return second.answer(what, how) })
+  await until("the apps", () => h.appAsks.connected(ana.me.session) && h.appAsks.connected(other))
+  h.fenirs.holds = "a sign-in"
+  assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), true)
+  await assert.rejects(h.browser.into(ana.a, ana.bot, other))
+  first.holds = ""
+  await h.browser.act(ana.a, ana.chat, read)
+  assert.deepEqual([first.holds, first.epoch], ["a sign-in", 3])
+})
+
+test("a copy that broke off in the middle leaves nothing in the next", moves, async (t) => {
+  const h = await home(t), { ana } = h, hers = place(), { answer } = hers
+  let sent = false
+  hers.answer = async (what: any, how) => {
+    if (what.do !== "follow") return answer(what, how)
+    const part = (x: string, more = {}) => how.part!({ piece: Buffer.from(x).toString("base64"), ...more })
+    await part("half of an old one", { first: true })
+    await part("all of a new one", { first: true })
+    await how.part!({ whole: true, secrets: [] })
+    sent = true
+    return new Promise((r) => how.signal!.addEventListener("abort", () => r(null), { once: true }))
+  }
+  const app = await h.app(ana.secret, (_s, what, how) => hers.answer(what, how))
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), true)
+  await until("the copy", () => sent)
+  await app.close()
+  await until("that it is gone", () => !h.appAsks.connected(ana.me.session))
+  await h.browser.act(ana.a, ana.chat, read)
+  assert.equal(h.fenirs.holds, "all of a new one")
+})
+
+test("copies go on after one failed, also if nobody asks for anything", moves, async (t) => {
+  const h = await home(t), { ana } = h, hers = place()
+  let follows = 0
+  await h.app(ana.secret, (_s, what: any, how) => { if (what.do === "follow" && ++follows === 1) throw new Error("It was too much"); return hers.answer(what, how) })
+  await until("the app", () => h.appAsks.connected(ana.me.session))
+  h.fenirs.holds = "a sign-in"
+  assert.equal(await h.browser.into(ana.a, ana.bot, ana.me.session), true)
+  await until("its copies", () => hers.copy)
+  assert.equal(follows, 2)
+})
+
 test("a browser that can't be taken out stays where it is, and is used there", moves, async (t) => {
   const h = await home(t), { ana } = h, app = await h.app(ana.secret)
   await until("the app", () => h.appAsks.connected(ana.me.session))
@@ -388,8 +434,9 @@ test("a bot that waits for its person goes on waiting where the browser goes on,
     if (what.do !== "act") return answer(what, how)
     did.push(`${name} ${what.act.do}`)
     await how.part!({ waits: "person" })
-    await Promise.race([back.promise, new Promise((_, no) => how.signal!.addEventListener("abort", () => no(new OutcomeUnknown()), { once: true }))])
+    const stopped = await Promise.race([back.promise, new Promise<true>((r) => how.signal!.addEventListener("abort", () => r(true), { once: true }))])
     await how.part!({ waits: null })
+    if (stopped) return { done: "no", why: "The person took over the browser. They still have it.", waits: true }
     return answer(what, how)
   } }
   waits(h.fenirs, "here")
@@ -403,7 +450,7 @@ test("a bot that waits for its person goes on waiting where the browser goes on,
   assert.ok(h.browser.waited(ana.a, ana.chat))
   back.resolve()
   const d = await acting
-  assert.deepEqual([did, d.done, d.page?.number], [["here click", "app read"], "unknown", 1])
+  assert.deepEqual([did, d.done, d.page?.number], [["here click", "app read"], "no", 1])
   assert.match(d.why!, /moved[^]*Decide again/)
   assert.deepEqual([heard[0], heard.at(-1)], ["person", null])
 })
