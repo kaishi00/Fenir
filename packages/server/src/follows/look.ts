@@ -8,7 +8,7 @@ import { untagged } from "../outside.ts"
 import { clockIn, momentInWords, momentOf } from "../schedules/times.ts"
 import type { Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
-import { codeOf, followsUp, lookedAt, noteFollow, resolveFollow, rowOf, type FollowRow } from "./store.ts"
+import { codeOf, followsUp, lookAfterFailure, lookedAt, noteFollow, resolveFollow, rowOf, type FollowRow } from "./store.ts"
 import { finishTool, mayUse } from "./is.ts"
 import { countSince, cut, newestSaid, saidSince } from "./pack.ts"
 import { whenOf } from "./tool.ts"
@@ -107,6 +107,7 @@ export function settle(db: Db, w: Wake, o: Outcome, answer: string, now: number)
     if (!c.open) resolveFollow(db, c.f.id, now, true)
     if (c.open) db.prepare("UPDATE wake_items SET same = ?, announced = ? WHERE wake = ? AND follow = ?").run(Number(isSame(db, w, c)), Number(c.announced !== undefined), w.chat, c.f.id)
     if (c.open) lookedAt(db, c.f.id, { ...words, ...again, from, outside, ...(c.told === undefined ? { came: "waits" } : { came: "told", told: c.told }) }, now)
+    if (c.open && c.at === undefined) lookAfterFailure(db, c.f.id, now, true)
   }
   if (o.message) {
     const home = db.prepare("SELECT parent FROM chats WHERE id = ?").get(w.chat)!.parent as string, { id } = fenirSays(db, home, { kind: "followed", wake: w.chat }, { now, text: o.message, outside })

@@ -3,13 +3,20 @@ import type { Step } from "@fenir/protocol"
 import { titleFor } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { NotFound, type Db } from "../storage.ts"
-import { followsUp, resolveFollow, saveFollow } from "./store.ts"
+import { followsUp, lookAfterFailure, resolveFollow, saveFollow } from "./store.ts"
 import { isWake } from "./is.ts"
 
 /** In the caller's transaction, once a task's state is saved. It has the task's ID, so there is one at a time, and one that the person dismissed stays so. */
 export function followTask(db: Db, chat: string, by: Step["by"], now: number): void {
   const t = db.prepare("SELECT c.bot, c.title, t.state, t.why, t.together, t.asked FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.chat = ?").get(chat) as { bot: string; title: string; state: string; why: string | null; together: string | null; asked: string }
-  if (isWake(db, chat) || db.prepare("SELECT 1 FROM helps WHERE task = ?").get(chat)) return // what it is about is there already
+  if (isWake(db, chat)) return
+  const help = db.prepare("SELECT follow, wake FROM helps WHERE task = ?").get(chat) as { follow: string; wake: string } | undefined
+  if (help) { // what it is about is there already
+    const last = t.state === "failed" && help.wake ? db.prepare("SELECT w.state FROM wake_items i JOIN wakes w ON w.chat = i.wake WHERE i.follow = ? ORDER BY w.at DESC, w.rowid DESC LIMIT 1").get(help.follow)?.state : undefined
+    // While the bot looks, the end of that says when the next look is. One that the person stopped has none.
+    if (last !== undefined && last !== "open") lookAfterFailure(db, help.follow, now, last === "told" || last === "quiet")
+    return
+  }
   const was = db.prepare("SELECT state FROM follows WHERE id = ?").get(chat)?.state, asks = t.state === "waiting" && t.why === "person"
   // Of a group its bot is told once all have ended, and what the person ended themselves is no news to them.
   const open = asks || (t.state === "partly" && t.together === null && by !== "person")
