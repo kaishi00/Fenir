@@ -53,11 +53,15 @@ const smallest = 32
 export const leftOut = (what: string, { of }: TooMuch, memory: number | null): string => `${what}, because ${of === "room" ? "there is no space for its text on Fenir's computer" : reasons[of]}. The file itself is here and can be downloaded. ${of === "room" ? "To have all of it read, add it again once there is more space." : of === "ended" || of === "broke" ? "To have all of it read, add it again when the computer has less to do, or split it into smaller files." : `To have all of it read, split it into smaller files${of === "memory" && memory !== null && memory < mostMemory ? ", or have the owner of this Fenir allow more memory for reading and add it again" : ""}.`}`
 
 /** Puts it into `to`, for `linesOf`. `left`: what wasn't read, and what can be done about it. `memory`: how many bytes reading may take, null for as many as it needs. `room`: how many are free for its text. */
-export async function readFile(to: string, file: string, type: string, signal: AbortSignal, { memory, room, again, limits, parts = usual }: { memory: number | null; room: () => number; /** It is tried again later if the reader was ended or broke off, from there on. */ again?: Place | undefined; limits?: Limits | undefined; parts?: Parts | undefined }): Promise<{ type: string; left?: string }> {
-  const place = again ?? beginning(), { size } = await fs.promises.stat(file), next = `${to}.next`, go = (bytes = size) => limits ?? limitsFor(bytes, memory, room())
+export async function readFile(to: string, file: string, type: string, signal: AbortSignal, { memory, room, again, limits, parts = usual }: { memory: number | null; room: () => number; /** It is tried again later if the reader was ended or broke off, or there is no space for more text, from there on. */ again?: Place | undefined; limits?: Limits | undefined; parts?: Parts | undefined }): Promise<{ type: string; left?: string }> {
+  const place = again ?? beginning(), { size } = await fs.promises.stat(file), next = `${to}.next`
+  /** What was written and isn't part of it, as after a go that failed, takes no space from the next one. */
+  const tidy = async () => { await fs.promises.rm(next, { force: true }); if (place.bytes) await fs.promises.truncate(to, place.bytes); else await fs.promises.rm(to, { force: true }) }
+  /** For a go that writes into `into`. What goes into `next` is there twice for a moment. */
+  const go = (into: string, bytes = size) => limits ?? limitsFor(bytes, memory, into === next ? room() / 2 : room())
   const more = (texts: Iterable<{ text: string; page?: number }>) => { for (const t of texts) fs.appendFileSync(to, `\n${JSON.stringify(t)}`) }
   const keep = () => { place.bytes = fs.statSync(to).size }
-  if (place.bytes) await fs.promises.truncate(to, place.bytes) // a full disk may have left half a line
+  await tidy() // a full disk may have left half a line
   const leave = (what: string, e: TooMuch): string => { const left = leftOut(what, e, memory); more([{ text: `[${left}]` }]); return left }
   async function inParts(): Promise<{ type: string; left?: string }> {
     const from = await fs.promises.open(file)
@@ -69,14 +73,15 @@ export async function readFile(to: string, file: string, type: string, signal: A
         const { at } = place
         const end = at + await partFrom(from, at, size, most, charset)
         try {
-          await readInto(next, readers["text/plain"]!, { file, start: at, end: end - 1 }, { charset }, signal, go(end - at))
+          await readInto(next, readers["text/plain"]!, { file, start: at, end: end - 1 }, { charset }, signal, go(next, end - at))
           more(linesOf(next))
           place.at = end
           keep()
         } catch (e) {
           if (!isTooMuch(e)) throw e
+          await fs.promises.rm(next, { force: true })
           if (canPass(e) && again && most <= parts.text / smallest) throw e
-          if (e.of === "room" || most <= parts.text / smallest) return { type, left: leave(at ? `Fenir could read only the first ${Math.floor(at / size * 100)}% of it` : "Fenir couldn't read what is in it", e) }
+          if (most <= parts.text / smallest) return { type, left: leave(at ? `Fenir could read only the first ${Math.floor(at / size * 100)}% of it` : "Fenir couldn't read what is in it", e) }
           most = Math.ceil(most / 2)
         }
       }
@@ -88,10 +93,11 @@ export async function readFile(to: string, file: string, type: string, signal: A
   try {
     /** All of it, or of a PDF some pages. If they are too much together, one after the other, so that only what can't be read is missing. */
     const pages = async (into: string) => {
-      const some = () => readInto(into, readers[type]!, { file }, type === "application/pdf" ? { parts: each, page: place.page } : {}, signal, go())
+      const some = () => readInto(into, readers[type]!, { file }, type === "application/pdf" ? { parts: each, page: place.page } : {}, signal, go(into))
       try { return await some() } catch (e) {
         if (!isTooMuch(e) || type !== "application/pdf" || each !== parts) throw e
         each = { ...parts, letters: -1 }
+        await tidy()
         return await some()
       }
     }
@@ -107,7 +113,7 @@ export async function readFile(to: string, file: string, type: string, signal: A
     if (!place.some && type !== "application/zip") throw new Refused(type === "application/pdf" ? "There is no text in this PDF, only pictures of pages. Fenir can't read those yet." : "There is no text in this file.")
     return { type }
   } catch (e) {
-    if (!isTooMuch(e) || (canPass(e) && again && !(e.of === "broke" && type === "text/html"))) throw e // a page that breaks its reader can be read as it is written
+    if (!isTooMuch(e) || (canPass(e) && again && !(e.of === "broke" && type === "text/html"))) { await tidy(); throw e } // a page that breaks its reader can be read as it is written
     if (type === "text/html") return await inParts() // with its tags, which is better than nothing
     if (place.page === 1) await fs.promises.writeFile(to, "{}", { mode: 0o600 })
     return { type, left: leave(place.page > 1 ? `Fenir couldn't read it from page ${place.page} on` : "Fenir couldn't read what is in it", e) }

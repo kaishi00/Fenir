@@ -273,8 +273,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     db.prepare("UPDATE files SET state = 'ready', problem = ? WHERE id = ?").run(noCopy, id)
     changed(a, id)
   }
-  /** How many bytes of an archive are read by themselves, unpacked: no more than one file may have or the disk has room for. Real files rarely get smaller than a hundredth, and what does is most likely made to have no end. Any other file in it can be asked for. */
-  const mostIn = (size: number): number => Math.min(largest().file ?? Infinity, Math.max(0, room()), Math.max(25 * 2 ** 20, 100 * size))
+  /** How many bytes of an archive are read by themselves, unpacked: no more than one file may have. Real files rarely get smaller than a hundredth, and what does is most likely made to have no end. Any other file in it can be asked for. */
+  const mostIn = (size: number): number => Math.min(largest().file ?? Infinity, Math.max(25 * 2 ** 20, 100 * size))
   /** Puts the text of a file where `linesOf` finds it. `left`: what of it couldn't be read, and why. Its bot hears that, and can still do other things with the file. `none`: there is nothing to read in it. `again`: as in read.ts. */
   async function textOf(a: Access, f: Pick<Row, "disk" | "name">, looks: string, stopped: AbortSignal, { again, why = unreadable(looks) }: { again?: Place; why?: string | undefined } = {}): Promise<{ type: string; left?: string; none?: true }> {
     const to = textAt(a, f.disk), from = at(a, f.disk), has = memory()
@@ -283,7 +283,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (!size) throw new Refused("This file is empty.")
       if (!readers[looks]) throw new Refused(why)
       if (!isArchive(looks)) return await readFile(to, from, looks, stopped, { memory: has, room, again, limits: reading })
-      const { texts, type } = await readArchive(to, { file: from }, { name: f.name, type: looks, most: mostIn(size) }, stopped, () => reading ?? limitsFor(size, has, room()), { waits: !!again })
+      const { texts, type } = await readArchive(to, { file: from }, { name: f.name, type: looks, most: mostIn(size) }, stopped, () => reading ?? limitsFor(size, has, room() / 2 /* each part is there twice for a moment */), { waits: !!again })
       if (!texts) throw new Refused("There is no text in this file.")
       return { type }
     } catch (e) {
@@ -351,7 +351,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (f && still(db, f)) {
         if (!(e instanceof Refused)) console.error(`A file couldn't be read: ${whatFailed(e)}`)
         // It was read, and only isn't saved for a bot yet, or its text has no place on a full disk.
-        const full = isFull(e)
+        const full = isFull(e) || (isTooMuch(e) && e.of === "room")
         waits = full ? waitsForSpace : canPass(e) ? (e.of === "ended" ? waitsForMemory : waitsForReader) : undefined
         if (any(db, id)!.state === "ready" || waits) later.set(key, { at: now() + wait, wait: Math.min(2 * wait, full ? 600_000 : waits ? 3600_000 : day), full, place, disk: f.disk })
         else fail(a, id, e instanceof Refused ? e.message : "Something went wrong on the server. Add the file again.")

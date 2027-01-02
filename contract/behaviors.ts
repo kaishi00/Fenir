@@ -332,6 +332,9 @@ export const behaviors: Record<string, Behavior> = {
   "app.colors": {
     promise: "Each person picks the colors they see, and the words stay readable in all of them.",
   },
+  "app.size": {
+    promise: "Each person picks on each device how large everything is, how large the words are and how wide a chat gets, which by itself follows its window until lines would be hard to read. What doesn't fit in a window is only as large as it can be there.",
+  },
   "app.language": {
     promise: "Fenir is in the language of the device or the one chosen there, with its plurals, dates and numbers, turned around where people read from the right, and a text that isn't translated is in English.",
   },
@@ -530,17 +533,21 @@ export const behaviors: Record<string, Behavior> = {
   },
   "machine.add": {
     promise: "The owner adds another machine by its address. They see who answers there, and get a line that lets Fenir in if none of their own keys does. No key ever leaves Fenir's computer.",
+    open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
     joined: true,
   },
   "machine.owner": {
     promise: "Only the owner's bots can use other machines. A member or guest hears of none, and nothing that they or their bots send reaches one.",
+    open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
   },
   "machine.ask": {
     promise: "A bot asks before each command on another machine until the person answers \"always on this machine\", unless it may do everything without asking. That ends when the machine is removed.",
+    open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
     joined: true,
   },
   "machine.here": {
     promise: "Fenir's own computer can be one of the owner's machines, with any account that lets Fenir in. Only bots that may run commands outside the box there can use it, and one that is put back in the box loses it at once.",
+    open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
   },
   "machine.lost": {
     promise: "A command on another machine goes on when the connection is lost or Fenir starts anew. It runs once, and its result is picked up. One for a machine that is away begins once it is back, and a stop goes there then too. When that can't be known, nobody runs it again without the person.",
@@ -550,6 +557,7 @@ export const behaviors: Record<string, Behavior> = {
   },
   "machine.identity": {
     promise: "A machine that shows another identity than when it was added gets no command until the person confirms the new one.",
+    open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
   },
   "browser.box": {
     promise: "A bot's browser reaches the web only through Fenir's filter, never the home, another person's or bot's profile, or the computer's files. Where that can't be kept, there is no browser.",

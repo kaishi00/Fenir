@@ -27,21 +27,22 @@ export async function machine(t: Pick<TestContext, "after">, o: { shell?: string
   fs.writeFileSync(allowed, "")
   if (process.getuid?.() === 0) fs.mkdirSync("/run/sshd", { recursive: true })
   let own = hostKey(dir, "first"), server: ReturnType<typeof spawn> | undefined
-  const free = net.createServer().listen(0, "127.0.0.1")
-  await once(free, "listening")
-  const inside = (free.address() as net.AddressInfo).port
-  await new Promise((r) => free.close(r))
+  let inside = 0
 
+  /** Another test that runs beside this one can take the port in between. Then that one answers and not SSH, so another port is tried. */
   async function start(): Promise<void> {
+    for (let i = 0; !await startAt(); i++) if (i > 20) throw new Error("The SSH server didn't start")
+  }
+  async function startAt(): Promise<boolean> {
+    const free = net.createServer().listen(0, "127.0.0.1")
+    await once(free, "listening")
+    inside = (free.address() as net.AddressInfo).port
+    await new Promise((r) => free.close(r))
     fs.writeFileSync(config, [`ListenAddress 127.0.0.1:${inside}`, `HostKey ${own.file}`, `AuthorizedKeysFile ${allowed}`, "StrictModes no", "UsePAM no", "PasswordAuthentication no", "KbdInteractiveAuthentication no", "PermitRootLogin yes", "PidFile none", `SetEnv HOME=${home}`, ...(o.shell ? [`ForceCommand ${o.shell}`] : [])].join("\n"))
-    server = spawn(sshd!, ["-D", "-e", "-f", config], { stdio: "ignore" })
-    for (let i = 0; ; i++) {
-      const s = net.connect(inside, "127.0.0.1"), up = await once(s, "connect").then(() => true, () => false)
-      s.destroy()
-      if (up) return
-      if (i > 100) throw new Error("The SSH server didn't start")
-      await new Promise((r) => setTimeout(r, 50))
-    }
+    // It says itself that it has the port. Whatever answers there could be somebody else's.
+    const mine = server = spawn(sshd!, ["-D", "-e", "-f", config], { stdio: ["ignore", "ignore", "pipe"] })
+    let said = ""
+    return new Promise((r) => { mine.on("exit", () => r(false)); mine.on("error", () => r(false)); mine.stderr!.on("data", (d) => { if (said.length < 10_000) said += d; if (said.includes(`Server listening on 127.0.0.1 port ${inside}.`)) r(true) }) })
   }
   const halt = async () => { if (server && server.exitCode === null && server.signalCode === null) { const over = once(server, "exit"); server.kill("SIGKILL"); await over } }
 
@@ -57,10 +58,10 @@ export async function machine(t: Pick<TestContext, "after">, o: { shell?: string
     else join()
   }).listen(0, "127.0.0.1")
   await once(line, "listening")
-  await start()
   const port = (line.address() as net.AddressInfo).port
   const cut = () => { for (const s of open) s.destroy() }
   t.after(async () => { cut(); line.close(); await halt() })
+  await start()
   return {
     home, port, user: os.userInfo().username,
     get key() { return own.key },
@@ -77,6 +78,8 @@ export async function machine(t: Pick<TestContext, "after">, o: { shell?: string
     stall(): void { for (const s of open) { s.unpipe(); s.pause() } },
     /** How often someone tried to reach it. */
     met: () => met,
+    /** How many connections there are now. */
+    open: () => open.size,
     /** It was set up again: another key. */
     async other(): Promise<void> { cut(); await halt(); own = hostKey(dir, "second"); await start() },
     /** The folder of a command there. */

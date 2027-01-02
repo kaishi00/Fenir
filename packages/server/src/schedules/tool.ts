@@ -92,7 +92,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         text: words("What of, in their language, or all of what to do"), at: words("Local time, the first if it repeats: 2027-01-08T15:00"), in_minutes: { type: "number" },
         repeat: { type: "object", description: "every 2: every other. days: 1 is Monday. nth, with month and a day: 1 to 4, -1 for last. until: last day", properties: { unit: { type: "string", enum: ["minute", "day", "week", "month", "year"] }, every: { type: "integer" }, days: { type: "array", items: { type: "integer" } }, nth: { type: "integer" }, until: { type: "string" } } },
         task: { type: "object", properties: { title: { type: "string" }, to: { type: "string", enum: ["inbox", "chat", "bot-chat", "history"], description: "Else inbox" }, act: words("If asked: what you do with the result"), model: words("If asked"), tell: { type: "string", enum: ["always", "news", "once"], description: "news: only what is new. once: then end" } } },
-        zone: words("If another place: Asia/Tokyo"), missed: { type: "string", enum: ["once", "skip"], description: "If Fenir was off" },
+        zone: words("If another place: Asia/Tokyo"), missed: { type: "string", enum: ["once", "skip"], description: "If Fenir was off or still at the last run" },
         quote: words("Their exact words asking for this"),
       },
     },
