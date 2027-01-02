@@ -58,7 +58,7 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     ...(r.later === null ? {} : whatOf(r, JSON.parse(r.later) as Later)), answer: r.answer ?? (isOpen(a, r) ? "open" : "withdrawn"),
   })
   /** The bot that the work is for, if that is another one: a yes for good is then for these two alone. */
-  const giverOf = (db: Db, r: Row): { giver?: string } => { const giver = r.of === "resume" || r.of === "doubt" || r.of === "at-browser" ? null : worksFor(db, r.chat)?.giver; return giver ? { giver } : {} }
+  const giverOf = (db: Db, r: Row): { giver?: string } => { const giver = r.of === "resume" || r.of === "doubt" || r.of === "at-browser" || r.of === "access" ? null : worksFor(db, r.chat)?.giver; return giver ? { giver } : {} }
   const each = (of: Shown["of"], value: string) => (of === "site" ? value.split(" ") : [value])
   chats.showsDid("approval", (a, id) => { const r = find(chats.open(a), id); return r && shown(a, r) })
 

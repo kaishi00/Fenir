@@ -90,6 +90,17 @@ export const behaviors: Record<string, Behavior> = {
   "account.end-session": {
     promise: "A device that is signed out loses access at once, from any other device.",
   },
+  "admin.access": {
+    promise: "A bot that may administer Fenir can say how Fenir is reached, try the owner's own address, and name what is in the way. It changes that only once the person said yes to exactly the change.",
+  },
+  "home.open": {
+    promise: "A browser at home opens Fenir at the address of its computer, with nothing set up first. From outside the home, that address answers nobody.",
+    real: ["Phone"],
+    open: "No real phone or second computer has opened it yet.",
+  },
+  "home.https": {
+    promise: "The owner can let browsers in only over HTTPS. Fenir's own computer and its app still get in.",
+  },
   "away.reach": {
     promise: "A phone reaches Fenir from anywhere, the way the owner chose: through a relay, without one, at an address of their own, or not at all.",
     real: ["Phone"],
@@ -618,6 +629,11 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Phone"],
     joined: true,
     open: "Tested in a phone's size. It hasn't been tried on a real phone yet.",
+  },
+  "browser.sharp": {
+    promise: "A bot's browser is as large as its place beside the chat and as sharp as the screen, and follows when that changes. On a slow connection it is rougher while the page moves, and sharp again once it rests.",
+    joined: true,
+    open: "Tested on Linux, the only system where Fenir's own computer has a browser for bots. In the app a page is a real one, which has its size and sharpness by itself.",
   },
   "browser.waits": {
     promise: "A bot that needs its person in the browser, or whose browser they have, waits for as long as it takes and holds up no other task. It goes on when they are done, or without it when they say so, and never by itself while they sign in.",

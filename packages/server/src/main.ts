@@ -1,6 +1,7 @@
 // fenir-server: serves one household from one data folder.
 //   node main.ts serve
 //   node main.ts reset-password <name or id>     prints a link's end that sets a new password, once
+//   node main.ts allow-http                      lets browsers in the home in without HTTPS again
 //   node main.ts local-runner [household]        prints a secret for a runner on this computer that has another account: the owner's, or the one for everyone else
 //   node main.ts claude-sign-in <name or id>     Claude Code's own sign-in, for this person's chats
 import fs from "node:fs"
@@ -21,6 +22,7 @@ import { logMb, openLog } from "./log.ts"
 import { openVm } from "./vm.ts"
 import { openNames } from "./web/names.ts"
 import { openOwn, type Found } from "./web/own.ts"
+import { homeAddresses, listenAtHome } from "./at-home.ts"
 import { openPairing } from "./pairing.ts"
 import { openPeople, plain, type People, type Person } from "./people.ts"
 import { serve } from "./routes.ts"
@@ -30,8 +32,8 @@ const { values, positionals: [action, ...rest] } = parseArgs({
   allowPositionals: true,
   options: {
     dir: { type: "string", default: path.join(os.homedir(), ".fenir", "server") },
-    // Other computers reach it through something that adds HTTPS, such as Tailscale Serve.
-    host: { type: "string", default: "127.0.0.1" },
+    // "home": this computer and the devices in its home. An address: only there, and whoever can reach that.
+    host: { type: "string", default: "home" },
     port: { type: "string", default: "8420" },
     // A folder of built files, the web app.
     web: { type: "string" },
@@ -71,6 +73,10 @@ if (action === "reset-password") {
     const p = whoIn(people, who)
     if (p) console.log(`Open this at Fenir's address within an hour to set a new password for ${p.name}. It works once:\n/join#${people.reset(p.id)}`)
   } finally { server.close() }
+} else if (action === "allow-http") {
+  const server = openServer(values.dir)
+  try { server.changeSetting("away", JSON.stringify({ ...JSON.parse(server.setting("away", () => "{}")) as object, onlyHttps: false })) } finally { server.close() }
+  console.log("Fenir opens without HTTPS in your home again.")
 } else if (action === "local-runner") {
   const [kind = "local"] = rest
   if (kind !== "local" && kind !== "household") throw new Error("Usage: local-runner [household]")
@@ -100,6 +106,7 @@ if (action === "reset-password") {
   const goneAfterMs = Number(values["gone-after"]) * 1000
   if (!(goneAfterMs > 0 && goneAfterMs <= 86_400_000)) throw new Error("--gone-after takes a number of seconds, up to a day")
   if (values.web !== undefined && !fs.existsSync(path.join(values.web, "index.html"))) throw new Error(`There is no index.html in ${values.web}`)
+  const atHome = values.host === "home"
   const settleMs = Number(values.settle) * 1000
   if (!(settleMs >= 0 && settleMs <= 3600_000)) throw new Error("--settle takes a number of seconds, up to an hour")
   const at = values["provider-at"].map((x) => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)] as const)
@@ -111,9 +118,9 @@ if (action === "reset-password") {
   const pairing = openPairing(server), local = openLocal(server, pairing), own = openOwn({ names: () => openNames(server).doors(), saved: { get: () => JSON.parse(server.setting("own-address", () => "{}")) as Found, set: (all) => server.changeSetting("own-address", JSON.stringify(all)) } }), vm = openVm(server, pairing, { own })
   // Only a release can be replaced by a newer one, and only one that Fenir signed.
   const keeper = installed() && keys.length ? openKeeper(server, { install: (newer, now) => ask(values.dir, newer, now), said, folder: path.join(values.dir, "update"), looks: !values["no-downloads"] }) : undefined
-  const web = serve(server, { people, vm, own, log, ...(keeper ? { newer: keeper } : {}), goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], relayAt: values["relay-at"], settleMs, away: { announce }, meaning: { first: !values["no-downloads"] }, hearing: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
+  const web = serve(server, { people, vm, own, log, ...(keeper ? { newer: keeper } : {}), goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], relayAt: values["relay-at"], settleMs, away: { announce, ...(atHome ? { home: () => homeAddresses((web.address() as AddressInfo).port) } : {}) }, meaning: { first: !values["no-downloads"] }, hearing: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
   // It is asked here, on this computer, whatever other addresses the server has.
-  const here = ({ "0.0.0.0": "127.0.0.1", "::": "[::1]", "::1": "[::1]" } as Record<string, string>)[values.host] ?? values.host
+  const here = ({ "0.0.0.0": "127.0.0.1", "::": "[::1]", "::1": "[::1]", home: "127.0.0.1" } as Record<string, string>)[values.host] ?? values.host
   const runs = !values["no-runner"] && ["127.0.0.1", "localhost", "[::1]"].includes(here)
   const startLocal = (owner: string) => {
     if (!runs) return
@@ -124,15 +131,17 @@ if (action === "reset-password") {
   if (!runs && !values["no-runner"]) console.log(`Fenir runs no commands on this computer, because it only answers at ${values.host}`)
   if (!runs) pairing.localOff()
   people.onSetUp(startLocal)
-  web.listen(Number(values.port), values.host, () => {
+  web.once("listening", () => {
     const code = people.setUpCode()
     if (code) console.log(`Nobody has set up Fenir yet. Set-up code: ${code}`)
-    console.log(`Listening on http://${values.host}:${(web.address() as AddressInfo).port}`)
+    console.log(`Listening on http://${atHome ? here : values.host}:${(web.address() as AddressInfo).port}`)
     const owner = people.all().find((p) => p.role === "owner")
     if (owner && !code) startLocal(owner.id)
     try { itRuns(values.dir) } catch (e) { console.error(`What an update has to know couldn't be saved: ${(e as Error).message}`) }
     void keeper?.start()
   })
+  if (atHome) listenAtHome(web, Number(values.port))
+  else web.listen(Number(values.port), values.host)
   // Ends what it started, such as Claude Code while it waits for someone to sign in, and tidies up after it. The process ends by itself then, or soon.
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => { keeper?.close(); local.close(); vm.close(); web.close(); web.closeAllConnections(); setTimeout(() => process.exit(0), 3000).unref() })
-} else throw new Error("Usage: serve | reset-password <name or id> | local-runner | claude-sign-in <name or id>")
+} else throw new Error("Usage: serve | reset-password <name or id> | allow-http | local-runner | claude-sign-in <name or id>")
