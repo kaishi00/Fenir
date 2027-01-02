@@ -15,6 +15,7 @@ import { askedBefore, askedByPerson, markOf, readOutside } from "./outside.ts"
 import { asksToGoOn, type Says } from "./resume.ts"
 import { transaction, type Access, type Db } from "./storage.ts"
 import { endTool, type Tasks } from "./tasks.ts"
+import { commandOf, stepSays } from "./waited.ts"
 
 const listed = 10, longest = 6000
 const words = (description: string) => ({ type: "string", description })
@@ -186,9 +187,16 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
         if (what === "stop") { tasks.stop(a, id, "bot"); return { text: line(chats.get(a, id)) } }
         if (what !== "look") throw new Refused('"do" has to be look, tell or stop.')
         if (db.prepare("SELECT 1 FROM messages WHERE chat = ? AND outside > 0 LIMIT 1").get(id)) readOutside(db, now.id) // a stranger can have written what it says
-        const clean = readable(db), steps = db.prepare("SELECT p.name, p.failed, p.result IS NULL AS open FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.call IS NOT NULL ORDER BY m.created DESC, p.nr DESC LIMIT 10").all(id).reverse()
+        const clean = readable(db), steps = db.prepare("SELECT p.message, p.nr, p.name, p.input, p.failed, p.cut, p.result, p.result IS NULL AS open FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.call IS NOT NULL ORDER BY m.created DESC, p.nr DESC LIMIT 10").all(id).reverse()
+        /** A wait that ended isn't a command that failed, and a task that couldn't end yet says why. */
+        const stepOf = (s: (typeof steps)[number]): string => {
+          const c = s.name === "run" ? commandOf(db, s.message as string, s.nr as number, s.input as string) : undefined
+          if (c) return `run (${stepSays(c, { open: !!s.open, cut: !!s.cut, failed: !!s.failed })})`
+          if (s.name === "end_task" && s.failed) return `end_task (refused, because: "${clean(s.message as string, s.result as string).split("\n")[0]!.slice(0, 300)}")`
+          return `${s.name}${s.open ? " (not finished)" : s.failed ? " (failed)" : ""}`
+        }
         const last = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(id), said = last ? clean(last.id as string, last.text as string) : ""
-        return { text: [line(chats.get(a, id)), ...(tasks.isHeld(a, id) ? ["What it did is kept. If the person wants it to go on, use tell with this code and don't start another one."] : []), ...(steps.length ? [`Its last steps: ${steps.map((s) => `${s.name}${s.open ? " (not finished)" : s.failed ? " (failed)" : ""}`).join(", ")}`] : []), said ? `It said last:\n${said.length > longest ? `…${said.slice(-longest)}` : said}` : "It has said nothing yet."].join("\n\n") }
+        return { text: [line(chats.get(a, id)), ...(tasks.isHeld(a, id) ? ["What it did is kept. If the person wants it to go on, use tell with this code and don't start another one."] : []), ...(steps.length ? [`Its last steps: ${steps.map(stepOf).join(", ")}`] : []), said ? `It said last:\n${said.length > longest ? `…${said.slice(-longest)}` : said}` : "It has said nothing yet."].join("\n\n") }
       },
     },
   ]
