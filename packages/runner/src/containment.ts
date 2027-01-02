@@ -24,9 +24,9 @@ const windows = process.platform === "win32", mac = process.platform === "darwin
  * three. So is each of `closed`. `space` holds all jobs of one space. `output` is the file it prints to.
  * `web`: it reaches every site outside the home, and not only `hosts`.
  * `out`: what keeps it out of the home, if that is outside this computer.
- * `fenir`: where Fenir is, for a command of someone else than its owner. Nothing opens that computer to it.
+ * `fenir`: where Fenir is, for a command of someone else than its owner. Nothing opens that computer to it. `door`: where this runner reaches Fenir.
  */
-export type Limits = { work: string; home: string; temporary: string; space: string; runner: string; output: string; readable: string[]; closed: string[]; hosts: string[]; web?: boolean; homeClosed: boolean; networks: string[]; out?: string | undefined; fenir?: Fenir | undefined }
+export type Limits = { work: string; home: string; temporary: string; space: string; runner: string; output: string; readable: string[]; closed: string[]; hosts: string[]; web?: boolean; homeClosed: boolean; networks: string[]; out?: string | undefined; fenir?: Fenir | undefined; door?: string | undefined }
 export type Contained = {
   file: string; args: string[]; cwd: string; env: Record<string, string>
   /** What it tried and was refused. */
@@ -202,7 +202,7 @@ const literal = (p: string) => ({ path: p, literal: true as const })
 export async function contain(command: string, shell: Command["shell"], l: Limits): Promise<Contained> {
   if (l.homeClosed && !l.hosts.every(hasPublicName)) throw new Error("Here, a command can only reach sites with a public name")
   // Those the sandbox opens by itself, without asking the filter.
-  const here = l.fenir !== undefined && isFenirs(l.fenir)
+  const here = l.fenir !== undefined && isFenirs(l.fenir, l.door)
   if (here && l.hosts.some((h) => /^(127\..*|(.*\.)?localhost)(:\d+)?$/i.test(h))) throw new Error("Fenir itself runs on this computer, so only its owner's commands can reach what else runs here")
   for (const dir of [l.work, l.home, l.temporary]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   // Links in the way would name a place twice, once closed and once open.

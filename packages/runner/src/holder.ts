@@ -135,7 +135,7 @@ export function boxOf(command: string, shell: Command["shell"], o: { runner: str
   const { runner } = o, job = jobOf(runner, o.space, o.job)
   return contain(command, shell, {
     work: path.join(job, "work"), home: path.join(job, "home"), temporary: path.join(job, "tmp"), runner, space: path.dirname(job), output: o.output,
-    readable: [...readableFolders(runner), ...o.readable ?? []], closed: serverFolder(runner), hosts: o.hosts, web: o.web === true, homeClosed: identity(runner).containedOnly === true, networks: o.networks, out: identity(runner).out, fenir: o.fenir,
+    readable: [...readableFolders(runner), ...o.readable ?? []], closed: serverFolder(runner), hosts: o.hosts, web: o.web === true, homeClosed: identity(runner).containedOnly === true, networks: o.networks, out: identity(runner).out, fenir: o.fenir, door: identity(runner).address,
   })
 }
 export const jobOf = (runner: string, space: string, job: string) => path.join(runner, "jobs", space, job)

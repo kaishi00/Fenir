@@ -13,11 +13,11 @@ export type Reach = { home: (typeof homeLevels)[number]; administer: boolean }
 /** Where Fenir is. `doors`: how its owner opens it, such as fenir.example.com or nas:8420. `addresses`: those of its computer, for a browser that is on another one. */
 export type Fenir = { port: number; doors: string[]; addresses: string[] }
 
-/** What a computer has only for containers and virtual machines inside it, and many have with the same addresses. Any other could be the way in from the home, such as a virtual switch that holds the real address. */
+/** What a computer has only for containers and virtual machines inside it, and many have with the same addresses. So two with the same one there needn't be one computer. */
 const inside = /^(docker\d+|br-[0-9a-f]{12}|veth[0-9a-f]+.*|virbr\d+|vEthernet \((Default Switch|WSL.*)\))$/
-/** Where Fenir is, as its own computer knows it. */
+/** Where Fenir is, as its own computer knows it. Also what only its containers and virtual machines see of it, since somebody's computer can be one of those. */
 export function fenirHere(port: number, doors: string[], interfaces: Interfaces = os.networkInterfaces()): Fenir {
-  const own = Object.entries(interfaces).filter(([name]) => !inside.test(name)).flatMap(([, some]) => some!).filter((i) => !i.internal).map((i) => i.address)
+  const own = Object.values(interfaces).flatMap((some) => some!).filter((i) => !i.internal).map((i) => i.address)
   const typed = doors.map((door) => nameOf(hostIn(door))).filter((name) => net.isIP(name)) // in a container, its computer's own is only known from there
   return { port, doors, addresses: [...new Set([...own, ...typed])] }
 }
@@ -67,8 +67,9 @@ export function openReach(home: Home, o: { reach: () => Reach; fenir: () => Feni
   }
 }
 
-/** Whether this computer is the one that Fenir runs on. */
-export const isFenirs = (fenir: Fenir, interfaces: Interfaces = os.networkInterfaces()): boolean => {
-  const its = new Set(fenir.addresses.map(plain))
-  return Object.values(interfaces).some((some) => some!.some((i) => !i.internal && its.has(plain(i.address))))
+/** Whether this computer is the one that Fenir runs on. `door`: where this one reaches Fenir. Without a network, that is all there is to tell it by. */
+export const isFenirs = (fenir: Fenir, door?: string, interfaces: Interfaces = os.networkInterfaces()): boolean => {
+  const its = new Set(fenir.addresses.map(plain)), from = URL.parse(door ?? "")?.hostname.replace(/^\[|\]$/g, "") ?? ""
+  if (from === "localhost" || from.endsWith(".localhost") || (net.isIP(from) && self.check(from, net.isIPv6(from) ? "ipv6" : "ipv4"))) return true
+  return Object.entries(interfaces).some(([name, some]) => !inside.test(name) && some!.some((i) => !i.internal && its.has(plain(i.address))))
 }
