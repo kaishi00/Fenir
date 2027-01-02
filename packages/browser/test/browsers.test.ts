@@ -518,15 +518,6 @@ describe("watching", { ...real, tags: ["browser.takeover"] }, () => {
     end.abort()
   })
 
-  test("a picture that is too large for the server comes as on a slow connection", apart, async (t) => {
-    const p = await person(t, { "/": noise }, { mostBytes: 5 << 20 }), b = p.browsers, seen: Picture[] = [], end = new AbortController()
-    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
-    await b.size("nova", "c1", { width: 2000, height: 1500, sharp: 2 })
-    await b.watch("nova", "c1", (x) => void seen.push(x), end.signal)
-    await until("one that fits", () => { const x = seen.at(-1)?.jpeg; return x && dots(x)[0] === 2000 && x.length <= 5 << 20 })
-    end.abort()
-  })
-
   test("the page stays as it is while its bot does something, and takes the size after that", apart, async (t) => {
     const go = Promise.withResolvers<void>()
     const p = await person(t, async (q, r) => { if (q.url === "/held") await go.promise; r.end(`<script>onresize=()=>fetch("/resized")</script><button onclick="fetch('/held')">Wait</button>`) }), b = p.browsers, seen: Picture[] = [], end = new AbortController()

@@ -44,7 +44,7 @@ export type FromBrowsers =
   | { n: number; waits: Waits | null }
 
 /** The longest line, which the largest picture still fits into. */
-const most = 96 * 1024 * 1024
+const most = 260 * 1024 * 1024
 
 /** `ended` is called once, also after a line that is too long or isn't JSON. Nothing after that is read. */
 export function readLines<T>(from: Readable, each: (line: T) => void, ended: () => void): void {

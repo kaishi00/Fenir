@@ -80,7 +80,7 @@ describe("browsers in their own process", { skip: !linux, concurrency: 3, timeou
 })
 
 test("what isn't JSON, or never ends, ends the connection", async () => {
-  for (const bad of ["{nonsense\n", "x".repeat(97 * 1024 * 1024)]) {
+  for (const bad of ["{nonsense\n", "x".repeat(261 * 1024 * 1024)]) {
     const to = new PassThrough(), from = new PassThrough(), b = joinBrowsers(to, from, async () => undefined), waiting = b.running()
     from.write(bad)
     await assert.rejects(waiting, /ended/)
