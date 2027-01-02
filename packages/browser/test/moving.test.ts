@@ -260,6 +260,9 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
     await until("the films", async () => all.test(await is(here)))
     const parcel = await leave(here, "nova")
     assert.ok(parcel.data.length > mb * (1 << 20))
+    // However many there are to read, a busy computer has only one of the large ones to do at a time.
+    const large = (framesOf(parcel.data) as unknown[][]).filter((p) => p[0] === "rows").map((p) => (p[2] as unknown[]).filter((r) => JSON.stringify(r).length > size).length)
+    assert.equal(Math.max(...large), 1)
     await arrive(there, "nova", parcel, 1)
     await go(there, "nova", "c1", "http://site.test/films")
     await until("the films there", async () => all.test(await is(there)))

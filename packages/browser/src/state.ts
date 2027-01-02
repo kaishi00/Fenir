@@ -160,8 +160,8 @@ async function openDb(name: string): Promise<Db | undefined> {
   }
   return { name, version: db.version, stores: names.map((s) => { const st = db.transaction(s).objectStore(s); return { name: s, keyPath: st.keyPath, auto: st.autoIncrement, indexes: [...st.indexNames].map((n) => { const i = st.index(n); return { name: n, keyPath: i.keyPath, unique: i.unique, multiEntry: i.multiEntry } }) } }) }
 }
-/** In the page: as many of its rows as it is told, from where it was. */
-async function readRows({ store, first, most }: { store: string; first: boolean; most: number }): Promise<{ rows: Row[]; more: boolean }> {
+/** In the page: as many of its rows as it is told, from where it was, and fewer if they are large. */
+async function readRows({ store, first, most, chars }: { store: string; first: boolean; most: number; chars: number }): Promise<{ rows: Row[]; more: boolean }> {
   const g = globalThis as any, done = (r: any) => new Promise<any>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
   const base64 = (b: ArrayBuffer) => { const u = new Uint8Array(b); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s) }
   const plain = async (v: any): Promise<any> => {
@@ -187,8 +187,14 @@ async function readRows({ store, first, most }: { store: string; first: boolean;
     if (f.failed) return no(f.failed)
     f.ask = { no, run: (t: any) => { const st = t.objectStore(store); Promise.all([done(st.getAllKeys(range, most)), done(st.getAll(range, most))]).then(ok as never, no) } }
   })
-  g.fenirAt = keys.at(-1)
-  return { rows: await Promise.all(keys.map(async (k: any, n: number) => [await plain(k), await plain(values[n])])), more: keys.length === most }
+  const rows: Row[] = []
+  for (let size = 0; rows.length < keys.length && size < chars;) {
+    const row: Row = [await plain(keys[rows.length]), await plain(values[rows.length])]
+    rows.push(row)
+    size += JSON.stringify(row).length
+  }
+  if (rows.length) g.fenirAt = keys[rows.length - 1]
+  return { rows, more: keys.length === most || rows.length < keys.length }
 }
 /** In the page: has some of a database's rows ready for `fill`. */
 async function addRows({ store, rows }: { store: number; rows: Row[] }): Promise<void> {
@@ -268,11 +274,11 @@ export async function cookiesOf(page: Page): Promise<Cookie[]> {
   const cdp = await page.context().newCDPSession(page)
   try { return (await cdp.send("Network.getAllCookies")).cookies as unknown as Cookie[] } finally { await cdp.detach().catch(() => {}) }
 }
-/** A step in a page that isn't done in this time doesn't end. However much a site keeps, it has as long as it goes on. */
+/** A step in a page that isn't done in this time doesn't end. However much a site keeps, it has as long as it goes on. `readMs`: whether its page answers at all. */
 const stuckMs = 60_000, readMs = 15_000, partChars = 1 << 20
 /** `page`: one that nobody else uses. False if it couldn't be read now, as when its page doesn't answer. */
 export async function readSite(page: Page, origin: string, to: Writing): Promise<boolean> {
-  const step = <A, R>(run: (x: A) => R | Promise<R>, arg: A): Promise<R> => within(page.evaluate(run as never, arg as never) as Promise<R>, readMs)
+  const step = <A, R>(run: (x: A) => R | Promise<R>, arg: A, ms = readMs): Promise<R> => within(page.evaluate(run as never, arg as never) as Promise<R>, ms)
   try {
     const { local, dbs } = await within(at(page, origin).then(() => step(kept, undefined)), readMs)
     to.add(["site", origin, local])
@@ -284,7 +290,7 @@ export async function readSite(page: Page, origin: string, to: Writing): Promise
         if (!d) { lost = true; continue } // it is left for the next time
         to.add(["db", d])
         for (const [n, { name: store }] of d.stores.entries()) for (let most = 16, first = true, more = true; more; first = false) {
-          const got = await step(readRows, { store, first, most }), size = JSON.stringify(got.rows).length
+          const got = await step(readRows, { store, first, most, chars: partChars }, stuckMs), size = JSON.stringify(got.rows).length
           if (got.rows.length) to.add(["rows", n, got.rows])
           more = got.more
           if (size < partChars / 4) most *= 2
