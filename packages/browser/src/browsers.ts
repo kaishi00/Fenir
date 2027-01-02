@@ -329,7 +329,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
 
   // Files
 
-  const downloads = (b: Browser) => path.join(b.own, "downloads")
+  const downloads = (b: Browser) => path.join(b.own, "downloads"), offered = (b: Browser) => path.join(b.own, "offered")
   /** Not wanted, or not anymore. It can be here already, which cancel doesn't change. On Windows, a program that looks through new files can hold it for a moment. */
   async function discard(d: Download): Promise<void> {
     await d.cancel().catch(() => {})
@@ -441,6 +441,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     b.context = undefined
     b.live = false
     for (const c of b.chats.values()) { without(c); c.files.clear() }
+    if (!b.leaves) void fs.promises.rm(offered(b), { recursive: true, force: true, maxRetries: 5 }).catch(() => {})
   }
   /** Its tabs are gone, and are opened again once someone needs them. */
   function without(c: Chat): void { c.tabs = []; c.at = 0; c.open = c.casting = c.last = c.given = undefined }
@@ -620,6 +621,9 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   /** Closes all that sites have open, so that none of them writes anything more, or says that it can't. What the tabs were is written down first, and if the browser stays after all, they are opened again from that. */
   async function quit(b: Browser, context: BrowserContext): Promise<void> {
     const chats = await chatsOf(b), [first] = context.pages()
+    // By any page that answers, and asked before it is clear whether they are needed: one that hangs can hold up every new one.
+    const cookies = Promise.any(context.pages().map(cookiesOf)).catch(() => hiddenly(b, context, cookiesOf))
+    cookies.catch(() => {})
     b.kept.replace(chats)
     b.leaves = true
     // The first one is nobody's on the server, and keeps Chromium there. In the app it can be a tab.
@@ -643,10 +647,26 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       })
       return !pages().length
     }
-    if (await emptied().catch(() => false)) return
+    if (await Promise.race([emptied().catch(() => false), pause(3 * actMs, false)])) return
     // One doesn't answer. All of it ends, and what it kept is read once it runs again, without any page.
-    b.ledger.stays((await hiddenly(b, context, cookiesOf)).filter((c) => c.session))
+    b.ledger.stays((await Promise.race([cookies, pause(actMs).then(() => { throw new NoBrowser("This browser doesn't answer just now.") })])).filter((c) => c.session))
+    await stopped(b)
+  }
+  /** Stops it, but what pages offered stays, since it is still wanted if the browser doesn't move after all. */
+  async function stopped(b: Browser): Promise<void> {
+    const files = await Promise.all([...b.chats.values()].map(async (c) => [c, await Promise.all([...c.files].map(async ([id, f]) => [id, { ...f, download: await aside(b, f.download) }] as const))] as const))
     await stop(b)
+    for (const [c, its] of files) for (const [id, f] of its) c.files.set(id, f)
+  }
+  /** One that is there, kept apart from the browser. If that fails, it is as before. */
+  async function aside(b: Browser, d: Download): Promise<Download> {
+    const at = path.join(offered(b), randomUUID())
+    try {
+      const from = await d.path()
+      fs.mkdirSync(offered(b), { recursive: true, mode: 0o700 })
+      await fs.promises.rename(from, at).catch((e) => { if (process.platform !== "win32") throw e; return fs.promises.copyFile(from, at) }) // there a program that looks through new files can hold it, and no box writes it
+    } catch { return d }
+    return { cancel: async () => {}, path: async () => at, delete: () => fs.promises.rm(at, { force: true }) } as Download
   }
   function writes(b: Browser, at: string): void {
     if (!/^https?:/.test(at)) return
@@ -734,9 +754,11 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (b.context) b.ledger.stays(s.rest.cookies.filter((c) => c.session))
       b.followers.clear()
       b.leaves = true
-      await stop(b)
+      await stopped(b)
     } finally { b.leaves = false }
     for (const p of pieces(s)) await put(p)
+    for (const c of b.chats.values()) c.files.clear()
+    await fs.promises.rm(offered(b), { recursive: true, force: true, maxRetries: 5 }).catch(() => {})
     return secretsOf(bot).all()
   }
   /** What another one held goes on here, in place of whatever was here before. It comes in pieces, in order. `epoch`: which move this is. `gone`: where it was, if that couldn't be asked anymore. */

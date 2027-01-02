@@ -12,7 +12,7 @@ import { arrive, filter, folder, framesOf, inApp, leave, linux, pack, person, re
 
 const at = "http://site.test/"
 /** Other pages of it, which a test adds. */
-const others = new Map<string, http.RequestListener>()
+const others = new Map<string, http.RequestListener>([["/bill", (q, r) => r.writeHead(200, { "content-disposition": 'attachment; filename="bill.txt"' }).end("Two cups")]])
 /** It knows who someone is by a cookie that no script sees, and keeps more in every way that there is. */
 const shop: http.RequestListener = (q, r) => {
   const other = others.get(q.url!)
@@ -447,11 +447,14 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
 
   test("where a page can't be closed, its whole browser ends before the last copy, and nothing is missing", { skip: inApp && "Only here a page can be made to stay open" }, async (t) => {
     const p = await two(t), { there } = p, dir = folder(t), f = await filter(t, dir, { "site.test": p.web.port }), { openBrowsers } = await import("../src/index.ts")
-    let starts = 0
+    let starts = 0, stuck = false
     const here = openBrowsers({ folder: dir, wayOut: f.at, check: async () => undefined }, { start: async (_bot, own, anew) => {
       const c = await startChromium({ folder: dir, wayOut: f.at, check: async () => undefined }, own, { anew })
       starts++
       c.on("page", (x) => x.on("framenavigated", () => { if (x.url().includes("/long")) x.close = () => new Promise(() => {}) }))
+      // As on a Mac, where it also holds up every new page.
+      const page = c.newPage.bind(c)
+      c.newPage = () => (stuck && starts === 1 ? new Promise(() => {}) : page())
       return c
     } })
     t.after(() => here.close())
@@ -460,8 +463,18 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
     await go(here, "nova", "c1", at, true)
     await go(here, "nova", "c1", "http://site.test/long#fill", true)
     await until("the first", () => p.web.seen.includes("/wrote1"))
-    const parcel = await leave(here, "nova")
+    await go(here, "nova", "c1", `${at}bill`)
+    let file: string | undefined
+    await until("a file", async () => (file = (await here.act("nova", "c1", { do: "read" })).files?.[0]?.id))
+    stuck = true
+    // It isn't taken at first, and what a page offered is still there.
+    await assert.rejects(here.leave("nova", async () => { throw new Error("The disk is almost full") }))
     assert.equal(starts, 2)
+    const has: Buffer[] = []
+    await here.take("nova", "c1", file!, async (p) => { has.push(p) })
+    assert.equal(Buffer.concat(has).toString(), "Two cups")
+    const parcel = await leave(here, "nova")
+    assert.deepEqual(fs.globSync(path.join(dir, "**/offered/*")), [])
     whole(parcel, p.web.seen)
     assert.deepEqual(here.running(), [])
     await arrive(there, "nova", parcel, 1)
@@ -485,8 +498,13 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
   test("one that isn't taken in the end goes on where it is, with what a browser forgets when it closes", async (t) => {
     const { here } = await two(t), d = await filled(here)
     assert.match(d.page!.text, /Hello Ana/)
+    await go(here, "nova", "c1", `${at}bill`)
+    let file: string | undefined
+    await until("a file", async () => (file = (await here.act("nova", "c1", { do: "read" })).files?.[0]?.id))
     await assert.rejects(here.leave("nova", async () => { throw new Error("The disk is almost full") }))
-    let text = ""
+    let text = "", bill = ""
+    await here.take("nova", "c1", file!, async (p) => { bill += String(p) })
+    assert.equal(bill, "Two cups")
     await until("what it keeps", async () => (text = (await here.act("nova", "c1", { do: "read" })).page!.text).includes("86400000"))
     assert.match(text, /Hello Ana/)
     assert.match(text, /dark \/\?a 86400000\/2\/3/)
@@ -534,7 +552,6 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
 
   test("a browser that can't be read goes on as it is", { skip: inApp && "The file is only there on the server" }, async (t) => {
     const { here, dir } = await two(t)
-    others.set("/bill", (q, r) => r.writeHead(200, { "content-disposition": 'attachment; filename="bill.txt"' }).end("Two cups"))
     await go(here, "nova", "c1", at)
     await go(here, "nova", "c1", `${at}bill`)
     let file: string | undefined
