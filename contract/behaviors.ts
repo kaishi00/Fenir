@@ -90,6 +90,17 @@ export const behaviors: Record<string, Behavior> = {
   "account.end-session": {
     promise: "A device that is signed out loses access at once, from any other device.",
   },
+  "admin.access": {
+    promise: "A bot that may administer Fenir can say how Fenir is reached, try the owner's own address, and name what is in the way. It changes that only once the person said yes to exactly the change.",
+  },
+  "home.open": {
+    promise: "A browser at home opens Fenir at the address of its computer, with nothing set up first. From outside the home, that address answers nobody.",
+    real: ["Phone"],
+    open: "No real phone or second computer has opened it yet.",
+  },
+  "home.https": {
+    promise: "The owner can let browsers in only over HTTPS. Fenir's own computer and its app still get in.",
+  },
   "away.reach": {
     promise: "A phone reaches Fenir from anywhere, the way the owner chose: through a relay, without one, at an address of their own, or not at all.",
     real: ["Phone"],
