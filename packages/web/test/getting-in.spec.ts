@@ -254,6 +254,11 @@ test("another tab of the same browser follows when someone else comes in", async
   const other = await context.newPage()
   await other.goto(server.url)
   await expect(other.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  // What someone typed in that tab to set Fenir up goes once another one is in.
+  await other.evaluate(() => sessionStorage.setItem("fenir.set-up", JSON.stringify({ code: "1", name: "Ben", on: true })))
+  await other.reload()
+  await expect(other.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  expect(await other.evaluate(() => sessionStorage.getItem("fenir.set-up"))).toBeNull()
   // An invitation that is open there stays.
   const invited = await context.newPage()
   await invited.goto(`${server.url}/join#code-1`)

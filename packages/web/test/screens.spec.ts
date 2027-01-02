@@ -140,6 +140,10 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a model for the work beside the chats": async (page, open) => { await open("reader", { signedIn: true, after: "PUT /v1/reader", path: "/settings/models" }); await page.getByRole("button", { name: "GPT-5.5, model" }).click(); await page.getByRole("dialog", { name: "Model" }).waitFor() },
   "a key to replace": async (page, open) => { await open("key-pending", { signedIn: true, after: "PUT /v1/accounts/account-1 #2", path: "/settings/models" }); await button(page, "Change Anthropic").click(); await button(page, "Remove Anthropic").click() },
   "a shared model": async (page, open) => { await open("sharing", { signedIn: true, after: "PUT /v1/accounts/account-1/share #2", path: "/settings/models" }); await button(page, "Change Home server").click(); await button(page, "Change the limit for Ben").click() },
+  "a Grok plan to sign in to": async (page, open) => {
+    await open("sign-in", { ...inside, path: "/settings/models" }); await page.route("**/v1/grok/sign-in", (r) => r.fulfill({ json: r.request().method() === "POST" ? { id: "s1", url: "https://accounts.x.ai/oauth2/device?user_code=7NFJ-KTBX", code: "7NFJ-KTBX" } : { signedIn: false, now: { id: "s1", problem: null } } }))
+    await page.getByRole("button", { name: /^Grok plan/ }).click(); await button(page, "Sign in at xAI").click(); await page.getByText("7NFJ-KTBX").waitFor()
+  },
   "a Claude plan to sign in to": async (page, open) => {
     await page.route("**/v1/claude", (r) => r.fulfill({ json: { on: true, signedIn: false, note: "Anthropic's rules: https://code.claude.com/docs/en/legal-and-compliance" } }))
     await open("sign-in", { ...inside, path: "/settings/models" }); await page.route("**/v1/claude/sign-in", (r) => r.fulfill({ json: { id: "s1", said: "If the browser didn't open, visit:\nhttps://claude.example/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&state=1\nPaste code here if prompted > ", open: true, signedIn: false } }))
