@@ -36,7 +36,7 @@ export function Work({ of: s, bot: said, id }: { of: Set; /** What to call it wh
   const models = useStore(app, (a) => a.models), { job } = s, all = useBots(), bot = all.find((b) => b.id === id)?.name ?? said, repositories = useList("repositories"), actor = !job?.by ? bot : all.find((b) => b.id === job.by)?.name ?? say("a bot that is deleted"), web = all.find((b) => b.id === id && b.commands === "contained" && b.web) !== undefined
   if (!job) return null
   const from = job.model && models?.models.find((m) => same(m.ref, job.model))
-  const { check } = job, where = job.repository && say("It works in {repository}, each time in a new copy.", { repository: repositories ? repositories.find((r) => r.id === job.repository)?.name ?? say("a repository that was removed") : "…" }), known = repositories ? repositories.filter((r) => job.also?.includes(r.id)).map((r) => r.name) : job.also ? ["…"] : [], also = job.act && known.length > 0 && <p className="small muted">{say("What follows may also work in {repositories}.", { repositories: and(known) })}</p>
+  const { check } = job, named = (id: string) => (repositories ? repositories.find((r) => r.id === id)?.name ?? say("a repository that was removed") : "…"), where = job.repository && say("It works in {repository}, each time in a new copy.", { repository: named(job.repository) }), known = [...new Set(job.also?.map(named))], also = job.act && known.length > 0 && <p className="small muted">{say("What follows may also work in {repositories}.", { repositories: and(known) })}</p>
   if (check) return <><p className="small muted">First this runs, without a model:</p><pre className="found"><code>{check.command}</code></pre>
     <p className="small muted">{check.minutes !== null && `${say("{n, plural, one {After # minute it is stopped.} other {After # minutes it is stopped.}}", { n: check.minutes })} `}{check.sites.length ? `In its box it reaches ${and(check.sites)}. ` : ""}{web ? `${say("It can reach any public site, as long as {bot} may use the web.", { bot })} ` : ""}If it prints nothing and ends well, you hear nothing. {s.words ? `Otherwise ${bot} gets what it found and does this:` : "Otherwise you are told what it found, and no model is asked."}</p>
     {s.words && <p className="does-what">{s.words}</p>}
@@ -81,11 +81,13 @@ const would = { change: ["change", "", "Change it", "Changing"], cancel: ["cance
 function Asks({ of: s, name, onSaid }: { of: Schedule; name: string; onSaid: (s: Schedule) => void }) {
   const { doing, problem, run } = useDoing(), w = s.wants, [verb, rest, yes, busy] = w ? would[w.what] : ["set", "", "Set it", "Setting"], does = `would ${verb} this ${thing(s)}${rest}`
   const reply = (answer: "done" | "declined") => void run(answer, async () => onSaid(await schedule("POST", `/${s.id}/answer`, { answer, version: s.version })))
+  // A yes to work in repositories counts for those that the person saw by their names.
+  const repositories = useList("repositories"), job = (w ? w.set : s)?.job, unseen = [...(job?.repository ? [job.repository] : []), ...(job?.also ?? [])].some((id) => !repositories?.some((r) => r.id === id))
   return <div className="suggested" role="group" aria-label={`${name} ${does}: ${nameIt(s)}`}>
     <p className="small muted">{name} {does}:</p>
     {w?.set ? <><div><span className="small muted">Now</span><p>{nameIt(s)}</p><Work of={s} bot={name} id={s.bot} /><When of={s} zone={s.zone} next={s.next} /></div><div><span className="small muted">Then</span><p><b>{nameIt(w.set)}</b></p><Work of={w.set} bot={name} id={s.bot} /><When of={w.set} zone={w.set.zone ?? s.zone} /></div></>
       : <div><p><b>{nameIt(s)}</b></p><Work of={s} bot={name} id={s.bot} /><When of={s} zone={s.zone} next={s.next} /></div>}
-    <div className="buttons"><button type="button" className="button first" aria-disabled={!!doing} onClick={() => reply("done")}>{doing === "done" ? busy : yes}</button>
+    <div className="buttons"><button type="button" className="button first" aria-disabled={!!doing || unseen} onClick={() => { if (!unseen) reply("done") }}>{doing === "done" ? busy : yes}</button>
       <button type="button" className="button" aria-disabled={!!doing} onClick={() => reply("declined")}>{doing === "declined" ? "Saying no" : "No"}</button></div>
     <p className="problem small" role="alert">{problem}</p>
   </div>

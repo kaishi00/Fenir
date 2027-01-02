@@ -1,6 +1,7 @@
 // Reminders on screen, against what a real server was recorded saying.
 import type { Page } from "@playwright/test"
 import { answers, button, chat, expect, test } from "./app.ts"
+import { kitchen } from "./coding.ts"
 
 /** Monday, January 5, 2026, 9:30 in the morning in London. */
 const on = (page: Page) => page.clock.setFixedTime(Date.UTC(2026, 0, 5, 9, 30))
@@ -26,6 +27,30 @@ test("what a bot would like to set waits for the person's yes, and is there once
   await expect(card).toHaveCount(0)
   await expect(answers(page).last()).toContainText("Call the dentist")
   expect(server.asked.filter((a) => a.endsWith("/answer"))).toEqual(["POST /v1/schedules/schedule-2/answer"])
+})
+
+test("a yes to work in repositories can't be given before the card names them", { tag: ["@remind.consent", "@schedule.code"] }, async ({ page, open }) => {
+  await on(page)
+  const garden = { ...kitchen, id: "00000000-0000-4000-8000-000000000002", name: "garden" }, job = { title: "Kitchen updates", to: "inbox", act: "Update garden too", tell: "always", model: null, repository: kitchen.id, also: [garden.id] }
+  let come = () => {}
+  const late = new Promise<void>((done) => { come = done })
+  await page.route("**/v1/repositories", async (r) => { await late; await r.fulfill({ json: { repositories: [kitchen, garden] } }) })
+  await page.route("**/v1/chats/chat-2/messages*", async (r) => {
+    if (r.request().method() !== "GET") return r.fallback()
+    const came = await r.fetch(), body = await came.json() as { messages: { did?: { kind: string; schedule?: { state: string } }[] }[] }
+    await r.fulfill({ response: came, json: { ...body, messages: body.messages.map((m) => (m.did ? { ...m, did: m.did.map((d) => (d.schedule?.state === "proposed" ? { ...d, schedule: { ...d.schedule, job } } : d)) } : m)) } })
+  })
+  const server = await open("reminders", asked), card = page.getByRole("group", { name: "Fenir would set this scheduled task: Kitchen updates" }), yes = card.getByRole("button", { name: "Set it" }), said = () => server.asked.filter((a) => a.endsWith("/answer"))
+  await expect(card).toContainText("What follows may also work in ….")
+  await expect(yes).toHaveAttribute("aria-disabled", "true")
+  await yes.click({ force: true })
+  expect(said()).toEqual([])
+  come()
+  await expect(card).toContainText("It works in kitchen, each time in a new copy.")
+  await expect(card).toContainText("What follows may also work in garden.")
+  await yes.click()
+  await expect(card).toHaveCount(0)
+  expect(said()).toHaveLength(1)
 })
 
 test("what a bot would like to change after it looked by itself has its card at what it says", { tag: "@remind.consent" }, async ({ page, open }) => {
