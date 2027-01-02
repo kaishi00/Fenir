@@ -369,6 +369,39 @@ describe("something else in between", { tags: ["event.wake"] }, () => {
     await s.quiet()
     assert.deepEqual([(await s.hows(s.chat)).length, (await s.list()).waits.length], [1, 2])
   })
+  test("what came before the person asked again, while the chat hadn't answered yet, isn't lost: its bot is told when it came, and can wait for a later one", async (t) => {
+    let now = Date.now()
+    const s = await setup(t, { now: () => now }), { Keeps } = await s.plans({ Keeps: [review({ what: "another", about: `${repo}#99` }), [end()], "say Done"] })
+    await s.is(Keeps!, "event")
+    const before = (await s.a.messages(s.ana, s.chat)).filter((m) => m.from === "model").length
+    s.a.ai.next.push(review())
+    await s.a.send(s.ana, s.chat, "Tell me of the next review")
+    await s.rest(before + 1)
+    // The next answer begins with the first review. The second one and what the person asks come before it waits.
+    const db = s.a.db(s.ana), over = now
+    await s.send(reviewed("The one"))
+    await s.rest(before + 2)
+    db.prepare("UPDATE event_waits SET over = ? WHERE chat = ? AND how = 'came'").run(Date.now() + 1000, s.chat) // as if that answer hadn't begun
+    now = Math.max(over, Date.now() + 2000)
+    await s.send(reviewed("In between"))
+    now += 5 * 60_000
+    s.a.ai.next.push(review(), review())
+    await s.a.send(s.ana, s.chat, "Tell me of the next review again")
+    await until("the one in between", async () => (await s.hows(s.chat)).length === 2)
+    await until("the later one", async () => (await s.list()).waits.length === 2)
+    assert.match(JSON.stringify(s.a.ai.asked), /It has happened already, 5 minutes ago.*If only a later one counts/)
+  })
+  test("an ID that came more than 30 days ago counts as new", async (t) => {
+    let now = Date.now()
+    const s = await setup(t, { now: () => now }), id = randomUUID()
+    await s.send(reviewed("Old"), { id })
+    now += 31 * 24 * 3600_000
+    const { Ship } = await s.plans({ Ship: [review(), [end()], "say Done"] })
+    await s.is(Ship!, "event")
+    await s.send(reviewed("New"), { id })
+    await s.come(Ship!)
+    assert.deepEqual(await s.hows(Ship!), ["came"])
+  })
   test("of what came before from a source that Fenir knows nothing of, only what has the words counts, and a long one can be read", async (t) => {
     const s = await setup(t), door = await s.source(s.ana, "Door", "other"), open = { name: "wait_for", input: { from: "Door", what: "the gate to open", words: ["gate"] } }
     const { Ship } = await s.plans({ Ship: [checks({ what: "its turn" }), open, [end()], "say Done"] })

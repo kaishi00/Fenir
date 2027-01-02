@@ -45,8 +45,11 @@ export function eventTool(chats: Chats, events: Events, now: () => number = Date
       const hours = input.hours ?? usualHours(kind), until = typeof hours === "number" && hours > 0 ? Math.round(now() + hours * hour) : NaN
       if (!Number.isSafeInteger(until)) throw new Refused('"hours" has to be a number above 0.')
       const { id, created } = db.prepare("SELECT id, created FROM messages WHERE chat = ? AND state = 'writing'").get(chat) as { id: string; created: number }, task = db.prepare("SELECT began FROM tasks WHERE chat = ?").get(chat)
-      const over = await events.wait(a, chat, id, { source: s.id, kind, about, words: some, what, until }, Number(task?.began ?? created), signal)
-      if (over) return { text: "It has happened already. What came of it is the next thing that you are given." }
+      const came = await events.wait(a, chat, id, { source: s.id, kind, about, words: some, what, until }, Number(task?.began ?? created), signal)
+      if (came !== undefined) {
+        const ago = Math.round((now() - came) / 60_000)
+        return { text: `It has happened already, ${ago < 1 ? "less than a minute" : ago === 1 ? "a minute" : `${ago} minutes`} ago. What came of it is the next thing that you are given. If only a later one counts, wait for it again.` }
+      }
       return { text: task ? "You wait now, and go on here once it has happened." : "You are asked here once it has happened. Tell the person that you wait, and end your answer." }
     },
   }

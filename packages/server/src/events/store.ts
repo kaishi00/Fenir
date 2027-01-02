@@ -173,6 +173,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
       if (known) try { happened = readGitHub(d.header("x-github-event") ?? "", JSON.parse(text)) } catch { /* not for us */ }
       const at = now(), given = d.header("x-github-delivery") ?? d.header("webhook-id"), id = given ? `id ${given.slice(0, 200)}` : `same ${fingerprint(text)}`, toLook: string[] = []
       const said = happened?.text ?? text, kept = new Map<string, Whole | undefined>(), heard = () => (happened || !known ? openWaits(db).filter((w) => matches(w, s.id, happened, text)) : [])
+      dropOld(db, at) // an ID that came long ago counts as new
       // Nothing comes between the last look here and the step that ends the waits.
       if (said.length > longestEvent && !db.prepare("SELECT 1 FROM events WHERE source = ? AND event = ? AND (?3 OR at >= ?4)").get(s.id, id, Number(given !== undefined), at - sameFor)) for (let w; (w = heard().find((w) => !looksAt(w) && !kept.has(w.id)));) kept.set(w.id, await keep(a, w, said))
       const fresh = transaction(db, () => {
@@ -186,7 +187,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
         }
         // Whoever is at work now can begin to wait for it in a moment.
         db.prepare("UPDATE events SET woke = ?, text = ? WHERE nr = ?").run(woke, happened || !known ? said : null, event)
-        dropOld(db, at)
+        dropTexts(db)
         return true
       })
       for (const whole of kept.values()) unkept(db, whole) // the same came at the same time, or the wait was over
@@ -198,11 +199,12 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
     },
 
     /**
-     * A chat waits from here on. `message`: the answer that ends with that. `since`: when its work began. True if it has happened already: either something
+     * A chat waits from here on. `message`: the answer that ends with that. `since`: when its work began. Gives when it happened, if it has already: either something
      * like it came since then and the chat hasn't heard of that, or a look says so. An answer that goes on from such a wait, the first one after it, began when that
-     * was over. The chat hears of it as of any other.
+     * was over. What the person wrote meanwhile changes nothing of that: if it was passed over, nobody would hear of it. Its bot is told when it came, and
+     * can wait for a later one if the person wants that. The chat hears of it as of any other.
      */
-    async wait(a: Access, chat: string, message: string, w: Wanted, since: number, signal: AbortSignal): Promise<boolean> {
+    async wait(a: Access, chat: string, message: string, w: Wanted, since: number, signal: AbortSignal): Promise<number | undefined> {
       const db = chats.open(a), looks = looksAt(w)
       const sameIn = () => waitsIn(db, chat).find((x) => x.source === w.source && x.kind === w.kind && x.about === w.about && x.words.join("\n") === w.words.join("\n"))
       /** The first one that came before and that the chat hasn't heard of. */
@@ -210,7 +212,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
         if (looks || sameIn()) return undefined
         const last = db.prepare("SELECT seen, over FROM event_waits WHERE chat = ? AND source = ? AND kind = ? AND about IS ? AND words = ? ORDER BY nr DESC LIMIT 1").get(chat, w.source, w.kind, w.about, JSON.stringify(w.words)) as { seen: number; over: number } | undefined
         const from = last && firstSince(db, chat, last.over, message) ? Math.min(since, last.over) : since
-        for (const e of db.prepare("SELECT nr, text FROM events WHERE source = ? AND kind = ? AND about IS ? AND text IS NOT NULL AND nr > ? AND at >= ? ORDER BY nr").iterate(w.source, w.kind, w.about, last?.seen ?? 0, from) as Iterable<{ nr: number; text: string }>) {
+        for (const e of db.prepare("SELECT nr, at, text FROM events WHERE source = ? AND kind = ? AND about IS ? AND text IS NOT NULL AND nr > ? AND at >= ? ORDER BY nr").iterate(w.source, w.kind, w.about, last?.seen ?? 0, from) as Iterable<{ nr: number; at: number; text: string }>) {
           if (matches(w, w.source, w.kind === "message" ? undefined : { kind: w.kind as Happened["kind"], about: w.about! }, e.text)) return e
         }
         return undefined
@@ -227,19 +229,19 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
       })
       chats.saved(a.space)
       wind(a)
-      if (e) return true
-      if (!looks) return false
+      if (e) return e.at
+      if (!looks) return undefined
       // Saved first, so what happens during this look isn't missed.
       try {
         const is = await look!.now(a, w.kind, w.about!, AbortSignal.any([stop.signal, signal, AbortSignal.timeout(minute)]))
         const mine = waitWith(db, id)
-        if (is.over && mine && await over(a, mine, "came", is.text)) return true
+        if (is.over && mine && await over(a, mine, "came", is.text)) return now()
       } catch (e) {
         if (stop.signal.aborted) throw e
         db.prepare("UPDATE event_waits SET tries = 1, again = ? WHERE id = ? AND over IS NULL").run(now() + lookTriesMs[0]!, id)
         wind(a)
       }
-      return false
+      return undefined
     },
     /** It waits for nothing any more, as its bot wants. Gives for how many things it did. */
     waitsNoMore(a: Access, chat: string): number {
