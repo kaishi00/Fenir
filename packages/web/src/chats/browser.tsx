@@ -38,8 +38,8 @@ export function BotBrowser({ chat, bot }: { chat: string; bot: Bot }) {
       clearTimeout(wait)
       wait = setTimeout(() => {
         const c = getComputedStyle(e), width = Math.round(e.clientWidth - parseFloat(c.paddingLeft) * 2), height = Math.round(e.clientHeight - parseFloat(c.paddingTop) * 2), size = JSON.stringify({ width, height, sharp: devicePixelRatio * zoomNow() })
-        // A phone's keyboard takes room only for a while.
-        if (size === last || width < 1 || height < 1 || (last && onPhone() && document.activeElement === page.current)) return
+        // A phone's keyboard takes room only for a while. It takes none of the width, which changes when the phone is turned.
+        if (size === last || width < 1 || height < 1 || (last && JSON.parse(last).width === width && onPhone() && document.activeElement === page.current)) return
         last = size
         fits(size)
       }, last ? 250 : 0)
@@ -106,8 +106,8 @@ function Page({ of: p, mine, act, seen, input, name }: { of: BrowserPicture; min
   const nearest = (x: number, y: number) => { const r = rectOf(image.current!); return place(Math.max(r.left, Math.min(r.right - 1, x)), Math.max(r.top, Math.min(r.bottom - 1, y))) }
   /** It stays in its frame, however it is moved. */
   const hold = (n: { by: number; x: number; y: number }) => {
-    const f = frame.current!, by = Math.max(1, Math.min(5, n.by)), h = image.current!.offsetHeight
-    return { by, x: Math.min(0, Math.max(f.clientWidth * (1 - by), n.x)), y: Math.min(0, Math.max(Math.min(0, f.clientHeight - h * by), n.y)) }
+    const f = frame.current!, by = Math.max(1, Math.min(5, n.by)), { offsetWidth: w, offsetHeight: h } = image.current!
+    return { by, x: Math.min(0, Math.max(Math.min(0, f.clientWidth - w * by), n.x)), y: Math.min(0, Math.max(Math.min(0, f.clientHeight - h * by), n.y)) }
   }
   const wheel = (x: number, y: number, by: number) => { const at = place(x, y), { p, mine, act } = latest.current, far = Math.round(by * p.width / rectOf(image.current!).width); if (mine && at && far) act({ do: "wheel", ...at, by: Math.max(-10_000, Math.min(10_000, far)) }) }
   // React listens to a wheel without being able to keep the page around it still.
