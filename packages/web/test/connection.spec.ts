@@ -138,14 +138,15 @@ test("an app at rest asks for nothing, and one that hears nothing for 45 seconds
   await expect.poll(() => server.asked).toContain("GET /v1/models")
   await expect.poll(() => server.asked).toContain("PUT /v1/chats/chat-2/read") // the answer on the screen, once
   await expect.poll(() => server.asked).toContain("GET /v1/chats") // it asks for the list once it is connected
-  // What is told comes in order. So once it asks for the models again, it also took the beginning of the updates, by which it asks for some things a second time. At rest is when nothing more came for a second after that
+  // What is told comes in order. So once it asks for the models again, it also took the beginning of the updates, by which it asks for some things a second time. At rest is when nothing more came for a second after that. The app's own clock goes on only a little at each look, however slow this computer is, since it connects again 45 seconds after the last thing it was told
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000)
   const models = () => server.asked.filter((a) => a === "GET /v1/models").length, asked = models()
   server.tell({ kind: "changed", what: "models" })
-  await expect.poll(models).toBeGreaterThan(asked)
+  await expect.poll(async () => { await page.clock.runFor(50); return models() }).toBeGreaterThan(asked)
   let last = -1
-  await expect.poll(() => { const more = server.asked.length !== last; last = server.asked.length; return more }, { intervals: [1000] }).toBe(false)
+  await expect.poll(async () => { await page.clock.runFor(50); const more = server.asked.length !== last; last = server.asked.length; return more }, { intervals: [1000] }).toBe(false)
   const before = server.asked.length
-  await page.clock.runFor(40_000)
+  await page.clock.runFor(38_000)
   expect(server.asked.slice(before)).toEqual([])
   await page.clock.runFor(8000)
   await expect.poll(() => server.asked.slice(before)).toContain("GET /v1/updates")
@@ -414,7 +415,7 @@ test.describe("with the app kept on the device", () => {
     await secret(page, "Choose a password").fill(password)
     await button(page, "Continue").click()
     await button(page, "Later").click()
-    await page.route("**/v1/web", async (r) => { if (r.request().method() === "PUT") await answer.promise; await r.fallback() })
+    server.holds = { ask: "PUT /v1/web", until: answer.promise }
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
     await page.evaluate(() => { (window as any).old = true })
     await button(page, "Turn it on").click()

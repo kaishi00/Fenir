@@ -1,7 +1,6 @@
 // The tool with which a bot uses its browser. It reads a page as text, acts on
 // what it read by references, and each time gets what changed.
-import { largestFile } from "@fenir/protocol"
-import type { Act, BrowserOf, Done, Waits } from "./browser.ts"
+import { largestFile, type Act, type BrowserOf, type Done, type Waits } from "./browser.ts"
 import type { Tool } from "./answers.ts"
 import type { AskPerson } from "./approvals.ts"
 import { addDid, type Chats } from "./chats.ts"
