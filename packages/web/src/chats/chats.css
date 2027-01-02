@@ -64,6 +64,12 @@
 .waiting-reply { width: 78%; height: 74px; border-radius: calc(12px * var(--k)); }
 @keyframes pass { from { background-position: 100% 0; } to { background-position: -50% 0; } }
 .newer { position: sticky; bottom: 30px; justify-self: center; z-index: 4; box-shadow: var(--shadow); }
+.opening { display: grid; gap: 14px; padding-bottom: 22px; }
+.opening > .lead { padding-bottom: 0; }
+.opening > p { max-width: 62ch; }
+.opening .pick .muted { flex-basis: 100%; }
+.opening .unfolds { max-width: 62ch; padding: 6px 10px 14px; justify-items: start; }
+.opening .unfolds > * { max-width: 100%; }
 .empty { display: grid; justify-items: start; gap: 14px; }
 .empty > * { max-width: 100%; }
 .empty > p { max-width: 56ch; }
