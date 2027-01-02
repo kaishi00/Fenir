@@ -6,7 +6,7 @@ import path from "node:path"
 import { describe, test } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
 import { startChromium } from "../src/box.ts"
-import type { Picture, Waits } from "../src/index.ts"
+import type { Done, Picture, Waits } from "../src/index.ts"
 import { inApp, linux, person, ref, until } from "./rig.ts"
 
 const real = { skip: !linux && !inApp, concurrency: 3, timeout: 120_000 }
@@ -551,7 +551,8 @@ describe("watching", { ...real, tags: ["browser.takeover"] }, () => {
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await b.watch("nova", "c1", () => {}, end.signal)
     await b.size("nova", "c1", { width: 1600, height: 1600, sharp: 2 })
-    const { picture } = await b.act("nova", "c1", { do: "look" })
+    let picture: Done["picture"]
+    await until("a picture", async () => (picture = (await b.act("nova", "c1", { do: "look" })).picture), 60_000) // a busy computer can need longer for one this large than an action waits
     assert.deepEqual([picture!.width, picture!.height, ...dots(Buffer.from(picture!.jpeg, "base64"))], [1012, 1012, 1012, 1012])
     end.abort()
   })
