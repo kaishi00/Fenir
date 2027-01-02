@@ -213,6 +213,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         const from = aim?.schedule === undefined ? undefined : schedules.get(a, aim.schedule), c = given(db, input, undefined, from?.job, by, where, others && also), comesTo = from?.chat ?? (wake ? db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat)!.parent as string : chat)
         if (wake && c.job && !(input.task as { to?: unknown }).to) c.job.to = "bot-chat" // that is where it speaks
         if (c.words === undefined && c.job?.check) c.words = "" // it only tells what it found
+        if (from && c.job) delete c.job.also // it counts there, for as long as they leave it there
         withModel(c.job, from?.job, c.words)
         if (c.words === undefined) throw new Refused('Say in "text" what it is about.')
         if (c.at === undefined) throw new Refused('Say in "at" or "in_minutes" when.')

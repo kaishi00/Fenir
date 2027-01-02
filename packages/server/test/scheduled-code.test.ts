@@ -132,7 +132,7 @@ describe("scheduled tasks that change code", { tags: ["schedule.code"] }, () => 
     assert.deepEqual([on.job!.also, now.job!.also, now.wants?.set?.job?.also], [undefined, undefined, [other]])
   })
 
-  test("what the person allows for a follow-up counts for what comes of that one, and what they take away there doesn't any more", async (t) => {
+  test("what the person allows for a follow-up, or at what it came from, counts for what comes of it, as long as they leave it there", async (t) => {
     const h = await setup(t), { a, ana, chat } = h, garden = path.join(path.dirname(h.dir), "garden"), other = randomUUID(), follow = randomUUID()
     fs.mkdirSync(garden)
     g(garden, "init", "-q", "-b", "main"); g(garden, "commit", "-q", "--allow-empty", "-m", "Begin")
@@ -163,8 +163,21 @@ describe("scheduled tasks that change code", { tags: ["schedule.code"] }, () => 
       return (await h.all()).filter((s) => s.id !== h.id && s.id !== follow).map((s) => [s.job!.repository, s.state])
     }
     assert.deepEqual(await acts("2030-01-08T09:00"), [[other, "on"]])
+    const said = async (also: string[]) => { await a.ok(ana, "PATCH", `/v1/schedules/${h.id}`, { job: { title: "Tidy the tea", act, also } }) }
     a.db(ana).prepare("UPDATE schedules SET job = json_remove(job, '$.also') WHERE id = ?").run(follow)
-    assert.deepEqual(await acts("2030-01-09T09:00"), [[other, "on"]], "no other one")
+    assert.equal((await acts("2030-01-09T09:00")).length, 1, "no other one")
+    // What they allow at the task that it came from counts for it too, as it is now, and it has no copy of that.
+    await said([other])
+    const [made] = (await acts("2030-01-10T09:00")).slice(1)
+    assert.deepEqual([made, (await h.all()).filter((s) => s.id !== h.id).flatMap((s) => s.job!.also ?? [])], [[other, "on"], []])
+    await said([])
+    assert.equal((await acts("2030-01-11T09:00")).length, 2, "taken back there")
+    // Changed by the person, it stands on its own, and what they had allowed for it stays.
+    await said([other])
+    await a.ok(ana, "PATCH", `/v1/schedules/${follow}`, { at: "2030-01-06T08:00" })
+    assert.deepEqual((await one(follow)).job!.also, [other])
+    await a.ok(ana, "PATCH", `/v1/schedules/${follow}`, { job: { title: "Tidy the tea again", act, also: [] } })
+    assert.equal((await one(follow)).job!.also, undefined)
   })
 
   test("another person's repository is never one where what follows may work", { tags: ["household.isolation"] }, async (t) => {

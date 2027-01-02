@@ -77,12 +77,11 @@ export function covers(db: Db, aim: Aim, about: string[], least: string[] = [], 
   const all = wanted(db, aim)
   return vouches(all, about, much) && (!least.length || vouches(all, least, 0))
 }
-/** The repositories that what follows may work in: those that it and what it came from work in, and those that it says besides, which is what its page shows. Only the person adds to these, and a follow-up begins with them. */
-export function worksIn(db: Db, { schedule }: Aim): string[] {
-  if (schedule === undefined) return []
-  const up = upFrom(db, schedule), jobOf = (id: string) => JSON.parse(db.prepare("SELECT coalesce(agreed -> 'job', job) AS job FROM schedules WHERE id = ?").get(id)!.job as string ?? "null") as Planned["job"]
-  return [...up.map((r) => jobOf(r.id)?.repository), ...(jobOf(schedule)?.also ?? [])].filter((r) => r !== undefined)
-}
+const jobOf = (db: Db, id: string) => JSON.parse(db.prepare("SELECT coalesce(agreed -> 'job', job) AS job FROM schedules WHERE id = ?").get(id)!.job as string ?? "null") as Planned["job"]
+/** Where else what follows from it may work, as the person says it now, there or at what it came from. A result never adds to that. */
+export const grantsOf = (db: Db, schedule: string): string[] => [...new Set(upFrom(db, schedule).flatMap((r) => jobOf(db, r.id)?.also ?? []))]
+/** All repositories that what follows may work in: also those that it and what it came from work in. */
+export const worksIn = (db: Db, { schedule }: Aim): string[] => (schedule === undefined ? [] : [...upFrom(db, schedule).flatMap((r) => jobOf(db, r.id)?.repository ?? []), ...grantsOf(db, schedule)])
 /** Which of several this is for: the one that says the most of it. */
 export const closest = (db: Db, aims: Aim[], about: string): Aim | undefined => [1, 2 / 3, part].flatMap((much) => aims.filter((x) => covers(db, x, [about], [], much)))[0]
 
