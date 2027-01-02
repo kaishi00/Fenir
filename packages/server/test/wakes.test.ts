@@ -70,6 +70,7 @@ describe("something that is due", () => {
   test("is looked at when it was announced and told in the Bot Chat, without another word of the person", async (t) => {
     const page: Tool = { name: "read_page", description: "Reads a page.", work: true, outside: true, input: { type: "object", properties: {} }, run: async () => ({ text: "Harbor 4.2 is out." }) }
     const h = await setup(t, { tools: [page], looks: (r, n) => (n === 1 ? { name: "read_page", input: {} } : finish(r, "Harbor 4.2 is out, and your driver still works.", { now: "closed" })) }), chat = await h.open()
+    await h.a.ok(h.ana, "POST", "/v1/events/sources", { id: randomUUID(), name: "GitHub", kind: "github" }) // a look waits for nothing outside, its tasks do
     const id = await h.promise(chat, "say Harbor 4.2 comes out on Friday at three", { what: "Harbor 4.2: is it out?", look: "The release page", at: "2027-01-08T15:00", quote: "Harbor 4.2 comes out on Friday at three" })
     h.clock.now = at("2027-01-08T14:59")
     await h.quiet()
